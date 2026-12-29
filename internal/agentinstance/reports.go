@@ -111,9 +111,7 @@ func (r ReportInput) Validate() error {
 		return validateReportProposals(fields)
 	case "repeat_stopped":
 		required = []string{"session_id", "turn_id", reasonKey, "detail"}
-	case "failure", "activity":
-		required = []string{reasonKey, "detail"}
-	case "delivery_unchecked":
+	case "failure", "activity", "delivery_unchecked":
 		required = []string{reasonKey, "detail"}
 	case "approval_expired":
 		required = []string{"session_id", "tool", "expired_by"}

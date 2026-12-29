@@ -36,7 +36,8 @@ func instanceHookEventDescriptors() map[HookEvent]EventDescriptor {
 	result := make(map[HookEvent]EventDescriptor)
 	for _, event := range []HookEvent{
 		HookAgentInstanceCreated, HookAgentInstancePaused, HookAgentInstanceResumed,
-		HookAgentInstanceArchived, HookAgentInstanceAdopted, HookAgentInstanceProposalPicked, HookAgentInstanceFollowUpChanged, HookAgentInstanceContentHeld,
+		HookAgentInstanceArchived, HookAgentInstanceAdopted, HookAgentInstanceProposalPicked,
+		HookAgentInstanceFollowUpChanged, HookAgentInstanceContentHeld,
 	} {
 		result[event] = EventDescriptor{
 			Event:         event,

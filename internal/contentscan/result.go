@@ -55,7 +55,8 @@ func (r *Result) Text(data string) string {
 
 func trimURLToken(value string) string {
 	value = strings.TrimRight(value, ".,!;:")
-	for extra := strings.Count(value, ")") - strings.Count(value, "("); extra > 0 && strings.HasSuffix(value, ")"); extra-- {
+	extra := strings.Count(value, ")") - strings.Count(value, "(")
+	for ; extra > 0 && strings.HasSuffix(value, ")"); extra-- {
 		value = strings.TrimSuffix(value, ")")
 	}
 	return value

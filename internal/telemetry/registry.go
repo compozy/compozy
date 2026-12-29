@@ -160,7 +160,7 @@ const (
 	MetricDBWriteAdmissionWait = "compozy.db.write.admission_wait"
 	MetricActionReview         = "compozy.action.review"
 	MetricActionReviewFailures = "compozy.action.review.failures"
-	MetricBackgroundTokens     = "compozy.background.tokens"
+	MetricBackgroundUsage      = "compozy.background.tokens"
 	MetricTokens               = "compozy.tokens" // #nosec G101 -- metric name, not a credential.
 	MetricCost                 = "compozy.cost"
 	MetricToolCalls            = "compozy.tool.calls"
@@ -392,7 +392,7 @@ var instruments = map[string]instrument{
 
 	MetricActionReview:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
 	MetricActionReviewFailures: {kind: kindCounter, unit: "{failure}", keys: newKeySet()},
-	MetricBackgroundTokens:     {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
+	MetricBackgroundUsage:      {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
 		keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrTokenType),

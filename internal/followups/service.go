@@ -9,6 +9,16 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	ownerPerson    = "person"
+	kindCommitment = "commitment"
+	kindReply      = "reply"
+	stateOpen      = "open"
+	stateSnoozed   = "snoozed"
+	stateDone      = "done"
+	stateDismissed = "dismissed"
+)
+
 var (
 	ErrInvalid      = errors.New("invalid follow-up")
 	ErrForbidden    = errors.New("this follow-up change requires the operator or evidence")
@@ -78,7 +88,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Item, error) {
 		return nil, ErrInvalid
 	}
 	switch f.State {
-	case "", "open", "snoozed", "done", "dismissed":
+	case "", stateOpen, stateSnoozed, stateDone, stateDismissed:
 		return s.store.ListFollowUps(ctx, f)
 	}
 	return nil, ErrInvalid
@@ -93,10 +103,10 @@ func (s *Service) GetByID(ctx context.Context, id string) (Item, error) {
 
 func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 	if in.Kind == "" {
-		in.Kind = "commitment"
+		in.Kind = kindCommitment
 	}
 	if in.Owner == "" {
-		in.Owner = "person"
+		in.Owner = ownerPerson
 	}
 	return s.insert(
 		ctx,
@@ -120,11 +130,13 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 
 func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
 	if item.InstanceID == "" || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 500 ||
-		(item.Kind != "commitment" && item.Kind != "reply") || (item.Owner != "agent" && item.Owner != "person" && item.Owner != "third_party") ||
+		(item.Kind != kindCommitment && item.Kind != kindReply) ||
+		(item.Owner != "agent" && item.Owner != ownerPerson && item.Owner != "third_party") ||
 		(item.DueDateOnly && item.DueAt == nil) {
 		return Item{}, ErrInvalid
 	}
-	for _, v := range []string{item.Person, item.Subject, item.SourceTool, item.SourceAccount, item.SourceRef, item.Timezone} {
+	fields := []string{item.Person, item.Subject, item.SourceTool, item.SourceAccount, item.SourceRef, item.Timezone}
+	for _, v := range fields {
 		if len(v) > 512 {
 			return Item{}, ErrInvalid
 		}
@@ -132,7 +144,7 @@ func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
 	if _, err := time.LoadLocation(item.Timezone); err != nil {
 		return Item{}, ErrInvalid
 	}
-	item.State = "open"
+	item.State = stateOpen
 	item.DeadlineGeneration = 1
 	saved, created, err := s.store.InsertFollowUp(ctx, item)
 	if err == nil && created && s.Changed != nil {
@@ -160,43 +172,50 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (Item, error) {
 	return saved, err
 }
 
+func validateChange(state string, in UpdateInput) error {
+	if state != stateOpen && state != stateSnoozed {
+		return ErrConflict
+	}
+	if in.Agent && (in.State == stateDismissed || in.State == stateDone && strings.TrimSpace(in.Evidence) == "") {
+		return ErrForbidden
+	}
+	if len(in.Evidence) > 2000 || in.DueAt != nil && in.ClearDue || in.State != stateSnoozed && in.SnoozedUntil != nil {
+		return ErrInvalid
+	}
+	return nil
+}
+
 func change(item Item, in UpdateInput, now time.Time) (Item, error) {
-	if item.State != "open" && item.State != "snoozed" {
-		return Item{}, ErrConflict
-	}
-	if in.Agent && (in.State == "dismissed" || in.State == "done" && strings.TrimSpace(in.Evidence) == "") {
-		return Item{}, ErrForbidden
-	}
-	if len(in.Evidence) > 2000 || in.DueAt != nil && in.ClearDue || in.State != "snoozed" && in.SnoozedUntil != nil {
-		return Item{}, ErrInvalid
+	if err := validateChange(item.State, in); err != nil {
+		return Item{}, err
 	}
 	if in.DueAt != nil || in.ClearDue {
-		if in.State != "" && in.State != "open" {
+		if in.State != "" && in.State != stateOpen {
 			return Item{}, ErrInvalid
 		}
 		if _, err := time.LoadLocation(in.Timezone); err != nil {
 			return Item{}, ErrInvalid
 		}
 		item.DueAt, item.DueDateOnly, item.Timezone = in.DueAt, in.DueAt != nil && in.DueDateOnly, in.Timezone
-		item.State, item.SnoozedUntil = "open", nil
+		item.State, item.SnoozedUntil = stateOpen, nil
 		item.DeadlineGeneration++
 	} else {
 		switch in.State {
-		case "done", "dismissed":
+		case stateDone, stateDismissed:
 			item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(
 				in.Evidence,
 			), nil
-		case "snoozed":
+		case stateSnoozed:
 			if in.SnoozedUntil == nil || !in.SnoozedUntil.After(now) {
 				return Item{}, ErrInvalid
 			}
-			item.State, item.SnoozedUntil = "snoozed", in.SnoozedUntil
+			item.State, item.SnoozedUntil = stateSnoozed, in.SnoozedUntil
 			item.DeadlineGeneration++
-		case "open":
-			if item.State != "snoozed" {
+		case stateOpen:
+			if item.State != stateSnoozed {
 				return Item{}, ErrConflict
 			}
-			item.State, item.SnoozedUntil = "open", nil
+			item.State, item.SnoozedUntil = stateOpen, nil
 		default:
 			return Item{}, ErrInvalid
 		}

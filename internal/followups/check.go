@@ -13,10 +13,10 @@ func (i Item) Bound() bool {
 	return i.SourceTool != "" && i.SourceAccount != "" && (i.SourceRef != "" || i.Subject != "")
 }
 func (i Item) Due(now time.Time) bool {
-	if i.State == "snoozed" {
+	if i.State == stateSnoozed {
 		return i.SnoozedUntil != nil && !i.SnoozedUntil.After(now)
 	}
-	if i.State != "open" {
+	if i.State != stateOpen {
 		return false
 	}
 	if i.DueAt == nil {
@@ -45,7 +45,7 @@ func (i Item) matches(p Proof, open []Item) bool {
 		!strings.EqualFold(i.Person, p.Person) {
 		return false
 	}
-	if p.Sent == p.Received || p.Received != (i.Kind == "reply") {
+	if p.Sent == p.Received || p.Received != (i.Kind == kindReply) {
 		return false
 	}
 	if i.SourceRef != "" {
@@ -55,7 +55,7 @@ func (i Item) matches(p Proof, open []Item) bool {
 		return false
 	}
 	for _, o := range open {
-		if o.ID != i.ID && o.InstanceID == i.InstanceID && (o.State == "open" || o.State == "snoozed") &&
+		if o.ID != i.ID && o.InstanceID == i.InstanceID && (o.State == stateOpen || o.State == stateSnoozed) &&
 			strings.EqualFold(o.Subject, i.Subject) {
 			return false
 		}
@@ -69,16 +69,16 @@ func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
 	if !i.Due(now) {
 		return i, false
 	}
-	snoozed := i.State == "snoozed"
+	snoozed := i.State == stateSnoozed
 	i.LastCheckAt, i.LastCheckError = &now, c.Error
 	if c.Error != "" {
 		return i, false
 	}
-	i.State, i.SnoozedUntil = "open", nil
+	i.State, i.SnoozedUntil = stateOpen, nil
 	if i.Bound() {
 		for _, p := range c.Messages {
 			if i.matches(p, open) {
-				i.State, i.ClosedAt, i.ClosedReason = "done", &now, "message:"+p.ID
+				i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+p.ID
 				return i, false
 			}
 		}

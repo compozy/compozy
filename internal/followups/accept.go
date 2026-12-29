@@ -54,7 +54,7 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 	text := t.Operator
 	if c.Speaker == "agent" {
 		text = t.Reply
-	} else if c.Speaker != "person" {
+	} else if c.Speaker != ownerPerson {
 		return Item{}, ErrInvalid
 	}
 	if t.SessionID == "" || t.TurnID == "" || t.At.IsZero() || strings.TrimSpace(c.Title) == "" {
@@ -67,17 +67,7 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 	if !directStatement(text, quote) || wish.MatchString(quote) {
 		return Item{}, ErrInvalid
 	}
-	switch c.Kind {
-	case "commitment":
-		if c.Owner != c.Speaker || !promise.MatchString(quote) {
-			return Item{}, ErrInvalid
-		}
-	case "reply":
-		if c.Owner != "third_party" || !waiting.MatchString(quote) || strings.TrimSpace(c.Person) == "" ||
-			strings.TrimSpace(c.Subject) == "" {
-			return Item{}, ErrInvalid
-		}
-	default:
+	if !c.matchesQuote(quote) {
 		return Item{}, ErrInvalid
 	}
 	item := Item{
@@ -113,6 +103,18 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 	}
 	return item, nil
 }
+func (c Candidate) matchesQuote(quote string) bool {
+	switch c.Kind {
+	case kindCommitment:
+		return c.Owner == c.Speaker && promise.MatchString(quote)
+	case kindReply:
+		return c.Owner == "third_party" && waiting.MatchString(quote) && strings.TrimSpace(c.Person) != "" &&
+			strings.TrimSpace(c.Subject) != ""
+	default:
+		return false
+	}
+}
+
 func directStatement(text, quote string) bool {
 	before, _, _ := strings.Cut(text, quote)
 	prefix := strings.TrimSpace(before[strings.LastIndexAny(before, "\n.!?")+1:])
@@ -122,27 +124,23 @@ func directStatement(text, quote string) bool {
 			">",
 		) && !reported.MatchString(prefix) && !wish.MatchString(prefix) && strings.Count(before, "\x60\x60\x60")%2 == 0
 }
-func deadline(now time.Time, literal string) (time.Time, bool, error) {
-	parts := datePattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(literal)))
-	if parts == nil {
-		return time.Time{}, false, ErrInvalid
-	}
+func deadlineDate(now time.Time, dayText string) (time.Time, error) {
 	date := now
-	switch parts[1] {
+	switch dayText {
 	case "tomorrow", "amanhã", "amanha":
 		date = now.AddDate(0, 0, 1)
 	case "today", "hoje":
 	default:
-		if strings.Contains(parts[1], "-") {
-			parsed, err := time.ParseInLocation(time.DateOnly, parts[1], now.Location())
+		if strings.Contains(dayText, "-") {
+			parsed, err := time.ParseInLocation(time.DateOnly, dayText, now.Location())
 			if err != nil {
-				return time.Time{}, false, ErrInvalid
+				return time.Time{}, ErrInvalid
 			}
 			date = parsed
 		} else {
 			days := []string{"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"}
 			for i, day := range days {
-				if parts[1] == day || strings.EqualFold(parts[1], time.Weekday(i).String()) {
+				if dayText == day || strings.EqualFold(dayText, time.Weekday(i).String()) {
 					offset := (i - int(now.Weekday()) + 7) % 7
 					if offset == 0 {
 						offset = 7
@@ -153,12 +151,30 @@ func deadline(now time.Time, literal string) (time.Time, bool, error) {
 			}
 		}
 	}
+	return date, nil
+}
+
+func deadline(now time.Time, literal string) (time.Time, bool, error) {
+	parts := datePattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(literal)))
+	if parts == nil {
+		return time.Time{}, false, ErrInvalid
+	}
+	date, err := deadlineDate(now, parts[1])
+	if err != nil {
+		return time.Time{}, false, err
+	}
 	hour, minute := 0, 0
 	if parts[2] != "" {
-		hour, _ = strconv.Atoi(parts[2])
+		hour, err = strconv.Atoi(parts[2])
+		if err != nil {
+			return time.Time{}, false, ErrInvalid
+		}
 	}
 	if parts[3] != "" {
-		minute, _ = strconv.Atoi(parts[3])
+		minute, err = strconv.Atoi(parts[3])
+		if err != nil {
+			return time.Time{}, false, ErrInvalid
+		}
 	}
 	if parts[4] != "" {
 		if hour < 1 || hour > 12 {
@@ -171,7 +187,7 @@ func deadline(now time.Time, literal string) (time.Time, bool, error) {
 	}
 	due := time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, now.Location())
 	if due.Hour() != hour || due.Minute() != minute ||
-		due.Before(now) && !(parts[2] == "" && date.Year() == now.Year() && date.YearDay() == now.YearDay()) {
+		due.Before(now) && (parts[2] != "" || date.Year() != now.Year() || date.YearDay() != now.YearDay()) {
 		return time.Time{}, false, ErrInvalid
 	}
 	return due, parts[2] == "", nil

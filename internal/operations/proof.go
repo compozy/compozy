@@ -2,7 +2,6 @@ package operations
 
 import (
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"slices"
 	"strings"
@@ -60,65 +59,84 @@ func (r Read) Proves(op Operation) bool {
 		return false
 	}
 	var result any
-	if !jsontext.Value(r.Result).IsValid() || json.Unmarshal(r.Result, &result) != nil {
+	if !r.Result.IsValid() || json.Unmarshal(r.Result, &result) != nil {
 		return false
 	}
 	receipt := receiptID(op.Receipt)
 	return anyRecord(result, func(row map[string]any) bool {
-		target := hasField(
-			row,
-			op.Target,
-			"to",
-			"recipient",
-			"recipients",
-			"target",
-			"destination",
-			"channel",
-			"email",
-			"address",
-			"path",
-			"url",
-			"channel_id",
-			"repo",
-			"repository",
-			"id",
-		)
-		content := hasContent(
-			row,
-			op.Content,
-			"subject",
-			"title",
-			"content",
-			"body",
-			"message",
-			"text",
-			"summary",
-			"description",
-			"name",
-		)
-		if !target || !content || row["sent"] == false || row["draft"] == true {
+		return provesRecord(row, op, receipt)
+	})
+}
+
+// Providers use both US and UK spellings for cancellation.
+const (
+	cancelStem = "cancel"
+	canceledUS = cancelStem + "ed"
+	canceledUK = cancelStem + "led"
+)
+
+func proofString(value any) string {
+	text, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	return text
+}
+
+func provesRecord(row map[string]any, op Operation, receipt string) bool {
+	target := hasField(
+		row,
+		op.Target,
+		"to",
+		"recipient",
+		"recipients",
+		"target",
+		"destination",
+		"channel",
+		"email",
+		"address",
+		"path",
+		"url",
+		"channel_id",
+		"repo",
+		"repository",
+		"id",
+	)
+	content := hasContent(
+		row,
+		op.Content,
+		"subject",
+		"title",
+		"content",
+		"body",
+		"message",
+		"text",
+		"summary",
+		"description",
+		"name",
+	)
+	if !target || !content || row["sent"] == false || row["draft"] == true {
+		return false
+	}
+	for _, key := range []string{"state", "status"} {
+		value := proofString(row[key])
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "draft", "failed", "unsent", "pending", canceledUS, canceledUK:
 			return false
 		}
-		for _, key := range []string{"state", "status"} {
-			value, _ := row[key].(string)
-			switch strings.ToLower(strings.TrimSpace(value)) {
-			case "draft", "failed", "unsent", "pending", "canceled", "cancelled":
-				return false
-			}
+	}
+	if receipt != "" && receipt == rowID(row) ||
+		op.RepeatKey != "" && hasField(row, op.RepeatKey, "idempotency_key", "request_key", "key") {
+		return true
+	}
+	for _, key := range []string{"sent_at", "timestamp", "created_at", "published_at", "time", "date"} {
+		if raw, ok := row[key]; ok {
+			value := proofString(raw)
+			at, err := time.Parse(time.RFC3339Nano, value)
+			return err == nil && at.After(op.SentAt)
 		}
-		if receipt != "" && receipt == rowID(row) ||
-			op.RepeatKey != "" && hasField(row, op.RepeatKey, "idempotency_key", "request_key", "key") {
-			return true
-		}
-		for _, key := range []string{"sent_at", "timestamp", "created_at", "published_at", "time", "date"} {
-			if raw, ok := row[key]; ok {
-				value, _ := raw.(string)
-				at, err := time.Parse(time.RFC3339Nano, value)
-				return err == nil && at.After(op.SentAt)
-			}
-		}
-		return false
-	})
+	}
+	return false
 }
 
 func hasField(row map[string]any, want string, keys ...string) bool {
@@ -174,7 +192,9 @@ func anyRecord(value any, match func(map[string]any) bool) bool {
 }
 
 func rowID(row map[string]any) string {
-	for _, key := range []string{"receipt_id", "message_id", "item_id", "id", "receipt", "messageid", "sent_id", "created_id", "transaction_id"} {
+	for _, key := range []string{
+		"receipt_id", "message_id", "item_id", "id", "receipt", "messageid", "sent_id", "created_id", "transaction_id",
+	} {
 		if id, ok := row[key].(string); ok && id != "" {
 			return id
 		}

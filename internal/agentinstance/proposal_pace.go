@@ -83,13 +83,7 @@ func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now 
 				continue
 			}
 			streak++
-			if streak >= 2 {
-				if result.LastHoldEnd == nil || !r.At.Before(*result.LastHoldEnd) {
-					result.LastHoldStart = new(r.At)
-				}
-				until := r.At.Add(time.Duration(min(7, 1<<min(3, streak-2))) * 24 * time.Hour)
-				result.LastHoldEnd = &until
-			}
+			result.extendHold(r.At, streak)
 		}
 	}
 	if release != nil {
@@ -102,4 +96,15 @@ func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now 
 		result.PickRate = float64(result.Picked) / float64(result.Seen)
 	}
 	return result
+}
+
+func (p *ProposalKind) extendHold(at time.Time, streak int) {
+	if streak < 2 {
+		return
+	}
+	if p.LastHoldEnd == nil || !at.Before(*p.LastHoldEnd) {
+		p.LastHoldStart = new(at)
+	}
+	until := at.Add(time.Duration(min(7, 1<<min(3, streak-2))) * 24 * time.Hour)
+	p.LastHoldEnd = &until
 }

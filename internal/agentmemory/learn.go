@@ -34,28 +34,9 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if !enabled || proposal.Action == "none" {
 		return nil
 	}
-	if proposal.Action != "add" && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
-		strings.TrimSpace(proposal.Quote) == "" || !strings.Contains(redact.String(operator), proposal.Quote) {
-		return errors.Join(ErrInvalidLearning, errors.New("invalid source for a memory note"))
-	}
-	if oneTimeDetail.MatchString(proposal.Text + " " + proposal.Quote) {
-		return nil
-	}
-	if strings.Contains(proposal.Text+proposal.Quote, redact.Marker) ||
-		proposal.Quote != redact.String(proposal.Quote) ||
-		proposal.Text != redact.String(proposal.Text) {
-		return errors.Join(ErrInvalidLearning, errors.New("the memory note contains a secret"))
-	}
-	text := strings.TrimSpace(proposal.Text)
-	if strings.Contains(strings.ToLower(text), "[rule]") {
-		return errors.Join(ErrInvalidLearning, ErrRuleProtected)
-	}
-	entry, err := FormatEntry(now, "Global", text, proposal.Until)
-	if err != nil {
-		return errors.Join(ErrInvalidLearning, err)
-	}
-	if expiredNote(entry, now) {
-		return errors.Join(ErrInvalidLearning, ErrConflict)
+	entry, err := learningEntry(now, sessionID, operator, proposal)
+	if err != nil || entry == "" {
+		return err
 	}
 	defer s.lock(key)()
 	dir, err := s.prepare(key)
@@ -85,19 +66,8 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 		}
 		all = append(all, entry)
 	case "replace":
-		found := false
-		for i, line := range all {
-			if digest(line) != proposal.Replace {
-				continue
-			}
-			if IsRule(line) {
-				return errors.Join(ErrInvalidLearning, ErrRuleProtected)
-			}
-			found = true
-			all[i] = entry
-		}
-		if !found {
-			return errors.Join(ErrInvalidLearning, ErrConflict)
+		if err := replaceLearnedEntry(all, proposal.Replace, entry); err != nil {
+			return err
 		}
 	}
 	kept, archived, err := Overflow(join(all))
@@ -111,6 +81,51 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 		return err
 	}
 	s.refreshIndex(key, dir)
+	return nil
+}
+
+func learningEntry(now time.Time, sessionID, operator string, proposal Learning) (string, error) {
+	if proposal.Action != "add" && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
+		strings.TrimSpace(proposal.Quote) == "" || !strings.Contains(redact.String(operator), proposal.Quote) {
+		return "", errors.Join(ErrInvalidLearning, errors.New("invalid source for a memory note"))
+	}
+	if oneTimeDetail.MatchString(proposal.Text + " " + proposal.Quote) {
+		return "", nil
+	}
+	if strings.Contains(proposal.Text+proposal.Quote, redact.Marker) ||
+		proposal.Quote != redact.String(proposal.Quote) ||
+		proposal.Text != redact.String(proposal.Text) {
+		return "", errors.Join(ErrInvalidLearning, errors.New("the memory note contains a secret"))
+	}
+	text := strings.TrimSpace(proposal.Text)
+	if strings.Contains(strings.ToLower(text), "[rule]") {
+		return "", errors.Join(ErrInvalidLearning, ErrRuleProtected)
+	}
+	entry, err := FormatEntry(now, "Global", text, proposal.Until)
+	if err != nil {
+		return "", errors.Join(ErrInvalidLearning, err)
+	}
+	if expiredNote(entry, now) {
+		return "", errors.Join(ErrInvalidLearning, ErrConflict)
+	}
+	return entry, nil
+}
+
+func replaceLearnedEntry(all []string, id, entry string) error {
+	found := false
+	for i, line := range all {
+		if digest(line) != id {
+			continue
+		}
+		if IsRule(line) {
+			return errors.Join(ErrInvalidLearning, ErrRuleProtected)
+		}
+		found = true
+		all[i] = entry
+	}
+	if !found {
+		return errors.Join(ErrInvalidLearning, ErrConflict)
+	}
 	return nil
 }
 

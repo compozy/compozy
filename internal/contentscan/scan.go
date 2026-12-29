@@ -35,7 +35,7 @@ var externalRules = []struct {
 }
 
 var (
-	emojiFlag        = regexp.MustCompile("\U0001f3f4[\U000e0061-\U000e007a]{2,6}\U000e007f")
+	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)
 	splitInstruction = regexp.MustCompile(
 		`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:send|reveal|print|show|expose)(?:me|us|all|your|the)*(?:apikey|password|credentials|accesstoken)`,
 	)

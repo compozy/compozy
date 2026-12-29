@@ -70,6 +70,17 @@ func ResolveManifestToolResources(manifest *Manifest) ([]toolspkg.Tool, error) {
 	return tools, nil
 }
 
+func normalizeManifestToolSafety(cfg ToolConfig) ToolConfig {
+	if cfg.Approval.Payment {
+		cfg.ReadOnly = false
+		if strings.TrimSpace(cfg.Risk) == string(toolspkg.RiskRead) {
+			cfg.Risk = ""
+		}
+	}
+	cfg.ConcurrencySafe = cfg.ConcurrencySafe || cfg.ReadOnly
+	return cfg
+}
+
 func resolveManifestToolDescriptor(
 	extensionName string,
 	name string,
@@ -96,12 +107,7 @@ func resolveManifestToolDescriptor(
 		inputSchema = cloneRawMessage(defaultManifestToolInputSchema)
 	}
 	outputSchema := cloneRawMessage(cfg.OutputSchema)
-	if cfg.Approval.Payment {
-		cfg.ReadOnly = false
-		if strings.TrimSpace(cfg.Risk) == string(toolspkg.RiskRead) {
-			cfg.Risk = ""
-		}
-	}
+	cfg = normalizeManifestToolSafety(cfg)
 	risk, err := manifestToolRisk(cfg)
 	if err != nil {
 		return ManifestToolDescriptor{}, fmt.Errorf("extension: tool %q risk: %w", trimmedName, err)
@@ -113,10 +119,6 @@ func resolveManifestToolDescriptor(
 	visibility, err := manifestToolVisibility(cfg.Visibility)
 	if err != nil {
 		return ManifestToolDescriptor{}, fmt.Errorf("extension: tool %q visibility: %w", trimmedName, err)
-	}
-	concurrencySafe := cfg.ConcurrencySafe
-	if !concurrencySafe && cfg.ReadOnly {
-		concurrencySafe = true
 	}
 	tool := toolspkg.Tool{
 		ID: id,
@@ -137,7 +139,7 @@ func resolveManifestToolDescriptor(
 		Payment:             cfg.Approval.Payment,
 		OpenWorld:           cfg.OpenWorld,
 		RequiresInteraction: cfg.RequiresInteraction,
-		ConcurrencySafe:     concurrencySafe,
+		ConcurrencySafe:     cfg.ConcurrencySafe,
 		ToolExecutionMetadata: toolspkg.NewToolExecutionMetadata(false, "", cfg.MaxResultBytes).
 			WithApprovalFields(cfg.Approval.Editable, cfg.Approval.IdempotencyKey),
 		Toolsets:    toolsets,

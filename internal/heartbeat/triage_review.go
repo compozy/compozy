@@ -117,7 +117,7 @@ func (r *proposalReview) repair(digest CheckDigest, actions []ActionDecl, eviden
 	if err != nil {
 		return evidence
 	}
-	combined := append(evidence, extra...)
+	combined := slices.Concat(evidence, extra)
 	if !validReadEvidence(combined) {
 		return evidence
 	}
@@ -149,7 +149,7 @@ func (r *proposalReview) consider(p TriageProposal, repaired bool) {
 		r.drop(p, "invalid_fact")
 		return
 	}
-	if p.NextStep == "verify" {
+	if p.NextStep == nextStepVerify {
 		if !repaired {
 			r.pending = append(r.pending, p)
 		}

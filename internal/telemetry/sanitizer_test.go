@@ -236,7 +236,7 @@ var catalogInstruments = []struct {
 		kind: typeCounter, unit: "{failure}",
 	},
 	{
-		name: "Should keep only the background role", instrument: telemetry.MetricBackgroundTokens,
+		name: "Should keep only the background role", instrument: telemetry.MetricBackgroundUsage,
 		kind: typeCounter, unit: "{token}", want: []attribute.Key{telemetry.AttrBackgroundRole},
 	},
 	{

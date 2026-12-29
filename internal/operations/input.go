@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,7 @@ func BindKey(input json.RawMessage, path, key string) (json.RawMessage, string, 
 	dec := json.NewDecoder(bytes.NewReader(input))
 	dec.UseNumber()
 	var root any
-	if !jsontext.Value(input).IsValid() || dec.Decode(&root) != nil {
+	if !input.IsValid() || dec.Decode(&root) != nil {
 		return nil, "", ErrKey
 	}
 	parent := root
@@ -146,11 +147,7 @@ func PartialEffect(result json.RawMessage) bool {
 func partialValue(value any) bool {
 	switch obj := value.(type) {
 	case []any:
-		for _, item := range obj {
-			if partialValue(item) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(obj, partialValue)
 	case map[string]any:
 		for field, item := range obj {
 			switch strings.ToLower(field) {

@@ -31,7 +31,8 @@ var (
 )
 
 type Operation struct {
-	WorkspaceID                                                         string // The source session supplies this field for scoped reads.
+	// The source session supplies the workspace for scoped reads.
+	WorkspaceID                                                         string
 	ID, SessionID, InstanceID, ToolID, Account, Server, Target, Content string
 	EffectDigest, RequestKey, ApprovalID, RepeatKey, ReadTool           string
 	State                                                               State
@@ -84,7 +85,8 @@ func RepeatableUpdate(tool string, hint bool) bool {
 		tool = tool[i+2:]
 	}
 	update := false
-	for word := range strings.FieldsFuncSeq(strings.ToLower(tool), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
+	isSeparator := func(r rune) bool { return r == '-' || r == '_' || r == '.' }
+	for word := range strings.FieldsFuncSeq(strings.ToLower(tool), isSeparator) {
 		switch word {
 		case "send",
 			"reply",

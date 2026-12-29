@@ -1801,7 +1801,7 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 				t.Fatal(err)
 			}
 			request := ApprovalObservationPayload{
-				PayloadBase: PayloadBase{Event: event}, ApprovalID: "apr_example",
+				Event: event, ApprovalID: "apr_example",
 				ToolID: "compozy__terminal_exec", ApprovalStatus: "pending",
 			}
 			if event == HookApprovalExecuted {
@@ -1844,7 +1844,7 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := observer.DispatchOperationUncertain(t.Context(), OperationUncertainPayload{
-			PayloadBase: PayloadBase{Event: HookOperationUncertain},
+			Event:       HookOperationUncertain,
 			OperationID: "op-example",
 			ToolID:      "compozy__terminal_exec",
 			ReadTool:    "read",
@@ -1883,11 +1883,11 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := observer.DispatchPermissionReviewed(t.Context(), PermissionReviewedPayload{
-			PayloadBase: PayloadBase{Event: HookPermissionReviewed},
-			DecisionID:  "adec-example",
-			ToolID:      "compozy__terminal_exec",
-			Verdict:     "run",
-			Reason:      "Inspection",
+			Event:      HookPermissionReviewed,
+			DecisionID: "adec-example",
+			ToolID:     "compozy__terminal_exec",
+			Verdict:    "run",
+			Reason:     "Inspection",
 		}); err != nil {
 			t.Fatal(err)
 		}

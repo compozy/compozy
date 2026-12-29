@@ -23,6 +23,7 @@ type ReminderStore interface {
 	PruneReminderHistory(context.Context, time.Time) error
 }
 
+const reminderCredential = "credential"
 const reminderGroupWindow = 5 * time.Minute
 
 // Stop retries before the relay forgets a receipt that the daemon did not receive.
@@ -133,6 +134,13 @@ type reminderGroup struct {
 	step       int
 }
 
+// A first alert ages out of the same replay window as a session alert.
+// A relay retry or a withdrawal keeps its durable identity.
+func (s reminderSchedule) expiredAlert(row store.RequestReminder) bool {
+	return row.Step == 0 && row.EventID == "" && !strings.HasSuffix(row.Kind, "_resolved") &&
+		s.now.Sub(row.DueAt) > ReplayWindow
+}
+
 // Prefer a committed retry. Otherwise only the latest overdue step survives sleep.
 func (s reminderSchedule) plan(rows []store.RequestReminder) ([][]store.RequestReminder, []store.RequestReminder) {
 	chosen := make(map[reminderIdentity]store.RequestReminder)
@@ -141,15 +149,12 @@ func (s reminderSchedule) plan(rows []store.RequestReminder) ([][]store.RequestR
 		if row.Step > 0 && (s.quiet || row.Step > s.steps) {
 			continue
 		}
-		// A first alert ages out of the same replay window as a session alert.
-		// A relay retry or a withdrawal keeps its durable identity.
-		if row.Step == 0 && row.EventID == "" && !strings.HasSuffix(row.Kind, "_resolved") &&
-			s.now.Sub(row.DueAt) > ReplayWindow {
+		if s.expiredAlert(row) {
 			skip = append(skip, row)
 			continue
 		}
 		row.DueAt = row.DueAt.Add(s.offsets[row.Step])
-		if row.Kind == "credential" {
+		if row.Kind == reminderCredential {
 			age := s.now.Sub(row.DueAt)
 			if row.Step == 0 && age >= ReplayWindow || row.Step > 0 && row.EventID != "" && age > reminderRetryWindow {
 				skip = append(skip, row)
@@ -200,7 +205,7 @@ func (s reminderSchedule) group(candidates []store.RequestReminder) [][]store.Re
 			retries[row.EventID] = len(batches)
 		} else if row.Step != 0 {
 			// A credential only goes to phones with a credential key.
-			key := reminderGroup{row.ProfileID, row.Kind == "credential", row.Step}
+			key := reminderGroup{row.ProfileID, row.Kind == reminderCredential, row.Step}
 			if i, ok := groups[key]; ok && row.DueAt.Sub(batches[i][0].DueAt) <= reminderGroupWindow {
 				batches[i] = append(batches[i], row)
 				continue
@@ -217,7 +222,7 @@ func (s reminderSchedule) group(candidates []store.RequestReminder) [][]store.Re
 
 func reminderEvent(batch []store.RequestReminder, computer remoteproto.ComputerID, now time.Time) Event {
 	first := batch[0]
-	if first.Kind == "credential" {
+	if first.Kind == reminderCredential {
 		// Keep the original deadline on retries. Renew only a reminder, never the first alert.
 		due := batch[len(batch)-1].DueAt
 		if age := now.Sub(due); age >= 0 {
@@ -233,7 +238,7 @@ func reminderEvent(batch []store.RequestReminder, computer remoteproto.ComputerI
 		WorkspaceID: first.WorkspaceID,
 		RequestID:   first.RequestID,
 		Attempt:     first.Step,
-		credential:  first.Kind == "credential",
+		credential:  first.Kind == reminderCredential,
 		Seq:         now.UnixMilli(),
 		Title:       sessionTitle(first.SessionName, first.AgentName),
 		ExpiresAt:   now.Add(remoteproto.PushDeliveryLifetime),

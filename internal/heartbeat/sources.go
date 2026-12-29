@@ -71,6 +71,8 @@ type SourceState struct {
 	LastItemCount               int64
 }
 
+const sourceFailing = "failing"
+
 func SourceResultStatus(err *source.Error) string {
 	if err == nil {
 		return "ok"
@@ -83,7 +85,7 @@ func SourceResultStatus(err *source.Error) string {
 	case "source_script_unapproved":
 		return "unapproved"
 	default:
-		return "failing"
+		return sourceFailing
 	}
 }
 func (b PollBatch) Outcomes() []SourceOutcome {
@@ -108,7 +110,7 @@ func (b PollBatch) DigestItems(threshold int) []DigestItem {
 	for _, p := range b.Sources {
 		prefix := "source:" + p.Ref.ID + ":"
 		if p.Err != nil {
-			if SourceResultStatus(p.Err) == "failing" &&
+			if SourceResultStatus(p.Err) == sourceFailing &&
 				(p.FailureStreak >= int64(threshold) || accessFailure(p.Err.Code)) {
 				out = append(
 					out,
@@ -187,7 +189,7 @@ func accessFailure(code source.ErrorCode) bool {
 func AppendSourceDigest(digest *CheckDigest, batch PollBatch, threshold int) error {
 	digest.SourceMore = batch.HasMore()
 	for _, poll := range batch.Sources {
-		if poll.Err != nil && SourceResultStatus(poll.Err) == "failing" {
+		if poll.Err != nil && SourceResultStatus(poll.Err) == sourceFailing {
 			digest.failedSources = append(
 				digest.failedSources,
 				poll.Ref.ID+" ("+source.SanitizeText(string(poll.Err.Code), 200)+")",

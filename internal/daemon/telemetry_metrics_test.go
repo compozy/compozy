@@ -36,7 +36,7 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 		requireMetricSeries(
 			t,
 			collector.FlushMetrics(t),
-			telemetry.MetricBackgroundTokens,
+			telemetry.MetricBackgroundUsage,
 			"{token}",
 			map[string]float64{
 				"role=background": 32, "role=action_review": 10,

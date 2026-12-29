@@ -16,6 +16,7 @@ import (
 var ErrTriageOutputInvalid = errors.New("triage_output_invalid")
 
 const (
+	nextStepVerify   = "verify"
 	triageQuietReply = "NOTHING_TO_REPORT"
 	// TriageTitleMaxRunes bounds a proposal title.
 	TriageTitleMaxRunes = 120
@@ -79,7 +80,7 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 		}
 		if raw.Action != "" && !slices.ContainsFunc(actions, func(a ActionDecl) bool { return a.ID == raw.Action }) {
 			if raw.legacy {
-				raw.NextStep = "verify"
+				raw.NextStep = nextStepVerify
 				raw.unknownAction = true
 			} else {
 				raw.ActionText = raw.Action
@@ -146,7 +147,7 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 			_, size := utf8.DecodeRuneInString(p.Fact[end:])
 			p.Fact = strings.TrimSpace(p.Fact[:end+size])
 		}
-		p.NextStep = "verify"
+		p.NextStep = nextStepVerify
 		if p.Action != "" {
 			p.NextStep = "act"
 		}

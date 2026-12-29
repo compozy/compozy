@@ -166,6 +166,28 @@ func (s *Store) ForgetEntry(key Key, entryDigest string) (Document, error) {
 	return s.changeEntry(key, entryDigest, "")
 }
 
+func changeNoteLines(content, id, text string) ([]string, string, bool, error) {
+	all := lines(content)
+	next := make([]string, 0, len(all))
+	var changed bool
+	var replacement string
+	for _, line := range all {
+		if digest(line) != id || strings.TrimSpace(line) == "" {
+			next = append(next, line)
+			continue
+		}
+		if IsRule(line) {
+			return nil, "", false, ErrRuleProtected
+		}
+		changed = true
+		if text != "" {
+			replacement = editNote(line, text)
+			next = append(next, replacement)
+		}
+	}
+	return next, replacement, changed, nil
+}
+
 func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 	defer s.lock(key)()
 	dir, err := s.prepare(key)
@@ -178,23 +200,9 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 		if err != nil {
 			return Document{}, err
 		}
-		all := lines(content)
-		next := make([]string, 0, len(all))
-		var changed bool
-		var replacement string
-		for _, line := range all {
-			if digest(line) != id || strings.TrimSpace(line) == "" {
-				next = append(next, line)
-				continue
-			}
-			if IsRule(line) {
-				return Document{}, ErrRuleProtected
-			}
-			changed = true
-			if text != "" {
-				replacement = editNote(line, text)
-				next = append(next, replacement)
-			}
+		next, replacement, changed, err := changeNoteLines(content, id, text)
+		if err != nil {
+			return Document{}, err
 		}
 		if !changed {
 			continue

@@ -20,31 +20,7 @@ func (s *CheckService) dispatch(
 	started := s.now()
 	target.FollowUpReads = newFollowUpReads(digest.FollowUps)
 	outcome, err := s.dispatcher.Dispatch(ctx, target, digest, func(sessionID string) error {
-		bind := s.store.BindTriage
-		if digest.releaseID != "" {
-			repo, ok := s.store.(contentStore)
-			if !ok || target.Preview {
-				return errors.New("heartbeat: invalid content release")
-			}
-			bind = func(ctx context.Context, id, occurrence, sessionID string) (bool, error) {
-				return repo.BindContentTriage(ctx, id, occurrence, sessionID, digest.releaseID)
-			}
-		}
-		if target.Preview {
-			repo, ok := s.store.(CheckPreviewStore)
-			if !ok {
-				return errors.New("heartbeat: preview storage is unavailable")
-			}
-			bind = repo.BindCheckPreviewSession
-		}
-		bound, err := bind(ctx, target.Instance.ID, occurrence, sessionID)
-		if err != nil {
-			return err
-		}
-		if !bound {
-			return errors.New("heartbeat: triage occurrence canceled before dispatch")
-		}
-		return nil
+		return s.bindCheckSession(ctx, target, digest.releaseID, occurrence, sessionID)
 	})
 	if err != nil || ctx.Err() != nil {
 		outcome = dispatchFailure(ctx, err, outcome)
@@ -100,6 +76,36 @@ func (s *CheckService) dispatch(
 	if err := s.finish(settleCtx, req); err != nil {
 		s.retainFinish(req)
 	}
+}
+
+func (s *CheckService) bindCheckSession(
+	ctx context.Context, target *CheckTarget, releaseID, occurrence, sessionID string,
+) error {
+	bind := s.store.BindTriage
+	if releaseID != "" {
+		repo, ok := s.store.(contentStore)
+		if !ok || target.Preview {
+			return errors.New("heartbeat: invalid content release")
+		}
+		bind = func(ctx context.Context, id, occurrence, sessionID string) (bool, error) {
+			return repo.BindContentTriage(ctx, id, occurrence, sessionID, releaseID)
+		}
+	}
+	if target.Preview {
+		repo, ok := s.store.(CheckPreviewStore)
+		if !ok {
+			return errors.New("heartbeat: preview storage is unavailable")
+		}
+		bind = repo.BindCheckPreviewSession
+	}
+	bound, err := bind(ctx, target.Instance.ID, occurrence, sessionID)
+	if err != nil {
+		return err
+	}
+	if !bound {
+		return errors.New("heartbeat: triage occurrence canceled before dispatch")
+	}
+	return nil
 }
 
 func (d CheckDigest) sourceFailureReport() *agentinstance.ReportInput {

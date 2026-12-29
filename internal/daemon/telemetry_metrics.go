@@ -30,7 +30,7 @@ func (eventMetrics) RecordUsage(ctx context.Context, usage observe.AcceptedUsage
 		if count == 0 {
 			count = usage.InputTokens + usage.OutputTokens
 		}
-		if counter, err := meter.Int64Counter(telemetry.MetricBackgroundTokens); err == nil && count > 0 {
+		if counter, err := meter.Int64Counter(telemetry.MetricBackgroundUsage); err == nil && count > 0 {
 			counter.Add(ctx, count, metric.WithAttributes(telemetry.AttrBackgroundRole.String(usage.BackgroundRole)))
 		}
 	}
