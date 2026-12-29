@@ -1240,8 +1240,10 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 		launcher := newRecordingReplayLauncher()
 		m := &Manager{hostedMCP: launcher}
 		spec := &sessionStartSpec{sessionID: "session"}
-		runtime := &sessionStartRuntime{agent: compozyconfig.ResolvedAgent{Name: "coder", SessionMCP: true}}
-		first, err := launcher.Launch(t.Context(), spec.hostedLaunchRequest("coder"))
+		runtime := &sessionStartRuntime{agent: compozyconfig.ResolvedAgent{
+			Name: "coder", SessionMCP: true, Provider: "codex", Command: "codex-acp",
+		}}
+		first, err := launcher.Launch(t.Context(), spec.hostedLaunchRequest(runtime.agent))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1273,6 +1275,9 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			renewed[1].Args[5] == first.Args[5] ||
 			opts.MCPServers[1].Args[5] != first.Args[5] {
 			t.Fatalf("mixed retry lost a server, reused a nonce, or changed the original launch: %v", err)
+		}
+		if launches := launcher.launchRequests(); len(launches) != 2 || !launches[0].Codex || !launches[1].Codex {
+			t.Fatal("initial and renewed launches must both allow Codex proxy replacement")
 		}
 	})
 	// The ACP driver owns transport selection. The manager applies the result to the next turn.

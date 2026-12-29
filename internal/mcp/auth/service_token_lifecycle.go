@@ -29,16 +29,18 @@ func (s *Service) persistReplacementTokenAtGeneration(
 	token TokenRecord,
 	generation uint64,
 ) (Status, error) {
-	committed, err := s.generation.CommitAndAdvanceIfCurrent(cfg.Target, generation, func() error {
+	epoch, err := s.generation.replaceGrant(cfg.Target, generation, func() error {
 		return s.store.SaveMCPAuthToken(ctx, token)
 	})
 	if err != nil {
 		return Status{}, fmt.Errorf("mcp auth: persist replacement token for %q: %w", cfg.Target.ServerName, err)
 	}
-	if !committed {
+	if epoch.target == nil {
 		return Status{}, ErrTokenMutationStale
 	}
-	return statusFromToken(cfg, &token, s.now()), nil
+	status := statusFromToken(cfg, &token, s.now())
+	status.replacementEpoch = epoch
+	return status, nil
 }
 
 func (s *Service) exchangeToken(ctx context.Context, state *LoginState, callbackURL string) (TokenRecord, error) {

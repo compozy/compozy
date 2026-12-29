@@ -10560,6 +10560,9 @@ func TestSessionTranscriptToolDetails(t *testing.T) {
 			); err != nil || detail.Code != http.StatusOK || detail.Header().Get("Cache-Control") != "no-store" ||
 				got.EntryID != want.Message.ID || got.Epoch != reference.Epoch || got.Generation != reference.Generation ||
 				got.UpdatedSequence != want.Sequence ||
+				got.PartUpdatedSequence <= 0 || got.PartUpdatedSequence >= got.UpdatedSequence ||
+				want.Message.Parts[2].Details == nil ||
+				got.PartUpdatedSequence != want.Message.Parts[2].Details.UpdatedSequence ||
 				!reflect.DeepEqual(got.Part, full.Entries[1].Message.Parts[2]) {
 				t.Fatalf("detail = %d %s, %v", detail.Code, detail.Body, err)
 			}
@@ -10602,11 +10605,87 @@ func TestSessionTranscriptToolDetails(t *testing.T) {
 			if patch.PartsPatch == nil || !slices.Equal(patch.PartsPatch.Indexes, []int{4}) ||
 				len(patch.Message.Parts) != 1 ||
 				patch.Message.Parts[0].Details == nil ||
+				patch.Message.Parts[0].Details.UpdatedSequence != patch.Sequence ||
+				!reflect.DeepEqual(want.Message.Parts[2], after.Entries[1].Message.Parts[2]) ||
 				!reflect.DeepEqual(patch.Message.Parts[0], after.Entries[1].Message.Parts[4]) {
 				t.Fatalf("patch = %+v", patch)
 			}
 		})
 	}
+	t.Run("Should keep a tool revision across text updates and replace it after a new result", func(t *testing.T) {
+		t.Parallel()
+		fixture, manager := newToolTranscript(t, "ws-workspace")
+		manager.recordToolEvent(
+			t,
+			"turn",
+			acp.EventTypeToolCall,
+			`"tool_call_id":"call","tool_name":"Bash","tool_input":{"command":"pwd"}`,
+		)
+		result := func(value string) {
+			t.Helper()
+			manager.recordToolEvent(t, "turn", acp.EventTypeToolResult,
+				`"tool_call_id":"call","tool_result":{"stdout":"`+strings.Repeat(value, 8192)+`"}`)
+		}
+		read := func() (*transcript.Entry, int64) {
+			t.Helper()
+			page := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference")
+			entry := page.Entries[0]
+			if len(page.Entries) != 1 || len(entry.Message.Parts) == 0 || entry.Message.Parts[0].Details == nil {
+				t.Fatalf("missing reference in page: %+v", page)
+			}
+			return &entry, page.Generation
+		}
+		result("a")
+		first, generation := read()
+		path := root + "transcript/tools/call?entry_id=" + url.QueryEscape(first.Message.ID)
+		checkDetail := func(entry *transcript.Entry, sequence int64, value string) {
+			t.Helper()
+			response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var got transcript.ToolDetail
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || response.Code != http.StatusOK ||
+				got.EntryID != first.Message.ID || got.UpdatedSequence != entry.Sequence ||
+				got.PartUpdatedSequence != sequence || entry.Message.Parts[0].Details.UpdatedSequence != sequence ||
+				!bytes.Contains(got.Part.Output, []byte(strings.Repeat(value, 8192))) {
+				t.Fatalf("invalid tool revision: %d %s, %v", response.Code, response.Body, err)
+			}
+		}
+		manager.recordToolEvent(t, "turn", acp.EventTypeAgentMessage, `"text":"Still working"`)
+		text, _ := read()
+		if text.Sequence <= first.Sequence || !reflect.DeepEqual(text.Message.Parts[0], first.Message.Parts[0]) {
+			t.Fatal("text changed the closed tool card or failed to advance the entry")
+		}
+		checkDetail(text, first.Sequence, "a")
+
+		// The content changes even though the size and all other card facts stay equal.
+		result("b")
+		updated, _ := read()
+		manager.recordToolEvent(t, "turn", acp.EventTypeAgentMessage, `"text":"Done"`)
+		latest, _ := read()
+		if updated.Sequence <= text.Sequence || latest.Sequence <= updated.Sequence {
+			t.Fatalf("entry revisions = %d, %d, %d", text.Sequence, updated.Sequence, latest.Sequence)
+		}
+		checkDetail(latest, updated.Sequence, "b")
+		// A slow viewer receives both text events and the new tool output in one patch.
+		changes, err := manager.db.TranscriptChanges(t.Context(), transcript.ChangeQuery{
+			Details:       transcript.DetailReference,
+			AfterSequence: first.Sequence,
+			PatchBase: &transcript.PatchBase{
+				Generation:    generation,
+				StartSequence: first.StartSequence,
+				Sequence:      first.Sequence,
+				PartCount:     len(first.Message.Parts),
+			},
+		})
+		if err != nil || len(changes.Entries) != 1 {
+			t.Fatalf("tool update: %+v, %v", changes, err)
+		}
+		patch := &changes.Entries[0]
+		if patch.PartsPatch == nil || len(patch.PartsPatch.Indexes) == 0 || patch.PartsPatch.Indexes[0] != 0 ||
+			len(patch.Message.Parts) == 0 || patch.Sequence != latest.Sequence ||
+			!reflect.DeepEqual(patch.Message.Parts[0], latest.Message.Parts[0]) {
+			t.Fatalf("tool patch differs from the latest page: %+v", patch)
+		}
+	})
 	for _, workspace := range []string{"ws-workspace", ""} {
 		t.Run("Should scope reused calls and rewinds to the entry in "+cmp.Or(workspace, "Global"), func(t *testing.T) {
 			t.Parallel()

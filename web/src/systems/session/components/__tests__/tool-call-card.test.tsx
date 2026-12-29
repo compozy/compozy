@@ -4,6 +4,8 @@ import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { createDeferred } from "@/test/event-recorder";
 import { normalizeTranscriptEntries } from "../../lib/message-schemas";
+import { expandTranscriptPatches } from "../../hooks/session-live-tail-helpers";
+import { retainSessionToolDetails } from "../../lib/session-tool-details";
 import { threadMessagesForTranscript } from "../../lib/session-thread-repository";
 import { toTimelineParts } from "../../lib/timeline-message-parts";
 import { sessionKeys } from "../../lib/query-keys";
@@ -1809,14 +1811,62 @@ function readFixture() {
   return cardFixtures.find(item => item.name === "read")!;
 }
 
-function detailResponse(content: string, generation = 2) {
+function detailResponse(content: string, generation = 2, partSequence = 1, entrySequence = 8) {
   return Response.json({
     epoch: 1,
     generation,
-    updated_sequence: 8,
+    updated_sequence: entrySequence,
+    part_updated_sequence: partSequence,
     entry_id: "msg-7",
     part: { ...readFixture().inline, output: { type: "tool_result", raw: { content } } },
   });
+}
+
+// Apply the Web stream's patch format. Each batch updates the same assistant entry.
+async function patchTurn(
+  data: SessionTranscriptData,
+  index: number,
+  part: Record<string, unknown>
+) {
+  const head = data.pages[0]!;
+  const previous = head.entries[0]!;
+  const count = previous.message.parts.length;
+  const sequence = previous.sequence + 1;
+  const update = await normalizeTranscriptEntries([
+    {
+      ...previous,
+      sequence,
+      parts_patch: {
+        base_sequence: previous.sequence,
+        base_count: count,
+        part_count: Math.max(index + 1, count),
+        indexes: [index],
+      },
+      message: { ...previous.message, parts: [part] },
+    },
+  ]);
+  const entries = expandTranscriptPatches(data, update);
+  if (!entries?.length) throw new Error("The stream rejected the test patch");
+  return projectedCard({
+    ...data,
+    pages: [{ ...head, cursor: sequence, max_sequence: sequence, entries }],
+  });
+}
+
+function revisedRead(sequence: number) {
+  const { details, ...part } = readFixture().reference;
+  return {
+    ...part,
+    details: { ...(details as Record<string, unknown>), updated_sequence: sequence },
+  };
+}
+
+function retainedResults(client: QueryClient) {
+  return client
+    .getQueriesData({
+      queryKey: [...sessionKeys.detail("ws", "session"), "tool-detail"],
+    })
+    .filter(([, data]) => data !== undefined);
 }
 
 function deferredClipboard() {
@@ -1929,7 +1979,7 @@ describe("tool details on demand", () => {
       entryId: "msg-7",
       epoch: 1,
       generation: 2,
-      sequence: 8,
+      sequence: 1,
     });
     render(renderCardScope(createQueryClient(), projected));
     expect(fetch).not.toHaveBeenCalled();
@@ -1994,6 +2044,142 @@ describe("tool details on demand", () => {
           output: { content: "complete output" },
         });
       }
+    }
+  );
+
+  it.each(["open", "copy"])(
+    "Should retain one result across stream batches during and after %s",
+    async action => {
+      const client = createQueryClient();
+      onTestFinished(retainSessionToolDetails(client, "local", "ws", "session"));
+      const writeText = deferredClipboard();
+      const answer = createDeferred<Response>();
+      const fetch = vi.fn(() => answer.promise);
+      vi.stubGlobal("fetch", fetch);
+      let turn = await projectTool(readFixture().reference);
+      const view = render(renderCardScope(client, turn));
+      const trigger = queryRoot()!.querySelector<HTMLElement>(
+        '[data-slot="tool-call-row-trigger"]'
+      )!;
+      fireEvent.click(
+        action === "open" ? trigger : screen.getByRole("button", { name: "Copy tool details" })
+      );
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      const append = async (index: number, part: Record<string, unknown>) => {
+        turn = await patchTurn(turn.data, index, part);
+        view.rerender(renderCardScope(client, turn));
+      };
+      await append(1, { type: "text", text: "Working", state: "streaming" });
+      await append(2, { type: "reasoning", text: "Checking", state: "streaming" });
+      // The transaction can see a different entry sequence than either client frame.
+      answer.resolve(detailResponse("Complete report", 2, 1, 9));
+      if (action === "copy") {
+        await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+        expect(JSON.parse(writeText.mock.calls[0]![0]).output.content).toBe("Complete report");
+        expect(queryBody()).toBeNull();
+        fireEvent.click(trigger);
+      }
+      const body = await screen.findByText("Complete report");
+      await append(3, { ...readFixture().reference, toolCallId: "other-call" });
+      await append(1, { type: "text", text: " on another file", state: "streaming" });
+      expect(screen.getByText("Complete report")).toBe(body);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(retainedResults(client)).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("Should use the entry revision for an older reference without a part revision", async () => {
+    const { updated_sequence: _revision, ...details } = readFixture().reference.details as Record<
+      string,
+      unknown
+    >;
+    const turn = await projectTool({ ...readFixture().reference, details });
+    expect(turn.message.toolRevision?.sequence).toBe(8);
+    const fetch = vi.fn(async () =>
+      Response.json({
+        entry_id: "msg-7",
+        epoch: 1,
+        generation: 2,
+        updated_sequence: 8,
+        part: {
+          ...readFixture().inline,
+          output: { type: "tool_result", raw: { content: "Older report" } },
+        },
+      })
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(renderCardScope(createQueryClient(), turn));
+    fireEvent.click(
+      queryRoot()!.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]')!
+    );
+    await screen.findByText("Older report");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    "Should evict a replaced result immediately (outside viewport %s)",
+    async hidden => {
+      const client = createQueryClient();
+      onTestFinished(retainSessionToolDetails(client, "local", "ws", "session"));
+      const answer = createDeferred<Response>();
+      const fetch = vi.fn(() => answer.promise).mockResolvedValueOnce(detailResponse("Old report"));
+      vi.stubGlobal("fetch", fetch);
+      const first = await projectTool(readFixture().reference);
+      const open = () =>
+        fireEvent.click(
+          queryRoot()!.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]')!
+        );
+      const view = render(renderCardScope(client, first));
+      open();
+      await screen.findByText("Old report");
+      if (hidden) view.unmount();
+      expect(retainedResults(client)).toHaveLength(1);
+      const next = await patchTurn(first.data, 0, revisedRead(9));
+      const tree = renderCardScope(client, next);
+      expect(retainedResults(client)).toHaveLength(0);
+      if (hidden) {
+        render(tree);
+        open();
+      } else view.rerender(tree);
+      expect(screen.queryByText("Old report")).toBeNull();
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+      answer.resolve(detailResponse("New report", 2, 9, 9));
+      await screen.findByText("New report");
+      expect(retainedResults(client)).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each(["part", "call", "inline", "response"])(
+    "Should reject a stale copy after a change to the %s",
+    async change => {
+      const client = createQueryClient();
+      const writeText = deferredClipboard();
+      const answer = createDeferred<Response>();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => answer.promise)
+      );
+      const first = await projectTool(readFixture().reference);
+      render(renderCardScope(client, first));
+      const copy = screen.getByRole("button", { name: "Copy tool details" });
+      fireEvent.click(copy);
+      // The query cache can receive a frame before React commits a new row.
+      if (change !== "response") {
+        const part =
+          change === "inline"
+            ? readFixture().inline
+            : change === "call"
+              ? { ...readFixture().reference, toolCallId: "other" }
+              : revisedRead(9);
+        const next = await patchTurn(first.data, 0, part);
+        client.setQueryData(sessionKeys.transcript("ws", "session"), next.data);
+      }
+      answer.resolve(detailResponse("Stale report", 2, change === "response" ? 9 : 1, 9));
+      await waitFor(() => expect(copy).toHaveAttribute("data-copy-state", "failed"));
+      expect(writeText).not.toHaveBeenCalled();
+      expect(retainedResults(client)).toHaveLength(0);
     }
   );
 

@@ -84,7 +84,9 @@ Running calls, CompozyOS messages, subagent tools and calls with at most 4 KiB o
 For `details.omitted`, use `details.images` for image references.
 Read the full part with `GET …/transcript/tools/{tool_call_id}?entry_id=<message.id>`.
 Use the same workspace, session, profile and image mode.
-Check `entry_id`, `epoch`, `generation` and `updated_sequence` against the entry before you use `part`.
+Check the entry ID, call ID, epoch and generation before you use `part`.
+Match `part_updated_sequence` with `details.updated_sequence`. Other parts can change the entry sequence independently.
+If the part revision is absent, compare `updated_sequence` with the entry sequence.
 A rewind can remove the entry and cause HTTP 404.
 
 ## Recovering a live session view

@@ -1,6 +1,7 @@
 import {
   flattenTranscriptEntries,
   isAgentEventPayload,
+  toolCardDetails,
   transcriptStreamCursor,
 } from "@compozy/client-core";
 import type { InfiniteData } from "@tanstack/react-query";
@@ -78,7 +79,15 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
   return result;
 }
 
-// Attach the entry revision only to omitted parts. Unchanged entries keep their
+/** Older reference pages only carried an entry sequence. Inline parts have no detail address. */
+export function toolPartSequence(part: unknown, entrySequence: number) {
+  if (!isRecord(part)) return undefined;
+  const details = toolCardDetails(part.details);
+  if (!details) return undefined;
+  return details.updated_sequence ?? entrySequence;
+}
+
+// Attach the part revision only to omitted tools. Unchanged entries keep their
 // identity when a stream frame replaces the tail or an older page arrives.
 const addressed = new WeakMap<
   NormalizedSessionTranscriptEntry,
@@ -93,10 +102,12 @@ function addressToolParts(
   const { epoch, generation } = head;
   const previous = addressed.get(entry);
   if (previous?.epoch === epoch && previous.generation === generation) return previous.message;
-  const toolRevision = { entryId: message.id, epoch, generation, sequence: entry.sequence };
   let parts: typeof message.parts | undefined;
   for (const [index, part] of message.parts.entries()) {
-    if (!("details" in part) || !isRecord(part.details) || part.details.omitted !== true) continue;
+    if (!("details" in part)) continue;
+    const sequence = toolPartSequence(part, entry.sequence);
+    if (sequence === undefined) continue;
+    const toolRevision = { entryId: message.id, epoch, generation, sequence };
     parts ??= message.parts.slice();
     parts[index] = Object.assign({}, part, { toolRevision });
   }

@@ -186,7 +186,9 @@ func (e *CallExecutor) listResolvedTools(
 	if err := e.authorizeServer(ctx, source, &resolved); err != nil {
 		return ToolDiscovery{}, err
 	}
-	return e.listAuthorizedTools(ctx, source, &resolved, background)
+	discovery, err = e.listAuthorizedTools(ctx, source, &resolved, background)
+	recordListingEpoch(ctx, source, &resolved)
+	return discovery, err
 }
 
 func (e *CallExecutor) listAuthorizedTools(

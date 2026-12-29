@@ -386,6 +386,15 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 			}
 			state = updated
 		case <-pace.Due():
+			if err := h.drainTranscriptWakes(
+				writer,
+				sessionID,
+				state.cursor,
+				pending,
+				subscription.events,
+			); err != nil {
+				return
+			}
 			if !refresh() {
 				return
 			}

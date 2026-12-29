@@ -3284,10 +3284,7 @@ func TestAgentProcessClosesBridgesRegisteredAfterExit(t *testing.T) {
 				close(ended)
 				return nil, ctx.Err()
 			})
-		handler := sdkmcp.NewStreamableHTTPHandler(
-			func(*http.Request) *sdkmcp.Server { return server },
-			&sdkmcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true},
-		)
+		handler := mcpbridge.NewStatelessHandler(server, nil)
 		endpoint, err := mcpbridge.StartDirect(
 			t.Context(),
 			toolmeta.HostedServerName,

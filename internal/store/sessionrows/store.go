@@ -15,11 +15,16 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// MaxSessions bounds the saved rows across all profiles and workspaces.
+const MaxSessions = 50_000
+
 type Loader interface {
 	LoadSessionRows(ctx context.Context, pinned func() (Change, bool)) (Rows, error)
 }
 
 type Rows struct {
+	// OverLimit indicates that the pinned database exceeds MaxSessions. No rows were loaded.
+	OverLimit     bool
 	Sessions      []store.SessionCatalogRow
 	InstanceMains []store.SessionInstanceMain
 	Replacements  []store.SessionReplacementEdge
@@ -33,13 +38,14 @@ type Fallback interface {
 }
 
 type Store struct {
-	tracker  *Tracker
-	loader   Loader
-	fallback Fallback
-	now      func() time.Time
-	current  atomic.Pointer[snapshot]
-	started  atomic.Bool
-	loading  chan struct{}
+	tracker   *Tracker
+	loader    Loader
+	fallback  Fallback
+	now       func() time.Time
+	current   atomic.Pointer[snapshot]
+	overLimit atomic.Pointer[Revision]
+	started   atomic.Bool
+	loading   chan struct{}
 }
 
 var _ Fallback = (*Store)(nil)
@@ -64,6 +70,11 @@ func New(tracker *Tracker, loader Loader, fallback Fallback, clock ...func() tim
 }
 
 func (s *Store) Supports(q store.SessionCatalogPageQuery) bool {
+	if blocked := s.overLimit.Load(); blocked != nil {
+		if current, stable := s.tracker.Stable(); !stable || current == *blocked {
+			return false
+		}
+	}
 	return !q.Labels.Enabled() && strings.TrimSpace(q.Sort) != "label" &&
 		q.AnnotationFilter == nil && strings.TrimSpace(q.Search) == ""
 }
@@ -114,7 +125,7 @@ func (s *Store) snapshot(ctx context.Context) (*snapshot, bool) {
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errRevisionMoved) {
 		slog.WarnContext(ctx, loadFailed, "error", err)
 	}
-	return result, err == nil
+	return result, err == nil && result != nil
 }
 
 var errRevisionMoved = errors.New("sessionrows: commit changed the revision")
@@ -133,28 +144,46 @@ func (s *Store) refresh(ctx context.Context, compare bool) (*snapshot, error) {
 			continue
 		}
 		matches := saved != nil && saved.revision == revision
-		if matches && !compare {
+		if !compare && (matches || s.blockedAt(revision)) {
 			return saved, nil
 		}
-		next, err := s.load(ctx, saved, revision, matches && compare)
+		audit := matches && compare
+		next, err := s.load(ctx, saved, revision, audit)
 		if errors.Is(err, errRevisionMoved) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if compare && matches {
-			if count := drift(saved, next); count > 0 {
-				slog.WarnContext(ctx, "session_rows.drift", "count", count)
-			}
-		}
-		s.current.Store(next)
+		s.publish(ctx, saved, next, revision, audit)
 		// Keep a complete pinned state as the base of the next delta, even if a later commit finished.
-		if current, ok := s.tracker.Stable(); ok && current == revision && (!compare || matches || saved == nil) {
+		if current, ok := s.tracker.Stable(); ok && current == revision &&
+			(!compare || matches || saved == nil || next == nil) {
 			return next, nil
 		}
 	}
 	return nil, errRevisionMoved
+}
+
+func (s *Store) blockedAt(revision Revision) bool {
+	blocked := s.overLimit.Load()
+	return blocked != nil && *blocked == revision
+}
+
+func (s *Store) publish(ctx context.Context, saved, next *snapshot, revision Revision, compare bool) {
+	if next == nil {
+		// Retain only the revision. A later commit or the periodic audit can enable memory reads again.
+		s.current.Store(nil)
+		s.overLimit.Store(new(revision))
+		return
+	}
+	if compare {
+		if count := drift(saved, next); count > 0 {
+			slog.WarnContext(ctx, "session_rows.drift", "count", count)
+		}
+	}
+	s.current.Store(next)
+	s.overLimit.Store(nil)
 }
 
 func (s *Store) load(ctx context.Context, saved *snapshot, revision Revision, compare bool) (*snapshot, error) {
@@ -184,6 +213,9 @@ func (s *Store) load(ctx context.Context, saved *snapshot, revision Revision, co
 }
 
 func assemble(saved *snapshot, rows Rows, change Change, revision Revision) *snapshot {
+	if rows.OverLimit || len(rows.Sessions) > MaxSessions {
+		return nil
+	}
 	next := &snapshot{
 		InstanceMains: rows.InstanceMains,
 		Replacements:  rows.Replacements,
@@ -213,6 +245,9 @@ func assemble(saved *snapshot, rows Rows, change Change, revision Revision) *sna
 		// Each row owns its allocation, so one unchanged row never retains an old result set.
 		row := new(rows.Sessions[i])
 		next.byID[row.ID] = row
+		if len(next.byID) > MaxSessions {
+			return nil
+		}
 	}
 	next.Sessions = make([]*store.SessionCatalogRow, 0, len(next.byID))
 	for _, row := range next.byID {

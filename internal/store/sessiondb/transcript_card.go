@@ -95,7 +95,9 @@ func withoutToolCallRaw(data string) string {
 	return string(encoded)
 }
 
-func (cards projectedCards) apply(parts []transcript.UIMessagePart) {
+func (cards projectedCards) apply(
+	parts []transcript.UIMessagePart, rows []sqlcgen.ListTranscriptEntryPartsRow, startSequence int64,
+) {
 	if cards == nil {
 		return
 	}
@@ -112,6 +114,23 @@ func (cards projectedCards) apply(parts []transcript.UIMessagePart) {
 			// Older entries have no stored card. They still have complete fields at this point.
 			card = transcript.BuildToolCard(*part)
 		}
+		if card == nil {
+			continue
+		}
+		// The assembler checks that each part starts with its header, including in compact patches.
+		for len(rows) > 0 && rows[0].PartIndex < int64(i) {
+			rows = rows[1:]
+		}
+		card.UpdatedSequence = toolPartSequence(rows, startSequence)
 		card.Apply(part)
 	}
+}
+
+// Inline snapshots and part headers from before schema 19 have no revision.
+// Their entry start stays fixed until a write creates a versioned header.
+func toolPartSequence(rows []sqlcgen.ListTranscriptEntryPartsRow, startSequence int64) int64 {
+	if len(rows) > 0 && rows[0].UpdatedSequence > 0 {
+		return rows[0].UpdatedSequence
+	}
+	return startSequence
 }

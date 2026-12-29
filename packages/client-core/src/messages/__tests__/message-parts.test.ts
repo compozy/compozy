@@ -87,10 +87,11 @@ describe("tool card facts", () => {
       outcome: "failed",
       expandable: true,
       exit_code: 27,
+      updated_sequence: 15,
       images: [image],
       input_shortened: ["new_string"],
     });
-    expect(details).toBeDefined();
+    expect(details?.updated_sequence).toBe(15);
     expect(deriveToolRowStatus({ details, hasInput: true, turnSettled: true }).status).toBe(
       "failed"
     );

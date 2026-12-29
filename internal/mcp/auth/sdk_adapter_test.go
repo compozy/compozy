@@ -2138,12 +2138,34 @@ func TestOAuthTokenResponseLifecycleContract(t *testing.T) {
 					func(Target) { phases = append(phases, "before "+store.token.AccessToken) },
 					func(Target) { phases = append(phases, "after "+store.token.AccessToken) },
 				)
-				if _, err := service.Refresh(t.Context(), cfg); err != nil {
+				before, err := generation.CredentialEpoch(cfg.Target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				refreshed, err := service.Refresh(t.Context(), cfg)
+				if err != nil {
 					t.Fatal(err)
 				}
 				epoch, err := generation.CredentialEpoch(cfg.Target)
 				if err != nil || epoch.Generation() != tc.grant || store.token.AccessToken != "renewed" {
 					t.Fatalf("renewal grant = %d, want %d, error %v", epoch.Generation(), tc.grant, err)
+				}
+				if current, err := before.AfterRefresh(refreshed); err != nil || current != epoch {
+					t.Fatalf("own renewal kept grant %d, want %d, error %v", current.Generation(), tc.grant, err)
+				}
+				if tc.grant != 0 {
+					other := cfg.Target
+					other.ServerName += "-other"
+					foreign, err := generation.CredentialEpoch(other)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := foreign.AfterRefresh(refreshed); !errors.Is(err, ErrTokenMutationStale) {
+						t.Fatalf("another target accepted this renewal: %v", err)
+					}
+					if _, err := before.AfterRefresh(Status{}); !errors.Is(err, ErrTokenMutationStale) {
+						t.Fatalf("a waiting request adopted another renewal: %v", err)
+					}
 				}
 				if tc.grant == 0 && len(phases) != 0 ||
 					tc.grant != 0 && !slices.Equal(phases, []string{"before original", "after renewed"}) {

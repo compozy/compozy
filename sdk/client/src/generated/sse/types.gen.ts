@@ -1645,6 +1645,7 @@ export type ToolCardDetails = {
   signal?: string;
   still_running?: boolean | null;
   terminal_id?: string;
+  updated_sequence?: number;
 };
 
 export type ToolCardFile = {

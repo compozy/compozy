@@ -19,7 +19,17 @@ func (e *CallExecutor) prepareAuthorization(ctx context.Context, resolved *Resol
 	if err := e.ensureAuthorized(ctx, resolved); err != nil {
 		return "", err
 	}
-	return e.authorizationHeader(ctx, resolved)
+	header, err := e.authorizationHeader(ctx, resolved)
+	if err != nil {
+		return "", err
+	}
+	// The token read can overlap a login or a scope change by a different request.
+	unlock, current := resolved.credentialEpoch.LockCurrent()
+	if !current {
+		return "", mcpauth.ErrTokenMutationStale
+	}
+	unlock()
+	return header, nil
 }
 
 func (e *CallExecutor) ensureAuthorized(ctx context.Context, resolved *ResolvedServer) error {
@@ -81,6 +91,11 @@ func (e *CallExecutor) ensureRenewedAuthorization(ctx context.Context, resolved 
 		return toolspkg.MCPAuthSignInEndedError("", resolved.Server.Name, failure.Reason())
 	}
 	if refreshed.Status == mcpauth.StatusAuthenticated {
+		epoch, err := resolved.credentialEpoch.AfterRefresh(refreshed)
+		if err != nil {
+			return err
+		}
+		resolved.credentialEpoch = epoch
 		if e.authRecovery != nil && !refreshed.RenewalDue() && refreshed.Diagnostic == "" {
 			if err := e.authRecovery(ctx, resolved); err != nil {
 				slog.WarnContext(ctx, "mcp.auth.recovery_failed", "server", resolved.Server.Name)

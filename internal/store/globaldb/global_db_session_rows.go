@@ -30,18 +30,27 @@ func (g *SessionRepo) LoadSessionRows(
 	defer func() { joinCleanupError(&err, rollbackTx(tx, operation)) }()
 	// BEGIN alone does not establish the WAL read snapshot.
 	queries := sqlcgen.New(tx)
-	if _, err := queries.PinSessionRowSnapshot(ctx); err != nil {
+	count, err := queries.PinSessionRowSnapshot(ctx)
+	if err != nil {
 		return result, fmt.Errorf("store: pin session rows: %w", err)
 	}
 	change, ok := pinned()
 	if !ok {
 		return result, nil
 	}
+	// Count the catalog before projecting rows. The read transaction fixes this bound for full and incremental loads.
+	if count > sessionrows.MaxSessions {
+		return sessionrows.Rows{OverLimit: true}, nil
+	}
 	query, args, err := sessionRowsQuery(change)
 	if err != nil {
 		return result, err
 	}
-	result.Sessions, err = loadSavedSessions(ctx, tx, query, args)
+	capacity := count
+	if !change.All {
+		capacity = min(count, int64(len(change.SessionIDs)))
+	}
+	result.Sessions, err = loadSavedSessions(ctx, tx, query, args, capacity)
 	if err != nil {
 		return result, err
 	}
@@ -109,6 +118,7 @@ func loadSavedSessions(
 	tx *sql.Tx,
 	query string,
 	args []any,
+	capacity int64,
 ) (result []store.SessionCatalogRow, err error) {
 	// dynamic-sql: the full and incremental queries share the catalog projection and its positional scanner.
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -116,6 +126,7 @@ func loadSavedSessions(
 		return nil, fmt.Errorf("store: read saved sessions: %w", err)
 	}
 	defer func() { err = joinRowsCloseError(rows, err, "load saved sessions") }()
+	result = make([]store.SessionCatalogRow, 0, capacity)
 	var reader sessionInfoScanner
 	var r store.SessionCatalogRow
 	var prs, links string

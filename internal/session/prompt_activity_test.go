@@ -122,6 +122,57 @@ func TestPromptActivitySupervisorWaitingHeartbeatDoesNotPreventTimeout(t *testin
 // Invariant: provider updates renew the quiet window without adding a second
 // freshness window. Owner: session supervision; canonical prompt activity suite.
 func TestSupervisionTracksQuietFromLatestProviderActivity(t *testing.T) {
+	t.Run("Should refresh only the running row on progress and the catalog on a warning", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+		var elapsed atomic.Int64
+		now := func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+		cfg := testSupervisionConfig()
+		cfg.QuietAfter = 3 * time.Minute
+		h := newHarness(t, WithNow(now), WithSessionSupervision(cfg))
+		installAbsentWorkSources(h.manager)
+		target := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		markTurnInFlight(target)
+		activity := newPromptActivitySupervisor(t.Context(), h.manager, target,
+			newPromptTurnDispatchState(target, target.CurrentTurnID(), TurnSourceUser, "review"), cfg)
+
+		inspect := func(wantProgress bool) {
+			t.Helper()
+			events, cancel, err := h.manager.SubscribeSessionCatalogEvents(t.Context(), CatalogScope{
+				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			if err := h.manager.Supervise(t.Context(), now()); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case event := <-events:
+				if event.Kind != CatalogEventUpserted || event.SessionID != target.ID ||
+					event.TurnProgress != wantProgress {
+					t.Fatalf("supervision wake = %+v, want turn progress %t", event, wantProgress)
+				}
+			default:
+				t.Fatal("supervision did not publish a catalog change")
+			}
+		}
+		for _, id := range []string{"first", "second"} {
+			elapsed.Add(int64(15 * time.Second))
+			activity.observeEvent(
+				acp.AgentEvent{Type: acp.EventTypeToolCall, Title: "Inspect", ToolCallID: id, Timestamp: now()},
+			)
+			inspect(true)
+		}
+		elapsed.Add(int64(cfg.QuietAfter))
+		inspect(false)
+		if target.Info().Supervision.QuietWarning == nil {
+			t.Fatal("the quiet turn did not report a warning")
+		}
+	})
+
 	t.Run("Should renew the quiet window for every provider update", func(t *testing.T) {
 		t.Parallel()
 

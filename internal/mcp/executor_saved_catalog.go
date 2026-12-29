@@ -8,6 +8,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -79,6 +80,16 @@ type listingServerKey struct{}
 type listingServer struct {
 	source   tools.SourceRef
 	resolved ResolvedServer
+	renewed  atomic.Pointer[mcpauth.CredentialEpoch]
+}
+
+// The provider and executor must publish under the same grant, including after a scope renewal.
+func recordListingEpoch(ctx context.Context, source tools.SourceRef, resolved *ResolvedServer) {
+	listing, ok := ctx.Value(listingServerKey{}).(*listingServer)
+	if ok && listing.source == source && listing.resolved.credentialEpoch != resolved.credentialEpoch {
+		epoch := resolved.credentialEpoch
+		listing.renewed.Store(&epoch)
+	}
 }
 
 func (e *CallExecutor) BeginCatalogRead(
@@ -92,8 +103,13 @@ func (e *CallExecutor) BeginCatalogRead(
 	if err != nil {
 		return ctx, nil
 	}
-	return context.WithValue(ctx, listingServerKey{}, listingServer{source, resolved}), func() (func(), bool) {
-		unlock, current := resolved.credentialEpoch.LockCurrent()
+	listing := &listingServer{source: source, resolved: resolved}
+	return context.WithValue(ctx, listingServerKey{}, listing), func() (func(), bool) {
+		epoch := resolved.credentialEpoch
+		if renewed := listing.renewed.Load(); renewed != nil {
+			epoch = *renewed
+		}
+		unlock, current := epoch.LockCurrent()
 		if current {
 			e.owners.entries.Store(source, resolved.Target.Normalize())
 		}
@@ -102,7 +118,7 @@ func (e *CallExecutor) BeginCatalogRead(
 }
 
 func (e *CallExecutor) resolveListingServer(ctx context.Context, source tools.SourceRef) (ResolvedServer, error) {
-	if listing, ok := ctx.Value(listingServerKey{}).(listingServer); ok && listing.source == source {
+	if listing, ok := ctx.Value(listingServerKey{}).(*listingServer); ok && listing.source == source {
 		return listing.resolved, nil
 	}
 	resolved, err := e.resolveServer(ctx, source, "")

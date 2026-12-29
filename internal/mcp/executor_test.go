@@ -55,6 +55,7 @@ func (e *testMCPSecretError) Error() string {
 }
 
 func TestMCPCallExecutor(t *testing.T) {
+	t.Run("Should retain only the grant committed by the current OAuth renewal", testScopeRenewal)
 	t.Run("Should preserve remote sessions on token renewal and retire them on replacement", testRemoteGrantLifetime)
 	t.Run("Should use the live catalog before policy and input validation", testSavedCatalogLiveCall)
 	// Invariant: a bound pre-registered token reaches a Streamable HTTP peer that negotiates 2025-06-18.

@@ -781,6 +781,8 @@ jobs:
         run: |
           gotestsum --jsonfile /tmp/gotest-json/gotest-cache-darwin.json --packages ./internal/store/sessiondb -- \
             -tags integration -run '^TestSessionDBIdleFootprint$' -count=1 -v
+          jq -r 'select(.Action == "output" and (.Output | contains("cycle="))) | .Output' \
+            /tmp/gotest-json/gotest-cache-darwin.json
         env:
           CGO_ENABLED: 0
 

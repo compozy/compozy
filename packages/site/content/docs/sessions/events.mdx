@@ -321,7 +321,10 @@ GET /api/workspaces/ws-1/sessions/sess-1/transcript/tools/call-7?entry_id=msg-42
 
 For a Global session, use `/api/sessions/{session_id}/transcript/tools/{tool_call_id}` with the same query.
 The route requires the same access as the transcript.
-Use `part` only if `entry_id`, `epoch`, `generation` and `updated_sequence` still match the displayed entry.
+Check the entry ID, tool call ID, epoch and generation before you use `part`.
+Match `part_updated_sequence` with `details.updated_sequence` on the displayed tool.
+New text can change the entry sequence without changing that tool.
+If the tool has no revision, compare `updated_sequence` with the entry sequence.
 A missing `entry_id` returns HTTP 400 with `entry_id_required`.
 An absent call or entry returns HTTP 404 with `tool_call_not_found`, including after a rewind.
 

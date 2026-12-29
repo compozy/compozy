@@ -20,6 +20,7 @@ type rowFixture struct {
 	last                 Change
 	beforePin            func()
 	fail                 bool
+	overLimit            bool
 }
 
 func (f *rowFixture) LoadSessionRows(_ context.Context, pin func() (Change, bool)) (Rows, error) {
@@ -35,6 +36,9 @@ func (f *rowFixture) LoadSessionRows(_ context.Context, pin func() (Change, bool
 	f.last = change
 	if f.fail {
 		return Rows{}, errors.New("load failed")
+	}
+	if f.overLimit {
+		return Rows{OverLimit: true}, nil
 	}
 	return Rows{Sessions: []store.SessionCatalogRow{row}}, nil
 }
@@ -198,6 +202,69 @@ func TestSessionRows(t *testing.T) {
 		if err != nil || len(p.Sessions) != 1 || p.Sessions[0].Name != "after" || f.pages != 2 || f.last.All ||
 			!slices.Equal(f.last.SessionIDs, []string{"a"}) {
 			t.Fatalf("page=%+v change=%+v err=%v", p, f.last, err)
+		}
+	})
+	t.Run("Should release saved rows and use SQL until the catalog fits again", func(t *testing.T) {
+		t.Parallel()
+		f, s, q := newRowFixture(t)
+		if err := s.Warm(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.overLimit = true
+		f.publish("too many")
+		for i := 1; i <= 2; i++ {
+			p, err := s.PageSessions(t.Context(), q)
+			if err != nil || p.Total != 99 || f.pages != i {
+				t.Fatalf("page=%+v calls=%d err=%v", p, f.pages, err)
+			}
+			facets, err := s.SessionCatalogFacets(t.Context(), q)
+			if err != nil || facets.Later != 99 || f.facets != i {
+				t.Fatalf("facets=%+v calls=%d err=%v", facets, f.facets, err)
+			}
+			if count, size := s.SessionRowsMemory(); count != 0 || size != 0 || s.current.Load() != nil ||
+				s.Supports(q) || f.loads != 2 || f.last.All {
+				t.Fatalf("memory=%d,%d loads=%d change=%+v", count, size, f.loads, f.last)
+			}
+		}
+		f.overLimit = false
+		f.publish("fits")
+		p, err := s.PageSessions(t.Context(), q)
+		if err != nil || len(p.Sessions) != 1 || p.Sessions[0].Name != "fits" ||
+			!s.Supports(q) || f.loads != 3 || !f.last.All || f.pages != 2 {
+			t.Fatalf("recovery=%+v loads=%d change=%+v err=%v", p, f.loads, f.last, err)
+		}
+	})
+	t.Run("Should retry an oversized startup catalog during the periodic audit", func(t *testing.T) {
+		t.Parallel()
+		f, s, q := newRowFixture(t)
+		f.overLimit = true
+		for range 2 {
+			if err := s.Warm(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if s.Supports(q) || f.loads != 1 || !f.last.All {
+			t.Fatalf("startup loads=%d change=%+v", f.loads, f.last)
+		}
+		f.overLimit = false
+		if _, err := s.refresh(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		p, err := s.PageSessions(t.Context(), q)
+		if err != nil || !s.Supports(q) || f.loads != 2 || !f.last.All || len(p.Sessions) != 1 || f.pages != 0 {
+			t.Fatalf("after audit=%+v loads=%d change=%+v err=%v", p, f.loads, f.last, err)
+		}
+	})
+	t.Run("Should reject a delta that exceeds the limit after the merge", func(t *testing.T) {
+		t.Parallel()
+		saved := &snapshot{byID: make(map[string]*store.SessionCatalogRow, MaxSessions)}
+		existing := &store.SessionCatalogRow{}
+		for i := range MaxSessions {
+			saved.byID[fmt.Sprint(i)] = existing
+		}
+		rows := Rows{Sessions: []store.SessionCatalogRow{{SessionInfo: store.SessionInfo{ID: "new"}}}}
+		if next := assemble(saved, rows, Change{SessionIDs: []string{"new"}}, 1); next != nil {
+			t.Fatal("the merged rows exceeded the catalog limit")
 		}
 	})
 	t.Run("Should load once for concurrent readers and repair external drift", func(t *testing.T) {

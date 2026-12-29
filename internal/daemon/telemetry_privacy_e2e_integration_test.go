@@ -411,6 +411,10 @@ func newExportPolicy(agents []e2etest.MockAgentSpec) exportPolicy {
 		"compozy.desktop.process.cpu":    desktop,
 		"compozy.desktop.process.memory": desktop,
 	}
+	// The global attribute rules permit IDs. These aggregate gauges permit no attributes.
+	for name := range privacyMemoryGaugeUnits {
+		metricValues[name] = map[string]func(string) bool{}
+	}
 	return exportPolicy{routes: routes, metricValues: metricValues, values: map[string]func(string) bool{
 		key(telemetry.AttrProfileID):    profile.IsProfileID,
 		key(telemetry.AttrWorkspaceID):  workspacepkg.IsWorkspaceIdentifier,
@@ -483,7 +487,18 @@ var (
 		telemetry.SpanMCPHostedCall, telemetry.SpanToolExecute, telemetry.SpanDBWrite, telemetry.SpanHookDispatch,
 		telemetry.SpanLoopRun, telemetry.SpanAutomationRun, telemetry.SpanSchedulerTick, telemetry.UnknownName,
 	}
-	privacyHTTPMethods = []string{"GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"}
+	privacyHTTPMethods      = []string{"GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"}
+	privacyMemoryGaugeUnits = map[string]string{
+		"non_go_memory_bytes":   "By",
+		"sqlite_cache_bytes":    "By",
+		"tool_catalogs":         "{catalog}",
+		"tool_catalog_bytes":    "By",
+		"session_rows":          "{row}",
+		"session_rows_bytes":    "By",
+		"history_cache_bytes":   "By",
+		"hosted_sessions_http":  "{session}",
+		"hosted_sessions_stdio": "{session}",
+	}
 	privacyMetricNames = []string{
 		telemetry.MetricSessionTurnDuration, telemetry.MetricSessionTTFT, telemetry.MetricACPRPCDuration,
 		telemetry.MetricToolCallDuration, telemetry.MetricHTTPServerDuration, telemetry.MetricDBWriteDuration,
@@ -610,9 +625,27 @@ func (p exportPolicy) checkMetrics(t *testing.T, payload []byte) {
 					!slices.Contains(privacyMetricNames, metric.GetName()) {
 					t.Errorf("metric %q is not registered", metric.GetName())
 				}
+				if unit, ok := privacyMemoryGaugeUnits[metric.GetName()]; ok {
+					checkMemoryGauge(t, metric, unit)
+				}
 				p.checkPoints(t, metric)
 			}
 		}
+	}
+}
+
+func checkMemoryGauge(t *testing.T, metric *metricpb.Metric, unit string) {
+	t.Helper()
+	if metric.GetUnit() != unit || metric.GetDescription() != "" || len(metric.GetMetadata()) != 0 {
+		t.Errorf("memory gauge %q must use unit %q without a description or metadata", metric.GetName(), unit)
+	}
+	points := metric.GetGauge().GetDataPoints()
+	if len(points) != 1 {
+		t.Errorf("memory metric %q has %d gauge points, want one", metric.GetName(), len(points))
+		return
+	}
+	if value, ok := points[0].GetValue().(*metricpb.NumberDataPoint_AsInt); !ok || value.AsInt < 0 {
+		t.Errorf("memory gauge %q must contain a nonnegative integer", metric.GetName())
 	}
 }
 

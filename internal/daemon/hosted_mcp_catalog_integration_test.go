@@ -33,7 +33,12 @@ func (hostedProfilePolicy) Resolve(_ context.Context, scope tools.Scope) (tools.
 	policy.ExternalDefault = tools.ExternalDefaultEnabled
 	policy.SystemPermissionMode = tools.PermissionModeApproveAll
 	if scope.ProfileID == "narrow" {
-		policy.Session = tools.SessionToolPolicy{Enforced: true, Tools: []tools.ToolID{"mcp__docs__read"}}
+		// Session policy checks the server before it applies the tool allowlist.
+		policy.Session = tools.SessionToolPolicy{
+			Enforced:   true,
+			MCPServers: []string{"docs"},
+			Tools:      []tools.ToolID{"mcp__docs__read"},
+		}
 	}
 	return policy, nil
 }

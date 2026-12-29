@@ -13,7 +13,7 @@ overlaps: ET-web-session-transcript-calm-grammar, ET-transcript-components
 ## Inspect a large result
 
 1. Open a session with an edit, a failed command and an image. Use results larger than 4 KiB.
-2. Inspect the transcript page and stream. Confirm that both requests specify `tool_details=reference` and `tool_images=reference`.
+2. Reload the session URL. Confirm that the first transcript page and stream both request `tool_details=reference` and `tool_images=reference`.
 3. Expand the turn. Check each verb, target, status, line count, exit code and image against the inline page.
 4. Check that the client made no request for tool details.
 5. Delay the edit response. Open the edit. Check that the text above it stays in position.
@@ -23,6 +23,14 @@ overlaps: ET-web-session-transcript-calm-grammar, ET-transcript-components
 9. Restore the connection. Select **Tentar novamente**. Compare the diff with the complete edit.
 10. Close the row. Open it again. Confirm that the client makes no second successful request.
 11. Check both themes at widths of 320 and 2560 pixels. Inspect the screenshots for clipped text.
+
+## One tool in a running turn
+
+1. Open a large result while the agent continues to write text in the same message.
+2. Delay the detail response until the next text update. Check that the result still opens.
+3. Keep the card open for three more updates. Expect one request, one body and a stable scroll position.
+4. Update that specific tool. Confirm that the next read uses the new part revision.
+5. Repeat with Copy and Find. A late result from an older tool revision must never replace the current content.
 
 ## Copy, Find and identity
 

@@ -64,12 +64,12 @@ func (q *Queries) ListSessionRowRelations(ctx context.Context) ([]ListSessionRow
 }
 
 const pinSessionRowSnapshot = `-- name: PinSessionRowSnapshot :one
-SELECT EXISTS(SELECT 1 FROM sessions)
+SELECT count(*) FROM sessions
 `
 
-func (q *Queries) PinSessionRowSnapshot(ctx context.Context) (bool, error) {
+func (q *Queries) PinSessionRowSnapshot(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, pinSessionRowSnapshot)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }

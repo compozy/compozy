@@ -640,6 +640,22 @@ func TestTranscriptPushTreatsRawSequenceAsWakeOnly(t *testing.T) {
 
 func TestTranscriptPushDrainsPersistedEventsBeforeStopping(t *testing.T) {
 	t.Parallel()
+	t.Run("Should include the buffered watermark only through the next urgent wake", func(t *testing.T) {
+		t.Parallel()
+		wakes := make(chan store.SessionEvent, 3)
+		wakes <- store.SessionEvent{Sequence: 8, Type: "transcript_marker.created"}
+		wakes <- store.SessionEvent{Sequence: 9, Type: acp.EventTypePermission}
+		wakes <- store.SessionEvent{Sequence: 10, Type: acp.EventTypeAgentMessage}
+		pending := &store.SessionEvent{Sequence: 7, Type: acp.EventTypeAgentMessage}
+		h := &BaseHandlers{}
+		if err := h.drainTranscriptWakes(&streamTestFlushWriter{}, "sess-a", 6, pending, wakes); err != nil {
+			t.Fatal(err)
+		}
+		if pending.Sequence != 9 || pending.Type != acp.EventTypePermission || len(wakes) != 1 {
+			t.Fatalf("pending wake = %+v, remaining = %d", pending, len(wakes))
+		}
+	})
+
 	t.Run("Should deliver persisted transcript entries before the terminal event", func(t *testing.T) {
 		t.Parallel()
 

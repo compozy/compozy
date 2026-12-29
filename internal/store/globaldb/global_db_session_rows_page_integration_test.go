@@ -372,6 +372,11 @@ func TestSessionRowsPageContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		f := newSavedCatalog(t, db, scope.WorkspaceID)
+		f.q.Later = store.SessionLaterOnly
+		if page := f.equal(t); page.Total != 1 || len(page.Sessions) != 1 ||
+			page.Sessions[0].ID != "later" || page.Sessions[0].LaterState() == nil {
+			t.Fatalf("Later shelf before the deadline = %+v", page)
+		}
 		f.q.Later = store.SessionLaterExclude
 		if page := f.equal(t); page.Total != 0 {
 			t.Fatal("session appeared before the deadline")
@@ -380,6 +385,10 @@ func TestSessionRowsPageContract(t *testing.T) {
 		page := f.equal(t)
 		if page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].LaterState() != nil || f.loader.loads != 1 {
 			t.Fatalf("page at the deadline %+v, loads %d", page, f.loader.loads)
+		}
+		f.q.Later = store.SessionLaterOnly
+		if page := f.equal(t); page.Total != 0 || len(page.Sessions) != 0 || f.loader.loads != 1 {
+			t.Fatalf("Later shelf at the deadline = %+v, loads %d", page, f.loader.loads)
 		}
 		later, _, err := db.SessionLaterState(ctx, scope.WorkspaceID, "later")
 		if err != nil || later == nil {

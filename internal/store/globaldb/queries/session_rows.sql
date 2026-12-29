@@ -1,5 +1,5 @@
 -- name: PinSessionRowSnapshot :one
-SELECT EXISTS(SELECT 1 FROM sessions);
+SELECT count(*) FROM sessions;
 
 -- name: ListSessionRowRelations :many
 SELECT CAST('main' AS TEXT) AS kind, CAST(main_session_id AS TEXT) AS source_id,

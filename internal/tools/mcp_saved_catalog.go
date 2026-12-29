@@ -125,7 +125,13 @@ func (r *RuntimeRegistry) RestoreHostedCatalog(ctx context.Context, scope Scope)
 
 // InvalidateCatalogSource runs under the target lock after a change of account or scopes.
 func (p *MCPProvider) InvalidateCatalogSource(source SourceRef) {
-	p.forgetDiscovered(func(candidate SourceRef) bool { return candidate == source })
+	// Keep the ordering of concurrent reads. The credential fence rejects readers of the old grant.
+	// A discovery that renewed its own scopes can still publish unless a newer check superseded it.
+	p.discoveryMu.Lock()
+	p.savedCatalogs.Delete(source)
+	p.discovered.Delete(source)
+	p.discoveryFailures.Delete(source)
+	p.discoveryMu.Unlock()
 	if p.catalog != nil {
 		if p.catalog.invalidate != nil {
 			p.catalog.invalidate()

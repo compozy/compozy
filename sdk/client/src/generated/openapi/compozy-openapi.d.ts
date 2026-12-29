@@ -27800,6 +27800,8 @@ export interface components {
       signal?: string;
       still_running?: boolean | null;
       terminal_id?: string;
+      /** Format: int64 */
+      updated_sequence?: number;
     };
     ToolCardFile: {
       additions: number;
@@ -27861,6 +27863,8 @@ export interface components {
       /** Format: int64 */
       generation: number;
       part: components["schemas"]["UIMessagePart"];
+      /** Format: int64 */
+      part_updated_sequence: number;
       /** Format: int64 */
       updated_sequence: number;
     };

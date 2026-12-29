@@ -8776,6 +8776,25 @@ func testToolCardFixtures(t *testing.T) {
 			t.Fatal("preliminary result was omitted")
 		}
 	})
+	t.Run("Should use the entry start for a header without a revision", func(t *testing.T) {
+		t.Parallel()
+		rows := []sqlcgen.ListTranscriptEntryPartsRow{
+			{Field: partHeaderField, Content: `{"type":"tool-Read","toolCallId":"read","state":"output-available"}`},
+			{Field: partOutputField, Content: `"` + strings.Repeat("a", 8192) + `"`},
+		}
+		cards, err := prepareToolReferences(rows, transcript.DetailReference)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts, err := assembleProjectionParts(rows, 1, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards.apply(parts, rows, 17)
+		if details := parts[0].Details; details == nil || details.UpdatedSequence != 17 {
+			t.Fatalf("legacy revision: %+v", details)
+		}
+	})
 	t.Run("Should retain raw permission and clarification payloads", func(t *testing.T) {
 		t.Parallel()
 		for _, kind := range []string{"permission", "clarification"} {
@@ -8792,7 +8811,7 @@ func testToolCardFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cards.apply(parts)
+			cards.apply(parts, rows, 1)
 			if string(parts[0].Data) != payload {
 				t.Fatalf("%s = %s", kind, parts[0].Data)
 			}
@@ -8827,7 +8846,7 @@ func testToolCardFixtures(t *testing.T) {
 			var parts []transcript.UIMessagePart
 			if tc.Legacy {
 				parts = []transcript.UIMessagePart{tc.Inline}
-				projectedCards{}.apply(parts)
+				projectedCards{}.apply(parts, nil, 1)
 			} else {
 				changes := []transcript.ProjectedPartChange{{Part: tc.Inline}}
 				persisted, err := prepareProjectionParts("entry", 1, changes)
@@ -8836,7 +8855,14 @@ func testToolCardFixtures(t *testing.T) {
 				}
 				rows := make([]sqlcgen.ListTranscriptEntryPartsRow, 0, len(persisted))
 				for _, row := range persisted {
-					rows = append(rows, sqlcgen.ListTranscriptEntryPartsRow{Field: row.Field, Content: row.Content})
+					rows = append(
+						rows,
+						sqlcgen.ListTranscriptEntryPartsRow{
+							Field:           row.Field,
+							Content:         row.Content,
+							UpdatedSequence: row.UpdatedSequence,
+						},
+					)
 				}
 				slices.SortFunc(
 					rows,
@@ -8853,7 +8879,7 @@ func testToolCardFixtures(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				cards.apply(parts)
+				cards.apply(parts, rows, 1)
 			}
 			got, err := json.Marshal(parts[0])
 			if err != nil {
@@ -9001,7 +9027,7 @@ func assertToolCardPage(t *testing.T, inputs []string) {
 		input := inputs[len(rows)-1-i]
 		assertToolCardEncoding(t, queries, row.EntryKey, input, allBlobs)
 		stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
-		got, err := stored.decodeWithDetails(ctx, queries, transcript.DetailReference)
+		got, err := stored.decodeWithDetails(ctx, queries, transcript.DetailReference, row.StartSequence)
 		if err != nil || !reflect.DeepEqual(got, page.Entries[len(rows)-1-i].Message) {
 			t.Fatalf("stored reference %d: %v", i, err)
 		}
@@ -9089,6 +9115,7 @@ func testTranscriptToolDetail(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := openTestSessionDB(t, "sess-detail-rewind")
+	var resultSequences []int64
 	for _, id := range []string{"first", "second"} {
 		recordRewindPrompt(t, db, id, "prompt-"+id, "Run "+id)
 		recordRewindEvent(
@@ -9097,7 +9124,7 @@ func testTranscriptToolDetail(t *testing.T) {
 			acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: id, ToolCallID: "same", Title: "Bash",
 				Raw: json.RawMessage(`{"rawInput":{"command":"` + id + `"}}`)},
 		)
-		recordRewindEvent(t, db, acp.AgentEvent{
+		result := recordRewindEvent(t, db, acp.AgentEvent{
 			Type:       acp.EventTypeToolResult,
 			TurnID:     id,
 			ToolCallID: "same",
@@ -9105,6 +9132,7 @@ func testTranscriptToolDetail(t *testing.T) {
 				`{"status":"completed","rawOutput":{"stdout":"` + id + strings.Repeat("o", 8192) + `"}}`,
 			),
 		})
+		resultSequences = append(resultSequences, result.Sequence)
 	}
 	page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
 	if err != nil || len(page.Entries) != 4 {
@@ -9150,12 +9178,13 @@ func testTranscriptToolDetail(t *testing.T) {
 		}
 	})
 	for _, reader := range []transcript.ToolDetailReader{db, readOnly} {
-		for _, index := range []int{1, 3} {
+		for turn, index := range []int{1, 3} {
 			entry := page.Entries[index]
 			got, found, err := reader.TranscriptToolDetail(ctx, entry.Message.ID, "same")
 			pos := transcript.ToolPartIndex(entry.Message.Parts, "same")
 			if err != nil || !found || got.EntryID != entry.Message.ID || got.Generation != page.Generation ||
-				got.UpdatedSequence != entry.Sequence || pos < 0 || !reflect.DeepEqual(got.Part, entry.Message.Parts[pos]) {
+				got.UpdatedSequence != entry.Sequence || got.PartUpdatedSequence != resultSequences[turn] ||
+				pos < 0 || !reflect.DeepEqual(got.Part, entry.Message.Parts[pos]) {
 				t.Fatalf("detail of %q = %+v, %t, %v", entry.Message.ID, got, found, err)
 			}
 		}

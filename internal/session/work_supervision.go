@@ -131,8 +131,15 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	warning := state.QuietWarning != nil && !target.supervisionWarningRecordedAt.Equal(state.QuietWarning.WarnedAt)
 	stop := !target.supervisionStopAt.IsZero() && !now.Before(target.supervisionStopAt)
 	target.mu.Unlock()
-	if m.retryEarlyStopClassification(ctx, target) || changed {
-		m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), settledTurn{})
+	if reclassified := m.retryEarlyStopClassification(ctx, target); reclassified || changed {
+		after := target.Info()
+		if !reclassified && supervisionTurnProgress(before, after) {
+			change := sessionCatalogEventFromInfo(CatalogEventUpserted, after)
+			change.TurnProgress = true
+			m.publishSessionCatalogEvent(change)
+		} else {
+			m.publishLifecycleAttentionTransitionWake(ctx, before, after, settledTurn{})
+		}
 	}
 	m.flushEarlyStopRetry(ctx, target)
 	target.supervisionInspectMu.Unlock()
@@ -222,6 +229,30 @@ func supervisionSourceUnknown(state *SupervisionState) bool {
 		state.Sources,
 		func(source SignalSourceState) bool { return source.State == signalSourceUnknown },
 	)
+}
+
+// The first inspection fills absent sources. Later inspections renew the progress timestamp.
+// Both changes affect only the running row when no other signal or warning enters or leaves.
+func supervisionTurnProgress(before, after *Info) bool {
+	if before.State != StateActive || after.State != StateActive ||
+		BadgeForInfo(before) != BadgeRunning || BadgeForInfo(after) != BadgeRunning ||
+		before.Liveness == nil || before.Liveness.Activity == nil ||
+		after.Liveness == nil || after.Liveness.Activity == nil ||
+		before.Liveness.Activity.TurnID == "" || before.Liveness.Activity.TurnID != after.Liveness.Activity.TurnID ||
+		!sessionAttentionProjectionEqual(attentionProjectionFromInfo(before), attentionProjectionFromInfo(after)) {
+		return false
+	}
+	for _, state := range []*SupervisionState{before.Supervision, after.Supervision} {
+		if state == nil || state.QuietWarning != nil || supervisionNeedsAttention(state) {
+			return false
+		}
+		for _, signal := range state.WorkSignals {
+			if signal.Kind != WorkSignalAgentProgress {
+				return false
+			}
+		}
+	}
+	return len(after.Supervision.WorkSignals) > 0
 }
 
 func supervisionStateEqual(a, b *SupervisionState) bool {

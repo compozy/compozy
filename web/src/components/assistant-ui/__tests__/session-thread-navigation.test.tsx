@@ -561,6 +561,7 @@ describe("SessionThread navigation host", () => {
       land.mockRestore();
     });
     const deferred = createDeferred<Response>();
+    const selected = createDeferred<Response>();
     const fallback = createFetchMock(log, () => searchResponse);
     const requested: string[] = [];
     const details = (sequence: number) =>
@@ -568,7 +569,8 @@ describe("SessionThread navigation host", () => {
         entry_id: "msg-" + sequence,
         epoch: 1,
         generation: 1,
-        updated_sequence: sequence,
+        updated_sequence: sequence === 102 ? 105 : sequence,
+        part_updated_sequence: sequence,
         part: {
           type: "tool-Read",
           toolCallId: "call-" + sequence,
@@ -581,7 +583,7 @@ describe("SessionThread navigation host", () => {
       const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
       if (!url.pathname.startsWith(SESSION_PATH + "/transcript/tools/")) return fallback(input);
       requested.push(url.pathname);
-      return url.pathname.endsWith("call-101") ? deferred.promise : details(102);
+      return url.pathname.endsWith("call-101") ? deferred.promise : selected.promise;
     });
     const sequences = [101, 102];
     searchResponse = {
@@ -602,7 +604,13 @@ describe("SessionThread navigation host", () => {
           ...message.parts[1],
           toolCallId: "call-" + sequence,
           output: undefined,
-          details: { omitted: true, bytes: 6144, outcome: "content", expandable: true },
+          details: {
+            omitted: true,
+            updated_sequence: sequence,
+            bytes: 6144,
+            outcome: "content",
+            expandable: true,
+          },
         },
         message.parts[2],
       ] as unknown as SessionMessage["parts"];
@@ -613,6 +621,27 @@ describe("SessionThread navigation host", () => {
       entries: [HEAD_PAGE.entries[0]!, ...entries, HEAD_PAGE.entries[2]!],
     };
     const { queryClient } = renderNavigationThread({ page });
+    const updateTurn = async (sequence: number) => {
+      const text = "Report progress " + sequence;
+      const next = page.entries.map(entry => {
+        if (entry.start_sequence !== 102) return entry;
+        const parts = [
+          entry.message.parts[0]!,
+          { ...entry.message.parts[1]!, text },
+        ] as SessionMessage["parts"];
+        return { ...entry, sequence, message: { ...entry.message, parts } };
+      });
+      await act(async () => {
+        queryClient.setQueryData<SessionTranscriptData>(
+          sessionKeys.transcript(WORKSPACE_ID, SESSION_ID),
+          {
+            pageParams: [undefined],
+            pages: [{ ...page, entries: next, cursor: sequence, max_sequence: sequence }],
+          }
+        );
+      });
+      await screen.findByText(text);
+    };
     await screen.findByText("Ship it.");
     pressFindShortcut();
     await user.type(await screen.findByTestId("session-find-input"), "ledger");
@@ -622,8 +651,15 @@ describe("SessionThread navigation host", () => {
     expect(screen.getByTestId("session-find-count")).toHaveTextContent("1 of 2");
     expect(land).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
-    expect(await screen.findByTestId("tool-matched-field")).toHaveTextContent("ledger hit 102");
+    await waitFor(() => expect(requested).toHaveLength(2));
+    await updateTurn(104);
+    expect(land).not.toHaveBeenCalled();
+    selected.resolve(details(102));
+    const field = await screen.findByTestId("tool-matched-field");
+    expect(field).toHaveTextContent("ledger hit 102");
     await waitFor(() => expect(land).toHaveBeenCalledTimes(1));
+    await updateTurn(106);
+    expect(screen.getByTestId("tool-matched-field")).toBe(field);
     await act(async () => {
       deferred.resolve(details(101));
       await deferred.promise;

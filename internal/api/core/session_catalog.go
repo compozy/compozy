@@ -26,17 +26,6 @@ type sessionRowParts struct {
 	capabilities bool
 }
 
-// RegisterSessionCatalogRoutes registers the global list and its related reads on HTTP and UDS.
-func RegisterSessionCatalogRoutes(sessions gin.IRouter, handlers *BaseHandlers) {
-	sessions.GET("", handlers.ListSessions)
-	sessions.GET("/facets", handlers.ListSessionFacets)
-	sessions.GET("/rows", handlers.ListSessionRows)
-	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
-	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
-	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
-	sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
-}
-
 // ListSessions returns one bounded page from the shared public session catalog.
 func (h *BaseHandlers) ListSessions(c *gin.Context) {
 	h.listSessionCatalog(c, false)

@@ -26,6 +26,7 @@
             },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4267,
                 "outcome": "content",
                 "expandable": true,
@@ -58,6 +59,7 @@
             },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 8492,
                 "outcome": "content",
                 "expandable": true,
@@ -90,6 +92,7 @@
             "input": { "command": "pwd" },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4206,
                 "outcome": "content",
                 "expandable": true,
@@ -114,7 +117,13 @@
             "toolCallId": "call-read",
             "state": "output-available",
             "input": { "file_path": "README.md" },
-            "details": { "omitted": true, "bytes": 4186, "outcome": "content", "expandable": true }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4186,
+                "outcome": "content",
+                "expandable": true
+            }
         }
     },
     {
@@ -134,7 +143,13 @@
             "toolCallId": "call-search",
             "state": "output-available",
             "input": { "pattern": "needle", "path": "src" },
-            "details": { "omitted": true, "bytes": 4195, "outcome": "content", "expandable": true }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4195,
+                "outcome": "content",
+                "expandable": true
+            }
         }
     },
     {
@@ -154,7 +169,13 @@
             "toolCallId": "call-web",
             "state": "output-available",
             "input": { "url": "https://example.org" },
-            "details": { "omitted": true, "bytes": 4186, "outcome": "content", "expandable": true }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4186,
+                "outcome": "content",
+                "expandable": true
+            }
         }
     },
     {
@@ -187,6 +208,7 @@
             "input": { "title": "Build", "command": "make" },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4281,
                 "outcome": "content",
                 "expandable": true,
@@ -231,6 +253,7 @@
             "input": { "tab_id": "brw_a1" },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4350,
                 "outcome": "content",
                 "expandable": true,
@@ -319,6 +342,7 @@
             "input": { "file_path": "test.png" },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4251,
                 "outcome": "content",
                 "expandable": true,
@@ -353,6 +377,7 @@
             "errorText": "Permission denied",
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4188,
                 "outcome": "failed",
                 "expandable": true,
@@ -377,7 +402,13 @@
             "toolCallId": "call-external",
             "state": "output-available",
             "input": { "id": 12 },
-            "details": { "omitted": true, "bytes": 4167, "outcome": "content", "expandable": true }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4167,
+                "outcome": "content",
+                "expandable": true
+            }
         }
     },
     {
@@ -399,6 +430,7 @@
             "input": { "command": "unknown" },
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 4190,
                 "outcome": "failed",
                 "expandable": true,
@@ -424,7 +456,13 @@
             "toolCallId": "call-stdout",
             "state": "output-available",
             "input": { "command": "cat log" },
-            "details": { "omitted": true, "bytes": 4190, "outcome": "content", "expandable": true }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4190,
+                "outcome": "content",
+                "expandable": true
+            }
         }
     },
     {
@@ -444,7 +482,13 @@
             "toolCallId": "call-empty",
             "state": "output-available",
             "input": { "command": "true" },
-            "details": { "omitted": true, "bytes": 4159, "outcome": "empty", "expandable": true }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4159,
+                "outcome": "empty",
+                "expandable": true
+            }
         }
     },
     {
@@ -469,6 +513,7 @@
             "toolTarget": "long command",
             "details": {
                 "omitted": true,
+                "updated_sequence": 1,
                 "bytes": 41018,
                 "outcome": "content",
                 "expandable": true,
@@ -492,7 +537,13 @@
             "toolCallId": "call-read-without-output",
             "state": "output-available",
             "input": { "file_path": "x.go" },
-            "details": { "omitted": true, "bytes": 4130, "outcome": "empty", "expandable": false }
+            "details": {
+                "omitted": true,
+                "updated_sequence": 1,
+                "bytes": 4130,
+                "outcome": "empty",
+                "expandable": false
+            }
         }
     },
     {

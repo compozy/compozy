@@ -5,6 +5,10 @@ The session manager adds live data after the reader applies the requested scope.
 SQLite handles text search, label filters, label order and annotation filters.
 It also handles reads during startup, after load errors and after three unsuccessful attempts to read a stable revision.
 
+The loader counts all saved sessions before it reads their data in the same SQLite transaction.
+Above 50,000 sessions, the daemon releases the snapshot and uses SQL for every catalog read.
+A new commit or the periodic audit lets the loader check the limit again.
+
 ## How a write reaches readers
 
 1. Each writer connection records the session and worktree IDs that its transaction changes.

@@ -430,7 +430,7 @@ func (read transcriptRead) entry(
 	markerJSON sql.NullString,
 ) (transcript.Entry, error) {
 	load := func(ctx context.Context) (transcript.Entry, error) {
-		message, err := stored.decodeWithDetails(ctx, queries, read.details)
+		message, err := stored.decodeWithDetails(ctx, queries, read.details, startSequence)
 		if err != nil {
 			return transcript.Entry{}, err
 		}

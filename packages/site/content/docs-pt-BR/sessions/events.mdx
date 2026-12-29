@@ -275,7 +275,10 @@ GET /api/workspaces/ws-1/sessions/sess-1/transcript/tools/call-7?entry_id=msg-42
 
 Para uma sessão Global, use `/api/sessions/{session_id}/transcript/tools/{tool_call_id}` com a mesma consulta.
 A rota exige o mesmo acesso da transcrição.
-Use `part` somente se `entry_id`, `epoch`, `generation` e `updated_sequence` ainda corresponderem à entrada exibida.
+Confira os IDs da entrada e da chamada de ferramenta, a época e a geração antes de usar `part`.
+Compare `part_updated_sequence` com `details.updated_sequence` na ferramenta exibida.
+Um novo texto pode alterar a sequência da entrada sem alterar essa ferramenta.
+Se a ferramenta não tiver revisão, compare `updated_sequence` com a sequência da entrada.
 Sem `entry_id`, a rota retorna HTTP 400 com `entry_id_required`.
 Se a chamada ou a entrada não existir, a rota retorna HTTP 404 com `tool_call_not_found`, inclusive após um retrocesso.
 

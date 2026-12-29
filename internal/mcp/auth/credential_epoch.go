@@ -1,6 +1,6 @@
 package auth
 
-// CredentialEpoch identifies the committed grant. A token renewal and a pending login keep the epoch.
+// CredentialEpoch identifies the committed grant. Renewals with the same scopes keep the epoch.
 type CredentialEpoch struct {
 	target     *targetMutationGeneration
 	generation uint64
@@ -20,6 +20,24 @@ func (g *MutationGeneration) CredentialEpoch(target Target) (CredentialEpoch, er
 }
 
 func (e CredentialEpoch) Generation() uint64 { return e.generation }
+
+// AfterRefresh accepts only the direct successor that this renewal committed for the same target.
+// A status read after waiting for another caller never conveys that caller's grant.
+func (e CredentialEpoch) AfterRefresh(status Status) (CredentialEpoch, error) {
+	next := status.replacementEpoch
+	if e.target != nil && next.target != nil {
+		if next.target != e.target || next.generation != e.generation+1 {
+			return e, ErrTokenMutationStale
+		}
+		e = next
+	}
+	unlock, current := e.LockCurrent()
+	if !current {
+		return e, ErrTokenMutationStale
+	}
+	unlock()
+	return e, nil
+}
 
 // LockCurrent takes the target lock before a discovery table or session pool lock.
 func (e CredentialEpoch) LockCurrent() (func(), bool) {

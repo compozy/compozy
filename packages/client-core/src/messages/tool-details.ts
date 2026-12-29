@@ -17,6 +17,7 @@ export interface ToolEntryRevision {
   entryId: string;
   epoch: number;
   generation: number;
+  /** Revision of this tool part, independent of subsequent events in its turn. */
   sequence: number;
 }
 
@@ -57,6 +58,7 @@ export function toolCardDetails(value: unknown): ToolCardDetails | undefined {
     bytes,
     outcome,
     expandable,
+    updated_sequence: count(value.updated_sequence) || undefined,
     additions: count(value.additions),
     deletions: count(value.deletions),
     input_shortened: Array.isArray(value.input_shortened)

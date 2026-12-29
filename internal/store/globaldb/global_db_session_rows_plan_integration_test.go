@@ -52,24 +52,30 @@ func (c *catalogConn) QueryContext(ctx context.Context, query string, args []dri
 	return c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
 }
 
+func recordingCatalogReader(t *testing.T, db *GlobalDB) (*SessionRepo, *catalogConnector) {
+	t.Helper()
+	connector, err := store.NewSQLiteConnector(db.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &catalogConnector{Connector: connector}
+	reader := sql.OpenDB(log)
+	reader.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := reader.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	repo := &SessionRepo{repoBase: newRepoBase(db.db, reader, db.now, &db.closed)}
+	return repo, log
+}
+
 func TestSessionRowDependencies(t *testing.T) {
 	t.Parallel()
 	t.Run("Should track every source of the SQL readers and of both snapshot queries", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
-		connector, err := store.NewSQLiteConnector(db.Path())
-		if err != nil {
-			t.Fatal(err)
-		}
-		log := &catalogConnector{Connector: connector}
-		reader := sql.OpenDB(log)
-		reader.SetMaxOpenConns(1)
-		t.Cleanup(func() {
-			if err := reader.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		repo := &SessionRepo{repoBase: newRepoBase(db.db, reader, db.now, &db.closed)}
+		repo, log := recordingCatalogReader(t, db)
 		captureCatalogReaders(t, repo)
 		checkCatalogTables(t, db, log.statements)
 		log.statements = nil
@@ -82,6 +88,51 @@ func TestSessionRowDependencies(t *testing.T) {
 			}
 		}
 		checkCatalogTables(t, db, log.statements)
+	})
+	t.Run("Should count all sessions before either loader projects an oversized catalog", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspace := registerSessionForGlobalTests(t, db, "visible")
+		ctx := t.Context()
+		repo, log := recordingCatalogReader(t, db)
+		// The workspace contains only one row. The memory limit includes the other scopes.
+		const bulk = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+ INSERT INTO sessions(id,profile_id,scope,workspace_id,agent_name,state,created_at,updated_at)
+ SELECT printf('other-%d',i),?,'global','','coder','stopped','2026-12-28T00:00:00Z','2026-12-28T00:00:00Z' FROM n`
+		if _, err := db.db.ExecContext(ctx, bulk, 49_999, store.DefaultProfileID); err != nil {
+			t.Fatal(err)
+		}
+		delta := sessionrows.Change{SessionIDs: []string{"visible"}}
+		result, err := repo.LoadSessionRows(ctx, func() (sessionrows.Change, bool) { return delta, true })
+		if err != nil || result.OverLimit || len(result.Sessions) != 1 || result.Sessions[0].ID != "visible" {
+			t.Fatalf("50,000 rows: overflow=%t loaded=%d err=%v", result.OverLimit, len(result.Sessions), err)
+		}
+		registerLayoutSession(ctx, t, db, workspace, "extra")
+		for _, change := range []sessionrows.Change{delta, {All: true}} {
+			log.statements = nil
+			rows, err := repo.LoadSessionRows(ctx, func() (sessionrows.Change, bool) { return change, true })
+			if err != nil || !rows.OverLimit || len(rows.Sessions) != 0 || len(log.statements) != 1 {
+				t.Fatalf("50,001 rows: all=%t overflow=%t loaded=%d statements=%d err=%v", change.All,
+					rows.OverLimit, len(rows.Sessions), len(log.statements), err)
+			}
+		}
+		f := newSavedCatalog(t, db, workspace)
+		if f.reads.Supports(f.q) {
+			t.Fatal("an oversized catalog advertised memory support")
+		}
+		page, err := f.reads.PageSessions(ctx, f.q)
+		if err != nil || page.Total != 2 || f.probe.pages != 1 {
+			t.Fatalf("SQL page=%+v calls=%d err=%v", page, f.probe.pages, err)
+		}
+		facets, err := f.reads.SessionCatalogFacets(ctx, f.q)
+		if err != nil || facets.Facets.All != 2 || f.probe.facets != 1 {
+			t.Fatalf("SQL facets=%+v calls=%d err=%v", facets, f.probe.facets, err)
+		}
+		parents, err := f.reads.SessionCatalogAncestors(ctx, f.q, []string{"visible"})
+		if err != nil || len(parents) != 1 || parents[0].ID != "visible" || f.probe.ancestors != 1 ||
+			f.loader.loads != 1 {
+			t.Fatalf("SQL ancestors=%+v calls=%d loads=%d err=%v", parents, f.probe.ancestors, f.loader.loads, err)
+		}
 	})
 }
 

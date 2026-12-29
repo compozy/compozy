@@ -15,6 +15,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/tools"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -150,6 +151,146 @@ func testSavedCatalogLiveCall(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type scopeRenewalFixture struct {
+	issuer     *mcpfixture.OAuthHTTPServer
+	generation *mcpauth.MutationGeneration
+	executor   *CallExecutor
+	provider   *tools.MCPProvider
+	source     tools.SourceRef
+	target     mcpauth.Target
+	requests   chan http.Header
+}
+
+func newScopeRenewalFixture(t *testing.T, replace bool) *scopeRenewalFixture {
+	t.Helper()
+	f := &scopeRenewalFixture{
+		generation: mcpauth.NewMutationGeneration(),
+		source:     tools.SourceRef{Kind: tools.SourceMCP, Owner: "fixture", RawServerName: "fixture"},
+		target:     userMCPExecutorTarget("fixture"),
+		requests:   make(chan http.Header, 8),
+	}
+	peer := newFakeSDKServer(nil)
+	peer.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if method == mcpToolsListMethod || method == mcpToolsCallMethod {
+				f.requests <- request.GetExtra().Header.Clone()
+			}
+			return next(ctx, method, request)
+		}
+	})
+	server := httptest.NewServer(sdk.NewStreamableHTTPHandler(
+		func(*http.Request) *sdk.Server { return peer }, &sdk.StreamableHTTPOptions{JSONResponse: true},
+	))
+	t.Cleanup(server.Close)
+	resource := server.URL + "/mcp"
+	f.issuer = mcpfixture.StartOAuthHTTP(t, mcpfixture.MustNew(mcpfixture.ProfileModern2026),
+		mcpfixture.OAuthConfig{ResourceURL: resource, TokenResponseScope: "tools.read"})
+	cfg := authEnabledServer("fixture", config.MCPServerTransportHTTP, resource)
+	cfg.Auth.IssuerURL = f.issuer.Endpoints.IssuerURL
+	store := newMemoryTokenStore()
+	token := mcpauth.TokenRecord{
+		Target: f.target, DefinitionFingerprint: definitionFingerprint(t, f.target, cfg),
+		Issuer: cfg.Auth.IssuerURL, ClientID: cfg.Auth.ClientID,
+		Scopes: []string{"tools.read", "tools.write"}, AccessToken: "initial-access",
+		RefreshToken: mcpfixture.RefreshToken, TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour),
+	}
+	if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+	pool := NewRemoteSessionPool(time.Hour, nil)
+	t.Cleanup(func() {
+		if err := pool.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	// The final network authorization runs after the commit and before Refresh returns.
+	authorize := func(ctx context.Context, _ mcpauth.ServerConfig) error {
+		epoch, err := f.generation.CredentialEpoch(f.target)
+		if err != nil || !replace || epoch.Generation() != 1 {
+			return err
+		}
+		committed, err := f.generation.CommitAndAdvanceIfCurrent(f.target, 1, func() error {
+			token.AccessToken = "replacement-access"
+			return store.SaveMCPAuthToken(ctx, token)
+		})
+		if err != nil || !committed {
+			t.Errorf("replacement login failed: %v", err)
+		}
+		return err
+	}
+	f.executor = newTestMCPExecutor(t, cfg, WithAuthMutationGeneration(f.generation), WithTokenStore(store),
+		WithRemoteSessionPool(pool), WithAuthNetworkAuthorization(authorize))
+	f.provider, _ = savedCatalogRegistry(t, f.executor, f.source)
+	return f
+}
+
+func (f *scopeRenewalFixture) request(ctx context.Context, method string) (bool, error) {
+	if method == mcpToolsListMethod {
+		if _, err := f.provider.CheckMCPSource(ctx, f.source, nil); err != nil {
+			return false, err
+		}
+		list, err := f.provider.List(tools.WithCachedMCPProjection(ctx), tools.Scope{})
+		return len(list) == 1 && list[0].ID == "mcp__fixture__echo", err
+	}
+	result, err := f.executor.CallTool(ctx, f.source, tools.MCPToolCallRequest{
+		ToolID:      "mcp__fixture__echo",
+		RawToolName: "echo",
+		SessionID:   "bound",
+		Input:       json.RawMessage(`{"message":"ok"}`),
+	})
+	return len(result.Content) > 0 && result.Content[0].Text == "echo: ok", err
+}
+
+func testScopeRenewal(t *testing.T) {
+	for _, method := range []string{mcpToolsListMethod, mcpToolsCallMethod} {
+		for _, change := range []string{"renewal", "another login"} {
+			t.Run("Should fence "+method+" after "+change, func(t *testing.T) {
+				t.Parallel()
+				replace := change == "another login"
+				f := newScopeRenewalFixture(t, replace)
+				if ok, err := f.request(t.Context(), method); err != nil || !ok || len(f.requests) != 1 {
+					t.Fatalf("first request = %t, %v, received %d", ok, err, len(f.requests))
+				}
+				initial := <-f.requests
+				if err := f.generation.RejectIfCurrent(f.target, 0); err != nil {
+					t.Fatal(err)
+				}
+				ok, requestErr := f.request(t.Context(), method)
+				epoch, err := f.generation.CredentialEpoch(f.target)
+				if err != nil || len(f.issuer.Requests().Token) != 1 {
+					t.Fatalf("expected exactly one OAuth refresh: %v", err)
+				}
+				if replace {
+					if epoch.Generation() != 2 || ok || len(f.requests) != 0 {
+						t.Fatalf(
+							"superseded request = %t, %v, grant %d, received %d",
+							ok,
+							requestErr,
+							epoch.Generation(),
+							len(f.requests),
+						)
+					}
+					return
+				}
+				if epoch.Generation() != 1 || requestErr != nil || !ok || len(f.requests) != 1 {
+					t.Fatalf(
+						"renewed request = %t, %v, grant %d, received %d",
+						ok,
+						requestErr,
+						epoch.Generation(),
+						len(f.requests),
+					)
+				}
+				next := <-f.requests
+				if next.Get("Authorization") != "Bearer "+mcpfixture.AccessToken || next.Get("Mcp-Session-Id") == "" ||
+					next.Get("Mcp-Session-Id") == initial.Get("Mcp-Session-Id") {
+					t.Fatal("scope renewal did not open a new session with the new token")
+				}
+			})
+		}
 	}
 }
 

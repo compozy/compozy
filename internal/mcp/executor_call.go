@@ -75,7 +75,7 @@ func (e *CallExecutor) CallTool(
 		}
 		e.runtimeHealth.RecordSuccess(healthObservation)
 	}()
-	if e.remoteSessions != nil && resolved.Server.EffectiveTransport() == compozyconfig.MCPServerTransportHTTP {
+	if e.authGeneration != nil && resolved.Server.EffectiveTransport() == compozyconfig.MCPServerTransportHTTP {
 		if _, targetErr := resolved.Target.Key(); targetErr == nil {
 			resolved.credentialEpoch, err = e.authGeneration.CredentialEpoch(resolved.Target)
 			if err != nil {

@@ -236,18 +236,28 @@ func (g *MutationGeneration) CommitAndAdvanceIfCurrent(
 	expected uint64,
 	commit func() error,
 ) (bool, error) {
+	epoch, err := g.replaceGrant(target, expected, commit)
+	return epoch.target != nil, err
+}
+
+// Capture the new grant under the commit lock. A later login can replace it before the caller resumes.
+func (g *MutationGeneration) replaceGrant(
+	target Target,
+	expected uint64,
+	commit func() error,
+) (CredentialEpoch, error) {
 	generation, err := g.forTarget(target)
 	if err != nil {
-		return false, err
+		return CredentialEpoch{}, err
 	}
 	generation.mu.Lock()
 	defer generation.mu.Unlock()
 	if generation.value != expected {
-		return false, nil
+		return CredentialEpoch{}, nil
 	}
 	g.beforeGrantChange(target)
 	if err := commit(); err != nil {
-		return false, err
+		return CredentialEpoch{}, err
 	}
 	generation.remoteRejected = false
 	generation.refreshFailure = nil
@@ -256,7 +266,7 @@ func (g *MutationGeneration) CommitAndAdvanceIfCurrent(
 	generation.credentialRevision++
 	g.revision.Add(1)
 	g.grantChanged(target, generation)
-	return true, nil
+	return CredentialEpoch{target: generation, generation: generation.grant}, nil
 }
 
 func (g *MutationGeneration) forTarget(target Target) (*targetMutationGeneration, error) {

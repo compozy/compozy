@@ -108,13 +108,14 @@ func (q *Queries) GetReplySourceEntryKey(ctx context.Context, id string) (string
 }
 
 const getTranscriptDetailEntry = `-- name: GetTranscriptDetailEntry :one
-SELECT entry_key, updated_sequence, message_json, part_count
+SELECT entry_key, start_sequence, updated_sequence, message_json, part_count
 FROM transcript_entries
 WHERE message_id = CAST(?1 AS TEXT) AND message_json IS NOT NULL
 `
 
 type GetTranscriptDetailEntryRow struct {
 	EntryKey        string         `json:"entry_key"`
+	StartSequence   int64          `json:"start_sequence"`
 	UpdatedSequence int64          `json:"updated_sequence"`
 	MessageJson     sql.NullString `json:"message_json"`
 	PartCount       int64          `json:"part_count"`
@@ -125,6 +126,7 @@ func (q *Queries) GetTranscriptDetailEntry(ctx context.Context, messageID string
 	var i GetTranscriptDetailEntryRow
 	err := row.Scan(
 		&i.EntryKey,
+		&i.StartSequence,
 		&i.UpdatedSequence,
 		&i.MessageJson,
 		&i.PartCount,
@@ -313,7 +315,7 @@ func (q *Queries) LastTranscriptUpdate(ctx context.Context) (int64, error) {
 }
 
 const listChangedTranscriptEntryParts = `-- name: ListChangedTranscriptEntryParts :many
-SELECT p.part_index, p.field, p.content, p.content_encoding FROM transcript_entry_parts AS p
+SELECT p.part_index, p.field, p.content, p.content_encoding, p.updated_sequence FROM transcript_entry_parts AS p
 WHERE p.entry_key = ?1 AND EXISTS (
     SELECT 1 FROM transcript_entry_parts AS prior
     WHERE prior.entry_key = ?1 AND prior.updated_sequence <= ?2
@@ -335,6 +337,7 @@ type ListChangedTranscriptEntryPartsRow struct {
 	Field           int64  `json:"field"`
 	Content         string `json:"content"`
 	ContentEncoding int64  `json:"content_encoding"`
+	UpdatedSequence int64  `json:"updated_sequence"`
 }
 
 // Fetch the header and fields of each changed part, plus only its new text.
@@ -354,6 +357,7 @@ func (q *Queries) ListChangedTranscriptEntryParts(ctx context.Context, arg ListC
 			&i.Field,
 			&i.Content,
 			&i.ContentEncoding,
+			&i.UpdatedSequence,
 		); err != nil {
 			return nil, err
 		}
@@ -769,7 +773,7 @@ func (q *Queries) ListTranscriptCostEntryKeysForUpgrade(ctx context.Context) ([]
 }
 
 const listTranscriptDetailFields = `-- name: ListTranscriptDetailFields :many
-SELECT part_index, field, content, content_encoding
+SELECT part_index, field, content, content_encoding, updated_sequence
 FROM transcript_entry_parts
 WHERE entry_key = ?1 AND part_index = ?2
 ORDER BY field, sequence
@@ -785,6 +789,7 @@ type ListTranscriptDetailFieldsRow struct {
 	Field           int64  `json:"field"`
 	Content         string `json:"content"`
 	ContentEncoding int64  `json:"content_encoding"`
+	UpdatedSequence int64  `json:"updated_sequence"`
 }
 
 func (q *Queries) ListTranscriptDetailFields(ctx context.Context, arg ListTranscriptDetailFieldsParams) ([]ListTranscriptDetailFieldsRow, error) {
@@ -801,6 +806,7 @@ func (q *Queries) ListTranscriptDetailFields(ctx context.Context, arg ListTransc
 			&i.Field,
 			&i.Content,
 			&i.ContentEncoding,
+			&i.UpdatedSequence,
 		); err != nil {
 			return nil, err
 		}
@@ -1053,7 +1059,7 @@ func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTr
 }
 
 const listTranscriptEntryPartResult = `-- name: ListTranscriptEntryPartResult :many
-SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+SELECT part_index, field, content, content_encoding, updated_sequence FROM transcript_entry_parts
 WHERE entry_key = ?1 AND part_index = ?2
   AND field IN (?3, ?4)
 ORDER BY field
@@ -1071,6 +1077,7 @@ type ListTranscriptEntryPartResultRow struct {
 	Field           int64  `json:"field"`
 	Content         string `json:"content"`
 	ContentEncoding int64  `json:"content_encoding"`
+	UpdatedSequence int64  `json:"updated_sequence"`
 }
 
 // The other parts of a long turn stay unread.
@@ -1093,6 +1100,7 @@ func (q *Queries) ListTranscriptEntryPartResult(ctx context.Context, arg ListTra
 			&i.Field,
 			&i.Content,
 			&i.ContentEncoding,
+			&i.UpdatedSequence,
 		); err != nil {
 			return nil, err
 		}
@@ -1108,7 +1116,7 @@ func (q *Queries) ListTranscriptEntryPartResult(ctx context.Context, arg ListTra
 }
 
 const listTranscriptEntryParts = `-- name: ListTranscriptEntryParts :many
-SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+SELECT part_index, field, content, content_encoding, updated_sequence FROM transcript_entry_parts
 WHERE entry_key = ?1
 ORDER BY part_index, field, sequence
 `
@@ -1118,6 +1126,7 @@ type ListTranscriptEntryPartsRow struct {
 	Field           int64  `json:"field"`
 	Content         string `json:"content"`
 	ContentEncoding int64  `json:"content_encoding"`
+	UpdatedSequence int64  `json:"updated_sequence"`
 }
 
 func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string) ([]ListTranscriptEntryPartsRow, error) {
@@ -1134,6 +1143,7 @@ func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string)
 			&i.Field,
 			&i.Content,
 			&i.ContentEncoding,
+			&i.UpdatedSequence,
 		); err != nil {
 			return nil, err
 		}

@@ -18,33 +18,35 @@ type ToolDetailReader interface {
 	TranscriptToolDetail(ctx context.Context, entryID, toolCallID string) (ToolDetail, bool, error)
 }
 
-// ToolDetail binds the complete part to the exact entry revision.
+// ToolDetail identifies the entry and part revisions of a complete tool call.
 type ToolDetail struct {
-	EntryID         string        `json:"entry_id"`
-	Epoch           int64         `json:"epoch"`
-	Generation      int64         `json:"generation"`
-	UpdatedSequence int64         `json:"updated_sequence"`
-	Part            UIMessagePart `json:"part"`
+	EntryID             string        `json:"entry_id"`
+	Epoch               int64         `json:"epoch"`
+	Generation          int64         `json:"generation"`
+	UpdatedSequence     int64         `json:"updated_sequence"`
+	PartUpdatedSequence int64         `json:"part_updated_sequence"`
+	Part                UIMessagePart `json:"part"`
 }
 
 // ToolCardDetails preserves the facts of an omitted tool result.
 type ToolCardDetails struct {
-	Omitted        bool           `json:"omitted"`
-	Bytes          int            `json:"bytes"`
-	Outcome        string         `json:"outcome"`
-	InputShortened []string       `json:"input_shortened,omitempty"`
-	Additions      *int           `json:"additions,omitempty"`
-	Deletions      *int           `json:"deletions,omitempty"`
-	Files          []ToolCardFile `json:"files,omitempty"`
-	Page           *ToolCardPage  `json:"page,omitempty"`
-	ExitCode       *int           `json:"exit_code,omitempty"`
-	TerminalID     string         `json:"terminal_id,omitempty"`
-	DurationMS     *float64       `json:"duration_ms,omitempty"`
-	Signal         string         `json:"signal,omitempty"`
-	StillRunning   *bool          `json:"still_running,omitempty"`
-	Error          string         `json:"error,omitempty"`
-	Images         []ToolImageRef `json:"images,omitempty"`
-	Expandable     bool           `json:"expandable"`
+	UpdatedSequence int64          `json:"updated_sequence,omitzero"`
+	Omitted         bool           `json:"omitted"`
+	Bytes           int            `json:"bytes"`
+	Outcome         string         `json:"outcome"`
+	InputShortened  []string       `json:"input_shortened,omitempty"`
+	Additions       *int           `json:"additions,omitempty"`
+	Deletions       *int           `json:"deletions,omitempty"`
+	Files           []ToolCardFile `json:"files,omitempty"`
+	Page            *ToolCardPage  `json:"page,omitempty"`
+	ExitCode        *int           `json:"exit_code,omitempty"`
+	TerminalID      string         `json:"terminal_id,omitempty"`
+	DurationMS      *float64       `json:"duration_ms,omitempty"`
+	Signal          string         `json:"signal,omitempty"`
+	StillRunning    *bool          `json:"still_running,omitempty"`
+	Error           string         `json:"error,omitempty"`
+	Images          []ToolImageRef `json:"images,omitempty"`
+	Expandable      bool           `json:"expandable"`
 }
 
 // ToolCardFile reports the line counts for a file that the tool changed.

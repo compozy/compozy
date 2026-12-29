@@ -59066,6 +59066,10 @@
           },
           "terminal_id": {
             "type": "string"
+          },
+          "updated_sequence": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -59287,6 +59291,10 @@
           "part": {
             "$ref": "#/components/schemas/UIMessagePart"
           },
+          "part_updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
           "updated_sequence": {
             "format": "int64",
             "type": "integer"
@@ -59297,6 +59305,7 @@
           "epoch",
           "generation",
           "part",
+          "part_updated_sequence",
           "updated_sequence"
         ],
         "type": "object"

@@ -536,14 +536,19 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
     const url = new URL(request.url());
     if (url.pathname.startsWith(`${api}/transcript/tools/`)) reads.push(url.pathname);
   });
-  const pageResponse = page.waitForResponse(response => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === `${api}/transcript` && url.searchParams.get("tool_details") === "reference"
+  // The first page must omit the payloads. A later refetch cannot repair a full initial read.
+  const pageResponse = page
+    .waitForEvent("framenavigated", frame => frame === page.mainFrame())
+    .then(() =>
+      page.waitForResponse(response => new URL(response.url()).pathname === `${api}/transcript`)
     );
-  });
   await page.reload({ waitUntil: "domcontentloaded" });
-  const transcript = await (await pageResponse).json();
+  const response = await pageResponse;
+  const params = new URL(response.url()).searchParams;
+  expect(params.get("tool_details")).toBe("reference");
+  expect(params.get("tool_images")).toBe("reference");
+  expect(response.ok()).toBe(true);
+  const transcript = await response.json();
   expect(
     transcript.entries.flatMap((entry: { message: { parts: unknown[] } }) => entry.message.parts)
   ).toEqual(

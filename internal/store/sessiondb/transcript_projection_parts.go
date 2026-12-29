@@ -130,13 +130,14 @@ type projectedMessage struct {
 }
 
 func (m projectedMessage) decode(ctx context.Context, queries *sqlcgen.Queries) (transcript.UIMessage, error) {
-	return m.decodeWithDetails(ctx, queries, transcript.DetailInline)
+	return m.decodeWithDetails(ctx, queries, transcript.DetailInline, 0)
 }
 
 func (m projectedMessage) decodeWithDetails(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	details transcript.DetailMode,
+	startSequence int64,
 ) (transcript.UIMessage, error) {
 	var message transcript.UIMessage
 	if !m.raw.Valid {
@@ -151,7 +152,7 @@ func (m projectedMessage) decodeWithDetails(
 	}
 	if m.parts == 0 {
 		if details == transcript.DetailReference {
-			projectedCards{}.apply(message.Parts)
+			projectedCards{}.apply(message.Parts, nil, startSequence)
 		}
 		return message, nil
 	}
@@ -170,7 +171,7 @@ func (m projectedMessage) decodeWithDetails(
 	if err != nil {
 		return message, fmt.Errorf("%w: decode message %q parts: %v", transcript.ErrProjectionCorrupt, m.key, err)
 	}
-	cards.apply(message.Parts)
+	cards.apply(message.Parts, rows, startSequence)
 	return message, nil
 }
 

@@ -43,12 +43,15 @@ Check the capabilities of the selected computer. Older daemons can serve full li
 A cache hit cannot grant access. The row reader uses committed revisions and falls back to SQL on an unstable snapshot.
 A rollback can cause an extra read. It must never expose an uncommitted row.
 A shared fact or more than 500 changed IDs triggers a complete load.
+Above 50,000 saved sessions the reader releases the snapshot and uses SQL. It checks the size again after a change.
 Time-sensitive filters use the time of the read.
 
 The history cache separates sessions, epochs, generations, entry revisions and detail modes.
 A page query still selects the entries. A rewind, clear or deletion invalidates prior history.
 A closed card can retain short input fields up to 512 bytes each.
-The app discards a late detail response when the selection or revision changes.
+Use `details.updated_sequence` to identify a tool revision. Match it with `part_updated_sequence` in the detail response.
+An update to another part can change the entry sequence while the tool revision stays the same.
+The app discards a late detail response when the selection or tool revision changes.
 
 ## Latency and resource limits
 

@@ -218,22 +218,23 @@ type ClientRegistration struct {
 
 // Status is the token-redacted state used by CLI and settings APIs.
 type Status struct {
-	renewalDue   bool
-	Owner        string      `json:"owner"`
-	ServerName   string      `json:"server_name"`
-	Scope        Scope       `json:"scope"`
-	WorkspaceID  string      `json:"workspace_id,omitempty"`
-	Status       StatusValue `json:"status"`
-	RemoteURL    string      `json:"remote_url,omitempty"`
-	AuthType     string      `json:"auth_type,omitempty"`
-	ClientID     string      `json:"client_id,omitempty"`
-	Issuer       string      `json:"issuer,omitempty"`
-	Scopes       []string    `json:"scopes,omitempty"`
-	ExpiresAt    *time.Time  `json:"expires_at,omitempty"`
-	UpdatedAt    *time.Time  `json:"updated_at,omitempty"`
-	Refreshable  bool        `json:"refreshable"`
-	TokenPresent bool        `json:"token_present"`
-	Diagnostic   string      `json:"diagnostic,omitempty"`
+	replacementEpoch CredentialEpoch
+	renewalDue       bool
+	Owner            string      `json:"owner"`
+	ServerName       string      `json:"server_name"`
+	Scope            Scope       `json:"scope"`
+	WorkspaceID      string      `json:"workspace_id,omitempty"`
+	Status           StatusValue `json:"status"`
+	RemoteURL        string      `json:"remote_url,omitempty"`
+	AuthType         string      `json:"auth_type,omitempty"`
+	ClientID         string      `json:"client_id,omitempty"`
+	Issuer           string      `json:"issuer,omitempty"`
+	Scopes           []string    `json:"scopes,omitempty"`
+	ExpiresAt        *time.Time  `json:"expires_at,omitempty"`
+	UpdatedAt        *time.Time  `json:"updated_at,omitempty"`
+	Refreshable      bool        `json:"refreshable"`
+	TokenPresent     bool        `json:"token_present"`
+	Diagnostic       string      `json:"diagnostic,omitempty"`
 	// LastRefreshFailure is the latest failed renewal of the current grant, if any.
 	LastRefreshFailure *RefreshFailure `json:"last_refresh_failure,omitempty"`
 	// Inherited reports that the requested scope has no own definition and this status belongs

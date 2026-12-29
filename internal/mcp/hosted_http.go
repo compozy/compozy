@@ -130,10 +130,7 @@ func (h *hostedHTTPServer) connect() {
 	)
 	h.server = server
 	bind.Tools, bind.Catalog = nil, tools.AdvertisedCatalog{}
-	h.handler = sdkmcp.NewStreamableHTTPHandler(
-		func(*http.Request) *sdkmcp.Server { return server },
-		&sdkmcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true},
-	)
+	h.handler = mcpbridge.NewStatelessHandler(server, nil)
 	h.inflight.Go(func() {
 		streamHostedProjectionCatalog(h.ctx, client, server, bind, catalog)
 	})
@@ -150,7 +147,7 @@ func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A partial body cannot bind. The listener owns its read timeout and closes it on exit.
-	request, err := hostedHTTPRequest(w, r)
+	requestID, err := hostedHTTPRequest(w, r)
 	if err != nil {
 		status := http.StatusBadRequest
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
@@ -173,7 +170,6 @@ func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(h.ctx, cancel)
 	defer stop()
 	r = r.WithContext(requestCtx)
-	request.request = requestCtx
 	h.once.Do(h.connect)
 	if h.handler == nil {
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
@@ -189,7 +185,7 @@ func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Header.Del(hostedListRequestHeader)
-	h.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), hostedHTTPKey{}, request)))
+	h.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), hostedHTTPKey{}, requestID)))
 }
 
 func (h *hostedHTTPServer) stop() {
@@ -247,16 +243,12 @@ func newHostedServer(
 }
 
 type hostedHTTPKey struct{}
-type hostedHTTPIdentity struct {
-	id      string
-	request context.Context
-}
 
 // The SDK echoes the wire ID. Independent HTTP clients can send that same ID in one turn.
-func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (hostedHTTPIdentity, error) {
+func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (string, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sdkmcp.DefaultMaxRequestBodyBytes))
 	if err != nil {
-		return hostedHTTPIdentity{}, err
+		return "", err
 	}
 	var envelope struct {
 		Version string         `json:"jsonrpc"`
@@ -264,19 +256,19 @@ func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (hostedHTTPIdenti
 		ID      jsontext.Value `json:"id"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return hostedHTTPIdentity{}, err
+		return "", err
 	}
 	if envelope.Version != "2.0" || envelope.Method == "" ||
 		envelope.Method == mcpToolsCallMethod && (len(envelope.ID) == 0 || bytes.Equal(envelope.ID, []byte("null"))) {
-		return hostedHTTPIdentity{}, errors.New("mcp: expected a JSON-RPC request")
+		return "", errors.New("mcp: expected a JSON-RPC request")
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	return hostedHTTPIdentity{id: rand.Text()}, nil
+	return rand.Text(), nil
 }
 
 func hostedHTTPMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 	return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
-		identity, ok := ctx.Value(hostedHTTPKey{}).(hostedHTTPIdentity)
+		requestID, ok := ctx.Value(hostedHTTPKey{}).(string)
 		if !ok {
 			return nil, ErrHostedPeerInvalid
 		}
@@ -284,13 +276,8 @@ func hostedHTTPMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 			if call.Params.Meta == nil {
 				call.Params.Meta = sdkmcp.Meta{}
 			}
-			call.Params.Meta[hostedRequestIDMeta] = identity.id
+			call.Params.Meta[hostedRequestIDMeta] = requestID
 		}
-		// Legacy MCP releases do not propagate cancellation from a disconnected POST.
-		callCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		stop := context.AfterFunc(identity.request, cancel)
-		defer stop()
-		return next(callCtx, method, request)
+		return next(ctx, method, request)
 	}
 }

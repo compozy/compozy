@@ -88,7 +88,7 @@ func (m projectedMessage) readPartChanges(
 	if err != nil {
 		return transcript.Entry{}, fmt.Errorf("%w: decode changed parts: %v", transcript.ErrProjectionCorrupt, err)
 	}
-	cards.apply(message.Parts)
+	cards.apply(message.Parts, rows, base.StartSequence)
 	for i := range message.Parts {
 		part := &message.Parts[i]
 		if (part.Type == "text" || part.Type == "reasoning") && part.Text == "" {

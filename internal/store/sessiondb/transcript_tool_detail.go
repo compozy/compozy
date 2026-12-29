@@ -17,7 +17,7 @@ var (
 	_ transcript.ToolDetailReader = (*readOnlyPoolLease)(nil)
 )
 
-// TranscriptToolDetail returns the exact entry revision that owns the call.
+// TranscriptToolDetail reads the call and both revisions from one database snapshot.
 func (s *SessionDB) TranscriptToolDetail(
 	ctx context.Context,
 	entryID, toolCallID string,
@@ -73,47 +73,53 @@ func queryTranscriptToolDetail(
 			return transcript.ToolDetail{}, false, fmt.Errorf("store: read transcript tool entry: %w", err)
 		}
 		stored := projectedMessage{key: row.EntryKey, raw: row.MessageJson, parts: row.PartCount}
-		part, found, err := stored.toolDetail(ctx, queries, toolCallID)
+		detail := transcript.ToolDetail{
+			EntryID:             entryID,
+			Generation:          generation,
+			UpdatedSequence:     row.UpdatedSequence,
+			PartUpdatedSequence: row.StartSequence,
+		}
+		found, err := stored.readToolDetail(ctx, queries, toolCallID, &detail)
 		if err != nil || !found {
 			return transcript.ToolDetail{}, false, err
 		}
-		return transcript.ToolDetail{
-			EntryID: entryID, Generation: generation, UpdatedSequence: row.UpdatedSequence, Part: part,
-		}, true, nil
+		return detail, true, nil
 	})
 }
 
-func (m projectedMessage) toolDetail(
+func (m projectedMessage) readToolDetail(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	toolCallID string,
-) (transcript.UIMessagePart, bool, error) {
+	detail *transcript.ToolDetail,
+) (bool, error) {
 	var parts []transcript.UIMessagePart
 	if m.parts == 0 {
 		message, err := m.decode(ctx, queries)
 		if err != nil {
-			return transcript.UIMessagePart{}, false, err
+			return false, err
 		}
 		parts = message.Parts
 	} else {
 		headers, err := projectedPartHeaders(ctx, queries, m.key, m.parts)
 		if err != nil {
-			return transcript.UIMessagePart{}, false, err
+			return false, err
 		}
 		parts = headers
 	}
 	index := transcript.ToolPartIndex(parts, toolCallID)
 	if index < 0 {
-		return transcript.UIMessagePart{}, false, nil
+		return false, nil
 	}
 	if m.parts == 0 {
-		return parts[index], true, nil
+		detail.Part = parts[index]
+		return true, nil
 	}
 	stored, err := queries.ListTranscriptDetailFields(ctx, sqlcgen.ListTranscriptDetailFieldsParams{
 		EntryKey: m.key, PartIndex: int64(index),
 	})
 	if err != nil {
-		return transcript.UIMessagePart{}, false, fmt.Errorf("store: read transcript tool fields: %w", err)
+		return false, fmt.Errorf("store: read transcript tool fields: %w", err)
 	}
 	rows := make([]sqlcgen.ListTranscriptEntryPartsRow, len(stored))
 	for i, row := range stored {
@@ -121,15 +127,17 @@ func (m projectedMessage) toolDetail(
 		rows[i].PartIndex = 0
 	}
 	if err := hydrateEntryParts(ctx, queries, rows); err != nil {
-		return transcript.UIMessagePart{}, false, fmt.Errorf("store: restore transcript tool fields: %w", err)
+		return false, fmt.Errorf("store: restore transcript tool fields: %w", err)
 	}
 	result, err := assembleProjectionParts(rows, 1, false)
 	if err != nil {
-		return transcript.UIMessagePart{}, false, fmt.Errorf(
+		return false, fmt.Errorf(
 			"%w: decode transcript tool: %v",
 			transcript.ErrProjectionCorrupt,
 			err,
 		)
 	}
-	return result[0], true, nil
+	detail.Part = result[0]
+	detail.PartUpdatedSequence = toolPartSequence(rows, detail.PartUpdatedSequence)
+	return true, nil
 }
