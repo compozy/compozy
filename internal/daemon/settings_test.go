@@ -1438,8 +1438,10 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 				t.Fatal("a queued probe used old credentials or the next probe did not start")
 			}
 			schedule("pending-shutdown")
+			drain := workerShutdown{ctx: t.Context()}
+			workers.stop(&drain)
 			var errs []error
-			workers.shutdown(t.Context(), &errs)
+			drain.wait(&errs)
 			if len(errs) > 0 || len(started) != 0 || len(surface.mcpStatusCache.refreshing) != 0 {
 				t.Fatalf("shutdown started queued work or retained active probes: %v", errs)
 			}
