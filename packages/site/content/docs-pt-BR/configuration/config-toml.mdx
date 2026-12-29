@@ -2713,7 +2713,8 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação                                    |
 | `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                                                                 |
 
-Use **Configurações → Sempre ativo** ou as rotas `GET` e `PATCH /api/settings/always-on`, exclusivas do operador.
+Em **Configurações**, use **Automação** para limites de agentes, **Notificações** para lembretes e **Terminal** para padrões de inspeção.
+Somente o operador pode usar `GET` e `PATCH` em `/api/settings/always-on`.
 A resposta inclui `inspection_builtins` e `push_enabled` para consulta.
 Defina `remote.push.enabled` no arquivo global. Consulte a [matriz de ciclo de vida](/docs/configuration/lifecycle-matrix).
 

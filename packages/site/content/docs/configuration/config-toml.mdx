@@ -3504,7 +3504,8 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in                                            |
 | `check_in_audit_retention` | `"720h"`    | 24h–8760h                                                                   |
 
-Use **Settings → Always-on** or the operator-only `GET` and `PATCH /api/settings/always-on` routes.
+In **Settings**, use **Automation** for agent limits, **Notifications** for reminders, and **Terminal** for inspection patterns.
+Only the operator can use `GET` and `PATCH` on `/api/settings/always-on`.
 The response includes `inspection_builtins` and `push_enabled` for reference.
 Set `remote.push.enabled` in the global file. See the [lifecycle matrix](/docs/configuration/lifecycle-matrix).
 
