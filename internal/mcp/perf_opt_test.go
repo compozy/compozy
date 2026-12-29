@@ -39,7 +39,7 @@ func TestCloneToolViewsSlabIsolation(t *testing.T) {
 						Compact: tools.ResultViewContract{Schema: json.RawMessage(`{"type":"object"}`)},
 						Full:    tools.ResultViewContract{Schema: json.RawMessage(`{"type":"array"}`)},
 					},
-				),
+				).WithApprovalFields([]tools.EditableField{{Path: "/memo", Label: "Memo", Kind: "text"}}, "/request_id"),
 				Backend: tools.BackendRef{
 					Kind:                 tools.BackendNativeGo,
 					NativeName:           "one",
@@ -92,6 +92,8 @@ func TestCloneToolViewsSlabIsolation(t *testing.T) {
 	}
 
 	// Mutate and append to every slice/pointer on cloned[0] and verify neither src nor cloned[1] changes.
+	cloned[0].Descriptor.Editable[0].Label = "changed"
+	cloned[0].Descriptor.IdempotencyKey = "/other"
 	cloned[0].Descriptor.DisplayTitle = "MUTATED"
 	cloned[0].Descriptor.OutputViews.Compact.Schema[0] = '!'
 	cloned[0].Descriptor.InputSchema[0] = '!'
@@ -103,6 +105,9 @@ func TestCloneToolViewsSlabIsolation(t *testing.T) {
 	cloned[0].Availability.ReasonCodes = append(cloned[0].Availability.ReasonCodes, tools.ReasonScopeMismatch)
 	cloned[0].Decision.ReasonCodes = append(cloned[0].Decision.ReasonCodes, tools.ReasonScopeMismatch)
 
+	if src[0].Descriptor.Editable[0].Label != "Memo" || src[0].Descriptor.IdempotencyKey != "/request_id" {
+		t.Fatal("src approval metadata mutated")
+	}
 	if src[0].Descriptor.DisplayTitle != "One" {
 		t.Fatal("src presentation mutated")
 	}

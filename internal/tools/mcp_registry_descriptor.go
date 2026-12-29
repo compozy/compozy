@@ -2,7 +2,6 @@ package tools
 
 import (
 	"cmp"
-	"slices"
 	"strings"
 )
 
@@ -65,18 +64,17 @@ func mcpRegistryDescriptor(source SourceRef, desc MCPToolDescriptor) (Descriptor
 			strings.TrimSpace(desc.FriendlyVerb),
 			strings.TrimSpace(desc.Preview),
 		),
-		Description:                 strings.TrimSpace(desc.Description),
-		InputSchema:                 desc.InputSchema,
-		OutputSchema:                desc.OutputSchema,
-		Source:                      mcpSource,
-		Visibility:                  VisibilityModel,
-		Risk:                        risk,
-		ReadOnly:                    readOnly,
-		Destructive:                 desc.Destructive,
-		Payment:                     desc.Payment,
-		Editable:                    slices.Clone(desc.Editable),
-		IdempotencyKey:              desc.IdempotencyKey,
-		ToolExecutionMetadata:       NewToolExecutionMetadata(desc.IdempotentHint, "", 0),
+		Description:  strings.TrimSpace(desc.Description),
+		InputSchema:  desc.InputSchema,
+		OutputSchema: desc.OutputSchema,
+		Source:       mcpSource,
+		Visibility:   VisibilityModel,
+		Risk:         risk,
+		ReadOnly:     readOnly,
+		Destructive:  desc.Destructive,
+		Payment:      desc.Payment,
+		ToolExecutionMetadata: NewToolExecutionMetadata(desc.IdempotentHint, "", 0).
+			WithApprovalFields(desc.Editable, desc.IdempotencyKey),
 		OpenWorld:                   openWorld,
 		ConcurrencySafe:             readOnly,
 		mcpReadOnlyOverride:         desc.ReadOnlyOverride,

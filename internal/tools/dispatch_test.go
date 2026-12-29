@@ -3542,12 +3542,11 @@ func TestApprovalDeclaration(t *testing.T) {
 	d.InputSchema = json.RawMessage(
 		`{"type":"object","properties":{"client_request_id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},"draft":{"$ref":"#/$defs/draft"},"password":{"type":"string"}},"$defs":{"draft":{"type":"object","properties":{"subject":{"type":"string","maxLength":6},"a/b":{"type":"string"}}}}}`,
 	)
-	d.Editable = []EditableField{
+	d.ToolExecutionMetadata = d.ToolExecutionMetadata.WithApprovalFields([]EditableField{
 		{Path: "/draft/subject", Kind: "text", Label: "Subject"},
 		{Path: "/draft/a~1b", Kind: "multiline", Label: "Message"},
 		{Path: "/to", Kind: "email_list", Label: "To"},
-	}
-	d.IdempotencyKey = "/client_request_id"
+	}, "/client_request_id")
 	if err := d.Validate(); err != nil {
 		t.Fatal(err)
 	}

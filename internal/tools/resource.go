@@ -44,6 +44,7 @@ func validateToolSpec(_ context.Context, scope resources.ResourceScope, spec Too
 		Risk:                spec.Risk,
 		ReadOnly:            spec.ReadOnly,
 		Destructive:         spec.Destructive,
+		Payment:             spec.Payment,
 		OpenWorld:           spec.OpenWorld,
 		RequiresInteraction: spec.RequiresInteraction,
 		ConcurrencySafe:     spec.ConcurrencySafe,

@@ -124,6 +124,7 @@ func (s *toolViewCloneSlabs) cloneExecutionMetadata(src *tools.ToolExecutionMeta
 		return nil
 	}
 	cloned := *src
+	cloned.Editable = slices.Clone(src.Editable)
 	cloned.OutputViews = tools.CloneResultViews(src.OutputViews)
 	s.meta[s.metaOff] = cloned
 	out := &s.meta[s.metaOff]
@@ -153,7 +154,6 @@ func cloneToolViews(src []tools.ToolView) []tools.ToolView {
 		dst.Descriptor.ToolExecutionMetadata = slabs.cloneExecutionMetadata(dst.Descriptor.ToolExecutionMetadata)
 		dst.Descriptor.InputSchema = slabs.cloneRaw(dst.Descriptor.InputSchema)
 		dst.Descriptor.OutputSchema = slabs.cloneRaw(dst.Descriptor.OutputSchema)
-		dst.Descriptor.Editable = slices.Clone(dst.Descriptor.Editable)
 		dst.Descriptor.Toolsets = slabs.cloneToolsets(dst.Descriptor.Toolsets)
 		dst.Descriptor.Tags = slabs.cloneStringsDropEmpty(dst.Descriptor.Tags)
 		dst.Descriptor.SearchHints = slabs.cloneStringsDropEmpty(dst.Descriptor.SearchHints)

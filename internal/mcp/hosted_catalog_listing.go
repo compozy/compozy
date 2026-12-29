@@ -246,10 +246,10 @@ func hostedToolMeta(descriptor tools.Descriptor) sdkmcp.Meta {
 	if descriptor.Payment {
 		fields[paymentMetadataKey] = true
 	}
-	if len(descriptor.Editable) > 0 {
+	if descriptor.ToolExecutionMetadata != nil && len(descriptor.Editable) > 0 {
 		fields[editableMetadataKey] = slices.Clone(descriptor.Editable)
 	}
-	if descriptor.IdempotencyKey != "" {
+	if descriptor.ToolExecutionMetadata != nil && descriptor.IdempotencyKey != "" {
 		fields[idempotencyMetadataKey] = descriptor.IdempotencyKey
 	}
 	switch descriptor.ID {

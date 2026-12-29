@@ -50,10 +50,11 @@ func (req *CallRequest) BindOperation(
 ) error {
 	op.Server = operationServer(d, req.ForwardComputer)
 	op.Account, op.Target, op.Content = operations.Facts(req.Input)
-	op.KeyPath = d.IdempotencyKey
+	metadata := d.ExecutionMetadata()
+	op.KeyPath = metadata.IdempotencyKey
 	op.RepeatUpdate = operations.RepeatableUpdate(
 		cmp.Or(d.Source.RawToolName, op.ToolID),
-		d.ExecutionMetadata().Idempotent,
+		metadata.Idempotent,
 	)
 	if effect {
 		digest, err := operations.EffectDigest(op.InstanceID, op.ToolID, op.Server, op.Account, req.Input)

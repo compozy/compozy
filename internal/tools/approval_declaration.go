@@ -144,7 +144,7 @@ func approvalSchemaRef(root json.RawMessage, node map[string]json.RawMessage) ma
 
 // EditableInputFields omits optional fields that the bound call did not supply.
 func EditableInputFields(d Descriptor, raw json.RawMessage) []EditableField {
-	if len(d.Editable) == 0 {
+	if d.ToolExecutionMetadata == nil || len(d.Editable) == 0 {
 		return nil
 	}
 	var input any
@@ -173,7 +173,8 @@ func EditableInputFields(d Descriptor, raw json.RawMessage) []EditableField {
 
 // ValidateEditedInput verifies the original declaration and the complete final input.
 func ValidateEditedInput(d Descriptor, status ApprovalStatus, raw json.RawMessage) error {
-	if err := ValidateApprovalDeclaration(d.InputSchema, d.Editable, d.IdempotencyKey); err != nil {
+	metadata := d.ExecutionMetadata()
+	if err := ValidateApprovalDeclaration(d.InputSchema, metadata.Editable, metadata.IdempotencyKey); err != nil {
 		return err
 	}
 	fields := EditableInputFields(d, status.Args)

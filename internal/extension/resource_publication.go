@@ -125,25 +125,24 @@ func resolveManifestToolDescriptor(
 			strings.TrimSpace(cfg.FriendlyVerb),
 			strings.TrimSpace(cfg.Preview),
 		),
-		Description:           strings.TrimSpace(cfg.Description),
-		Backend:               backend,
-		InputSchema:           inputSchema,
-		OutputSchema:          outputSchema,
-		Source:                source,
-		Visibility:            visibility,
-		Risk:                  risk,
-		ReadOnly:              cfg.ReadOnly,
-		Destructive:           cfg.Destructive,
-		Payment:               cfg.Approval.Payment,
-		Editable:              slices.Clone(cfg.Approval.Editable),
-		IdempotencyKey:        cfg.Approval.IdempotencyKey,
-		OpenWorld:             cfg.OpenWorld,
-		RequiresInteraction:   cfg.RequiresInteraction,
-		ConcurrencySafe:       concurrencySafe,
-		ToolExecutionMetadata: toolspkg.NewToolExecutionMetadata(false, "", cfg.MaxResultBytes),
-		Toolsets:              toolsets,
-		Tags:                  normalizeStrings(cfg.Tags),
-		SearchHints:           normalizeStrings(cfg.SearchHints),
+		Description:         strings.TrimSpace(cfg.Description),
+		Backend:             backend,
+		InputSchema:         inputSchema,
+		OutputSchema:        outputSchema,
+		Source:              source,
+		Visibility:          visibility,
+		Risk:                risk,
+		ReadOnly:            cfg.ReadOnly,
+		Destructive:         cfg.Destructive,
+		Payment:             cfg.Approval.Payment,
+		OpenWorld:           cfg.OpenWorld,
+		RequiresInteraction: cfg.RequiresInteraction,
+		ConcurrencySafe:     concurrencySafe,
+		ToolExecutionMetadata: toolspkg.NewToolExecutionMetadata(false, "", cfg.MaxResultBytes).
+			WithApprovalFields(cfg.Approval.Editable, cfg.Approval.IdempotencyKey),
+		Toolsets:    toolsets,
+		Tags:        normalizeStrings(cfg.Tags),
+		SearchHints: normalizeStrings(cfg.SearchHints),
 	}
 	runtimeDescriptor, err := manifestRuntimeDescriptor(tool, cfg.Command)
 	if err != nil {
@@ -421,11 +420,10 @@ func manifestRuntimeDescriptor(
 		Capabilities:        append([]string(nil), tool.Backend.RequiresCapabilities...),
 		Command:             cloneExtensionCommandSpec(command),
 	}
-	if tool.Payment || len(tool.Editable) > 0 || tool.IdempotencyKey != "" {
+	metadata := tool.ExecutionMetadata()
+	if tool.Payment || len(metadata.Editable) > 0 || metadata.IdempotencyKey != "" {
 		descriptor.Approval = &ToolApproval{
-			Payment:        tool.Payment,
-			Editable:       slices.Clone(tool.Editable),
-			IdempotencyKey: tool.IdempotencyKey,
+			Payment: tool.Payment, Editable: metadata.Editable, IdempotencyKey: metadata.IdempotencyKey,
 		}
 	}
 	if tool.Backend.Kind != toolspkg.BackendExtensionHost {

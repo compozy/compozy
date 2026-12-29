@@ -26,8 +26,6 @@ type Tool struct {
 	Risk                RiskClass       `json:"risk"`
 	ReadOnly            bool            `json:"read_only"`
 	Destructive         bool            `json:"destructive"`
-	Editable            []EditableField `json:"editable,omitempty"`
-	IdempotencyKey      string          `json:"idempotency_key,omitempty"`
 	Payment             bool            `json:"payment,omitzero"`
 	OpenWorld           bool            `json:"open_world"`
 	RequiresInteraction bool            `json:"requires_interaction"`
@@ -53,17 +51,15 @@ type Descriptor struct {
 	Risk                        RiskClass       `json:"risk"`
 	mcpReadOnlyOverride         bool
 	mcpReadOnlyOperatorOverride bool
-	ReadOnly                    bool            `json:"read_only"`
-	Destructive                 bool            `json:"destructive"`
-	Editable                    []EditableField `json:"editable,omitempty"`
-	IdempotencyKey              string          `json:"idempotency_key,omitempty"`
-	Payment                     bool            `json:"payment,omitzero"`
-	OpenWorld                   bool            `json:"open_world"`
-	RequiresInteraction         bool            `json:"requires_interaction"`
-	ConcurrencySafe             bool            `json:"concurrency_safe"`
-	Toolsets                    []ToolsetID     `json:"toolsets,omitempty"`
-	Tags                        []string        `json:"tags,omitempty"`
-	SearchHints                 []string        `json:"search_hints,omitempty"`
+	ReadOnly                    bool        `json:"read_only"`
+	Destructive                 bool        `json:"destructive"`
+	Payment                     bool        `json:"payment,omitzero"`
+	OpenWorld                   bool        `json:"open_world"`
+	RequiresInteraction         bool        `json:"requires_interaction"`
+	ConcurrencySafe             bool        `json:"concurrency_safe"`
+	Toolsets                    []ToolsetID `json:"toolsets,omitempty"`
+	Tags                        []string    `json:"tags,omitempty"`
+	SearchHints                 []string    `json:"search_hints,omitempty"`
 }
 
 // DescriptorEqual reports exact value equality between two descriptors without reflection on schemas.
@@ -93,7 +89,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 		a.mcpReadOnlyOperatorOverride == b.mcpReadOnlyOperatorOverride &&
 		a.ReadOnly == b.ReadOnly &&
 		a.Destructive == b.Destructive &&
-		a.Payment == b.Payment && a.IdempotencyKey == b.IdempotencyKey &&
+		a.Payment == b.Payment &&
 		a.OpenWorld == b.OpenWorld &&
 		a.RequiresInteraction == b.RequiresInteraction &&
 		a.ConcurrencySafe == b.ConcurrencySafe
@@ -102,7 +98,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 func descriptorSlicesEqual(a, b *Descriptor) bool {
 	return rawBytesEqual(a.InputSchema, b.InputSchema) &&
 		rawBytesEqual(a.OutputSchema, b.OutputSchema) &&
-		comparableSlicesEqual(a.Editable, b.Editable) && comparableSlicesEqual(a.Toolsets, b.Toolsets) &&
+		comparableSlicesEqual(a.Toolsets, b.Toolsets) &&
 		comparableSlicesEqual(a.Tags, b.Tags) &&
 		comparableSlicesEqual(a.SearchHints, b.SearchHints)
 }
@@ -159,6 +155,8 @@ func toolExecutionMetadataEqual(a, b *ToolExecutionMetadata) bool {
 	if a.ReservedWorkspacePartition != b.ReservedWorkspacePartition ||
 		a.MaxResultBytes != b.MaxResultBytes ||
 		a.Idempotent != b.Idempotent ||
+		a.IdempotencyKey != b.IdempotencyKey ||
+		!comparableSlicesEqual(a.Editable, b.Editable) ||
 		a.InputErrorCode != b.InputErrorCode ||
 		a.RemoteScope != b.RemoteScope ||
 		a.ComputerMode != b.ComputerMode {
@@ -191,8 +189,6 @@ func (t Tool) Descriptor() Descriptor {
 		ReadOnly:              t.ReadOnly,
 		Destructive:           t.Destructive,
 		Payment:               t.Payment,
-		Editable:              slices.Clone(t.Editable),
-		IdempotencyKey:        t.IdempotencyKey,
 		OpenWorld:             t.OpenWorld,
 		RequiresInteraction:   t.RequiresInteraction,
 		ConcurrencySafe:       t.ConcurrencySafe,
@@ -220,8 +216,6 @@ func (d Descriptor) Tool() Tool {
 		ReadOnly:              d.ReadOnly,
 		Destructive:           d.Destructive,
 		Payment:               d.Payment,
-		Editable:              slices.Clone(d.Editable),
-		IdempotencyKey:        d.IdempotencyKey,
 		OpenWorld:             d.OpenWorld,
 		RequiresInteraction:   d.RequiresInteraction,
 		ConcurrencySafe:       d.ConcurrencySafe,
@@ -266,13 +260,13 @@ func (d Descriptor) Validate() error {
 	if err := ValidateJSONObject("output_schema", d.OutputSchema, false); err != nil {
 		return err
 	}
-	if err := ValidateApprovalDeclaration(d.InputSchema, d.Editable, d.IdempotencyKey); err != nil {
+	if err := ValidateApprovalDeclaration(d.InputSchema, metadata.Editable, metadata.IdempotencyKey); err != nil {
 		return err
 	}
 	if err := validateResultViews(d); err != nil {
 		return err
 	}
-	if d.ExecutionMetadata().MaxResultBytes < 0 {
+	if metadata.MaxResultBytes < 0 {
 		return NewValidationError(
 			"max_result_bytes",
 			ReasonResultBudgetExceeded,

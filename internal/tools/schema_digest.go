@@ -113,7 +113,6 @@ func hashCanonicalSchema(canonical []byte) string {
 
 // DescriptorWithSchemaDigests returns a descriptor with canonical schema digests populated.
 func DescriptorWithSchemaDigests(descriptor Descriptor) (Descriptor, error) {
-	descriptor.Editable = slices.Clone(descriptor.Editable)
 	descriptor.ToolPresentation = CloneToolPresentation(descriptor.ToolPresentation)
 	descriptor.ToolExecutionMetadata = CloneToolExecutionMetadata(descriptor.ToolExecutionMetadata)
 	inputDigest, err := SchemaDigest(descriptor.InputSchema)

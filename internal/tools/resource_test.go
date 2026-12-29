@@ -21,6 +21,28 @@ func mustToolResourceCodec(t *testing.T) resources.KindCodec[Tool] {
 func TestToolResourceCodecCanonicalizesInputSchema(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve payment and approval fields through normalization", func(t *testing.T) {
+		t.Parallel()
+		codec := mustToolResourceCodec(t)
+		scope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+		spec, err := codec.DecodeAndValidate(testutil.Context(t), scope, []byte(`{
+ "id":"ext__billing__pay",
+ "backend":{"kind":"extension_host","extension_id":"billing","handler":"pay"},
+ "source":{"kind":"extension","owner":"billing","raw_tool_name":"pay"},
+ "input_schema":{"type":"object","properties":{"memo":{"type":"string"},"request_id":{"type":"string"}}},
+ "visibility":"model","risk":"mutating","payment":true,
+ "editable":[{"path":"/memo","label":"Memo","kind":"text"}],"idempotency_key":"/request_id"
+ }`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := spec.Descriptor()
+		metadata := d.ExecutionMetadata()
+		if !d.Payment || metadata.IdempotencyKey != "/request_id" || len(metadata.Editable) != 1 || metadata.Editable[0].Path != "/memo" {
+			t.Fatalf("lost approval metadata: %+v", d)
+		}
+	})
+
 	t.Run("Should canonicalize and trim final tool resource specs", func(t *testing.T) {
 		t.Parallel()
 
