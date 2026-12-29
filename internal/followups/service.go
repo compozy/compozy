@@ -121,7 +121,7 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 			Title:         strings.TrimSpace(in.Title),
 			DueAt:         in.DueAt,
 			DueDateOnly:   in.DueDateOnly,
-			Timezone:      in.Timezone,
+			Timezone:      namedTimezone(in.Timezone),
 			Person:        in.Person,
 			Subject:       in.Subject,
 			SourceTool:    in.SourceTool,
@@ -199,7 +199,8 @@ func change(item Item, in UpdateInput, now time.Time) (Item, error) {
 		if _, err := time.LoadLocation(in.Timezone); err != nil {
 			return Item{}, ErrInvalid
 		}
-		item.DueAt, item.DueDateOnly, item.Timezone = in.DueAt, in.DueAt != nil && in.DueDateOnly, in.Timezone
+		item.DueAt, item.DueDateOnly = in.DueAt, in.DueAt != nil && in.DueDateOnly
+		item.Timezone = namedTimezone(in.Timezone)
 		item.State, item.SnoozedUntil = stateOpen, nil
 		item.DeadlineGeneration++
 	} else {

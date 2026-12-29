@@ -37,7 +37,11 @@ import {
   FollowUpRow,
 } from "../companion/always-on-companion-follow-ups";
 import { companionFollowUpsFixture } from "../../../mocks/companion-follow-ups";
-import { partitionFollowUps, type CompanionFollowUps } from "../../../lib/companion-follow-ups";
+import {
+  followUpDate,
+  partitionFollowUps,
+  type CompanionFollowUps,
+} from "../../../lib/companion-follow-ups";
 import { companionNeedsFixture } from "../../../mocks/companion-needs";
 import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
 import { extractCompanionProposals } from "../companion/always-on-companion-types";
@@ -1082,6 +1086,25 @@ describe("Companion follow-ups (UT-024)", () => {
     expect(grouped.due).toEqual([row]);
     expect(grouped.pendingCount).toBe(1);
     expect(grouped.items).toEqual([snoozed, ...companionFollowUpsFixture.items]);
+  });
+
+  it("Should keep a date open through the last local minute of a short day", () => {
+    const row = {
+      ...companionFollowUpsFixture.items[0]!,
+      timezone: "America/New_York",
+      due_date_only: true,
+      due_at: "2026-03-08T05:00:00Z",
+    };
+    const group = (now: string) => partitionFollowUps([row], row.instance_id, Date.parse(now));
+    expect(group("2026-03-09T03:59:59Z").items).toEqual([row]);
+    expect(group("2026-03-09T04:00:00Z").due).toEqual([row]);
+  });
+
+  it("Should keep the local hour for a legacy Local zone", () => {
+    const at = "2026-12-21T01:00:00Z";
+    expect(followUpDate(at, "en", false, "Local")).toBe(
+      new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short" }).format(new Date(at))
+    );
   });
 
   it("Should show the source failure, a local date without a time, and the quoted message", async () => {

@@ -22,7 +22,7 @@ func (i Item) Due(now time.Time) bool {
 	if i.DueAt == nil {
 		return i.Bound()
 	}
-	return !i.DueAt.After(now) && (i.Bound() || i.NudgedGeneration < i.DeadlineGeneration)
+	return i.deadlineReached(now) && (i.Bound() || i.NudgedGeneration < i.DeadlineGeneration)
 }
 
 type Proof struct {

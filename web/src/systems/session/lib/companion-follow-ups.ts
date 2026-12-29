@@ -38,10 +38,22 @@ export function partitionFollowUps(rows: readonly FollowUpItem[], instanceId: st
     )
       continue;
     seen.add(item.id);
-    if (item.state === "open" && item.due_at && Date.parse(item.due_at) <= now) due.push(item);
+    if (item.state === "open" && deadlineReached(item, now)) due.push(item);
     else items.push(item);
   }
   return { items, due, pendingCount: due.length };
+}
+
+function deadlineReached(item: FollowUpItem, now: number) {
+  if (!item.due_at) return false;
+  const deadline = Date.parse(item.due_at);
+  if (!Number.isFinite(deadline) || deadline > now) return false;
+  if (!item.due_date_only) return true;
+  const zone = item.timezone || "UTC";
+  return (
+    followUpDate(item.due_at, "en", true, zone) !==
+    followUpDate(new Date(now).toISOString(), "en", true, zone)
+  );
 }
 
 const dates = new Map<string, Intl.DateTimeFormat>();
@@ -61,7 +73,10 @@ export function followUpDate(
         timeZone: timeZone || undefined,
       });
     } catch {
-      format = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" });
+      format = new Intl.DateTimeFormat(locale, {
+        dateStyle: "long",
+        timeStyle: dateOnly ? undefined : "short",
+      });
     }
     dates.set(key, format);
   }
