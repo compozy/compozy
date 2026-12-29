@@ -1,0 +1,125 @@
+package backgroundmodel
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+type Role string
+
+const (
+	RoleActionReview Role = "action_review"
+	RoleBackground   Role = "background"
+)
+
+type Request struct {
+	Role         Role
+	InstanceID   string
+	Prompt       string
+	Schema       json.RawMessage
+	Timeout      time.Duration
+	OperatorTurn bool
+}
+
+type Response struct {
+	JSON   json.RawMessage
+	Choice Choice
+}
+
+type Runner interface {
+	Run(context.Context, Request) (Response, error)
+}
+
+// Invocation binds the session and its receipt to the same account and instance.
+type Invocation struct {
+	Choice  Choice
+	Execute func(context.Context, string) ([]byte, acp.AgentEvent, error)
+	Charge  func(context.Context, acp.AgentEvent) error
+}
+
+type Prepare func(context.Context, Request) (Invocation, error)
+
+type runner struct {
+	prepare Prepare
+	idle    chan struct{}
+}
+
+func New(prepare Prepare) Runner {
+	return &runner{prepare: prepare, idle: make(chan struct{}, 2)}
+}
+
+func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
+	if req.Role != RoleActionReview && req.Role != RoleBackground ||
+		strings.TrimSpace(req.InstanceID) == "" || strings.TrimSpace(req.Prompt) == "" || req.Timeout <= 0 {
+		return Response{}, errors.New("invalid background model request")
+	}
+	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
+	defer cancel()
+	schema, err := compileSchema(req.Schema)
+	if err != nil {
+		return Response{}, err
+	}
+	if req.Role == RoleBackground && !req.OperatorTurn {
+		select {
+		case r.idle <- struct{}{}:
+			defer func() { <-r.idle }()
+		case <-ctx.Done():
+			return Response{}, ctx.Err()
+		}
+	}
+	call, err := r.prepare(ctx, req)
+	if err != nil {
+		return Response{}, err
+	}
+	if call.Execute == nil || call.Charge == nil {
+		return Response{}, errors.New("background model requires a session and usage accounting")
+	}
+	prompt := req.Prompt + "\n\nReturn only JSON that conforms to this schema.\n" + string(req.Schema)
+	raw, terminal, runErr := call.Execute(ctx, prompt)
+	// The provider charges even for an invalid answer. Finish accounting after cancellation.
+	if terminal.Type == acp.EventTypeDone {
+		chargeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer stop()
+		runErr = errors.Join(runErr, call.Charge(chargeCtx, terminal))
+	} else if runErr == nil {
+		return Response{}, errors.New("background model ended without a completion")
+	}
+	if runErr != nil {
+		return Response{}, runErr
+	}
+	if err := ctx.Err(); err != nil {
+		return Response{}, err
+	}
+	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil || !jsontext.Value(raw).IsValid() || schema.Validate(value) != nil {
+		return Response{}, errors.New("background model output does not match the schema")
+	}
+	return Response{JSON: raw, Choice: call.Choice}, nil
+}
+
+func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil || !jsontext.Value(raw).IsValid() {
+		return nil, errors.New("invalid background model schema")
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.UseLoader(jsonschema.SchemeURLLoader{})
+	const resource = "urn:compozy:background-output"
+	if err := compiler.AddResource(resource, value); err != nil {
+		return nil, fmt.Errorf("register background model schema: %w", err)
+	}
+	schema, err := compiler.Compile(resource)
+	if err != nil {
+		return nil, fmt.Errorf("compile background model schema: %w", err)
+	}
+	return schema, nil
+}

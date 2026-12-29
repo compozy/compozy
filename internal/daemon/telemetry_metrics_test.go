@@ -21,6 +21,21 @@ import (
 // Boundary OUT: OTLP metric exports through the real telemetry runtime (the test owns the global providers, so it
 // runs serially).
 func TestEventMetricsExportUsageAndActivity(t *testing.T) {
+	t.Run("Should count accepted background tokens by role", func(t *testing.T) {
+		collector := otlptest.NewCollector(t)
+		collector.ExportWithMetrics(t, 1, metricTestRegistries())
+		for _, usage := range []observe.AcceptedUsage{
+			{BackgroundRole: "background", TotalTokens: 32, InputTokens: 12, OutputTokens: 8},
+			{BackgroundRole: "action_review", InputTokens: 4, OutputTokens: 6},
+			{TotalTokens: 96},
+		} {
+			eventMetrics{}.RecordUsage(t.Context(), usage)
+		}
+		requireMetricSeries(t, collector.FlushMetrics(t), telemetry.MetricBackgroundTokens, "{token}", map[string]float64{
+			"role=background": 32, "role=action_review": 10,
+		})
+	})
+
 	t.Run("Should export tokens per type and only actual or estimated USD cost", func(t *testing.T) {
 		collector := otlptest.NewCollector(t)
 		collector.ExportWithMetrics(t, 1, metricTestRegistries())

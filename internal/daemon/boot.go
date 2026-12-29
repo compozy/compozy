@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/compozy/compozy/internal/account"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/sessionmove"
 
@@ -62,6 +63,7 @@ const (
 )
 
 type bootState struct {
+	backgroundModel      backgroundmodel.Runner
 	checkoutReservations session.CheckoutReservationRegistry
 	approvalProjection   mcpProjectionGrantReader
 	mcpDigestKeys        vault.KeyProvider

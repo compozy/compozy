@@ -21,7 +21,9 @@ const (
 	// DefaultSpawnRole is used when an agent omits the advisory child role.
 	DefaultSpawnRole = "worker"
 	// SpawnRoleAutoTitle marks daemon-owned title generator children.
-	SpawnRoleAutoTitle = "auto-title"
+	SpawnRoleAutoTitle    = store.SpawnRoleAutoTitle
+	SpawnRoleActionReview = store.SpawnRoleActionReview
+	SpawnRoleBackground   = store.SpawnRoleBackground
 )
 
 var (

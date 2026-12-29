@@ -44,7 +44,7 @@ type defaultsOverlay struct {
 }
 
 type agentsOverlay struct {
-	AlwaysOn  alwaysOnOverlay                 `toml:"always_on"`
+	AlwaysOn  AlwaysOnOverlay                 `toml:"always_on"`
 	Soul      soulOverlay                     `toml:"soul"`
 	Heartbeat heartbeatOverlay                `toml:"heartbeat"`
 	Overrides map[string]agentOverrideOverlay `toml:"overrides"`

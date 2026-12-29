@@ -17,7 +17,7 @@ type AlwaysOnConfig struct {
 	MaxActiveInstances  int           `toml:"max_active_instances"`
 }
 
-type alwaysOnOverlay struct {
+type AlwaysOnOverlay struct {
 	AutoAcceptPerDay      *int           `toml:"auto_accept_per_day"`
 	CheckInTools          *string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int           `toml:"check_in_max_tool_calls"`
@@ -32,7 +32,7 @@ type alwaysOnOverlay struct {
 	MaxActiveInstances  *int           `toml:"max_active_instances"`
 }
 
-func (o alwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
+func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
 	}

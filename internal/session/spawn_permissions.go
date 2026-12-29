@@ -207,6 +207,8 @@ func normalizeSpawnOpts(opts *SpawnOpts) (SpawnOpts, error) {
 	normalized.IdempotencyKey = strings.TrimSpace(normalized.IdempotencyKey)
 
 	switch {
+	case IsInternalSpawnRole(normalized.SpawnRole) && !strings.EqualFold(normalized.SpawnRole, SpawnRoleAutoTitle):
+		return SpawnOpts{}, spawnValidation("the daemon reserves this role for background calls")
 	case normalized.ParentSessionID == "":
 		return SpawnOpts{}, spawnValidation("parent_session_id is required")
 	case normalized.AgentName == "":

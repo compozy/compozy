@@ -1,0 +1,94 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+)
+
+type AlwaysOnSection struct {
+	Config   compozyconfig.AlwaysOnConfig
+	Terminal compozyconfig.ToolsTerminalConfig
+}
+
+type AlwaysOnPatch struct {
+	Config     compozyconfig.AlwaysOnOverlay
+	Inspection []compozyconfig.InspectionPattern
+}
+
+const inspectionPath = "tools.terminal.inspection"
+
+func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
+	return map[string]any{
+		"auto_accept_per_day":      c.AutoAcceptPerDay,
+		"check_in_tools":           c.CheckInTools,
+		"check_in_max_tool_calls":  c.CheckInMaxToolCalls,
+		"check_in_max_write_calls": c.CheckInMaxWriteCalls,
+		"check_in_audit_retention": c.CheckInAuditRetention.String(),
+		"unattended_turn_limit":    c.UnattendedTurnLimit,
+		"rotation_threshold":       c.RotationThreshold,
+		"approval_timeout":         c.ApprovalTimeout.String(),
+		"max_proposals":            c.MaxProposals,
+		"triage_timeout":           c.TriageTimeout.String(),
+		"max_active_instances":     c.MaxActiveInstances,
+	}
+}
+
+func alwaysOnChanges(cfg *compozyconfig.Config, patch *AlwaysOnPatch) (AlwaysOnSection, []string) {
+	desired := AlwaysOnSection{Config: cfg.Agents.AlwaysOn, Terminal: cfg.Tools.Terminal}
+	patch.Config.Apply(&desired.Config)
+	var changed []string
+	before := alwaysOnValues(cfg.Agents.AlwaysOn)
+	for key, v := range alwaysOnValues(desired.Config) {
+		if before[key] != v {
+			changed = append(changed, "agents.always_on."+key)
+		}
+	}
+	if patch.Inspection != nil && !slices.EqualFunc(cfg.Tools.Terminal.Inspection, patch.Inspection,
+		func(a, b compozyconfig.InspectionPattern) bool { return slices.Equal(a.Argv, b.Argv) }) {
+		desired.Terminal.Inspection = patch.Inspection
+		changed = append(changed, inspectionPath)
+	}
+	slices.Sort(changed)
+	return desired, changed
+}
+
+func (s *service) updateAlwaysOnSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error) {
+	cfg, target, err := s.loadGlobalSectionUpdate(ctx, req.Section, req.Scope, req.WorkspaceID)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if req.AlwaysOn == nil {
+		return MutationResult{}, validationError(errors.New("Specify the always-on settings."))
+	}
+	desired, changed := alwaysOnChanges(&cfg, req.AlwaysOn)
+	cfg.Agents.AlwaysOn = desired.Config
+	if err := cfg.Agents.Validate(); err != nil {
+		return MutationResult{}, validationError(err)
+	}
+	if err := desired.Terminal.Validate(); err != nil {
+		return MutationResult{}, validationError(err)
+	}
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+		values := alwaysOnValues(desired.Config)
+		for _, field := range changed {
+			if field == inspectionPath {
+				rows := make([]map[string]any, len(desired.Terminal.Inspection))
+				for i, p := range desired.Terminal.Inspection {
+					rows[i] = map[string]any{"argv": p.Argv}
+				}
+				if err := editor.SetTable([]string{"tools", "terminal"}, map[string]any{"inspection": rows}); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := editor.SetValue(strings.Split(field, "."), values[strings.TrimPrefix(field, "agents.always_on.")]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

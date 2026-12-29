@@ -2867,7 +2867,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addProfileRemovalInstanceCounts(t, baseline)
 		addAttentionSummaryFields(t, baseline)
 		correctProviderSettingsCommandAuthorship(t, baseline)
-		addProviderUsageSettingsSection(t, baseline)
+		addProviderAndAlwaysOnSettingsSections(t, baseline)
 		addAlwaysOnHardeningSchemas(t, baseline)
 		addPermanentExtensionRemoveParameter(t, baseline)
 		// #1845: extension error unions overlap because every alternative carries `error`.
@@ -5465,7 +5465,7 @@ func addSettingsGeneralDesktop(baseline map[string]any) int {
 	return walk(baseline)
 }
 
-func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
+func addProviderAndAlwaysOnSettingsSections(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	changes := 0
 	var walk func(any)
@@ -5476,7 +5476,7 @@ func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
 				values[8] == "shell" &&
 				values[9] == "observability" {
 				next := append([]any{}, values[:9]...)
-				next = append(next, "provider-usage", "provider-adapters")
+				next = append(next, "provider-usage", "provider-adapters", "always-on")
 				node["enum"] = append(next, values[9:]...)
 				changes++
 			}
@@ -5491,7 +5491,7 @@ func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
 	}
 	walk(baseline)
 	if changes == 0 {
-		t.Fatal("provider usage addition: historical settings enum not found")
+		t.Fatal("The historical settings enum is missing.")
 	}
 }
 

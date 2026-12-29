@@ -199,6 +199,8 @@ func (s *sanitizer) enum(key attribute.Key) valueSet {
 		return mcpProjectionLoops
 	case AttrMCPProjectionReason:
 		return mcpProjectionReasons
+	case AttrBackgroundRole:
+		return backgroundRoles
 	case AttrTokenType:
 		return tokenTypes
 	case AttrCostStatus:

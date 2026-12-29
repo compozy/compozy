@@ -707,3 +707,67 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 ) (AutomationRuntimeStatus, error) {
 	return AutomationRuntimeStatus{}, f.err
 }
+
+func TestAlwaysOnSettingsRevision(t *testing.T) {
+	t.Parallel()
+	t.Run("Should validate inspection rules and preserve unrelated fields across partial edits", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		initial, err := svc.GetSection(ctx, req)
+		if err != nil || initial.Revision == "" || initial.AlwaysOn == nil {
+			t.Fatalf("initial section %+v: %v", initial, err)
+		}
+		patch := SectionUpdateRequest{SectionRequest: req, ExpectedRevision: initial.Revision, AlwaysOn: &AlwaysOnPatch{
+			Inspection: []compozyconfig.InspectionPattern{{Argv: []string{"git", "status", "*"}}},
+		}}
+		saved, err := svc.ApplySection(ctx, patch)
+		if err != nil || !saved.Applied || saved.RestartRequired || saved.Revision == initial.Revision {
+			t.Fatalf("save %+v: %v", saved, err)
+		}
+		live, err := svc.ActiveConfig(ctx)
+		if err != nil || len(live.Tools.Terminal.Inspection) != 1 || strings.Join(live.Tools.Terminal.Inspection[0].Argv, " ") != "git status *" {
+			t.Fatalf("active inspection %+v: %v", live.Tools.Terminal, err)
+		}
+		live.Tools.Terminal.Inspection[0].Argv[0] = "changed"
+		snapshot, err := svc.ActiveConfig(ctx)
+		if err != nil || snapshot.Tools.Terminal.Inspection[0].Argv[0] != "git" {
+			t.Fatalf("mutable inspection snapshot %+v: %v", snapshot.Tools.Terminal, err)
+		}
+		patch.AlwaysOn.Inspection = []compozyconfig.InspectionPattern{}
+		if _, err := svc.ApplySection(ctx, patch); !errors.Is(err, ErrConflict) {
+			t.Fatalf("stale write: %v", err)
+		}
+		patch.ExpectedRevision = saved.Revision
+		patch.AlwaysOn.Inspection = []compozyconfig.InspectionPattern{{Argv: []string{"*"}}}
+		if _, err := svc.ApplySection(ctx, patch); !errors.Is(err, ErrValidation) {
+			t.Fatalf("invalid pattern: %v", err)
+		}
+		patch.AlwaysOn = &AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{RotationThreshold: new(0.66), CheckInAuditRetention: new(48 * time.Hour)}}
+		updated, err := svc.ApplySection(ctx, patch)
+		if err != nil || !updated.Applied || updated.RestartRequired {
+			t.Fatalf("partial edit %+v: %v", updated, err)
+		}
+		after, err := svc.GetSection(ctx, req)
+		if err != nil || after.Revision != updated.Revision || after.AlwaysOn.Config.RotationThreshold != 0.66 ||
+			after.AlwaysOn.Config.CheckInAuditRetention != 48*time.Hour || len(after.AlwaysOn.Terminal.Inspection) != 1 ||
+			after.AlwaysOn.Config.MaxProposals != initial.AlwaysOn.Config.MaxProposals {
+			t.Fatalf("saved settings %+v: %v", after.AlwaysOn, err)
+		}
+		patch.ExpectedRevision = updated.Revision
+		patch.AlwaysOn = &AlwaysOnPatch{Inspection: []compozyconfig.InspectionPattern{}, Config: compozyconfig.AlwaysOnOverlay{AutoAcceptPerDay: new(0)}}
+		cleared, err := svc.ApplySection(ctx, patch)
+		if err != nil || !cleared.RestartRequired {
+			t.Fatalf("mixed lifecycle %+v: %v", cleared, err)
+		}
+		live, err = svc.ActiveConfig(ctx)
+		if err != nil || len(live.Tools.Terminal.Inspection) != 0 || live.Agents.AlwaysOn.AutoAcceptPerDay != initial.AlwaysOn.Config.AutoAcceptPerDay {
+			t.Fatalf("mixed active settings %+v: %v", live.Agents.AlwaysOn, err)
+		}
+		stored, err := svc.GetSection(ctx, req)
+		if err != nil || stored.AlwaysOn.Config.AutoAcceptPerDay != 0 || len(stored.AlwaysOn.Terminal.Inspection) != 0 {
+			t.Fatalf("stored settings %+v: %v", stored.AlwaysOn, err)
+		}
+	})
+}

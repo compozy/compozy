@@ -42,6 +42,7 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrMCPProjectionLoop.String(telemetry.MCPProjectionHostedStream),
 		telemetry.AttrMCPProjectionReason.String(telemetry.MCPProjectionReasonRedaction),
 		telemetry.AttrCaseTransition.String("turn_end"),
+		telemetry.AttrBackgroundRole.String("action_review"),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
 		telemetry.AttrCostStatus.String(telemetry.CostActual),
 		telemetry.AttrDBOperation.String("sessiondb.flush"),
@@ -223,6 +224,10 @@ var catalogInstruments = []struct {
 	{
 		name: "Should keep only the write admission wait dimensions", instrument: telemetry.MetricDBWriteAdmissionWait,
 		kind: typeHistogram, unit: "s", want: []attribute.Key{attrDBOperation},
+	},
+	{
+		name: "Should keep only the background role", instrument: telemetry.MetricBackgroundTokens,
+		kind: typeCounter, unit: "{token}", want: []attribute.Key{telemetry.AttrBackgroundRole},
 	},
 	{
 		name: "Should keep only the token counter dimensions", instrument: telemetry.MetricTokens,

@@ -549,6 +549,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/tool-artifacts/:artifact_id",
 		"GET /api/settings/actions/restart/:operation_id",
 		"GET /api/settings/apply",
+		"GET /api/settings/always-on",
 		"GET /api/settings/automation",
 		"GET /api/settings/general",
 		"GET /api/settings/persona",
@@ -637,6 +638,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/loops/:name/input-defaults/:key",
 		"PATCH /api/automation/jobs/:id",
 		"PATCH /api/automation/triggers/:id",
+		"PATCH /api/settings/always-on",
 		"PATCH /api/settings/automation",
 		"PATCH /api/settings/attention",
 		"PATCH /api/settings/shell",
@@ -1077,6 +1079,7 @@ func TestDaemonAPIRoutesReturnForbiddenOnNonLoopbackHost(t *testing.T) {
 	tests := []string{
 		"/api/settings/general",
 		"/api/settings/skills",
+		"/api/settings/always-on",
 		"/api/settings/automation",
 		"/api/settings/attention",
 		"/api/settings/shell",
@@ -1206,6 +1209,7 @@ func TestSettingsAndExtensionMutationsReturnForbiddenOnNonLoopbackHost(t *testin
 	}{
 		{method: http.MethodPatch, path: "/api/settings/general", body: []byte(`{}`)},
 		{method: http.MethodPatch, path: "/api/settings/skills", body: []byte(`{}`)},
+		{method: http.MethodPatch, path: "/api/settings/always-on", body: []byte(`{}`)},
 		{method: http.MethodPatch, path: "/api/settings/automation", body: []byte(`{}`)},
 
 		{method: http.MethodPatch, path: "/api/settings/attention", body: []byte(`{}`)},

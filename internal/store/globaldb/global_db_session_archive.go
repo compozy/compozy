@@ -295,7 +295,7 @@ func sessionArchiveFamilyIDs(ctx context.Context, exec globalSQLExecutor, curren
 				return nil, err
 			}
 			if child.Lineage != nil &&
-				(child.Lineage.Kind == store.LineageKindSide || child.Lineage.SpawnRole == "auto-title" ||
+				(child.Lineage.Kind == store.LineageKindSide || store.IsInternalSpawnRole(child.Lineage.SpawnRole) ||
 					child.Lineage.SpawnRole == store.SubagentSpawnRole) &&
 				(child.ArchivedAt == nil || current.ArchivedAt == nil || !child.ArchivedAt.Equal(*current.ArchivedAt)) {
 				continue

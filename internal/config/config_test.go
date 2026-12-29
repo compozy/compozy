@@ -3916,7 +3916,7 @@ func TestAlwaysOnTriageConfiguration(t *testing.T) {
 			t.Fatalf("default limit=%d", cfg.Agents.AlwaysOn.UnattendedTurnLimit)
 		}
 		for _, limit := range []int64{0, 12, 300} {
-			alwaysOnOverlay{UnattendedTurnLimit: &limit}.Apply(&cfg.Agents.AlwaysOn)
+			AlwaysOnOverlay{UnattendedTurnLimit: &limit}.Apply(&cfg.Agents.AlwaysOn)
 			if cfg.Agents.AlwaysOn.UnattendedTurnLimit != limit {
 				t.Fatalf("overlay limit=%d want=%d", cfg.Agents.AlwaysOn.UnattendedTurnLimit, limit)
 			}

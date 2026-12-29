@@ -36,6 +36,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	repo := provider.Instances()
 	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
 	definitions := d.bootInstanceDefinitions(state, manager)
+	state.backgroundModel = newBackgroundRunner(state, definitions, provider)
 	admission := instanceServiceAdmission(definitions, repo, manager, state)
 	mainSessions := instanceMainSessions{sessions: manager, attempts: repo, workAdmission: &d.admission}
 	service, err := agentinstance.NewService(

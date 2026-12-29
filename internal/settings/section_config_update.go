@@ -22,6 +22,8 @@ func (s *service) updateConfigBackedSection(
 		return s.updatePersonaSection(ctx, req)
 	case SectionRoles:
 		return s.updateRolesSection(ctx, req)
+	case SectionAlwaysOn:
+		return s.updateAlwaysOnSection(ctx, req)
 	case SectionAutomation:
 		return s.updateAutomationSection(ctx, req)
 	case SectionWindowManager:

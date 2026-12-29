@@ -78,7 +78,7 @@ func (f *labelFilter) labelPageHits(
 		return "", nil, err
 	}
 	if f.projectRows {
-		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
+		where = append(where, "lower(trim(COALESCE(spawn_role,''))) NOT IN ('auto-title', 'action-review', 'background')")
 	} else if f.candidates != "" {
 		where = append(where, "id IN (SELECT value FROM json_each(?))")
 		args = append(args, f.candidates)

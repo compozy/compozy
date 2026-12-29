@@ -28,6 +28,8 @@ func registrySettingsOperations() []OperationSpec {
 		applySettingsUpdateOperationSpec(),
 		cancelSettingsUpdateOperationSpec(),
 		triggerSettingsRestartOperationSpec(),
+		getSettingsAlwaysOnOperationSpec(),
+		updateSettingsAlwaysOnOperationSpec(),
 		getSettingsAutomationOperationSpec(),
 		updateSettingsAutomationOperationSpec(),
 		getSettingsGeneralOperationSpec(),

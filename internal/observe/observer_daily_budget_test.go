@@ -376,6 +376,40 @@ func (closedWindowReader) EventWindowSequences(
 }
 
 func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
+	t.Run("Should charge one background receipt to the instance across replay", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newHarness(t)
+		repo := h.registry.Instances()
+		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess := newSession("background-owner", session.StateActive, h.workspace, h.now)
+		sess.InstanceID = instance.ID
+		h.observeSessionCreated(t, sess)
+		if _, err := repo.BindMain(ctx, instance.ID, sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		instance.MainSessionID = sess.ID
+		agent := &compozyconfig.ResolvedAgent{Provider: "codex", Model: "gpt-5-mini"}
+		event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "background-turn", Timestamp: h.now,
+			Usage: &acp.TokenUsage{TotalTokens: new(int64(12)), CostAmount: new(0.1), CostCurrency: new("USD")}}
+		for range 2 {
+			if err := h.observer.ChargeBackgroundModel(ctx, &instance, agent, "background", event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		usage, err := repo.ReadDailyBudgetUsage(ctx, instance.ID, h.now)
+		if err != nil || usage.Tokens != 12 {
+			t.Fatalf("usage = %+v, %v, want 12 tokens", usage, err)
+		}
+		if stats := h.singleTokenStat(t, sess.ID); stats.TurnCount != 1 {
+			t.Fatalf("turns = %d, want 1", stats.TurnCount)
+		}
+	})
 	// An observer window cannot finalize until the session ledger's completed
 	// turns are all represented in the global receipt projection.
 	t.Run("Should report incomplete coverage until the missing completed turn is replayed", func(t *testing.T) {

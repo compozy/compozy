@@ -1,0 +1,45 @@
+package contract
+
+type SettingsInspectionPattern struct {
+	Argv []string `json:"argv"`
+}
+
+type SettingsAlwaysOnConfigPayload struct {
+	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
+	CheckInTools          string                      `json:"check_in_tools"`
+	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
+	CheckInMaxWriteCalls  int                         `json:"check_in_max_write_calls"`
+	CheckInAuditRetention string                      `json:"check_in_audit_retention"`
+	UnattendedTurnLimit   int64                       `json:"unattended_turn_limit"`
+	RotationThreshold     float64                     `json:"rotation_threshold"`
+	ApprovalTimeout       string                      `json:"approval_timeout"`
+	MaxProposals          int                         `json:"max_proposals"`
+	TriageTimeout         string                      `json:"triage_timeout"`
+	MaxActiveInstances    int                         `json:"max_active_instances"`
+	Inspection            []SettingsInspectionPattern `json:"inspection"`
+}
+
+type SettingsAlwaysOnPatch struct {
+	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
+	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
+	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`
+	CheckInMaxWriteCalls  *int                         `json:"check_in_max_write_calls,omitempty"`
+	CheckInAuditRetention *string                      `json:"check_in_audit_retention,omitempty"`
+	UnattendedTurnLimit   *int64                       `json:"unattended_turn_limit,omitempty"`
+	RotationThreshold     *float64                     `json:"rotation_threshold,omitempty"`
+	ApprovalTimeout       *string                      `json:"approval_timeout,omitempty"`
+	MaxProposals          *int                         `json:"max_proposals,omitempty"`
+	TriageTimeout         *string                      `json:"triage_timeout,omitempty"`
+	MaxActiveInstances    *int                         `json:"max_active_instances,omitempty"`
+	Inspection            *[]SettingsInspectionPattern `json:"inspection,omitempty"`
+}
+
+type SettingsAlwaysOnResponse struct {
+	SettingsUserSectionResponseMetaPayload
+	Config SettingsAlwaysOnConfigPayload `json:"config"`
+}
+
+type UpdateSettingsAlwaysOnRequest struct {
+	Config           SettingsAlwaysOnPatch `json:"config"`
+	ExpectedRevision string                `json:"expected_revision,omitempty"`
+}

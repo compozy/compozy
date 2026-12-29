@@ -192,7 +192,7 @@ WHERE receipt.promoted_at IS NOT NULL AND receipt.child_deleted_at IS NULL
 SELECT id, spawn_role FROM sessions
 WHERE workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
   AND parent_session_id = sqlc.arg(parent_session_id)
-  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
+  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) IN ('auto-title', 'action-review', 'background'))
 ORDER BY id;
 
 -- name: GetSessionDerivationOwner :one

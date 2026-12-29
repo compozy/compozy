@@ -232,7 +232,7 @@ func ClassifyPaths(paths []string) (Lifecycle, DiffClass, error) {
 // DiffClassForRoot maps a settings section or collection name onto a diff class.
 func DiffClassForRoot(root string) DiffClass {
 	switch strings.TrimSpace(root) {
-	case "marketplace",
+	case "always-on", "marketplace",
 		"skills",
 		pathRoles,
 		"window-manager",

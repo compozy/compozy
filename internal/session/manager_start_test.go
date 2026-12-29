@@ -65,6 +65,46 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			}
 		},
 	)
+	t.Run("Should isolate background calls from tools, other turns and stored transcripts", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		for _, role := range []string{SpawnRoleActionReview, SpawnRoleBackground} {
+			launch := &BackgroundLaunch{
+				Agent: compozyconfig.ResolvedAgent{
+					Name: "coder", Provider: "custom", Model: "model", Command: "account-driver",
+					Harness: compozyconfig.ProviderHarnessACP, Prompt: "private instructions",
+				},
+				SpawnRole: role, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			}
+			output, done, err := h.manager.RunBackgroundModel(t.Context(), launch, "only this prompt")
+			if err != nil || string(output) != "reply" || done.Usage == nil || done.TurnID == "" {
+				t.Fatalf("background result = %q, %+v, %v", output, done, err)
+			}
+		}
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		calls := h.driver.startCalls
+		if len(calls) != 2 || h.driver.stopCalls != 2 || calls[0].CompozySessionID == calls[1].CompozySessionID {
+			t.Fatalf("starts = %d, stops = %d", len(calls), h.driver.stopCalls)
+		}
+		for i := range calls {
+			call := &calls[i]
+			if call.Permissions != compozyconfig.PermissionModeDenyAll || !call.InputOnly || len(call.MCPServers) != 0 ||
+				call.SystemPrompt != "" || call.ResumeSessionID != "" ||
+				call.ProfileID != store.DefaultProfileID || call.Command != "account-driver" ||
+				call.PreferredModel != "model" || h.driver.promptCalls[i].Message != "only this prompt" {
+				t.Fatal("background launch lost isolation or account identity")
+			}
+			if _, err := call.ToolGateway.Intercept(t.Context(), acp.ToolExecutionRequest{}); !errors.Is(err, acp.ErrPermissionDenied) {
+				t.Fatalf("tool error = %v", err)
+			}
+			for _, dir := range []string{call.Cwd, filepath.Join(h.homePaths.SessionsDir, call.CompozySessionID)} {
+				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("background directory %q remains: %v", dir, err)
+				}
+			}
+		}
+	})
 	t.Run("Should keep verdict-only sessions at deny-all under a full-access agent override", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

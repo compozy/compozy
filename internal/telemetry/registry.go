@@ -63,6 +63,7 @@ const (
 	AttrTool           attribute.Key = "compozy.tool"
 	AttrToolRisk       attribute.Key = "compozy.tool.risk"
 	AttrOutcome        attribute.Key = "compozy.outcome"
+	AttrBackgroundRole attribute.Key = "role"
 	AttrTokenType      attribute.Key = "compozy.token.type" // #nosec G101 -- attribute key, not a credential.
 	AttrCostStatus     attribute.Key = "compozy.cost.status"
 	AttrDBOperation    attribute.Key = "compozy.db.operation"
@@ -157,6 +158,7 @@ const (
 	MetricHTTPServerDuration   = "http.server.request.duration"
 	MetricDBWriteDuration      = "compozy.db.write.duration"
 	MetricDBWriteAdmissionWait = "compozy.db.write.admission_wait"
+	MetricBackgroundTokens     = "compozy.background.tokens"
 	MetricTokens               = "compozy.tokens" // #nosec G101 -- metric name, not a credential.
 	MetricCost                 = "compozy.cost"
 	MetricToolCalls            = "compozy.tool.calls"
@@ -253,6 +255,7 @@ var (
 		MCPProjectionReasonInventory,
 	)
 	caseTransitions = newValueSet(caseTransitionNames...)
+	backgroundRoles = newValueSet("action_review", "background")
 	tokenTypes      = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
 	costStatuses    = newValueSet(CostActual, CostEstimated)
 	// toolRisks mirrors tools.RiskClass; internal/tools is instrumented with this package, so it cannot
@@ -379,6 +382,7 @@ var instruments = map[string]instrument{
 	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
 	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
 
+	MetricBackgroundTokens: {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
 		keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrTokenType),

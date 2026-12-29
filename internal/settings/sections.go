@@ -295,6 +295,8 @@ func (s *service) populateSectionEnvelope(
 
 func populateSimpleSectionEnvelope(envelope *SectionEnvelope, cfg *compozyconfig.Config) bool {
 	switch envelope.Section {
+	case SectionAlwaysOn:
+		envelope.AlwaysOn = &AlwaysOnSection{Config: cfg.Agents.AlwaysOn, Terminal: cfg.Tools.Terminal.Clone()}
 	case SectionMarketplace:
 		value := cfg.Marketplace.Catalog
 		envelope.Marketplace = &value

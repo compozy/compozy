@@ -32,6 +32,12 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 3. **Companion Panel, Daily Budget & Read-Only Preview (`US-004`, `US-006`, `US-010`):**
    - Open the always-on main session and toggle the right-region `Companion` panel (`SessionWindowRightRegion` kind `"companion"`). Verify `Escape` inside the panel closes it and restores composer focus, and narrow viewports (`< 900px`) present it as a drawer.
    - Open Check-ins & Schedules settings, configure Heartbeat `ActiveDaysPicker` (`Tue & Wed`) and `TimePicker` active hours, and verify YAML round-trip and `Next check-in` calculation.
+   - Read `/api/settings/always-on` with operator credentials. Save the revision and the original inspection patterns.
+   - Use UDS to PATCH one inspection pattern. Send the revision as `expected_revision`.
+   - Verify the new pattern through HTTP. Confirm that the other settings did not change.
+   - Submit the previous revision. Verify HTTP 409 and the current revision.
+   - Repeat GET and PATCH with an agent identity. Verify HTTP 403 and no changes.
+   - Restore the original list. Verify immediate revocation, including a PATCH that also changes a restart-only key.
    - Configure Paired Daily Budget (USD + token limits), verify partial edits preserve the untouched cap, and confirm a single canonical `@compozy/ui` `<Alert>` appears when unpriced usage is present or daily budget pauses checks.
    - Trigger `Preview read` from both the Companion Panel and the Check-ins editor (`POST /api/agent-instances/{id}/check` with `mode: "read_preview"`). Verify zero writes are enforced, `read_evidence` and `unsatisfied_reads` render truthfully, and no live wake/report rows are mutated.
 

@@ -561,7 +561,9 @@ func registerSettingsRoutes(engine *gin.Engine, handlers *core.BaseHandlers) {
 	settings.PATCH("/roles", handlers.UpdateSettingsRoles)
 	settings.GET("/skills", handlers.GetSettingsSkills)
 	settings.PATCH("/skills", handlers.UpdateSettingsSkills)
+	settings.GET("/always-on", handlers.GetSettingsAlwaysOn)
 	settings.GET("/automation", handlers.GetSettingsAutomation)
+	settings.PATCH("/always-on", handlers.UpdateSettingsAlwaysOn)
 	settings.PATCH("/automation", handlers.UpdateSettingsAutomation)
 
 	settings.GET("/window-manager", handlers.GetSettingsWindowManager)
@@ -5844,6 +5846,55 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 						t.Fatalf("response %+v", result)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestAlwaysOnSettingsAuthority(t *testing.T) {
+	t.Parallel()
+	const path = "/api/settings/always-on"
+	for _, tc := range []struct {
+		name, method, header, body string
+		status                     int
+		want                       string
+	}{
+		{"Should deny agent reads", http.MethodGet, "X-Compozy-Session-ID", "", 403, "agent_scope_denied"},
+		{"Should deny shell writes", http.MethodPatch, "X-Compozy-Shell-Session", "{}", 403, "agent_scope_denied"},
+		{"Should deny agent writes before decoding", http.MethodPatch, "X-Compozy-Session-ID", "{", 403, "agent_scope_denied"},
+		{"Should reject an empty patch", http.MethodPatch, "", "{}", 400, "Specify at least one"},
+		{"Should reject a malformed duration", http.MethodPatch, "", `{"config":{"approval_timeout":"never"}}`, 400, "approval_timeout"},
+		{"Should read the user configuration", http.MethodGet, "", "", 200, `"inspection":[]`},
+		{"Should pass explicit zero and an empty list", http.MethodPatch, "", `{"expected_revision":"v1","config":{"auto_accept_per_day":0,"inspection":[]}}`, 200, `"revision":"v2"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := &stubSettingsService{
+				GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
+					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 {
+						t.Fatalf("unexpected read %+v", req)
+					}
+					return settingspkg.SectionEnvelope{Section: req.Section, Scope: settingspkg.ScopeUser, Revision: "v1", AlwaysOn: &settingspkg.AlwaysOnSection{Config: compozyconfig.DefaultAlwaysOnConfig()}}, nil
+				},
+				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
+					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" || req.AlwaysOn == nil ||
+						req.AlwaysOn.Config.AutoAcceptPerDay == nil || *req.AlwaysOn.Config.AutoAcceptPerDay != 0 ||
+						req.AlwaysOn.Config.MaxProposals != nil || req.AlwaysOn.Inspection == nil || len(req.AlwaysOn.Inspection) != 0 {
+						t.Fatalf("unexpected patch %+v", req)
+					}
+					return settingspkg.ApplyResult{Section: req.Section, Scope: settingspkg.ScopeUser, Applied: true, Revision: "v2"}, nil
+				},
+			}
+			fixture := newSettingsHandlerFixture(t, "api-core-http", svc, nil)
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.header != "" {
+				req.Header.Set(tc.header, "fixture")
+			}
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.want) {
+				t.Fatalf("status %d body %s", res.Code, res.Body.String())
 			}
 		})
 	}

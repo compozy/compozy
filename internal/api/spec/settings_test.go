@@ -34,7 +34,9 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			{path: "/api/settings/roles", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/skills", method: "GET", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/skills", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
+			{path: "/api/settings/always-on", method: "GET", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/automation", method: "GET", transports: []Transport{TransportHTTP, TransportUDS}},
+			{path: "/api/settings/always-on", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/automation", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
 
 			{
