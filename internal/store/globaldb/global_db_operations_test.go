@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/tools"
-
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/store"

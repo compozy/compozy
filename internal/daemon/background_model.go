@@ -80,8 +80,8 @@ func backgroundModelPreparation(
 		return backgroundmodel.Invocation{
 			Choice: choice,
 			Execute: func(ctx context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
-				if !req.OperatorTurn && instance.ID != "" {
-					if err := admitBackgroundBudget(ctx, state, instances, instance.MainSessionID); err != nil {
+				if instance.ID != "" {
+					if err := admitBackgroundBudget(ctx, state, instances, instance.MainSessionID, req); err != nil {
 						return nil, acp.AgentEvent{}, err
 					}
 				}
@@ -156,7 +156,12 @@ func admitBackgroundBudget(
 	state *bootState,
 	instances instanceRepositoryProvider,
 	sessionID string,
+	req backgroundmodel.Request,
 ) error {
+	// Reviews belong to an admitted turn. Only new autonomous work needs another budget decision.
+	if req.Role == backgroundmodel.RoleActionReview || req.OperatorTurn {
+		return nil
+	}
 	var trip *store.InstancePauseTrip
 	commit := func(locked context.Context) error {
 		allowed, paused, err := instances.Instances().AdmitDailyBudgetTurn(locked, sessionID)

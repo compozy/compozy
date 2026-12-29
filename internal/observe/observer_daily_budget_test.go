@@ -421,6 +421,20 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		if usage.USD == nil || usage.USD.RatString() != "1/10" || usage.HasUnpricedUsage {
 			t.Fatalf("usage = %+v, want one priced USD 0.10 receipt", usage)
 		}
+		interrupted := (acp.AgentEvent{TurnID: "interrupted", Timestamp: clock}).WithDailyBudgetUsageEvidence(
+			false,
+			true,
+		)
+		for range 2 {
+			if err := h.observer.ChargeBackgroundModel(ctx, &instance, agent, "background", interrupted); err != nil {
+				t.Fatal(err)
+			}
+		}
+		usage, err = repo.ReadDailyBudgetUsage(ctx, instance.ID, clock)
+		if err != nil || usage.Tokens != 12 || !usage.HasUnpricedUsage || usage.USD == nil ||
+			usage.USD.RatString() != "1/10" {
+			t.Fatalf("usage after interrupted call = %+v, error %v", usage, err)
+		}
 		if stats := h.singleTokenStat(t, sess.ID); stats.TurnCount != 1 {
 			t.Fatalf("turns = %d, want 1", stats.TurnCount)
 		}

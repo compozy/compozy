@@ -45,7 +45,8 @@ type Runner interface {
 
 // Invocation binds the session and its receipt to the same account and instance.
 type Invocation struct {
-	Choice  Choice
+	Choice Choice
+	// If a prompt starts but no final event arrives, Execute returns its turn ID and timestamp.
 	Execute func(context.Context, string) ([]byte, acp.AgentEvent, error)
 	Charge  func(context.Context, acp.AgentEvent) error
 }
@@ -90,28 +91,33 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
+	selected := Response{Choice: call.Choice}
 	if call.Execute == nil || call.Charge == nil {
-		return Response{}, errors.New("background model requires a session and usage accounting")
+		return selected, errors.New("background model requires a session and usage accounting")
 	}
 	prompt := req.Prompt + "\n\nReturn only JSON that conforms to this schema.\n" + string(req.Schema)
 	raw, terminal, runErr := call.Execute(ctx, prompt)
 	// The provider charges even for an invalid answer. Finish accounting after cancellation.
-	if terminal.Type == acp.EventTypeDone {
+	interrupted := runErr != nil && terminal.Type == "" && terminal.TurnID != ""
+	if interrupted {
+		terminal = terminal.WithDailyBudgetUsageEvidence(false, true)
+	}
+	if terminal.Type == acp.EventTypeDone || interrupted {
 		chargeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stop()
 		runErr = errors.Join(runErr, call.Charge(chargeCtx, terminal))
 	} else if runErr == nil {
-		return Response{}, errors.New("background model ended without a completion")
+		return selected, errors.New("background model ended without a completion")
 	}
 	if runErr != nil {
-		return Response{}, runErr
+		return selected, runErr
 	}
 	if err := ctx.Err(); err != nil {
-		return Response{}, err
+		return selected, err
 	}
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil || !jsontext.Value(raw).IsValid() || schema.Validate(value) != nil {
-		return Response{}, ErrInvalidResponse
+		return selected, ErrInvalidResponse
 	}
 	return Response{JSON: raw, Choice: call.Choice}, nil
 }

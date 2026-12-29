@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
@@ -181,6 +182,17 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 			}
 		}
 		assertReceipts(2)
+		for _, req := range []backgroundmodel.Request{
+			{Role: backgroundmodel.RoleActionReview, InstanceID: instance.ID, SessionID: main.ID},
+			{Role: backgroundmodel.RoleBackground, InstanceID: instance.ID, OperatorTurn: true},
+		} {
+			if err := admitBackgroundBudget(ctx, &bootState{}, db, main.ID, req); err != nil {
+				t.Fatalf("active turn at the cap, role %s: %v", req.Role, err)
+			}
+		}
+		if current, err := db.Instances().Get(ctx, instance.ID); err != nil || current.State != "active" {
+			t.Fatalf("review changed the active instance at the cap: %+v, %v", current, err)
+		}
 		var notices int
 		if err := db.DB().QueryRowContext(ctx,
 			`SELECT count(*) FROM agent_instance_daily_budget_notices WHERE instance_id=?`, instance.ID).
@@ -202,6 +214,11 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 			t.Fatalf("persisted cap pause=%+v err=%v", paused, err)
 		}
 		assertDailyBudgetPublicPause(t, d, instancePath, realUDS)
+		idle := backgroundmodel.Request{Role: backgroundmodel.RoleBackground, InstanceID: instance.ID}
+		idleErr := admitBackgroundBudget(ctx, &bootState{}, db, main.ID, idle)
+		if !errors.Is(idleErr, store.ErrDailyBudgetTurnBlocked) {
+			t.Fatalf("new autonomous work at the cap = %v, want budget block", idleErr)
+		}
 
 		status, raw = instanceIntegrationHTTP(t, d, http.MethodPost, "/api/agent-instances",
 			[]byte(`{"agent":"budget","workspace":"@user"}`), nil)

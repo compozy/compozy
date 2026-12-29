@@ -356,13 +356,16 @@ func (g *daemonActionGate) review(
 		return err
 	}
 	d.DecidedBy = "reviewer"
+	if result.InputDigest == d.InputDigest {
+		d.Model = result.Model
+	}
 	if err != nil || ctx.Err() != nil || result.InputDigest != d.InputDigest {
 		d.Reason = "review_failed"
 		return nil
 	}
-	d.Reason, d.Model, d.Risk = actiongate.RedactText(
+	d.Reason, d.Risk = actiongate.RedactText(
 		cmp.Or(result.Reason, "review_uncertain"),
-	), result.Model, result.Risk
+	), result.Risk
 	switch result.Decision {
 	case actiongate.ReviewAllow:
 		d.Verdict = string(actiongate.Run)

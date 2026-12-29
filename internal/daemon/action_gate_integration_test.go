@@ -123,6 +123,18 @@ func TestActionGateIntegration(t *testing.T) {
 			t.Fatalf("local tab = %v, inspection = %v", verdict, action.call.Inspection)
 		}
 	})
+	t.Run("Should retain the model when the review fails", func(t *testing.T) {
+		t.Parallel()
+		gate := daemonActionGate{
+			reviewer: &integrationActionReviewer{decision: actiongate.ReviewAllow, err: errors.New("invalid reply")},
+		}
+		record := agentinstance.ActionDecision{InputDigest: "action"}
+		err := gate.review(t.Context(), actiongate.ReviewRequest{InputDigest: record.InputDigest}, &record)
+		if err != nil || record.Verdict != string(actiongate.Ask) || record.Reason != "review_failed" ||
+			record.Model != "review-model" {
+			t.Fatalf("failed review record = %+v, error %v", record, err)
+		}
+	})
 	for _, tc := range []struct {
 		name, input                  string
 		mail, payment, deny, restart bool

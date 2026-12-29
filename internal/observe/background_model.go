@@ -2,6 +2,7 @@ package observe
 
 import (
 	"context"
+	"errors"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -23,6 +24,16 @@ func (o *Observer) ChargeBackgroundModel(
 		backgroundRole: role,
 		profileID:      instance.ProfileID, workspaceID: instance.WorkspaceID, agentName: instance.AgentName,
 		provider: agent.Provider, model: agent.Model, authMode: agent.AuthMode,
+	}
+	if terminal.Type == "" && terminal.HasProviderUsageMissing() {
+		// The provider accepted the prompt. There is no completion or transcript to replay.
+		receipts, ok := o.registry.(dailyBudgetReceiptRecovery)
+		if !ok {
+			return errors.New("observe: background usage receipts are unavailable")
+		}
+		stats, daily := o.observedUsageUpdates(ctx, instance.MainSessionID, snapshot, terminal,
+			observedEventTimestamp(terminal, o.now))
+		return receipts.BackfillDailyBudgetReceipt(ctx, stats, daily, false)
 	}
 	return o.aggregateObservedUsage(
 		ctx,
