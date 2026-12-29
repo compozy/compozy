@@ -1022,6 +1022,48 @@ func TestTriageDispatcher(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should retry cleanup after stop admission times out", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		fault := &triageArchiveFault{}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			fault.GlobalDB = db
+			return WithSessionCatalog(fault)
+		}).harness
+		dispatcher := &TriageDispatcher{
+			Manager: h.manager, Reports: triageTestReports{}, MaxProposals: 2, StopTimeout: time.Second,
+		}
+		bindingErr := errors.New("occurrence binding failed")
+		var id string
+		_, err := dispatcher.Dispatch(ctx, &heartbeat.CheckTarget{Instance: agentinstance.Instance{
+			ID: "cleanup-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
+		}}, heartbeat.CheckDigest{}, func(sessionID string) error {
+			id = sessionID
+			fault.failMoveRead.Store(true)
+			return bindingErr
+		})
+		if !errors.Is(err, bindingErr) || fault.failMoveRead.Load() {
+			t.Fatalf("dispatch = %v, want the binding failure and the injected admission timeout", err)
+		}
+		info, err := h.manager.Status(ctx, id)
+		if err != nil || info.State != StateActive {
+			t.Fatalf("triage after failed stop admission = %+v, %v, want active", info, err)
+		}
+		cutoff := info.CreatedAt.Add(-time.Hour)
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := h.manager.AwaitStopped(ctx, id); err != nil || !outcome.Verified ||
+			outcome.FinalState != StateStopped {
+			t.Fatalf("triage stop retry = %+v, %v, want verified stopped", outcome, err)
+		}
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := h.manager.Status(ctx, id); err != nil || info.ArchivedAt == nil {
+			t.Fatalf("triage after cleanup retry = %+v, %v, want archived", info, err)
+		}
+	})
 	t.Run("Should skip archive until the stop settles in the catalog", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -2473,6 +2515,7 @@ type triageArchiveFault struct {
 	*globaldb.GlobalDB
 	failure             error
 	fail                atomic.Bool
+	failMoveRead        atomic.Bool
 	archiveAttempts     atomic.Int32
 	beforeStoppedUpdate func()
 }
@@ -2498,6 +2541,13 @@ func (f *triageArchiveFault) UpdateSessionState(ctx context.Context, update stor
 		f.beforeStoppedUpdate()
 	}
 	return f.GlobalDB.UpdateSessionState(ctx, update)
+}
+
+func (f *triageArchiveFault) LatestSessionMove(ctx context.Context, id string) (store.SessionMove, bool, error) {
+	if f.failMoveRead.CompareAndSwap(true, false) {
+		return store.SessionMove{}, false, context.DeadlineExceeded
+	}
+	return f.GlobalDB.LatestSessionMove(ctx, id)
 }
 
 func TestSessionApprovalAuthority(t *testing.T) {
