@@ -16,7 +16,13 @@ import (
 
 // Start only after sign-in and index startup. A disabled role must not consume
 // the day's run, so an operator can enable suggestions without a restart.
-func (d *Daemon) startRoutineSuggestions(ctx context.Context, state *bootState, cleanup *bootCleanup, sessions *session.Manager, provider instanceRepositoryProvider) error {
+func (d *Daemon) startRoutineSuggestions(
+	ctx context.Context,
+	state *bootState,
+	cleanup *bootCleanup,
+	sessions *session.Manager,
+	provider instanceRepositoryProvider,
+) error {
 	if state.automation == nil || state.backgroundModel == nil || state.sessionSearch == nil {
 		return nil
 	}
@@ -61,7 +67,14 @@ func routineSuggestionsEnabled(state *bootState) bool {
 
 // One active instance owns the background charge and the proposed job per workspace.
 // The instance list has stable ID order. Never share inputs across profiles.
-func suggestWorkspaceRoutines(ctx context.Context, state *bootState, provider instanceRepositoryProvider, repo automation.Store, sessions *session.Manager, now time.Time) error {
+func suggestWorkspaceRoutines(
+	ctx context.Context,
+	state *bootState,
+	provider instanceRepositoryProvider,
+	repo automation.Store,
+	sessions *session.Manager,
+	now time.Time,
+) error {
 	query := agentinstance.ListQuery{AllProfiles: true, AllWorkspaces: true, State: "active", Limit: 100}
 	seen := map[[2]string]bool{}
 	var failures error
@@ -91,7 +104,14 @@ func suggestWorkspaceRoutines(ctx context.Context, state *bootState, provider in
 	}
 }
 
-func suggestFromCatalog(ctx context.Context, state *bootState, repo automation.Store, sessions *session.Manager, instance *agentinstance.Instance, now time.Time) error {
+func suggestFromCatalog(
+	ctx context.Context,
+	state *bootState,
+	repo automation.Store,
+	sessions *session.Manager,
+	instance *agentinstance.Instance,
+	now time.Time,
+) error {
 	scope := store.ReadScope{ProfileID: instance.ProfileID}
 	existing, err := repo.ListSuggestions(ctx, scope, instance.WorkspaceID, "")
 	if err != nil {
@@ -107,7 +127,10 @@ func suggestFromCatalog(ctx context.Context, state *bootState, repo automation.S
 	if pending >= pendingCap {
 		return nil
 	}
-	catalog, err := sessions.SearchableSessions(ctx, session.ListQuery{ReadScope: scope, WorkspaceID: instance.WorkspaceID})
+	catalog, err := sessions.SearchableSessions(
+		ctx,
+		session.ListQuery{ReadScope: scope, WorkspaceID: instance.WorkspaceID},
+	)
 	if err != nil {
 		return err
 	}
@@ -118,20 +141,35 @@ func suggestFromCatalog(ctx context.Context, state *bootState, repo automation.S
 			refs = append(refs, sessionsearch.SessionRef(*row))
 		}
 	}
-	messages, err := state.sessionSearch.OperatorMessages(ctx, refs, searchdb.Period{From: now.Add(-automation.RoutineWindow), Before: now.Add(time.Millisecond)})
+	messages, err := state.sessionSearch.OperatorMessages(
+		ctx,
+		refs,
+		searchdb.Period{From: now.Add(-automation.RoutineWindow), Before: now.Add(time.Millisecond)},
+	)
 	if err != nil {
 		return err
 	}
 	input := automation.RoutineInput{
-		InstanceID: instance.ID, AgentName: instance.AgentName, WorkspaceID: instance.WorkspaceID, ProfileID: instance.ProfileID,
-		Store: repo, Runner: state.backgroundModel, Now: now, PendingCap: pendingCap, Existing: existing,
-		Messages: make([]automation.RoutineMessage, 0, len(messages)),
+		InstanceID:  instance.ID,
+		AgentName:   instance.AgentName,
+		WorkspaceID: instance.WorkspaceID,
+		ProfileID:   instance.ProfileID,
+		Store:       repo,
+		Runner:      state.backgroundModel,
+		Now:         now,
+		PendingCap:  pendingCap,
+		Existing:    existing,
+		Messages:    make([]automation.RoutineMessage, 0, len(messages)),
 	}
 	for i := range messages {
 		row := &messages[i]
 		input.Messages = append(input.Messages, automation.RoutineMessage{
-			ProfileID: instance.ProfileID, WorkspaceID: instance.WorkspaceID, SessionID: row.SessionID, MessageID: row.EntryKey, Text: row.Content,
-			OccurredAt: time.UnixMilli(row.OccurredAt).UTC(),
+			ProfileID:   instance.ProfileID,
+			WorkspaceID: instance.WorkspaceID,
+			SessionID:   row.SessionID,
+			MessageID:   row.EntryKey,
+			Text:        row.Content,
+			OccurredAt:  time.UnixMilli(row.OccurredAt).UTC(),
 		})
 	}
 	if !routineSuggestionsEnabled(state) {

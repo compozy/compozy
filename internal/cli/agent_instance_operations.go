@@ -13,7 +13,11 @@ import (
 func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 	var options agentInstanceOptions
 	var state string
-	list := &cobra.Command{Use: "operations <agent-or-instance>", Short: "List external actions", Args: exactOneNonBlankArg()}
+	list := &cobra.Command{
+		Use:   "operations <agent-or-instance>",
+		Short: "List external actions",
+		Args:  exactOneNonBlankArg(),
+	}
 	decisionScopeFlags(list, &options)
 	list.Flags().StringVar(&state, "state", "", "Filter by operation state")
 	list.RunE = func(cmd *cobra.Command, args []string) error {
@@ -22,7 +26,14 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 			return err
 		}
 		var out contract.AgentInstanceOperationsResponse
-		if err := client.doJSON(cmd.Context(), http.MethodGet, path+"/operations", url.Values{"state": {state}}, nil, &out); err != nil {
+		if err := client.doJSON(
+			cmd.Context(),
+			http.MethodGet,
+			path+"/operations",
+			url.Values{"state": {state}},
+			nil,
+			&out,
+		); err != nil {
 			return err
 		}
 		return writeInstanceResult(cmd, out, func() string {
@@ -31,13 +42,26 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 			}
 			var b strings.Builder
 			for _, op := range out.Operations {
-				fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n", op.ID, humanLabel(op.State), op.ToolID, op.Target, op.Content, op.ReadTool)
+				fmt.Fprintf(
+					&b,
+					"%s\t%s\t%s\t%s\t%s\t%s\n",
+					op.ID,
+					humanLabel(op.State),
+					op.ToolID,
+					op.Target,
+					op.Content,
+					op.ReadTool,
+				)
 			}
 			return b.String()
 		})
 	}
 	var sent, notSent bool
-	resolve := &cobra.Command{Use: "resolve <operation-id>", Short: "Record the actual result of an external action", Args: exactOneNonBlankArg()}
+	resolve := &cobra.Command{
+		Use:   "resolve <operation-id>",
+		Short: "Record the actual result of an external action",
+		Args:  exactOneNonBlankArg(),
+	}
 	resolve.Flags().BoolVar(&sent, "sent", false, "Confirm that the action occurred")
 	resolve.Flags().BoolVar(&notSent, "not-sent", false, "Confirm that the action did not occur")
 	resolve.MarkFlagsMutuallyExclusive("sent", "not-sent")
@@ -56,10 +80,21 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 		ctx := withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps))
 		path := "/api/agent-instances/@operation/operations/" + url.PathEscape(args[0]) + "/resolve"
 		var result contract.ExternalOperation
-		if err := client.doJSON(ctx, http.MethodPost, path, nil, contract.ResolveOperationRequest{Sent: &sent}, &result); err != nil {
+		if err := client.doJSON(
+			ctx,
+			http.MethodPost,
+			path,
+			nil,
+			contract.ResolveOperationRequest{Sent: &sent},
+			&result,
+		); err != nil {
 			return err
 		}
-		return writeInstanceResult(cmd, result, func() string { return result.ID + "\t" + humanLabel(result.State) + "\n" })
+		return writeInstanceResult(
+			cmd,
+			result,
+			func() string { return result.ID + "\t" + humanLabel(result.State) + "\n" },
+		)
 	}
 	list.AddCommand(resolve)
 	return list

@@ -1564,7 +1564,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"operations":[]}`
 				case "/api/agent-instances/@operation/operations/op_9/resolve":
 					var decision contract.ResolveOperationRequest
-					if err := json.NewDecoder(r.Body).Decode(&decision); err != nil || decision.Sent == nil || *decision.Sent != (tc.name == "resolve sent") || r.Method != http.MethodPost {
+					if err := json.NewDecoder(r.Body).
+						Decode(&decision); err != nil || decision.Sent == nil || *decision.Sent != (tc.name == "resolve sent") ||
+						r.Method != http.MethodPost {
 						t.Errorf("operation decision %+v: %v", decision, err)
 					}
 					body = `{"id":"op_9","state":"resolved"}`

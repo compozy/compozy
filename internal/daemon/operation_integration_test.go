@@ -21,9 +21,16 @@ func (m *mailLedger) readSent(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp
 	defer m.mu.Unlock()
 	records := make([]map[string]string, len(m.messages))
 	for i, message := range m.messages {
-		records[i] = map[string]string{"to": message.To, "body": message.Body, "sent_at": m.sentAt[i].Format(time.RFC3339Nano)}
+		records[i] = map[string]string{
+			"to":      message.To,
+			"body":    message.Body,
+			"sent_at": m.sentAt[i].Format(time.RFC3339Nano),
+		}
 	}
-	return &sdkmcp.CallToolResult{StructuredContent: map[string]any{"messages": records}, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "Sent messages."}}}, nil
+	return &sdkmcp.CallToolResult{
+		StructuredContent: map[string]any{"messages": records},
+		Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: "Sent messages."}},
+	}, nil
 }
 
 func TestOperationReceiptRecovery(t *testing.T) {
@@ -40,7 +47,12 @@ func TestOperationReceiptRecovery(t *testing.T) {
 			h := newMailHarness(t)
 			ctx := tools.WithApprovalProfile(t.Context(), h.instance.ProfileID)
 			id := h.hold(t)
-			status, err := h.db.ResolveHeldApproval(ctx, id, tools.ApprovalResolution{Outcome: tools.ApprovalApproved, DecidedBy: "human"}, time.Now())
+			status, err := h.db.ResolveHeldApproval(
+				ctx,
+				id,
+				tools.ApprovalResolution{Outcome: tools.ApprovalApproved, DecidedBy: "human"},
+				time.Now(),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,11 +66,25 @@ func TestOperationReceiptRecovery(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].ApprovalID != id {
 				t.Fatalf("sent %v %v", rows, err)
 			}
-			if _, err := repo.Finish(ctx, rows[0].ID, operations.Receipt{State: operations.Confirmed, Result: result}); !errors.Is(err, operations.ErrTransition) {
+			if _, err := repo.Finish(
+				ctx,
+				rows[0].ID,
+				operations.Receipt{State: operations.Confirmed, Result: result},
+			); !errors.Is(
+				err,
+				operations.ErrTransition,
+			) {
 				t.Fatal("split the receipt from the approval", err)
 			}
 			if tc.commit {
-				if _, err := h.db.CompleteApprovalExecution(ctx, id, tools.ApprovalCompleted, result, nil, time.Now()); err != nil {
+				if _, err := h.db.CompleteApprovalExecution(
+					ctx,
+					id,
+					tools.ApprovalCompleted,
+					result,
+					nil,
+					time.Now(),
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -79,16 +105,35 @@ func TestOperationReceiptRecovery(t *testing.T) {
 				}
 			} else {
 				h.policy.setLevel(tools.PermissionModeApproveAll)
-				scope := tools.Scope{ProfileID: h.instance.ProfileID, SessionID: status.SessionID, AgentName: h.instance.AgentName, WorkspaceID: h.instance.WorkspaceID}
-				_, err := h.state.toolRegistry.Call(ctx, scope, tools.CallRequest{ToolID: mailToolID, Input: status.Args, TurnID: "next", ToolCallID: "repeat"})
-				if !errors.Is(err, operations.ErrUncertain) || !strings.Contains(err.Error(), "mcp__mail__sent_folder") {
+				scope := tools.Scope{
+					ProfileID:   h.instance.ProfileID,
+					SessionID:   status.SessionID,
+					AgentName:   h.instance.AgentName,
+					WorkspaceID: h.instance.WorkspaceID,
+				}
+				_, err := h.state.toolRegistry.Call(
+					ctx,
+					scope,
+					tools.CallRequest{ToolID: mailToolID, Input: status.Args, TurnID: "next", ToolCallID: "repeat"},
+				)
+				if !errors.Is(err, operations.ErrUncertain) ||
+					!strings.Contains(err.Error(), "mcp__mail__sent_folder") {
 					t.Fatalf("repeat: %v", err)
 				}
 				proof := operations.Proof{InstanceID: h.instance.ID, SessionID: status.SessionID, Sent: true}
 				if err := repo.Resolve(ctx, op.ID, proof); !errors.Is(err, operations.ErrProofRequired) {
 					t.Fatalf("resolved without evidence: %v", err)
 				}
-				if _, err := h.state.toolRegistry.Call(ctx, scope, tools.CallRequest{ToolID: "mcp__mail__sent_folder", Input: json.RawMessage(`{}`), TurnID: "next", ToolCallID: "read"}); err != nil {
+				if _, err := h.state.toolRegistry.Call(
+					ctx,
+					scope,
+					tools.CallRequest{
+						ToolID:     "mcp__mail__sent_folder",
+						Input:      json.RawMessage(`{}`),
+						TurnID:     "next",
+						ToolCallID: "read",
+					},
+				); err != nil {
 					t.Fatal(err)
 				}
 				if err := repo.Resolve(ctx, op.ID, proof); err != nil {

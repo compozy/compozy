@@ -136,7 +136,8 @@ func (c *asyncApprovalCoordinator) ResolveWith(ctx context.Context, id string, r
 	if current.ApprovalStatus != ApprovalPending {
 		return ErrApprovalTerminal
 	}
-	if resolution.AllowAlways || resolution.Note != "" && (!current.Origin.Held() || resolution.Outcome != ApprovalDenied) {
+	if resolution.AllowAlways ||
+		resolution.Note != "" && (!current.Origin.Held() || resolution.Outcome != ApprovalDenied) {
 		return ErrApprovalInvalid
 	}
 	if len(resolution.Edits) > 0 {
@@ -250,7 +251,10 @@ func (c *asyncApprovalCoordinator) dispatch(status ApprovalStatus) {
 		if dispatchErr != nil {
 			executionStatus = ApprovalFailed
 			failure := map[string]string{"message": dispatchErr.Error()}
-			if toolErr, ok := errors.AsType[*ToolError](dispatchErr); ok && toolErr.Code == ErrorCodeOperationUncertain {
+			if toolErr, ok := errors.AsType[*ToolError](
+				dispatchErr,
+			); ok &&
+				toolErr.Code == ErrorCodeOperationUncertain {
 				executionStatus = ApprovalUncertain
 				failure["code"] = string(ErrorCodeOperationUncertain)
 			}

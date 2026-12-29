@@ -27,7 +27,12 @@ func monthlyBudgetPayload(status agentinstance.MonthlyBudgetStatus) contract.Age
 	}
 }
 
-func (api *AgentInstanceAPI) populateMonthlyBudget(ctx context.Context, instance agentinstance.Instance, payload *contract.AgentInstancePayload, globals map[string]agentinstance.MonthlyBudgetStatus) error {
+func (api *AgentInstanceAPI) populateMonthlyBudget(
+	ctx context.Context,
+	instance agentinstance.Instance,
+	payload *contract.AgentInstancePayload,
+	globals map[string]agentinstance.MonthlyBudgetStatus,
+) error {
 	repo, ok := api.Store.(monthlyBudgetStore)
 	if !ok || instance.ArchivedAt != nil {
 		return nil
@@ -69,14 +74,22 @@ func (h *BaseHandlers) monthlyBudgetOperator(c *gin.Context) (monthlyBudgetStore
 	return nil, false
 }
 
-func (api *AgentInstanceAPI) commitMonthlyBudget(ctx context.Context, scope string, recoverUsage bool, commit func(context.Context) error) error {
+func (api *AgentInstanceAPI) commitMonthlyBudget(
+	ctx context.Context,
+	scope string,
+	recoverUsage bool,
+	commit func(context.Context) error,
+) error {
 	if api.WithDailyBudgetUpdate != nil {
 		return api.WithDailyBudgetUpdate(ctx, scope, recoverUsage, commit)
 	}
 	return commit(ctx)
 }
 
-func (h *BaseHandlers) updateAgentInstanceMonthlyBudget(c *gin.Context, input contract.AgentInstanceMonthlyBudgetInput) {
+func (h *BaseHandlers) updateAgentInstanceMonthlyBudget(
+	c *gin.Context,
+	input contract.AgentInstanceMonthlyBudgetInput,
+) {
 	repo, ok := h.monthlyBudgetOperator(c)
 	if !ok {
 		return
@@ -115,7 +128,12 @@ func (h *BaseHandlers) updateAgentInstanceMonthlyBudget(c *gin.Context, input co
 }
 
 // Monthly holds stop autonomous turns without changing the operator's active session.
-func (h *BaseHandlers) resumeWithMonthlyBudget(c *gin.Context, ctx context.Context, instance agentinstance.Instance, actor workspaceaccess.ActorRef) (agentinstance.Instance, error) {
+func (h *BaseHandlers) resumeWithMonthlyBudget(
+	c *gin.Context,
+	ctx context.Context,
+	instance agentinstance.Instance,
+	actor workspaceaccess.ActorRef,
+) (agentinstance.Instance, error) {
 	api := h.AgentInstances
 	repo, ok := api.Store.(monthlyBudgetStore)
 	if !ok || instance.State != "active" || instance.ArchivedAt != nil {
@@ -153,9 +171,14 @@ func (h *BaseHandlers) ResumeGlobalMonthlyBudget(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	err = h.AgentInstances.commitMonthlyBudget(ctx, agentinstance.GlobalBudgetScope, false, func(ctx context.Context) error {
-		return repo.ResumeMonthlyBudget(ctx, scope.ProfileID, agentinstance.GlobalBudgetScope)
-	})
+	err = h.AgentInstances.commitMonthlyBudget(
+		ctx,
+		agentinstance.GlobalBudgetScope,
+		false,
+		func(ctx context.Context) error {
+			return repo.ResumeMonthlyBudget(ctx, scope.ProfileID, agentinstance.GlobalBudgetScope)
+		},
+	)
 	if err != nil {
 		h.instanceError(c, err)
 		return

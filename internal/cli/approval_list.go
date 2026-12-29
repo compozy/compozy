@@ -23,7 +23,8 @@ func approvalEdits(changes []string, outcome toolspkg.ApprovalOutcome) (map[stri
 	entries := make(map[string]json.RawMessage, len(changes))
 	for _, change := range changes {
 		path, value, found := strings.Cut(change, "=")
-		if !found || !jsontext.Pointer(path).IsValid() || path == "" || len(path) == 1 || entries[path] != nil || outcome != toolspkg.ApprovalApproved {
+		if !found || !jsontext.Pointer(path).IsValid() || path == "" || len(path) == 1 || entries[path] != nil ||
+			outcome != toolspkg.ApprovalApproved {
 			return nil, &cmdPaletteAPIError{statusCode: http.StatusBadRequest, payload: contract.CmdPaletteError{
 				Error:   "approval_edit_not_allowed",
 				Message: "Use --set /path=value once per field with --decision approved.",
@@ -153,7 +154,12 @@ func heldActionsText(rows []contract.ToolApprovalStatusResponse, agent string, n
 
 // An email list can be one string or an array. Only interpret an array literal
 // for a declared list so that a JSON example in a message stays text.
-func approvalArrayEdits(ctx context.Context, client CmdPaletteClient, id string, edits map[string]json.RawMessage) error {
+func approvalArrayEdits(
+	ctx context.Context,
+	client CmdPaletteClient,
+	id string,
+	edits map[string]json.RawMessage,
+) error {
 	var status *contract.ToolApprovalStatusResponse
 	for path, raw := range edits {
 		var text string

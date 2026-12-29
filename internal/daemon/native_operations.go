@@ -11,7 +11,11 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-func (n *daemonNativeTools) operationCall(ctx context.Context, scope tools.Scope, req tools.CallRequest) (result tools.ToolResult, callErr error) {
+func (n *daemonNativeTools) operationCall(
+	ctx context.Context,
+	scope tools.Scope,
+	req tools.CallRequest,
+) (result tools.ToolResult, callErr error) {
 	api := n.deps.AgentInstances()
 	if api == nil || api.Operations == nil {
 		return result, nativeUnavailableError(req.ToolID, "Operations are unavailable.")
@@ -79,7 +83,12 @@ func (n *daemonNativeTools) operationCall(ctx context.Context, scope tools.Scope
 	})
 	switch {
 	case errors.Is(err, operations.ErrProofRequired):
-		denied := tools.NewToolError(tools.ErrorCodeOperationProofRequired, req.ToolID, "Read the matching result from the same account or ask the operator.", err)
+		denied := tools.NewToolError(
+			tools.ErrorCodeOperationProofRequired,
+			req.ToolID,
+			"Read the matching result from the same account or ask the operator.",
+			err,
+		)
 		denied.HTTPStatus, denied.PublicMessage = 400, denied.Message
 		return result, denied
 	case errors.Is(err, sql.ErrNoRows):

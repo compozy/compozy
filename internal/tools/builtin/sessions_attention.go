@@ -24,7 +24,10 @@ func sessionAttentionDescriptors() []toolspkg.Descriptor {
 		[]string{"notify operator", "operator notification", "escalate child notification"},
 	)
 	descriptor.OutputSchema = json.RawMessage(notifyOutputSchema)
-	descriptor.Editable = []toolspkg.EditableField{{Path: "/title", Label: "Title", Kind: "text"}, {Path: "/body", Label: "Message", Kind: "multiline"}}
+	descriptor.Editable = []toolspkg.EditableField{
+		{Path: "/title", Label: "Title", Kind: "text"},
+		{Path: "/body", Label: "Message", Kind: "multiline"},
+	}
 	return []toolspkg.Descriptor{descriptor}
 }
 

@@ -54,8 +54,14 @@ func (g *AutomationRepo) AcceptSuggestionJob(ctx context.Context, s automation.S
 	err = store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		n, err := q.AcceptAutomationSuggestionJob(ctx, sqlcgen.AcceptAutomationSuggestionJobParams{
-			ProfileID: s.ProfileID, WorkspaceID: nullableAutomationString(s.WorkspaceID), ID: s.ID,
-			CreatedAt: store.FormatTimestamp(s.CreatedAt), ResolvedAt: nullableAutomationTime(&now), Payload: string(payload),
+			ProfileID:   s.ProfileID,
+			WorkspaceID: nullableAutomationString(s.WorkspaceID),
+			ID:          s.ID,
+			CreatedAt: store.FormatTimestamp(
+				s.CreatedAt,
+			),
+			ResolvedAt: nullableAutomationTime(&now),
+			Payload:    string(payload),
 		})
 		if err != nil {
 			return fmt.Errorf("store: accept suggestion: %w", err)

@@ -62,7 +62,14 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 		return err
 	}
 	if b.operationState != nil && result.record.Verdict != string(actiongate.Refuse) && request.CanHoldApproval() {
-		if err := b.operationState.bindHostedOperation(ctx, scope, request, d, result.class, result.record.InstanceID); err != nil {
+		if err := b.operationState.bindHostedOperation(
+			ctx,
+			scope,
+			request,
+			d,
+			result.class,
+			result.record.InstanceID,
+		); err != nil {
 			return err
 		}
 	}

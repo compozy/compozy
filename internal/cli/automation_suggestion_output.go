@@ -42,9 +42,23 @@ func automationSuggestionListBundle(response AutomationSuggestionListRecord) out
 		response,
 		response.Suggestions,
 		"Automation Suggestions",
-		[]string{"ID", automationNameValue, automationStatusValue, automationScheduleValue, automationAgentValue, "Evidence"},
+		[]string{
+			"ID",
+			automationNameValue,
+			automationStatusValue,
+			automationScheduleValue,
+			automationAgentValue,
+			"Evidence",
+		},
 		"automation_suggestions",
-		[]string{"id", automationNameKey, automationStatusKey, automationScheduleKey, automationAgentNameKey, "evidence"},
+		[]string{
+			"id",
+			automationNameKey,
+			automationStatusKey,
+			automationScheduleKey,
+			automationAgentNameKey,
+			"evidence",
+		},
 		func(item contract.AutomationSuggestionPayload) []string {
 			return []string{
 				stringOrDash(

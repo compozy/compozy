@@ -158,7 +158,11 @@ func (s reminderSchedule) plan(rows []store.RequestReminder) ([][]store.RequestR
 		candidates = append(candidates, row)
 	}
 	slices.SortFunc(candidates, func(a, b store.RequestReminder) int {
-		return cmp.Or(a.DueAt.Compare(b.DueAt), strings.Compare(a.Kind, b.Kind), strings.Compare(a.RequestID, b.RequestID))
+		return cmp.Or(
+			a.DueAt.Compare(b.DueAt),
+			strings.Compare(a.Kind, b.Kind),
+			strings.Compare(a.RequestID, b.RequestID),
+		)
 	})
 	return s.group(candidates), skip
 }
@@ -193,10 +197,20 @@ func (s reminderSchedule) group(candidates []store.RequestReminder) [][]store.Re
 
 func reminderEvent(batch []store.RequestReminder, computer remoteproto.ComputerID, now time.Time) Event {
 	first := batch[0]
-	event := Event{ComputerID: computer, GroupKey: GroupKey(computer, first.SessionID), Kind: KindNeedsYou,
-		ProfileID: first.ProfileID, SessionID: first.SessionID, WorkspaceID: first.WorkspaceID, RequestID: first.RequestID,
-		Attempt: first.Step, credential: first.Kind == "credential", Seq: now.UnixMilli(),
-		Title: sessionTitle(first.SessionName, first.AgentName), ExpiresAt: now.Add(remoteproto.PushDeliveryLifetime)}
+	event := Event{
+		ComputerID:  computer,
+		GroupKey:    GroupKey(computer, first.SessionID),
+		Kind:        KindNeedsYou,
+		ProfileID:   first.ProfileID,
+		SessionID:   first.SessionID,
+		WorkspaceID: first.WorkspaceID,
+		RequestID:   first.RequestID,
+		Attempt:     first.Step,
+		credential:  first.Kind == "credential",
+		Seq:         now.UnixMilli(),
+		Title:       sessionTitle(first.SessionName, first.AgentName),
+		ExpiresAt:   now.Add(remoteproto.PushDeliveryLifetime),
+	}
 	sourceID := first.RequestID
 	if strings.HasSuffix(first.Kind, "_resolved") {
 		event.Kind, event.Silent, event.Title = KindResolved, true, ""

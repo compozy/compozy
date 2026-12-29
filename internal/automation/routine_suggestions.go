@@ -66,8 +66,12 @@ type routineAnswer struct {
 
 // SuggestRoutines proposes schedules only. Acceptance owns job creation.
 func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
-	if in.ProfileID == "" || in.WorkspaceID == "" || in.InstanceID == "" || in.AgentName == "" || in.Now.IsZero() || in.Store == nil || in.Runner == nil {
-		return 0, errors.New("automation: routine suggestions require a workspace, profile, instance, clock, store and model")
+	if in.ProfileID == "" || in.WorkspaceID == "" || in.InstanceID == "" || in.AgentName == "" || in.Now.IsZero() ||
+		in.Store == nil ||
+		in.Runner == nil {
+		return 0, errors.New(
+			"automation: routine suggestions require a workspace, profile, instance, clock, store and model",
+		)
 	}
 	if in.PendingCap <= 0 {
 		in.PendingCap = DefaultSuggestionPendingCap
@@ -85,7 +89,8 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		if item.Status == SuggestionStatusPending {
 			available--
 		}
-		if item.Status == SuggestionStatusDismissed && item.ResolvedAt != nil && !item.ResolvedAt.Add(RoutineWindow).After(in.Now) {
+		if item.Status == SuggestionStatusDismissed && item.ResolvedAt != nil &&
+			!item.ResolvedAt.Add(RoutineWindow).After(in.Now) {
 			continue
 		}
 		blocked[item.DedupKey] = true
@@ -135,14 +140,19 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 		return nil, fmt.Errorf("automation: confirm routine: %w", err)
 	}
 	var answer routineAnswer
-	if json.Unmarshal(reply.JSON, &answer) != nil || !answer.Confirmed || len(answer.Sessions) < 2 || len(answer.Sessions) > len(examples) {
+	if json.Unmarshal(reply.JSON, &answer) != nil || !answer.Confirmed || len(answer.Sessions) < 2 ||
+		len(answer.Sessions) > len(examples) {
 		return nil, nil
 	}
 	answer.Name = strings.TrimSpace(answer.Name)
 	if answer.Name == "" || redact.String(answer.Name) != answer.Name || strings.Contains(answer.Name, redact.Marker) {
 		return nil, nil
 	}
-	schedule := &ScheduleSpec{Mode: ScheduleModeCron, Expr: strings.TrimSpace(answer.Cron), CatchUpPolicy: SchedulerCatchUpPolicyRunOnce}
+	schedule := &ScheduleSpec{
+		Mode:          ScheduleModeCron,
+		Expr:          strings.TrimSpace(answer.Cron),
+		CatchUpPolicy: SchedulerCatchUpPolicyRunOnce,
+	}
 	if schedule.Validate("schedule") != nil {
 		return nil, nil
 	}
@@ -162,7 +172,10 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 		if prompt == "" {
 			prompt = msg.Text
 		}
-		evidence = append(evidence, model.SuggestionEvidence{SessionID: msg.SessionID, MessageID: msg.MessageID, OccurredAt: msg.OccurredAt})
+		evidence = append(
+			evidence,
+			model.SuggestionEvidence{SessionID: msg.SessionID, MessageID: msg.MessageID, OccurredAt: msg.OccurredAt},
+		)
 	}
 	if len(evidence) != len(cited) {
 		return nil, nil
@@ -172,16 +185,44 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 			evidence = append(evidence, item)
 		}
 	}
-	slices.SortStableFunc(evidence, func(a, b model.SuggestionEvidence) int { return b.OccurredAt.Compare(a.OccurredAt) })
+	slices.SortStableFunc(
+		evidence,
+		func(a, b model.SuggestionEvidence) int { return b.OccurredAt.Compare(a.OccurredAt) },
+	)
 	// Only operator text can become the proposed instruction. The model selects a frequency and citations.
 	key := routineKey(prompt)
 	return &Suggestion{
-		ID: stableConfigID("suguse", in.ProfileID, in.WorkspaceID, key), ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID,
-		Source: SuggestionSourceUsage, DedupKey: key, Status: SuggestionStatusPending, Evidence: evidence, CreatedAt: in.Now.UTC(),
-		Payload: Job{ID: suggestionJobID(in.ProfileID, in.WorkspaceID, key), ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID,
-			Scope: AutomationScopeWorkspace, TargetKind: TargetKindAgentInstance, TargetInstanceScope: in.WorkspaceID,
-			AgentName: in.AgentName, DeliveryMode: DeliveryModeAct, Prompt: prompt, Name: answer.Name, Schedule: schedule,
-			Enabled: true, Source: JobSourceDynamic, Retry: DefaultRetryConfig(), FireLimit: DefaultFireLimitConfig(), FailureLimit: DefaultFailureLimit()},
+		ID: stableConfigID(
+			"suguse",
+			in.ProfileID,
+			in.WorkspaceID,
+			key,
+		),
+		ProfileID:   in.ProfileID,
+		WorkspaceID: in.WorkspaceID,
+		Source:      SuggestionSourceUsage,
+		DedupKey:    key,
+		Status:      SuggestionStatusPending,
+		Evidence:    evidence,
+		CreatedAt:   in.Now.UTC(),
+		Payload: Job{
+			ID:                  suggestionJobID(in.ProfileID, in.WorkspaceID, key),
+			ProfileID:           in.ProfileID,
+			WorkspaceID:         in.WorkspaceID,
+			Scope:               AutomationScopeWorkspace,
+			TargetKind:          TargetKindAgentInstance,
+			TargetInstanceScope: in.WorkspaceID,
+			AgentName:           in.AgentName,
+			DeliveryMode:        DeliveryModeAct,
+			Prompt:              prompt,
+			Name:                answer.Name,
+			Schedule:            schedule,
+			Enabled:             true,
+			Source:              JobSourceDynamic,
+			Retry:               DefaultRetryConfig(),
+			FireLimit:           DefaultFireLimitConfig(),
+			FailureLimit:        DefaultFailureLimit(),
+		},
 	}, nil
 }
 
@@ -211,8 +252,10 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 			return nil, err
 		}
 		msg := messages[i]
-		if msg.ProfileID != in.ProfileID || msg.WorkspaceID != in.WorkspaceID || msg.SessionID == "" || msg.MessageID == "" ||
-			msg.OccurredAt.Before(since) || msg.OccurredAt.After(in.Now) {
+		if msg.ProfileID != in.ProfileID || msg.WorkspaceID != in.WorkspaceID || msg.SessionID == "" ||
+			msg.MessageID == "" ||
+			msg.OccurredAt.Before(since) ||
+			msg.OccurredAt.After(in.Now) {
 			continue
 		}
 		id := [2]string{msg.SessionID, msg.MessageID}
@@ -221,7 +264,8 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 		}
 		seen[id] = true
 		msg.Text = strings.TrimSpace(msg.Text)
-		if msg.Text == "" || len(msg.Text) > 4096 || redact.String(msg.Text) != msg.Text || strings.Contains(msg.Text, redact.Marker) {
+		if msg.Text == "" || len(msg.Text) > 4096 || redact.String(msg.Text) != msg.Text ||
+			strings.Contains(msg.Text, redact.Marker) {
 			continue
 		}
 		runes := []rune(strings.Join(strings.Fields(searchtext.MatchKey(msg.Text)), " "))
@@ -254,9 +298,19 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 			continue
 		}
 		group := &groups[best]
-		idx := slices.IndexFunc(group.examples, func(prev RoutineMessage) bool { return prev.SessionID == msg.SessionID })
+		idx := slices.IndexFunc(
+			group.examples,
+			func(prev RoutineMessage) bool { return prev.SessionID == msg.SessionID },
+		)
 		if idx >= 0 && group.examples[idx].Text == msg.Text {
-			group.repeats = append(group.repeats, model.SuggestionEvidence{SessionID: msg.SessionID, MessageID: msg.MessageID, OccurredAt: msg.OccurredAt})
+			group.repeats = append(
+				group.repeats,
+				model.SuggestionEvidence{
+					SessionID:  msg.SessionID,
+					MessageID:  msg.MessageID,
+					OccurredAt: msg.OccurredAt,
+				},
+			)
 		} else if idx < 0 && len(group.examples) < maxRoutineExamples {
 			group.examples = append(group.examples, msg)
 		}

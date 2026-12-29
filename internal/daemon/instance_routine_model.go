@@ -11,7 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/config"
 )
 
-func routineModelReader(definitions instanceDefinitions, catalog backgroundmodel.Catalog) func(context.Context, agentinstance.Instance) *contract.RoutineModel {
+func routineModelReader(
+	definitions instanceDefinitions,
+	catalog backgroundmodel.Catalog,
+) func(context.Context, agentinstance.Instance) *contract.RoutineModel {
 	return func(ctx context.Context, instance agentinstance.Instance) *contract.RoutineModel {
 		workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
 		if err != nil {
@@ -31,9 +34,18 @@ func routineModelReader(definitions instanceDefinitions, catalog backgroundmodel
 			return nil
 		}
 		selection := backgroundmodel.Selection{
-			Role: cfg.Roles.Background, Provider: route.Provider, Model: route.Model,
+			Role:        cfg.Roles.Background,
+			Provider:    route.Provider,
+			Model:       route.Model,
 			TriageModel: cfg.Agents.Heartbeat.TriageModels[route.Provider],
-			Catalog:     backgroundmodel.ListForAgent(ctx, catalog, cfg, route, instance.ProfileID, instance.WorkspaceID),
+			Catalog: backgroundmodel.ListForAgent(
+				ctx,
+				catalog,
+				cfg,
+				route,
+				instance.ProfileID,
+				instance.WorkspaceID,
+			),
 		}
 		return describeRoutineModel(selection, main)
 	}
@@ -58,7 +70,8 @@ func describeRoutineModel(selection backgroundmodel.Selection, main config.Resol
 			routine = model.CostInputPerMillion
 		}
 	}
-	if regular != nil && routine != nil && *regular > 0 && *routine >= 0 && *routine < *regular && !math.IsInf(*regular, 0) {
+	if regular != nil && routine != nil && *regular > 0 && *routine >= 0 && *routine < *regular &&
+		!math.IsInf(*regular, 0) {
 		if percent := int(math.Round(100 * (1 - *routine / *regular))); percent > 0 {
 			result.SavingPercent = &percent
 		}

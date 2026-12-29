@@ -536,12 +536,28 @@ func TestCmdPaletteCommands(t *testing.T) {
 	t.Run("Should preserve a JSON example and encode a declared address list", func(t *testing.T) {
 		t.Parallel()
 		client := newClient()
-		client.approvalStatus.Editable = []toolspkg.EditableField{{Path: "/to", Label: "To", Kind: "email_list"}, {Path: "/body", Label: "Body", Kind: "multiline"}}
+		client.approvalStatus.Editable = []toolspkg.EditableField{
+			{Path: "/to", Label: "To", Kind: "email_list"},
+			{Path: "/body", Label: "Body", Kind: "multiline"},
+		}
 		const text = `["jo@example.org","ana@example.org"]`
-		_, _, err := executeRootCommand(t, newTestDeps(t, client), "approvals", "resolve", "apr_one", "--decision", "approved", "--set", "/to="+text, "--set", "/body="+text)
+		_, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			"approvals",
+			"resolve",
+			"apr_one",
+			"--decision",
+			"approved",
+			"--set",
+			"/to="+text,
+			"--set",
+			"/body="+text,
+		)
 		got := client.approvalDecision
 		var body string
-		if err != nil || string(got.Edits["/to"]) != text || json.Unmarshal(got.Edits["/body"], &body) != nil || body != text {
+		if err != nil || string(got.Edits["/to"]) != text || json.Unmarshal(got.Edits["/body"], &body) != nil ||
+			body != text {
 			t.Fatalf("decision = %+v, %v", got, err)
 		}
 	})

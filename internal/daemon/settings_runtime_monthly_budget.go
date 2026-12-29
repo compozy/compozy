@@ -9,7 +9,10 @@ import (
 	"github.com/compozy/compozy/internal/settings"
 )
 
-func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(ctx context.Context, previous, next *config.Config) *settings.ApplyFailure {
+func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(
+	ctx context.Context,
+	previous, next *config.Config,
+) *settings.ApplyFailure {
 	prior, desired := previous.Agents.AlwaysOn, next.Agents.AlwaysOn
 	if prior.MonthlyTokenLimit == desired.MonthlyTokenLimit && prior.MonthlyUSDLimit == desired.MonthlyUSDLimit {
 		return nil
@@ -33,7 +36,10 @@ func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(ctx context.Conte
 			if limits.Enabled() {
 				if err := observer.ReconcileDailyBudgetReceipts(ctx); err != nil {
 					// Restore the prior cap before releasing the admission fence.
-					rollback := db.SetGlobalMonthlyBudget(context.WithoutCancel(ctx), agentinstance.MonthlyBudgetLimits{Tokens: prior.MonthlyTokenLimit, USD: prior.MonthlyUSDLimit})
+					rollback := db.SetGlobalMonthlyBudget(
+						context.WithoutCancel(ctx),
+						agentinstance.MonthlyBudgetLimits{Tokens: prior.MonthlyTokenLimit, USD: prior.MonthlyUSDLimit},
+					)
 					return errors.Join(err, rollback)
 				}
 			}

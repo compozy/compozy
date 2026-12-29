@@ -21,19 +21,33 @@ func ValidateApprovalDeclaration(schema json.RawMessage, fields []EditableField,
 		return nil
 	}
 	if key != "" && !approvalSchemaPath(schema, key, "text") {
-		return NewValidationError("approval.idempotency_key", ReasonSchemaInvalid, "Specify a string field in the input schema.")
+		return NewValidationError(
+			"approval.idempotency_key",
+			ReasonSchemaInvalid,
+			"Specify a string field in the input schema.",
+		)
 	}
 	paths := make(map[string]bool, len(fields))
 	for i, field := range fields {
 		name := fmt.Sprintf("approval.editable[%d]", i)
-		if strings.TrimSpace(field.Label) == "" || strings.ContainsFunc(field.Label, unicode.IsControl) || redact.String(field.Label) != field.Label {
-			return NewValidationError(name+".label", ReasonSchemaInvalid, "Specify a label without credentials or control characters.")
+		if strings.TrimSpace(field.Label) == "" || strings.ContainsFunc(field.Label, unicode.IsControl) ||
+			redact.String(field.Label) != field.Label {
+			return NewValidationError(
+				name+".label",
+				ReasonSchemaInvalid,
+				"Specify a label without credentials or control characters.",
+			)
 		}
 		if field.Kind != "text" && field.Kind != "multiline" && field.Kind != "email_list" {
 			return NewValidationError(name+".kind", ReasonSchemaInvalid, "Use text, multiline, or email_list.")
 		}
-		if paths[field.Path] || overlapsApprovalKey(field.Path, key) || !approvalSchemaPath(schema, field.Path, field.Kind) {
-			return NewValidationError(name+".path", ReasonSchemaInvalid, "Specify a unique editable field in the input schema.")
+		if paths[field.Path] || overlapsApprovalKey(field.Path, key) ||
+			!approvalSchemaPath(schema, field.Path, field.Kind) {
+			return NewValidationError(
+				name+".path",
+				ReasonSchemaInvalid,
+				"Specify a unique editable field in the input schema.",
+			)
 		}
 		paths[field.Path] = true
 	}

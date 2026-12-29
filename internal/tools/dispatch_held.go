@@ -38,7 +38,13 @@ type approvedDispatch struct {
 }
 
 // DispatchApproved repeats admission and binds the durable claim to this invocation only.
-func DispatchApproved(ctx context.Context, registry Registry, scope Scope, call CallRequest, claim func(context.Context, func() error) error) (ToolResult, error) {
+func DispatchApproved(
+	ctx context.Context,
+	registry Registry,
+	scope Scope,
+	call CallRequest,
+	claim func(context.Context, func() error) error,
+) (ToolResult, error) {
 	if claim == nil || scope.Operator || scope.RemoteCaller != nil || scope.SessionID == "" || registry == nil {
 		return ToolResult{}, ErrApprovalInvalid
 	}

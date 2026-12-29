@@ -575,31 +575,47 @@ func TestApprovalEdits(t *testing.T) {
 	t.Parallel()
 	const input = `{"to":"old@example.org","copy":["other@example.org"],"nested":{"a/b~c":"value"},"subject":"hello","body":"text","counter":9007199254740993}`
 	fields := []EditableField{
-		{Path: "/to", Kind: "email_list"}, {Path: "/copy", Kind: "email_list"}, {Path: "/nested/a~1b~0c", Kind: "text"},
-		{Path: "/subject", Kind: "text"}, {Path: "/body", Kind: "multiline"}, {Path: "/missing", Kind: "text"}, {Path: "/counter", Kind: "text"},
+		{Path: "/to", Kind: "email_list"},
+		{Path: "/copy", Kind: "email_list"},
+		{Path: "/nested/a~1b~0c", Kind: "text"},
+		{
+			Path: "/subject",
+			Kind: "text",
+		},
+		{Path: "/body", Kind: "multiline"},
+		{Path: "/missing", Kind: "text"},
+		{Path: "/counter", Kind: "text"},
 	}
-	t.Run("Should refuse an invalid change before the decision and preserve the pending input [UT-006]", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range []struct {
-			path, value string
-			secret      bool
-		}{
-			{"/cc", `"other@example.org"`, false},
-			{"/missing", `"value"`, false},
-			{"/to", `42`, false}, {"/to", `"incomplete@"`, false}, {"/to", `["new@example.org"]`, false},
-			{"/copy", `"old@example.org"`, false}, {"/copy", `["new@example.org","invalid"]`, false},
-			{"/copy", `[]`, false}, {"/copy", `[null]`, false}, {"/copy/0", `"new@example.org"`, false},
-			{"/subject", `"line\nbreak"`, false}, {"/body", `null`, false}, {"/counter", `"number"`, false},
-			{"/body", `"Authorization: Bearer abcdef0123456789abcdef0123456789"`, true},
-		} {
-			args, err := applyApprovalEdits(json.RawMessage(input), fields, map[string]json.RawMessage{tc.path: json.RawMessage(tc.value)})
-			var edit *ApprovalEditError
-			if args != nil || !errors.As(err, &edit) || edit.Path != tc.path || !errors.Is(err, ErrApprovalInvalid) ||
-				errors.Is(err, ErrCannotDeferSecrets) != tc.secret {
-				t.Fatalf("field %q accepted or misclassified: %v", tc.path, err)
+	t.Run(
+		"Should refuse an invalid change before the decision and preserve the pending input [UT-006]",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				path, value string
+				secret      bool
+			}{
+				{"/cc", `"other@example.org"`, false},
+				{"/missing", `"value"`, false},
+				{"/to", `42`, false}, {"/to", `"incomplete@"`, false}, {"/to", `["new@example.org"]`, false},
+				{"/copy", `"old@example.org"`, false}, {"/copy", `["new@example.org","invalid"]`, false},
+				{"/copy", `[]`, false}, {"/copy", `[null]`, false}, {"/copy/0", `"new@example.org"`, false},
+				{"/subject", `"line\nbreak"`, false}, {"/body", `null`, false}, {"/counter", `"number"`, false},
+				{"/body", `"Authorization: Bearer abcdef0123456789abcdef0123456789"`, true},
+			} {
+				args, err := applyApprovalEdits(
+					json.RawMessage(input),
+					fields,
+					map[string]json.RawMessage{tc.path: json.RawMessage(tc.value)},
+				)
+				var edit *ApprovalEditError
+				if args != nil || !errors.As(err, &edit) || edit.Path != tc.path ||
+					!errors.Is(err, ErrApprovalInvalid) ||
+					errors.Is(err, ErrCannotDeferSecrets) != tc.secret {
+					t.Fatalf("field %q accepted or misclassified: %v", tc.path, err)
+				}
 			}
-		}
-	})
+		},
+	)
 	t.Run("Should accept only existing array elements and unambiguous pointers", func(t *testing.T) {
 		t.Parallel()
 		const raw = `{"messages":[{"body":"old"}]}`
@@ -619,32 +635,54 @@ func TestApprovalEdits(t *testing.T) {
 	})
 	t.Run("Should preserve other values and validate the final version before approval", func(t *testing.T) {
 		t.Parallel()
-		status := ApprovalStatus{Origin: ApprovalOriginHostedTool, ApprovalStatus: ApprovalPending, EditableInput: fields,
-			Target: ApprovalTarget{Kind: ApprovalTargetTool, ToolID: "mail"}, Args: json.RawMessage(input)}
+		status := ApprovalStatus{
+			Origin:         ApprovalOriginHostedTool,
+			ApprovalStatus: ApprovalPending,
+			EditableInput:  fields,
+			Target:         ApprovalTarget{Kind: ApprovalTargetTool, ToolID: "mail"},
+			Args:           json.RawMessage(input),
+		}
 		digest, err := HeldInputDigest(status.Args)
 		if err != nil {
 			t.Fatal(err)
 		}
 		status.InputDigest = digest
 		edits := map[string]json.RawMessage{
-			"/to": json.RawMessage(`"new@example.org"`), "/copy": json.RawMessage(`["first@example.org","second@example.org"]`),
-			"/nested/a~1b~0c": json.RawMessage(`"changed"`), "/body": json.RawMessage(`"first\nsecond"`),
+			"/to": json.RawMessage(
+				`"new@example.org"`,
+			),
+			"/copy":           json.RawMessage(`["first@example.org","second@example.org"]`),
+			"/nested/a~1b~0c": json.RawMessage(`"changed"`),
+			"/body":           json.RawMessage(`"first\nsecond"`),
 		}
 		resolution := ApprovalResolution{Outcome: ApprovalApproved, Edits: edits, DecidedBy: "human"}
 		validatorErr := errors.New("invalid schema")
 		coordinator := &asyncApprovalCoordinator{}
-		if err := coordinator.prepareApprovalEdit(t.Context(), status, &resolution); !errors.Is(err, ErrApprovalInvalid) {
+		if err := coordinator.prepareApprovalEdit(
+			t.Context(),
+			status,
+			&resolution,
+		); !errors.Is(
+			err,
+			ErrApprovalInvalid,
+		) {
 			t.Fatalf("missing validator: %v", err)
 		}
 		calls := 0
 		WithApprovalEditValidator(func(_ context.Context, current ApprovalStatus, final json.RawMessage) error {
 			calls++
-			if string(current.Args) != input || !strings.Contains(string(final), "new@example.org") || strings.Contains(string(final), "old@example.org") {
+			if string(current.Args) != input || !strings.Contains(string(final), "new@example.org") ||
+				strings.Contains(string(final), "old@example.org") {
 				t.Fatal("schema check did not receive both versions")
 			}
 			return validatorErr
 		})(coordinator)
-		if err := coordinator.prepareApprovalEdit(t.Context(), status, &resolution); !errors.Is(err, ErrApprovalInvalid) || !errors.Is(err, validatorErr) {
+		if err := coordinator.prepareApprovalEdit(
+			t.Context(),
+			status,
+			&resolution,
+		); !errors.Is(err, ErrApprovalInvalid) ||
+			!errors.Is(err, validatorErr) {
 			t.Fatalf("schema error: %v", err)
 		}
 		if args, _, _ := resolution.EditedInput(); args != nil {
@@ -655,9 +693,12 @@ func TestApprovalEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 		args, previous, final := resolution.EditedInput()
-		expected := json.RawMessage(`{"to":"new@example.org","copy":["first@example.org","second@example.org"],"nested":{"a/b~c":"changed"},"subject":"hello","body":"first\nsecond","counter":9007199254740993}`)
+		expected := json.RawMessage(
+			`{"to":"new@example.org","copy":["first@example.org","second@example.org"],"nested":{"a/b~c":"changed"},"subject":"hello","body":"first\nsecond","counter":9007199254740993}`,
+		)
 		want, err := HeldInputDigest(expected)
-		if err != nil || calls != 2 || previous != digest || final != want || string(status.Args) != input || !strings.Contains(string(args), "9007199254740993") {
+		if err != nil || calls != 2 || previous != digest || final != want || string(status.Args) != input ||
+			!strings.Contains(string(args), "9007199254740993") {
 			t.Fatalf("approval changed unrelated fields: %s (%v)", args, err)
 		}
 	})
@@ -665,10 +706,14 @@ func TestApprovalEdits(t *testing.T) {
 		t.Parallel()
 		store := newMemoryApprovalStore()
 		dispatcher := &recordingApprovalDispatcher{}
-		coordinator, err := NewApprovalCoordinator(store, dispatcher, WithApprovalEditValidator(func(context.Context, ApprovalStatus, json.RawMessage) error {
-			t.Fatal("invalid approval reached schema validation")
-			return nil
-		}))
+		coordinator, err := NewApprovalCoordinator(
+			store,
+			dispatcher,
+			WithApprovalEditValidator(func(context.Context, ApprovalStatus, json.RawMessage) error {
+				t.Fatal("invalid approval reached schema validation")
+				return nil
+			}),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -685,16 +730,31 @@ func TestApprovalEdits(t *testing.T) {
 			{ApprovalOriginHostedTool, ApprovalApproved, true}, {ApprovalOriginHostedTool, ApprovalDenied, false},
 			{ApprovalOriginProviderRequest, ApprovalApproved, false}, {ApprovalOriginPalette, ApprovalApproved, false},
 		} {
-			store.seed(ApprovalStatus{ApprovalID: "apr_edit", Origin: tc.origin, ProfileID: storepkg.DefaultProfileID, Target: ApprovalTarget{Kind: ApprovalTargetTool},
-				Args: json.RawMessage(input), EditableInput: fields, ApprovalStatus: ApprovalPending, ExpiresAt: time.Now().Add(time.Hour)})
+			store.seed(
+				ApprovalStatus{
+					ApprovalID: "apr_edit",
+					Origin:     tc.origin,
+					ProfileID:  storepkg.DefaultProfileID,
+					Target:     ApprovalTarget{Kind: ApprovalTargetTool},
+					Args: json.RawMessage(
+						input,
+					),
+					EditableInput:  fields,
+					ApprovalStatus: ApprovalPending,
+					ExpiresAt:      time.Now().Add(time.Hour),
+				},
+			)
 			err := coordinator.ResolveWith(approvalContext(t), "apr_edit", ApprovalResolution{
-				Outcome: tc.outcome, AllowAlways: tc.always, Edits: map[string]json.RawMessage{"/to": json.RawMessage(`"new@example.org"`)},
+				Outcome:     tc.outcome,
+				AllowAlways: tc.always,
+				Edits:       map[string]json.RawMessage{"/to": json.RawMessage(`"new@example.org"`)},
 			})
 			if !errors.Is(err, ErrApprovalInvalid) {
 				t.Fatalf("unexpected decision: %v", err)
 			}
 			row, err := coordinator.Status(approvalContext(t), "apr_edit")
-			if err != nil || row.ApprovalStatus != ApprovalPending || string(row.Args) != input || dispatcher.calls() != 0 {
+			if err != nil || row.ApprovalStatus != ApprovalPending || string(row.Args) != input ||
+				dispatcher.calls() != 0 {
 				t.Fatalf("invalid approval changed the row: %+v %v", row, err)
 			}
 		}

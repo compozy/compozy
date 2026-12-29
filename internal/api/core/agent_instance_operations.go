@@ -38,10 +38,19 @@ func externalOperation(o operations.Operation) contract.ExternalOperation {
 	return payload
 }
 
-func (api *AgentInstanceAPI) ListOperations(ctx context.Context, instanceID, state string) (contract.AgentInstanceOperationsResponse, error) {
+func (api *AgentInstanceAPI) ListOperations(
+	ctx context.Context,
+	instanceID, state string,
+) (contract.AgentInstanceOperationsResponse, error) {
 	out := contract.AgentInstanceOperationsResponse{Operations: []contract.ExternalOperation{}}
 	switch operations.State(state) {
-	case "", operations.Prepared, operations.Sent, operations.Confirmed, operations.Failed, operations.Uncertain, operations.Resolved:
+	case "",
+		operations.Prepared,
+		operations.Sent,
+		operations.Confirmed,
+		operations.Failed,
+		operations.Uncertain,
+		operations.Resolved:
 	default:
 		return out, ErrOperationState
 	}
@@ -58,7 +67,11 @@ func (api *AgentInstanceAPI) ListOperations(ctx context.Context, instanceID, sta
 	return out, nil
 }
 
-func (api *AgentInstanceAPI) ResolveOperation(ctx context.Context, id string, p operations.Proof) (contract.ExternalOperation, error) {
+func (api *AgentInstanceAPI) ResolveOperation(
+	ctx context.Context,
+	id string,
+	p operations.Proof,
+) (contract.ExternalOperation, error) {
 	if err := api.Operations.Resolve(ctx, id, p); err != nil {
 		return contract.ExternalOperation{}, err
 	}
@@ -125,7 +138,11 @@ func (h *BaseHandlers) ResolveAgentInstanceOperation(c *gin.Context) {
 		h.respondError(c, 400, errors.New("specify sent as true or false"))
 		return
 	}
-	out, err := h.AgentInstances.ResolveOperation(ctx, id, operations.Proof{InstanceID: i.ID, SessionID: actor.session.ID, Person: !actor.agent, Sent: *req.Sent})
+	out, err := h.AgentInstances.ResolveOperation(
+		ctx,
+		id,
+		operations.Proof{InstanceID: i.ID, SessionID: actor.session.ID, Person: !actor.agent, Sent: *req.Sent},
+	)
 	if err != nil {
 		h.operationError(c, err)
 		return
@@ -153,9 +170,18 @@ func (h *BaseHandlers) operationCaller(c *gin.Context, instanceID string) (appro
 func (h *BaseHandlers) operationError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, operations.ErrProofRequired):
-		c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: "operation_proof_required", Error: "Read the matching result from the same account or ask the operator."})
+		c.JSON(
+			http.StatusBadRequest,
+			contract.ErrorPayload{
+				Code:  "operation_proof_required",
+				Error: "Read the matching result from the same account or ask the operator.",
+			},
+		)
 	case errors.Is(err, operations.ErrNotUncertain):
-		c.JSON(http.StatusConflict, contract.ErrorPayload{Code: "operation_not_uncertain", Error: "Only uncertain operations can be resolved."})
+		c.JSON(
+			http.StatusConflict,
+			contract.ErrorPayload{Code: "operation_not_uncertain", Error: "Only uncertain operations can be resolved."},
+		)
 	case errors.Is(err, sql.ErrNoRows):
 		h.instanceError(c, agentinstance.ErrNotFound)
 	default:

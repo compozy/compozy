@@ -41,11 +41,15 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 			if scope == agentinstance.GlobalBudgetScope {
 				local, global = 0, 100
 			}
-			if err := db.Instances().SetMonthlyBudget(ctx, profile, id, agentinstance.MonthlyBudgetLimits{Tokens: local}); err != nil {
+			if err := db.Instances().
+				SetMonthlyBudget(ctx, profile, id, agentinstance.MonthlyBudgetLimits{Tokens: local}); err != nil {
 				t.Fatal(err)
 			}
 			publish := func() {
-				if err := db.SetGlobalMonthlyBudget(ctx, agentinstance.MonthlyBudgetLimits{Tokens: global}); err != nil {
+				if err := db.SetGlobalMonthlyBudget(
+					ctx,
+					agentinstance.MonthlyBudgetLimits{Tokens: global},
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -58,8 +62,26 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				t.Fatalf("recovery sessions=%v err=%v", sessions, err)
 			}
 			receipt := func(index int, tokens int64) {
-				stats := store.TokenStatsUpdate{SessionID: sessionID, TurnID: "monthly-" + strconv.Itoa(index), AgentName: "writer", TotalTokens: &tokens, CostStatus: "unknown", CostSource: "none", Turns: 1, UpdatedAt: now}
-				daily := store.TokenUsageDailyUpdate{ProfileID: profile, Day: store.LocalDay(now), AgentName: "writer", TotalTokens: &tokens, CostStatus: "unknown", CostSource: "none", Turns: 1, UpdatedAt: now}
+				stats := store.TokenStatsUpdate{
+					SessionID:   sessionID,
+					TurnID:      "monthly-" + strconv.Itoa(index),
+					AgentName:   "writer",
+					TotalTokens: &tokens,
+					CostStatus:  "unknown",
+					CostSource:  "none",
+					Turns:       1,
+					UpdatedAt:   now,
+				}
+				daily := store.TokenUsageDailyUpdate{
+					ProfileID:   profile,
+					Day:         store.LocalDay(now),
+					AgentName:   "writer",
+					TotalTokens: &tokens,
+					CostStatus:  "unknown",
+					CostSource:  "none",
+					Turns:       1,
+					UpdatedAt:   now,
+				}
 				if accepted, err := db.RecordTokenUsageOnce(ctx, stats, daily); err != nil || !accepted {
 					t.Fatalf("receipt accepted=%v err=%v", accepted, err)
 				}
@@ -82,11 +104,15 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				}
 				admit(n != 2)
 				status, err := db.Instances().MonthlyBudget(ctx, profile, scope)
-				if err != nil || status.Notified != (n > 0) || status.Paused != (n == 2) || !status.HasUnpricedUsage || status.UsedTokens != []int64{79, 80, 100}[n] {
+				if err != nil || status.Notified != (n > 0) || status.Paused != (n == 2) || !status.HasUnpricedUsage ||
+					status.UsedTokens != []int64{79, 80, 100}[n] {
 					t.Fatalf("status=%+v err=%v", status, err)
 				}
 				var notices int
-				if err := db.DB().QueryRowContext(ctx, "SELECT count(*) FROM operator_notice_outbox WHERE action='review_monthly_budget'").Scan(&notices); err != nil || notices != min(n, 1) {
+				if err := db.DB().
+					QueryRowContext(ctx, "SELECT count(*) FROM operator_notice_outbox WHERE action='review_monthly_budget'").
+					Scan(&notices); err != nil ||
+					notices != min(n, 1) {
 					t.Fatalf("notices=%d err=%v", notices, err)
 				}
 			}
@@ -98,11 +124,18 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if entry, ok, err := db.ClaimNextSessionInput(ctx, sessionID, now.Add(time.Minute)); err != nil || !ok || entry.ID != "operator" {
+			if entry, ok, err := db.ClaimNextSessionInput(
+				ctx,
+				sessionID,
+				now.Add(time.Minute),
+			); err != nil || !ok ||
+				entry.ID != "operator" {
 				t.Fatalf("operator claim=%s ok=%v err=%v", entry.ID, ok, err)
 			}
 			receipt(3, 2)
-			if status, err := db.Instances().MonthlyBudget(ctx, profile, scope); err != nil || status.UsedTokens != 102 || !status.Paused {
+			if status, err := db.Instances().
+				MonthlyBudget(ctx, profile, scope); err != nil || status.UsedTokens != 102 ||
+				!status.Paused {
 				t.Fatalf("operator cost=%+v err=%v", status, err)
 			}
 			if scope == agentinstance.GlobalBudgetScope {
@@ -113,7 +146,9 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 					t.Fatal(err)
 				}
 				admit(true)
-				if globalStatus, err := db.Instances().MonthlyBudget(ctx, profile, scope); err != nil || !globalStatus.Paused {
+				if globalStatus, err := db.Instances().
+					MonthlyBudget(ctx, profile, scope); err != nil ||
+					!globalStatus.Paused {
 					t.Fatalf("global=%+v err=%v", globalStatus, err)
 				}
 			}

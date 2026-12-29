@@ -76,8 +76,12 @@ func bindDiscoveredTool(
 	masked *map[int]toolcatalog.Tool,
 ) MCPToolDescriptor {
 	item := *raw
-	if slices.Equal(raw.Editable, listed.Editable) && raw.IdempotencyKey == listed.IdempotencyKey && raw.Title == listed.Title && raw.Description == listed.Description && raw.FriendlyVerb == listed.FriendlyVerb &&
-		raw.Preview == listed.Preview && slices.Equal(raw.InputSchema, listed.InputSchema) &&
+	if slices.Equal(raw.Editable, listed.Editable) && raw.IdempotencyKey == listed.IdempotencyKey &&
+		raw.Title == listed.Title &&
+		raw.Description == listed.Description &&
+		raw.FriendlyVerb == listed.FriendlyVerb &&
+		raw.Preview == listed.Preview &&
+		slices.Equal(raw.InputSchema, listed.InputSchema) &&
 		slices.Equal(raw.OutputSchema, listed.OutputSchema) {
 		return BindMCPTool(raw, listed.Source)
 	}

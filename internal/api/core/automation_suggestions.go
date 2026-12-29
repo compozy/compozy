@@ -219,5 +219,11 @@ func AutomationSuggestionPayloadsFromSuggestions(
 }
 
 func respondSuggestionPersonOnly(c *gin.Context) {
-	c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: "person_only", Error: "Only the operator can accept a routine or edit a suggestion."})
+	c.JSON(
+		http.StatusForbidden,
+		contract.ErrorPayload{
+			Code:  "person_only",
+			Error: "Only the operator can accept a routine or edit a suggestion.",
+		},
+	)
 }

@@ -330,7 +330,10 @@ func TestMonthlyBudget(t *testing.T) {
 		{"large limit", math.MaxInt64 - 1, nil, MonthlyBudgetLimits{Tokens: math.MaxInt64}, true, false},
 	} {
 		t.Run("Should evaluate "+tc.name+" [UT-015]", func(t *testing.T) {
-			assessment, err := EvaluateMonthlyBudget(tc.limits, DailyBudgetUsage{Tokens: tc.tokens, USD: tc.usd, HasUnpricedUsage: true})
+			assessment, err := EvaluateMonthlyBudget(
+				tc.limits,
+				DailyBudgetUsage{Tokens: tc.tokens, USD: tc.usd, HasUnpricedUsage: true},
+			)
 			if err != nil || assessment.Warn != tc.warn || assessment.Exhausted != tc.exhausted {
 				t.Fatalf("decision=%+v err=%v", assessment, err)
 			}

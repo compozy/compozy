@@ -231,7 +231,10 @@ func (q *Queries) PushRelayDevices(
 }
 
 // InsertPushOutbox inserts a row once per (event_id, device_id) and returns the stored state.
-func (q *Queries) InsertPushOutbox(ctx context.Context, entry PushOutboxEntry) (state, reason string, inserted bool, err error) {
+func (q *Queries) InsertPushOutbox(
+	ctx context.Context,
+	entry PushOutboxEntry,
+) (state, reason string, inserted bool, err error) {
 	row, err := q.generated.InsertPushOutbox(ctx, sqlcgen.InsertPushOutboxParams{
 		ID: entry.ID, EventID: entry.EventID, DeviceID: string(entry.DeviceID), AccountID: entry.AccountID,
 		ComputerID: string(entry.ComputerID), SessionID: entry.SessionID, RequestID: dbText(entry.RequestID),

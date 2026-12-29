@@ -9,7 +9,13 @@ import (
 
 // PutInTx joins a write to the resource database without starting a nested
 // transaction. It applies the same codec, actor and version checks as Put.
-func PutInTx[T any](ctx context.Context, target Store[T], tx *store.WriteTx, actor MutationActor, draft Draft[T]) (Record[T], error) {
+func PutInTx[T any](
+	ctx context.Context,
+	target Store[T],
+	tx *store.WriteTx,
+	actor MutationActor,
+	draft Draft[T],
+) (Record[T], error) {
 	typed, ok := target.(*typedStore[T])
 	if !ok || tx == nil {
 		return Record[T]{}, errors.New("resources: a typed store and write transaction are required")

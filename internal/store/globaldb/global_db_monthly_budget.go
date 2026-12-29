@@ -12,7 +12,12 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func monthlyState(ctx context.Context, q *sqlcgen.Queries, profile, scope string, at time.Time) (sqlcgen.MonthlyBudgetState, error) {
+func monthlyState(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	profile, scope string,
+	at time.Time,
+) (sqlcgen.MonthlyBudgetState, error) {
 	key := sqlcgen.ReadMonthlyBudgetStateParams{ProfileID: profile, Scope: scope, Month: agentinstance.BudgetMonth(at)}
 	row, err := q.ReadMonthlyBudgetState(ctx, key)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -22,7 +27,10 @@ func monthlyState(ctx context.Context, q *sqlcgen.Queries, profile, scope string
 }
 
 func outstandingMonthlyPause(ctx context.Context, q *sqlcgen.Queries, profile, scope string) (sql.NullInt64, error) {
-	stamp, err := q.ReadOutstandingMonthlyPause(ctx, sqlcgen.ReadOutstandingMonthlyPauseParams{ProfileID: profile, Scope: scope})
+	stamp, err := q.ReadOutstandingMonthlyPause(
+		ctx,
+		sqlcgen.ReadOutstandingMonthlyPauseParams{ProfileID: profile, Scope: scope},
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sql.NullInt64{}, nil
 	}
@@ -38,7 +46,11 @@ func clearMonthlyResume(ctx context.Context, q *sqlcgen.Queries, profile, scope 
 	return q.WriteMonthlyBudgetState(ctx, sqlcgen.WriteMonthlyBudgetStateParams(row))
 }
 
-func monthlyScopeLimits(ctx context.Context, q *sqlcgen.Queries, profile, scope string) (agentinstance.MonthlyBudgetLimits, error) {
+func monthlyScopeLimits(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	profile, scope string,
+) (agentinstance.MonthlyBudgetLimits, error) {
 	if profile == "" || scope == "" {
 		return agentinstance.MonthlyBudgetLimits{}, agentinstance.ErrScopeMismatch
 	}
@@ -55,7 +67,10 @@ func monthlyScopeLimits(ctx context.Context, q *sqlcgen.Queries, profile, scope 
 	return instanceMonthlyLimits(owner)
 }
 
-func (r *InstanceRepo) MonthlyBudget(ctx context.Context, profile, scope string) (agentinstance.MonthlyBudgetStatus, error) {
+func (r *InstanceRepo) MonthlyBudget(
+	ctx context.Context,
+	profile, scope string,
+) (agentinstance.MonthlyBudgetStatus, error) {
 	var status agentinstance.MonthlyBudgetStatus
 	tx, err := r.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -83,8 +98,15 @@ func (r *InstanceRepo) MonthlyBudget(ctx context.Context, profile, scope string)
 			return status, err
 		}
 	}
-	status = agentinstance.MonthlyBudgetStatus{Limits: limits, Month: row.Month, UsedTokens: used.Tokens, HasUnpricedUsage: used.HasUnpricedUsage,
-		Notified: row.Notified80At.Valid, Paused: pause.Valid, Resumed: row.ResumedAt.Valid && !pause.Valid}
+	status = agentinstance.MonthlyBudgetStatus{
+		Limits:           limits,
+		Month:            row.Month,
+		UsedTokens:       used.Tokens,
+		HasUnpricedUsage: used.HasUnpricedUsage,
+		Notified:         row.Notified80At.Valid,
+		Paused:           pause.Valid,
+		Resumed:          row.ResumedAt.Valid && !pause.Valid,
+	}
 	if used.USD != nil {
 		status.UsedUSD, _ = used.USD.Float64()
 	}
@@ -124,7 +146,10 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 			return nil
 		}
 		stamp := sql.NullInt64{Valid: true, Int64: now.UnixMicro()}
-		if err := q.ResumeMonthlyPauses(ctx, sqlcgen.ResumeMonthlyPausesParams{ProfileID: profile, Scope: scope, Now: stamp}); err != nil {
+		if err := q.ResumeMonthlyPauses(
+			ctx,
+			sqlcgen.ResumeMonthlyPausesParams{ProfileID: profile, Scope: scope, Now: stamp},
+		); err != nil {
 			return err
 		}
 		row.ResumedAt = stamp
@@ -133,7 +158,12 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 }
 
 // assessMonthlyBudgets runs inside the same write transaction as receipts, limits and admission.
-func assessMonthlyBudgets(ctx context.Context, q *sqlcgen.Queries, instance sqlcgen.AgentInstance, at time.Time) (bool, error) {
+func assessMonthlyBudgets(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	instance sqlcgen.AgentInstance,
+	at time.Time,
+) (bool, error) {
 	local, err := instanceMonthlyLimits(instance)
 	if err != nil {
 		return false, err
@@ -207,12 +237,21 @@ func monthlyAdmission(ctx context.Context, q *sqlcgen.Queries, profile, id strin
 	return row.ResumedAt.Valid && row.ResumedAt.Int64 >= global.Int64, nil
 }
 
-func monthlyBudgetNotice(ctx context.Context, q *sqlcgen.Queries, i sqlcgen.AgentInstance, scope string, at time.Time) (bool, error) {
+func monthlyBudgetNotice(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	i sqlcgen.AgentInstance,
+	scope string,
+	at time.Time,
+) (bool, error) {
 	if !i.MainSessionID.Valid || i.MainSessionID.String == "" || i.ArchivedAt.Valid {
 		return false, nil
 	}
 	if i.WorkspaceID != "" {
-		muted, err := q.IsAttentionWorkspaceMuted(ctx, sqlcgen.IsAttentionWorkspaceMutedParams{ProfileID: i.ProfileID, WorkspaceID: i.WorkspaceID})
+		muted, err := q.IsAttentionWorkspaceMuted(
+			ctx,
+			sqlcgen.IsAttentionWorkspaceMutedParams{ProfileID: i.ProfileID, WorkspaceID: i.WorkspaceID},
+		)
 		if err != nil || muted {
 			return false, err
 		}
@@ -235,7 +274,12 @@ func monthlyBudgetNotice(ctx context.Context, q *sqlcgen.Queries, i sqlcgen.Agen
 
 // A rejected notification cannot roll back a provider receipt. The admission
 // fence retries assessment before any later autonomous turn.
-func monthlyReceipt(ctx context.Context, tx *store.WriteTx, receipt *sqlcgen.InsertTokenUsageReceiptParams, at time.Time) error {
+func monthlyReceipt(
+	ctx context.Context,
+	tx *store.WriteTx,
+	receipt *sqlcgen.InsertTokenUsageReceiptParams,
+	at time.Time,
+) error {
 	q := sqlcgen.New(tx)
 	enabled, err := q.HasInstanceMonthlyLimits(ctx, receipt.InstanceID)
 	if err != nil || enabled == 0 {

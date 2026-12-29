@@ -768,7 +768,9 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 				t.Fatalf("GET %d %s", get.Code, get.Body)
 			}
 			monthly := got.Instance.MonthlyBudget
-			if tc.wantUSD == 0 && monthly != nil || tc.wantUSD != 0 && (monthly == nil || monthly.Tokens != tc.wantTokens || monthly.USD != tc.wantUSD || monthly.Month == "") {
+			if tc.wantUSD == 0 && monthly != nil ||
+				tc.wantUSD != 0 &&
+					(monthly == nil || monthly.Tokens != tc.wantTokens || monthly.USD != tc.wantUSD || monthly.Month == "") {
 				t.Fatalf("%s returned %+v", tc.body, monthly)
 			}
 		}

@@ -142,9 +142,18 @@ func (g *ApprovalPendingRepo) ResolveHeldApproval(
 		"globaldb.ResolvePendingToolApproval",
 		func(ctx context.Context, queries *sqlcgen.Queries) (sqlcgen.ToolApprovalPending, error) {
 			row, err := queries.ResolvePendingToolApproval(ctx, sqlcgen.ResolvePendingToolApprovalParams{
-				DecidedBy: resolution.DecidedBy, DecisionNote: resolution.Note,
-				EditedArgs: nullableJSON(edited), PreviousDigest: nullableApprovalString(previous), EditedDigest: nullableApprovalString(digest),
-				ApprovalStatus: string(resolution.Outcome), ResolvedAt: nullableMillis(resolvedAt), ApprovalID: approvalID,
+				DecidedBy:    resolution.DecidedBy,
+				DecisionNote: resolution.Note,
+				EditedArgs: nullableJSON(
+					edited,
+				),
+				PreviousDigest: nullableApprovalString(previous),
+				EditedDigest:   nullableApprovalString(digest),
+				ApprovalStatus: string(
+					resolution.Outcome,
+				),
+				ResolvedAt: nullableMillis(resolvedAt),
+				ApprovalID: approvalID,
 			})
 			if err == nil && toolspkg.ApprovalOrigin(row.Origin).Held() &&
 				(resolution.Outcome == toolspkg.ApprovalApproved || resolution.Outcome == toolspkg.ApprovalDenied) {

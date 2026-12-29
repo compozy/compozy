@@ -727,7 +727,14 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: before.Revision, AlwaysOn: &AlwaysOnPatch{ReminderDelays: &tc.delays, QuietHours: &tc.quiet}})
+			result, err := svc.ApplySection(
+				t.Context(),
+				SectionUpdateRequest{
+					SectionRequest:   req,
+					ExpectedRevision: before.Revision,
+					AlwaysOn:         &AlwaysOnPatch{ReminderDelays: &tc.delays, QuietHours: &tc.quiet},
+				},
+			)
 			if !tc.valid {
 				if !errors.Is(err, ErrValidation) {
 					t.Fatalf("invalid schedule: %v", err)
@@ -738,7 +745,8 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 				t.Fatalf("apply reminders: %+v %v", result, err)
 			}
 			active, err := svc.ActiveConfig(t.Context())
-			if err != nil || !slices.Equal(active.Remote.Push.ReminderDelays, tc.delays) || active.Remote.Push.QuietHours != tc.quiet {
+			if err != nil || !slices.Equal(active.Remote.Push.ReminderDelays, tc.delays) ||
+				active.Remote.Push.QuietHours != tc.quiet {
 				t.Fatalf("active schedule: %+v %v", active.Remote.Push, err)
 			}
 		}
@@ -756,9 +764,12 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			saved, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: section.Revision, AlwaysOn: &AlwaysOnPatch{
-				Config: compozyconfig.AlwaysOnOverlay{MonthlyTokenLimit: &tc.tokens, MonthlyUSDLimit: &tc.usd},
-			}})
+			saved, err := svc.ApplySection(
+				t.Context(),
+				SectionUpdateRequest{SectionRequest: req, ExpectedRevision: section.Revision, AlwaysOn: &AlwaysOnPatch{
+					Config: compozyconfig.AlwaysOnOverlay{MonthlyTokenLimit: &tc.tokens, MonthlyUSDLimit: &tc.usd},
+				}},
+			)
 			if !tc.valid {
 				if !errors.Is(err, ErrValidation) {
 					t.Fatalf("invalid monthly limits %+v: %v", tc, err)
@@ -770,7 +781,8 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			}
 			active, err := svc.ActiveConfig(t.Context())
 			value := active.Agents.AlwaysOn
-			if err != nil || value.MonthlyTokenLimit != tc.tokens || value.MonthlyUSDLimit != tc.usd || value.HoldTimeout != 72*time.Hour {
+			if err != nil || value.MonthlyTokenLimit != tc.tokens || value.MonthlyUSDLimit != tc.usd ||
+				value.HoldTimeout != 72*time.Hour {
 				t.Fatalf("active %+v: %v", value, err)
 			}
 		}
@@ -785,14 +797,18 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			t.Fatalf("initial routines: %+v, %v", first.AlwaysOn, err)
 		}
 		disabled := false
-		saved, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: first.Revision, AlwaysOn: &AlwaysOnPatch{
-			Config: compozyconfig.AlwaysOnOverlay{RoutineSuggestions: &disabled},
-		}})
+		saved, err := svc.ApplySection(
+			t.Context(),
+			SectionUpdateRequest{SectionRequest: req, ExpectedRevision: first.Revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{RoutineSuggestions: &disabled},
+			}},
+		)
 		if err != nil || !saved.Applied || saved.RestartRequired {
 			t.Fatalf("save routines: %+v, %v", saved, err)
 		}
 		active, err := svc.ActiveConfig(t.Context())
-		if err != nil || active.Agents.AlwaysOn.RoutineSuggestions || active.Agents.AlwaysOn.HoldTimeout != 72*time.Hour {
+		if err != nil || active.Agents.AlwaysOn.RoutineSuggestions ||
+			active.Agents.AlwaysOn.HoldTimeout != 72*time.Hour {
 			t.Fatalf("live settings: %+v, %v", active, err)
 		}
 	})

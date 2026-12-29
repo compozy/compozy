@@ -85,7 +85,19 @@ func RepeatableUpdate(tool string, hint bool) bool {
 	update := false
 	for word := range strings.FieldsFuncSeq(strings.ToLower(tool), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
 		switch word {
-		case "send", "reply", "post", "publish", "create", "invite", "share", "upload", "append", "forward", "dispatch", "charge", "pay":
+		case "send",
+			"reply",
+			"post",
+			"publish",
+			"create",
+			"invite",
+			"share",
+			"upload",
+			"append",
+			"forward",
+			"dispatch",
+			"charge",
+			"pay":
 			return false
 		case "update", "edit", "replace", "set", "patch":
 			update = true

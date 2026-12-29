@@ -111,7 +111,13 @@ func (m *Manager) AcceptSuggestion(
 	}
 	existing, jobExists, err := m.suggestedJobIdentityState(ctx, prepared)
 	if err != nil {
-		if latest, getErr := m.store.GetSuggestion(ctx, profileID, workspaceID, suggestion.ID); getErr == nil && latest.Status != SuggestionStatusPending {
+		if latest, getErr := m.store.GetSuggestion(
+			ctx,
+			profileID,
+			workspaceID,
+			suggestion.ID,
+		); getErr == nil &&
+			latest.Status != SuggestionStatusPending {
 			return SuggestionAcceptance{}, ErrSuggestionResolved
 		}
 		return SuggestionAcceptance{}, err
@@ -128,9 +134,17 @@ func (m *Manager) AcceptSuggestion(
 		suggestion.Payload = existing
 	} else if m.resourceDefinitionsEnabled() {
 		putResource = func(ctx context.Context, tx *store.WriteTx) error {
-			_, err := resources.PutInTx(ctx, m.jobResources, tx, m.resourceActorForSource(JobSourceDynamic), resources.Draft[Job]{
-				ID: prepared.ID, Scope: ResourceScopeForAutomation(prepared.Scope, prepared.WorkspaceID), Spec: prepared,
-			})
+			_, err := resources.PutInTx(
+				ctx,
+				m.jobResources,
+				tx,
+				m.resourceActorForSource(JobSourceDynamic),
+				resources.Draft[Job]{
+					ID:    prepared.ID,
+					Scope: ResourceScopeForAutomation(prepared.Scope, prepared.WorkspaceID),
+					Spec:  prepared,
+				},
+			)
 			return err
 		}
 	}

@@ -22,49 +22,67 @@ func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinsta
 	if err := limits.Validate(); err != nil {
 		return err
 	}
-	return store.ExecuteWriteOperation(ctx, g.db, "publish global monthly limits", func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		old, err := globalMonthlyLimits(ctx, q)
-		if err != nil {
-			return err
-		}
-		at := g.now()
-		if !limits.Enabled() {
-			if !old.Enabled() {
-				return nil
-			}
-			// A change to the limit cannot release an operator-owned pause.
-			return q.DeleteAppMetadata(ctx, monthlyConfigKey)
-		}
-		if old != limits {
-			data, err := json.Marshal(limits)
+	return store.ExecuteWriteOperation(
+		ctx,
+		g.db,
+		"publish global monthly limits",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			old, err := globalMonthlyLimits(ctx, q)
 			if err != nil {
 				return err
 			}
-			if err := q.UpsertAppMetadata(ctx, sqlcgen.UpsertAppMetadataParams{Key: monthlyConfigKey, Value: string(data), UpdatedAt: store.FormatTimestamp(at)}); err != nil {
-				return err
-			}
-		}
-		ids, err := q.MonthlyBudgetRecipients(ctx)
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			row, err := q.GetAgentInstance(ctx, id)
-			if err != nil {
-				return err
+			at := g.now()
+			if !limits.Enabled() {
+				if !old.Enabled() {
+					return nil
+				}
+				// A change to the limit cannot release an operator-owned pause.
+				return q.DeleteAppMetadata(ctx, monthlyConfigKey)
 			}
 			if old != limits {
-				if err := clearMonthlyResume(ctx, q, row.ProfileID, agentinstance.GlobalBudgetScope, at); err != nil {
+				data, err := json.Marshal(limits)
+				if err != nil {
+					return err
+				}
+				if err := q.UpsertAppMetadata(
+					ctx,
+					sqlcgen.UpsertAppMetadataParams{
+						Key:       monthlyConfigKey,
+						Value:     string(data),
+						UpdatedAt: store.FormatTimestamp(at),
+					},
+				); err != nil {
 					return err
 				}
 			}
-			if _, err := assessMonthlyBudgets(ctx, q, row, at); err != nil {
+			ids, err := q.MonthlyBudgetRecipients(ctx)
+			if err != nil {
 				return err
 			}
-		}
-		return nil
-	})
+			for _, id := range ids {
+				row, err := q.GetAgentInstance(ctx, id)
+				if err != nil {
+					return err
+				}
+				if old != limits {
+					if err := clearMonthlyResume(
+						ctx,
+						q,
+						row.ProfileID,
+						agentinstance.GlobalBudgetScope,
+						at,
+					); err != nil {
+						return err
+					}
+				}
+				if _, err := assessMonthlyBudgets(ctx, q, row, at); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
 }
 
 func globalMonthlyLimits(ctx context.Context, q *sqlcgen.Queries) (agentinstance.MonthlyBudgetLimits, error) {
@@ -94,7 +112,12 @@ func instanceMonthlyLimits(row sqlcgen.AgentInstance) (agentinstance.MonthlyBudg
 	return l, l.Validate()
 }
 
-func readMonthlyUsage(ctx context.Context, q *sqlcgen.Queries, profile, scope string, at time.Time) (agentinstance.DailyBudgetUsage, error) {
+func readMonthlyUsage(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	profile, scope string,
+	at time.Time,
+) (agentinstance.DailyBudgetUsage, error) {
 	var used agentinstance.DailyBudgetUsage
 	target := scope
 	if scope == agentinstance.GlobalBudgetScope {
@@ -102,7 +125,12 @@ func readMonthlyUsage(ctx context.Context, q *sqlcgen.Queries, profile, scope st
 	}
 	local := at.In(time.Local)
 	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.Local)
-	bounds := sqlcgen.ListMonthlyBudgetUsageParams{ProfileID: profile, Target: target, StartDay: first.Format(time.DateOnly), EndDay: first.AddDate(0, 1, 0).Format(time.DateOnly)}
+	bounds := sqlcgen.ListMonthlyBudgetUsageParams{
+		ProfileID: profile,
+		Target:    target,
+		StartDay:  first.Format(time.DateOnly),
+		EndDay:    first.AddDate(0, 1, 0).Format(time.DateOnly),
+	}
 	days, err := q.ListMonthlyBudgetUsage(ctx, bounds)
 	if err != nil {
 		return used, err

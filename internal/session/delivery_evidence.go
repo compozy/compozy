@@ -58,7 +58,8 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 		if r.id == "" {
 			r.id = rows[0].ID
 		}
-		if rows[0].Type == acp.EventTypeUserMessage && isOperatorPromptMeta(acp.PromptMeta{Origin: e.PromptOrigin(), Synthetic: e.Synthetic}) {
+		if rows[0].Type == acp.EventTypeUserMessage &&
+			isOperatorPromptMeta(acp.PromptMeta{Origin: e.PromptOrigin(), Synthetic: e.Synthetic}) {
 			r.operator = true
 			return r, nil
 		}

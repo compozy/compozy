@@ -37,7 +37,11 @@ func (g *SessionRepo) ApprovalWake(
 	return readApprovalWake(ctx, g.readQueries, id)
 }
 
-func readApprovalWake(ctx context.Context, q *sqlcgen.Queries, id string) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
+func readApprovalWake(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
 	if strings.HasPrefix(id, store.OperationWakePrefix) {
 		return readOperationWake(ctx, q, id)
 	}
@@ -203,10 +207,16 @@ func (g *SessionRepo) CompleteApprovalWake(
 			return errors.New("store: approval wake receipt changed")
 		}
 		if op, ok := strings.CutPrefix(id, store.OperationWakePrefix); ok {
-			_, err = q.CompleteOperationWake(ctx, sqlcgen.CompleteOperationWakeParams{ID: op, SessionID: current.SessionID})
+			_, err = q.CompleteOperationWake(
+				ctx,
+				sqlcgen.CompleteOperationWakeParams{ID: op, SessionID: current.SessionID},
+			)
 			return err
 		}
-		_, err = q.CompleteApprovalWake(ctx, sqlcgen.CompleteApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(current.SessionID)})
+		_, err = q.CompleteApprovalWake(
+			ctx,
+			sqlcgen.CompleteApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(current.SessionID)},
+		)
 		return err
 	})
 }

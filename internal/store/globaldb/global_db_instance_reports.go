@@ -263,7 +263,10 @@ func (r *InstanceReportRepo) SweepTerminalReports(
 		func(ctx context.Context, queries *sqlcgen.Queries) (int64, error) {
 			local := now.In(time.Local)
 			first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.Local)
-			if err := queries.PruneMonthlyBudgetHistory(ctx, agentinstance.BudgetMonth(first.AddDate(0, -12, 0))); err != nil {
+			if err := queries.PruneMonthlyBudgetHistory(
+				ctx,
+				agentinstance.BudgetMonth(first.AddDate(0, -12, 0)),
+			); err != nil {
 				return 0, err
 			}
 			if err := queries.PruneSuspiciousContent(ctx, now.Add(-30*24*time.Hour).UnixMicro()); err != nil {

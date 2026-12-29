@@ -101,10 +101,17 @@ func bootComponentApprovalCoordinator(
 	ctx context.Context, state *bootState, cleanup *bootCleanup,
 	approvalStore toolspkg.ApprovalPendingStore, executor *cmdPaletteActionExecutor,
 ) (toolspkg.ApprovalCoordinator, error) {
-	coordinator, err := toolspkg.NewApprovalCoordinator(approvalStore, transcriptApprovalDispatcher{
-		components: state.transcriptComponents, palette: executor, hosted: hostedApprovalDispatcher{state: state},
-	}, toolspkg.WithApprovalEditValidator(hostedApprovalDispatcher{state: state}.validateEdit),
-		toolspkg.WithApprovalWakeChanged(state.notifyApprovalWake), toolspkg.WithApprovalObserver(heldActionObserver(state)))
+	coordinator, err := toolspkg.NewApprovalCoordinator(
+		approvalStore,
+		transcriptApprovalDispatcher{
+			components: state.transcriptComponents, palette: executor, hosted: hostedApprovalDispatcher{state: state},
+		},
+		toolspkg.WithApprovalEditValidator(hostedApprovalDispatcher{state: state}.validateEdit),
+		toolspkg.WithApprovalWakeChanged(
+			state.notifyApprovalWake,
+		),
+		toolspkg.WithApprovalObserver(heldActionObserver(state)),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create tool approval coordinator: %w", err)
 	}

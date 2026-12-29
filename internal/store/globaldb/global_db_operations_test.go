@@ -13,7 +13,12 @@ func TestExternalOperationClaims(t *testing.T) {
 	db := openTestGlobalDB(t)
 	owner := adoptCheckedInstance(t, db, "send-claims")
 	repo := db.Operations()
-	request := operations.Operation{InstanceID: owner.ID, SessionID: owner.MainSessionID, ToolID: "send", EffectDigest: "effect"}
+	request := operations.Operation{
+		InstanceID:   owner.ID,
+		SessionID:    owner.MainSessionID,
+		ToolID:       "send",
+		EffectDigest: "effect",
+	}
 	prepare := func(key string) operations.Operation {
 		t.Helper()
 		request.RequestKey = key
@@ -24,7 +29,14 @@ func TestExternalOperationClaims(t *testing.T) {
 		return op
 	}
 	a, b, late := prepare("a"), prepare("b"), prepare("late")
-	if err := repo.Finish(ctx, a.ID, operations.Receipt{State: operations.Confirmed}); !errors.Is(err, operations.ErrTransition) {
+	if err := repo.Finish(
+		ctx,
+		a.ID,
+		operations.Receipt{State: operations.Confirmed},
+	); !errors.Is(
+		err,
+		operations.ErrTransition,
+	) {
 		t.Fatal("confirmed a prepared operation", err)
 	}
 	type claim struct {
@@ -48,7 +60,14 @@ func TestExternalOperationClaims(t *testing.T) {
 	if op, err := repo.Prepare(ctx, request); !errors.Is(err, operations.ErrUncertain) || op.ID != winner.id {
 		t.Fatalf("sent twin %v %v", op, err)
 	}
-	if err := repo.Finish(ctx, winner.id, operations.Receipt{State: operations.Failed, BeforeSend: true}); !errors.Is(err, operations.ErrTransition) {
+	if err := repo.Finish(
+		ctx,
+		winner.id,
+		operations.Receipt{State: operations.Failed, BeforeSend: true},
+	); !errors.Is(
+		err,
+		operations.ErrTransition,
+	) {
 		t.Fatal("a losing caller canceled a send", err)
 	}
 	answer := operations.Receipt{State: operations.Confirmed, Result: []byte(`{"receipt":"442"}`)}
@@ -71,7 +90,10 @@ func TestExternalOperationClaims(t *testing.T) {
 	if err := repo.MarkSent(ctx, next.ID); err != nil {
 		t.Fatal(err)
 	}
-	if recovered, err := repo.Recover(ctx); err != nil || len(recovered) != 1 || recovered[0].ID != next.ID || recovered[0].State != operations.Uncertain {
+	if recovered, err := repo.Recover(
+		ctx,
+	); err != nil || len(recovered) != 1 || recovered[0].ID != next.ID ||
+		recovered[0].State != operations.Uncertain {
 		t.Fatalf("recover %v %v", recovered, err)
 	}
 	request.RequestKey = "later"
@@ -98,7 +120,11 @@ func TestExternalOperationRetries(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := repo.Finish(ctx, op.ID, operations.Receipt{State: operations.Failed, BeforeSend: before}); err != nil {
+			if err := repo.Finish(
+				ctx,
+				op.ID,
+				operations.Receipt{State: operations.Failed, BeforeSend: before},
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -109,7 +135,11 @@ func TestExternalOperationRetries(t *testing.T) {
 		if err := repo.MarkSent(ctx, op.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := repo.Finish(ctx, op.ID, operations.Receipt{State: operations.Uncertain, Result: []byte(`{"sent":true}`)}); err != nil {
+		if err := repo.Finish(
+			ctx,
+			op.ID,
+			operations.Receipt{State: operations.Uncertain, Result: []byte(`{"sent":true}`)},
+		); err != nil {
 			t.Fatal(err)
 		}
 		request.RequestKey += "-retry"

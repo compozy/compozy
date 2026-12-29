@@ -51,9 +51,11 @@ type effectReceipt struct {
 }
 
 func operationReceipt(op operations.Operation) (sql.NullString, error) {
-	b, err := json.Marshal(effectReceipt{Server: op.Server, Target: op.Target, Content: op.Content, ReadTool: op.ReadTool,
-		RepeatKey: op.RepeatKey, KeyPath: op.KeyPath, RepeatUpdate: op.RepeatUpdate, Receipt: op.Receipt,
-		VerifiedBy: op.VerifiedBy, PreviousApprovals: op.PreviousApprovals, Resolution: op.Resolution})
+	b, err := json.Marshal(
+		effectReceipt{Server: op.Server, Target: op.Target, Content: op.Content, ReadTool: op.ReadTool,
+			RepeatKey: op.RepeatKey, KeyPath: op.KeyPath, RepeatUpdate: op.RepeatUpdate, Receipt: op.Receipt,
+			VerifiedBy: op.VerifiedBy, PreviousApprovals: op.PreviousApprovals, Resolution: op.Resolution},
+	)
 	return nullableApprovalString(string(b)), err
 }
 
@@ -65,11 +67,27 @@ func operationFromRow(row sqlcgen.ExternalOperation) (operations.Operation, erro
 		}
 	}
 	op := operations.Operation{
-		ID: row.ID, SessionID: row.SessionID, InstanceID: row.InstanceID, ToolID: row.ToolID, Account: row.Account,
-		EffectDigest: row.EffectDigest, RequestKey: row.RequestKey, ApprovalID: row.ApprovalID.String, State: operations.State(row.State),
-		CreatedAt: time.UnixMicro(row.CreatedAt).UTC(), Server: data.Server, Target: data.Target, Content: data.Content,
-		RepeatKey: data.RepeatKey, ReadTool: data.ReadTool, Receipt: data.Receipt, VerifiedBy: data.VerifiedBy,
-		KeyPath: data.KeyPath, RepeatUpdate: data.RepeatUpdate, PreviousApprovals: data.PreviousApprovals, Resolution: data.Resolution,
+		ID:                row.ID,
+		SessionID:         row.SessionID,
+		InstanceID:        row.InstanceID,
+		ToolID:            row.ToolID,
+		Account:           row.Account,
+		EffectDigest:      row.EffectDigest,
+		RequestKey:        row.RequestKey,
+		ApprovalID:        row.ApprovalID.String,
+		State:             operations.State(row.State),
+		CreatedAt:         time.UnixMicro(row.CreatedAt).UTC(),
+		Server:            data.Server,
+		Target:            data.Target,
+		Content:           data.Content,
+		RepeatKey:         data.RepeatKey,
+		ReadTool:          data.ReadTool,
+		Receipt:           data.Receipt,
+		VerifiedBy:        data.VerifiedBy,
+		KeyPath:           data.KeyPath,
+		RepeatUpdate:      data.RepeatUpdate,
+		PreviousApprovals: data.PreviousApprovals,
+		Resolution:        data.Resolution,
 	}
 	if row.SentAt.Valid {
 		op.SentAt = time.UnixMicro(row.SentAt.Int64).UTC()
@@ -100,8 +118,15 @@ func (g *OperationRepo) Get(ctx context.Context, id string) (operations.Operatio
 	return operationFromRow(row)
 }
 
-func (g *OperationRepo) List(ctx context.Context, instanceID string, state operations.State) ([]operations.Operation, error) {
-	rows, err := g.readQueries.ListExternalOperations(ctx, sqlcgen.ListExternalOperationsParams{InstanceID: instanceID, FilterState: string(state)})
+func (g *OperationRepo) List(
+	ctx context.Context,
+	instanceID string,
+	state operations.State,
+) ([]operations.Operation, error) {
+	rows, err := g.readQueries.ListExternalOperations(
+		ctx,
+		sqlcgen.ListExternalOperationsParams{InstanceID: instanceID, FilterState: string(state)},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -154,15 +179,26 @@ func (g *OperationRepo) Prepare(ctx context.Context, op operations.Operation) (o
 		now := g.now().UTC().UnixMicro()
 		var row sqlcgen.ExternalOperation
 		if previous.ID != "" {
-			row, err = q.ResetFailedOperation(ctx, sqlcgen.ResetFailedOperationParams{ID: previous.ID, ReceiptJson: payload, CreatedAt: now})
+			row, err = q.ResetFailedOperation(
+				ctx,
+				sqlcgen.ResetFailedOperationParams{ID: previous.ID, ReceiptJson: payload, CreatedAt: now},
+			)
 		} else {
 			id, idErr := store.NewID("op")
 			if idErr != nil {
 				return idErr
 			}
 			row, err = q.PrepareExternalOperation(ctx, sqlcgen.PrepareExternalOperationParams{
-				ID: id, SessionID: op.SessionID, InstanceID: op.InstanceID, ToolID: op.ToolID, Account: op.Account,
-				EffectDigest: op.EffectDigest, RequestKey: op.RequestKey, ApprovalID: nullableApprovalString(op.ApprovalID), ReceiptJson: payload, CreatedAt: now,
+				ID:           id,
+				SessionID:    op.SessionID,
+				InstanceID:   op.InstanceID,
+				ToolID:       op.ToolID,
+				Account:      op.Account,
+				EffectDigest: op.EffectDigest,
+				RequestKey:   op.RequestKey,
+				ApprovalID:   nullableApprovalString(op.ApprovalID),
+				ReceiptJson:  payload,
+				CreatedAt:    now,
 			})
 		}
 		if err != nil {
@@ -232,7 +268,13 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 		}
 		now := g.now().UTC()
 		if current.ApprovalID != "" {
-			n, err := q.ClaimHostedApproval(ctx, sqlcgen.ClaimHostedApprovalParams{ApprovalID: current.ApprovalID, DispatchStartedAt: nullableMillis(now)})
+			n, err := q.ClaimHostedApproval(
+				ctx,
+				sqlcgen.ClaimHostedApprovalParams{
+					ApprovalID:        current.ApprovalID,
+					DispatchStartedAt: nullableMillis(now),
+				},
+			)
 			if err != nil {
 				return err
 			}
@@ -241,7 +283,13 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 			}
 		}
 		updated, err := q.SendExternalOperation(ctx, sqlcgen.SendExternalOperationParams{
-			SentAt: operationTime(now), ApprovalID: nullableApprovalString(current.ApprovalID), ReceiptJson: payload, ID: current.ID, PreviousState: row.State,
+			SentAt: operationTime(
+				now,
+			),
+			ApprovalID:    nullableApprovalString(current.ApprovalID),
+			ReceiptJson:   payload,
+			ID:            current.ID,
+			PreviousState: row.State,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return operations.ErrUncertain

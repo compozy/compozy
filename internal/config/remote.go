@@ -77,7 +77,10 @@ func (p RemotePushConfig) Validate() error {
 	for _, delay := range p.ReminderDelays {
 		duration, err := time.ParseDuration(delay)
 		if err != nil || duration <= previous {
-			return ValidationError{Path: "remote.push.reminder_delays", Message: "must contain positive durations in increasing order"}
+			return ValidationError{
+				Path:    "remote.push.reminder_delays",
+				Message: "must contain positive durations in increasing order",
+			}
 		}
 		previous = duration
 	}
@@ -86,7 +89,10 @@ func (p RemotePushConfig) Validate() error {
 		_, startErr := time.Parse("15:04", start)
 		_, endErr := time.Parse("15:04", end)
 		if startErr != nil || endErr != nil || len(start) != 5 || len(end) != 5 || start == end {
-			return ValidationError{Path: "remote.push.quiet_hours", Message: "must specify different times in HH:MM-HH:MM format"}
+			return ValidationError{
+				Path:    "remote.push.quiet_hours",
+				Message: "must specify different times in HH:MM-HH:MM format",
+			}
 		}
 	}
 	return nil

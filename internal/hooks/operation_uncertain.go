@@ -16,11 +16,16 @@ type OperationUncertainPayload struct {
 type OperationUncertainPatch struct{}
 
 func (h *Hooks) DispatchOperationUncertain(ctx context.Context, p OperationUncertainPayload) error {
-	_, err := h.executeDispatch(ctx, HookOperationUncertain, p, dispatchConfig[OperationUncertainPayload, OperationUncertainPatch]{
-		match: func(m HookMatcher, p OperationUncertainPayload) bool {
-			return m.matchSessionContext(p.SessionContext, false) && m.matchPermission(p.ToolID, "uncertain")
+	_, err := h.executeDispatch(
+		ctx,
+		HookOperationUncertain,
+		p,
+		dispatchConfig[OperationUncertainPayload, OperationUncertainPatch]{
+			match: func(m HookMatcher, p OperationUncertainPayload) bool {
+				return m.matchSessionContext(p.SessionContext, false) && m.matchPermission(p.ToolID, "uncertain")
+			},
+			apply: applyNoop[OperationUncertainPayload, OperationUncertainPatch],
 		},
-		apply: applyNoop[OperationUncertainPayload, OperationUncertainPatch],
-	})
+	)
 	return err
 }

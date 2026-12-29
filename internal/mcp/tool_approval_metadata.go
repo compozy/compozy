@@ -20,7 +20,8 @@ const (
 func applyApprovalMetadata(d *tools.MCPToolDescriptor, meta map[string]any) {
 	warn := func(field string) { slog.Warn("mcp_invalid_approval_metadata", "field", field) }
 	for key := range meta {
-		if strings.HasPrefix(key, "compozy.com/") && key != editableMetadataKey && key != idempotencyMetadataKey && key != paymentMetadataKey {
+		if strings.HasPrefix(key, "compozy.com/") && key != editableMetadataKey && key != idempotencyMetadataKey &&
+			key != paymentMetadataKey {
 			warn("unknown")
 		}
 	}

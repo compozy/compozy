@@ -115,7 +115,10 @@ func (n *daemonNativeTools) automationSuggestionsDismiss(
 		return toolspkg.ToolResult{}, err
 	}
 	if input.Job != nil {
-		return toolspkg.ToolResult{}, nativeAutomationValidationError(req.ToolID, errors.New("dismiss does not accept a job"))
+		return toolspkg.ToolResult{}, nativeAutomationValidationError(
+			req.ToolID,
+			errors.New("dismiss does not accept a job"),
+		)
 	}
 	dismissed, err := n.automationManager().DismissSuggestion(
 		ctx,
@@ -153,7 +156,12 @@ func decodeAutomationSuggestionActionInput(
 }
 
 func nativeSuggestionPersonOnly(id toolspkg.ToolID) error {
-	denied := toolspkg.NewToolError("person_only", id, "Only the operator can accept a routine or edit a suggestion.", automationpkg.ErrSuggestionPersonOnly)
+	denied := toolspkg.NewToolError(
+		"person_only",
+		id,
+		"Only the operator can accept a routine or edit a suggestion.",
+		automationpkg.ErrSuggestionPersonOnly,
+	)
 	denied.HTTPStatus, denied.PublicMessage = 403, denied.Message
 	return denied
 }

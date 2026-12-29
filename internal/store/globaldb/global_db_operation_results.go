@@ -32,7 +32,13 @@ func (g *OperationRepo) Finish(ctx context.Context, id string, r operations.Rece
 	return err
 }
 
-func finishOperation(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ExternalOperation, r operations.Receipt, now time.Time) (operations.Operation, error) {
+func finishOperation(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.ExternalOperation,
+	r operations.Receipt,
+	now time.Time,
+) (operations.Operation, error) {
 	op, err := operationFromRow(row)
 	if err != nil {
 		return op, err
@@ -54,7 +60,11 @@ func finishOperation(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Extern
 		return op, err
 	}
 	updated, err := q.FinishExternalOperation(ctx, sqlcgen.FinishExternalOperationParams{
-		ID: row.ID, PreviousState: row.State, State: string(r.State), ReceiptJson: payload, FinishedAt: operationTime(now),
+		ID:            row.ID,
+		PreviousState: row.State,
+		State:         string(r.State),
+		ReceiptJson:   payload,
+		FinishedAt:    operationTime(now),
 	})
 	if err != nil {
 		return op, err
@@ -76,7 +86,14 @@ func finishOperation(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Extern
 	return operationFromRow(updated)
 }
 
-func finishApprovalOperation(ctx context.Context, q *sqlcgen.Queries, id string, status tools.ApprovalExecutionStatus, result json.RawMessage, now time.Time) (operations.Operation, error) {
+func finishApprovalOperation(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+	status tools.ApprovalExecutionStatus,
+	result json.RawMessage,
+	now time.Time,
+) (operations.Operation, error) {
 	row, err := q.FindSentApprovalEffect(ctx, nullableApprovalString(id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return operations.Operation{}, nil

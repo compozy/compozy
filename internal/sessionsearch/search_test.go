@@ -897,8 +897,14 @@ func TestRoutineOperatorMessages(t *testing.T) {
 	library.post("sess-a", transcript.EntryKindUser, now, "after cutoff")
 	x := startIndexer(t, searchPath(t), library)
 	waitForState(t, x, StateReady)
-	rows, err := x.OperatorMessages(t.Context(), topLevel("sess-a", "sess-b"), searchdb.Period{From: now.Add(-30 * 24 * time.Hour), Before: now})
-	if err != nil || len(rows) != 2 || rows[0].Content != "second" || rows[1].Content != "first" || rows[0].EntryKey == "" || rows[1].SessionID != "sess-a" {
+	rows, err := x.OperatorMessages(
+		t.Context(),
+		topLevel("sess-a", "sess-b"),
+		searchdb.Period{From: now.Add(-30 * 24 * time.Hour), Before: now},
+	)
+	if err != nil || len(rows) != 2 || rows[0].Content != "second" || rows[1].Content != "first" ||
+		rows[0].EntryKey == "" ||
+		rows[1].SessionID != "sess-a" {
 		t.Fatalf("operator messages = %+v, error = %v", rows, err)
 	}
 }

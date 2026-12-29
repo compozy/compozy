@@ -36,8 +36,15 @@ func TestOperationProof(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			read := Read{SessionID: "reader", InstanceID: "agent", Server: "mail", ToolID: "mcp__mail__list", Account: "work",
-				StartedAt: sent.Add(time.Minute), Result: json.RawMessage(tc.body)}
+			read := Read{
+				SessionID:  "reader",
+				InstanceID: "agent",
+				Server:     "mail",
+				ToolID:     "mcp__mail__list",
+				Account:    "work",
+				StartedAt:  sent.Add(time.Minute),
+				Result:     json.RawMessage(tc.body),
+			}
 			if tc.change != nil {
 				tc.change(&read)
 			}
@@ -50,7 +57,15 @@ func TestOperationProof(t *testing.T) {
 		t.Parallel()
 		current := op
 		current.Receipt = json.RawMessage(`{"structured":{"message_id":"delivery-42"}}`)
-		r := Read{SessionID: "reader", InstanceID: op.InstanceID, ToolID: "list", Server: op.Server, Account: op.Account, StartedAt: sent.Add(time.Second), Result: json.RawMessage(`{"to":"recipient@example.com","title":"Quarterly report","id":"delivery-42"}`)}
+		r := Read{
+			SessionID:  "reader",
+			InstanceID: op.InstanceID,
+			ToolID:     "list",
+			Server:     op.Server,
+			Account:    op.Account,
+			StartedAt:  sent.Add(time.Second),
+			Result:     json.RawMessage(`{"to":"recipient@example.com","title":"Quarterly report","id":"delivery-42"}`),
+		}
 		if !r.Proves(current) {
 			t.Fatal("matching delivery missing")
 		}
@@ -85,7 +100,12 @@ func TestOperationProof(t *testing.T) {
 		if _, err := (Proof{InstanceID: "agent", SessionID: "sender", Sent: true}).ResolutionFor(current); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := (Proof{InstanceID: "agent", SessionID: "other", Sent: true}).ResolutionFor(current); !errors.Is(err, ErrProofRequired) {
+		if _, err := (Proof{InstanceID: "agent", SessionID: "other", Sent: true}).ResolutionFor(
+			current,
+		); !errors.Is(
+			err,
+			ErrProofRequired,
+		) {
 			t.Fatal(err)
 		}
 	})

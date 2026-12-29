@@ -42,7 +42,16 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		if _, err := h.db.CreateSuggestion(h.ctx, &s, 5); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := m.AcceptSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID, SuggestionAcceptanceOptions{}); !errors.Is(err, ErrSuggestionPersonOnly) {
+		if _, err := m.AcceptSuggestion(
+			h.ctx,
+			s.ProfileID,
+			s.WorkspaceID,
+			s.ID,
+			SuggestionAcceptanceOptions{},
+		); !errors.Is(
+			err,
+			ErrSuggestionPersonOnly,
+		) {
 			t.Fatalf("agent acceptance = %v", err)
 		}
 		type result struct {
@@ -54,7 +63,13 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			go func() {
 				edit := cloneJob(s.Payload)
 				edit.Schedule.Expr = expr
-				accepted, err := m.AcceptSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID, SuggestionAcceptanceOptions{Operator: true, Job: &edit})
+				accepted, err := m.AcceptSuggestion(
+					h.ctx,
+					s.ProfileID,
+					s.WorkspaceID,
+					s.ID,
+					SuggestionAcceptanceOptions{Operator: true, Job: &edit},
+				)
 				results <- result{accepted, err}
 			}()
 		}
@@ -66,7 +81,9 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			t.Fatalf("race errors = %v, %v", winner.err, loser.err)
 		}
 		saved, err := h.db.GetSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID)
-		if err != nil || saved.Status != SuggestionStatusAccepted || saved.Payload.Schedule.Expr != winner.acceptance.Job.Schedule.Expr || saved.Payload.Schedule.Expr == s.Payload.Schedule.Expr {
+		if err != nil || saved.Status != SuggestionStatusAccepted ||
+			saved.Payload.Schedule.Expr != winner.acceptance.Job.Schedule.Expr ||
+			saved.Payload.Schedule.Expr == s.Payload.Schedule.Expr {
 			t.Fatalf("stored edit = %+v, %v", saved, err)
 		}
 		duplicate := suggestionForManagerTest(h.workspace.ID, "other", "usage:v1:other")
@@ -234,7 +251,13 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateSuggestion(other profile) error = %v", err)
 		}
-		if _, err := manager.AcceptSuggestion(h.ctx, created.ProfileID, h.workspace.ID, created.ID, SuggestionAcceptanceOptions{}); err != nil {
+		if _, err := manager.AcceptSuggestion(
+			h.ctx,
+			created.ProfileID,
+			h.workspace.ID,
+			created.ID,
+			SuggestionAcceptanceOptions{},
+		); err != nil {
 			t.Fatalf("AcceptSuggestion(other profile) error = %v", err)
 		}
 		page, err := manager.ListJobs(h.ctx, JobListQuery{
@@ -438,7 +461,8 @@ type routineFixtureRunner struct {
 }
 
 func (r *routineFixtureRunner) Run(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
-	if req.InstanceID != "instance" || req.Role != backgroundmodel.RoleBackground || req.OperatorTurn || !json.Valid(req.Schema) {
+	if req.InstanceID != "instance" || req.Role != backgroundmodel.RoleBackground || req.OperatorTurn ||
+		!json.Valid(req.Schema) {
 		return backgroundmodel.Response{}, errors.New("unexpected background request")
 	}
 	r.prompts = append(r.prompts, req.Prompt)
@@ -480,9 +504,27 @@ func TestUsageRoutineSuggestions(t *testing.T) {
 			if tc.answer != "" {
 				runner.answer = tc.answer
 			}
-			in := RoutineInput{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID, Now: now, AgentName: "coder", InstanceID: "instance", Runner: runner, Store: h.db}
+			in := RoutineInput{
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: h.workspace.ID,
+				Now:         now,
+				AgentName:   "coder",
+				InstanceID:  "instance",
+				Runner:      runner,
+				Store:       h.db,
+			}
 			for i, id := range []string{"a", "b"} {
-				in.Messages = append(in.Messages, RoutineMessage{ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID, SessionID: id, MessageID: "message-" + id, OccurredAt: now.Add(-time.Duration(i) * 7 * 24 * time.Hour), Text: []string{"Prepare the weekly project report.", "Prepare the weekly project report please."}[i]})
+				in.Messages = append(
+					in.Messages,
+					RoutineMessage{
+						ProfileID:   in.ProfileID,
+						WorkspaceID: in.WorkspaceID,
+						SessionID:   id,
+						MessageID:   "message-" + id,
+						OccurredAt:  now.Add(-time.Duration(i) * 7 * 24 * time.Hour),
+						Text:        []string{"Prepare the weekly project report.", "Prepare the weekly project report please."}[i],
+					},
+				)
 			}
 			if tc.edit != nil {
 				tc.edit(&in)
@@ -499,7 +541,14 @@ func TestUsageRoutineSuggestions(t *testing.T) {
 				return
 			}
 			got := rows[0]
-			if got.Source != SuggestionSourceUsage || got.Status != SuggestionStatusPending || got.Payload.DeliveryMode != DeliveryModeAct || got.Payload.TargetKind != TargetKindAgentInstance || got.Payload.Prompt != in.Messages[0].Text || got.Payload.Schedule.Expr != "0 9 * * 1" || len(got.Evidence) != 2 || got.Evidence[0].MessageID != "message-a" || got.Evidence[1].SessionID != "b" {
+			if got.Source != SuggestionSourceUsage || got.Status != SuggestionStatusPending ||
+				got.Payload.DeliveryMode != DeliveryModeAct ||
+				got.Payload.TargetKind != TargetKindAgentInstance ||
+				got.Payload.Prompt != in.Messages[0].Text ||
+				got.Payload.Schedule.Expr != "0 9 * * 1" ||
+				len(got.Evidence) != 2 ||
+				got.Evidence[0].MessageID != "message-a" ||
+				got.Evidence[1].SessionID != "b" {
 				t.Fatalf("unexpected proposal: %+v", got)
 			}
 			if _, err := h.db.GetJob(h.ctx, got.Payload.ID); !errors.Is(err, ErrJobNotFound) {
@@ -513,10 +562,28 @@ func TestRoutineSuggestionLimits(t *testing.T) {
 	t.Parallel()
 	h := newManagerHarness(t)
 	runner := &routineFixtureRunner{answer: routineFixtureAnswer}
-	in := RoutineInput{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID, Now: time.Now().UTC(), AgentName: "coder", InstanceID: "instance", Runner: runner, Store: h.db}
+	in := RoutineInput{
+		ProfileID:   store.DefaultProfileID,
+		WorkspaceID: h.workspace.ID,
+		Now:         time.Now().UTC(),
+		AgentName:   "coder",
+		InstanceID:  "instance",
+		Runner:      runner,
+		Store:       h.db,
+	}
 	for n, text := range []string{"Prepare the report", "Review the project", "Send the invoices", "List the deployments", "Analyze revenue", "Sort the tickets"} {
 		for i, id := range []string{"a", "b", "b"} {
-			in.Messages = append(in.Messages, RoutineMessage{ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID, SessionID: id, MessageID: fmt.Sprintf("message-%d-%d", n, i), Text: text, OccurredAt: in.Now.Add(-time.Duration(n+i) * time.Hour)})
+			in.Messages = append(
+				in.Messages,
+				RoutineMessage{
+					ProfileID:   in.ProfileID,
+					WorkspaceID: in.WorkspaceID,
+					SessionID:   id,
+					MessageID:   fmt.Sprintf("message-%d-%d", n, i),
+					Text:        text,
+					OccurredAt:  in.Now.Add(-time.Duration(n+i) * time.Hour),
+				},
+			)
 		}
 	}
 	for round, want := range []int{3, 2, 0} {
@@ -525,7 +592,12 @@ func TestRoutineSuggestionLimits(t *testing.T) {
 		if err != nil || count != want || len(runner.prompts)-before != want {
 			t.Fatalf("round %d created=%d calls=%d error=%v", round, count, len(runner.prompts)-before, err)
 		}
-		in.Existing, err = h.db.ListSuggestions(h.ctx, store.ReadScope{ProfileID: in.ProfileID}, in.WorkspaceID, SuggestionStatusPending)
+		in.Existing, err = h.db.ListSuggestions(
+			h.ctx,
+			store.ReadScope{ProfileID: in.ProfileID},
+			in.WorkspaceID,
+			SuggestionStatusPending,
+		)
 		if err != nil || len(in.Existing) == 0 || len(in.Existing[0].Evidence) != 3 {
 			t.Fatalf("occurrences=%+v, error=%v", in.Existing, err)
 		}

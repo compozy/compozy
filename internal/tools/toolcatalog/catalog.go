@@ -14,9 +14,9 @@ import (
 type Digest [sha256.Size]byte
 
 type EditableField struct {
-	Path  string `toml:"path" json:"path"`
+	Path  string `toml:"path"  json:"path"`
 	Label string `toml:"label" json:"label"`
-	Kind  string `toml:"kind" json:"kind"`
+	Kind  string `toml:"kind"  json:"kind"`
 }
 
 // Tool excludes the workspace, profile and credential target of its caller.

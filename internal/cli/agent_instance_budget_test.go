@@ -120,32 +120,41 @@ func TestAgentInstanceMonthlyBudgetCLI(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			mutated := false
-			client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-				res := httptest.NewRecorder()
-				res.Header().Set("Content-Type", "application/json")
-				switch r.URL.Path {
-				case "/api/profiles":
-					res.Body.WriteString(`[{"name":"default","state":"active"}]`)
-				case "/api/agent-instances":
-					res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
-				case tc.path:
-					mutated = true
-					if r.Method == http.MethodPatch {
-						var change contract.AgentInstanceUpdateRequest
-						if err := json.NewDecoder(r.Body).Decode(&change); err != nil || change.DailyBudget != nil || change.MonthlyBudget == nil || change.MonthlyBudget.USD != 20 || change.MonthlyBudget.Tokens != 0 {
-							t.Fatalf("monthly change %+v %v", change, err)
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					switch r.URL.Path {
+					case "/api/profiles":
+						res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+					case "/api/agent-instances":
+						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
+					case tc.path:
+						mutated = true
+						if r.Method == http.MethodPatch {
+							var change contract.AgentInstanceUpdateRequest
+							if err := json.NewDecoder(r.Body).
+								Decode(&change); err != nil || change.DailyBudget != nil || change.MonthlyBudget == nil || change.MonthlyBudget.USD != 20 ||
+								change.MonthlyBudget.Tokens != 0 {
+								t.Fatalf("monthly change %+v %v", change, err)
+							}
+							res.Body.WriteString(
+								`{"instance":{"id":"ainst-test","monthly_budget":{"usd":20,"month":"2027-01","used_usd":12.4,"has_unpriced_usage":true}}}`,
+							)
+						} else if r.Method == http.MethodPost {
+							res.Body.WriteString(
+								`{"global_monthly_budget":{"usd":100,"month":"2027-01","resumed":true}}`,
+							)
+						} else {
+							t.Fatalf("unexpected %s", r.Method)
 						}
-						res.Body.WriteString(`{"instance":{"id":"ainst-test","monthly_budget":{"usd":20,"month":"2027-01","used_usd":12.4,"has_unpriced_usage":true}}}`)
-					} else if r.Method == http.MethodPost {
-						res.Body.WriteString(`{"global_monthly_budget":{"usd":100,"month":"2027-01","resumed":true}}`)
-					} else {
-						t.Fatalf("unexpected %s", r.Method)
+					default:
+						t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 					}
-				default:
-					t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
-				}
-				return res.Result(), nil
-			})}}
+					return res.Result(), nil
+				})},
+			}
 			args := append([]string{"agent", "instance", "budget"}, tc.args...)
 			out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
 			if tc.path == "" {

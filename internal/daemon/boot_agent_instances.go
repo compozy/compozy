@@ -37,7 +37,10 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
 	}); ok {
 		cfg := state.currentConfig().Agents.AlwaysOn
-		if err := global.SetGlobalMonthlyBudget(ctx, agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit}); err != nil {
+		if err := global.SetGlobalMonthlyBudget(
+			ctx,
+			agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit},
+		); err != nil {
 			return err
 		}
 	}

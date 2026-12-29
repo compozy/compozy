@@ -14,13 +14,28 @@ import (
 )
 
 type monthlyBudgetClient interface {
-	SetAgentInstanceMonthlyBudget(context.Context, string, contract.AgentInstanceMonthlyBudgetInput) (contract.AgentInstanceResponse, error)
+	SetAgentInstanceMonthlyBudget(
+		context.Context,
+		string,
+		contract.AgentInstanceMonthlyBudgetInput,
+	) (contract.AgentInstanceResponse, error)
 	ResumeGlobalMonthlyBudget(context.Context) (contract.GlobalMonthlyBudgetResponse, error)
 }
 
-func (c *daemonClient) SetAgentInstanceMonthlyBudget(ctx context.Context, id string, input contract.AgentInstanceMonthlyBudgetInput) (contract.AgentInstanceResponse, error) {
+func (c *daemonClient) SetAgentInstanceMonthlyBudget(
+	ctx context.Context,
+	id string,
+	input contract.AgentInstanceMonthlyBudgetInput,
+) (contract.AgentInstanceResponse, error) {
 	var result contract.AgentInstanceResponse
-	err := c.doJSON(ctx, http.MethodPatch, "/api/agent-instances/"+url.PathEscape(id), nil, contract.AgentInstanceUpdateRequest{MonthlyBudget: &input}, &result)
+	err := c.doJSON(
+		ctx,
+		http.MethodPatch,
+		"/api/agent-instances/"+url.PathEscape(id),
+		nil,
+		contract.AgentInstanceUpdateRequest{MonthlyBudget: &input},
+		&result,
+	)
 	return result, err
 }
 
@@ -52,7 +67,12 @@ func (options agentInstanceOptions) updateMonthlyBudget(cmd *cobra.Command, base
 
 func resumeAllAgentBudgets(cmd *cobra.Command, base any, action string) error {
 	flags := cmd.Flags()
-	if action != "resume" || flags.Changed(workspaceSkillSource) || flags.Changed("global") || flags.Changed("tokens") || flags.Changed("usd") || flags.Changed("clear") || flags.Changed("monthly-tokens") || flags.Changed("monthly-usd") {
+	if action != "resume" || flags.Changed(workspaceSkillSource) || flags.Changed("global") ||
+		flags.Changed("tokens") ||
+		flags.Changed("usd") ||
+		flags.Changed("clear") ||
+		flags.Changed("monthly-tokens") ||
+		flags.Changed("monthly-usd") {
 		return withCommandExitCode(2, cliErrorf("Use budget resume --all-agents without workspace or limit flags."))
 	}
 	client, ok := base.(monthlyBudgetClient)
@@ -63,7 +83,11 @@ func resumeAllAgentBudgets(cmd *cobra.Command, base any, action string) error {
 	if err != nil {
 		return err
 	}
-	return writeInstanceResult(cmd, result, func() string { return monthlyBudgetText(&result.GlobalMonthlyBudget, true) })
+	return writeInstanceResult(
+		cmd,
+		result,
+		func() string { return monthlyBudgetText(&result.GlobalMonthlyBudget, true) },
+	)
 }
 
 func monthlyBudgetText(b *contract.AgentInstanceMonthlyBudget, global bool) string {
@@ -76,7 +100,10 @@ func monthlyBudgetText(b *contract.AgentInstanceMonthlyBudget, global bool) stri
 	}
 	var values []string
 	if b.Tokens > 0 {
-		values = append(values, fmt.Sprintf(humanLabel("%s of %s tokens"), humanNumber(b.UsedTokens), humanNumber(b.Tokens)))
+		values = append(
+			values,
+			fmt.Sprintf(humanLabel("%s of %s tokens"), humanNumber(b.UsedTokens), humanNumber(b.Tokens)),
+		)
 	}
 	if b.USD > 0 {
 		format := func(n float64) string { return instanceBudgetUSD(strconv.FormatFloat(n, 'f', -1, 64)) }

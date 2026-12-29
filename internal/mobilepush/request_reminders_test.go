@@ -22,20 +22,33 @@ type scheduledRequests struct {
 func (q *scheduledRequests) open(id string, at time.Time) {
 	for step, delay := range []time.Duration{0, 15 * time.Minute, 4 * time.Hour} {
 		q.rows = append(q.rows, store.RequestReminder{
-			ReminderMember: store.ReminderMember{Kind: "question", ProfileID: "profile", SessionID: pushSession, RequestID: id},
-			DueAt:          at.Add(delay), Step: step,
+			ReminderMember: store.ReminderMember{
+				Kind:      "question",
+				ProfileID: "profile",
+				SessionID: pushSession,
+				RequestID: id,
+			},
+			DueAt: at.Add(delay),
+			Step:  step,
 		})
 	}
 }
 
-func (q *scheduledRequests) ReminderCandidates(_ context.Context, w store.ReminderWindow) ([]store.RequestReminder, error) {
+func (q *scheduledRequests) ReminderCandidates(
+	_ context.Context,
+	w store.ReminderWindow,
+) ([]store.RequestReminder, error) {
 	limits := [3]int64{w.Now.Unix(), w.FirstLimit, w.SecondLimit}
 	return slices.DeleteFunc(slices.Clone(q.rows), func(r store.RequestReminder) bool {
 		return r.EventID == "" && r.DueAt.Unix() > limits[r.Step]
 	}), nil
 }
 
-func (q *scheduledRequests) ClaimReminders(_ context.Context, event string, rows []store.RequestReminder) (bool, error) {
+func (q *scheduledRequests) ClaimReminders(
+	_ context.Context,
+	event string,
+	rows []store.RequestReminder,
+) (bool, error) {
 	for i, r := range q.rows {
 		for _, claim := range rows {
 			if r.Step == claim.Step && r.RequestID == claim.RequestID {
@@ -48,7 +61,10 @@ func (q *scheduledRequests) ClaimReminders(_ context.Context, event string, rows
 
 func (q *scheduledRequests) SkipReminders(_ context.Context, rows []store.RequestReminder) error {
 	q.rows = slices.DeleteFunc(q.rows, func(r store.RequestReminder) bool {
-		return slices.ContainsFunc(rows, func(skip store.RequestReminder) bool { return r.Step == skip.Step && r.RequestID == skip.RequestID })
+		return slices.ContainsFunc(
+			rows,
+			func(skip store.RequestReminder) bool { return r.Step == skip.Step && r.RequestID == skip.RequestID },
+		)
 	})
 	return nil
 }
@@ -60,13 +76,20 @@ func (q *scheduledRequests) ConfirmReminder(_ context.Context, event string) err
 
 func (q *scheduledRequests) sweep(t *testing.T, now time.Time, cfg config.RemotePushConfig, want int) {
 	t.Helper()
-	err := mobilepush.SendReminders(t.Context(), q, now, pushComputer, cfg, func(_ context.Context, e mobilepush.Event) error {
-		q.events = append(q.events, e)
-		if q.fail {
-			return errors.New("lost relay response")
-		}
-		return nil
-	})
+	err := mobilepush.SendReminders(
+		t.Context(),
+		q,
+		now,
+		pushComputer,
+		cfg,
+		func(_ context.Context, e mobilepush.Event) error {
+			q.events = append(q.events, e)
+			if q.fail {
+				return errors.New("lost relay response")
+			}
+			return nil
+		},
+	)
 	if (err != nil) != q.fail || len(q.events) != want {
 		t.Fatalf("at %v got %d events, want %d, error %v", now, len(q.events), want, err)
 	}

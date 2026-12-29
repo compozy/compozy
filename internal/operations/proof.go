@@ -64,8 +64,37 @@ func (r Read) Proves(op Operation) bool {
 	}
 	receipt := receiptID(op.Receipt)
 	return anyRecord(result, func(row map[string]any) bool {
-		target := hasField(row, op.Target, "to", "recipient", "recipients", "target", "destination", "channel", "email", "address", "path", "url", "channel_id", "repo", "repository", "id")
-		content := hasContent(row, op.Content, "subject", "title", "content", "body", "message", "text", "summary", "description", "name")
+		target := hasField(
+			row,
+			op.Target,
+			"to",
+			"recipient",
+			"recipients",
+			"target",
+			"destination",
+			"channel",
+			"email",
+			"address",
+			"path",
+			"url",
+			"channel_id",
+			"repo",
+			"repository",
+			"id",
+		)
+		content := hasContent(
+			row,
+			op.Content,
+			"subject",
+			"title",
+			"content",
+			"body",
+			"message",
+			"text",
+			"summary",
+			"description",
+			"name",
+		)
 		if !target || !content || row["sent"] == false || row["draft"] == true {
 			return false
 		}
@@ -76,7 +105,8 @@ func (r Read) Proves(op Operation) bool {
 				return false
 			}
 		}
-		if receipt != "" && receipt == rowID(row) || op.RepeatKey != "" && hasField(row, op.RepeatKey, "idempotency_key", "request_key", "key") {
+		if receipt != "" && receipt == rowID(row) ||
+			op.RepeatKey != "" && hasField(row, op.RepeatKey, "idempotency_key", "request_key", "key") {
 			return true
 		}
 		for _, key := range []string{"sent_at", "timestamp", "created_at", "published_at", "time", "date"} {

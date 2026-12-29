@@ -91,9 +91,25 @@ var inspectionCatalog = map[string]inspectionFlags{
 }
 
 var versionExecutables = map[string][]string{
-	"-V":        {"git", "rg", "grep", "jq", "python", "python3", "rustc", "cargo"},
-	"-v":        {"node", "npm", "bun", "ruby"},
-	"--version": {"git", "gh", "go", "node", "bun", "python", "python3", "ruby", "rustc", "cargo", "make", "npm", "deno", "java", "bash"},
+	"-V": {"git", "rg", "grep", "jq", "python", "python3", "rustc", "cargo"},
+	"-v": {"node", "npm", "bun", "ruby"},
+	"--version": {
+		"git",
+		"gh",
+		"go",
+		"node",
+		"bun",
+		"python",
+		"python3",
+		"ruby",
+		"rustc",
+		"cargo",
+		"make",
+		"npm",
+		"deno",
+		"java",
+		"bash",
+	},
 }
 
 var ghSubjects = []string{"pr", "issue", "run"}

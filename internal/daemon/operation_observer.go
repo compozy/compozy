@@ -38,8 +38,14 @@ func bindOperationObserver(state *bootState) {
 			return
 		}
 		ctx = context.WithoutCancel(ctx)
-		p := hooks.OperationUncertainPayload{PayloadBase: hooks.PayloadBase{Event: hooks.HookOperationUncertain, Timestamp: op.FinishedAt},
-			OperationID: op.ID, InstanceID: op.InstanceID, ToolID: op.ToolID, ApprovalID: op.ApprovalID, ReadTool: op.ReadTool}
+		p := hooks.OperationUncertainPayload{
+			PayloadBase: hooks.PayloadBase{Event: hooks.HookOperationUncertain, Timestamp: op.FinishedAt},
+			OperationID: op.ID,
+			InstanceID:  op.InstanceID,
+			ToolID:      op.ToolID,
+			ApprovalID:  op.ApprovalID,
+			ReadTool:    op.ReadTool,
+		}
 		if state.sessions != nil {
 			if info, err := state.sessions.Status(ctx, op.SessionID); err == nil && info != nil {
 				p.SessionContext = hookSessionInfoContext(info)

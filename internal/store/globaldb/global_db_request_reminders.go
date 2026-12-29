@@ -10,7 +10,10 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func (g *SessionRepo) ReminderCandidates(ctx context.Context, window store.ReminderWindow) ([]store.RequestReminder, error) {
+func (g *SessionRepo) ReminderCandidates(
+	ctx context.Context,
+	window store.ReminderWindow,
+) ([]store.RequestReminder, error) {
 	if err := g.checkReady(ctx, "read reminder candidates"); err != nil {
 		return nil, err
 	}
@@ -28,7 +31,13 @@ func (g *SessionRepo) ReminderCandidates(ctx context.Context, window store.Remin
 				Kind: r.RequestKind, RequestID: r.RequestID, SessionID: r.SessionID,
 				ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID,
 			},
-			Step: int(r.Step), DueAt: time.Unix(r.DueAt, 0), EventID: r.EventID, SessionName: r.SessionName, AgentName: r.AgentName,
+			Step: int(
+				r.Step,
+			),
+			DueAt:       time.Unix(r.DueAt, 0),
+			EventID:     r.EventID,
+			SessionName: r.SessionName,
+			AgentName:   r.AgentName,
 		})
 	}
 	return result, nil
@@ -43,9 +52,13 @@ func (g *SessionRepo) PruneReminderHistory(ctx context.Context, now time.Time) e
 	if err != nil || !expired {
 		return err
 	}
-	return g.executeWriteQuery(ctx, "remove expired reminder history", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.DeleteExpiredReminderHistory(ctx, cutoff)
-	})
+	return g.executeWriteQuery(
+		ctx,
+		"remove expired reminder history",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.DeleteExpiredReminderHistory(ctx, cutoff)
+		},
+	)
 }
 
 var errReminderChanged = errors.New("store: reminder changed before delivery")
@@ -60,7 +73,11 @@ func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows [
 		q := sqlcgen.New(exec)
 		for _, r := range rows {
 			count, err := q.ClaimReminderStep(ctx, sqlcgen.ClaimReminderStepParams{
-				RequestKind: r.Kind, RequestID: r.RequestID, Step: int64(r.Step), ProfileID: r.ProfileID, EventID: eventID,
+				RequestKind: r.Kind,
+				RequestID:   r.RequestID,
+				Step:        int64(r.Step),
+				ProfileID:   r.ProfileID,
+				EventID:     eventID,
 			})
 			if err != nil {
 				return err
@@ -81,16 +98,20 @@ func (g *SessionRepo) SkipReminders(ctx context.Context, rows []store.RequestRem
 	if len(rows) == 0 {
 		return nil
 	}
-	return g.executeWriteQuery(ctx, "skip superseded reminder steps", func(ctx context.Context, q *sqlcgen.Queries) error {
-		for _, r := range rows {
-			if err := q.SkipReminderStep(ctx, sqlcgen.SkipReminderStepParams{
-				RequestKind: r.Kind, RequestID: r.RequestID, Step: int64(r.Step), ProfileID: r.ProfileID,
-			}); err != nil {
-				return err
+	return g.executeWriteQuery(
+		ctx,
+		"skip superseded reminder steps",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			for _, r := range rows {
+				if err := q.SkipReminderStep(ctx, sqlcgen.SkipReminderStepParams{
+					RequestKind: r.Kind, RequestID: r.RequestID, Step: int64(r.Step), ProfileID: r.ProfileID,
+				}); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
-	})
+			return nil
+		},
+	)
 }
 
 func (g *SessionRepo) ConfirmReminder(ctx context.Context, eventID string) error {

@@ -65,23 +65,53 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 	for _, transport := range []string{"http", "uds"} {
 		id := "routine-" + transport
 		now := time.Now().UTC()
-		s := automationpkg.Suggestion{ID: id, ProfileID: profile, WorkspaceID: h.WorkspaceID, Source: automationpkg.SuggestionSourceUsage, DedupKey: "usage:v1:" + id, Status: automationpkg.SuggestionStatusPending,
-			Evidence: []automationpkg.SuggestionEvidence{{SessionID: "a", MessageID: "message-a", OccurredAt: now}, {SessionID: "b", MessageID: "message-b", OccurredAt: now.Add(-time.Hour)}},
-			Payload: automationpkg.Job{ID: "job-" + id, ProfileID: profile, Scope: automationpkg.AutomationScopeWorkspace, WorkspaceID: h.WorkspaceID, TargetKind: automationpkg.TargetKindAgentInstance, TargetInstanceScope: h.WorkspaceID,
-				AgentName: "coder", DeliveryMode: automationpkg.DeliveryModeAct, Name: "Report", Prompt: "Prepare the report for " + transport, Enabled: true,
-				Schedule: &automationpkg.ScheduleSpec{Mode: automationpkg.ScheduleModeCron, Expr: "0 9 * * 1", CatchUpPolicy: automationpkg.SchedulerCatchUpPolicyRunOnce},
-				Source:   automationpkg.JobSourceDynamic, Retry: automationpkg.DefaultRetryConfig(), FireLimit: automationpkg.DefaultFireLimitConfig()}}
+		s := automationpkg.Suggestion{
+			ID:          id,
+			ProfileID:   profile,
+			WorkspaceID: h.WorkspaceID,
+			Source:      automationpkg.SuggestionSourceUsage,
+			DedupKey:    "usage:v1:" + id,
+			Status:      automationpkg.SuggestionStatusPending,
+			Evidence: []automationpkg.SuggestionEvidence{
+				{SessionID: "a", MessageID: "message-a", OccurredAt: now},
+				{SessionID: "b", MessageID: "message-b", OccurredAt: now.Add(-time.Hour)},
+			},
+			Payload: automationpkg.Job{
+				ID:                  "job-" + id,
+				ProfileID:           profile,
+				Scope:               automationpkg.AutomationScopeWorkspace,
+				WorkspaceID:         h.WorkspaceID,
+				TargetKind:          automationpkg.TargetKindAgentInstance,
+				TargetInstanceScope: h.WorkspaceID,
+				AgentName:           "coder",
+				DeliveryMode:        automationpkg.DeliveryModeAct,
+				Name:                "Report",
+				Prompt:              "Prepare the report for " + transport,
+				Enabled:             true,
+				Schedule: &automationpkg.ScheduleSpec{
+					Mode:          automationpkg.ScheduleModeCron,
+					Expr:          "0 9 * * 1",
+					CatchUpPolicy: automationpkg.SchedulerCatchUpPolicyRunOnce,
+				},
+				Source:    automationpkg.JobSourceDynamic,
+				Retry:     automationpkg.DefaultRetryConfig(),
+				FireLimit: automationpkg.DefaultFireLimitConfig(),
+			},
+		}
 		if _, err := db.CreateSuggestion(ctx, &s, 5); err != nil {
 			t.Fatal(err)
 		}
 		path := base + "/" + id + "/accept"
-		body := []byte(`{"job":{"name":"Report","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`)
+		body := []byte(
+			`{"job":{"name":"Report","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
+		)
 		both := func(headers map[string]string, status int, fragment string) {
 			t.Helper()
 			a := mustHTTPRequest(t, clients.HTTPClient, http.MethodPost, h.HTTPURL(path), body, headers)
 			b := mustHTTPRequest(t, clients.UDSClient, http.MethodPost, h.UDSURL(path), body, headers)
 			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
-			if a.StatusCode != status || b.StatusCode != status || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), fragment) {
+			if a.StatusCode != status || b.StatusCode != status || !reflect.DeepEqual(left, right) ||
+				!strings.Contains(string(left), fragment) {
 				t.Fatalf("HTTP %d %s, UDS %d %s", a.StatusCode, left, b.StatusCode, right)
 			}
 		}
@@ -93,9 +123,13 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 		response := mustHTTPRequest(t, client, http.MethodPost, target, body, nil)
 		raw := readAndCloseHTTPBody(t, response)
 		var accepted compozycontract.AutomationSuggestionAcceptanceResponse
-		if err := json.Unmarshal(raw, &accepted); err != nil || response.StatusCode != 200 || len(accepted.Suggestion.Evidence) != 2 || accepted.Job.Schedule == nil ||
+		if err := json.Unmarshal(
+			raw,
+			&accepted,
+		); err != nil || response.StatusCode != 200 || len(accepted.Suggestion.Evidence) != 2 || accepted.Job.Schedule == nil ||
 			accepted.Job.Schedule.Expr != "0 9 * * 3" || accepted.Suggestion.Payload.Schedule == nil || accepted.Suggestion.Payload.Schedule.Expr != accepted.Job.Schedule.Expr ||
-			accepted.Job.AuthoredBy != "operator" || accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
+			accepted.Job.AuthoredBy != "operator" ||
+			accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
 			t.Fatalf("%s %d %s, %v", transport, response.StatusCode, raw, err)
 		}
 		both(nil, 409, "already resolved")
@@ -350,14 +384,27 @@ func TestOperationTransportParity(t *testing.T) {
 	t.Parallel()
 	t.Run("Should require a verified read from the agent on both transports", func(t *testing.T) {
 		ctx := tools.WithApprovalProfile(t.Context(), store.DefaultProfileID)
-		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
-			FixturePath: transportMockFixturePath(t, "permission_env_fixture.json"), FixtureAgent: "approver", AgentName: transportApprovalAgentName,
-		}}})
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath: transportMockFixturePath(
+					t,
+					"permission_env_fixture.json",
+				),
+				FixtureAgent: "approver",
+				AgentName:    transportApprovalAgentName,
+			},
+		}})
 		clients, err := harness.TransportClients()
 		if err != nil {
 			t.Fatal(err)
 		}
-		active, err := harness.CreateSession(ctx, compozycontract.CreateSessionRequest{AgentName: transportApprovalAgentName, WorkspacePath: harness.WorkspaceRoot})
+		active, err := harness.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{
+				AgentName:     transportApprovalAgentName,
+				WorkspacePath: harness.WorkspaceRoot,
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -371,7 +418,8 @@ func TestOperationTransportParity(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, AgentName: transportApprovalAgentName, CreatedByKind: "human", PermissionCeiling: "{}"}, active.ID, 10)
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, AgentName: transportApprovalAgentName, CreatedByKind: "human", PermissionCeiling: "{}"}, active.ID, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -380,8 +428,20 @@ func TestOperationTransportParity(t *testing.T) {
 		repo := db.Operations()
 		create := func(key string) operations.Operation {
 			t.Helper()
-			op, err := repo.Prepare(ctx, operations.Operation{InstanceID: instance.ID, SessionID: active.ID, ToolID: "mcp__mail__send",
-				Server: "mail", Account: "work", Target: "recipient@example.com", Content: "Report", EffectDigest: key, RequestKey: key})
+			op, err := repo.Prepare(
+				ctx,
+				operations.Operation{
+					InstanceID:   instance.ID,
+					SessionID:    active.ID,
+					ToolID:       "mcp__mail__send",
+					Server:       "mail",
+					Account:      "work",
+					Target:       "recipient@example.com",
+					Content:      "Report",
+					EffectDigest: key,
+					RequestKey:   key,
+				},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -419,19 +479,54 @@ func TestOperationTransportParity(t *testing.T) {
 		parity(http.MethodPost, path, `{"sent":true}`, agent, 400, "operation_proof_required")
 		parity(http.MethodPost, path, `{"sent":false}`, agent, 400, "operation_proof_required")
 		parity(http.MethodPost, path, `{"sent":true,"person":true}`, agent, 400, "specify sent")
-		if err := repo.RecordRead(ctx, operations.Read{InstanceID: instance.ID, SessionID: active.ID, Server: "mail", Account: "work",
-			ToolID: "mcp__mail__list", StartedAt: row.SentAt.Add(time.Second),
-			Result: json.RawMessage(`{"to":"recipient@example.com","subject":"Report","sent_at":"` + row.SentAt.Add(time.Second).Format(time.RFC3339Nano) + `"}`)}); err != nil {
+		if err := repo.RecordRead(
+			ctx,
+			operations.Read{
+				InstanceID: instance.ID,
+				SessionID:  active.ID,
+				Server:     "mail",
+				Account:    "work",
+				ToolID:     "mcp__mail__list",
+				StartedAt:  row.SentAt.Add(time.Second),
+				Result: json.RawMessage(
+					`{"to":"recipient@example.com","subject":"Report","sent_at":"` + row.SentAt.Add(time.Second).
+						Format(time.RFC3339Nano) +
+						`"}`,
+				),
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
-		response := mustHTTPRequest(t, clients.HTTPClient, http.MethodPost, harness.HTTPURL(base+path), []byte(`{"sent":true}`), agent)
-		if data := readAndCloseHTTPBody(t, response); response.StatusCode != 200 || !strings.Contains(string(data), "session:"+active.ID) {
+		response := mustHTTPRequest(
+			t,
+			clients.HTTPClient,
+			http.MethodPost,
+			harness.HTTPURL(base+path),
+			[]byte(`{"sent":true}`),
+			agent,
+		)
+		if data := readAndCloseHTTPBody(
+			t,
+			response,
+		); response.StatusCode != 200 ||
+			!strings.Contains(string(data), "session:"+active.ID) {
 			t.Fatalf("agent resolution %d %s", response.StatusCode, data)
 		}
 		parity(http.MethodPost, path, `{"sent":true}`, nil, 409, "operation_not_uncertain")
 		operator := create("operator")
-		response = mustHTTPRequest(t, clients.UDSClient, http.MethodPost, harness.UDSURL("/api/agent-instances/@operation/operations/"+operator.ID+"/resolve"), []byte(`{"sent":false}`), nil)
-		if data := readAndCloseHTTPBody(t, response); response.StatusCode != 200 || !strings.Contains(string(data), `"sent":false`) {
+		response = mustHTTPRequest(
+			t,
+			clients.UDSClient,
+			http.MethodPost,
+			harness.UDSURL("/api/agent-instances/@operation/operations/"+operator.ID+"/resolve"),
+			[]byte(`{"sent":false}`),
+			nil,
+		)
+		if data := readAndCloseHTTPBody(
+			t,
+			response,
+		); response.StatusCode != 200 ||
+			!strings.Contains(string(data), `"sent":false`) {
 			t.Fatalf("operator resolution %d %s", response.StatusCode, data)
 		}
 		parity(http.MethodGet, "?state=resolved", "", nil, 200, row.ID, operator.ID)
@@ -485,12 +580,21 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 		now := time.Now().UTC()
 		const id = "apr_parity"
 		_, err = db.CreateApproval(ctx, id, tools.ApprovalRequest{
-			ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, InstanceID: instance.ID, SessionID: active.ID,
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   harness.WorkspaceID,
+			InstanceID:    instance.ID,
+			SessionID:     active.ID,
 			EditableInput: []tools.EditableField{{Path: "/subject", Kind: "text", Label: "Subject"}},
-			InvocationID:  "parity-held", Origin: tools.ApprovalOriginHostedTool, Args: json.RawMessage(`{"subject":"Report"}`),
-			ExecutorKey: "mcp__mail__send",
-			Target:      tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: "mcp__mail__send", Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`)},
-			ExpiresAt:   now.Add(time.Hour),
+			InvocationID:  "parity-held",
+			Origin:        tools.ApprovalOriginHostedTool,
+			Args:          json.RawMessage(`{"subject":"Report"}`),
+			ExecutorKey:   "mcp__mail__send",
+			Target: tools.ApprovalTarget{
+				Kind:    tools.ApprovalTargetTool,
+				ToolID:  "mcp__mail__send",
+				Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`),
+			},
+			ExpiresAt: now.Add(time.Hour),
 		}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -528,9 +632,31 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 		parity(http.MethodPost, resolve, `{"decision":"approved"}`, agent, 403, "person_only")
 		parity(http.MethodPost, resolve, `{"decision":"denied"}`, agent, 403, "person_only")
 		parity(http.MethodGet, "/"+id, "", nil, 200, `"editable":[`, `"path":"/subject"`)
-		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/subject":42}}`, nil, 400, "approval_edit_not_allowed", `"/subject":"approval_edit_not_allowed"`)
-		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/unknown":"value"}}`, nil, 400, "approval_edit_not_allowed")
-		canceled := mustHTTPRequest(t, clients.UDSClient, http.MethodPost, harness.UDSURL(base+"/"+id+"/cancel"), nil, agent)
+		parity(
+			http.MethodPost,
+			resolve,
+			`{"decision":"approved","edits":{"/subject":42}}`,
+			nil,
+			400,
+			"approval_edit_not_allowed",
+			`"/subject":"approval_edit_not_allowed"`,
+		)
+		parity(
+			http.MethodPost,
+			resolve,
+			`{"decision":"approved","edits":{"/unknown":"value"}}`,
+			nil,
+			400,
+			"approval_edit_not_allowed",
+		)
+		canceled := mustHTTPRequest(
+			t,
+			clients.UDSClient,
+			http.MethodPost,
+			harness.UDSURL(base+"/"+id+"/cancel"),
+			nil,
+			agent,
+		)
 		data := readAndCloseHTTPBody(t, canceled)
 		if canceled.StatusCode != 200 || !strings.Contains(string(data), `"approval_status":"canceled"`) {
 			t.Fatalf("cancel %d %s", canceled.StatusCode, data)
@@ -1723,7 +1849,8 @@ func TestMonthlyBudgetTransportParity(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+		instance, _, err := db.Instances().
+			AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1735,7 +1862,8 @@ func TestMonthlyBudgetTransportParity(t *testing.T) {
 			a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(path), []byte(body), headers)
 			b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(path), []byte(body), headers)
 			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
-			if a.StatusCode != want || b.StatusCode != want || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), fragment) {
+			if a.StatusCode != want || b.StatusCode != want || !reflect.DeepEqual(left, right) ||
+				!strings.Contains(string(left), fragment) {
 				t.Fatalf("%s %s HTTP %d %s UDS %d %s", method, path, a.StatusCode, left, b.StatusCode, right)
 			}
 		}
@@ -1745,10 +1873,20 @@ func TestMonthlyBudgetTransportParity(t *testing.T) {
 			client *http.Client
 			target string
 		}{{clients.HTTPClient, harness.HTTPURL(path)}, {clients.UDSClient, harness.UDSURL(path)}} {
-			response := mustHTTPRequest(t, transport.client, http.MethodPatch, transport.target, []byte(`{"monthly_budget":{"usd":20}}`), nil)
+			response := mustHTTPRequest(
+				t,
+				transport.client,
+				http.MethodPatch,
+				transport.target,
+				[]byte(`{"monthly_budget":{"usd":20}}`),
+				nil,
+			)
 			data := readAndCloseHTTPBody(t, response)
 			var result compozycontract.AgentInstanceResponse
-			if response.StatusCode != 200 || json.Unmarshal(data, &result) != nil || result.Instance.MonthlyBudget == nil || result.Instance.MonthlyBudget.USD != 20 || result.Instance.DailyBudget != nil {
+			if response.StatusCode != 200 || json.Unmarshal(data, &result) != nil ||
+				result.Instance.MonthlyBudget == nil ||
+				result.Instance.MonthlyBudget.USD != 20 ||
+				result.Instance.DailyBudget != nil {
 				t.Fatalf("monthly patch %d %s", response.StatusCode, data)
 			}
 		}
@@ -1760,11 +1898,23 @@ func TestMonthlyBudgetTransportParity(t *testing.T) {
 		if getSettings.StatusCode != 200 || json.Unmarshal(settingsBody, &settings) != nil || settings.Revision == "" {
 			t.Fatalf("monthly settings %d %s", getSettings.StatusCode, settingsBody)
 		}
-		change, err := json.Marshal(compozycontract.UpdateSettingsAlwaysOnRequest{ExpectedRevision: settings.Revision, Config: compozycontract.SettingsAlwaysOnPatch{MonthlyTokenLimit: new(int64(100))}})
+		change, err := json.Marshal(
+			compozycontract.UpdateSettingsAlwaysOnRequest{
+				ExpectedRevision: settings.Revision,
+				Config:           compozycontract.SettingsAlwaysOnPatch{MonthlyTokenLimit: new(int64(100))},
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
-		patchSettings := mustHTTPRequest(t, clients.UDSClient, http.MethodPatch, harness.UDSURL(settingsPath), change, nil)
+		patchSettings := mustHTTPRequest(
+			t,
+			clients.UDSClient,
+			http.MethodPatch,
+			harness.UDSURL(settingsPath),
+			change,
+			nil,
+		)
 		saved := readAndCloseHTTPBody(t, patchSettings)
 		if patchSettings.StatusCode != 200 {
 			t.Fatalf("change monthly settings %d %s", patchSettings.StatusCode, saved)
@@ -1774,19 +1924,24 @@ func TestMonthlyBudgetTransportParity(t *testing.T) {
 			t.Fatalf("applied monthly limits %+v %v", global, err)
 		}
 		both(http.MethodGet, settingsPath, "", nil, 200, `"monthly_token_limit":100`)
-		if _, err := db.DB().ExecContext(ctx, `INSERT INTO monthly_budget_state(profile_id,scope,month,paused_at) VALUES (?,?,?,?)`, store.DefaultProfileID, agentinstance.GlobalBudgetScope, agentinstance.BudgetMonth(now), now.UnixMicro()); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `INSERT INTO monthly_budget_state(profile_id,scope,month,paused_at) VALUES (?,?,?,?)`, store.DefaultProfileID, agentinstance.GlobalBudgetScope, agentinstance.BudgetMonth(now), now.UnixMicro()); err != nil {
 			t.Fatal(err)
 		}
 		// A monthly pause keeps the session available to its operator.
-		if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instances SET state='active' WHERE id=?`, instance.ID); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `UPDATE agent_instances SET state='active' WHERE id=?`, instance.ID); err != nil {
 			t.Fatal(err)
 		}
 		both(http.MethodPost, path+"/resume", "", agent, 403, "person_only")
 		individual := mustHTTPRequest(t, clients.HTTPClient, http.MethodPost, harness.HTTPURL(path+"/resume"), nil, nil)
 		data := readAndCloseHTTPBody(t, individual)
 		var result compozycontract.AgentInstanceResponse
-		if individual.StatusCode != 200 || json.Unmarshal(data, &result) != nil || result.Instance.MonthlyBudget == nil ||
-			!result.Instance.MonthlyBudget.Resumed || result.Instance.GlobalMonthlyBudget == nil || !result.Instance.GlobalMonthlyBudget.Paused {
+		if individual.StatusCode != 200 || json.Unmarshal(data, &result) != nil ||
+			result.Instance.MonthlyBudget == nil ||
+			!result.Instance.MonthlyBudget.Resumed ||
+			result.Instance.GlobalMonthlyBudget == nil ||
+			!result.Instance.GlobalMonthlyBudget.Paused {
 			t.Fatalf("individual monthly resume %d %s", individual.StatusCode, data)
 		}
 

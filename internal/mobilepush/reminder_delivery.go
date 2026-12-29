@@ -41,7 +41,8 @@ func (e *Emitter) followReminders(ctx context.Context) {
 		}
 		err := e.DispatchReminders(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			if retry == 0 && !errors.Is(err, errNoRecipients) && !errors.Is(err, ErrRouteOff) && !errors.Is(err, ErrAccessUnconfirmed) {
+			if retry == 0 && !errors.Is(err, errNoRecipients) && !errors.Is(err, ErrRouteOff) &&
+				!errors.Is(err, ErrAccessUnconfirmed) {
 				e.logger.WarnContext(ctx, "mobilepush: the relay did not confirm a request notification")
 			}
 			retry = min(time.Minute, max(2*retry, time.Second))
@@ -121,7 +122,10 @@ func confirmed(part []remoteproto.PushEnvelope, result remoteproto.PushRelayResu
 			return false
 		}
 		switch device.State {
-		case remoteproto.PushStateQueued, remoteproto.PushStateProviderAccepted, remoteproto.PushStateProviderRejected, remoteproto.PushStateDropped:
+		case remoteproto.PushStateQueued,
+			remoteproto.PushStateProviderAccepted,
+			remoteproto.PushStateProviderRejected,
+			remoteproto.PushStateDropped:
 			delete(pending, device.DeviceID)
 		default:
 			return false

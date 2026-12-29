@@ -14,7 +14,14 @@ type hostedOperations interface {
 	Operations() *globaldb.OperationRepo
 }
 
-func (s *bootState) bindHostedOperation(ctx context.Context, scope tools.Scope, req *tools.CallRequest, d tools.Descriptor, class actiongate.Class, owner string) error {
+func (s *bootState) bindHostedOperation(
+	ctx context.Context,
+	scope tools.Scope,
+	req *tools.CallRequest,
+	d tools.Descriptor,
+	class actiongate.Class,
+	owner string,
+) error {
 	read := tools.AccessOf(d) == tools.AccessRead && class == actiongate.ClassRead
 	effect := req.ApprovedDispatch() || class == actiongate.ClassPersonOnly || class == actiongate.ClassOutward
 	if !effect && !read {

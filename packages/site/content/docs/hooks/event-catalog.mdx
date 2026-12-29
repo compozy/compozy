@@ -293,15 +293,15 @@ fields on post events stop the hook chain but do not undo an already completed t
 
 ## Permission Events
 
-| Event                 | Sync       | Payload                     | Patch                     | Fires when                             |
-| --------------------- | ---------- | --------------------------- | ------------------------- | -------------------------------------- |
-| `permission.request`  | yes        | `PermissionRequestPayload`  | `PermissionRequestPatch`  | Before a permission decision resolves. |
-| `approval.held` | async only | `ApprovalObservationPayload` | `ApprovalObservationPatch` | When the daemon stores a new held action. |
-| `approval.executed` | async only | `ApprovalObservationPayload` | `ApprovalObservationPatch` | After the daemon stores the result of an approved call. |
-| `operation.uncertain` | async only | `OperationUncertainPayload` | `OperationUncertainPatch` | The daemon cannot confirm an external action. The event excludes arguments and receipts. |
-| `permission.reviewed` | async only | `PermissionReviewedPayload` | `PermissionReviewedPatch` | After the daemon records the review. The event omits tool arguments. |
-| `permission.resolved` | async only | `PermissionResolvedPayload` | `PermissionResolvedPatch` | After a permission decision resolves.  |
-| `permission.denied`   | async only | `PermissionDeniedPayload`   | `PermissionDeniedPatch`   | After a permission denial resolves.    |
+| Event                 | Sync       | Payload                      | Patch                      | Fires when                                                                               |
+| --------------------- | ---------- | ---------------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
+| `permission.request`  | yes        | `PermissionRequestPayload`   | `PermissionRequestPatch`   | Before a permission decision resolves.                                                   |
+| `approval.held`       | async only | `ApprovalObservationPayload` | `ApprovalObservationPatch` | When the daemon stores a new held action.                                                |
+| `approval.executed`   | async only | `ApprovalObservationPayload` | `ApprovalObservationPatch` | After the daemon stores the result of an approved call.                                  |
+| `operation.uncertain` | async only | `OperationUncertainPayload`  | `OperationUncertainPatch`  | The daemon cannot confirm an external action. The event excludes arguments and receipts. |
+| `permission.reviewed` | async only | `PermissionReviewedPayload`  | `PermissionReviewedPatch`  | After the daemon records the review. The event omits tool arguments.                     |
+| `permission.resolved` | async only | `PermissionResolvedPayload`  | `PermissionResolvedPatch`  | After a permission decision resolves.                                                    |
+| `permission.denied`   | async only | `PermissionDeniedPayload`    | `PermissionDeniedPatch`    | After a permission denial resolves.                                                      |
 
 `permission.request` patches can set `decision`, `decision_class`, and `reason`, or deny the
 request. CompozyOS rejects escalation patches that try to turn a blocked, denied, or rejected decision

@@ -84,11 +84,18 @@ func (s *bootState) holdHostedApproval(
 		return false, err
 	}
 	ticket, err := s.approvalCoordinator.Begin(tools.WithApprovalProfile(ctx, scope.ProfileID), tools.ApprovalRequest{
-		Origin: tools.ApprovalOriginHostedTool, ProfileID: scope.ProfileID, WorkspaceID: req.WorkspaceID,
-		InvocationID: uuid.NewV4().String(), SessionID: req.SessionID, InstanceID: owner, ExecutorKey: string(req.ToolID),
+		Origin:      tools.ApprovalOriginHostedTool,
+		ProfileID:   scope.ProfileID,
+		WorkspaceID: req.WorkspaceID,
+		InvocationID: uuid.NewV4().
+			String(),
+		SessionID:     req.SessionID,
+		InstanceID:    owner,
+		ExecutorKey:   string(req.ToolID),
 		EditableInput: tools.EditableInputFields(d, req.Input),
-		Args:          req.Input, Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: req.ToolID, Payload: payload},
-		ExpiresAt: time.Now().UTC().Add(s.currentConfig().Agents.AlwaysOn.HoldTimeout),
+		Args:          req.Input,
+		Target:        tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: req.ToolID, Payload: payload},
+		ExpiresAt:     time.Now().UTC().Add(s.currentConfig().Agents.AlwaysOn.HoldTimeout),
 	})
 	if errors.Is(err, tools.ErrCannotDeferSecrets) {
 		return false, nil
@@ -116,11 +123,28 @@ func (d hostedApprovalDispatcher) DispatchApproval(
 	if err != nil || digest != status.InputDigest {
 		return nil, tools.ErrApprovalNoLongerValid
 	}
-	scope := tools.Scope{ProfileID: status.ProfileID, WorkspaceID: target.CallerWorkspace, SessionID: status.SessionID,
-		RunID: target.RunID, Generation: target.Generation, AgentName: target.AgentName, ActorKind: target.ActorKind, Automation: target.Automation}
-	call := tools.CallRequest{ToolID: status.Target.ToolID, Input: status.Args, ToolCallID: target.ToolCallID, TurnID: target.TurnID,
-		TrustedWorktreeID: target.WorktreeID, ExpectedExtension: target.ExtensionID, PinnedView: target.PinnedView,
-		WorkspaceID: status.WorkspaceID, RoutedBy: target.RoutedBy, CorrelationID: status.ApprovalID}
+	scope := tools.Scope{
+		ProfileID:   status.ProfileID,
+		WorkspaceID: target.CallerWorkspace,
+		SessionID:   status.SessionID,
+		RunID:       target.RunID,
+		Generation:  target.Generation,
+		AgentName:   target.AgentName,
+		ActorKind:   target.ActorKind,
+		Automation:  target.Automation,
+	}
+	call := tools.CallRequest{
+		ToolID:            status.Target.ToolID,
+		Input:             status.Args,
+		ToolCallID:        target.ToolCallID,
+		TurnID:            target.TurnID,
+		TrustedWorktreeID: target.WorktreeID,
+		ExpectedExtension: target.ExtensionID,
+		PinnedView:        target.PinnedView,
+		WorkspaceID:       status.WorkspaceID,
+		RoutedBy:          target.RoutedBy,
+		CorrelationID:     status.ApprovalID,
+	}
 	claimed := false
 	claim := func(ctx context.Context, markSent func() error) error {
 		if err := d.checkOwner(ctx, status); err != nil {

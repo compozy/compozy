@@ -104,7 +104,21 @@ func Facts(input json.RawMessage) (account, target, content string) {
 		return ""
 	}
 	account = first("account", "account_id", "mailbox", "from", "sender")
-	target = first("to", "recipient", "email", "recipients", "channel", "channel_id", "url", "address", "destination", "target", "repo", "repository", "id")
+	target = first(
+		"to",
+		"recipient",
+		"email",
+		"recipients",
+		"channel",
+		"channel_id",
+		"url",
+		"address",
+		"destination",
+		"target",
+		"repo",
+		"repository",
+		"id",
+	)
 	content = first("subject", "title", "body", "text", "message", "content", "description", "name")
 	return account, target, distinguishingContent(content)
 }
@@ -140,7 +154,15 @@ func partialValue(value any) bool {
 	case map[string]any:
 		for field, item := range obj {
 			switch strings.ToLower(field) {
-			case "id", "message_id", "messageid", "sent_id", "created_id", "item_id", "receipt", "receipt_id", "transaction_id":
+			case "id",
+				"message_id",
+				"messageid",
+				"sent_id",
+				"created_id",
+				"item_id",
+				"receipt",
+				"receipt_id",
+				"transaction_id":
 				switch v := item.(type) {
 				case string:
 					if strings.TrimSpace(v) != "" {

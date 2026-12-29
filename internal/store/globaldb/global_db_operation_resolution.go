@@ -34,7 +34,10 @@ func (g *OperationRepo) RecordRead(ctx context.Context, read operations.Read) er
 func (g *OperationRepo) saveOperationProof(ctx context.Context, id string, read operations.Read) error {
 	return g.withImmediateTransaction(ctx, "record operation proof", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		row, err := q.GetUncertainOperation(ctx, sqlcgen.GetUncertainOperationParams{ID: id, InstanceID: read.InstanceID})
+		row, err := q.GetUncertainOperation(
+			ctx,
+			sqlcgen.GetUncertainOperationParams{ID: id, InstanceID: read.InstanceID},
+		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -53,7 +56,10 @@ func (g *OperationRepo) saveOperationProof(ctx context.Context, id string, read 
 		if err != nil {
 			return err
 		}
-		_, err = q.SaveOperationProof(ctx, sqlcgen.SaveOperationProofParams{ID: id, ReceiptJson: payload, SentAt: row.SentAt})
+		_, err = q.SaveOperationProof(
+			ctx,
+			sqlcgen.SaveOperationProofParams{ID: id, ReceiptJson: payload, SentAt: row.SentAt},
+		)
 		return err
 	})
 }
@@ -99,16 +105,24 @@ func (g *OperationRepo) Resolve(ctx context.Context, id string, p operations.Pro
 			if err != nil {
 				return err
 			}
-			if err = q.ConfirmPreparedTwins(ctx, sqlcgen.ConfirmPreparedTwinsParams{EffectDigest: op.EffectDigest, ReceiptJson: receipt,
-				FinishedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMicro(), Valid: true}}); err != nil {
+			if err = q.ConfirmPreparedTwins(
+				ctx,
+				sqlcgen.ConfirmPreparedTwinsParams{EffectDigest: op.EffectDigest, ReceiptJson: receipt,
+					FinishedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMicro(), Valid: true}},
+			); err != nil {
 				return err
 			}
 		}
 		if op.ApprovalID == "" && len(op.PreviousApprovals) == 0 {
 			return nil
 		}
-		params := sqlcgen.ResolveOperationApprovalParams{ApprovalID: op.ApprovalID,
-			InstanceID: nullableApprovalString(op.InstanceID), ExecutedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMilli(), Valid: true}}
+		params := sqlcgen.ResolveOperationApprovalParams{
+			ApprovalID: op.ApprovalID,
+			InstanceID: nullableApprovalString(
+				op.InstanceID,
+			),
+			ExecutedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMilli(), Valid: true},
+		}
 		if p.Sent {
 			params.ExecutionStatus = nullableApprovalString("completed")
 			if len(op.Receipt) > 0 && json.Valid(op.Receipt) {

@@ -45,13 +45,24 @@ func TestRequestReminderTransactions(t *testing.T) {
 	exec(question, "blocking", "b", `{}`, store.FormatTimestamp(now))
 	count("SELECT count(*) FROM request_reminders", 0)
 	exec(question, "question", "q", `{"mode":"nonblocking"}`, store.FormatTimestamp(now))
-	exec(`INSERT INTO tool_approval_pending(approval_id,profile_id,workspace_id,invocation_id,target_kind,tool_id,args_json,
+	exec(
+		`INSERT INTO tool_approval_pending(approval_id,profile_id,workspace_id,invocation_id,target_kind,tool_id,args_json,
  approval_status,requested_at,expires_at,session_id,instance_id,origin,executor_key)
  VALUES('apr_mail',?,?,'mail','tool','mail','{}','pending',?,?, 'session',?,'hosted_tool','mail')`,
-		store.DefaultProfileID, workspace, now.UnixMilli(), later.UnixMilli(), instance.ID)
-	exec(`INSERT INTO credential_requests(request_id,profile_id,workspace_id,session_id,status,subject,offered_seconds,subject_digest,
+		store.DefaultProfileID,
+		workspace,
+		now.UnixMilli(),
+		later.UnixMilli(),
+		instance.ID,
+	)
+	exec(
+		`INSERT INTO credential_requests(request_id,profile_id,workspace_id,session_id,status,subject,offered_seconds,subject_digest,
  fields_json,use_digest,created_at,expires_at) VALUES('secret',?,?,'session','pending',X'01','[]','','[]','',?,?)`,
-		store.DefaultProfileID, workspace, now.Unix(), later.Unix())
+		store.DefaultProfileID,
+		workspace,
+		now.Unix(),
+		later.Unix(),
+	)
 	count("SELECT count(*) FROM request_reminders WHERE state='waiting'", 9)
 	window := store.ReminderWindow{Now: now, FirstLimit: now.Unix(), SecondLimit: now.Unix()}
 	rows, err := db.ReminderCandidates(ctx, window)
@@ -78,10 +89,19 @@ func TestRequestReminderTransactions(t *testing.T) {
 	if err := db.ConfirmReminder(ctx, "group"); err != nil {
 		t.Fatal(err)
 	}
-	exec("UPDATE session_pending_interactions SET status='resolved',resolved_at=? WHERE interaction_id='question'", store.FormatTimestamp(now))
-	exec("UPDATE tool_approval_pending SET approval_status='timeout',resolved_at=? WHERE approval_id='apr_mail'", now.UnixMilli())
+	exec(
+		"UPDATE session_pending_interactions SET status='resolved',resolved_at=? WHERE interaction_id='question'",
+		store.FormatTimestamp(now),
+	)
+	exec(
+		"UPDATE tool_approval_pending SET approval_status='timeout',resolved_at=? WHERE approval_id='apr_mail'",
+		now.UnixMilli(),
+	)
 	count("SELECT count(*) FROM request_reminders WHERE state='canceled'", 9)
-	count("SELECT count(*) FROM request_reminders WHERE request_kind IN ('question_resolved','approval_resolved') AND state='waiting'", 2)
+	count(
+		"SELECT count(*) FROM request_reminders WHERE request_kind IN ('question_resolved','approval_resolved') AND state='waiting'",
+		2,
+	)
 	exec(question, "snoozed", "s", `{"mode":"nonblocking"}`, store.FormatTimestamp(now))
 	exec("UPDATE sessions SET state='stopped',parked_at=? WHERE id='session'", store.FormatTimestamp(now))
 	count("SELECT count(*) FROM request_reminders WHERE request_id='snoozed' AND state='canceled'", 3)

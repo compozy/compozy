@@ -215,23 +215,42 @@ func TestMonthlyBudgetDeliveryIntegration(t *testing.T) {
 	t.Run("Should check the operator turn while autonomous work waits [IT-012]", func(t *testing.T) {
 		t.Parallel()
 		var checked atomic.Bool
-		h, s, db, _ := newDeliveryHarness(t, func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
-			checked.Store(req.OperatorTurn)
-			return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
-		})
+		h, s, db, _ := newDeliveryHarness(
+			t,
+			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+				checked.Store(req.OperatorTurn)
+				return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
+			},
+		)
 		ctx := t.Context()
 		main, err := db.DeliveryMain(ctx, s.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Instances().SetMonthlyBudget(ctx, main.ProfileID, main.InstanceID, agentinstance.MonthlyBudgetLimits{Tokens: 1}); err != nil {
+		if err := db.Instances().
+			SetMonthlyBudget(ctx, main.ProfileID, main.InstanceID, agentinstance.MonthlyBudgetLimits{Tokens: 1}); err != nil {
 			t.Fatal(err)
 		}
 		now, tokens := time.Now(), int64(1)
-		stats := store.TokenStatsUpdate{SessionID: s.ID, TurnID: "monthly-test", AgentName: s.AgentName, TotalTokens: &tokens,
-			CostStatus: "unknown", CostSource: "none", UpdatedAt: now}
-		daily := store.TokenUsageDailyUpdate{ProfileID: main.ProfileID, WorkspaceID: main.WorkspaceID, Day: store.LocalDay(now),
-			AgentName: s.AgentName, TotalTokens: &tokens, CostStatus: "unknown", CostSource: "none", UpdatedAt: now}
+		stats := store.TokenStatsUpdate{
+			SessionID:   s.ID,
+			TurnID:      "monthly-test",
+			AgentName:   s.AgentName,
+			TotalTokens: &tokens,
+			CostStatus:  "unknown",
+			CostSource:  "none",
+			UpdatedAt:   now,
+		}
+		daily := store.TokenUsageDailyUpdate{
+			ProfileID:   main.ProfileID,
+			WorkspaceID: main.WorkspaceID,
+			Day:         store.LocalDay(now),
+			AgentName:   s.AgentName,
+			TotalTokens: &tokens,
+			CostStatus:  "unknown",
+			CostSource:  "none",
+			UpdatedAt:   now,
+		}
 		if accepted, err := db.RecordTokenUsageOnce(ctx, stats, daily); err != nil || !accepted {
 			t.Fatalf("receipt=%v err=%v", accepted, err)
 		}

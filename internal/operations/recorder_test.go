@@ -32,7 +32,9 @@ func TestBindKey(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"items":[{"n":9007199254740993}]}`)
 	bound, key, err := BindKey(raw, "/items/0/meta/request~1key", "stable")
-	if err != nil || key != "stable" || string(bound) != `{"items":[{"meta":{"request/key":"stable"},"n":9007199254740993}]}` || bytes.Equal(bound, raw) {
+	if err != nil || key != "stable" ||
+		string(bound) != `{"items":[{"meta":{"request/key":"stable"},"n":9007199254740993}]}` ||
+		bytes.Equal(bound, raw) {
 		t.Fatalf("bound %s key %s: %v", bound, key, err)
 	}
 	second, key, err := BindKey(bound, "/items/0/meta/request~1key", "different")

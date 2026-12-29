@@ -58,7 +58,11 @@ func automationSuggestionAcceptOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.AutomationSuggestionAcceptanceResponse{}},
 			{Status: 400, Description: "Invalid suggested Job", Body: contract.ErrorPayload{}},
-			{Status: 403, Description: "Only a person can accept a routine or edit a suggestion", Body: contract.ErrorPayload{}},
+			{
+				Status:      403,
+				Description: "Only a person can accept a routine or edit a suggestion",
+				Body:        contract.ErrorPayload{},
+			},
 			{
 				Status: 404, Description: "Workspace or automation suggestion not found",
 				Body: contract.ErrorPayload{},

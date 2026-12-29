@@ -9,10 +9,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/agentmemory"
-	"github.com/compozy/compozy/internal/backgroundmodel"
-	"github.com/compozy/compozy/internal/followups"
-	"github.com/compozy/compozy/internal/store/globaldb"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,6 +23,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/backgroundmodel"
+	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/store/globaldb"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
@@ -1209,41 +1210,51 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			}
 		}()
 		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
-		turn := operatorTurn{SessionID: "session-1", TurnID: "turn1", At: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC),
-			Operator: "Use pnpm here. I will send the proposal to Ana tomorrow."}
+		turn := operatorTurn{
+			SessionID: "session-1",
+			TurnID:    "turn1",
+			At:        time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC),
+			Operator:  "Use pnpm here. I will send the proposal to Ana tomorrow.",
+		}
 		owner := registerExtractionOwner(t, db, key, turn.SessionID)
 		var logs bytes.Buffer
 		var memoryCalls, followUpCalls int
 		const secret = "sk-abcdefghijklmnopqrstuvwxyz1234567890"
-		runner := backgroundmodel.New(func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
-			if req.InstanceID != owner.id || req.Role != backgroundmodel.RoleBackground {
-				t.Fatalf("unexpected model request for %q", req.InstanceID)
-			}
-			return backgroundmodel.Invocation{
-				Execute: func(_ context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
-					if !strings.Contains(prompt, turn.Operator) {
-						t.Fatal("missing original operator input")
-					}
-					done := acp.AgentEvent{Type: acp.EventTypeDone}
-					switch string(req.Schema) {
-					case memorySchema:
-						memoryCalls++
-						if turn.TurnID == "turn1" && memoryCalls > 2 {
-							return []byte(`{"notes":[{"action":"add","turn_id":"turn1","quote":"Use pnpm here","text":"Use pnpm here","until":"","replace":""}]}`), done, nil
+		runner := backgroundmodel.New(
+			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+				if req.InstanceID != owner.id || req.Role != backgroundmodel.RoleBackground {
+					t.Fatalf("unexpected model request for %q", req.InstanceID)
+				}
+				return backgroundmodel.Invocation{
+					Execute: func(_ context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
+						if !strings.Contains(prompt, turn.Operator) {
+							t.Fatal("missing original operator input")
 						}
-					case extractionSchema:
-						followUpCalls++
-						if turn.TurnID == "turn1" && followUpCalls > 1 {
-							return []byte(`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will send the proposal to Ana tomorrow","date_quote":"tomorrow","title":"Send the proposal"}]}`), done, nil
+						done := acp.AgentEvent{Type: acp.EventTypeDone}
+						switch string(req.Schema) {
+						case memorySchema:
+							memoryCalls++
+							if turn.TurnID == "turn1" && memoryCalls > 2 {
+								return []byte(
+									`{"notes":[{"action":"add","turn_id":"turn1","quote":"Use pnpm here","text":"Use pnpm here","until":"","replace":""}]}`,
+								), done, nil
+							}
+						case extractionSchema:
+							followUpCalls++
+							if turn.TurnID == "turn1" && followUpCalls > 1 {
+								return []byte(
+									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will send the proposal to Ana tomorrow","date_quote":"tomorrow","title":"Send the proposal"}]}`,
+								), done, nil
+							}
+						default:
+							t.Fatal("unexpected extractor schema")
 						}
-					default:
-						t.Fatal("unexpected extractor schema")
-					}
-					return nil, acp.AgentEvent{}, errors.New("model unavailable: token=" + secret)
-				},
-				Charge: func(context.Context, acp.AgentEvent) error { return nil },
-			}, nil
-		})
+						return nil, acp.AgentEvent{}, errors.New("model unavailable: token=" + secret)
+					},
+					Charge: func(context.Context, acp.AgentEvent) error { return nil },
+				}, nil
+			},
+		)
 		var records *followups.Service
 		boot := func() *memoryUpkeep {
 			memory := agentmemory.NewStore(home)
@@ -1251,7 +1262,10 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			records = followups.NewService(repo)
 			memory.BindLedger(repo)
 			return &memoryUpkeep{
-				store: memory, repo: repo, runner: runner, wake: make(chan struct{}, 1),
+				store:   memory,
+				repo:    repo,
+				runner:  runner,
+				wake:    make(chan struct{}, 1),
 				logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 				resolve: func(_ context.Context, id string) (agentmemory.Key, bool, error) { return key, id == owner.id, nil },
 				read: func(_ context.Context, sid, tid string, at time.Time) (operatorTurn, bool, error) {
@@ -1291,7 +1305,14 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			t.Helper()
 			w.runDue(ctx, now)
 			if memoryCalls != wantMemory || followUpCalls != wantFollowUp {
-				t.Fatalf("at %v model calls = (%d, %d), want (%d, %d)", now, memoryCalls, followUpCalls, wantMemory, wantFollowUp)
+				t.Fatalf(
+					"at %v model calls = (%d, %d), want (%d, %d)",
+					now,
+					memoryCalls,
+					followUpCalls,
+					wantMemory,
+					wantFollowUp,
+				)
 			}
 		}
 		record := func() {
@@ -1302,12 +1323,12 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-        // The process can stop before the recorder exposes the transcript.
-        w.read = func(context.Context, string, string, time.Time) (operatorTurn, bool, error) {
-            return operatorTurn{}, false, errOperatorTranscriptPending
-        }
-        record()
-        due := turn.At.Add(memoryIdle)
+		// The process can stop before the recorder exposes the transcript.
+		w.read = func(context.Context, string, string, time.Time) (operatorTurn, bool, error) {
+			return operatorTurn{}, false, errOperatorTranscriptPending
+		}
+		record()
+		due := turn.At.Add(memoryIdle)
 		restart()
 		step(due, 1, 1)
 		check(globaldb.ExtractMemory, false)
@@ -1358,7 +1379,12 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		check(globaldb.ExtractMemory, true)
 		check(globaldb.ExtractFollowUp, true)
 		// A stop between the write and the cursor update can repeat an extraction on a later date.
-		if err := w.extract(ctx, owner, due, []memoryTurn{{ID: turn.TurnID, sessionID: turn.SessionID, Operator: turn.Operator}}); err != nil {
+		if err := w.extract(
+			ctx,
+			owner,
+			due,
+			[]memoryTurn{{ID: turn.TurnID, sessionID: turn.SessionID, Operator: turn.Operator}},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.followUp(ctx, owner.id, turn); err != nil {

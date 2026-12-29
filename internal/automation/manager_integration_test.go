@@ -56,7 +56,13 @@ func TestManagerIntegrationAcceptedSuggestionDispatchesThroughScheduler(t *testi
 	if daily.ID == "" {
 		t.Fatalf("manager.ListSuggestions() = %#v, want daily workspace briefing", suggestions)
 	}
-	accepted, err := manager.AcceptSuggestion(h.ctx, daily.ProfileID, h.workspace.ID, daily.ID, SuggestionAcceptanceOptions{})
+	accepted, err := manager.AcceptSuggestion(
+		h.ctx,
+		daily.ProfileID,
+		h.workspace.ID,
+		daily.ID,
+		SuggestionAcceptanceOptions{},
+	)
 	if err != nil {
 		t.Fatalf("manager.AcceptSuggestion() error = %v", err)
 	}
@@ -331,9 +337,27 @@ func TestManagerIntegrationRoutineSuggestion(t *testing.T) {
 		scope := storepkg.ReadScope{ProfileID: profile}
 		ctx := workspaceaccess.WithOrigin(h.ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
 		now := time.Now().UTC()
-		input := RoutineInput{ProfileID: profile, WorkspaceID: h.workspace.ID, InstanceID: "instance", AgentName: "coder", Now: now, Store: h.db, Runner: &routineFixtureRunner{answer: routineFixtureAnswer}}
+		input := RoutineInput{
+			ProfileID:   profile,
+			WorkspaceID: h.workspace.ID,
+			InstanceID:  "instance",
+			AgentName:   "coder",
+			Now:         now,
+			Store:       h.db,
+			Runner:      &routineFixtureRunner{answer: routineFixtureAnswer},
+		}
 		for i, id := range []string{"a", "b"} {
-			input.Messages = append(input.Messages, RoutineMessage{ProfileID: profile, WorkspaceID: h.workspace.ID, SessionID: id, MessageID: "request-" + id, Text: "Prepare the weekly project report.", OccurredAt: now.Add(-time.Duration(i) * 7 * 24 * time.Hour)})
+			input.Messages = append(
+				input.Messages,
+				RoutineMessage{
+					ProfileID:   profile,
+					WorkspaceID: h.workspace.ID,
+					SessionID:   id,
+					MessageID:   "request-" + id,
+					Text:        "Prepare the weekly project report.",
+					OccurredAt:  now.Add(-time.Duration(i) * 7 * 24 * time.Hour),
+				},
+			)
 		}
 		emit := func(want int) {
 			t.Helper()
@@ -352,7 +376,8 @@ func TestManagerIntegrationRoutineSuggestion(t *testing.T) {
 		}
 		emit(1)
 		s := pending()
-		if len(s.Evidence) != 2 || s.Evidence[0].MessageID != "request-a" || s.Evidence[1].MessageID != "request-b" || s.Payload.DeliveryMode != DeliveryModeAct {
+		if len(s.Evidence) != 2 || s.Evidence[0].MessageID != "request-a" || s.Evidence[1].MessageID != "request-b" ||
+			s.Payload.DeliveryMode != DeliveryModeAct {
 			t.Fatalf("proposal = %+v", s)
 		}
 		m := h.newResourceManager(t)
@@ -368,14 +393,25 @@ func TestManagerIntegrationRoutineSuggestion(t *testing.T) {
 		}()
 		edit := cloneJob(s.Payload)
 		edit.Schedule.Expr = "0 9 * * 3"
-		accepted, err := m.AcceptSuggestion(ctx, profile, h.workspace.ID, s.ID, SuggestionAcceptanceOptions{Operator: true, Job: &edit})
+		accepted, err := m.AcceptSuggestion(
+			ctx,
+			profile,
+			h.workspace.ID,
+			s.ID,
+			SuggestionAcceptanceOptions{Operator: true, Job: &edit},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		assertJob := func() {
 			t.Helper()
-			page, err := m.ListJobs(ctx, JobListQuery{ReadScope: scope, Scope: AutomationScopeWorkspace, WorkspaceID: h.workspace.ID})
-			if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != accepted.Job.ID || page.Jobs[0].Schedule.Expr != edit.Schedule.Expr || page.Jobs[0].AuthoredBy != "operator" {
+			page, err := m.ListJobs(
+				ctx,
+				JobListQuery{ReadScope: scope, Scope: AutomationScopeWorkspace, WorkspaceID: h.workspace.ID},
+			)
+			if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != accepted.Job.ID ||
+				page.Jobs[0].Schedule.Expr != edit.Schedule.Expr ||
+				page.Jobs[0].AuthoredBy != "operator" {
 				t.Fatalf("scheduled jobs = %+v, %v", page.Jobs, err)
 			}
 		}

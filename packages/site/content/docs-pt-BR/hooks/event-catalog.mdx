@@ -243,15 +243,15 @@ Os payloads de ferramentas incluem `tool_call_id`, o `tool_id` canônico, `read_
 
 ## Eventos de permissão
 
-| Evento                | Síncrono      | Payload                     | Patch                     | Quando dispara                                  |
-| --------------------- | ------------- | --------------------------- | ------------------------- | ----------------------------------------------- |
-| `permission.request`  | Sim           | `PermissionRequestPayload`  | `PermissionRequestPatch`  | Antes da resolução de uma decisão de permissão. |
-| `approval.held` | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Quando o daemon registra uma nova ação pendente. |
-| `approval.executed` | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Depois que o daemon registra o resultado de uma chamada aprovada. |
-| `operation.uncertain` | Só assíncrono | `OperationUncertainPayload` | `OperationUncertainPatch` | O daemon não conseguiu confirmar uma ação externa. O evento omite argumentos e recibos. |
-| `permission.reviewed` | Só assíncrono | `PermissionReviewedPayload` | `PermissionReviewedPatch` | Após o daemon registrar a revisão. O evento omite os argumentos da ferramenta. |
-| `permission.resolved` | Só assíncrono | `PermissionResolvedPayload` | `PermissionResolvedPatch` | Após a resolução de uma decisão de permissão.   |
-| `permission.denied`   | Só assíncrono | `PermissionDeniedPayload`   | `PermissionDeniedPatch`   | Após a resolução de uma recusa de permissão.    |
+| Evento                | Síncrono      | Payload                      | Patch                      | Quando dispara                                                                          |
+| --------------------- | ------------- | ---------------------------- | -------------------------- | --------------------------------------------------------------------------------------- |
+| `permission.request`  | Sim           | `PermissionRequestPayload`   | `PermissionRequestPatch`   | Antes da resolução de uma decisão de permissão.                                         |
+| `approval.held`       | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Quando o daemon registra uma nova ação pendente.                                        |
+| `approval.executed`   | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Depois que o daemon registra o resultado de uma chamada aprovada.                       |
+| `operation.uncertain` | Só assíncrono | `OperationUncertainPayload`  | `OperationUncertainPatch`  | O daemon não conseguiu confirmar uma ação externa. O evento omite argumentos e recibos. |
+| `permission.reviewed` | Só assíncrono | `PermissionReviewedPayload`  | `PermissionReviewedPatch`  | Após o daemon registrar a revisão. O evento omite os argumentos da ferramenta.          |
+| `permission.resolved` | Só assíncrono | `PermissionResolvedPayload`  | `PermissionResolvedPatch`  | Após a resolução de uma decisão de permissão.                                           |
+| `permission.denied`   | Só assíncrono | `PermissionDeniedPayload`    | `PermissionDeniedPatch`    | Após a resolução de uma recusa de permissão.                                            |
 
 Patches de `permission.request` podem definir `decision`, `decision_class` e `reason` ou recusar a solicitação. O CompozyOS recusa patches que tentem elevar permissões convertendo uma decisão de bloqueio, negação ou rejeição em autorização. Essas execuções de hooks recebem o registro `rejected`. Os payloads de solicitação e resolução incluem `tool_input`. Os de recusa omitem esse campo para não expor a entrada recusada a hooks assíncronos.
 

@@ -28,11 +28,30 @@ func TestOperationResolutionWake(t *testing.T) {
 			h := newMailHarness(t)
 			id := h.hold(t)
 			ctx := tools.WithApprovalProfile(t.Context(), h.instance.ProfileID)
-			if _, err := h.db.ResolveHeldApproval(ctx, id, tools.ApprovalResolution{Outcome: tools.ApprovalApproved, DecidedBy: "human"}, time.Now()); err != nil {
+			if _, err := h.db.ResolveHeldApproval(
+				ctx,
+				id,
+				tools.ApprovalResolution{Outcome: tools.ApprovalApproved, DecidedBy: "human"},
+				time.Now(),
+			); err != nil {
 				t.Fatal(err)
 			}
 			repo := h.db.Operations()
-			op, err := repo.Prepare(ctx, operations.Operation{SessionID: h.instance.MainSessionID, InstanceID: h.instance.ID, ApprovalID: id, ToolID: mailToolID, RequestKey: id, EffectDigest: "delivery-" + id, Target: mailOther, Content: "Status report", Server: "mail", Account: "work"})
+			op, err := repo.Prepare(
+				ctx,
+				operations.Operation{
+					SessionID:    h.instance.MainSessionID,
+					InstanceID:   h.instance.ID,
+					ApprovalID:   id,
+					ToolID:       mailToolID,
+					RequestKey:   id,
+					EffectDigest: "delivery-" + id,
+					Target:       mailOther,
+					Content:      "Status report",
+					Server:       "mail",
+					Account:      "work",
+				},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +59,14 @@ func TestOperationResolutionWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.mailbox.deliver(mailEnvelope{To: mailOther, Body: "Status report"})
-			if _, err := h.db.CompleteApprovalExecution(ctx, id, tools.ApprovalUncertain, nil, json.RawMessage(`{"code":"uncertain"}`), time.Now()); err != nil {
+			if _, err := h.db.CompleteApprovalExecution(
+				ctx,
+				id,
+				tools.ApprovalUncertain,
+				nil,
+				json.RawMessage(`{"code":"uncertain"}`),
+				time.Now(),
+			); err != nil {
 				t.Fatal(err)
 			}
 			h.sessions.NotifyApprovalWake()
@@ -54,14 +80,30 @@ func TestOperationResolutionWake(t *testing.T) {
 				if err := repo.Resolve(ctx, op.ID, proof); !errors.Is(err, operations.ErrProofRequired) {
 					t.Fatalf("unverified resolution: %v", err)
 				}
-				read := operations.Read{SessionID: proof.SessionID, InstanceID: h.instance.ID, ToolID: "mcp__mail__list", Server: "mail", Account: "work", StartedAt: time.Now(),
-					Result: json.RawMessage(`{"to":"other@example.org","subject":"Status report","sent_at":"` + time.Now().UTC().Format(time.RFC3339Nano) + `"}`)}
+				read := operations.Read{
+					SessionID:  proof.SessionID,
+					InstanceID: h.instance.ID,
+					ToolID:     "mcp__mail__list",
+					Server:     "mail",
+					Account:    "work",
+					StartedAt:  time.Now(),
+					Result: json.RawMessage(
+						`{"to":"other@example.org","subject":"Status report","sent_at":"` + time.Now().
+							UTC().
+							Format(time.RFC3339Nano) +
+							`"}`,
+					),
+				}
 				if err := repo.RecordRead(ctx, read); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tc.person {
-				scope := tools.Scope{Operator: true, ProfileID: h.instance.ProfileID, WorkspaceID: h.instance.WorkspaceID}
+				scope := tools.Scope{
+					Operator:    true,
+					ProfileID:   h.instance.ProfileID,
+					WorkspaceID: h.instance.WorkspaceID,
+				}
 				result, err := h.daemon.toolRegistry.Call(ctx, scope, tools.CallRequest{
 					ToolID: tools.ToolIDOperationList, ToolCallID: "list-uncertain",
 					Input: json.RawMessage(`{"instance_id":"` + h.instance.ID + `","state":"uncertain"}`),
@@ -70,8 +112,11 @@ func TestOperationResolutionWake(t *testing.T) {
 					t.Fatalf("uncertain operations: %s %v", result.Structured, err)
 				}
 				result, err = h.daemon.toolRegistry.Call(ctx, scope, tools.CallRequest{
-					ToolID: tools.ToolIDOperationResolve, ToolCallID: "resolve-uncertain",
-					Input: json.RawMessage(`{"instance_id":"` + h.instance.ID + `","operation_id":"` + op.ID + `","sent":true}`),
+					ToolID:     tools.ToolIDOperationResolve,
+					ToolCallID: "resolve-uncertain",
+					Input: json.RawMessage(
+						`{"instance_id":"` + h.instance.ID + `","operation_id":"` + op.ID + `","sent":true}`,
+					),
 				})
 				if err != nil || !strings.Contains(string(result.Structured), "resolved") {
 					t.Fatalf("resolution: %s %v", result.Structured, err)
@@ -85,7 +130,8 @@ func TestOperationResolutionWake(t *testing.T) {
 			if tc.person {
 				waitForRuntimeCondition(t, "operator resolution", 30*time.Second, func() bool {
 					row, err := repo.Get(ctx, op.ID)
-					return err == nil && row.Resolution != nil && row.Resolution.WakeState == "done" && len(h.wakes(t, op.ID)) == 1
+					return err == nil && row.Resolution != nil && row.Resolution.WakeState == "done" &&
+						len(h.wakes(t, op.ID)) == 1
 				})
 			}
 			if err := h.sessions.RecoverApprovalWakes(ctx); err != nil {

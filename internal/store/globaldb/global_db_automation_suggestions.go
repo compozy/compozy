@@ -93,8 +93,12 @@ func (g *AutomationRepo) CreateSuggestion(
 		}
 		if lookupErr == nil {
 			n, err := queries.ReopenAutomationSuggestion(ctx, sqlcgen.ReopenAutomationSuggestionParams{
-				ProfileID: normalized.ProfileID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
-				ID: normalized.ID, CreatedAt: store.FormatTimestamp(normalized.CreatedAt), Payload: payloadJSON, EvidenceJson: string(evidence),
+				ProfileID:    normalized.ProfileID,
+				WorkspaceID:  nullableAutomationString(normalized.WorkspaceID),
+				ID:           normalized.ID,
+				CreatedAt:    store.FormatTimestamp(normalized.CreatedAt),
+				Payload:      payloadJSON,
+				EvidenceJson: string(evidence),
 			})
 			if err != nil {
 				return fmt.Errorf("store: reopen suggestion: %w", err)

@@ -101,7 +101,11 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 	if err != nil {
 		return nil, err
 	}
-	if s.reminderChanged != nil && slices.ContainsFunc(interactions, func(item store.PendingInteraction) bool { return item.Payload.Mode == "nonblocking" }) {
+	if s.reminderChanged != nil &&
+		slices.ContainsFunc(
+			interactions,
+			func(item store.PendingInteraction) bool { return item.Payload.Mode == "nonblocking" },
+		) {
 		s.reminderChanged()
 	}
 	return SessionEvents(&info, interactions, from), nil

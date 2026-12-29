@@ -119,7 +119,12 @@ func (g *daemonActionGate) classify(ctx context.Context, info *session.Info, a *
 	return class
 }
 
-func (g *daemonActionGate) providerDecision(ctx context.Context, info *session.Info, a *boundAction, subject, digest string) (actionResult, bool, error) {
+func (g *daemonActionGate) providerDecision(
+	ctx context.Context,
+	info *session.Info,
+	a *boundAction,
+	subject, digest string,
+) (actionResult, bool, error) {
 	p := a.provider
 	granted, err := g.prepareProviderHold(ctx, info, p, a.facts.Denied, subject)
 	if err != nil {
@@ -148,7 +153,13 @@ func (g *daemonActionGate) providerDecision(ctx context.Context, info *session.I
 	return actionResult{}, false, nil
 }
 
-func (g *daemonActionGate) applyPolicy(ctx context.Context, info *session.Info, a *boundAction, class actiongate.Classification, subject string) error {
+func (g *daemonActionGate) applyPolicy(
+	ctx context.Context,
+	info *session.Info,
+	a *boundAction,
+	class actiongate.Classification,
+	subject string,
+) error {
 	if a.facts.Denied || a.facts.Remembered == actiongate.DecisionReject ||
 		a.facts.Level == config.PermissionModeApproveAll || a.facts.Level == config.PermissionModeDenyAll {
 		return nil
@@ -184,7 +195,13 @@ func (g *daemonActionGate) applyPolicy(ctx context.Context, info *session.Info, 
 	return nil
 }
 
-func (g *daemonActionGate) reviewAndRecord(ctx context.Context, info *session.Info, a boundAction, class actiongate.Classification, subject, digest string) (actionResult, error) {
+func (g *daemonActionGate) reviewAndRecord(
+	ctx context.Context,
+	info *session.Info,
+	a boundAction,
+	class actiongate.Classification,
+	subject, digest string,
+) (actionResult, error) {
 	var err error
 	a.facts.ReviewerReady = g.reviewer != nil
 	verdict, reason := actiongate.Decide(a.facts)

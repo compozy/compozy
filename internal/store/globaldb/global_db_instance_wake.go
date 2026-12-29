@@ -39,7 +39,11 @@ func (r *InstanceRepo) Due(ctx context.Context, now time.Time, limit int) ([]hea
 	}
 	rows, err := r.readQueries.ListDueInstanceWakes(
 		ctx,
-		sqlcgen.ListDueInstanceWakesParams{Month: agentinstance.BudgetMonth(now), Now: store.FormatTimestamp(now), PageLimit: int64(limit)},
+		sqlcgen.ListDueInstanceWakesParams{
+			Month:     agentinstance.BudgetMonth(now),
+			Now:       store.FormatTimestamp(now),
+			PageLimit: int64(limit),
+		},
 	)
 	if err != nil {
 		return nil, err

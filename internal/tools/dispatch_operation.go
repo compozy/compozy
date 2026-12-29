@@ -27,15 +27,34 @@ type operationCall struct {
 }
 
 func operationServer(d Descriptor, computer string) string {
-	return fmt.Sprintf("%s/%s/%s/%s/%s/%s", d.Source.Kind, d.Source.Scope, d.Source.ProfileID, d.Source.WorkspaceID, computer, cmp.Or(d.Source.RawServerName, d.Backend.MCPServer, d.Backend.ExtensionID, d.Source.Owner))
+	return fmt.Sprintf(
+		"%s/%s/%s/%s/%s/%s",
+		d.Source.Kind,
+		d.Source.Scope,
+		d.Source.ProfileID,
+		d.Source.WorkspaceID,
+		computer,
+		cmp.Or(d.Source.RawServerName, d.Backend.MCPServer, d.Backend.ExtensionID, d.Source.Owner),
+	)
 }
 
 // BindOperation takes the input after binding and policy hooks. The generated key is absent from its digest.
-func (req *CallRequest) BindOperation(ctx context.Context, store operations.Recorder, op operations.Operation, d Descriptor, read, effect bool, registry Registry, scope Scope) error {
+func (req *CallRequest) BindOperation(
+	ctx context.Context,
+	store operations.Recorder,
+	op operations.Operation,
+	d Descriptor,
+	read, effect bool,
+	registry Registry,
+	scope Scope,
+) error {
 	op.Server = operationServer(d, req.ForwardComputer)
 	op.Account, op.Target, op.Content = operations.Facts(req.Input)
 	op.KeyPath = d.IdempotencyKey
-	op.RepeatUpdate = operations.RepeatableUpdate(cmp.Or(d.Source.RawToolName, op.ToolID), d.ExecutionMetadata().Idempotent)
+	op.RepeatUpdate = operations.RepeatableUpdate(
+		cmp.Or(d.Source.RawToolName, op.ToolID),
+		d.ExecutionMetadata().Idempotent,
+	)
 	if effect {
 		digest, err := operations.EffectDigest(op.InstanceID, op.ToolID, op.Server, op.Account, req.Input)
 		if err != nil {
@@ -64,7 +83,10 @@ func (req *CallRequest) BindOperation(ctx context.Context, store operations.Reco
 }
 
 func (c *operationCall) uncertain(ctx context.Context, op operations.Operation) *ToolError {
-	message := fmt.Sprintf("The result of operation %s is unknown. Check its result before you repeat this action.", op.ID)
+	message := fmt.Sprintf(
+		"The result of operation %s is unknown. Check its result before you repeat this action.",
+		op.ID,
+	)
 	if tool := c.readTool(ctx, op); tool != "" {
 		message += " Read the current state with " + tool + "."
 	}
@@ -87,7 +109,8 @@ func (c *operationCall) readTool(ctx context.Context, op operations.Operation) s
 		return ""
 	}
 	for _, view := range views {
-		if view.Decision.Callable && AccessOf(view.Descriptor) == AccessRead && operationServer(view.Descriptor, "") == op.Server {
+		if view.Decision.Callable && AccessOf(view.Descriptor) == AccessRead &&
+			operationServer(view.Descriptor, "") == op.Server {
 			return string(view.Descriptor.ID)
 		}
 	}
@@ -164,7 +187,10 @@ func (c *operationCall) begin(ctx context.Context, req *CallRequest, d Descripto
 func (c *operationCall) failPrepared(ctx context.Context, cause error) error {
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return errors.Join(cause, c.store.Finish(finish, c.op.ID, operations.Receipt{State: operations.Failed, BeforeSend: true}))
+	return errors.Join(
+		cause,
+		c.store.Finish(finish, c.op.ID, operations.Receipt{State: operations.Failed, BeforeSend: true}),
+	)
 }
 
 func operationResult(op operations.Operation) (*ToolResult, error) {
@@ -182,7 +208,13 @@ func (c *operationCall) finish(ctx context.Context, result ToolResult, callErr e
 	semanticError := bytes.Equal(result.Metadata["is_error"], []byte("true"))
 	if c.read && callErr == nil && !semanticError && len(c.proof) > 0 {
 		if err := c.store.RecordRead(finishCtx, operations.Read{
-			InstanceID: c.op.InstanceID, SessionID: c.op.SessionID, ToolID: c.op.ToolID, Server: c.op.Server, Account: c.op.Account, StartedAt: c.started, Result: c.proof,
+			InstanceID: c.op.InstanceID,
+			SessionID:  c.op.SessionID,
+			ToolID:     c.op.ToolID,
+			Server:     c.op.Server,
+			Account:    c.op.Account,
+			StartedAt:  c.started,
+			Result:     c.proof,
 		}); err != nil && !c.effect {
 			return ToolResult{}, err
 		}

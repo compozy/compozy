@@ -143,7 +143,12 @@ func backgroundOwner(
 }
 
 // The shared admission lock covers the decision, never the provider call.
-func admitBackgroundBudget(ctx context.Context, state *bootState, instances instanceRepositoryProvider, sessionID string) error {
+func admitBackgroundBudget(
+	ctx context.Context,
+	state *bootState,
+	instances instanceRepositoryProvider,
+	sessionID string,
+) error {
 	var trip *store.InstancePauseTrip
 	commit := func(locked context.Context) error {
 		allowed, paused, err := instances.Instances().AdmitDailyBudgetTurn(locked, sessionID)

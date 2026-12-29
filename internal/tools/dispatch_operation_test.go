@@ -44,12 +44,14 @@ func TestOperationResponse(t *testing.T) {
 				answer.Metadata = map[string]json.RawMessage{"is_error": []byte("true")}
 			}
 			_, err := op.finish(t.Context(), answer, tc.err)
-			if recorder.receipt.State != tc.state || errors.Is(err, operations.ErrUncertain) != (tc.state == operations.Uncertain) {
+			if recorder.receipt.State != tc.state ||
+				errors.Is(err, operations.ErrUncertain) != (tc.state == operations.Uncertain) {
 				t.Fatalf("receipt %s error %v", recorder.receipt.State, err)
 			}
 			if tc.semantic && tc.state == operations.Uncertain {
 				partial, ok := partialResultFromError(err)
-				if !ok || string(partial.Structured) != tc.structured || !operations.PartialEffect(recorder.receipt.Result) {
+				if !ok || string(partial.Structured) != tc.structured ||
+					!operations.PartialEffect(recorder.receipt.Result) {
 					t.Fatalf("lost the completed step: %s %v", recorder.receipt.Result, err)
 				}
 			}

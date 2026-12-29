@@ -2002,7 +2002,10 @@ func TestReloadChangedPaths(t *testing.T) {
 				desired.Remote.RequireDeviceApproval = !desired.Remote.RequireDeviceApproval
 			},
 			wantApplied: []string{
-				"remote.push.preview", "remote.push.quiet_hours", "remote.push.reminder_delays", "remote.require_device_approval",
+				"remote.push.preview",
+				"remote.push.quiet_hours",
+				"remote.push.reminder_delays",
+				"remote.require_device_approval",
 			},
 		},
 		{

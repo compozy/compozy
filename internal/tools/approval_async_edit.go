@@ -58,7 +58,8 @@ func (c *asyncApprovalCoordinator) prepareApprovalEdit(
 		return err
 	}
 	if err := c.validateEdit(ctx, cloneApprovalStatus(status), slices.Clone(args)); err != nil {
-		if errors.Is(err, ErrApprovalNoLongerValid) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, ErrApprovalNoLongerValid) || errors.Is(err, context.Canceled) ||
+			errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
 		if field, ok := errors.AsType[*ApprovalEditError](err); ok {

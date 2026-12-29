@@ -147,7 +147,11 @@ func loadDailyBudgetTotal(
 	return usage, true, err
 }
 
-func decodeDailyUsage(tokens int64, usd sql.NullString, unpriced, invalid int64) (agentinstance.DailyBudgetUsage, error) {
+func decodeDailyUsage(
+	tokens int64,
+	usd sql.NullString,
+	unpriced, invalid int64,
+) (agentinstance.DailyBudgetUsage, error) {
 	if invalid != 0 {
 		return agentinstance.DailyBudgetUsage{}, errDailyBudgetTotalsInvalid
 	}

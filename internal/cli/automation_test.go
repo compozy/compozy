@@ -423,7 +423,20 @@ func TestAutomationSuggestionEdit(t *testing.T) {
 				return AutomationSuggestionAcceptanceRecord{}, nil
 			},
 		})
-		_, _, err := executeRootCommand(t, deps, "automation", "suggestions", "--workspace", "alpha", "accept", "s1", "--job", `{"scope":"workspace","name":"Report","agent_name":"coder","schedule":{"mode":"cron","expr":"0 9 * * 3"}}`, "-o", "json")
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"automation",
+			"suggestions",
+			"--workspace",
+			"alpha",
+			"accept",
+			"s1",
+			"--job",
+			`{"scope":"workspace","name":"Report","agent_name":"coder","schedule":{"mode":"cron","expr":"0 9 * * 3"}}`,
+			"-o",
+			"json",
+		)
 		if err != nil || edited == nil || edited.Schedule.Expr != "0 9 * * 3" {
 			t.Fatalf("edit = %+v, %v", edited, err)
 		}
