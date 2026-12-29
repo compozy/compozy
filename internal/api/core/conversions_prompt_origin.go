@@ -15,6 +15,7 @@ func promptOriginPayload(origin *acp.PromptOriginMeta) *contract.PromptOriginMet
 		return nil
 	}
 	return &contract.PromptOriginMeta{
+		ComputerID: redacted.ComputerID, ComputerName: redacted.ComputerName, ProfileID: redacted.ProfileID,
 		Kind: redacted.Kind, SessionID: redacted.SessionID, WorkspaceID: redacted.WorkspaceID,
 		AgentName: redacted.AgentName, TitleAtSend: redacted.TitleAtSend, Hop: redacted.Hop,
 		NotifyOnComplete: redacted.NotifyOnComplete, ReplyWatchID: redacted.ReplyWatchID,

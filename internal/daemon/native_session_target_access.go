@@ -112,6 +112,13 @@ func (b *nativeWorkspaceInputBinder) bindNativeSessionTargetWorkspace(
 	schema map[string]json.RawMessage,
 	payload map[string]json.RawMessage,
 ) error {
+	if scope.RemoteCaller != nil {
+		requested, valid := nativeWorkspaceInputValue(payload[nativeWorkspaceInputKey])
+		if valid && requested == "" && scope.WorkspaceID == "" && nativeSessionTargetID(id, schema, payload) != "" {
+			return setNativeWorkspaceInput(payload, workspaceaccess.UserSelector)
+		}
+		return nil
+	}
 	if nativeWorkspaceScopeHasOperatorAuthority(scope) || strings.TrimSpace(scope.SessionID) == "" {
 		return nil
 	}

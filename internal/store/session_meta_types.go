@@ -45,6 +45,9 @@ type SessionPermissionRule struct {
 }
 
 type SessionMeta struct {
+	StartedBy                SessionStartedBy `json:"started_by,omitzero"`
+	CreatorLimits            *CreatorLimits   `json:"creator_limits,omitempty"`
+	pathsModeMissing         bool
 	PermissionModeDegraded   bool                    `json:"permission_mode_degraded,omitzero"`
 	EffectiveSessionApproval string                  `json:"effective_session_approval,omitempty"`
 	PermissionRules          []SessionPermissionRule `json:"permission_rules,omitempty"`

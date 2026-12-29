@@ -38,6 +38,33 @@ func TestControllerComputers(t *testing.T) {
 			t.Fatalf("restored offline computer = %+v %v", view, err)
 		}
 	})
+	t.Run("Should keep the last known machine offline after a registry restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		item := store.Computer{
+			ID: "cmp_studio", AccountID: "account-a", Name: "Studio", Enabled: true, AddedAt: time.Unix(1, 0),
+			DeviceKind: "unknown", Model: "serial: private",
+		}
+		if err := db.AddComputer(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ControllerComputers(ctx, item.AccountID)
+		if err != nil || len(rows) != 1 || rows[0].DeviceKind != "" || rows[0].Model != "" {
+			t.Fatalf("initial computer = %+v, error = %v", rows, err)
+		}
+		d := remoteproto.Descriptor{ComputerID: item.ID, DeviceKind: "mac-studio", Model: " Mac Studio "}
+		if err := db.RecordComputerConnection(ctx, item.AccountID, d, time.Unix(2, 0)); err != nil {
+			t.Fatal(err)
+		}
+		registry := computers.New(ctx, db, newComputerStoreAccount(t, item.AccountID), &computerStoreCloud{})
+		t.Cleanup(registry.Close)
+		view, err := registry.Get(ctx, item.ID)
+		if err != nil || view.Status != computers.Offline || view.DeviceKind != "mac-studio" ||
+			view.Model != "Mac Studio" {
+			t.Fatalf("offline computer = %+v, error = %v", view, err)
+		}
+	})
 	t.Run("Should refuse an account computer with only a hosted route on Free", func(t *testing.T) {
 		t.Parallel()
 		// UT-031. Plan refusal leaves the durable registry empty.

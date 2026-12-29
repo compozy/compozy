@@ -48,6 +48,7 @@ import (
 // a real ACP process receives the retained row once after resume. Owning layer: daemon admission.
 func TestInstancePausedRuntimeIntegration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the remote creator limits when rotating an exhausted main", testRemoteInstanceRotation)
 	t.Run("Should retain the stopped main queue and counter across a daemon restart", func(t *testing.T) {
 		t.Parallel()
 		home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, true, false)
@@ -296,6 +297,110 @@ func TestInstancePausedRuntimeIntegration(t *testing.T) {
 			t.Fatalf("load failure rows = %d, %v, want 1", len(failures), err)
 		}
 	})
+}
+
+// UT-011. Only the instance record carries the creator limits into the new main.
+func testRemoteInstanceRotation(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	ctx := t.Context()
+	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
+		configureInstancePermissionFixture(
+			t,
+			d,
+			"approve-all",
+			"workspace_access: unrestricted\n",
+			func(*acpmock.AgentFixture) {},
+		)
+	})
+	allowed := []string{toolspkg.ToolIDAgentInstanceCreate.String()}
+	instance := createRemoteRotationInstance(t, d, workspace, allowed)
+	db := d.registry.(*globaldb.GlobalDB)
+	repo := db.Instances()
+	waitForRuntimeCondition(t, "remote main active", 15*time.Second, func() bool {
+		info, err := manager.Status(ctx, instance.MainSessionID)
+		return err == nil && info.State == session.StateActive
+	})
+	requireRemoteMainLimits(t, manager, instance.MainSessionID, allowed)
+	events, err := manager.Prompt(ctx, instance.MainSessionID, "exhaust context")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := false
+	for event := range events {
+		refused = refused || event.Type == acp.EventTypeError
+	}
+	if !refused {
+		t.Fatal("the provider did not report context exhaustion")
+	}
+	rotator := instanceMainRotator{
+		sessions: manager, store: repo, monitors: d.sessionMonitors, reports: db.InstanceReports(),
+		now: d.now, starter: instanceMainSessions{sessions: manager, attempts: repo},
+	}
+	decision, err := rotator.Eligible(ctx, instance)
+	if err != nil || !decision.Eligible {
+		t.Fatalf("rotation eligibility = %+v, error = %v", decision, err)
+	}
+	if err := rotator.Rotate(ctx, instance, decision); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := repo.Get(ctx, instance.ID)
+	if err != nil || rotated.MainSessionID == instance.MainSessionID || rotated.MainSessionID == "" {
+		t.Fatalf("rotated instance = %+v, error = %v", rotated, err)
+	}
+	requireRemoteMainLimits(t, manager, rotated.MainSessionID, allowed)
+}
+
+func requireRemoteMainLimits(t *testing.T, manager *session.Manager, id string, allowed []string) {
+	t.Helper()
+	info, err := manager.Status(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.State != session.StateActive ||
+		info.EffectivePermissions != string(compozyconfig.PermissionModeApproveReads) ||
+		info.EffectiveWorkspaceAccess != "" ||
+		info.Lineage == nil ||
+		info.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionList ||
+		!slices.Equal(info.Lineage.PermissionPolicy.Thaw().Tools, allowed) {
+		t.Fatalf("instance main = %+v, lineage = %+v", info, info.Lineage)
+	}
+}
+
+func createRemoteRotationInstance(t *testing.T, d *Daemon, workspace string, allowed []string) agentinstance.Instance {
+	t.Helper()
+	ctx := t.Context()
+	remote := &toolspkg.RemoteCaller{
+		ComputerID: "laptop", DeviceID: "device", SessionID: "creator", VerifiedAt: d.now(),
+		Ceiling: toolspkg.CallerCeiling{Level: "approve-reads", Tools: &allowed},
+	}
+	result, err := d.toolRegistry.Call(ctx, toolspkg.Scope{
+		Operator: true, RemoteCaller: remote, ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+	}, toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDAgentInstanceCreate, ToolCallID: "create-remote-instance",
+		Input: []byte(`{"agent":"subagent-test"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response contract.AgentInstanceResponse
+	if err := json.Unmarshal(result.Structured, &response); err != nil {
+		t.Fatal(err)
+	}
+	db := d.registry.(*globaldb.GlobalDB)
+	repo := db.Instances()
+	instance, err := repo.Get(ctx, response.Instance.ID)
+	if err != nil || instance.CreatedByKind != "remote_agent" || instance.CreatedByID != remote.SenderKey() {
+		t.Fatalf("remote instance = %+v, error = %v", instance, err)
+	}
+	var limits store.CreatorLimits
+	if err := json.Unmarshal([]byte(instance.CreatorLimits), &limits); err != nil {
+		t.Fatal(err)
+	}
+	if limits.Level != remote.Ceiling.Level || limits.WorkspaceAccess != "" || instance.GrantCeiling != "" {
+		t.Fatalf("stored limits = %+v, grant = %q", limits, instance.GrantCeiling)
+	}
+	return instance
 }
 
 // providerMismatchLoadDriver refuses every session/load the way codex-acp does after

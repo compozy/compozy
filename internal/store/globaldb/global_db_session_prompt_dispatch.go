@@ -208,6 +208,9 @@ func (g *SessionRepo) CommitSessionPromptDispatchWithToolGrants(
 			return promptAdmissionCASFailure(ctx, exec, workspaceID, sessionID, idempotencyKey)
 		}
 		admission.State = store.SessionPromptAdmissionDispatchCommitted
+		if err := g.recordPromptReceipt(ctx, exec, &admission, now); err != nil {
+			return err
+		}
 		recordCaseMessage(ctx, exec, &admission)
 		if admission.HumanIngress != 0 && admission.AppIngress == 0 {
 			result, commitErr = writePromptToolGrants(ctx, queries, sessionID, admission.ID, now, plan)

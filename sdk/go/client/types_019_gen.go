@@ -4,6 +4,38 @@ package client
 
 import "time"
 
+// MarketplaceSourceResponse is a daemon API value.
+type MarketplaceSourceResponse struct {
+	Source MarketplaceSourcePayload `json:"source"`
+}
+
+// MarketplaceSourceSummary is a daemon API value.
+type MarketplaceSourceSummary struct {
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	State      string     `json:"state"`
+	Count      int        `json:"count"`
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
+}
+
+// MarketplaceSourcesResponse is a daemon API value.
+type MarketplaceSourcesResponse struct {
+	Sources []MarketplaceSourcePayload `json:"sources"`
+}
+
+// MediaCommit is a daemon API value.
+type MediaCommit struct {
+	Session       string          `json:"annotation_session_id,omitempty"`
+	Document      uint64          `json:"document_seq,omitempty"`
+	TargetSession string          `json:"session_id"`
+	Comment       string          `json:"comment"`
+	TargetIDs     []string        `json:"target_ids,omitempty"`
+	Elements      []MediaElement  `json:"elements,omitempty"`
+	Region        *AnnotationRect `json:"region,omitempty"`
+	Marks         AnnotationMarks `json:"marks"`
+	Confirm       bool            `json:"confirm_incognito,omitempty"`
+}
+
 // MediaDetail is a daemon API value.
 type MediaDetail struct {
 	Selector      string `json:"selector"`
@@ -412,36 +444,4 @@ type MoveSessionToLaterRequest struct {
 // MoveSessionToProfileRequest is a daemon API value.
 type MoveSessionToProfileRequest struct {
 	TargetProfile string `json:"target_profile"`
-}
-
-// MoveSessionToProfileResponse is a daemon API value.
-type MoveSessionToProfileResponse struct {
-	Session    SessionPayload `json:"session"`
-	Original   SessionPayload `json:"original"`
-	WorktreeID string         `json:"worktree_id,omitempty"`
-	Branch     string         `json:"branch,omitempty"`
-}
-
-// MoveTarget is a daemon API value.
-type MoveTarget struct {
-	ComputerID    string `json:"computer_id"`
-	Name          string `json:"computer_name,omitempty"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspacePath string `json:"workspace_path"`
-	ProfileID     string `json:"profile_id"`
-}
-
-// MoveTargetInspection is a daemon API value.
-type MoveTargetInspection struct {
-	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
-	Target             MoveTarget
-	TargetBranch       string
-	BranchState        string
-	ProfileName        string
-	Prerequisites      MovePrerequisites
-	SetupAllowanceMS   int64
-	Runtime            MoveRuntime
-	PolicyDigest       string
-	MissingProject     bool                    `json:"missing_project,omitzero"`
-	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
 }

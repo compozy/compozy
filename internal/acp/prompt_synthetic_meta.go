@@ -25,6 +25,9 @@ type PromptSyntheticMeta struct {
 	ClaimTokenHash       string          `json:"claim_token_hash,omitempty"`
 	CoordinatorSessionID string          `json:"coordinator_session_id,omitempty"`
 	ChildSessionID       string          `json:"child_session_id,omitempty"`
+	ChildComputerID      string          `json:"child_computer_id,omitempty"`
+	ChildComputerName    string          `json:"child_computer_name,omitempty"`
+	ChildTitle           string          `json:"child_title,omitempty"`
 	ChildAgentName       string          `json:"child_agent_name,omitempty"`
 	Badge                string          `json:"badge,omitempty"`
 	Reason               string          `json:"reason,omitempty"`
@@ -51,7 +54,9 @@ func (m *PromptSyntheticMeta) InputKind() string {
 // Normalize returns a trimmed copy of the synthetic metadata.
 func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 	return PromptSyntheticMeta{
-		Hop: m.Hop, ChildWorkspaceID: strings.TrimSpace(m.ChildWorkspaceID), ReplyTruncated: m.ReplyTruncated,
+		Hop:                  m.Hop,
+		ChildWorkspaceID:     strings.TrimSpace(m.ChildWorkspaceID),
+		ReplyTruncated:       m.ReplyTruncated,
 		Kind:                 strings.TrimSpace(m.Kind),
 		SubagentIDs:          append([]string(nil), m.SubagentIDs...),
 		TaskID:               strings.TrimSpace(m.TaskID),
@@ -60,6 +65,9 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 		ClaimTokenHash:       strings.TrimSpace(m.ClaimTokenHash),
 		CoordinatorSessionID: strings.TrimSpace(m.CoordinatorSessionID),
 		ChildSessionID:       strings.TrimSpace(m.ChildSessionID),
+		ChildComputerID:      strings.TrimSpace(m.ChildComputerID),
+		ChildComputerName:    strings.TrimSpace(m.ChildComputerName),
+		ChildTitle:           strings.TrimSpace(m.ChildTitle),
 		ChildAgentName:       strings.TrimSpace(m.ChildAgentName),
 		Badge:                strings.TrimSpace(m.Badge),
 		Reason:               strings.TrimSpace(m.Reason),
@@ -74,22 +82,14 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 
 // IsZero reports whether the synthetic metadata carries any fields.
 func (m PromptSyntheticMeta) IsZero() bool {
-	normalized := m.Normalize()
-	return normalized.ChildWorkspaceID == "" && !normalized.ReplyTruncated && normalized.Hop == 0 &&
-		normalized.Kind == "" && len(normalized.SubagentIDs) == 0 &&
-		normalized.TaskID == "" && normalized.TaskRunID == "" && normalized.WorkflowID == "" &&
-		normalized.ClaimTokenHash == "" &&
-		normalized.CoordinatorSessionID == "" &&
-		normalized.ChildSessionID == "" &&
-		normalized.ChildAgentName == "" &&
-		normalized.Badge == "" &&
-		normalized.Reason == "" &&
-		normalized.Summary == "" &&
-		normalized.WakeEventID == "" &&
-		normalized.PolicySnapshotID == "" &&
-		normalized.PolicyDigest == "" &&
-		normalized.ConfigDigest == "" &&
-		normalized.Goal == nil
+	n := m.Normalize()
+	text := strings.Join([]string{
+		n.ChildWorkspaceID, n.Kind, n.TaskID, n.TaskRunID, n.WorkflowID, n.ClaimTokenHash,
+		n.CoordinatorSessionID, n.ChildSessionID, n.ChildComputerID, n.ChildComputerName, n.ChildTitle,
+		n.ChildAgentName, n.Badge, n.Reason, n.Summary, n.WakeEventID, n.PolicySnapshotID, n.PolicyDigest,
+		n.ConfigDigest,
+	}, "")
+	return text == "" && !n.ReplyTruncated && n.Hop == 0 && len(n.SubagentIDs) == 0 && n.Goal == nil
 }
 
 // Validate ensures the synthetic metadata carries the minimum wake-up identity.

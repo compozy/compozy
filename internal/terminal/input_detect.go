@@ -78,7 +78,7 @@ func (s *session) promptFacts() promptFacts {
 // detectInput asks the operator when a program of an agent terminal waits for input that no
 // agent asked for. It retracts the request when the program stops waiting.
 func (s *session) detectInput(ctx context.Context, state terminalpty.TerminalState) {
-	if s.origin.Kind != ActorKindAgent || !state.LineModeKnown {
+	if !s.origin.IsAgent() || !state.LineModeKnown {
 		return
 	}
 	watch := &s.watch.input

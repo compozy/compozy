@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,6 +301,12 @@ func TestSideLineageMigration(t *testing.T) {
 		columns := sideMigrationColumnSet(ctx, t, db)
 		beforeSessions := sideMigrationRows(ctx, t, db, "sessions", columns)
 		beforeReceipts := sideMigrationRows(ctx, t, db, "session_derivations", columns)
+		// A later migration records the folder mode in each policy. Its exact value is checked below.
+		kept := map[string][]string{"sessions": slices.DeleteFunc(
+			slices.Clone(columns["sessions"]),
+			func(name string) bool { return name == "permission_policy_json" },
+		)}
+		beforeKept := sideMigrationRows(ctx, t, db, "sessions", kept)
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -323,9 +330,18 @@ func TestSideLineageMigration(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		if !bytes.Equal(beforeSessions, sideMigrationRows(ctx, t, upgraded.db, "sessions", columns)) ||
+		if !bytes.Equal(beforeKept, sideMigrationRows(ctx, t, upgraded.db, "sessions", kept)) ||
 			!bytes.Equal(beforeReceipts, sideMigrationRows(ctx, t, upgraded.db, "session_derivations", columns)) {
 			t.Fatal("migration changed persisted session or receipt bytes")
+		}
+		var policies string
+		if err := upgraded.db.QueryRowContext(
+			ctx, "SELECT group_concat(DISTINCT permission_policy_json) FROM sessions",
+		).Scan(&policies); err != nil {
+			t.Fatal(err)
+		}
+		if policies != `{"workspace_paths_mode":"inherit"}` {
+			t.Fatalf("migrated session policies = %s, want only the inherited folder mode", policies)
 		}
 		if err := store.RequireCurrent(ctx, upgraded.db, MigrationStream()); err != nil {
 			t.Fatalf("migration did not reach the current version: %v", err)

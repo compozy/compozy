@@ -21,14 +21,13 @@ fallback: `compozy notify` (`--target-session <id>` for child escalation).
 
 Use the native `compozy__session_prompt` tool when one agent messages another session. The daemon
 stamps `origin` from the calling session, including its session/workspace IDs, agent, title at send,
-and hop. Neither the message body nor a tool input can set or replace this identity. CLI, HTTP,
-and operator tool prompts remain operator input without an origin. Cross-workspace unsolicited sends remain governed by `workspace_access`; the sender workspace
-in origin identifies the correct session link. A text reply may cross workspaces within the same
-profile when `in_reply_to` names a persisted message that the target sent to the caller. This
+and hop. Only the daemon sets this identity. Across computers, the origin also identifies the sender computer.
+Read `references/agent-reach.md` for remote replies, managed CLI identity and `compozy__session_messages`.
+Use `in_reply_to` with the received message ID for a text reply to the original sender. This
 exception does not authorize attachments, runtime changes, status/history reads, or other workspace
 operations. Include the received message ID; knowing a session ID alone grants no reply authority.
 
-Origin survives queue, steer, interrupt and daemon restart. The receiving provider sees a sender
+Agent interrupts become steer. Origin survives queue, steer and daemon restart. The receiving provider sees a sender
 header before the message. Stored text remains the authored message; queue and event JSON expose
 origin separately. For a message without an open reply watch, the header tells the recipient to
 reply with `compozy__session_prompt` targeting the sender. A continuation turn with an outstanding
@@ -126,7 +125,7 @@ session supervision does not mistake orchestration for inactivity.
 ## Resolve Requests Of Another Session
 
 `compozy__session_approve` resolves another session's permission request with `allow-once`,
-`allow-always`, `reject-once`, or `reject-always`. `compozy__session_clarify_answer` resolves another
+`allow-session`, `allow-always`, `reject-once`, or `reject-always`. Use `allow-session` only for a reach question. It permits this action once and keeps access to this place until the session ends. `compozy__session_clarify_answer` resolves another
 session's pending question with a one-based `choice` or `text`. For a batch, send `answers` in
 question order with a zero-based `choice_index` or `text` per entry. Send `cancel: true` alone
 to dismiss the request without answering. Both tools preserve durable

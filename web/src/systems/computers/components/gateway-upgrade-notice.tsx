@@ -1,32 +1,16 @@
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Info } from "@compozy/ui/icons";
-import { Alert, AlertDescription, AlertTitle, Button, buttonVariants, toast } from "@compozy/ui";
+import { Alert, AlertDescription, AlertTitle, Button, buttonVariants } from "@compozy/ui";
 
-import { dismissMigrationNotice } from "../adapters/migration-notices-api";
-import { migrationNoticesOptions } from "../lib/query-options";
+import { useMigrationNotice } from "../hooks/use-migration-notice";
 
 const launchPost = "https://compozy.com/blog/compozy-0-8-remote-computers";
 
 export function GatewayUpgradeNotice() {
   const locale = useLocale();
-
-  const queryClient = useQueryClient();
-  const options = migrationNoticesOptions();
-  const { data } = useQuery(options);
-  const notice = data?.notices.find(item => item.key === "gateway_removed");
-  const dismiss = useMutation({
-    mutationFn: dismissMigrationNotice,
-    onSuccess: (_result, key) => {
-      queryClient.setQueryData(options.queryKey, current =>
-        current ? { notices: current.notices.filter(item => item.key !== key) } : current
-      );
-      return queryClient.invalidateQueries({ queryKey: options.queryKey });
-    },
-    onError: error => toast.error(error.message),
-  });
+  const { notice, dismiss, dismissing } = useMigrationNotice("gateway_removed");
 
   if (!notice) return null;
   const count = notice.payload.bindings_needing_confirmation;
@@ -53,13 +37,7 @@ export function GatewayUpgradeNotice() {
           >
             {m.computers_remote_computers_launch_notes({}, { locale })}
           </a>
-          <Button
-            disabled={dismiss.isPending}
-            onClick={() => dismiss.mutate(notice.key)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button disabled={dismissing} onClick={dismiss} size="xs" type="button" variant="ghost">
             {m.computers_dismiss({}, { locale })}
           </Button>
         </div>

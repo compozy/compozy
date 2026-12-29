@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+// AnswerComputerSetupParams carries the path, query, and header parameters.
+type AnswerComputerSetupParams struct {
+	SetupID string `url:"setup_id"`
+}
+
 // AnswerComputerSetup Answer an SSH setup prompt
 func (c *Client) AnswerComputerSetup(ctx context.Context, params AnswerComputerSetupParams, body ComputerSetupAnswer) error {
 	path := "/api/computers/setups/{setup_id}/answer"

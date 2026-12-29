@@ -29,7 +29,7 @@ func (h *BaseHandlers) ClearSessionConversation(c *gin.Context) {
 		return
 	}
 
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), sess.Info(), false)
+	payload, err := h.sessionPayloadForCaller(c, sess.Info(), false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
@@ -88,7 +88,10 @@ func (h *BaseHandlers) SessionEvents(c *gin.Context) {
 
 	payload := make([]contract.SessionEventPayload, 0, len(events))
 	for _, event := range EnrichDisplayEventPage(c.Request.Context(), h.Sessions, sessionID, events) {
-		payload = append(payload, SessionEventPayloadFromEvent(event, info))
+		payload = append(
+			payload,
+			SessionEventPayloadFromEvent(EventWithVisibleResolver(c.Request.Context(), event), info),
+		)
 	}
 
 	c.JSON(http.StatusOK, contract.SessionEventsResponse{Events: payload})

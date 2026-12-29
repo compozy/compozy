@@ -66,7 +66,7 @@ func (n *daemonNativeTools) sessionMarkSeen(
 }
 
 func (n *daemonNativeTools) seenInstances(scope toolspkg.Scope) *core.AgentInstanceAPI {
-	if nativeWorkspaceScopeHasOperatorAuthority(scope) && n.deps.AgentInstances != nil {
+	if scope.HumanOperator() && n.deps.AgentInstances != nil {
 		return n.deps.AgentInstances()
 	}
 	return nil
@@ -109,10 +109,14 @@ func (b *nativeWorkspaceInputBinder) authorizeSeenBatch(
 	if err := core.ValidateMarkSeenScope(&body); err != nil {
 		return nativeInputError(d.ID, err)
 	}
+	if body.AllWorkspaces {
+		return b.authorizeAggregate(ctx, scope, d, call)
+	}
 	actor, profile, err := b.nativeWorkspaceAccessActor(ctx, scope)
 	if err != nil {
 		return errors.Join(nativeWorkspaceAccessDeniedError(d.ID), err)
 	}
+	scope.ProfileID = profile
 	if body.WorkspaceID != "" {
 		return b.authorizeWorkspaceTarget(ctx, scope, d, call, actor, body.WorkspaceID)
 	}
@@ -163,12 +167,8 @@ func (n *daemonNativeTools) sessionMarkSeenBatch(
 		return toolspkg.ToolResult{}, err
 	}
 	if body.AllWorkspaces {
-		allowed, err := n.sessionCleanupReachesAllWorkspaces(ctx, scope)
-		if err != nil {
+		if err := n.requireAggregateAccess(ctx, req.ToolID, scope); err != nil {
 			return toolspkg.ToolResult{}, err
-		}
-		if !allowed {
-			return toolspkg.ToolResult{}, nativeWorkspaceAccessDeniedError(req.ToolID)
 		}
 		toolspkg.MarkOutsideCallerScope(ctx)
 	}

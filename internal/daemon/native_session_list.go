@@ -123,7 +123,7 @@ func (n *daemonNativeTools) sessionList(
 		}
 		return toolspkg.ToolResult{}, err
 	}
-	return n.sessionListPayload(ctx, req, input.IncludeHealth, page)
+	return n.sessionListPayload(ctx, req, input.IncludeHealth, page, n.creatorViewer(scope))
 }
 
 func (n *daemonNativeTools) nativeCatalogPage(
@@ -144,9 +144,11 @@ func (n *daemonNativeTools) projectNativeCatalog(
 		return nil, nil
 	}
 	instances := n.deps.AgentInstances()
-	actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
-		SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
-	_, err := instances.ProjectCatalog(ctx, actor, query, false)
+	actor, err := n.nativeInstanceActor(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	_, err = instances.ProjectCatalog(ctx, actor, query, false)
 	return instances, err
 }
 
@@ -170,6 +172,7 @@ func (n *daemonNativeTools) sessionListPayload(
 	req toolspkg.CallRequest,
 	includeHealth bool,
 	page session.ListPage,
+	view core.SessionMessageViewer,
 ) (toolspkg.ToolResult, error) {
 	project := func(infos []*session.Info) ([]contract.SessionPayload, error) {
 		result := make([]contract.SessionPayload, 0, len(infos))
@@ -191,6 +194,8 @@ func (n *daemonNativeTools) sessionListPayload(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	view.ApplyCreators(ctx, page.Sessions, payload)
+	view.ApplyCreators(ctx, page.Ancestors, ancestors)
 	core.ApplySessionLabels(payload, page.Labels)
 	core.ApplySessionLabels(ancestors, page.Labels)
 	response := contract.SessionCatalogResponse{

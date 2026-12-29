@@ -557,7 +557,8 @@ func TestSessionPermissionIntent(t *testing.T) {
 				{Tools: []string{"compozy__session_list"}, MaterializedTools: true},
 			} {
 				policy := DecodeIntent(stored, kind, "user")
-				if policy.MCPServersMode != PermissionInherit || policy.ToolsMode != PermissionInherit ||
+				if policy.ConfinedToPaths() || policy.MCPServersMode != PermissionInherit ||
+					policy.ToolsMode != PermissionInherit ||
 					!slices.Equal(BoundMCPServers(policy, []string{"linear", "sentry"}), []string{"linear", "sentry"}) {
 					t.Fatalf("%s: %+v", kind, policy)
 				}
@@ -567,7 +568,9 @@ func TestSessionPermissionIntent(t *testing.T) {
 	t.Run("Should preserve explicit non-delegated lists", func(t *testing.T) {
 		t.Parallel()
 		for _, kind := range []LineageKind{LineageKindRoot, LineageKindProvenance} {
-			stored := SessionPermissionPolicy{ToolsMode: PermissionList, MCPServersMode: PermissionList}
+			stored := SessionPermissionPolicy{
+				ToolsMode: PermissionList, MCPServersMode: PermissionList, WorkspacePathsMode: PermissionList,
+			}
 			got := DecodeIntent(stored, kind, "user")
 			if !reflect.DeepEqual(got, NormalizeSessionPermissionPolicy(stored)) {
 				t.Fatalf("explicit list changed: %+v", got)
@@ -577,7 +580,7 @@ func TestSessionPermissionIntent(t *testing.T) {
 	t.Run("Should retain an empty legacy spawn as a list [UT-011]", func(t *testing.T) {
 		t.Parallel()
 		policy := DecodeIntent(SessionPermissionPolicy{}, LineageKindSpawn, "spawned")
-		if policy.MCPServersMode != PermissionList || policy.ToolsMode != PermissionList ||
+		if !policy.ConfinedToPaths() || policy.MCPServersMode != PermissionList || policy.ToolsMode != PermissionList ||
 			len(BoundMCPServers(policy, []string{"linear"})) != 0 {
 			t.Fatalf("legacy spawn widened: %+v", policy)
 		}
@@ -643,12 +646,15 @@ func TestFrozenPolicyJSON(t *testing.T) {
 			kind        LineageKind
 			sessionType string
 			mode        PermissionIntent
+			paths       PermissionIntent
 		}{
-			{LineageKindRoot, defaultSessionType, PermissionInherit},
-			{LineageKindRoot, "coordinator", PermissionList},
-			{LineageKindSpawn, sessionTypeSpawned, PermissionList},
+			{LineageKindRoot, defaultSessionType, PermissionInherit, PermissionInherit},
+			{LineageKindRoot, "coordinator", PermissionList, PermissionInherit},
+			{LineageKindSpawn, sessionTypeSpawned, PermissionList, PermissionList},
 		} {
-			policy := SessionPermissionPolicy{ToolsMode: tc.mode, MCPServersMode: tc.mode}
+			policy := SessionPermissionPolicy{
+				ToolsMode: tc.mode, MCPServersMode: tc.mode, WorkspacePathsMode: tc.paths,
+			}
 			want := FreezePermissionPolicy(policy)
 			raw, err := EncodeSessionPermissionPolicy(policy)
 			if err != nil {

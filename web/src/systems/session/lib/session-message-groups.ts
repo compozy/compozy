@@ -30,7 +30,8 @@ export interface SessionInboundGroupMember {
 }
 
 function senderKey(origin: SessionMessageOrigin): string {
-  return `${origin.workspaceId}\u0000${origin.sessionId}`;
+  const computer = origin.computerId ?? origin.computerName ?? "";
+  return `${computer}\u0000${origin.workspaceId}\u0000${origin.sessionId}`;
 }
 
 /**

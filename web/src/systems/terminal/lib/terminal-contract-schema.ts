@@ -36,7 +36,7 @@ function closedGeneratedEnum<Generated extends string>() {
 
 export const terminalActorKindSchema = closedGeneratedEnum<
   TerminalJournalResponse["entries"][number]["actor"]["kind"]
->()(["human", "agent", "system"]);
+>()(["human", "agent", "remote_agent", "system"]);
 export const terminalModeSchema = closedGeneratedEnum<TerminalInfo["mode"]>()(["pty", "pipe"]);
 export const terminalStateSchema = closedGeneratedEnum<TerminalInfo["state"]>()([
   "running",
@@ -54,7 +54,7 @@ const terminalDetectedBySchema = closedGeneratedEnum<
 >()(["exact", "marker", "idle"]);
 const terminalApprovalSchema = closedGeneratedEnum<
   TerminalJournalResponse["entries"][number]["approval"]
->()(["approved_once", "approved_always", "allowlisted", "human", "none"]);
+>()(["approved_once", "approved_always", "approved_on_source", "allowlisted", "human", "none"]);
 const terminalRecordingStateSchema = closedGeneratedEnum<
   TerminalRecordingResponse["recording"]["state"]
 >()(["recording", "saved"]);
@@ -131,6 +131,9 @@ const dateTimeSchema = z.iso.datetime({ offset: true });
 const terminalActorSchema = z.strictObject({
   id: z.string(),
   kind: terminalActorKindSchema,
+  // Only an agent on another computer has these.
+  computer_id: z.string().optional(),
+  computer_name: z.string().optional(),
 });
 const terminalCleanupFields = {
   background_cleanup_failed: z.boolean().optional(),
@@ -145,10 +148,18 @@ export const terminalExitSchema = z.strictObject({
 });
 
 // Context fields are optional: a remote daemon on an older release omits them.
+const terminalRemoteOwnerSchema = z.object({
+  agent_name: z.string().optional(),
+  computer_id: z.string().optional(),
+  computer_name: z.string().optional(),
+  session_id: z.string().optional(),
+  title: z.string().optional(),
+});
 const terminalOwnerSchema = z.object({
   session_id: z.string(),
   home_session_id: z.string(),
   opened_by: terminalActorKindSchema,
+  remote: terminalRemoteOwnerSchema.nullable().optional(),
 });
 const terminalForegroundSchema = z.object({
   command: z.string(),

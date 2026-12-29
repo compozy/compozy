@@ -14,13 +14,18 @@ func (n *daemonNativeTools) terminalClose(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalIDInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{id: terminalpkg.ID(input.TerminalID)},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	exit, err := manager.Close(ctx, workspaceID, terminalpkg.ID(input.TerminalID), actor, terminalpkg.SignalHUP)
 	if err != nil {
@@ -38,13 +43,18 @@ func (n *daemonNativeTools) terminalList(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	input := terminalListInput{Scope: nativeToolsSessionKey, State: daemonRuntimeStatusRunning}
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{workspace: input.Workspace},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	if (input.Scope != nativeToolsSessionKey && input.Scope != "project") ||
 		(input.State != daemonRuntimeStatusRunning && input.State != "exited" && input.State != nativeFilterAllValue) ||
@@ -57,11 +67,15 @@ func (n *daemonNativeTools) terminalList(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
-	items, err := manager.List(ctx, workspaceID, store.ReadScope{ProfileID: actor.ProfileID})
+	readScope := store.ReadScope{ProfileID: actor.ProfileID}
+	if scope.AllProfiles {
+		readScope = store.ReadScope{AllProfiles: true}
+	}
+	items, err := manager.List(ctx, workspaceID, readScope)
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	selected, omitted := input.selectTerminals(items, actor.SessionID)
+	selected, omitted := input.selectTerminals(items, actor)
 	projected, err := n.terminalToolInfos(ctx, selected)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -70,9 +84,10 @@ func (n *daemonNativeTools) terminalList(
 }
 
 type terminalListInput struct {
-	Scope string `json:"scope"`
-	State string `json:"state"`
-	Limit *int   `json:"limit"`
+	Workspace string `json:"workspace,omitempty"`
+	Scope     string `json:"scope"`
+	State     string `json:"state"`
+	Limit     *int   `json:"limit"`
 }
 
 type terminalListOmissions struct {
@@ -83,13 +98,13 @@ type terminalListOmissions struct {
 
 func (input terminalListInput) selectTerminals(
 	items []terminalpkg.Info,
-	sessionID string,
+	actor terminalpkg.Actor,
 ) ([]terminalpkg.Info, terminalListOmissions) {
 	var omitted terminalListOmissions
 	var selected []terminalpkg.Info
 	for _, item := range items {
 		switch {
-		case input.Scope == nativeToolsSessionKey && (item.Owner == nil || item.Owner.SessionID != sessionID):
+		case input.Scope == nativeToolsSessionKey && !item.Owner.BelongsTo(actor):
 			omitted.Scope++
 		case input.State != nativeFilterAllValue && item.State != input.State:
 			omitted.State++
@@ -129,7 +144,11 @@ func terminalListResult(
 			row["title_preview"] = preview
 		}
 		if item.Owner != nil {
-			row["owner"] = map[string]any{watchEventsPayloadSessionIDKey: item.Owner.SessionID}
+			owner := map[string]any{watchEventsPayloadSessionIDKey: item.Owner.SessionID}
+			if item.Owner.Remote != nil {
+				owner["remote"] = item.Owner.Remote
+			}
+			row["owner"] = owner
 		}
 		if item.Exit != nil && item.Exit.Code != nil {
 			row["exit"] = map[string]any{"code": *item.Exit.Code}
@@ -147,13 +166,18 @@ func (n *daemonNativeTools) terminalRequestInput(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalInputRequestInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{id: terminalpkg.ID(input.TerminalID)},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	handle, err := manager.Handle(ctx, workspaceID, actor.ProfileID, terminalpkg.ID(input.TerminalID))
 	if err != nil {

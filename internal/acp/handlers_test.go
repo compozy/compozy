@@ -666,10 +666,15 @@ func TestHandleInboundPermissionRequest(t *testing.T) {
 		t.Fatalf("raw.tool_id = %q, want compozy__terminal_exec", raw.ToolID)
 	}
 
+	resolver := store.InteractionResolver{
+		Kind: "computer", AgentName: "reviewer", ComputerID: "cmp_studio", ComputerName: "Studio",
+		SessionID: "sess-creator", SessionTitle: "Review",
+	}
 	if err := proc.ResolvePermission(ApproveRequest{
 		RequestID:  requestID,
 		Decision:   string(decisionAllowAlways),
 		ResolvedBy: "agent_session:sess-creator",
+		Resolver:   &resolver,
 	}); err != nil {
 		t.Fatalf("ResolvePermission() error = %v", err)
 	}
@@ -695,6 +700,9 @@ func TestHandleInboundPermissionRequest(t *testing.T) {
 	}
 	if finalEvents[0].ResolvedByValue() != "agent_session:sess-creator" {
 		t.Fatalf("final permission resolved_by = %q, want acting session", finalEvents[0].ResolvedByValue())
+	}
+	if got := finalEvents[0].Resolver(); got == nil || *got != resolver {
+		t.Fatalf("final permission resolver = %#v, want %#v", got, resolver)
 	}
 }
 
@@ -748,6 +756,34 @@ func TestResolvePermissionRejectsUnsupportedPersistentDecision(t *testing.T) {
 		}
 		if _, ok := proc.pendingPermissions[requestID]; !ok {
 			t.Fatal("pending permission was removed after unsupported decision")
+		}
+	})
+
+	t.Run("Should deliver reject-once to a request whose only refusal holds for the session", func(t *testing.T) {
+		t.Parallel()
+
+		proc := newDirectProcess(t, compozyconfig.PermissionModeDenyAll)
+		requestID, pending, registerErr := proc.registerPendingPermission(
+			"turn-single-reject",
+			acpsdk.RequestPermissionRequest{
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow-once", Name: "Allow once", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectAlways},
+				},
+				ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "tool-single-reject"},
+			},
+		)
+		if registerErr != nil {
+			t.Fatal(registerErr)
+		}
+		if err := proc.ResolvePermission(ApproveRequest{
+			RequestID: requestID,
+			Decision:  string(decisionRejectOnce),
+		}); err != nil {
+			t.Fatalf("ResolvePermission() error = %v, want the offered refusal", err)
+		}
+		if decision := <-pending.response; decision != decisionRejectAlways {
+			t.Fatalf("pending response = %q, want %q", decision, decisionRejectAlways)
 		}
 	})
 }
@@ -2296,6 +2332,29 @@ func TestAccessorsAndValidationHelpers(t *testing.T) {
 
 func TestPermissionHelperBranches(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish reach for this session from permanent read approval", func(t *testing.T) {
+		t.Parallel()
+		options := []acpsdk.PermissionOption{
+			{OptionId: "allow_session", Kind: acpsdk.PermissionOptionKindAllowAlways},
+			{OptionId: "allow_always", Kind: acpsdk.PermissionOptionKindAllowAlways},
+			{OptionId: "reject_session", Kind: acpsdk.PermissionOptionKindRejectAlways},
+		}
+		if _, ok := supportedPermissionDecisions(options[:1])[PermissionDecisionAllowAlways]; !ok {
+			t.Fatal("provider option lost its ACP meaning")
+		}
+		for decision, id := range map[PermissionDecision]acpsdk.PermissionOptionId{
+			PermissionDecisionAllowSession: "allow_session",
+			PermissionDecisionAllowAlways:  "allow_always",
+		} {
+			if _, ok := supportedPermissionDecisions(options)[decision]; !ok {
+				t.Fatalf("missing decision %q", decision)
+			}
+			outcome, applied := selectPermissionOutcome(options, decision)
+			if outcome.Selected == nil || outcome.Selected.OptionId != id || applied != decision {
+				t.Fatalf("decision %s: %+v %s", decision, outcome, applied)
+			}
+		}
+	})
 
 	root := t.TempDir()
 	policy, err := newPermissionPolicy(compozyconfig.PermissionModeApproveAll, root)

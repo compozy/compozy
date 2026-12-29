@@ -7,6 +7,8 @@
  * exact command, where it would run, and whether the runtime could classify it.
  */
 
+import { permissionParameters, type PermissionParameter } from "@compozy/client-core";
+
 import { formatTerminalArgv } from "./terminal-argv";
 
 /** The `compozy__terminal_*` tools that ask before acting. */
@@ -30,6 +32,8 @@ export interface TerminalExecPermission {
   cwd: string | null;
   terminalId: string | null;
   risk: TerminalPermissionRisk;
+  /** Every other field of the request, for example the environment. None is left out. */
+  parameters: readonly PermissionParameter[];
 }
 
 export interface TerminalOpenPermission {
@@ -38,6 +42,8 @@ export interface TerminalOpenPermission {
   title: string | null;
   cwd: string | null;
   shell: string | null;
+  /** Every other field of the request. */
+  parameters: readonly PermissionParameter[];
 }
 
 export type TerminalPermissionDetail = TerminalExecPermission | TerminalOpenPermission;
@@ -63,6 +69,7 @@ export function terminalPermissionDetail(
       title: readString(toolInput.title),
       cwd: readString(toolInput.cwd),
       shell: readString(toolInput.shell),
+      parameters: permissionParameters(toolInput, readableKeys(toolInput, "title", "cwd", "shell")),
     };
   }
   if (toolName !== EXEC_TOOL) return null;
@@ -74,7 +81,26 @@ export function terminalPermissionDetail(
     cwd: readString(toolInput.cwd),
     terminalId: readString(toolInput.terminal_id),
     risk: readRisk(toolInput),
+    parameters: permissionParameters(toolInput, [
+      "command",
+      "args",
+      "risk",
+      ...readableKeys(toolInput, "cwd", "terminal_id"),
+    ]),
   };
+}
+
+/**
+ * The terminal detail of the action in a reach question.
+ *
+ * The daemon refuses an irreversible command before it asks, and it does not send its
+ * classification with the action. So an absent one makes no claim here.
+ */
+export function reachTerminalPermissionDetail(
+  toolName: string,
+  toolInput: Record<string, unknown>
+): TerminalPermissionDetail | null {
+  return terminalPermissionDetail(toolName, { risk: "ordinary", ...toolInput });
 }
 
 /**
@@ -120,6 +146,11 @@ function readRisk(toolInput: Record<string, unknown>): TerminalPermissionRisk {
   // would re-enable remembered approval precisely when this client cannot read
   // the daemon's decision.
   return "unclassifiable";
+}
+
+/** The keys that have their own place on the surface. A value of another type stays a parameter. */
+function readableKeys(toolInput: Record<string, unknown>, ...keys: string[]): string[] {
+  return keys.filter(key => readString(toolInput[key]) !== null);
 }
 
 function readString(value: unknown): string | null {

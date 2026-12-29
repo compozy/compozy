@@ -32,6 +32,21 @@ The daemon's umask can restrict both modes. Other local users with directory acc
 For other private files, start the daemon with umask `077` or create the files with mode `0600` first.
 ACP preserves existing file permissions. A change to the umask affects only new files.
 
+## Find a session on the map
+
+Open **Sessions → Map**. Each computer has a place with its name and counts by state.
+Choose **Offices**, **City** or **Islands**. CompozyOS remembers the style. The sessions and actions stay the same.
+
+- Select a character to open its session beside the map. A crown marks a leader. Lines connect leaders to children.
+- Follow the arrows for messages, answers and files from the last minute. A number groups repeated deliveries.
+- Select the **need you** counter to visit pending requests. Answer short questions and approvals on the map.
+  Open the session for free text, forms or more than three choices. The answer goes to the session's computer.
+- Select **+N** to see grouped children. Failed sessions and sessions that need you stay visible.
+
+Offline computers show their last contact. Reconnect before you answer. If one catalog fails, select **Retry** on that computer.
+Use Tab between families, arrow keys within a family, Enter to open and Esc to return.
+On narrow screens, use the pager to change computers.
+
 ## Start without a project
 
 Run `compozy session new --user --agent general` to start in your profile's User scope.
@@ -384,7 +399,7 @@ Session window remembers its own width across reloads.
 
 ## View sessions by computer
 
-When a remote computer is enabled, use the computer picker beside **List | Kanban**.
+When a remote computer is enabled, use the computer picker beside **List | Kanban | Map**.
 Select **All computers**, **This computer**, or a remote computer. Each window remembers its scope
 across reloads. A new window starts at **All computers**.
 
@@ -470,7 +485,7 @@ compozy workspace reorder web-app checkout-api   # pin the root order
 compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
 ```
 
-Agents with the `workspace_access: unrestricted` grant use `compozy__workspace_folder_list`,
+The [All projects access policy](/docs/sessions/permissions#cross-workspace-access) applies to `compozy__workspace_folder_list`,
 `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`,
 `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move`, and
 `compozy__workspace_reorder`; `@user` names the User group.

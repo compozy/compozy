@@ -22,7 +22,10 @@
     "terminal_answered_byyou": "Respondida{byYou}",
     "terminal_any_agent": "qualquer agente",
     "terminal_approved_by_you": "aprovado por você",
+    "terminal_approved_on_source": "aprovado no computador de origem",
     "terminal_approved_once": "aprovado uma vez",
+    "terminal_approval_parameters": "Outros parâmetros",
+    "terminal_approval_protected": "protegido",
     "terminal_back_to_terminal": "Voltar ao terminal",
     "terminal_by_you": " por você",
     "terminal_cancel": "Cancelar",
@@ -294,5 +297,11 @@
     "terminal_input_hide_output": "Ocultar saída",
     "terminal_input_more": "Mais {count}",
     "terminal_input_show_less": "Mostrar menos",
-    "terminal_input_view_only": "Você pode ver este terminal, mas não pode responder daqui."
+    "terminal_input_view_only": "Você pode ver este terminal, mas não pode responder daqui.",
+    "terminal_an_agent_on_another_computer": "Um agente em outro computador",
+    "terminal_another_computer": "outro computador",
+    "terminal_agent_on_computer": "{agent} em {computer}",
+    "terminal_opened_by": "Aberto por",
+    "terminal_opened_by_agent_on_computer": "Aberto por {agent} em {computer}",
+    "terminal_opened_by_an_agent_on_computer": "Aberto por um agente em {computer}"
 }

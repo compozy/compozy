@@ -44,7 +44,8 @@ const sessionCleanupInputSchema = `{
 		},
 		"all_workspaces":{
 			"type":"boolean",
-			"description":"Clean up every project and User scope; needs unrestricted workspace access."
+			"description":"Clean up every project and User scope. ` +
+	`Needs access to all projects. Full access has it. Other levels ask."
 		},
 		"delete":{
 			"type":"object",

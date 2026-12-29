@@ -96,10 +96,13 @@ func (m *Manager) dispatchSpawnPreCreateWithPolicies(
 
 func applySpawnHookPermissions(opts *SpawnOpts, childPolicy, narrowed store.SessionPermissionPolicy) bool {
 	opts.PermissionPolicy = store.NormalizeSessionPermissionPolicy(opts.PermissionPolicy)
-	changed := !slices.Equal(opts.PermissionPolicy.Skills, narrowed.Skills) ||
-		!slices.Equal(opts.PermissionPolicy.WorkspacePaths, narrowed.WorkspacePaths)
+	changed := !slices.Equal(opts.PermissionPolicy.Skills, narrowed.Skills)
 	opts.PermissionPolicy.Skills = narrowed.Skills
-	opts.PermissionPolicy.WorkspacePaths = narrowed.WorkspacePaths
+	if !slices.Equal(childPolicy.WorkspacePaths, narrowed.WorkspacePaths) {
+		opts.PermissionPolicy.WorkspacePaths = narrowed.WorkspacePaths
+		opts.PermissionPolicy.WorkspacePathsMode = store.PermissionList
+		changed = true
+	}
 	if !slices.Equal(childPolicy.Tools, narrowed.Tools) {
 		opts.PermissionPolicy.Tools = narrowed.Tools
 		opts.PermissionPolicy.ToolsMode = store.PermissionList

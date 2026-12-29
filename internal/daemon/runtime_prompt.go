@@ -2,13 +2,16 @@ package daemon
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const (
@@ -68,6 +71,13 @@ func (o compozyRuntimePromptOverlay) Apply(
 			}
 		}
 	}
+	if o.state != nil && !startup.NativeToolsUnavailable && o.state.deps.Computers != nil {
+		// Discovery is optional. A registry failure must not prevent session startup.
+		service := o.state.deps.Computers
+		if peers, err := service.List(ctx); err == nil && len(peers) > 0 {
+			startup.LocalComputerName = service.LocalDescriptor().Name
+		}
+	}
 	envelope := renderCompozyRuntimeEnvelope(startup)
 	body := stripCompozyRuntimeEnvelope(prompt)
 	if body == "" {
@@ -125,6 +135,7 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 		)
 	} else {
 		writeCompozyToolDiscovery(&builder, startup.RouterListed)
+		writeAgentReach(&builder, startup)
 		builder.WriteString(
 			"When you delegate or parallelize work, choose the surface by what the work does. " +
 				"Delegate work that edits files, runs commands that change state, commits, pushes, or opens pull requests " +
@@ -171,6 +182,41 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 	writeCompozyRuntimeFact(&builder, "workspace", startup.Workspace)
 	builder.WriteString(compozyRuntimeEnvelopeEnd)
 	return strings.TrimSpace(builder.String())
+}
+
+func writeAgentReach(builder *strings.Builder, startup session.StartupPromptContext) {
+	if startup.Permissions == "" {
+		return
+	}
+	builder.WriteString("Reach (" + string(startup.Permissions) + "). ")
+	confined := startup.Lineage != nil &&
+		startup.Lineage.PermissionPolicy.Thaw().WorkspacePathsMode == store.PermissionList
+	wide := startup.EffectiveWorkspaceAccess == workspaceaccess.Unrestricted ||
+		startup.Permissions == compozyconfig.PermissionModeApproveAll
+	switch {
+	case !wide && startup.Permissions == compozyconfig.PermissionModeDenyAll:
+		builder.WriteString("Stay in your project or User scope. ")
+	case wide:
+		if startup.LocalComputerName != "" && !confined {
+			builder.WriteString("Projects, profiles and enabled linked computers need no reach approval. ")
+		} else {
+			builder.WriteString("Projects and profiles need no reach approval. ")
+		}
+	default:
+		builder.WriteString("CompozyOS asks before access to each new place. ")
+	}
+	if confined {
+		builder.WriteString("Only local projects inside your folder list qualify. ")
+	}
+	if startup.SessionType == session.SessionTypeTriage {
+		builder.WriteString("Leave changes elsewhere to the main session. ")
+	}
+	if startup.LocalComputerName != "" {
+		builder.WriteString("This computer is " + strconv.Quote(startup.LocalComputerName) + ". ")
+		builder.WriteString("Set computer to a name or ID from compozy__computer_list. ")
+	}
+	builder.WriteString("Set workspace to the project ID and session_id to the session ID. ")
+	builder.WriteString("For replies, set notify_on_complete=true on compozy__session_prompt.\n\n")
 }
 
 func writeCompozyToolDiscovery(builder *strings.Builder, routerListed bool) {

@@ -55,7 +55,12 @@ function AgentBlock({
         className="m-0 flex items-center gap-2.5 px-3 pb-3 text-item-title font-medium text-fg-strong"
         id={heading}
       >
-        <AgentFace label={label} name={agent.agent_name} size={20} />
+        <AgentFace
+          label={label}
+          name={agent.agent_name}
+          scope={{ workspace: agent.workspace_id, profile: agent.profile_name }}
+          size={20}
+        />
         {label}
       </h2>
       {notes.length > 0 ? (

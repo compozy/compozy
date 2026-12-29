@@ -54,9 +54,6 @@ func (m *Manager) resolveSpawnPermissionPolicyWithCeiling(
 			if n.MCPServers != nil {
 				policy.MCPServers = n.MCPServers
 			}
-			if n.WorkspacePaths != nil {
-				policy.WorkspacePaths = n.WorkspacePaths
-			}
 		}
 	}
 	if len(opts.Toolsets) > 0 {
@@ -106,6 +103,19 @@ func bindSpawnPermissionIntent(
 	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
 	stored := lineage.PermissionPolicy.WithIntent(lineage.Kind, string(parent.Type)).Thaw()
 	sameScope, mcpNamed, toolsNamed := spawnPermissionSelections(parent, opts)
+	requested := opts.PermissionPolicy
+	switch {
+	case opts.PermissionNarrowing != nil && opts.PermissionNarrowing.WorkspacePaths != nil:
+		policy.WorkspacePaths = opts.PermissionNarrowing.WorkspacePaths
+		policy.WorkspacePathsMode = store.PermissionList
+	case requested.WorkspacePathsMode == store.PermissionList ||
+		(len(requested.WorkspacePaths) > 0 && requested.ConfinedToPaths()):
+		policy.WorkspacePaths = requested.WorkspacePaths
+		policy.WorkspacePathsMode = store.PermissionList
+	default:
+		policy.WorkspacePathsMode = ceiling.WorkspacePathsMode
+		policy.WorkspacePaths = ceiling.WorkspacePaths
+	}
 	if toolsNamed {
 		if err := validatePermissionAtoms("tools", ceiling.Tools, policy.Tools); err != nil {
 			return store.SessionPermissionPolicy{}, err

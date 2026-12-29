@@ -1,8 +1,9 @@
 -- name: InsertReplyWatch :exec
 INSERT INTO session_prompt_reply_watches (
  id, workspace_id, sender_session_id, target_workspace_id, target_session_id,
- message_id, admission_id, turn_id, queue_entry_id, hop, state, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'armed', ?)
+ message_id, admission_id, turn_id, queue_entry_id, hop, state, created_at, role, sender_key,
+ request_id, from_workspace_id, from_profile_id, from_agent_name, from_title
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'armed', ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(target_session_id, message_id) DO NOTHING;
 
 -- name: GetReplyWatch :one
@@ -86,7 +87,7 @@ WHERE follow_up_after > 0
   JOIN session_prompt_admissions AS admission ON admission.id = newer.admission_id AND admission.state = 'completed'
   WHERE (sqlc.arg(newer_id) = '' OR newer.id = sqlc.arg(newer_id))
    AND newer.abandon_reason IS NOT 'send_failed' AND newer.rowid > session_prompt_reply_watches.rowid
-   AND newer.sender_session_id = session_prompt_reply_watches.sender_session_id AND newer.target_session_id = session_prompt_reply_watches.target_session_id
+   AND newer.sender_key = session_prompt_reply_watches.sender_key AND newer.target_session_id = session_prompt_reply_watches.target_session_id
    AND newer.workspace_id = session_prompt_reply_watches.workspace_id AND newer.target_workspace_id = session_prompt_reply_watches.target_workspace_id
  )
 RETURNING id, state;
@@ -95,7 +96,7 @@ RETURNING id, state;
 SELECT EXISTS (
  SELECT 1 FROM session_prompt_reply_watches AS older
  JOIN session_prompt_reply_watches AS newer
-   ON newer.sender_session_id = older.sender_session_id AND newer.target_session_id = older.target_session_id
+   ON newer.sender_key = older.sender_key AND newer.target_session_id = older.target_session_id
   AND newer.workspace_id = older.workspace_id AND newer.target_workspace_id = older.target_workspace_id
   AND newer.rowid > older.rowid
  JOIN session_prompt_admissions AS admission ON admission.id = newer.admission_id AND admission.state = 'completed'

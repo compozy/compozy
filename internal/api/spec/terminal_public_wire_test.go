@@ -258,6 +258,52 @@ func addTerminalOwnershipContext(t *testing.T, baseline map[string]any) {
 		operation["parameters"] = slices.Insert(slices.Clone(parameters), at, addition.parameters...)
 	}
 
+	actorKinds := []any{"human", "agent", "remote_agent", "system"}
+	journal := nodeAt(t, baseline, "paths", terminalPath+"/journal", "get")
+	for _, raw := range journal["parameters"].([]any) {
+		if parameter := raw.(map[string]any); parameter["name"] == "actor" {
+			nodeAt(t, parameter, "schema")["enum"] = actorKinds
+		}
+	}
+	entry := nodeAt(
+		t,
+		journal,
+		"responses",
+		"200",
+		"content",
+		"application/json",
+		"schema",
+		"properties",
+		"entries",
+		"items",
+		"properties",
+	)
+	nodeAt(t, entry, "approval")["enum"] = []any{
+		"approved_once", "approved_always", "approved_on_source", "allowlisted", "human", "none",
+	}
+	actor := nodeAt(t, entry, "actor", "properties")
+	actor["computer_id"], actor["computer_name"] = optionalString, optionalString
+	nodeAt(t, actor, "kind")["enum"] = actorKinds
+	inputs := nodeAt(
+		t,
+		baseline,
+		"paths",
+		terminalPath+"/input-requests",
+		"get",
+		"responses",
+		"200",
+		"content",
+		"application/json",
+		"schema",
+		"properties",
+	)
+	for _, list := range []string{"pending", "resolved"} {
+		fields := nodeAt(t, inputs, list, "items", "properties")
+		nodeAt(t, fields, "requester", "properties", "kind")["enum"] = actorKinds
+		if list == "resolved" {
+			nodeAt(t, fields, "resolved_by", "properties", "kind")["enum"] = actorKinds
+		}
+	}
 	// Terminal rows are identified by the run binding that sits beside the viewer count.
 	rows := walkSchemaProperties(baseline, func(properties map[string]any) int {
 		if properties["bound_run"] == nil || properties["viewers"] == nil {
@@ -267,8 +313,15 @@ func addTerminalOwnershipContext(t *testing.T, baseline map[string]any) {
 			"type": "object", "nullable": true,
 			"properties": map[string]any{
 				"home_session_id": optionalString,
-				"opened_by":       map[string]any{"type": "string", "enum": []any{"human", "agent", "system"}},
-				"session_id":      optionalString,
+				"opened_by":       map[string]any{"type": "string", "enum": actorKinds},
+				"remote": map[string]any{"type": "object", "nullable": true, "properties": map[string]any{
+					"computer_id":   optionalString,
+					"computer_name": optionalString,
+					"agent_name":    optionalString,
+					"session_id":    optionalString,
+					"title":         optionalString,
+				}},
+				"session_id": optionalString,
 			},
 			"required": []any{"home_session_id", "opened_by", "session_id"},
 		}

@@ -9,9 +9,10 @@ export function agentSymbolOf(appearance: AgentAvatarAppearance): SymbolValue {
   return { kind: "icon", value: appearance.avatar === "icon" ? appearance.icon : DEFAULT_ICON };
 }
 
-/** The plate choice of an appearance; a generated face and an unset value keep the plate. */
+/** The plate choice of an appearance; a face without a symbol and an unset value keep the plate. */
 export function agentSymbolBackgroundOf(appearance: AgentAvatarAppearance): SymbolBackground {
-  return appearance.avatar !== "generated" && appearance.background === "none" ? "none" : "plate";
+  if (appearance.avatar !== "icon" && appearance.avatar !== "emoji") return "plate";
+  return appearance.background === "none" ? "none" : "plate";
 }
 
 /** The appearance a symbol pick saves; the default plate is left unset, as older agents store it. */

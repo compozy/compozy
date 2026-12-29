@@ -1741,6 +1741,34 @@ func TestSessionMessageUIProjection(t *testing.T) {
 			t.Fatalf("cards = %d", cards)
 		}
 	})
+	t.Run("Should keep the computer that got the message, not only the selector of the call", func(t *testing.T) {
+		t.Parallel()
+		event := func(kind, raw string) store.SessionEvent {
+			input := json.RawMessage(`{"computer":"Studio","session_id":"target","message_id":"message"}`)
+			agent := acp.AgentEvent{Type: kind, ToolCallID: "send", TurnID: "turn", Raw: json.RawMessage(raw)}.
+				WithTool("compozy__session_prompt", input, false)
+			content, err := MarshalAgentEvent(agent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return store.SessionEvent{Type: kind, TurnID: "turn", Content: content}
+		}
+		var cards SessionMessageCards
+		running, ok := cards.Card(event(acp.EventTypeToolCall, `{}`))
+		if !ok || running.TargetComputer != "Studio" || running.TargetComputerID != "" {
+			t.Fatalf("running card = %+v, present = %t, want only the selector", running, ok)
+		}
+		done, ok := cards.Card(event(acp.EventTypeToolResult, `{"rawOutput":{"prompt":{"message_id":"message",`+
+			`"target_computer_id":"cmp_b","target_computer_name":"Studio"}}}`))
+		if !ok || done.TargetComputerID != "cmp_b" || done.TargetComputerName != "Studio" {
+			t.Fatalf("finished card = %+v, present = %t, want the canonical computer", done, ok)
+		}
+		// A later event of the call without the result does not lose the computer.
+		again, ok := cards.Card(event(acp.EventTypeToolResult, `{}`))
+		if !ok || again.TargetComputerID != "cmp_b" || again.TargetComputerName != "Studio" {
+			t.Fatalf("repeated card = %+v, present = %t, want the canonical computer", again, ok)
+		}
+	})
 	t.Run("Should expose failure state without inventing a reply watch UT-014", func(t *testing.T) {
 		t.Parallel()
 		call := acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "send", TurnID: "turn"}.WithTool(
@@ -2157,6 +2185,33 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 
 func TestPermissionProjectionAcrossEntries(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the agent that decided in the receipt", func(t *testing.T) {
+		t.Parallel()
+		want := store.InteractionResolver{
+			Kind: "computer", AgentName: "reviewer", ComputerID: "cmp_studio", ComputerName: "Studio",
+			SessionID: "sess-remote", SessionTitle: "Review",
+		}
+		permission := acp.AgentEvent{
+			Type: acp.EventTypePermission, TurnID: "owner", Decision: "allow-once",
+			Action: "session/request_permission", Resource: "Read",
+		}
+		permission = permission.WithRequestID("request").
+			WithResolvedBy("agent_session:cmp:cmp_studio/sess-remote").
+			WithResolver(&want)
+		projection, err := BuildProjection([]store.SessionEvent{
+			mustUIAgentSessionEvent(t, "decision", 1, time.Now().UTC(), permission),
+		}, 1)
+		if err != nil || len(projection.Segments) != 1 || len(projection.Segments[0].Entry.Message.Parts) != 1 {
+			t.Fatalf("projection = %#v, %v, want one receipt", projection, err)
+		}
+		var data UIAgentEventPayload
+		if err := json.Unmarshal(projection.Segments[0].Entry.Message.Parts[0].Data, &data); err != nil {
+			t.Fatalf("Unmarshal(receipt) error = %v", err)
+		}
+		if data.Resolver == nil || *data.Resolver != want {
+			t.Fatalf("receipt resolver = %#v, want %#v", data.Resolver, want)
+		}
+	})
 	for _, tc := range []struct{ decision, actor, original, want string }{
 		{"reject-once", "operator", "", "declined"},
 		{"canceled", "timeout", "", "timed_out"},

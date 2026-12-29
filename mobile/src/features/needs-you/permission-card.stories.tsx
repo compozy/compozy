@@ -30,6 +30,7 @@ const {
   twoChoices,
   irreversible,
   unclassified,
+  reach,
   ownWords,
 } = fixtureRequests;
 
@@ -76,6 +77,9 @@ export const WithSessionLink: Story = { args: { onOpenSession: noop } };
 
 /** The computer says that nobody can undo the command, so it offers no answer to remember. */
 export const CannotBeUndone: Story = { args: { entry: storyEntry(irreversible) } };
+
+/** One question covers the place and the command. */
+export const AnotherPlace: Story = { args: { entry: storyEntry(reach) } };
 
 export const NotClassified: Story = { args: { entry: storyEntry(unclassified) } };
 

@@ -177,6 +177,7 @@ func sessionInfoFromMeta(meta *store.SessionMeta) *Info {
 		RuntimeRecovery:          meta.RuntimeRecoveryValue(),
 		SelectedRuntime:          runtimeSelectionFromSessionStore(selectedRuntime),
 		RuntimeSelectionRevision: selectionRevision,
+		StartedBy:                meta.StartedBy,
 		EffectiveWorkspaceAccess: meta.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: meta.EffectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), meta.PermissionRules...),

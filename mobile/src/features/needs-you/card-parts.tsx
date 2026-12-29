@@ -162,14 +162,17 @@ export function AskBody({ docked, children }: { docked: boolean; children: React
 export function OutcomeReceipt({
   phase,
   question,
+  reach,
 }: {
   phase: Extract<AnswerPhase, { kind: "settled" }>;
   question: boolean;
+  /** The request was about a place outside the project. */
+  reach?: boolean;
 }) {
   const locale = useLocale();
   const { icon, color, title, detail } = presentOutcome(
     phase.state,
-    { question, answer: phase.answer },
+    { question, reach, answer: phase.answer },
     locale
   );
   return (

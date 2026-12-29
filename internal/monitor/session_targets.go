@@ -124,7 +124,7 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 	if len(spec.Targets) == 0 || len(spec.Targets) > MaxSessionTargets {
 		return Spec{}, invalid("session monitors require 1-32 target_session_ids")
 	}
-	if slices.Contains(spec.Targets, spec.SessionID) {
+	if spec.ComputerID == "" && slices.Contains(spec.Targets, spec.SessionID) {
 		return Spec{}, invalid("a session monitor cannot target its own session")
 	}
 	if spec.Until == "" {
@@ -143,15 +143,8 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 				"hung, stopped or failed",
 		)
 	}
-	if slices.Contains(spec.States, TargetStateNextIdle) {
-		if slices.Contains(spec.States, TargetStateIdle) {
-			return Spec{}, invalid("Select idle or next-idle.")
-		}
-		for _, id := range spec.Targets {
-			if _, found := spec.settlementBaseline(id); !found {
-				return Spec{}, invalid("The next-idle condition requires a settlement revision for each target.")
-			}
-		}
+	if err := checkNextIdle(&spec); err != nil {
+		return Spec{}, err
 	}
 	if spec.Timeout == 0 {
 		spec.Timeout = DefaultSessionTimeout
@@ -160,6 +153,21 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 		return Spec{}, invalid("session timeout must be between 1 millisecond and 6 hours")
 	}
 	return spec, nil
+}
+
+func checkNextIdle(spec *Spec) error {
+	if !slices.Contains(spec.States, TargetStateNextIdle) {
+		return nil
+	}
+	if slices.Contains(spec.States, TargetStateIdle) {
+		return invalid("Select idle or next-idle.")
+	}
+	for _, id := range spec.Targets {
+		if _, found := spec.settlementBaseline(id); !found && spec.ComputerID == "" {
+			return invalid("The next-idle condition requires a settlement revision for each target.")
+		}
+	}
+	return nil
 }
 
 func allSelectable(states []string) bool {
@@ -187,7 +195,7 @@ func sessionKey(spec Spec) string {
 	if spec.Kind != KindSession {
 		return ""
 	}
-	key := strings.Join(spec.Targets, ",") + "\x00" + strings.Join(spec.States, ",")
+	key := spec.ComputerID + "\x00" + strings.Join(spec.Targets, ",") + "\x00" + strings.Join(spec.States, ",")
 	if !slices.Contains(spec.States, TargetStateNextIdle) {
 		return key
 	}
@@ -214,6 +222,8 @@ func (spec Spec) settlementBaseline(id string) (int64, bool) {
 // its own reports "waiting", which deliberately does not count as idle: it is not finished.
 func targetMatched(status TargetStatus, spec Spec) bool {
 	switch status.State {
+	case TargetStateUnknown:
+		return false
 	case TargetStateFailed:
 		if !status.TurnFailed || !slices.Contains(spec.States, TargetStateNextIdle) {
 			return true

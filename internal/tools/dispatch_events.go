@@ -81,6 +81,16 @@ func buildToolCallEvent(
 		CorrelationID: req.CorrelationID,
 		InputDigest:   digestRaw(redactInputForEvents(req.Input, req.SensitiveInputFields)),
 	}
+	event.ComputerID = req.ForwardComputer
+	event.ApprovalLabel = req.ApprovalLabel
+	if c := target.remote; c != nil {
+		event.RemoteToolCallOrigin = &RemoteToolCallOrigin{
+			RemoteComputerID: c.ComputerID,
+			RemoteDeviceID:   c.DeviceID,
+			RemoteSessionID:  c.SessionID,
+			RemoteAgent:      c.AgentName,
+		}
+	}
 	if descriptor.ID == ToolIDSubagentDelegate && len(data.Result.Structured) > 0 {
 		var result struct {
 			SubagentID string `json:"subagent_id"`

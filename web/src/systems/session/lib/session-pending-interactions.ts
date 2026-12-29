@@ -1,5 +1,6 @@
 import {
   interactionBlocksAgent,
+  isReachRequest,
   pendingInteractions,
   type PermissionRequest,
 } from "@compozy/client-core";
@@ -21,6 +22,7 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 import { terminalAttentionReason } from "@/systems/terminal/lib/terminal-permission-copy";
 
 import type { SessionInteractionRecord, SessionPayload } from "../types";
+import { pendingReachTitle } from "./reach-place";
 
 /** Daemon resolution written when boot reconciliation expires a pre-crash decision. */
 export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
@@ -77,10 +79,13 @@ export function pendingInteractionReason(
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];
-  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
+  // The title of a reach question names the place, which the terminal reason would replace.
+  const rewritten = isReachRequest({ supportedDecisions: preferred?.decisions })
+    ? null
+    : terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
   if (rewritten) return rewritten;
-  const title = preferred?.title?.trim();
-  return title ? title : null;
+  const reach = preferred && pendingReachTitle(preferred, locale);
+  return reach || preferred?.title?.trim() || null;
 }
 
 /**
@@ -222,4 +227,20 @@ export function permissionDecisionActor(
   if (resolvedBy === "timeout") return "timeout";
   if (resolvedBy === "provider" || resolvedBy === "system") return "runtime";
   return "unknown";
+}
+
+/**
+ * The agent that settled the ask, when `permissionDecisionActor` says `agent`. The row stands in
+ * for the event only when both name the same actor, because a repeat reuses the request id.
+ */
+export function permissionDecisionResolver(
+  row: SessionInteractionRecord | undefined,
+  eventResolver: SessionInteractionRecord["resolver"],
+  eventResolvedBy?: string
+): SessionInteractionRecord["resolver"] {
+  if (eventResolver) return eventResolver;
+  const fromEvent = eventResolvedBy?.trim();
+  return row?.status === "resolved" && (!fromEvent || fromEvent === row.resolved_by?.trim())
+    ? row.resolver
+    : undefined;
 }

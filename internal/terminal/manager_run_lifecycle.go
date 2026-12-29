@@ -77,7 +77,8 @@ func (m *Service) sessionsOpenedBy(workspaceID, profileID, sessionID string) []*
 	defer m.mu.RUnlock()
 	items := make([]*session, 0)
 	for key, item := range m.terminals {
-		if key.workspaceID == workspaceID && key.profileID == profileID &&
+		source := item.origin.RunScope(key.workspaceID)
+		if source.WorkspaceID == workspaceID && source.ProfileID == profileID &&
 			item.origin.Kind == ActorKindAgent && item.origin.SessionID == sessionID {
 			items = append(items, item)
 		}

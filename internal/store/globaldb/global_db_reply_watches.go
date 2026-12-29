@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -32,15 +33,8 @@ func insertReplyWatchTx(
 	exec store.DBTX,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
-	// An empty sender or target workspace is the User scope (USW BR-1); the sessions identify it.
-	if w.SenderSessionID == "" || w.TargetSessionID == "" ||
-		w.MessageID == "" ||
-		w.AdmissionID == "" ||
-		w.Hop < 1 ||
-		w.Hop > 8 {
-		return store.ReplyWatch{}, errors.New(
-			"store: reply watch requires sender, target, admission, message, and hop 1..8",
-		)
+	if err := prepareReplyWatchRegistration(&w); err != nil {
+		return store.ReplyWatch{}, err
 	}
 	id := store.ReplyWatchID(w.TargetSessionID, w.MessageID)
 	q := sqlcgen.New(exec)
@@ -60,16 +54,34 @@ func insertReplyWatchTx(
 	if !errors.Is(err, sql.ErrNoRows) {
 		return store.ReplyWatch{}, err
 	}
-	for _, id := range []string{w.SenderSessionID, w.TargetSessionID} {
+	ids := []string{w.TargetSessionID}
+	if w.Role == store.ReplyWatchRoleLocal {
+		ids = append(ids, w.SenderSessionID)
+	}
+	for _, id := range ids {
 		if err := guardSessionReplacement(ctx, q, id, false); err != nil {
 			return store.ReplyWatch{}, err
 		}
 	}
 	err = q.InsertReplyWatch(ctx, sqlcgen.InsertReplyWatchParams{
-		ID: id, WorkspaceID: w.WorkspaceID, SenderSessionID: w.SenderSessionID,
-		TargetWorkspaceID: w.TargetWorkspaceID, TargetSessionID: w.TargetSessionID,
-		MessageID: w.MessageID, AdmissionID: w.AdmissionID, TurnID: replyNull(w.TurnID),
-		QueueEntryID: replyNull(w.QueueEntryID), Hop: int64(w.Hop), CreatedAt: store.FormatTimestamp(w.CreatedAt),
+		ID:                id,
+		Role:              w.Role,
+		SenderKey:         w.SenderKey,
+		RequestID:         w.RequestID,
+		FromWorkspaceID:   w.FromWorkspaceID,
+		FromProfileID:     w.FromProfileID,
+		FromAgentName:     w.FromAgentName,
+		FromTitle:         w.FromTitle,
+		WorkspaceID:       w.WorkspaceID,
+		SenderSessionID:   w.SenderSessionID,
+		TargetWorkspaceID: w.TargetWorkspaceID,
+		TargetSessionID:   w.TargetSessionID,
+		MessageID:         w.MessageID,
+		AdmissionID:       w.AdmissionID,
+		TurnID:            replyNull(w.TurnID),
+		QueueEntryID:      replyNull(w.QueueEntryID),
+		Hop:               int64(w.Hop),
+		CreatedAt:         store.FormatTimestamp(w.CreatedAt),
 	})
 	if err != nil {
 		return store.ReplyWatch{}, err
@@ -85,7 +97,9 @@ func validateReplyWatchReplay(
 	row sqlcgen.SessionPromptReplyWatch,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
-	if row.SenderSessionID != w.SenderSessionID || row.WorkspaceID != w.WorkspaceID ||
+	if row.RequestID != w.RequestID || row.Role != w.Role || row.SenderKey != w.SenderKey ||
+		row.SenderSessionID != w.SenderSessionID ||
+		row.WorkspaceID != w.WorkspaceID ||
 		row.AdmissionID != w.AdmissionID ||
 		row.Hop != int64(w.Hop) {
 		return store.ReplyWatch{}, store.ErrSessionPromptIdempotencyConflict
@@ -154,33 +168,21 @@ func (g *SessionRepo) ListReplyWatches(ctx context.Context, f store.ReplyWatchFi
 		SenderFilter:    f.SenderSessionID,
 		TargetFilter:    f.TargetSessionID,
 	})
+	if f.SenderSessionID != "" {
+		rows = slices.DeleteFunc(rows, remoteSenderWatch)
+	}
 	return mapReplyWatches(rows, err)
 }
 
 // ListPendingReplyWatchesBySender reads one sender's armed and fired watches through its index.
 func (g *SessionRepo) ListPendingReplyWatchesBySender(ctx context.Context, sender string) ([]store.ReplyWatch, error) {
 	rows, err := g.readQueries.ListPendingReplyWatchesBySender(ctx, sender)
-	return mapReplyWatches(rows, err)
+	return mapReplyWatches(slices.DeleteFunc(rows, remoteSenderWatch), err)
 }
 
 func (g *SessionRepo) ListPendingReplyWatchesByTarget(ctx context.Context, target string) ([]store.ReplyWatch, error) {
 	rows, err := g.readQueries.ListPendingReplyWatchesByTarget(ctx, target)
 	return mapReplyWatches(rows, err)
-}
-
-func mapReplyWatches(rows []sqlcgen.SessionPromptReplyWatch, err error) ([]store.ReplyWatch, error) {
-	if err != nil {
-		return nil, err
-	}
-	out := make([]store.ReplyWatch, 0, len(rows))
-	for i := range rows {
-		watch, err := replyWatchFromSQL(rows[i])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, watch)
-	}
-	return out, nil
 }
 
 func (g *SessionRepo) BindReplyWatch(ctx context.Context, id, turn, queue string) error {
@@ -240,6 +242,9 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 		marker := *f.Marker
 		// Only the title shared with the original prompt can cross into the receiver's ledger.
 		marker.SenderTitle = diagnostics.Redact(title)
+		if err := remoteReplyMarker(ctx, q, id, &marker); err != nil {
+			return err
+		}
 		marker.Interim = f.InterimWait != ""
 		raw, err := json.Marshal(marker)
 		if err != nil {
@@ -314,7 +319,8 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err != nil {
 			return err
 		}
-		if w.State != store.ReplyWatchFired || entry.MessageID != watch.WakeMessageID() ||
+		if w.Role != store.ReplyWatchRoleLocal || w.State != store.ReplyWatchFired ||
+			entry.MessageID != watch.WakeMessageID() ||
 			(watch.InterimWait != "") != interim {
 			return nil
 		}
@@ -349,16 +355,13 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err != nil || len(group) == 0 {
 			return err
 		}
-		for _, member := range group {
-			n, err := g.finishReplyWatchDelivery(ctx, q, member, entry.ID)
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return errors.New("store: reply group changed during delivery")
-			}
+		if err := g.finishReplyGroup(ctx, q, group, entry.ID); err != nil {
+			return err
 		}
 		if _, err := insertSessionInputQueueEntry(ctx, exec, entry); err != nil {
+			return err
+		}
+		if err := g.recordReplyReceipt(ctx, exec, &watch); err != nil {
 			return err
 		}
 		delivered = true
@@ -462,25 +465,17 @@ func (g *SessionRepo) ReplyWatchEvidence(
 
 func replyNull(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
-func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, error) {
-	w := store.ReplyWatch{
-		ID: row.ID, WorkspaceID: row.WorkspaceID, SenderSessionID: row.SenderSessionID,
-		TargetWorkspaceID: row.TargetWorkspaceID, TargetSessionID: row.TargetSessionID,
-		MessageID: row.MessageID, AdmissionID: row.AdmissionID, TurnID: row.TurnID.String,
-		QueueEntryID: row.QueueEntryID.String, DeliveredInputID: row.DeliveredInputID.String,
-		AbandonReason: row.AbandonReason.String, Hop: int(row.Hop), State: row.State,
-		Outcome: row.Outcome.String, ReplyText: row.ReplyText.String, ReplyTruncated: row.ReplyTruncated != 0,
-		FollowUpAfter: row.FollowUpAfter, InterimWait: row.InterimWait.String,
+func (g *SessionRepo) finishReplyGroup(
+	ctx context.Context, q *sqlcgen.Queries, group []store.ReplyWatch, entryID string,
+) error {
+	for _, member := range group {
+		n, err := g.finishReplyWatchDelivery(ctx, q, member, entryID)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errors.New("store: reply group changed during delivery")
+		}
 	}
-	var err error
-	w.CreatedAt, err = store.ParseTimestamp(row.CreatedAt)
-	if err != nil {
-		return w, err
-	}
-	w.FiredAt, err = parseOptionalSessionInputTimestamp(row.FiredAt)
-	if err != nil {
-		return w, err
-	}
-	w.DeliveredAt, err = parseOptionalSessionInputTimestamp(row.DeliveredAt)
-	return w, err
+	return nil
 }

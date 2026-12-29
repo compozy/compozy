@@ -46,12 +46,11 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta := readMeta(t, created.MetaPath())
-		{
-			changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
-			changedPolicy.ToolsMode = store.PermissionList
-			changedPolicy.MCPServersMode = store.PermissionList
-			meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
-		}
+		changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
+		changedPolicy.WorkspacePathsMode = ""
+		changedPolicy.ToolsMode = store.PermissionList
+		changedPolicy.MCPServersMode = store.PermissionList
+		meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
 		payload, err := json.Marshal(meta)
 		if err != nil {
 			t.Fatal(err)
@@ -63,8 +62,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bound.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionInherit ||
-			bound.Lineage.PermissionPolicy.Thaw().MCPServersMode != store.PermissionInherit {
+		if policy := bound.Lineage.PermissionPolicy.Thaw(); policy.ConfinedToPaths() ||
+			policy.ToolsMode != store.PermissionInherit || policy.MCPServersMode != store.PermissionInherit {
 			t.Fatalf("catalog intent not bound: %+v", bound.Lineage.PermissionPolicy)
 		}
 		unchanged, err := os.ReadFile(created.MetaPath())
@@ -75,8 +74,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resumed.Meta().Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionInherit ||
-			resumed.Meta().Lineage.PermissionPolicy.Thaw().MCPServersMode != store.PermissionInherit {
+		if policy := resumed.Meta().Lineage.PermissionPolicy.Thaw(); policy.ConfinedToPaths() ||
+			policy.ToolsMode != store.PermissionInherit || policy.MCPServersMode != store.PermissionInherit {
 			t.Fatal("resume lost corrected authority")
 		}
 	})
@@ -247,6 +246,155 @@ func setHarnessPermissionMode(h *harness, mode compozyconfig.PermissionMode) {
 		resolved := h.resolver.byPath[path]
 		resolved.Config.Permissions.Mode = mode
 		h.resolver.byPath[path] = resolved
+	}
+}
+
+// UT-003. Instance launches must preserve the independent session and instance folder limits.
+func TestInstanceFolderIntent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		depth    int
+		mode     store.PermissionIntent
+		confined bool
+	}{
+		{name: "Should ignore generated folders at depth zero"},
+		{name: "Should retain an old delegated list", depth: 1, confined: true},
+		{name: "Should keep explicit inheritance at depth one", depth: 1, mode: store.PermissionInherit},
+		{name: "Should keep an authored list at depth zero", mode: store.PermissionList, confined: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dh := newDeriveHarness(t)
+			h := dh.harness
+			root := h.workspace
+			if !tc.confined {
+				root = t.TempDir()
+			}
+			raw := store.SessionPermissionPolicy{WorkspacePaths: []string{root}, WorkspacePathsMode: tc.mode}
+			reader := func(context.Context, string, string) (*InstanceCeiling, error) {
+				return &InstanceCeiling{Policy: store.DecodeInstanceCeilingIntent(raw, tc.depth), Main: true}, nil
+			}
+			assertMode := func(s *Session) {
+				t.Helper()
+				for _, policy := range []store.SessionPermissionPolicy{
+					s.Info().Lineage.PermissionPolicy.Thaw(), readMeta(t, s.MetaPath()).Lineage.PermissionPolicy.Thaw(),
+				} {
+					if policy.ConfinedToPaths() != tc.confined ||
+						!slices.Equal(policy.WorkspacePaths, raw.WorkspacePaths) {
+						t.Fatalf("unexpected session folders: %+v", policy)
+					}
+				}
+			}
+			h.manager.SetInstanceCeilingReader(reader)
+			first := createSession(t, h)
+			assertMode(first)
+			if err := h.manager.Stop(t.Context(), first.ID); err != nil {
+				t.Fatal(err)
+			}
+			dh.restartManager(t)
+			h.manager.SetInstanceCeilingReader(reader)
+			resumed, err := h.manager.Resume(t.Context(), first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
+				t.Fatal(err)
+			}
+			assertMode(resumed)
+			if err := h.manager.Stop(t.Context(), resumed.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("Should keep the spawned list under an inherited instance ceiling", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		child := store.DecodeIntent(
+			store.SessionPermissionPolicy{WorkspacePaths: []string{root}},
+			store.LineageKindSpawn,
+			"spawned",
+		)
+		instance := store.DecodeInstanceCeilingIntent(
+			store.SessionPermissionPolicy{WorkspacePaths: []string{t.TempDir()}},
+			0,
+		)
+		for _, p := range []store.SessionPermissionPolicy{
+			agentinstance.IntersectPermissions(instance, child), agentinstance.IntersectPermissions(child, instance),
+		} {
+			if !p.ConfinedToPaths() || !slices.Equal(p.WorkspacePaths, child.WorkspacePaths) {
+				t.Fatalf("lost the child list: %+v", p)
+			}
+			if err := validateInstancePaths(p, root, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateInstancePaths(p, instance.WorkspacePaths[0], nil); !errors.Is(err, ErrValidation) {
+				t.Fatalf("launch outside the child list: %v", err)
+			}
+		}
+	})
+}
+
+// UT-011. Every main and triage launch uses the stored level of the instance creator.
+func TestInstanceCreatorLevel(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []Type{SessionTypeUser, SessionTypeTriage} {
+		t.Run("Should limit "+string(kind)+" on launch and resume after restart", func(t *testing.T) {
+			t.Parallel()
+			dh := newDeriveHarness(t)
+			h := dh.harness
+			setHarnessAgentLevel(h, compozyconfig.PermissionModeApproveAll)
+			reader := func(context.Context, string, string) (*InstanceCeiling, error) {
+				return &InstanceCeiling{
+					Main:         true,
+					CreatorLevel: compozyconfig.PermissionModeDenyAll,
+					Policy:       store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+				}, nil
+			}
+			h.manager.SetInstanceCeilingReader(reader)
+			check := func(created *Session) {
+				t.Helper()
+				if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(created.ID)); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.mu.Lock()
+				got := h.driver.startCalls[len(h.driver.startCalls)-1].Permissions
+				h.driver.mu.Unlock()
+				meta := readMeta(t, created.MetaPath())
+				if got != compozyconfig.PermissionModeDenyAll || created.Info().EffectivePermissions != "deny-all" ||
+					meta.EffectivePermissionsValue() != "deny-all" {
+					t.Fatalf("launch level=%s, session level=%s", got, created.Info().EffectivePermissions)
+				}
+				if err := h.manager.Stop(t.Context(), created.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start := func() *Session {
+				t.Helper()
+				created, err := h.manager.Create(
+					t.Context(),
+					&CreateOpts{AgentName: "coder", Workspace: h.workspaceID, Type: kind},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return created
+			}
+			first := start()
+			check(first)
+			dh.restartManager(t)
+			h.manager.SetInstanceCeilingReader(reader)
+			resumed, err := h.manager.Resume(t.Context(), first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(resumed)
+			separate := start()
+			if separate.ID == first.ID {
+				t.Fatal("the separate launch reused the first session ID")
+			}
+			check(separate)
+		})
 	}
 }
 

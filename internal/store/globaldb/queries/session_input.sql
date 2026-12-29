@@ -1,6 +1,6 @@
 -- name: HasQueuedAgentSteer :one
 SELECT EXISTS (SELECT 1 FROM session_input_queue WHERE session_id = sqlc.arg(session_id)
-  AND origin_session_id = sqlc.arg(origin_session_id) AND origin_class = 'agent'
+  AND origin_sender_key = sqlc.arg(origin_sender_key) AND origin_class = 'agent'
   AND mode = 'steer' AND status = 'queued');
 
 -- name: CancelPriorSessionSteers :many
@@ -10,7 +10,7 @@ SET status = sqlc.arg(canceled_status), superseded_by = sqlc.narg(replacement_id
 WHERE session_id = sqlc.arg(session_id)
   AND mode = sqlc.arg(steer_mode)
   AND status = sqlc.arg(queued_status)
-  AND origin_session_id = sqlc.arg(origin_session_id)
+  AND (CASE WHEN origin_class = 'human' THEN '' ELSE origin_sender_key END) = CAST(sqlc.arg(origin_sender_key) AS TEXT)
 RETURNING id;
 
 -- name: FreezePreparedGoalInputBatch :exec
@@ -161,7 +161,7 @@ GROUP BY s.input_generation, q.mode;
 -- name: InsertSessionInputQueueEntry :exec
 INSERT INTO session_input_queue (
   priority, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id,
-  status, mode, delivery, steer_delivery, text, owner_kind, synthetic_prompt_json, skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json,
+  status, mode, delivery, steer_delivery, text, owner_kind, synthetic_prompt_json, skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json, origin_sender_key,
   runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json,
   session_generation, execution_id, run_generation,
   attempt_count, enqueued_at, updated_at, dispatchable, origin_class, origin_session_id, human_ingress, app_ingress
@@ -170,7 +170,7 @@ INSERT INTO session_input_queue (
   sqlc.arg(message_id), sqlc.arg(idempotency_key), sqlc.arg(turn_id), sqlc.arg(target_turn_id), sqlc.arg(event_id),
   sqlc.arg(status), sqlc.arg(mode), sqlc.arg(delivery), sqlc.narg(steer_delivery), sqlc.arg(text), sqlc.narg(owner_kind), sqlc.narg(synthetic_prompt_json), sqlc.arg(skill_invocations_json), sqlc.arg(mentions_json),
   COALESCE(CAST(sqlc.narg(browser_annotations_json) AS TEXT), '[]'),
-  sqlc.arg(attachments_json), sqlc.narg(origin_json),
+  sqlc.arg(attachments_json), sqlc.narg(origin_json), sqlc.arg(origin_sender_key),
   sqlc.arg(runtime_provider), sqlc.arg(runtime_model),
   sqlc.arg(runtime_reasoning_effort), sqlc.arg(runtime_speed), sqlc.arg(runtime_acp_options_json),
   sqlc.arg(session_generation), sqlc.arg(execution_id), sqlc.narg(run_generation),
@@ -295,7 +295,7 @@ SET status = 'canceled', dispatchable = 0, superseded_by = sqlc.arg(replacement_
     canceled_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE session_id = sqlc.arg(session_id)
   AND origin_class = 'agent'
-  AND origin_session_id = sqlc.arg(origin_session_id)
+  AND origin_sender_key = sqlc.arg(origin_sender_key)
   AND owner_kind IS NULL
   AND status = 'queued'
   AND dispatchable = 1
@@ -331,7 +331,7 @@ WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_qu
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS steer
     WHERE steer.session_id = sqlc.arg(session_id) AND steer.mode = 'steer' AND steer.status = 'queued'
-      AND steer.origin_session_id = session_input_queue.origin_session_id
+      AND (CASE WHEN steer.origin_class = 'human' THEN '' ELSE steer.origin_sender_key END) = session_input_queue.origin_sender_key
   )
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS human

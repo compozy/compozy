@@ -853,6 +853,10 @@ UPDATE sessions SET created_at='2026-11-01T00:00:00.500Z' WHERE id='same-second'
 						t.Fatal(err)
 					}
 					want := store.NormalizeSessionPermissionPolicy(original)
+					want.WorkspacePathsMode = store.PermissionInherit
+					if fixture.kind == "spawn" || fixture.typ == "spawned" {
+						want.WorkspacePathsMode = store.PermissionList
+					}
 					if want.ToolsMode == "" {
 						want.ToolsMode = store.PermissionInherit
 						want.MCPServersMode = store.PermissionInherit

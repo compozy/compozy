@@ -54,10 +54,11 @@ func (r instanceDefinitions) InstanceDefinition(
 		return instanceDefinition{}, err
 	}
 	policy := store.SessionPermissionPolicy{
-		Tools:          tools,
-		MCPServersMode: store.PermissionInherit,
-		ToolsMode:      store.PermissionInherit,
-		WorkspacePaths: append([]string{resolved.RootDir}, resolved.AdditionalDirs...),
+		Tools:              tools,
+		WorkspacePathsMode: store.PermissionInherit,
+		MCPServersMode:     store.PermissionInherit,
+		ToolsMode:          store.PermissionInherit,
+		WorkspacePaths:     append([]string{resolved.RootDir}, resolved.AdditionalDirs...),
 	}
 	for _, skill := range resolved.Skills {
 		if !slices.Contains(agent.Skills.Disabled, skill.Name) {

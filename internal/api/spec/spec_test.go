@@ -1028,8 +1028,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				operation := operationFor(t, doc, "/api/sessions/catalog-stream", "GET")
 				stream := responseSchema(t, operation, 200, specContentTypeEventStream)
-				if len(stream.OneOf) != 5 {
-					t.Fatalf("session catalog SSE has %d named payloads, want 5", len(stream.OneOf))
+				if len(stream.OneOf) != 6 {
+					t.Fatalf("session catalog SSE has %d named payloads, want 6", len(stream.OneOf))
 				}
 				assertRequired(
 					t,
@@ -1043,6 +1043,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"now",
 					"needs_attention",
 				)
+				assertRequired(t, stream.OneOf[5].Value, "id", "kind", "created_at", "from", "to")
 				catalog := stream.OneOf[0].Value
 				attention := stream.OneOf[1].Value
 				notification := stream.OneOf[2].Value
@@ -2935,6 +2936,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
 		doc := sharedSpecDocument(t)
+		assertAgentReachDocument(t, doc)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)

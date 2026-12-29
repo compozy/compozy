@@ -71,6 +71,7 @@ func (c *receivedConn) Write(p []byte) (int, error) {
 }
 
 type connection struct {
+	reach reachCache
 	*tunnel
 	route      store.ComputerRoute
 	descriptor remoteproto.Descriptor

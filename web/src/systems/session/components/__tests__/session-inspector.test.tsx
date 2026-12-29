@@ -758,6 +758,8 @@ describe("Fable context surface corrections", () => {
 // Invariant (UT-100): a derived session's inspector states its origin, the seed the daemon used
 // (a failed native clone says the carried context was used, with the redacted error on hover),
 // and a bind-time `route_not_found` in the daemon's own words; roots show no Origin section.
+// A session that another one started names its creator (US-009): a hidden creator is only "Another
+// session", and the record of a deleted one or of one on a device stays without a link.
 // Owning layer: the inspector Origin section. Canonical suite: this file.
 function renderOrigin(ui: Parameters<typeof render>[0]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -765,6 +767,10 @@ function renderOrigin(ui: Parameters<typeof render>[0]) {
 }
 
 describe("SessionInspector — origin", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("Should state a failed native clone and the carried context it fell back to", () => {
     const child = continuedSessionFixture();
     renderOrigin(
@@ -835,6 +841,100 @@ describe("SessionInspector — origin", () => {
     );
 
     expect(screen.getByTestId("ledger-route-failure")).toHaveTextContent(failure);
+  });
+
+  const startedBy = (record: SessionPayload["started_by"]) => ({
+    ...deriveSourceSessionFixture,
+    started_by: record,
+  });
+
+  it("Should name the session that started this one and open it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://x"
+        );
+        return pathname === "/api/workspaces/ws_creator/sessions/sess_creator"
+          ? Response.json({
+              session: {
+                ...deriveSourceSessionFixture,
+                id: "sess_creator",
+                name: "Plan the split",
+              },
+            })
+          : Response.json({ error: "Not found" }, { status: 404 });
+      })
+    );
+    const onOpenSession = vi.fn();
+    renderOrigin(
+      <SessionInspector
+        onOpenSession={onOpenSession}
+        session={startedBy({
+          kind: "session",
+          session_id: "sess_creator",
+          workspace_id: "ws_creator",
+          title: "Plan",
+        })}
+      />
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Plan the split" }));
+    expect(onOpenSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "sess_creator", workspaceId: "ws_creator" }),
+      { newWindow: false }
+    );
+  });
+
+  it("Should keep the record of a deleted creator without a link", async () => {
+    const read = vi.fn(async () => Response.json({ error: "Not found" }, { status: 404 }));
+    vi.stubGlobal("fetch", read);
+    renderOrigin(
+      <SessionInspector
+        onOpenSession={vi.fn()}
+        session={startedBy({
+          kind: "session",
+          session_id: "sess_gone",
+          workspace_id: "ws_creator",
+          title: "Plan the split",
+        })}
+      />
+    );
+    const row = screen.getByTestId("ledger-started-by");
+    await waitFor(() => expect(within(row).queryByRole("button")).toBeNull());
+    expect(read).toHaveBeenCalled();
+    expect(row).toHaveTextContent("Plan the split");
+  });
+
+  it("Should name the device of a creator without a computer address, with no link", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "Not found" }, { status: 404 }))
+    );
+    renderOrigin(
+      <SessionInspector
+        onOpenSession={vi.fn()}
+        session={startedBy({
+          kind: "device",
+          session_id: "sess_far",
+          title: "Plan the split",
+          computer_name: "Office phone",
+        })}
+      />
+    );
+    const row = screen.getByTestId("ledger-started-by");
+    expect(row).toHaveTextContent("Plan the split");
+    expect(within(row).getByTestId("ledger-started-by-computer")).toHaveTextContent("Office phone");
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("Should show a hidden creator as another session only", () => {
+    renderOrigin(
+      <SessionInspector onOpenSession={vi.fn()} session={startedBy({ hidden: true })} />
+    );
+    expect(screen.getByTestId("ledger-started-by")).toHaveTextContent("Another session");
+    expect(within(screen.getByTestId("ledger-started-by")).queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("ledger-origin")).toBeNull();
   });
 
   it("Should show no Origin section for a root session", () => {

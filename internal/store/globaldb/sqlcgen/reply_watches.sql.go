@@ -145,7 +145,7 @@ func (q *Queries) FireReplyWatch(ctx context.Context, arg FireReplyWatchParams) 
 }
 
 const getReplyWatch = `-- name: GetReplyWatch :one
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait FROM session_prompt_reply_watches WHERE id = ?
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches WHERE id = ?
 `
 
 func (q *Queries) GetReplyWatch(ctx context.Context, id string) (SessionPromptReplyWatch, error) {
@@ -173,12 +173,20 @@ func (q *Queries) GetReplyWatch(ctx context.Context, id string) (SessionPromptRe
 		&i.DeliveredAt,
 		&i.FollowUpAfter,
 		&i.InterimWait,
+		&i.Role,
+		&i.SenderKey,
+		&i.LastRevision,
+		&i.RequestID,
+		&i.FromWorkspaceID,
+		&i.FromProfileID,
+		&i.FromAgentName,
+		&i.FromTitle,
 	)
 	return i, err
 }
 
 const getReplyWatchByMessage = `-- name: GetReplyWatchByMessage :one
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait FROM session_prompt_reply_watches WHERE target_session_id = ? AND message_id = ?
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches WHERE target_session_id = ? AND message_id = ?
 `
 
 type GetReplyWatchByMessageParams struct {
@@ -211,6 +219,14 @@ func (q *Queries) GetReplyWatchByMessage(ctx context.Context, arg GetReplyWatchB
 		&i.DeliveredAt,
 		&i.FollowUpAfter,
 		&i.InterimWait,
+		&i.Role,
+		&i.SenderKey,
+		&i.LastRevision,
+		&i.RequestID,
+		&i.FromWorkspaceID,
+		&i.FromProfileID,
+		&i.FromAgentName,
+		&i.FromTitle,
 	)
 	return i, err
 }
@@ -219,7 +235,7 @@ const hasNewerReplyWatch = `-- name: HasNewerReplyWatch :one
 SELECT EXISTS (
  SELECT 1 FROM session_prompt_reply_watches AS older
  JOIN session_prompt_reply_watches AS newer
-   ON newer.sender_session_id = older.sender_session_id AND newer.target_session_id = older.target_session_id
+   ON newer.sender_key = older.sender_key AND newer.target_session_id = older.target_session_id
   AND newer.workspace_id = older.workspace_id AND newer.target_workspace_id = older.target_workspace_id
   AND newer.rowid > older.rowid
  JOIN session_prompt_admissions AS admission ON admission.id = newer.admission_id AND admission.state = 'completed'
@@ -238,8 +254,9 @@ func (q *Queries) HasNewerReplyWatch(ctx context.Context, olderID string) (bool,
 const insertReplyWatch = `-- name: InsertReplyWatch :exec
 INSERT INTO session_prompt_reply_watches (
  id, workspace_id, sender_session_id, target_workspace_id, target_session_id,
- message_id, admission_id, turn_id, queue_entry_id, hop, state, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'armed', ?)
+ message_id, admission_id, turn_id, queue_entry_id, hop, state, created_at, role, sender_key,
+ request_id, from_workspace_id, from_profile_id, from_agent_name, from_title
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'armed', ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(target_session_id, message_id) DO NOTHING
 `
 
@@ -255,6 +272,13 @@ type InsertReplyWatchParams struct {
 	QueueEntryID      sql.NullString `json:"queue_entry_id"`
 	Hop               int64          `json:"hop"`
 	CreatedAt         string         `json:"created_at"`
+	Role              string         `json:"role"`
+	SenderKey         string         `json:"sender_key"`
+	RequestID         string         `json:"request_id"`
+	FromWorkspaceID   string         `json:"from_workspace_id"`
+	FromProfileID     string         `json:"from_profile_id"`
+	FromAgentName     string         `json:"from_agent_name"`
+	FromTitle         string         `json:"from_title"`
 }
 
 func (q *Queries) InsertReplyWatch(ctx context.Context, arg InsertReplyWatchParams) error {
@@ -270,6 +294,13 @@ func (q *Queries) InsertReplyWatch(ctx context.Context, arg InsertReplyWatchPara
 		arg.QueueEntryID,
 		arg.Hop,
 		arg.CreatedAt,
+		arg.Role,
+		arg.SenderKey,
+		arg.RequestID,
+		arg.FromWorkspaceID,
+		arg.FromProfileID,
+		arg.FromAgentName,
+		arg.FromTitle,
 	)
 	return err
 }
@@ -310,7 +341,7 @@ func (q *Queries) ListPendingReplyMarkers(ctx context.Context, watchFilter any) 
 }
 
 const listPendingReplyWatchesBySender = `-- name: ListPendingReplyWatchesBySender :many
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
 WHERE sender_session_id = ? AND state IN ('armed', 'fired')
 ORDER BY created_at, id
 `
@@ -346,6 +377,14 @@ func (q *Queries) ListPendingReplyWatchesBySender(ctx context.Context, senderSes
 			&i.DeliveredAt,
 			&i.FollowUpAfter,
 			&i.InterimWait,
+			&i.Role,
+			&i.SenderKey,
+			&i.LastRevision,
+			&i.RequestID,
+			&i.FromWorkspaceID,
+			&i.FromProfileID,
+			&i.FromAgentName,
+			&i.FromTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -361,7 +400,7 @@ func (q *Queries) ListPendingReplyWatchesBySender(ctx context.Context, senderSes
 }
 
 const listPendingReplyWatchesByTarget = `-- name: ListPendingReplyWatchesByTarget :many
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
 WHERE target_session_id = ? AND state IN ('armed', 'fired')
 ORDER BY created_at, id
 `
@@ -397,6 +436,14 @@ func (q *Queries) ListPendingReplyWatchesByTarget(ctx context.Context, targetSes
 			&i.DeliveredAt,
 			&i.FollowUpAfter,
 			&i.InterimWait,
+			&i.Role,
+			&i.SenderKey,
+			&i.LastRevision,
+			&i.RequestID,
+			&i.FromWorkspaceID,
+			&i.FromProfileID,
+			&i.FromAgentName,
+			&i.FromTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -412,7 +459,7 @@ func (q *Queries) ListPendingReplyWatchesByTarget(ctx context.Context, targetSes
 }
 
 const listReplyWatches = `-- name: ListReplyWatches :many
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
 WHERE state IN ('armed', 'fired')
  AND (?1 = '' OR state = ?1)
  AND (?2 = '' OR workspace_id = ?2)
@@ -464,6 +511,14 @@ func (q *Queries) ListReplyWatches(ctx context.Context, arg ListReplyWatchesPara
 			&i.DeliveredAt,
 			&i.FollowUpAfter,
 			&i.InterimWait,
+			&i.Role,
+			&i.SenderKey,
+			&i.LastRevision,
+			&i.RequestID,
+			&i.FromWorkspaceID,
+			&i.FromProfileID,
+			&i.FromAgentName,
+			&i.FromTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -512,7 +567,7 @@ func (q *Queries) RearmFailedReplyWatch(ctx context.Context, admissionID string)
 }
 
 const replyWatchAdmission = `-- name: ReplyWatchAdmission :one
-SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json FROM session_prompt_admissions WHERE id = ?
+SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json, origin_sender_key FROM session_prompt_admissions WHERE id = ?
 `
 
 func (q *Queries) ReplyWatchAdmission(ctx context.Context, id string) (SessionPromptAdmission, error) {
@@ -550,12 +605,13 @@ func (q *Queries) ReplyWatchAdmission(ctx context.Context, id string) (SessionPr
 		&i.HumanIngress,
 		&i.AppIngress,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
 
 const replyWatchMessageInputs = `-- name: ReplyWatchMessageInputs :many
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue WHERE session_id = ? AND message_id <> '' AND message_id = ? ORDER BY enqueued_at, id
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue WHERE session_id = ? AND message_id <> '' AND message_id = ? ORDER BY enqueued_at, id
 `
 
 type ReplyWatchMessageInputsParams struct {
@@ -640,6 +696,7 @@ func (q *Queries) ReplyWatchMessageInputs(ctx context.Context, arg ReplyWatchMes
 			&i.AppIngress,
 			&i.UnattendedCounted,
 			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
 		); err != nil {
 			return nil, err
 		}
@@ -684,7 +741,7 @@ WHERE follow_up_after > 0
   JOIN session_prompt_admissions AS admission ON admission.id = newer.admission_id AND admission.state = 'completed'
   WHERE (?1 = '' OR newer.id = ?1)
    AND newer.abandon_reason IS NOT 'send_failed' AND newer.rowid > session_prompt_reply_watches.rowid
-   AND newer.sender_session_id = session_prompt_reply_watches.sender_session_id AND newer.target_session_id = session_prompt_reply_watches.target_session_id
+   AND newer.sender_key = session_prompt_reply_watches.sender_key AND newer.target_session_id = session_prompt_reply_watches.target_session_id
    AND newer.workspace_id = session_prompt_reply_watches.workspace_id AND newer.target_workspace_id = session_prompt_reply_watches.target_workspace_id
  )
 RETURNING id, state

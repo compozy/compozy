@@ -19,6 +19,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -131,6 +132,60 @@ func (i *instanceAdmissionInputs) AuthorizeInstanceWorkspace(
 }
 
 func TestInstanceCreateAdmission(t *testing.T) {
+	t.Run(
+		"Should persist a remote creator level and grant independently of the definition [UT-011]",
+		func(t *testing.T) {
+			t.Parallel()
+			inputs := &instanceAdmissionInputs{
+				definition: instanceDefinition{Kind: "always_on", Grant: workspaceaccess.Unrestricted},
+			}
+			admission := instanceAdmission{definitions: inputs, reach: inputs}
+			scope := toolspkg.Scope{
+				Operator: true,
+				RemoteCaller: &toolspkg.RemoteCaller{
+					ComputerID: "laptop",
+					SessionID:  "creator",
+					Ceiling: toolspkg.CallerCeiling{
+						Level:           "approve-reads",
+						WorkspaceAccess: workspaceaccess.Unrestricted,
+					},
+				},
+			}
+			actor, err := (&daemonNativeTools{}).nativeInstanceActor(t.Context(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			instance, err := admission.ResolveCreate(
+				session.WithToolActor(t.Context(), scope),
+				agentinstance.CreateRequest{Actor: actor, Agent: "coder", Profile: store.DefaultProfileID},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db := openDaemonTestGlobalDB(t)
+			instance, created, err := db.Instances().AdmitCreate(t.Context(), instance, 10)
+			if err != nil || !created {
+				t.Fatalf("create instance: created=%v err=%v", created, err)
+			}
+			ceiling, err := instanceCeilingReader(db.Instances())(t.Context(), "main", instance.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ceiling == nil || ceiling.CreatorLevel != compozyconfig.PermissionModeApproveReads ||
+				ceiling.Grant != workspaceaccess.Unrestricted {
+				t.Fatalf("instance ceiling = %+v", ceiling)
+			}
+			var limits store.CreatorLimits
+			if err := json.Unmarshal([]byte(instance.CreatorLimits), &limits); err != nil {
+				t.Fatal(err)
+			}
+			if limits.Level != "approve-reads" || limits.WorkspaceAccess != workspaceaccess.Unrestricted ||
+				instance.GrantCeiling != workspaceaccess.Unrestricted ||
+				instance.CreatedByID != "cmp:laptop/creator" {
+				t.Fatalf("unexpected instance authority: %+v", instance)
+			}
+		},
+	)
 	for _, tc := range []struct {
 		name, workspace, wantGrant string
 		operator                   bool
@@ -220,6 +275,7 @@ func TestInstanceCreateAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantPolicy := store.NormalizeSessionPermissionPolicy(narrow)
+			wantPolicy.WorkspacePathsMode = store.PermissionList
 			wantPolicy.MCPServersMode, wantPolicy.ToolsMode = store.PermissionList, store.PermissionList
 			wantPolicy.AncestorMCPCeiling = new([]string{"docs"})
 			if !reflect.DeepEqual(policy, wantPolicy) || got.GrantCeiling != "" || got.Depth != 1 {
@@ -1804,6 +1860,13 @@ func TestNativeInstanceClearMain(t *testing.T) {
 			native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
 				AgentInstances: func() *core.AgentInstanceAPI { return api },
 				Sessions: &testutil.StubSessionManager{
+					// Full access of the caller must not open an operator action.
+					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+						return &session.Info{
+							ID: id, AgentName: "coder", ProfileID: "profile",
+							EffectivePermissions: string(toolspkg.PermissionModeApproveAll),
+						}, nil
+					},
 					ClearFn: func(_ context.Context, id string) (*session.Session, error) {
 						cleared = id
 						return &session.Session{ID: id}, nil
@@ -1868,6 +1931,31 @@ func TestNativeInstanceListCapacity(t *testing.T) {
 	})
 }
 
+// The upgrade notice uses the level that each agent would receive at launch.
+func TestAgentReachUpgradeEligibility(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		agent compozyconfig.AgentDef
+		want  bool
+	}{
+		{name: "Should use the always-on default", agent: compozyconfig.AgentDef{Kind: compozyconfig.AgentKindAlwaysOn}},
+		{name: "Should detect explicit full access", agent: compozyconfig.AgentDef{Kind: compozyconfig.AgentKindAlwaysOn, Permissions: "approve-all"}, want: true},
+		{name: "Should use the default level for an on-demand agent", want: true},
+		{name: "Should omit a lower explicit level", agent: compozyconfig.AgentDef{Permissions: "approve-reads"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state := &bootState{agentCatalog: newResourceCatalog(cloneAgentDef)}
+			state.cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+			state.agentCatalog.Replace(1, []resources.Record[compozyconfig.AgentDef]{{Spec: tc.agent}})
+			if got := state.hasFullAccessAgent(); got != tc.want {
+				t.Fatalf("eligible = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 // Invariant: authored instance ceilings retain intent across later scope changes.
 // Owner: instance definition/admission; canonical suite: instance admission (UT-100/101).
 func TestInstancePermissionIntent(t *testing.T) {
@@ -1912,7 +2000,8 @@ func TestInstancePermissionIntent(t *testing.T) {
 			if named {
 				want = store.PermissionList
 			}
-			if policy.MCPServersMode != want || policy.ToolsMode != store.PermissionInherit {
+			if policy.ConfinedToPaths() || policy.MCPServersMode != want ||
+				policy.ToolsMode != store.PermissionInherit {
 				t.Fatalf("ceiling intent=%+v", policy)
 			}
 			cfg := testConfig(t, testHomePaths(t))

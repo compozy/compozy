@@ -4,6 +4,7 @@ import { createContext, use } from "react";
 
 import type { Filter } from "@compozy/ui";
 
+import type { TerminalRemoteOwner } from "../lib/terminal-owner";
 import type { TerminalJournalEntry } from "../types";
 
 export interface TerminalJournalState {
@@ -18,6 +19,8 @@ export interface TerminalJournalState {
   isLoadingMore: boolean;
   loaded: number | undefined;
   loading: boolean;
+  /** The terminals that an agent on another computer opened, by terminal ID. */
+  remoteOwners: ReadonlyMap<string, TerminalRemoteOwner>;
   replay?: React.ReactNode;
   selected: TerminalJournalEntry | null;
   selectedId: string | null;

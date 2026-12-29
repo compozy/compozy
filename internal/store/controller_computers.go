@@ -14,17 +14,18 @@ var (
 )
 
 type Computer struct {
-	ID         remoteproto.ComputerID
-	AccountID  string
-	Name       string
-	Enabled    bool
-	Platform   string
-	Version    string
-	TLSRootSHA string
-	Weight     int
-	Routes     []ComputerRoute
-	AddedAt    time.Time
-	LastConnAt *time.Time
+	DeviceKind, Model string
+	ID                remoteproto.ComputerID
+	AccountID         string
+	Name              string
+	Enabled           bool
+	Platform          string
+	Version           string
+	TLSRootSHA        string
+	Weight            int
+	Routes            []ComputerRoute
+	AddedAt           time.Time
+	LastConnAt        *time.Time
 }
 
 type ComputerRoute struct {

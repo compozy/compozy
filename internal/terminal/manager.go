@@ -439,6 +439,10 @@ func (m *Service) admit(ctx context.Context, _ string, actor Actor) error {
 	if strings.TrimSpace(actor.ProfileID) == "" {
 		return errors.New("terminal: actor profile is required")
 	}
+	if actor.Kind == ActorKindRemoteAgent &&
+		(actor.SenderKey == "" || actor.ID == "" || actor.SessionID != "" || actor.RunID != "" || actor.Generation != 0) {
+		return ErrRunIdentityIncomplete
+	}
 	if actor.Kind == ActorKindAgent && !validRunActor(actor) {
 		return fmt.Errorf("terminal agent run identity is incomplete: %w", ErrRunIdentityIncomplete)
 	}

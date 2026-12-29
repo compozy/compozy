@@ -105,6 +105,7 @@ func (r *repoBase) withImmediateTransaction(
 		err = mapTerminalCommandGuardError(err)
 		return fmt.Errorf("store: %s transaction: %w", action, err)
 	}
+	r.outboxSignals.publishMessages(committed.messages)
 	r.outboxSignals.fire(committed.load())
 	r.outboxSignals.publishReservations(ctx, committed)
 	r.outboxSignals.publishCredentialDecisions(ctx, committed.decisions.changes)

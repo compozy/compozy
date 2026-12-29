@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// LoopExecutionResponse is the public single-execution inspection projection.
+type LoopExecutionResponse struct {
+	ProfileID           string              `json:"profile_id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	ID                  string              `json:"id"`
+	LoopRunID           string              `json:"loop_run_id"`
+	Kind                LoopExecutionKind   `json:"kind"`
+	Generation          *int64              `json:"generation"`
+	NodeID              *string             `json:"node_id"`
+	ItemIndex           *int64              `json:"item_index"`
+	Attempt             int64               `json:"attempt"`
+	Status              LoopExecutionStatus `json:"status"`
+	SessionID           *string             `json:"session_id"`
+	TokensUsed          int64               `json:"tokens_used"`
+	QueuedAt            time.Time           `json:"queued_at"`
+	StartedAt           *time.Time          `json:"started_at"`
+	EndedAt             *time.Time          `json:"ended_at"`
+	FailureKind         string              `json:"failure_kind"`
+	Error               *string             `json:"error"`
+	HasResult           bool                `json:"has_result"`
+	PreviousExecutionID *string             `json:"previous_execution_id"`
+	RecoveryCount       int64               `json:"recovery_count"`
+	ClaimTokenHash      *string             `json:"claim_token_hash"`
+	LeaseUntil          *time.Time          `json:"lease_until"`
+	WorktreeID          *string             `json:"worktree_id"`
+}
+
 // LoopExecutionResultParams reads an exact byte page from an execution result.
 type LoopExecutionResultParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -398,13 +425,4 @@ type LoopsUsageResult struct {
 type MarketplaceInputBindingPayload struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
-}
-
-type MarketplaceInputPayload struct {
-	ID       string                         `json:"id"`
-	Prompt   string                         `json:"prompt"`
-	Type     string                         `json:"type"`
-	Required bool                           `json:"required"`
-	Binding  MarketplaceInputBindingPayload `json:"binding"`
-	Default  json.RawMessage                `json:"default,omitempty"`
 }

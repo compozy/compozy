@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+// Visibility identifies which surfaces may display a descriptor.
+type Visibility string
+
+type Weekday string
+
 // WindowManagerActor identifies the command initiator.
 type WindowManagerActor struct {
 	Kind string `json:"kind,omitempty"`
@@ -218,18 +223,4 @@ type WorktreePreRemovePayload struct {
 	Discovered bool            `json:"discovered,omitempty"`
 	Denied     bool            `json:"denied,omitempty"`
 	DenyReason string          `json:"deny_reason,omitempty"`
-}
-
-type WorktreeRisk struct {
-	ChangedFiles    int  `json:"changed_files"`
-	Insertions      int  `json:"insertions"`
-	Deletions       int  `json:"deletions"`
-	UnpushedCommits int  `json:"unpushed_commits"`
-	ExistsOnRemote  bool `json:"exists_on_remote"`
-}
-
-type WorktreesGetParams struct {
-	LandingInvocationID string `json:"landing_invocation_id,omitempty"`
-	WorkspaceID         string `json:"workspace_id"`
-	WorktreeID          string `json:"worktree_id"`
 }

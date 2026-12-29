@@ -22,7 +22,7 @@ func (n *daemonNativeTools) moveToolCoordinator(
 	if mutation {
 		_, remote := remotehost.PrincipalFromContext(ctx)
 		_, app := core.AppTokenFromContext(ctx)
-		if remote || app || !scope.Operator || scope.SessionID != "" {
+		if remote || app || !scope.HumanOperator() || scope.SessionID != "" {
 			return nil, nativeComputerToolError(
 				req.ToolID,
 				"move_operator_only",
@@ -94,7 +94,7 @@ func (n *daemonNativeTools) statusComputerMove(
 	}
 	_, remote := remotehost.PrincipalFromContext(ctx)
 	_, app := core.AppTokenFromContext(ctx)
-	localOnly := remote || app || !scope.Operator
+	localOnly := remote || app || !scope.HumanOperator()
 	if input.State == "open" && input.MoveID == "" {
 		result, err := coordinator.List(ctx, true, localOnly)
 		if err != nil {

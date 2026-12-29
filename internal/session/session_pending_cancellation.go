@@ -16,7 +16,8 @@ func (m *Manager) cancelOrphanedClarification(
 	}
 	commit, cancelErr := m.transitionPendingInteraction(ctx, interaction.SessionID, store.PendingInteractionTransition{
 		InteractionID: interaction.InteractionID, Status: store.PendingInteractionStatusCanceled,
-		ResolvedBy: resolvedByFromContext(ctx, "operator:control"), At: m.now().UTC(),
+		ResolvedBy: resolvedByFromContext(ctx, "operator:control"), Resolver: m.interactionResolver(ctx),
+		At: m.now().UTC(),
 	})
 	if cancelErr != nil {
 		return toolspkg.ClarifyAnswerResult{}, cancelErr
@@ -73,6 +74,7 @@ func (m *Manager) publishOrphanClarifyCancellation(ctx context.Context, interact
 		Status:     toolspkg.ClarifyStatusCanceled,
 		Request:    request,
 		ResolvedBy: interaction.ResolvedBy,
+		Resolver:   interaction.Payload.Resolver,
 		At:         at,
 	})
 }

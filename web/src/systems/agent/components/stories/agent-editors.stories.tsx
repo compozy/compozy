@@ -264,6 +264,7 @@ function NarrowAccessPanel() {
   return (
     <div className="w-80 max-w-full">
       <AgentSettingsAccessSection
+        defaultLevel="approve-edits"
         disabled={false}
         readOnly={false}
         draft={draft}

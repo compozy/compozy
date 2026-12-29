@@ -32,6 +32,7 @@ type UIAgentEventPayload struct {
 	Resource            string                       `json:"resource,omitempty"`
 	Decision            string                       `json:"decision,omitempty"`
 	ResolvedBy          string                       `json:"resolved_by,omitempty"`
+	Resolver            *store.InteractionResolver   `json:"resolver,omitempty"`
 	Error               string                       `json:"error,omitempty"`
 	Failure             *store.SessionFailure        `json:"failure,omitempty"`
 	ProviderError       *acp.ProviderErrorDiagnostic `json:"provider_error,omitzero"`
@@ -55,7 +56,7 @@ func UIAgentEventPayloadFromEvent(event acp.AgentEvent) UIAgentEventPayload {
 		Status:              event.ToolStatus(),
 		Text:                event.Text, Title: event.Title, ToolCallID: event.ToolCallID, StopReason: event.StopReason,
 		PromptStopReason: event.PromptStopReason, Action: event.Action, Resource: event.Resource,
-		Decision: event.Decision, ResolvedBy: event.ResolvedByValue(),
+		Decision: event.Decision, ResolvedBy: event.ResolvedByValue(), Resolver: event.Resolver(),
 		Error: event.Error, Failure: store.CloneSessionFailure(event.Failure),
 		ProviderError: acp.CloneProviderErrorDiagnostic(event.ProviderError),
 		Goal:          event.GoalPromptMeta(),

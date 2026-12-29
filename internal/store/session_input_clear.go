@@ -21,11 +21,12 @@ func (e *SessionInputClearError) Error() string {
 func (e *SessionInputClearError) Unwrap() error { return e.Cause }
 
 type SessionInputClearRequest struct {
-	SessionID string
-	TurnID    string
-	ActorKind string
-	ActorID   string
-	Now       time.Time
+	OnlySenderKey string
+	SessionID     string
+	TurnID        string
+	ActorKind     string
+	ActorID       string
+	Now           time.Time
 	// ExpectedQueuedIDs guards a confirmed clear. Nil retains unconditional clearing.
 	ExpectedQueuedIDs []string
 }

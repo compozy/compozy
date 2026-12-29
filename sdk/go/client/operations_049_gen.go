@@ -316,6 +316,15 @@ func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAut
 	return &out, nil
 }
 
+// AsSessionMessagePayload decodes this payload as SessionMessagePayload.
+func (f StreamSessionCatalogFrame) AsSessionMessagePayload() (*SessionMessagePayload, error) {
+	var out SessionMessagePayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // StreamSessionCatalog Stream session catalog changes across workspaces
 func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionCatalogParams) (*Stream[StreamSessionCatalogFrame], error) {
 	path := "/api/sessions/catalog-stream"

@@ -39,7 +39,7 @@ func (s *Session) infoLocked() *Info {
 	leaderKernelToken, pendingPermission := s.runtimeSignalsLocked()
 	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 
-	return &Info{
+	info := &Info{
 		ActiveTurnID:  s.currentTurnID,
 		Prompting:     s.isPromptingLocked(),
 		InstanceID:    s.InstanceID,
@@ -67,6 +67,7 @@ func (s *Session) infoLocked() *Info {
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		StartedBy:                s.creator.StartedBy,
 		EffectiveWorkspaceAccess: s.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.EffectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), s.PermissionRules...),
@@ -100,21 +101,26 @@ func (s *Session) infoLocked() *Info {
 		AttachedTo:               strings.TrimSpace(s.AttachedTo),
 		AttachExpiresAt:          cloneSessionTimePtr(s.AttachExpiresAt),
 		TranscriptEpoch:          s.TranscriptEpoch,
-		PendingCredentialCount:   s.PendingCredentialCount,
-		PendingPermissionCount:   s.PendingPermissionCount,
-		PendingClarifyCount:      s.PendingClarifyCount,
-		BlockerState:             s.BlockerState,
-		AttentionRevision:        s.AttentionRevision,
-		LastSettledRevision:      s.LastSettledRevision,
-		LastSeenRevision:         s.LastSeenRevision,
-		LastSeenAt:               cloneSessionTimePtr(s.LastSeenAt),
-		AttentionChangedAt:       cloneSessionTimePtr(s.AttentionChangedAt),
-		EndedEarlyTurnID:         s.EndedEarlyTurnID,
-		FailureSeenAt:            cloneSessionTimePtr(s.FailureSeenAt),
-		PendingInteractions:      clonePendingInteractions(s.PendingInteractions),
 		CreatedAt:                s.CreatedAt,
 		UpdatedAt:                s.UpdatedAt,
 	}
+	s.fillAttentionLocked(info)
+	return info
+}
+
+func (s *Session) fillAttentionLocked(info *Info) {
+	info.PendingCredentialCount = s.PendingCredentialCount
+	info.PendingPermissionCount = s.PendingPermissionCount
+	info.PendingClarifyCount = s.PendingClarifyCount
+	info.BlockerState = s.BlockerState
+	info.AttentionRevision = s.AttentionRevision
+	info.LastSettledRevision = s.LastSettledRevision
+	info.LastSeenRevision = s.LastSeenRevision
+	info.LastSeenAt = cloneSessionTimePtr(s.LastSeenAt)
+	info.AttentionChangedAt = cloneSessionTimePtr(s.AttentionChangedAt)
+	info.EndedEarlyTurnID = s.EndedEarlyTurnID
+	info.FailureSeenAt = cloneSessionTimePtr(s.FailureSeenAt)
+	info.PendingInteractions = clonePendingInteractions(s.PendingInteractions)
 }
 
 // currentState reads the state without an Info snapshot. Prompt delivery calls it for each event.
@@ -154,6 +160,7 @@ func (s *Session) IdentityInfo() *Info {
 		links.PermissionPolicy = nil
 	}
 	return &Info{
+		StartedBy:                s.creator.StartedBy,
 		ID:                       s.ID,
 		ProfileID:                s.ProfileID,
 		Name:                     s.Name,
@@ -261,6 +268,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		StartedBy:                s.creator.StartedBy,
 		EffectiveWorkspaceAccess: s.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.EffectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), s.PermissionRules...),

@@ -45,6 +45,7 @@ compozy session prompt <id> [message] [flags]
   compozy session prompt sess_1234 "Plan approved." --from-session auto --in-reply-to msg_5678
 
   # Retry the same submission with its original identities
+  # With --computer, reuse prompt.message_id and prompt.idempotency_key. Use target_message_id for the remote transcript.
   compozy session prompt sess_1234 "Run the next check." \
     --message-id msg_1234 --idempotency-key idem_1234
 ```
@@ -54,9 +55,9 @@ compozy session prompt <id> [message] [flags]
 ```
       --acp-option stringArray    ACP select override as id=value (repeatable)
       --acp-toggle stringArray    ACP boolean override as id=true|false (repeatable)
-      --attachment stringArray    Attach a file path (repeatable)
+      --attachment stringArray    Attach a file (repeatable). With --computer, a managed session uses paths on the selected computer
       --expected-turn string      Optional strict active turn fence
-      --from-session string       Send as an agent session so the receiver sees who wrote it and can reply: a session id, or "auto" for the managed session this runs in (COMPOZY_SESSION_ID). Omitted or "none" sends as operator input
+      --from-session string       Send as a session ID, auto for this session, or none for the operator. With --computer, a managed session always sends as itself
   -h, --help                      help for prompt
       --idempotency-key string    Stable command idempotency key for an explicit retry
       --in-reply-to string        Message id this prompt answers; requires a calling agent session

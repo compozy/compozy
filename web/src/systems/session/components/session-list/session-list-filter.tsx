@@ -5,7 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
  * filters as chips under the search field, where they read as part of what narrows the list.
  * View options keeps order, grouping and computers.
  */
-import { ListFilter, MessagesSquare } from "@compozy/ui/icons";
+import { ListFilter, MessagesSquare, Search, X } from "@compozy/ui/icons";
 
 import { Button, Empty, Filters, FiltersWithSearch, Icon, cn, type Filter } from "@compozy/ui";
 
@@ -100,19 +100,44 @@ export function SessionListFilterChips({
   agents,
   projects,
   labels,
+  search,
   testIdPrefix,
-}: SessionListFilterProps) {
+}: SessionListFilterProps & {
+  /** The active search, for a view without the search field. */
+  search?: { text: string; onClear: () => void };
+}) {
   const locale = useLocale();
 
   const baseChips = sessionListFilterChips(filters);
   const hasLabels = labels ? hasActiveLabelFilters(labels.view) : false;
-  if (baseChips.length === 0 && !hasLabels) return null;
+  const text = search?.text.trim() ?? "";
+  if (baseChips.length === 0 && !hasLabels && text === "") return null;
   const fields = sessionListFilterFields({ agents, projects, labels }, locale);
   return (
     <div
       className="flex flex-wrap items-center gap-1 px-3 pb-2"
       data-testid={`${testIdPrefix}-filter-chips`}
     >
+      {search && text !== "" ? (
+        <span
+          className="flex min-w-0 max-w-full items-center rounded-pill bg-surface-2"
+          data-testid={`${testIdPrefix}-filter-search`}
+        >
+          <span className="flex min-w-0 items-center gap-1 pl-2 text-micro" title={text}>
+            <Icon as={Search} size="sm" />
+            <span className="truncate">{text}</span>
+          </span>
+          <Button
+            aria-label={m.session_sidebar_clear_search({}, { locale })}
+            onClick={search.onClear}
+            size="icon-xs"
+            type="button"
+            variant="quiet"
+          >
+            <X />
+          </Button>
+        </span>
+      ) : null}
       {baseChips.length > 0 ? (
         <Filters<string>
           allowMultiple={false}
@@ -139,6 +164,7 @@ export function SessionListFilterChips({
         onClick={() => {
           onChange(DEFAULT_SESSION_LIST_FILTERS);
           labels?.onClear();
+          search?.onClear();
         }}
         size="xs"
         type="button"

@@ -50,6 +50,8 @@ func (r RouteKind) Grantable() bool {
 }
 
 type Descriptor struct {
+	DeviceKind    string        `json:"device_kind,omitempty"`
+	Model         string        `json:"model,omitempty"`
 	ComputerID    ComputerID    `json:"computer_id"`
 	Name          string        `json:"name"`
 	Version       string        `json:"version"`

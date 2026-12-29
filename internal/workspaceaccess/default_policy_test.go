@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -587,12 +588,12 @@ type consentCacheStub struct {
 	calls   int
 }
 
-func (s *consentCacheStub) ConsentFor(context.Context, string) (Consent, bool) {
+func (s *consentCacheStub) ConsentFor(context.Context, string, string) (Consent, bool) {
 	s.calls++
 	return s.consent, s.ok
 }
 
-func (*consentCacheStub) PutConsent(context.Context, string, Consent) {}
+func (*consentCacheStub) PutConsent(context.Context, string, string, Consent) {}
 
 type auditEmitterSpy struct {
 	records []AccessRecord
@@ -680,14 +681,14 @@ func TestUserScopeAccessPolicy(t *testing.T) {
 		mode                         Mode
 		allowed                      bool
 	}{
-		{"Should deny ungranted aggregate writes under approve-all", testWorkspaceA, "p1", TargetRef{Kind: TargetAggregate, ProfileID: "p1", Surface: "gateway-ingress"}, ModeApproveAll, false},
+		{"Should allow ungranted aggregate writes under approve-all", testWorkspaceA, "p1", TargetRef{Kind: TargetAggregate, ProfileID: "p1", Surface: "gateway-ingress"}, ModeApproveAll, true},
 		{"Should allow User in its own profile even under deny-all", "", "p1", ScopeTarget("", "p1"), ModeDenyAll, true},
 		{"Should deny project to User under deny-all", testWorkspaceA, "p1", ScopeTarget("", "p1"), ModeDenyAll, false},
 		{"Should allow project to User under approve-all", testWorkspaceA, "p1", ScopeTarget("", "p1"), ModeApproveAll, true},
 		{"Should deny User to project under approve-reads without consent", "", "p1", ScopeTarget(testWorkspaceA, "p1"), ModeApproveReads, false},
 		{"Should allow User to project under approve-all", "", "p1", ScopeTarget(testWorkspaceA, "p1"), ModeApproveAll, true},
-		{"Should deny writes to the same workspace in another profile under approve-all", testWorkspaceA, "p1", ScopeTarget(testWorkspaceA, "p2"), ModeApproveAll, false},
-		{"Should deny writes to User in another profile under approve-all", "", "p1", ScopeTarget("", "p2"), ModeApproveAll, false},
+		{"Should allow writes to the same workspace in another profile under approve-all", testWorkspaceA, "p1", ScopeTarget(testWorkspaceA, "p2"), ModeApproveAll, true},
+		{"Should allow writes to User in another profile under approve-all", "", "p1", ScopeTarget("", "p2"), ModeApproveAll, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -820,15 +821,15 @@ func TestPermissionModeReach(t *testing.T) {
 		{"Should let approve-all read the User scope of another profile", ModeApproveAll, "", nil, userOtherProfile, true, Decision{Allowed: true, Source: SourcePermissionMode}},
 		{"Should let approve-all read All projects aggregates", ModeApproveAll, "", nil, aggregate, true, Decision{Allowed: true, Source: SourcePermissionMode}},
 		{"Should let approve-all read an unresolved target", ModeApproveAll, "", nil, unresolved, true, Decision{Allowed: true, Source: SourcePermissionMode}},
-		{"Should keep approve-all writes out of another profile", ModeApproveAll, "", nil, otherProfile, false, Decision{Source: SourceDenied, Denial: DenialNeedsGrant}},
-		{"Should keep approve-all writes out of aggregates", ModeApproveAll, "", nil, TargetRef{Kind: TargetAggregate, Surface: "layout", ProfileID: "p1"}, false, Decision{Source: SourceDenied, Denial: DenialNeedsGrant}},
+		{"Should allow approve-all writes to another profile", ModeApproveAll, "", nil, otherProfile, false, Decision{Allowed: true, Source: SourcePermissionMode}},
+		{"Should allow approve-all writes to aggregates", ModeApproveAll, "", nil, TargetRef{Kind: TargetAggregate, Surface: "layout", ProfileID: "p1"}, false, Decision{Allowed: true, Source: SourcePermissionMode}},
 		{"Should keep approve-all writes to another workspace of the same profile", ModeApproveAll, "", nil, ScopeTarget(testWorkspaceB, "p1"), false, Decision{Allowed: true, Source: SourcePermissionMode}},
 		{"Should let approve-all write to an unresolved target so a missing session reads as not found", ModeApproveAll, "", nil, unresolved, false, Decision{Allowed: true, Source: SourcePermissionMode}},
 		{"Should deny deny-all writes to another profile on the mode axis", ModeDenyAll, "", nil, otherProfile, false, Decision{Source: SourceDenied, Denial: DenialModeDenyAll}},
 		{"Should deny deny-all writes to an unresolved target on the mode axis", ModeDenyAll, "", nil, unresolved, false, Decision{Source: SourceDenied, Denial: DenialModeDenyAll}},
-		{"Should ask approve-reads before a write to another profile and still require the grant", ModeApproveReads, "", &consentCacheStub{}, otherProfile, false, Decision{Source: SourceDenied, PromptEligible: true, Denial: DenialConsentRequired, NeedsGrantAfterConsent: true}},
+		{"Should ask approve-reads before a write to another profile", ModeApproveReads, "", &consentCacheStub{}, otherProfile, false, Decision{Source: SourceDenied, PromptEligible: true, Denial: DenialConsentRequired}},
 		{"Should ask approve-reads before a write to an unresolved target", ModeApproveReads, "", &consentCacheStub{}, unresolved, false, Decision{Source: SourceDenied, PromptEligible: true, Denial: DenialConsentRequired}},
-		{"Should keep consented approve-reads writes out of another profile", ModeApproveReads, "", &consentCacheStub{consent: ConsentAllow, ok: true}, otherProfile, false, Decision{Source: SourceDenied, Denial: DenialNeedsGrant}},
+		{"Should allow consented approve-reads writes to another profile", ModeApproveReads, "", &consentCacheStub{consent: ConsentAllow, ok: true}, otherProfile, false, Decision{Allowed: true, Source: SourceSessionConsent}},
 		{"Should ask approve-reads before reading another profile", ModeApproveReads, "", &consentCacheStub{}, otherProfile, true, Decision{Source: SourceDenied, PromptEligible: true, Denial: DenialConsentRequired}},
 		{"Should ask approve-reads before reading an unresolved target", ModeApproveReads, "", &consentCacheStub{}, unresolved, true, Decision{Source: SourceDenied, PromptEligible: true, Denial: DenialConsentRequired}},
 		{"Should honor approve-reads session consent for aggregates", ModeApproveReads, "", &consentCacheStub{consent: ConsentAllow, ok: true}, aggregate, true, Decision{Allowed: true, Source: SourceSessionConsent}},
@@ -873,10 +874,10 @@ func TestPermissionModeReach(t *testing.T) {
 	}
 	t.Run("Should explain each denial axis without naming the target", func(t *testing.T) {
 		t.Parallel()
-		for _, denial := range []Denial{DenialModeDenyAll, DenialConsentRequired, DenialConsentRejected, DenialNeedsGrant} {
+		for _, denial := range []Denial{DenialModeDenyAll, DenialConsentRequired, DenialConsentRejected, DenialFolders} {
 			message := DenialMessage(Decision{Denial: denial})
-			if message == DenialHint || !strings.Contains(message, "permissions.mode") {
-				t.Fatalf("DenialMessage(%q) = %q, want axis-specific guidance naming permissions.mode", denial, message)
+			if message == DenialHint || message == "" {
+				t.Fatalf("DenialMessage(%q) = %q, want specific guidance", denial, message)
 			}
 			for _, leaked := range []string{testWorkspaceB, "p2", "sess-"} {
 				if strings.Contains(message, leaked) {
@@ -900,4 +901,67 @@ func TestPermissionModeReach(t *testing.T) {
 			t.Fatalf("Authorize error = %v, want ErrInvalidRequest", err)
 		}
 	})
+}
+
+// UT-001 applies one mode table to all places, with folders as the outer limit.
+func TestPlaceReach(t *testing.T) {
+	t.Parallel()
+	targets := map[string]TargetRef{
+		"ws:" + testWorkspaceB + ":other": ScopeTarget(testWorkspaceB, "other"),
+		"user:other":                      ScopeTarget("", "other"),
+		"profile:other":                   {Kind: TargetAggregate, ProfileID: "other", Surface: "layout"},
+		"all":                             {Kind: TargetAggregate, AllProfiles: true, Surface: "catalog"},
+		"computer:other":                  {Kind: TargetComputer, ComputerID: "other"},
+	}
+	for place, target := range targets {
+		t.Run("Should apply the same level to "+place, func(t *testing.T) {
+			t.Parallel()
+			if got := target.PlaceKey(); got != place {
+				t.Fatalf("place key = %q, want %q", got, place)
+			}
+			req := testRequest(ActorAgentSession, testWorkspaceA, testWorkspaceB)
+			req.Target = target
+			facts := SessionFacts{WorkspaceID: testWorkspaceA, ProfileID: "home"}
+			source := factsSourceFunc(func(context.Context, string) (SessionFacts, error) { return facts, nil })
+			consent := &consentCacheStub{}
+			policy := newPolicyForTest(t, source, consent, &auditEmitterSpy{}, slog.Default())
+			for _, mode := range []Mode{ModeApproveAll, ModeApproveReads, ModeApproveEdits, ModeAuto, ModeDenyAll} {
+				facts.Mode = mode
+				for _, grant := range []string{"", Unrestricted} {
+					facts.WorkspaceAccess = grant
+					for _, read := range []bool{true, false} {
+						req.ReadOnly = read
+						decision, err := policy.Authorize(t.Context(), req)
+						allow := grant != "" || mode == ModeApproveAll
+						ask := !allow && mode != ModeDenyAll
+						if err != nil || decision.Allowed != allow || decision.PromptEligible != ask ||
+							(!allow && !ask && decision.Denial != DenialModeDenyAll) {
+							t.Fatalf("mode=%s grant=%q read=%t: %+v, %v", mode, grant, read, decision, err)
+						}
+					}
+				}
+			}
+			facts.Confined = true
+			facts.Mode = ModeApproveAll
+			facts.WorkspaceAccess = Unrestricted
+			consent.consent, consent.ok = ConsentAllow, true
+			folder := t.TempDir()
+			root := folder + "-outside"
+			policy.workspaceInFolders = func(_ context.Context, id string, paths []string) bool {
+				return id == testWorkspaceB && len(paths) > 0 && filepath.Dir(root) == paths[0]
+			}
+			for _, paths := range [][]string{nil, {folder}} {
+				facts.WorkspacePaths = paths
+				decision, err := policy.Authorize(t.Context(), req)
+				if err != nil || decision.Denial != DenialFolders || decision.PromptEligible || decision.Allowed {
+					t.Fatalf("confined decision = %+v, %v", decision, err)
+				}
+			}
+			root = filepath.Join(folder, "inside")
+			decision, err := policy.Authorize(t.Context(), req)
+			if err != nil || decision.Allowed != (target.Kind == TargetWorkspace) {
+				t.Fatalf("inside decision = %+v, %v", decision, err)
+			}
+		})
+	}
 }

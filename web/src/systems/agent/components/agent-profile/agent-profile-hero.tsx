@@ -8,6 +8,7 @@ import { Pill, StatusDot, type AgentAvatarAppearance, type AgentAvatarState } fr
 
 import type { AgentIdentityPatch } from "../../lib/agent-create-identity";
 import { GLOBAL_SCOPE } from "../../lib/agent-instance";
+import type { LooksInUse } from "../../lib/agent-look-model";
 import { AGENT_STATE_DOT } from "../../lib/agent-team";
 import { AgentAvatarEditor, AgentInlineText } from "./agent-identity-editor";
 
@@ -16,6 +17,10 @@ export interface AgentHeroIdentity {
   label: string;
   description: string;
   appearance: AgentAvatarAppearance;
+  /** The definition is always-on, so its look has a body. */
+  hasBody?: boolean;
+  /** The looks of the other agents of the profile. */
+  looksInUse?: LooksInUse;
   provider: string | null;
   alwaysOn: boolean;
   owner?: string;
@@ -49,7 +54,9 @@ export function AgentProfileHero({
     >
       <AgentAvatarEditor
         appearance={identity.appearance}
+        hasBody={identity.hasBody}
         label={identity.label}
+        looksInUse={identity.looksInUse}
         name={identity.name}
         onSave={appearance => onSave({ appearance })}
         provider={identity.provider}

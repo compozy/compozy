@@ -542,6 +542,48 @@ func TestPermissionWaitResolution(t *testing.T) {
 }
 
 func TestTriagePolicy(t *testing.T) {
+	t.Run("Should keep deny-all through triage startup and read requests [UT-011]", func(t *testing.T) {
+		t.Parallel()
+		opts, err := constrainTriageStart(
+			StartOpts{
+				ProviderName:     "codex",
+				Permissions:      compozyconfig.PermissionModeDenyAll,
+				CheckInTools:     true,
+				PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opts.Permissions != compozyconfig.PermissionModeDenyAll || opts.CheckInTools {
+			t.Fatalf("triage level=%s tools=%v", opts.Permissions, opts.CheckInTools)
+		}
+		policy, err := newPermissionPolicy(opts.Permissions, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &AgentProcess{executionPolicy: ExecutionPolicyTriage, permissions: policy}
+		active := beginObservedPrompt(t, p)
+		response, err := p.resolvePermissionRequest(
+			t.Context(),
+			acpsdk.RequestPermissionRequest{
+				ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
+				},
+			},
+			"provider",
+		)
+		if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "reject" {
+			t.Fatalf("read response=%+v error=%v", response, err)
+		}
+		_, err = p.interceptProviderNativeTool(t.Context(), ToolExecutionRequest{ToolID: "Read", ReadOnly: true})
+		if !errors.Is(err, ErrPermissionDenied) {
+			t.Fatalf("read error=%v", err)
+		}
+		drainObservedPrompt(p, active)
+	})
 	// Invariant: mode updates use the effective runtime and unsafe updates fence later prompts.
 	// Owner: ACP session mode guard; canonical suite: TestTriagePolicy.
 	for _, tc := range []struct {

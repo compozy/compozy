@@ -244,7 +244,7 @@ func (h *BaseHandlers) credentialFilter(c *gin.Context, agent bool) (credential.
 	}
 	f := credential.Filter{Session: c.Query("session"), Status: c.Query("status"), Limit: 100}
 	if caller.SessionID != "" &&
-		(c.Query("all_profiles") == "true" || f.Session != "" && f.Session != caller.SessionID) {
+		(c.Query("all_profiles") == trueValue || f.Session != "" && f.Session != caller.SessionID) {
 		RespondCredentialError(c, credential.ErrNotFound)
 		return f, false
 	}

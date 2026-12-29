@@ -1066,6 +1066,12 @@ func TestMobileSessionOptionsAgents(t *testing.T) {
 					Name: "pinned", DisplayName: "Ledger", Provider: "codex", Model: "gpt-5.6-sol",
 					ReasoningEffort: "high", Appearance: face, Prompt: "Keep the ledger.",
 				}},
+				{Def: compozyconfig.AgentDef{Name: "bolt", Prompt: "Help.", Appearance: map[string]any{
+					"version": 1, "avatar": "character", "character": "robots/bolt",
+				}}},
+				{Def: compozyconfig.AgentDef{Name: "tinted", Prompt: "Help.", Appearance: map[string]any{
+					"version": 1, "avatar": "character", "character": "robots/bolt", "color": "#123456",
+				}}},
 				{Def: compozyconfig.AgentDef{Name: "inherits", Prompt: "Help."}},
 			}, nil
 		},
@@ -1080,6 +1086,16 @@ func TestMobileSessionOptionsAgents(t *testing.T) {
 	for _, agent := range payload.Agents {
 		agents[agent.Name] = agent
 	}
+
+	t.Run("Should send each character with its selected or catalog color", func(t *testing.T) {
+		t.Parallel()
+		for name, color := range map[string]string{"bolt": "#4f8fe0", "tinted": "#123456"} {
+			look := agents[name].Appearance
+			if look["avatar"] != "character" || look["character"] != "robots/bolt" || look["color"] != color {
+				t.Errorf("%s appearance = %#v, want robots/bolt with %s", name, look, color)
+			}
+		}
+	})
 
 	t.Run("Should report the face and the runtime that the definition names", func(t *testing.T) {
 		t.Parallel()

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -40,8 +41,9 @@ func (h *BaseHandlers) StreamSessionCatalog(c *gin.Context) {
 		}
 		return
 	}
-	// Phones use the stream for refreshes only. A phone must not acknowledge an operator notice.
-	scope.ExcludeOperatorNotifications = MobileRequest(c.Request.Context())
+	// A background stream from another computer cannot acknowledge operator notices.
+	principal, remote := remotehost.PrincipalFromContext(c.Request.Context())
+	scope.ExcludeOperatorNotifications = remote && (!principal.Browser || principal.Mobile())
 	events, cancel, err := subscriber.SubscribeSessionCatalogEvents(c.Request.Context(), scope)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
@@ -94,6 +96,13 @@ func (h *BaseHandlers) streamSessionCatalogEvents(
 		case event, open := <-events:
 			if !open {
 				return
+			}
+			if event.Name == session.CatalogEventNameMessage {
+				if err := h.writeCatalogMessage(c, writer, actor, event); err != nil {
+					h.logSSEWriteFailure(contract.SessionMessageEvent, err)
+					return
+				}
+				continue
 			}
 			if event.Name == session.CatalogEventNameMCPAuthGrantRejected && !actor.Operator {
 				continue

@@ -252,7 +252,7 @@ These are the frontmatter fields accepted by the current `internal/config` parse
 | `display_name`        | string                      | no       | readable form of `name`                                  | Up to 80 characters after trimming. See [Identity and kind](#identity-and-kind).                                                                                                                                                                                                                                        |
 | `description`         | string                      | no       | empty                                                    | Up to 280 characters.                                                                                                                                                                                                                                                                                                   |
 | `kind`                | string                      | no       | `on_demand`                                              | `on_demand` or `always_on`. It is fixed at creation.                                                                                                                                                                                                                                                                    |
-| `appearance`          | object                      | no       | generated face                                           | Versioned avatar. See [Identity and kind](#identity-and-kind).                                                                                                                                                                                                                                                          |
+| `appearance`          | object                      | no       | see below                                                | Versioned avatar. See [Identity and kind](#identity-and-kind).                                                                                                                                                                                                                                                          |
 | `provider`            | string                      | no       | `defaults.provider`                                      | Provider ID such as `claude`, `codex`, or a custom configured provider. Required at resolution time unless `defaults.provider` is set.                                                                                                                                                                                  |
 | `command`             | string                      | no       | provider `command`                                       | Overrides the provider launch command for this agent. Parsed with shell-style quoting, but launched without a shell.                                                                                                                                                                                                    |
 | `model`               | string                      | no       | `defaults.model`, then provider `models.default`         | Exact model preference. After ACP session creation/load, CompozyOS applies it through the advertised model option and never aliases or falls back from an unknown ID.                                                                                                                                                   |
@@ -510,7 +510,16 @@ agent-scoped tombstone list.
 
 ## Identity and kind
 
-Agent identity is optional frontmatter. Existing files remain valid without being rewritten:
+Agent identity is optional frontmatter. Existing files remain valid.
+
+Open an agent or create one. Select its head to choose a character and color, a generated face, an icon or an emoji.
+For an always-on agent, choose a body and its color separately. Preview the six poses before you save.
+The same head appears in lists, tabs, notifications and the phone app. Only the chooser and [Map](/docs/sessions) show the body.
+
+New agents receive an unused character when possible. If all characters are in use, CompozyOS selects the least common one.
+A new always-on agent also receives a random body. Existing agents keep their heads. Their names determine the default body.
+
+Use this example in `AGENT.md` or pass its `appearance` object to `compozy__agent_create`.
 
 ```yaml
 ---
@@ -520,10 +529,11 @@ description: Watches issues and proposes the next step
 kind: always_on
 appearance:
   version: 1
-  avatar: generated
-  seed: triage
-  generation: 1
-  color: "#7c5cff"
+  avatar: character
+  character: robots/bolt
+  body:
+    id: rides/saucer
+    color: "#e0a458"
 ---
 Watch issues and propose the next step.
 ```
@@ -535,12 +545,12 @@ A request with the old value `stays_on` fails with `agent_kind_invalid`:
 A saved `AGENT.md` with `kind: stays_on` still loads as `always_on`. CompozyOS changes the value in the
 file when it can, and logs a warning when it cannot. Use `always_on` in every discovery root.
 Display names allow 80 characters after trimming; descriptions allow 280. Blank display names use
-the humanized slug. Appearance supports `generated` (seed and generation), `icon` (a Lucide slug),
-or `emoji` (one emoji), with a `#rrggbb` color. An icon or emoji sits on a tinted plate unless
-`background: none` draws it alone in its color. Omitted appearance resolves from the slug at read time,
-except the built-in `general` agent, which draws a gray `sparkles` icon without a plate. The on-demand agents
-that ship with CompozyOS's built-in extensions use gray icons without a plate too; always-on agents,
-bundled or not, keep their generated face:
+the humanized slug. Character and body colors are optional. Use `#rrggbb` to override either color.
+An unknown character uses the default face. An unknown body uses the name of the agent.
+Each fallback preserves the other valid part and leaves the file unchanged.
+
+Existing `generated` faces use a seed, generation and color. Use a Lucide slug for `icon` or one emoji for `emoji`.
+Set `background: none` to remove the colored plate. The built-in `general` agent uses a gray `sparkles` icon without a plate.
 
 ```yaml
 appearance:

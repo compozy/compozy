@@ -276,7 +276,7 @@ func seedPixMonitor(ctx context.Context, db *globaldb.GlobalDB, state *scenario)
 			ID: pixRefundsMonitorID, SessionID: sessionPixRefundsID, Kind: monitor.KindPullRequest,
 			Description: "Wake when the checks on #485 change", Branch: pixRefundsBranch,
 			Status: monitor.StatusFired, CreatedAt: created, DeadlineAt: created.Add(6 * time.Hour),
-			FiredAt: fired, Reason: monitor.ReasonPullRequestChanged, FireCount: 1, LastFiredAt: fired,
+			FiredAt: fired, Reason: monitor.ReasonPullRequestChanged, FireCount: 1, LastFiredAt: new(fired),
 		},
 		WorkspaceID: record.ID, ProfileID: store.DefaultProfileID, Timeout: 6 * time.Hour,
 		RepoKey: northstarRepoKey, Version: clock.Now().UnixNano(),

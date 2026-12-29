@@ -87,9 +87,8 @@ func (h *BaseHandlers) updateAgentInstanceDailyBudget(
 	if err != nil {
 		slog.WarnContext(ctx, "api: committed daily budget update without refreshed status",
 			"instance_id", instance.ID, "error", err)
-		payload = AgentInstancePayload(instance)
+		payload = fallbackAgentInstancePayload(instance)
 		payload.Sources = []heartbeat.HeartbeatSourceStatus{}
-		payload.ResolvedAppearance = map[string]any{}
 		if configured {
 			payload.DailyBudget = &contract.AgentInstanceDailyBudgetLimits{Tokens: limits.Tokens, USD: limits.USD}
 		}

@@ -171,6 +171,20 @@ type InputPreSubmitPayload struct {
 	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
 }
 
+/*
+InteractionResolver names the agent that decided an interaction, with the names of that moment.
+It never holds a device ID. It contains only Hidden when the viewer cannot read the agent.
+*/
+type InteractionResolver struct {
+	Kind         string `json:"kind,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
+}
+
 // IssueSeverity classifies one extension-package validation issue.
 type IssueSeverity string
 
@@ -224,10 +238,4 @@ type JobTaskConfig struct {
 type JobTaskOwnership struct {
 	Kind string `json:"kind,omitempty"`
 	Ref  string `json:"ref,omitempty"`
-}
-
-type JournalDetail struct {
-	Action     string `json:"action,omitempty"`
-	TargetRole string `json:"target_role,omitempty"`
-	TargetName string `json:"target_name,omitempty"`
 }

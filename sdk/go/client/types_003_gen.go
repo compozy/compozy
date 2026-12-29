@@ -228,6 +228,12 @@ type AgentProbeHealthPayload struct {
 	DurationMS int64     `json:"duration_ms"`
 }
 
+// AgentReachResponse is a daemon API value.
+type AgentReachResponse struct {
+	Protocol string `json:"protocol"`
+	Nonce    string `json:"nonce"`
+}
+
 // AgentRef is a daemon API value.
 type AgentRef struct {
 	SessionID string `json:"session_id"`
@@ -255,6 +261,7 @@ type AgentSessionMetricsPayload struct {
 
 // AgentSessionPayload is a daemon API value.
 type AgentSessionPayload struct {
+	StartedBy *SessionStartedBy      `json:"started_by,omitempty"`
 	ID        string                 `json:"id"`
 	Name      string                 `json:"name,omitempty"`
 	Type      Type                   `json:"type,omitempty"`
@@ -421,25 +428,4 @@ type AgentSoulHistoryResponse struct {
 type AgentSoulMutationResponse struct {
 	Soul     AgentSoulPayload         `json:"soul"`
 	Revision AgentSoulRevisionPayload `json:"revision"`
-}
-
-// AgentSoulPayload is a daemon API value.
-type AgentSoulPayload struct {
-	AgentName        string                             `json:"agent_name,omitempty"`
-	Enabled          bool                               `json:"enabled"`
-	Present          bool                               `json:"present"`
-	Active           bool                               `json:"active"`
-	Valid            bool                               `json:"valid"`
-	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
-	SnapshotID       string                             `json:"snapshot_id,omitempty"`
-	RevisionID       string                             `json:"revision_id,omitempty"`
-	Digest           string                             `json:"digest,omitempty"`
-	SourcePath       string                             `json:"source_path,omitempty"`
-	Frontmatter      AgentSoulFrontmatterPayload        `json:"frontmatter"`
-	Body             string                             `json:"body,omitempty"`
-	Truncated        bool                               `json:"truncated,omitempty"`
-	Limits           AuthoredContextLimitsPayload       `json:"limits"`
-	ConfigProvenance AgentSoulConfigProvenancePayload   `json:"config_provenance"`
-	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
 }

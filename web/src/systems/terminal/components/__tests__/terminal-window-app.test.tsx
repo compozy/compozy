@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { terminalStoreLogic } from "../../stores/terminal-store";
 import { useTerminalScopeCleanup } from "../../hooks/use-terminal-scope-cleanup";
+import { terminalOpenedByLabel, terminalRemoteOwner } from "../../lib/terminal-owner";
 import { terminalScopeKey } from "../../lib/terminal-scope-key";
 
 import * as terminalAPI from "../../adapters/terminal-api";
@@ -20,6 +21,7 @@ import {
   MAKE_GATE_TERMINAL,
   PASSWORD_REQUEST,
   PSQL_TERMINAL,
+  REMOTE_AGENT_TERMINAL,
   SSH_STAGING_TERMINAL,
   TERMINAL_FIXTURES,
   TERMINAL_FIXTURES_AT_CAP,
@@ -1444,6 +1446,24 @@ describe("TerminalWindowApp — owner", () => {
     // Without an owner the folder has the room.
     view.rerender(<TerminalHeader {...head} narrow owner={undefined} />);
     expect(screen.getByTestId("terminal-directory")).toBeInTheDocument();
+  });
+
+  it("Should name the agent and computer that opened the terminal, with a link only when it opens", async () => {
+    const onOpen = vi.fn();
+    const owner = {
+      title: "Cut the release",
+      openedBy: terminalOpenedByLabel(terminalRemoteOwner(REMOTE_AGENT_TERMINAL)!, "en"),
+    };
+    const view = renderTerminalWindow(
+      <TerminalHeader owner={{ ...owner, onOpen }} terminal={REMOTE_AGENT_TERMINAL} />
+    );
+    const name = "Opened by release-lead on Mac Studio";
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect(onOpen).toHaveBeenCalledOnce();
+
+    view.rerender(<TerminalHeader owner={owner} terminal={REMOTE_AGENT_TERMINAL} />);
+    expect(screen.getByTestId("terminal-owner")).toHaveTextContent(name);
+    expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("Should keep a recording in a narrow head before the folder and the session title", () => {

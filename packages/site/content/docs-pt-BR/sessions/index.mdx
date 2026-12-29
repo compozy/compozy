@@ -22,6 +22,21 @@ A umask do daemon pode restringir os dois modos. Outros usuários locais com ace
 Para outros arquivos privados, inicie o daemon com a umask `077` ou crie os arquivos com o modo `0600` antes.
 O ACP preserva as permissões dos arquivos existentes. Uma alteração na umask afeta apenas arquivos novos.
 
+## Encontre uma sessão no mapa
+
+Abra **Sessões → Mapa**. Cada computador ocupa um lugar com nome e contagens por estado.
+Escolha **Escritórios**, **Cidade** ou **Ilhas**. O CompozyOS mantém o estilo escolhido. As sessões e ações são as mesmas.
+
+- Selecione um personagem para abrir a sessão ao lado do mapa. Uma coroa identifica o líder. Linhas ligam líderes às sessões filhas.
+- Siga as setas de mensagens, respostas e arquivos do último minuto. Um número agrupa entregas repetidas.
+- Selecione o contador **precisam de você** para percorrer os pedidos. Responda a perguntas curtas e aprovações no mapa.
+  Abra a sessão para texto livre, formulários ou mais de três opções. A resposta vai para o computador da sessão.
+- Selecione **+N** para ver as sessões filhas agrupadas. Sessões com falha ou que precisam de você continuam visíveis.
+
+Computadores offline mostram o último contato. Reconecte antes de responder. Se um catálogo falhar, tente novamente naquele computador.
+Use Tab entre famílias, as setas dentro de uma família, Enter para abrir e Esc para voltar.
+Em telas estreitas, use o paginador para mudar de computador.
+
 ## Como começar sem um projeto
 
 Execute `compozy session new --user --agent general` para começar no escopo do usuário do seu perfil. A opção `--workspace @user` seleciona o mesmo escopo, inclusive nas ferramentas nativas de sessão. As sessões desse escopo usam `[user_scope] work_dir` (seu diretório pessoal por padrão) sem registrar um projeto. Elas aceitam prompts, retomada, forks e sessões filhas. O escopo do usuário não oferece worktrees.
@@ -213,7 +228,7 @@ Arraste a borda entre a barra lateral de sessões e a conversa para dar mais esp
 
 ## Como ver as sessões por computador
 
-Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista e Kanban**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
+Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista | Kanban | Mapa**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
 
 Com **Todos os computadores** selecionado, abra **Opções de visualização** e escolha uma disposição em **Computadores**.
 
@@ -260,7 +275,7 @@ compozy workspace reorder web-app checkout-api   # pin the root order
 compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
 ```
 
-Agentes com a permissão `workspace_access: unrestricted` usam `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
+A [política de acesso a Todos os projetos](/docs/sessions/permissions#cross-workspace-access) se aplica a `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
 
 ### Totais de sessões
 

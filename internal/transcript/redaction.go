@@ -55,7 +55,8 @@ func RedactAgentEvent(event acp.AgentEvent) acp.AgentEvent {
 	redacted.Action = redactStructuralString(event.Action)
 	redacted.Resource = redactStructuralString(event.Resource)
 	redacted.Decision = redactStructuralString(event.Decision)
-	redacted = redacted.WithResolvedBy(redactStructuralString(event.ResolvedByValue()))
+	redacted = redacted.WithResolvedBy(redactStructuralString(event.ResolvedByValue())).
+		WithResolver(store.SanitizeInteractionResolver(event.Resolver()))
 	redacted.Error = redactDisplayString(event.Error)
 	redacted.Failure = redactSessionFailure(event.Failure)
 	redacted.ProviderError = redactProviderError(event.ProviderError)
@@ -102,6 +103,7 @@ func redactCanonicalPayload(payload *canonicalEventPayload) {
 	payload.Resource = redactStructuralString(payload.Resource)
 	payload.Decision = redactStructuralString(payload.Decision)
 	payload.ResolvedBy = redactStructuralString(payload.ResolvedBy)
+	payload.Resolver = store.SanitizeInteractionResolver(payload.Resolver)
 	payload.Error = redactDisplayString(payload.Error)
 	payload.Failure = redactSessionFailure(payload.Failure)
 	payload.ProviderError = redactProviderError(payload.ProviderError)

@@ -90,6 +90,6 @@ func (h *BaseHandlers) SessionTranscriptTool(c *gin.Context) {
 		return
 	}
 	entries := []transcript.Entry{{Message: transcript.UIMessage{Parts: []transcript.UIMessagePart{detail.Part}}}}
-	detail.Part = transcriptEntriesFor(ctx, entries)[0].Message.Parts[0]
+	detail.Part = transcriptEntriesFor(ctx, sessionID, entries)[0].Message.Parts[0]
 	c.JSON(http.StatusOK, detail)
 }

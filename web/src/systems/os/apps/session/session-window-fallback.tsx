@@ -7,6 +7,7 @@ import {
 
 import { SESSION_EMPTY_PATH } from "../../lib/app-catalog";
 import type { OsWindowRoute } from "../../lib/os-types";
+import { SessionMapSkeleton } from "./session-map-skeleton";
 import { SessionWindowSkeletonShape } from "./session-window-skeleton-shape";
 
 /**
@@ -18,6 +19,7 @@ import { SessionWindowSkeletonShape } from "./session-window-skeleton-shape";
 export function SessionWindowFallback({ route }: { route: OsWindowRoute }) {
   const { view } = useSessionWindowViewState();
   if (view === "kanban") return <SessionsBoardSkeleton />;
+  if (view === "map") return <SessionMapSkeleton />;
 
   return (
     <SessionWindowSkeletonShape

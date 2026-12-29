@@ -17,8 +17,6 @@ import {
   agentAddablePlaces,
   agentNowLine,
   agentOverallState,
-  agentPausePlain,
-  agentPauseShort,
   agentPulse,
   agentPulseEnd,
   agentAlwaysOn,
@@ -28,6 +26,7 @@ import {
   matchesAgentFilters,
   matchesAgentFocus,
 } from "../agent-team";
+import { agentPausePlain, agentPauseShort, agentPauseTitle } from "../agent-pause-copy";
 
 const build = (items = teamItems(), instances = teamInstances()) =>
   buildAgentTeam({ items, instances, workspaces: TEAM_WORKSPACES });
@@ -60,6 +59,16 @@ describe("agentPausePlain", () => {
     });
     expect(agentPausePlain(instance)).toBe("It took 40 steps without you.");
     expect(agentPauseShort(instance)).toBe("Took 40 steps without you");
+  });
+
+  it("Should name another agent as the cause, and no failed heartbeats", () => {
+    const instance = agentInstanceFixture({ pause_reason: "agent" });
+    expect(agentPauseTitle("agent")).toBe("Another agent paused it");
+    expect(agentPauseShort(instance)).toBe("Another agent paused it");
+    expect(agentPausePlain(instance)).toBe(
+      "Its heartbeats wait until you or another agent resumes it."
+    );
+    expect(agentPauseTitle("agent", "pt-BR")).toBe("Outro agente pausou este agente");
   });
 });
 

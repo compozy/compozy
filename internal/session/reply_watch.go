@@ -34,6 +34,7 @@ type ReplyWatchService interface {
 const replyNoText = "(no reply text)"
 
 type replyWatchService struct {
+	remote        remoteReplies
 	lifecycleMu   sync.Mutex
 	cancel        context.CancelFunc
 	sweepDone     chan struct{}
@@ -63,7 +64,8 @@ func NewReplyWatchService(
 		return nil, errors.New("session: reply watches require store and manager")
 	}
 	service := &replyWatchService{
-		store: db, manager: manager, sweepInterval: replyWatchSweepInterval, markerTimeout: defaultLifecycleTimeout,
+		remote: newRemoteReplies(db),
+		store:  db, manager: manager, sweepInterval: replyWatchSweepInterval, markerTimeout: defaultLifecycleTimeout,
 	}
 	for _, opt := range opts {
 		opt(service)
@@ -122,12 +124,14 @@ func (s *replyWatchService) reconcileArmed(ctx context.Context, w store.ReplyWat
 		return nil
 	}
 	id := w.ID
-	sender, err := s.manager.StoredStatus(ctx, w.SenderSessionID)
-	if errors.Is(err, ErrSessionNotFound) || (err == nil && sender.ArchivedAt != nil) {
-		return s.abandon(ctx, id, "sender_gone")
-	}
-	if err != nil {
-		return err
+	if w.Role != store.ReplyWatchRoleRemote {
+		sender, err := s.manager.StoredStatus(ctx, w.SenderSessionID)
+		if errors.Is(err, ErrSessionNotFound) || (err == nil && sender.ArchivedAt != nil) {
+			return s.abandon(ctx, id, "sender_gone")
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if pass == replyWatchEvent && s.replyWatchExpired(w, s.manager.now()) {
 		return s.expire(ctx, w)
@@ -412,6 +416,9 @@ func (s *replyWatchService) OnSenderGone(ctx context.Context, sender string) err
 		return nil
 	}
 	defer finish()
+	if err := s.closeSenderCollectors(ctx, sender); err != nil {
+		return err
+	}
 	rows, err := s.store.ListReplyWatches(ctx, store.ReplyWatchFilter{SenderSessionID: sender})
 	if err != nil {
 		return err
@@ -442,6 +449,7 @@ func (s *replyWatchService) Recover(ctx context.Context) error {
 		return nil
 	}
 	defer finish()
+	s.sweepRemoteReplies(ctx)
 	s.drainReplyMarkers(ctx, "")
 	if err := s.store.SupersedeReplyWatchFollowUps(ctx, ""); err != nil {
 		return err

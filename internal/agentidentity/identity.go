@@ -43,7 +43,7 @@ type ResolveOptions struct {
 // Caller is a validated agent-session caller and its actor context.
 type Caller struct {
 	Credentials Credentials
-	Session     SessionSnapshot
+	Session     *SessionSnapshot
 	Actor       actorpkg.Context
 }
 
@@ -91,7 +91,7 @@ func Resolve(ctx context.Context, opts ResolveOptions) (Caller, error) {
 
 	return Caller{
 		Credentials: creds,
-		Session:     snapshot,
+		Session:     &snapshot,
 		Actor:       actor,
 	}, nil
 }

@@ -1,6 +1,14 @@
 import { deriveDecidedPermissionRequestIds, derivePendingPermissions } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../../lib/session-pending-interactions";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ThreadMessage } from "@assistant-ui/react";
@@ -26,6 +34,7 @@ import {
   answerSessionClarification,
   fetchSessionClarifications,
 } from "../../adapters/session-clarification-api";
+import { usePermissionDock } from "../../hooks/use-permission-dock";
 import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
@@ -215,6 +224,33 @@ describe("SessionDecisionDock", () => {
     expect(screen.queryByTestId("permission-dock-meta")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["a terminal command", "compozy__terminal_exec", { command: "make", args: ["deploy"] }],
+    ["a command of another tool", "Bash", { command: "make deploy" }],
+  ])("Should show the environment of %s and name what is protected", (_name, title, input) => {
+    renderDock({
+      messages: [
+        permissionMessage("req-env", {
+          title,
+          resource: "make deploy",
+          raw: {
+            tool_input: {
+              ...input,
+              risk: "ordinary",
+              env: { STAGE: "production", TOKEN: "[REDACTED]" },
+            },
+          },
+        }),
+      ],
+    });
+
+    const parameters = screen.getByTestId("approval-parameters");
+    expect(parameters).toHaveTextContent(/env\.STAGE\s*production/);
+    expect(parameters).toHaveTextContent(/env\.TOKEN\s*protected/);
+    expect(parameters).not.toHaveTextContent("REDACTED");
+    expect(screen.getByTestId("permission-allow-once")).toBeInTheDocument();
+  });
+
   it("Should offer no remembered decision for the fixed irreversible set", () => {
     renderDock({
       messages: [
@@ -246,6 +282,53 @@ describe("SessionDecisionDock", () => {
     fireEvent.keyDown(document.body, { key: "2" });
     fireEvent.keyDown(document.body, { key: "4" });
     expect(approveSession).not.toHaveBeenCalled();
+  });
+
+  it("Should ask for the place and the action of a reach question in one prompt", async () => {
+    renderDock({
+      messages: [
+        permissionMessage("req-reach", {
+          title: "coder wants to work in @user",
+          resource: "coder wants to work in @user",
+          raw: {
+            tool_id: "compozy__terminal_exec",
+            options: ["allow-once", "allow-session", "reject-always"].map(decision => ({
+              decision,
+              option_id: decision,
+            })),
+            tool_input: {
+              agent: "coder",
+              place: "@user",
+              target_workspace_id: "@user",
+              tool_id: "compozy__terminal_exec",
+              action: { command: "git", args: ["status"], cwd: "~/dev/web" },
+            },
+          },
+        }),
+      ],
+    });
+
+    expect(screen.getByTestId("permission-dock-title")).toHaveTextContent(
+      "coder wants to work in User scope"
+    );
+    expect(screen.getByTestId("permission-dock")).toHaveTextContent("git status");
+    // The daemon sends no classification with the action, so the dock claims none.
+    expect(screen.queryByTestId("terminal-approval-irreversible")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("permission-allow-always")).not.toBeInTheDocument();
+    expect(screen.getByTestId("permission-allow-once")).toBeInTheDocument();
+    expect(screen.getByTestId("permission-allow-session")).toHaveTextContent(
+      "Allow for this session"
+    );
+    expect(screen.getByTestId("permission-reject-always")).toHaveTextContent("Reject");
+
+    fireEvent.keyDown(document.body, { key: "5" });
+    await waitFor(() => {
+      expect(approveSession).toHaveBeenCalledWith(WORKSPACE_ID, SESSION_ID, {
+        request_id: "req-reach",
+        turn_id: "turn-001",
+        decision: "allow-session",
+      });
+    });
   });
 
   it("Should say why an unreadable command always asks", () => {
@@ -454,6 +537,39 @@ describe("SessionDecisionDock", () => {
       expect(screen.queryByTestId("permission-dock-count")).not.toBeInTheDocument();
     }
   );
+
+  // Invariant (UT-019, safety invariant 13): the decision goes to the computer of the session,
+  // never to the computer of the window. The window here is local.
+  it("Should send a decision to the computer that the caller names", async () => {
+    const [permission] = derivePendingPermissions([permissionMessage("req-1")]);
+    if (!permission) throw new Error("the fixture has no pending permission");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(
+      () =>
+        usePermissionDock({
+          permission,
+          sessionId: SESSION_ID,
+          workspaceId: WORKSPACE_ID,
+          computerId: "cmp_studio",
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    act(() => result.current.decide("allow-once"));
+
+    await waitFor(() => expect(result.current.isResolved).toBe(true));
+    expect(approveSession).toHaveBeenCalledExactlyOnceWith(
+      WORKSPACE_ID,
+      SESSION_ID,
+      { request_id: "req-1", turn_id: "turn-001", decision: "allow-once" },
+      undefined,
+      "cmp_studio"
+    );
+  });
 
   it("Should decide on digit keys 1–4, with key 4 firing while the menu is closed", async () => {
     renderDock({ messages: [permissionMessage("req-1")] });

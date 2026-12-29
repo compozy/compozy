@@ -72,6 +72,10 @@ func (m *Manager) ReplacePendingInput(
 	if err != nil {
 		return PendingInput{}, err
 	}
+	author, err := m.mutationAuthor(ctx, session.ID, entryID, &opts.MessageID, &opts.IdempotencyKey)
+	if err != nil {
+		return PendingInput{}, err
+	}
 	request := promptRequest{target: session.ID, authoredMessage: opts.Text}
 	if opts.AllowCommands {
 		if err := m.preparePromptSkillInvocations(ctx, &request); err != nil {
@@ -90,6 +94,7 @@ func (m *Manager) ReplacePendingInput(
 		opts.IdempotencyKey,
 		request.skillInvocations,
 		inputqueue.MentionAdmission{
+			Origin: author.Origin, SenderKey: author.SenderKey,
 			Mentions: request.mentions, HumanIngress: request.humanIngress, AppIngress: request.appIngress,
 		},
 	)
@@ -130,6 +135,10 @@ func (m *Manager) PromotePendingInputToSteer(
 func (m *Manager) promoteSteeringInput(
 	ctx context.Context, session *Session, entryID string, opts PromotePendingInputOpts,
 ) (SendPromptResult, error) {
+	author, err := m.mutationAuthor(ctx, session.ID, entryID, &opts.MessageID, &opts.IdempotencyKey)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
 	targetTurnID := strings.TrimSpace(opts.ExpectedTurnID)
 	request, err := m.prepareSteeringPromotion(ctx, session.ID, opts)
 	if err != nil {
@@ -143,7 +152,7 @@ func (m *Manager) promoteSteeringInput(
 		targetTurnID,
 		opts.MessageID,
 		opts.IdempotencyKey,
-		request.skillInvocations,
+		request.skillInvocations, author.SenderKey,
 	)
 	if err != nil {
 		return SendPromptResult{}, err
@@ -177,6 +186,7 @@ func (m *Manager) promoteSteeringInput(
 		opts.IdempotencyKey,
 		request.skillInvocations,
 		inputqueue.MentionAdmission{
+			Origin: author.Origin, SenderKey: author.SenderKey,
 			Mentions: request.mentions, HumanIngress: request.humanIngress, AppIngress: request.appIngress,
 		},
 	)

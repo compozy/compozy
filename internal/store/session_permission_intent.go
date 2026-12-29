@@ -2,6 +2,28 @@ package store
 
 import "slices"
 
+// EffectivePathsMode resolves a missing marker for one row. Session rows use zero depth.
+// Only instance rows use the instance depth, independently of the session lineage.
+func EffectivePathsMode(
+	mode PermissionIntent,
+	kind LineageKind,
+	sessionType string,
+	instanceDepth int,
+) PermissionIntent {
+	if mode != "" {
+		return mode
+	}
+	if kind == LineageKindSpawn || NormalizeSessionType(sessionType) == sessionTypeSpawned || instanceDepth > 0 {
+		return PermissionList
+	}
+	return PermissionInherit
+}
+
+// ConfinedToPaths treats an unresolved policy as a limit, including an empty list.
+func (p SessionPermissionPolicy) ConfinedToPaths() bool {
+	return p.WorkspacePathsMode != PermissionInherit
+}
+
 // DecodeIntent translates pre-marker rows without consulting another session.
 func DecodeIntent(policy SessionPermissionPolicy, kind LineageKind, sessionType string) SessionPermissionPolicy {
 	return withPermissionIntent(NormalizeSessionPermissionPolicy(policy), kind, sessionType)
@@ -12,6 +34,7 @@ func withPermissionIntent(
 	kind LineageKind,
 	sessionType string,
 ) SessionPermissionPolicy {
+	policy.WorkspacePathsMode = EffectivePathsMode(policy.WorkspacePathsMode, kind, sessionType, 0)
 	sessionType = NormalizeSessionType(sessionType)
 	delegated := kind == LineageKindSpawn || sessionType == sessionTypeSpawned || sessionType == "coordinator"
 	if policy.MCPServersMode == "" {
@@ -32,6 +55,7 @@ func withPermissionIntent(
 // DecodeInstanceCeilingIntent uses depth because legacy ceilings cleared materialization flags.
 func DecodeInstanceCeilingIntent(policy SessionPermissionPolicy, depth int) SessionPermissionPolicy {
 	policy = NormalizeSessionPermissionPolicy(policy)
+	policy.WorkspacePathsMode = EffectivePathsMode(policy.WorkspacePathsMode, LineageKindRoot, "", depth)
 	mode := PermissionInherit
 	if depth >= 1 {
 		mode = PermissionList

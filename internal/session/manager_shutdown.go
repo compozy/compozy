@@ -11,6 +11,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	defer m.bindMessageReceipts(nil)
 	m.catalogWorker.stop()
 	var shutdownErr error
 	if watches, ok := m.hostedMCP.(interface{ StopHostedWatches(context.Context) error }); ok {

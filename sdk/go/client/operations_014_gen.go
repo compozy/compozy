@@ -161,6 +161,16 @@ func (c *Client) FindFiles(ctx context.Context, params FindFilesParams) (*FileFi
 	return &out, nil
 }
 
+// FindRemoteReply Find a reply watch by request ID
+func (c *Client) FindRemoteReply(ctx context.Context, body RemoteReplyFindRequest) (*RemoteReplyFindResponse, error) {
+	path := "/api/remote/replies/find"
+	var out RemoteReplyFindResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // FindSessionFilesParams carries the path, query, and header parameters.
 type FindSessionFilesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -421,25 +431,4 @@ type GetAgentHeartbeatParams struct {
 	Name        string  `url:"name"`
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
-}
-
-// GetAgentHeartbeat Inspect the resolved Heartbeat policy for an agent definition
-func (c *Client) GetAgentHeartbeat(ctx context.Context, params GetAgentHeartbeatParams) (*HeartbeatPolicyPayload, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatPolicyPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

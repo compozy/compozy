@@ -12,6 +12,8 @@ import (
 // MentionAdmission is what admission verified for a replacement's authored text: its mentions and
 // whether the human operator authored it.
 type MentionAdmission struct {
+	Origin       json.RawMessage
+	SenderKey    string
 	Mentions     []mention.Mention
 	HumanIngress bool
 	AppIngress   bool

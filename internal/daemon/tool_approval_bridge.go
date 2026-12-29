@@ -97,6 +97,11 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	descriptor := toolApprovalDescriptor(call, view)
 	operationCall := call
 	operationCall.Input = toolspkg.ApprovalOperationInput(descriptor, call.Input)
+	// An operator call without a token already has its answer when the reach question showed this action.
+	if scope.Operator && strings.TrimSpace(call.ApprovalToken) == "" &&
+		b.consumeReachApproval(ctx, scope, request, toolID) {
+		return nil
+	}
 	if handled, err := b.consumeLocalToolApproval(ctx, scope, operationCall); handled {
 		if err == nil {
 			setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
@@ -114,31 +119,12 @@ func (b *toolApprovalBridge) RequestToolApproval(
 			return durableErr
 		}
 	}
-	if b == nil || b.sessions == nil {
-		return toolApprovalError(
-			toolID,
-			"tool approval channel is unreachable",
-			toolspkg.ReasonApprovalUnreachable,
-		)
+	if b.consumeReachApproval(ctx, scope, request, toolID) {
+		return nil
 	}
-	sessions := b.sessions()
-	if sessions == nil {
-		return toolApprovalError(
-			toolID,
-			"tool approval channel is unreachable",
-			toolspkg.ReasonApprovalUnreachable,
-		)
-	}
-	sessionID := strings.TrimSpace(call.SessionID)
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(scope.SessionID)
-	}
-	if sessionID == "" {
-		return toolApprovalError(
-			toolID,
-			"tool approval session is unavailable",
-			toolspkg.ReasonApprovalUnreachable,
-		)
+	sessions, sessionID, err := b.approvalSession(toolID, call.SessionID, scope.SessionID)
+	if err != nil {
+		return err
 	}
 	response, err := b.requestSessionToolApproval(
 		ctx, sessions, sessionID, providerToolCallID, call, descriptor, view, promptPolicy.remember,
@@ -152,6 +138,18 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
 	}
 	return err
+}
+
+// consumeReachApproval applies the answer of a reach question that showed the complete action.
+func (b *toolApprovalBridge) consumeReachApproval(
+	ctx context.Context, scope toolspkg.Scope, request *toolspkg.CallRequest, toolID toolspkg.ToolID,
+) bool {
+	if !toolspkg.ConsumeReachActionApproval(ctx, toolID) {
+		return false
+	}
+	setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
+	b.logToolApprovalApplied(ctx, scope, *request, "reach_question")
+	return true
 }
 
 // logToolApprovalApplied links decisions to dispatch outcomes without recording command input.
@@ -439,4 +437,32 @@ func toolApprovalRejectedError(id toolspkg.ToolID) error {
 		errors.Join(toolspkg.ErrToolApprovalRequired, errToolApprovalRejected),
 		toolspkg.ReasonApprovalRequired,
 	)
+}
+
+func (b *toolApprovalBridge) approvalSession(
+	toolID toolspkg.ToolID, callSession, scopeSession string,
+) (sessionPermissionRequester, string, error) {
+	var sessions sessionPermissionRequester
+	if b != nil && b.sessions != nil {
+		sessions = b.sessions()
+	}
+	if sessions == nil {
+		return nil, "", toolApprovalError(
+			toolID,
+			"tool approval channel is unreachable",
+			toolspkg.ReasonApprovalUnreachable,
+		)
+	}
+	sessionID := strings.TrimSpace(callSession)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(scopeSession)
+	}
+	if sessionID == "" {
+		return nil, "", toolApprovalError(
+			toolID,
+			"tool approval session is unavailable",
+			toolspkg.ReasonApprovalUnreachable,
+		)
+	}
+	return sessions, sessionID, nil
 }

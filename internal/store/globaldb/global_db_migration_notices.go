@@ -47,6 +47,27 @@ func (g *MigrationNoticeRepo) DismissMigrationNotice(ctx context.Context, key st
 	})
 }
 
+// RecordAgentReachNotice records the first decision. Later boots cannot reopen a dismissed notice.
+func (g *MigrationNoticeRepo) RecordAgentReachNotice(ctx context.Context, eligible bool, now time.Time) error {
+	return store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
+		return recordAgentReachNotice(ctx, sqlcgen.New(tx), eligible, now)
+	})
+}
+
+func recordAgentReachNotice(ctx context.Context, queries *sqlcgen.Queries, eligible bool, now time.Time) error {
+	params := sqlcgen.RecordAgentReachNoticeParams{
+		Key:       store.AgentReachNoticeKey,
+		CreatedAt: store.FormatTimestamp(now),
+	}
+	if !eligible {
+		params.DismissedAt = nullableTime(new(now))
+	}
+	if err := queries.RecordAgentReachNotice(ctx, params); err != nil {
+		return fmt.Errorf("store: record agent reach notice: %w", err)
+	}
+	return nil
+}
+
 func (g *MigrationNoticeRepo) RecordGatewayRemovalProfiles(ctx context.Context, count int, now time.Time) error {
 	return store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
 		return sqlcgen.New(tx).RecordGatewayRemovalProfiles(ctx, sqlcgen.RecordGatewayRemovalProfilesParams{

@@ -4,8 +4,8 @@ area: RT
 title: Attribute session messages across delivery and restart
 persona: Ada
 journey: J-15-operate-session-via-cli-api
-expected: Native agent messages retain daemon-stamped origin through direct, queue, steer, interrupt and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
-entry_points: compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
+expected: Native agent messages retain daemon-stamped origin through direct delivery, queue, steer and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
+entry_points: compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
 qa_status: untested
 bug_ids: none
 fix_status: not-applicable
@@ -15,6 +15,18 @@ evidence: internal/daemon/subagent_integration_test.go TestSessionMessageOriginD
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-reply; ET-web-session-message-card
 ---
+
+## Agent reach (2026-12-28)
+
+1. Send a native prompt from A to B on another computer. Save both request IDs and the returned message ID.
+2. Repeat with the same request IDs. Expect the same remote ID and one delivery on B.
+3. Inspect history and the provider input. Only the provider input adds the header with the sender session, agent and computer.
+4. Send an interrupt to a busy receiver. Expect steer. Verify a slash command remains text.
+5. Read B's receipts with `compozy session messages --limit 1`. Compare the native tool, HTTP and UDS with identical scope.
+6. Follow each cursor. Expect no text, duplicate or missing delivery. An inaccessible sender has only `hidden: true`.
+7. Repeat after restart. Compare a managed CLI call with a person’s call as in step 15 below.
+
+No manual walk for this change. CI coverage: Go integration `TestDaemonComputerAgentMessage`, `TestDaemonComputerAgentCLI` and Verify `TestSessionMessageTransportParity` and `TestSessionMessageCatalog`.
 
 ## Retained outline
 
@@ -119,12 +131,19 @@ Busy-target policy regression (#760)
     HTTP (429) and the native tool carry the same message: "Message rate limit reached: <limit>
     messages to session <id> within <window>. Retry after <d>, and send fewer, milestone-level
     messages." Other sends and sessions are unaffected; `-1` disables the budget.
-15. CLI origin: inside a managed session run `compozy session prompt <id> "hi"`; it stays operator
-    input and stderr prints the `--from-session auto` hint. With `--from-session auto` the receiver sees
-    A as sender, `--in-reply-to` links the card, and `--supersede` replaces the older queued prompt.
-    `--from-session auto` outside a managed session is refused, and so are `--in-reply-to` and
-    `--supersede` without `--from-session` (HTTP and the native tool return `invalid_request` for a
-    caller without an agent session).
+15. In managed session A, run `compozy session prompt <id> "hi"` without `--computer`.
+    Expect operator input and a warning on stderr about the next release and `--from-session auto`.
+    Repeat with `--from-session none`. Expect operator input without the warning.
+    With `--from-session auto`, verify that the receiver sees A.
+    Verify that `--in-reply-to` links the card and `--supersede` replaces the older queued prompt.
+    Both flags require a sender. HTTP and the native tool return `invalid_request` without an agent session.
+    Outside a managed session, verify that the CLI refuses `--from-session auto`.
+
+    From A, run `compozy session prompt <remote-id> --computer studio "hi"`.
+    Verify that the receiver sees A and its computer. Repeat with `--from-session auto`.
+    Verify that `--from-session none` and another session ID fail without delivery.
+    Refuse the native call and verify that no operator message arrives.
+    Repeat the original remote command from a person’s terminal. Expect operator input without a warning.
 16. Web: the queue strip shows "From {title}" with Steer and Remove; consecutive inbound cards from one
     sender collapse into "{title} · N messages"; a reply shows the "In reply" chip; a session in
     Needs attention shows its reason.

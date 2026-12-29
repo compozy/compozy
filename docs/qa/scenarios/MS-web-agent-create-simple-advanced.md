@@ -4,7 +4,7 @@ area: MS
 title: New agent is one screen, with Advanced as one fold
 persona: Dora
 journey: J-31
-expected: Opening New agent shows one screen on the `xl` dialog, never a stepper or Simple/Advanced tabs. The left column holds the avatar (Character, Icon or emoji with a Filled / No background choice that keeps the chosen color as the symbol's ink, Shuffle), Name, What it does, Instructions in `MarkdownEditor` with Watch issues, Review code and Fill with AI, then one Advanced fold. The side panel holds How it works (On-demand, Always-on), Where it works with search, Global and Decide later (Always-on only), Model with live catalog state, and a live preview. Typing a Name derives the Short name, editable under Advanced. A taken name shows before submit with a suggestion. A name with no valid characters opens Advanced. Closing with entered data asks to discard. Advanced holds the Short name, the Organize Group field, the permission cards, custom command and "What this agent is allowed to do"; an invalid value there opens the fold with the error in place, and a disabled primary never hides its cause. Submit errors render as a danger Alert. There is no MCP servers control, and the request never carries `mcp_servers`. An On-demand agent follows the menubar destination; an always-on agent is defined at the user level so any project can start it. Always-on with a place creates the agent, starts its first instance and returns to Sessions. Decide later, the instance limit and a provider that isn't signed in create it unstarted, each said before submitting. A failed start keeps the agent, reports it on the screen and offers Open agent.
+expected: Opening New agent shows one screen on the `xl` dialog, never a stepper or Simple/Advanced tabs. The left column holds the avatar, which opens the look chooser (a style step with the five character families, Blobs and Icon or emoji, then the character and its color, a Filled / No background choice for a symbol that keeps the chosen color as its ink, a Body tab for an always-on agent, and Random), Name, What it does, Instructions in `MarkdownEditor` with Watch issues, Review code and Fill with AI, then one Advanced fold. The side panel holds How it works (On-demand, Always-on), Where it works with search, Global and Decide later (Always-on only), Model with live catalog state, and a live preview. Typing a Name derives the Short name, editable under Advanced. A taken name shows before submit with a suggestion. A name with no valid characters opens Advanced. Closing with entered data asks to discard. Advanced holds the Short name, the Organize Group field, the permission cards, custom command and "What this agent is allowed to do"; an invalid value there opens the fold with the error in place, and a disabled primary never hides its cause. Submit errors render as a danger Alert. There is no MCP servers control, and the request never carries `mcp_servers`. An On-demand agent follows the menubar destination; an always-on agent is defined at the user level so any project can start it. Always-on with a place creates the agent, starts its first instance and returns to Sessions. Decide later, the instance limit and a provider that isn't signed in create it unstarted, each said before submitting. A failed start keeps the agent, reports it on the screen and offers Open agent.
 entry_points: web desktop shell → New agent (menubar, command palette, agent catalog, agent detail duplicate)
 qa_status: skipped
 bug_ids:
@@ -88,3 +88,18 @@ QA impact 2026-12-24: the names of the editor and of the place picker are not wa
 QA impact 2026-12-25 (visual polish): a refused create shows the title "Couldn't create this agent"
 above the reason. A name that is taken shows its message below the fields, and the name field stays
 in place. Not walked.
+
+QA impact 2026-12-28 (agent looks, S31): the avatar opens a chooser dialog in place of the popover, and
+the Shuffle button is gone. Check these points:
+
+- A new agent opens with a head that no other agent of the profile has. An always-on agent also has a
+  random body. A switch to On-demand takes the body away.
+- A head that another agent has shows a small person mark, and you can still pick it.
+- Orbit, Cyclops and Straw hat are not in the grids.
+- Escape or Done in the chooser goes back to the New agent screen with all the typed text.
+- The arrows move in each grid, and Tab goes to the pick of now.
+- On the page of an agent that exists, open the chooser and close it without a change: CompozyOS sends
+  no request. Pick another head: the body stays. Pick another body: the head and its color stay.
+- At 390 px the chooser is a sheet, and the preview stays at the top.
+
+Not walked.

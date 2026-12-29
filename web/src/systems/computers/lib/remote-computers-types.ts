@@ -1,5 +1,8 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
+
+import type { ComputerDevice } from "./computer-device";
+
 /**
  * Pure domain types and constant lookup tables for Remote Computers views and fixtures.
  */
@@ -191,7 +194,8 @@ export type ComputerPlatform =
   | "linux_arm64"
   | "windows_x86_64";
 
-export type ComputerIconKind = "laptop" | "desktop" | "server" | "gpu" | "windows";
+/** What the icon shows: the machine when the daemon knows it, else a plain sign for the platform. */
+export type ComputerIconKind = ComputerDevice | "laptop" | "desktop" | "linux" | "gpu" | "windows";
 
 export type ComputerRouteKind = "direct" | "ssh" | "cloud";
 
@@ -291,6 +295,10 @@ export interface ComputerFixture {
   name: string;
   platform: ComputerPlatform;
   iconKind: ComputerIconKind;
+  /** The machine. Absent for an older daemon, then `iconKind` comes from the platform. */
+  deviceKind?: ComputerDevice;
+  /** The machine in the words of its owner, for example "Mac Studio". */
+  model?: string;
   version: string;
   protocol: { min: number; max: number };
   status: ComputerStatus;
@@ -317,11 +325,19 @@ export type HostedRouteState = "ready" | "starting" | "unreachable" | "off";
 
 export interface LocalComputerFixture {
   id: "local";
+  /** The ID of this computer in the account. The records of other computers name it by this ID. */
+  accountId?: string;
   name: string;
+  /** The name of the machine. Only the map shows it, because there each computer has its own label. */
+  machineName?: string;
   /** True once this computer is linked to CompozyOS Cloud and can be renamed there. */
   linked?: boolean;
   platform: ComputerPlatform;
   iconKind: ComputerIconKind;
+  /** The machine. Absent for an older daemon, then `iconKind` comes from the platform. */
+  deviceKind?: ComputerDevice;
+  /** The machine in the words of its owner, for example "Mac Studio". */
+  model?: string;
   version: string;
   localRunAgents: boolean;
   activeLocalSessions: number;

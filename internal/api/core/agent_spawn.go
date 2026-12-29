@@ -51,7 +51,7 @@ func (h *BaseHandlers) AgentSpawn(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	worktreeTarget, err := h.resolveAgentSpawnWorktree(ctx, caller.Session, req)
+	worktreeTarget, err := h.resolveAgentSpawnWorktree(ctx, *caller.Session, req)
 	if err != nil {
 		h.respondError(c, statusForAgentSpawnWorktreeError(err), err)
 		return
@@ -95,7 +95,7 @@ func (h *BaseHandlers) AgentSpawn(c *gin.Context) {
 			payload.Prompt = SpawnPromptPayloadFromResult(result)
 		}
 	}
-	sessionPayload, err := h.sessionPayloadWithOptionalHealth(ctx, child.Info(), false)
+	sessionPayload, err := h.sessionPayloadForCaller(c, child.Info(), false)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return

@@ -7,6 +7,53 @@ import (
 	"time"
 )
 
+// Ref is a daemon API value.
+type Ref struct {
+	ID     string          `json:"id"`
+	Kind   string          `json:"kind,omitempty"`
+	Script string          `json:"script,omitempty"`
+	With   json.RawMessage `json:"with,omitempty"`
+}
+
+// RejectPolicy is a daemon API value.
+type RejectPolicy struct {
+	Route NodeID `json:"route"`
+}
+
+// RelayTicketRequest is a daemon API value.
+type RelayTicketRequest struct {
+	DesktopClientID string `json:"desktop_client_id"`
+	ProductWCID     int64  `json:"product_wc_id"`
+}
+
+// RelayTicketResult is a daemon API value.
+type RelayTicketResult struct {
+	Capabilities     []string `json:"capabilities,omitempty"`
+	Ticket           string   `json:"ticket"`
+	ProtectedOrigins []string `json:"protected_origins"`
+}
+
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
+// ReleaseCheckoutIgnored is a daemon API value.
+type ReleaseCheckoutIgnored struct {
+	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
+	Count              int                           `json:"count"`
+	Bytes              int64                         `json:"bytes"`
+	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
+	RegenerablePresent []string                      `json:"regenerable_present"`
+}
+
+// ReleaseCheckoutIgnoredEntry is a daemon API value.
+type ReleaseCheckoutIgnoredEntry struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
 // ReleaseCheckoutPreview is a daemon API value.
 type ReleaseCheckoutPreview struct {
 	WorktreeID     string                      `json:"worktree_id"`
@@ -45,6 +92,21 @@ type ReleasePreview struct {
 // ReloadExtensionRequest is a daemon API value.
 type ReloadExtensionRequest struct {
 	GenerationHash string `json:"generation_hash"`
+}
+
+// RemoteCaller is a daemon API value.
+type RemoteCaller struct {
+	Nonce          string        `json:"nonce"`
+	SessionID      string        `json:"session_id"`
+	WorkspaceID    string        `json:"workspace_id"`
+	ProfileID      string        `json:"profile_id"`
+	AgentName      string        `json:"agent_name,omitempty"`
+	Title          string        `json:"title,omitempty"`
+	TurnID         string        `json:"turn_id,omitempty"`
+	ToolCallID     string        `json:"tool_call_id,omitempty"`
+	Hop            int           `json:"hop"`
+	ReplyRequestID string        `json:"reply_request_id,omitempty"`
+	Ceiling        CallerCeiling `json:"ceiling"`
 }
 
 // RemoteDevicePatchRequest is a daemon API value.
@@ -114,6 +176,69 @@ type RemotePushTestRequest struct {
 type RemotePushTestResponse struct {
 	EventID string            `json:"event_id"`
 	Results []PushTestOutcome `json:"results"`
+}
+
+// RemoteReply is a daemon API value.
+type RemoteReply struct {
+	Hop       int         `json:"hop"`
+	From      ReplySource `json:"from"`
+	WatchID   string      `json:"watch_id"`
+	Revision  int64       `json:"revision"`
+	Final     bool        `json:"final"`
+	Outcome   string      `json:"outcome"`
+	Text      string      `json:"text"`
+	Truncated bool        `json:"truncated"`
+	Interim   bool        `json:"interim"`
+}
+
+// RemoteReplyAckInput is a daemon API value.
+type RemoteReplyAckInput struct {
+	Nonce    string `json:"nonce"`
+	WatchID  string `json:"watch_id"`
+	Revision int64  `json:"revision"`
+}
+
+// RemoteReplyAckRequest is a daemon API value.
+type RemoteReplyAckRequest struct {
+	Request       RemoteReplyAckInput `json:"request"`
+	ComputerProof string              `json:"computer_proof,omitempty"`
+}
+
+// RemoteReplyFindInput is a daemon API value.
+type RemoteReplyFindInput struct {
+	Nonce     string `json:"nonce"`
+	RequestID string `json:"request_id"`
+}
+
+// RemoteReplyFindRequest is a daemon API value.
+type RemoteReplyFindRequest struct {
+	Request       RemoteReplyFindInput `json:"request"`
+	ComputerProof string               `json:"computer_proof,omitempty"`
+}
+
+// RemoteReplyFindResponse is a daemon API value.
+type RemoteReplyFindResponse struct {
+	Found     bool   `json:"found"`
+	WatchID   string `json:"watch_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// RemoteReplyPollInput is a daemon API value.
+type RemoteReplyPollInput struct {
+	Nonce   string        `json:"nonce"`
+	Cursors []ReplyCursor `json:"cursors"`
+}
+
+// RemoteReplyPollRequest is a daemon API value.
+type RemoteReplyPollRequest struct {
+	Request       RemoteReplyPollInput `json:"request"`
+	ComputerProof string               `json:"computer_proof,omitempty"`
+}
+
+// RemoteReplyPollResponse is a daemon API value.
+type RemoteReplyPollResponse struct {
+	Replies []RemoteReply `json:"replies"`
+	Closed  []ClosedWatch `json:"closed"`
 }
 
 // RemoteStatusResponse is a daemon API value.
@@ -246,6 +371,21 @@ type ReplaceSessionInputRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
+// ReplyCursor is a daemon API value.
+type ReplyCursor struct {
+	WatchID      string `json:"watch_id"`
+	LastRevision int64  `json:"last_revision"`
+}
+
+// ReplySource is a daemon API value.
+type ReplySource struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	AgentName   string `json:"agent_name"`
+	Title       string `json:"title"`
+}
+
 // ReplyWatchPayload is a daemon API value.
 type ReplyWatchPayload struct {
 	ID              string    `json:"id"`
@@ -307,144 +447,4 @@ type ResolveSessionComponentRequest struct {
 	NodePath   string          `json:"node_path"`
 	Component  string          `json:"component"`
 	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
-}
-
-// ResolveToolApprovalRequest is a daemon API value.
-type ResolveToolApprovalRequest struct {
-	Decision ApprovalOutcome `json:"decision"`
-}
-
-// ResolveWorkspaceRequest is a daemon API value.
-type ResolveWorkspaceRequest struct {
-	Path string `json:"path"`
-}
-
-// ResourceKind is a daemon API value.
-type ResourceKind string
-
-// ResourceOwner is a daemon API value.
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// ResourceOwnerKind is a daemon API value.
-type ResourceOwnerKind string
-
-// ResourceRecordPayload is a daemon API value.
-type ResourceRecordPayload struct {
-	Kind      ResourceKind    `json:"kind"`
-	ID        string          `json:"id"`
-	Version   int64           `json:"version"`
-	Scope     ResourceScope   `json:"scope"`
-	Owner     ResourceOwner   `json:"owner"`
-	Source    ResourceSource  `json:"source"`
-	Spec      json.RawMessage `json:"spec"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-}
-
-// ResourceResponse is a daemon API value.
-type ResourceResponse struct {
-	Record ResourceRecordPayload `json:"record"`
-}
-
-// ResourceScope is a daemon API value.
-type ResourceScope struct {
-	Kind ResourceScopeKind `json:"kind"`
-	ID   string            `json:"id,omitempty"`
-}
-
-// ResourceScopeKind is a daemon API value.
-type ResourceScopeKind string
-
-// ResourceSource is a daemon API value.
-type ResourceSource struct {
-	Kind ResourceSourceKind `json:"kind"`
-	ID   string             `json:"id"`
-}
-
-// ResourceSourceKind is a daemon API value.
-type ResourceSourceKind string
-
-// ResourcesResponse is a daemon API value.
-type ResourcesResponse struct {
-	Records []ResourceRecordPayload `json:"records"`
-}
-
-// RespondLoopRequest is a daemon API value.
-type RespondLoopRequest struct {
-	Generation int             `json:"generation"`
-	ItemIndex  int             `json:"item_index,omitzero"`
-	Decision   string          `json:"decision,omitempty"`
-	Payload    json.RawMessage `json:"payload"`
-	Note       string          `json:"note,omitempty"`
-}
-
-// RespondLoopRequestResponse is a daemon API value.
-type RespondLoopRequestResponse struct {
-	OK         bool                  `json:"ok"`
-	RunID      string                `json:"run_id"`
-	NodeID     string                `json:"node_id"`
-	Decision   string                `json:"decision"`
-	State      string                `json:"state"`
-	Provenance LoopRequestProvenance `json:"provenance"`
-}
-
-// ResponderAgentPolicy is a daemon API value.
-type ResponderAgentPolicy string
-
-// ResponderSpec is a daemon API value.
-type ResponderSpec struct {
-	Agents ResponderAgentPolicy `json:"agents,omitempty"`
-}
-
-// RestartActionResponse is a daemon API value.
-type RestartActionResponse struct {
-	OperationID        string                 `json:"operation_id"`
-	Status             RestartOperationStatus `json:"status"`
-	StatusURL          string                 `json:"status_url"`
-	ActiveSessionCount int                    `json:"active_session_count"`
-}
-
-// RestartActionStatus is a daemon API value.
-type RestartActionStatus struct {
-	OperationID        string                 `json:"operation_id"`
-	Status             RestartOperationStatus `json:"status"`
-	OldPID             int                    `json:"old_pid"`
-	OldStartedAt       time.Time              `json:"old_started_at"`
-	OldSocketPath      string                 `json:"old_socket_path"`
-	NewPID             int                    `json:"new_pid,omitzero"`
-	ActiveSessionCount int                    `json:"active_session_count"`
-	FailureReason      string                 `json:"failure_reason,omitempty"`
-	StartedAt          time.Time              `json:"started_at"`
-	UpdatedAt          time.Time              `json:"updated_at"`
-	CompletedAt        *time.Time             `json:"completed_at,omitempty"`
-	Progress           *RestartProgress       `json:"progress,omitempty"`
-}
-
-// RestartOperationStatus is a daemon API value.
-type RestartOperationStatus string
-
-// RestartProgress is a daemon API value.
-type RestartProgress struct {
-	Phase     RestartProgressPhase `json:"phase"`
-	Stage     string               `json:"stage"`
-	Completed int64                `json:"completed"`
-	Total     int64                `json:"total"`
-	UpdatedAt time.Time            `json:"updated_at"`
-}
-
-// RestartProgressPhase is a daemon API value.
-type RestartProgressPhase string
-
-// ResultContract is a daemon API value.
-type ResultContract struct {
-	FailureField string `json:"failure_field"`
-	MessageField string `json:"message_field,omitempty"`
 }

@@ -10,8 +10,9 @@ cat > "$root/body.md" <<EOF_BODY
 # E2E-023 performance census
 
 The latest dedicated census failed. Its five complete, unretried samples must
-keep both switch and peer medians at or below 50 ms. Missing samples or functional
-failures also reject the census. This signal is informational on pull requests
+keep each median in its budget: 50 ms for the E2E-023 switch and peer tasks, and
+for PT-001 (the map) 3 s to open and 50 ms for a pan frame. Missing samples or
+functional failures also reject the census. This signal is informational on pull requests
 and is outside the merge-gating aggregators and Release publication graph.
 
 Run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}

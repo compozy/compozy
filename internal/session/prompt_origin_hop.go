@@ -46,12 +46,20 @@ func (h *turnHopState) raiseFloor(hop int) {
 	h.unattributedFloor = max(h.unattributedFloor, hop)
 }
 
+func replyChildAddress(meta *acp.PromptSyntheticMeta) string {
+	id := strings.TrimSpace(meta.ChildSessionID)
+	if id != "" && meta.ChildComputerID != "" {
+		return remoteAddress(meta.ChildComputerID, id)
+	}
+	return id
+}
+
 func (h *turnHopState) recordMeta(meta acp.PromptMeta) {
 	if meta.Origin != nil && meta.Origin.Hop > 0 {
-		h.recordSenderHop(meta.Origin.DeliverySessionID(), meta.Origin.Hop)
+		h.recordSenderHop(originAddress(meta.Origin), meta.Origin.Hop)
 	}
 	if meta.Synthetic != nil && meta.Synthetic.Kind == acp.PromptSyntheticKindSessionReply && meta.Synthetic.Hop > 0 {
-		h.recordSenderHop(meta.Synthetic.ChildSessionID, meta.Synthetic.Hop)
+		h.recordSenderHop(replyChildAddress(meta.Synthetic), meta.Synthetic.Hop)
 	}
 }
 

@@ -65,16 +65,27 @@ export {
 export { isToolImagePayload } from "./messages/tool-images";
 export {
   PERMISSION_DECISIONS,
+  decisionAgent,
+  isAllowPermissionDecision,
   normalizePermissionDecision,
   permissionCancellationStatus,
   permissionDecisionOptions,
   permissionSubject,
   primaryPermissionSubject,
   toPermissionRequest,
+  type DecisionAgent,
+  type IncompletePermission,
   type PermissionDecision,
   type PermissionPartData,
   type PermissionRequest,
 } from "./messages/permission-parts";
+export { permissionParameters, type PermissionParameter } from "./messages/permission-parameters";
+export {
+  isReachRequest,
+  reachQuestion,
+  type ReachPlace,
+  type ReachQuestion,
+} from "./messages/reach-question";
 export {
   deriveDecidedPermissionRequestIds,
   derivePendingPermissions,
@@ -156,6 +167,7 @@ export {
   QUESTION_INTERACTION_KIND,
   blockingQuestionPending,
   interactionBlocksAgent,
+  isPermissionOfInteraction,
   isPendingInteraction,
   pendingInteractionPermission,
   pendingInteractions,

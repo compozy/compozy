@@ -85,7 +85,7 @@ function stillVisible(client: QueryClient, target: Target) {
 export function createSessionRowReconciler(
   client: QueryClient,
   visible: () => boolean,
-  refresh: (event?: Progress) => void
+  refresh: (event: Progress) => void
 ) {
   const pending = new Map<string, Progress>();
   const busy = new Set<string>();
@@ -209,7 +209,8 @@ export function createSessionRowReconciler(
       if (orderTimer === undefined) {
         orderTimer = setTimeout(() => {
           orderTimer = undefined;
-          refresh();
+          // Each refresh removes its scope, so the loop needs its own list.
+          for (const scope of Array.from(orderScopes.values())) refresh(scope);
         }, ORDER_INTERVAL_MS);
       }
       schedule();

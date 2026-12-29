@@ -4,6 +4,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type {
+  SessionInteractionOutcome,
   SessionInteractionRecord,
   SessionInteractionStatus,
   SessionPendingInteraction,
@@ -52,6 +53,45 @@ export async function fetchSessionInteractions(
     response,
     m.session_api_failed_to_fetch_interactions_for_session_id({ id }, { locale: getLocale() })
   ).interactions;
+}
+
+/**
+ * The stored state of one interaction, by its interaction ID or its provider request ID. It also
+ * answers for a settled one, up to 24 hours after its resolution. Then the daemon answers 404.
+ */
+export async function fetchSessionInteraction(
+  workspaceId: string,
+  id: string,
+  interactionId: string,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<SessionInteractionOutcome> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}",
+    {
+      params: {
+        path: {
+          workspace_id: sessionWorkspacePath(workspaceId),
+          session_id: id,
+          request_id: interactionId,
+        },
+      },
+      signal,
+    }
+  );
+  if (apiRequestFailed(response, error)) {
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_interactions_for_session_id({ id }, { locale: getLocale() }),
+      id
+    );
+  }
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_interactions_for_session_id({ id }, { locale: getLocale() })
+  );
 }
 
 /** A session's waiting asks and, for a main session, those of every session it started. */

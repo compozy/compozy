@@ -105,10 +105,21 @@ func TestSubagentFailureSeenMigration(t *testing.T) {
 		old := &GlobalDB{db: prefix, readDB: prefix, path: path, now: func() time.Time { return now }}
 		old.initializeRepositories(&openConfig{})
 		ws := registerWorkspaceForGlobalTests(t, old, "delegation-upgrade", t.TempDir())
-		registerSubagentSession(t, old, ws, "parent", "", "", now)
+		stamp := store.FormatTimestamp(now)
+		// The current repository also writes columns that this older schema does not have.
+		if _, err := prefix.ExecContext(ctx, `INSERT INTO sessions (
+ id, profile_id, agent_name, provider, workspace_id, state, created_at, updated_at
+) VALUES ('parent', ?, 'coder', 'claude', ?, 'stopped', ?, ?)`, store.DefaultProfileID, ws, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
 		for _, id := range []string{"seen", "unseen"} {
-			registerSubagentSession(t, old, ws, id, "parent", store.SubagentSpawnRole, now)
-			stamp := store.FormatTimestamp(now)
+			if _, err := prefix.ExecContext(ctx, `INSERT INTO sessions (
+ id, profile_id, agent_name, provider, workspace_id, state, lineage_kind, parent_session_id, root_session_id,
+ spawn_depth, spawn_role, created_at, updated_at
+) VALUES (?, ?, 'coder', 'claude', ?, 'stopped', 'spawn', 'parent', 'parent', 1, ?, ?, ?)`,
+				id, store.DefaultProfileID, ws, store.SubagentSpawnRole, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := prefix.ExecContext(ctx, `INSERT INTO session_subagents (
  id, workspace_id, parent_session_id, child_session_id, parent_turn_id, origin, idempotency_key, request_fingerprint,
  title, task_chars, depth, status, work_state, child_activity, wake_policy, result, error, settled_at, created_at, updated_at

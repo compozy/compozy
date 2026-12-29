@@ -138,7 +138,7 @@ func endPermissionWaitSpan(span trace.Span, decision permissionDecision) {
 // such as a cancellation or an unknown value, is OutcomeCancelled.
 func (d PermissionDecision) TelemetryOutcome() string {
 	switch d {
-	case PermissionDecisionAllowOnce, PermissionDecisionAllowAlways:
+	case PermissionDecisionAllowOnce, PermissionDecisionAllowSession, PermissionDecisionAllowAlways:
 		return telemetry.OutcomeApproved
 	case PermissionDecisionRejectOnce, PermissionDecisionRejectAlways:
 		return telemetry.OutcomeDenied

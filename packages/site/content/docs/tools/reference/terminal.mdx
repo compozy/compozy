@@ -28,7 +28,7 @@ Run one command in the CompozyOS integrated terminal: the executable in command,
 
 - Risk · `destructive`
 - Approval · required
-- Inputs · `args`, **`command`**, `credentials`, `cwd`, `env`, `output`, `visible`, `worktree`, `yield_ms`
+- Inputs · `args`, **`command`**, `credentials`, `cwd`, `env`, `output`, `profile`, `visible`, `workspace`, `worktree`, `yield_ms`
 - CLI · `compozy tool info compozy__terminal_exec`
 
 ## `compozy__terminal_list`
@@ -39,7 +39,7 @@ List running terminals in this session. Set scope to project and state to all fo
 
 - Risk · `read`
 - Approval · automatic
-- Inputs · `limit`, `result_view`, `scope`, `state`
+- Inputs · `all_profiles`, `limit`, `profile`, `result_view`, `scope`, `state`, `workspace`
 - CLI · `compozy tool info compozy__terminal_list`
 
 ## `compozy__terminal_open`
@@ -50,7 +50,7 @@ Open a persistent interactive terminal in the Terminal catalog; the user can ope
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `cols`, `cwd`, `rows`, `shell`, `title`, `worktree`
+- Inputs · `cols`, `cwd`, `profile`, `rows`, `shell`, `title`, `workspace`, `worktree`
 - CLI · `compozy tool info compozy__terminal_open`
 
 ## `compozy__terminal_read`

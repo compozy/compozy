@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/credential"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -15,17 +16,26 @@ func (n *daemonNativeTools) terminalExec(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalExecInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{workspace: input.Workspace},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
 	if input.Worktree != "" && strings.TrimSpace(input.Worktree) == "" {
 		return toolspkg.ToolResult{}, nativeRequiredInputError(req.ToolID, "worktree")
 	}
+	if scope.RemoteCaller != nil && len(input.Credentials) > 0 {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, credential.ErrRemoteUnsupported)
+	}
+	req.WorkspaceID = workspaceID
 	argv := append([]string{input.Command}, input.Args...)
 	classification := terminalpkg.ClassifyArgv(argv, nil)
 	approval, err := n.authorizeNativeTerminalExec(ctx, scope, req, classification)
@@ -41,7 +51,10 @@ func (n *daemonNativeTools) terminalExec(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	return untrustedTerminalResult(result, terminalExecPreview(result))
+	return untrustedTerminalResult(struct {
+		*terminalpkg.ExecResult
+		WorkspaceID string `json:"workspace_id"`
+	}{result, workspaceID}, terminalExecPreview(result))
 }
 
 func (n *daemonNativeTools) terminalOpen(
@@ -49,13 +62,18 @@ func (n *daemonNativeTools) terminalOpen(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalOpenInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{workspace: input.Workspace},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	if input.Worktree != "" && strings.TrimSpace(input.Worktree) == "" {
 		return toolspkg.ToolResult{}, nativeRequiredInputError(req.ToolID, "worktree")
@@ -100,6 +118,11 @@ func (n *daemonNativeTools) authorizeNativeTerminalExec(
 	}
 	if classification.Verdict == terminalpkg.CommandVerdictAllowlisted {
 		return "allowlisted", nil
+	}
+	if strings.TrimSpace(req.ApprovalLabel) == terminalpkg.ApprovalOnSource &&
+		(scope.RemoteCaller == nil || scope.RemoteCaller.VerifiedAt.IsZero()) {
+		req.ApprovalGranted = false
+		req.ApprovalLabel = ""
 	}
 	if req.ApprovalGranted {
 		if label := strings.TrimSpace(req.ApprovalLabel); label != "" {

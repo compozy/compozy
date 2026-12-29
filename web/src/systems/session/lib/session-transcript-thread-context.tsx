@@ -6,7 +6,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   sessionMessageReplyIndex,
-  sessionReplyKey,
+  messagePeerKey,
   type SessionMessageReplyIndex,
 } from "./session-message-replies";
 import {
@@ -107,10 +107,8 @@ function ThreadLabelReads({ peers }: Pick<SessionMessageReplyIndex, "peers">) {
     const peer = unknown[i];
     if (!peer || !owner.isSuccess) continue;
     const workspaceId = owner.data.workspace_id || "@user";
-    resolved.set(sessionReplyKey(workspaceId, peer.sessionId), {
-      workspaceId,
-      sessionId: peer.sessionId,
-    });
+    const found = { workspaceId, sessionId: peer.sessionId };
+    resolved.set(messagePeerKey(found), found);
   }
   const queries = [];
   for (const peer of resolved.values()) {

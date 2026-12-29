@@ -160,7 +160,8 @@ func (h *Host) newListenerHandler(identity Identity, keys hostKeys, run *hostRun
 				Protocol: remoteproto.CurrentProtocol, TLSRootSHA256: identity.TLSRootSHA256,
 				BrowserSignIn: kind == ListenerHosted,
 			},
-			name: h.Name, kind: kind, tls: tlsConfig, sessions: run.sessions, operator: h.opts.Operator, run: run,
+			name: h.Name, machine: h.machine,
+			kind: kind, tls: tlsConfig, sessions: run.sessions, operator: h.opts.Operator, run: run,
 			hostedApp: h.opts.HostedApp, redeemBrowserCode: redeem, browserTickets: tickets,
 			webhook: func() http.Handler {
 				if handler := h.webhook.Load(); handler != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
+	"github.com/compozy/compozy/internal/hostmodel"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -29,6 +30,7 @@ const (
 type listenerHandler struct {
 	descriptor        remoteproto.Descriptor
 	name              func() string
+	machine           func() hostmodel.Model
 	kind              Listener
 	tls               *tls.Config
 	sessions          *Sessions
@@ -50,6 +52,8 @@ func (h listenerHandler) outer() http.Handler {
 		if h.name != nil {
 			descriptor.Name = h.name()
 		}
+		machine := h.machine()
+		descriptor.DeviceKind, descriptor.Model = machine.DeviceKind, machine.Name
 		writeJSON(w, http.StatusOK, descriptor)
 	})
 	routes.HandleFunc("GET "+TunnelPath, h.serveTunnel)

@@ -67,6 +67,7 @@ ORDER BY updated_at DESC, session_id DESC;
 
 -- name: UpsertSession :execrows
 INSERT INTO sessions (
+ started_by_kind, started_by_computer_id, started_by_name, started_by_session_id, started_by_workspace_id, started_by_profile_id, started_by_title,
  initiator_kind, initiator_id,
  effective_workspace_access,
   profile_id, id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json,
@@ -84,6 +85,7 @@ INSERT INTO sessions (
   annotation_outcome, annotation_left, annotation_intent,
   created_at, updated_at
 ) SELECT
+ sqlc.arg(started_by_kind), sqlc.arg(started_by_computer_id), sqlc.arg(started_by_name), sqlc.arg(started_by_session_id), sqlc.arg(started_by_workspace_id), sqlc.arg(started_by_profile_id), sqlc.arg(started_by_title),
  sqlc.arg(initiator_kind), sqlc.arg(initiator_id),
  sqlc.arg(effective_workspace_access),
   sqlc.arg(profile_id), sqlc.arg(id), sqlc.narg(name), sqlc.arg(agent_name), sqlc.arg(provider), sqlc.arg(model),

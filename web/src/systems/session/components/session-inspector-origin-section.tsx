@@ -7,35 +7,56 @@ import {
   sessionRouteFailure,
   sessionSeedView,
 } from "../lib/session-origin";
+import { sessionStartedBy } from "../lib/session-started-by";
 import type { SessionPayload } from "../types";
+import {
+  SessionInspectorStartedBy,
+  type SessionInspectorStartedByProps,
+} from "./session-inspector-started-by";
 import { SessionInspectorSection, SessionInspectorSectionHead } from "./session-inspector-section";
 
 /**
- * Where a continued or forked session came from, on the inspection surface:
- * the kind and anchor, the seed the daemon used, and a bind-time
- * `route_not_found` in the daemon's own words. Roots, spawned children,
- * provenance and recovery sessions render nothing.
+ * Where a session came from, on the inspection surface: the session that
+ * started it, and for a continued or forked one the kind and anchor, the seed
+ * the daemon used, and a bind-time `route_not_found` in the daemon's own words.
+ * A session without a creator record or a derived origin renders nothing.
  */
-export function SessionInspectorOriginSection({ session }: { session: SessionPayload }) {
+export function SessionInspectorOriginSection({
+  session,
+  onOpenSession,
+}: {
+  session: SessionPayload;
+  onOpenSession?: SessionInspectorStartedByProps["onOpenSession"];
+}) {
   const locale = useLocale();
 
   const origin = sessionOriginLedgerValue(session, locale);
-  if (origin === null) return null;
-  const seed = sessionSeedView(session, locale);
-  const routeFailure = sessionRouteFailure(session);
+  const startedBy = sessionStartedBy(session.started_by);
+  if (origin === null && startedBy === null) return null;
+  const seed = origin === null ? null : sessionSeedView(session, locale);
+  const routeFailure = origin === null ? null : sessionRouteFailure(session);
   return (
     <SessionInspectorSection data-testid="session-inspector-origin">
       <SessionInspectorSectionHead>
         {m.session_inspector_origin({}, { locale })}
       </SessionInspectorSectionHead>
       <div className="flex flex-col">
-        <PropertyRow
-          data-testid="ledger-origin"
-          label={m.session_inspector_origin({}, { locale })}
-          mono
-        >
-          {origin}
-        </PropertyRow>
+        {startedBy ? (
+          <SessionInspectorStartedBy
+            onOpenSession={onOpenSession}
+            startedBy={startedBy}
+            workspaceId={session.workspace_id || "@user"}
+          />
+        ) : null}
+        {origin === null ? null : (
+          <PropertyRow
+            data-testid="ledger-origin"
+            label={m.session_inspector_origin({}, { locale })}
+            mono
+          >
+            {origin}
+          </PropertyRow>
+        )}
         {seed ? (
           <PropertyRow
             data-testid="ledger-seed"

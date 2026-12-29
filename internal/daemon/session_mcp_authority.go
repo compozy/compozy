@@ -24,6 +24,7 @@ func cloneSessionPermissionPolicy(policy store.SessionPermissionPolicy) store.Se
 		ceiling = &cloned
 	}
 	return store.SessionPermissionPolicy{
+		WorkspacePathsMode:     policy.WorkspacePathsMode,
 		MCPServersMode:         policy.MCPServersMode,
 		ToolsMode:              policy.ToolsMode,
 		AncestorMCPCeiling:     ceiling,
@@ -392,4 +393,21 @@ func listedMCPAuthorityTools(
 		result = append(result, id)
 	}
 	return result
+}
+
+// CreatorPolicy preserves explicit agent tool lists without freezing an inherited catalog.
+func (r *nativeToolPolicyResolver) CreatorPolicy(
+	ctx context.Context,
+	id string,
+) (store.SessionPermissionPolicy, error) {
+	plan, err := r.planMCPAuthority(ctx, id)
+	if err != nil {
+		return store.SessionPermissionPolicy{}, err
+	}
+	policy, err := r.materializeMCPAuthority(ctx, &plan)
+	if plan.inputs.Agent.Enforced {
+		policy.ToolsMode = store.PermissionList
+		policy.MaterializedTools = false
+	}
+	return policy, err
 }

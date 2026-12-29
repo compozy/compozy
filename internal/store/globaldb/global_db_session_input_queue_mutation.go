@@ -165,23 +165,26 @@ func (g *SessionRepo) replacePendingSessionInput(
 
 	err = g.withImmediateTransaction(ctx, action, func(exec globalSQLExecutor) error {
 		existing, getErr := getSessionInputQueueEntry(ctx, exec, target, entryID)
-		replayed, replayErr := getSessionInputQueueEntry(ctx, exec, target, replacement.ID)
-		editable, promotable := existing.OriginMutationPermissions()
-		if replayErr == nil && (editable || promote && promotable) {
-			if !sameSessionInputMutation(&replayed, replacement) {
-				return fmt.Errorf("%w: %s", store.ErrSessionInputMutationConflict, replacement.ID)
-			}
-			entry = replayed
-			return nil
-		}
-		if replayErr != nil && !errors.Is(replayErr, store.ErrSessionInputQueueEntryNotFound) {
+		replayed, editable, replayErr := replaySessionInputReplacement(ctx, exec, &existing, replacement, promote)
+		if replayErr != nil {
 			return replayErr
+		}
+		if replayed != nil {
+			entry = *replayed
+			return nil
 		}
 		if getErr != nil {
 			return getErr
 		}
 		queries := sqlcgen.New(exec)
-		if err := validateSessionInputMutation(ctx, queries, &existing, replacement.Text, promote); err != nil {
+		if err := validateSessionInputMutation(
+			ctx,
+			queries,
+			&existing,
+			replacement.Text,
+			promote,
+			editable,
+		); err != nil {
 			return err
 		}
 
@@ -190,7 +193,7 @@ func (g *SessionRepo) replacePendingSessionInput(
 		if promote {
 			var cancelErr error
 			superseded, cancelErr = cancelPriorPendingSessionSteers(
-				ctx, exec, target, replacement.OriginSessionID, replacement.Now,
+				ctx, exec, target, replacement.SteerSenderKey(), replacement.Now,
 			)
 			if cancelErr != nil {
 				return cancelErr
@@ -224,11 +227,15 @@ func inheritReplacedSessionInput(
 	editable bool,
 ) store.SessionInputQueueInsert {
 	replacement.SessionGeneration = existing.SessionGeneration
+	if editable && replacement.OriginSenderKey != "" {
+		return replacement
+	}
 	replacement.Origin = append(json.RawMessage(nil), existing.Origin...)
 	if editable {
 		return replacement
 	}
 	replacement.OriginClass = store.SessionInputOriginClassHuman
+	replacement.OriginSenderKey = existing.OriginSenderKey
 	replacement.MessageID = existing.MessageID
 	replacement.EventID = existing.EventID
 	return replacement.Normalize()
@@ -242,8 +249,9 @@ func sameSessionInputMutation(
 	// Mentions are excluded: they derive from the compared text plus filesystem state at
 	// admission, so a replay may re-resolve differently while the stored row keeps its mentions.
 	editable, promotable := entry.OriginMutationPermissions()
+	preservedID := !editable && promotable && entry.OriginClass == store.SessionInputOriginClassHuman
 	return entry.SessionID == replacement.SessionID &&
-		(entry.MessageID == replacement.MessageID || !editable && promotable) &&
+		(entry.MessageID == replacement.MessageID || preservedID) &&
 		entry.IdempotencyKey == replacement.IdempotencyKey &&
 		entry.TargetTurnID == replacement.TargetTurnID &&
 		entry.Mode == replacement.Mode &&
@@ -268,7 +276,7 @@ func cancelPriorPendingSessionSteers(
 		SessionID:       sessionID,
 		SteerMode:       store.SessionInputQueueModeSteer,
 		QueuedStatus:    store.SessionInputQueueStatusQueued,
-		OriginSessionID: originSessionID,
+		OriginSenderKey: originSessionID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: cancel prior session steer input: %w", err)
@@ -283,7 +291,7 @@ func validateSessionInputMutation(
 	queries *sqlcgen.Queries,
 	existing *store.SessionInputQueueEntry,
 	text string,
-	promote bool,
+	promote, editable bool,
 ) error {
 	if existing.OwnerKind == goalPromptOwnerKind {
 		return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, existing.ID)
@@ -291,7 +299,7 @@ func validateSessionInputMutation(
 	if existing.Status != store.SessionInputQueueStatusQueued {
 		return &store.SessionInputNotQueuedError{EntryID: existing.ID, Status: existing.Status, Text: text}
 	}
-	editable, promotable := existing.OriginMutationPermissions()
+	_, promotable := existing.OriginMutationPermissions()
 	if !promotable {
 		return store.ErrSessionInputProtected
 	}
@@ -332,4 +340,34 @@ func cancelReplacedSessionInput(
 		return err
 	}
 	return nil
+}
+
+func replaySessionInputReplacement(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	existing *store.SessionInputQueueEntry,
+	replacement store.SessionInputQueueInsert,
+	promote bool,
+) (*store.SessionInputQueueEntry, bool, error) {
+	replayed, err := getSessionInputQueueEntry(ctx, exec, replacement.SessionID, replacement.ID)
+	editable, promotable := existing.OriginMutationPermissions()
+	sender := replacement.OriginSenderKey
+	remote := isRemoteSenderKey(sender)
+	if remote {
+		if existing.OriginSenderKey != sender || existing.OriginClass != store.SessionInputOriginClassAgent {
+			return nil, false, store.ErrSessionInputProtected
+		}
+		editable = true
+	}
+	if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+		return nil, false, err
+	}
+	canReplay := editable || promote && promotable
+	if err != nil || !canReplay {
+		return nil, editable, nil
+	}
+	if remote && replayed.OriginSenderKey != sender || !sameSessionInputMutation(&replayed, replacement) {
+		return nil, false, fmt.Errorf("%w: %s", store.ErrSessionInputMutationConflict, replacement.ID)
+	}
+	return &replayed, editable, nil
 }

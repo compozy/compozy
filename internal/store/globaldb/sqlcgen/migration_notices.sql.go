@@ -65,6 +65,23 @@ func (q *Queries) ListMigrationNotices(ctx context.Context) ([]ListMigrationNoti
 	return items, nil
 }
 
+const recordAgentReachNotice = `-- name: RecordAgentReachNotice :exec
+INSERT INTO migration_notices (key, payload, created_at, dismissed_at)
+VALUES (?1, '{}', ?2, ?3)
+ON CONFLICT(key) DO NOTHING
+`
+
+type RecordAgentReachNoticeParams struct {
+	Key         string         `json:"key"`
+	CreatedAt   string         `json:"created_at"`
+	DismissedAt sql.NullString `json:"dismissed_at"`
+}
+
+func (q *Queries) RecordAgentReachNotice(ctx context.Context, arg RecordAgentReachNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, recordAgentReachNotice, arg.Key, arg.CreatedAt, arg.DismissedAt)
+	return err
+}
+
 const recordGatewayRemovalProfiles = `-- name: RecordGatewayRemovalProfiles :exec
 INSERT INTO migration_notices (key, payload, created_at)
 VALUES (

@@ -55,6 +55,12 @@ func (c *Client) AccountBillingPortal(ctx context.Context) (*AccountBillingRespo
 	return &out, nil
 }
 
+// AckRemoteReply Acknowledge all revisions through the specified revision
+func (c *Client) AckRemoteReply(ctx context.Context, body RemoteReplyAckRequest) error {
+	path := "/api/remote/replies/ack"
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
 // AcknowledgeAttentionNotificationsParams carries the path, query, and header parameters.
 type AcknowledgeAttentionNotificationsParams struct {
 	ReceiptProfile *string `url:"receipt_profile"`
@@ -437,9 +443,4 @@ func (c *Client) AmendLoopNode(ctx context.Context, params AmendLoopNodeParams, 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// AnswerComputerSetupParams carries the path, query, and header parameters.
-type AnswerComputerSetupParams struct {
-	SetupID string `url:"setup_id"`
 }

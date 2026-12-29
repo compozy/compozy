@@ -278,6 +278,12 @@ A provider notification alone cannot cancel an action that already ran.
 | `tool.post_call`  | yes  | `ToolPostCallPayload`  | `ToolResultPatch`    | After a tool call succeeds.  |
 | `tool.post_error` | yes  | `ToolPostErrorPayload` | `ToolPostErrorPatch` | After a tool call fails.     |
 
+On the target computer, all three events include a read-only `remote_caller` for verified remote calls.
+It contains `kind` and the available public fields
+`computer_id`, `computer_name`, `session_id`, `workspace_id`, `profile_id`, `agent_name`, and `title`.
+For a device without a verified computer identity, the object contains only `kind` and the device name in `computer_name`.
+Patches cannot change the caller. Local calls omit this field.
+
 Tool payloads include `tool_call_id`, the canonical `tool_id`, `read_only`, and `tool_input`.
 Pre-call patches expose `tool_id`, `read_only`, and `tool_input`, plus the common deny fields.
 Post-call and post-error patches can replace `title`, `tool_result`, or `error`; deny

@@ -41,6 +41,12 @@ export interface SessionMessageOrigin {
   replyWatchId: string | null;
   /** The message id this one answers (`in_reply_to`); absent when it answers nothing. */
   inReplyTo?: string;
+  /** The account ID of the sender's computer; absent for this computer and for a device. */
+  computerId?: string;
+  /** The computer name when it sent, or the device name when there is no computer ID. */
+  computerName?: string;
+  /** The profile of the sender on its computer; absent in an older record. */
+  profileId?: string;
 }
 
 /**
@@ -62,6 +68,9 @@ export interface SessionReplyMeta {
   targetSessionId: string;
   targetWorkspaceId: string;
   targetAgentName: string | null;
+  targetTitle?: string;
+  computerId?: string;
+  computerName?: string;
   outcome: SessionReplyOutcome;
   /** The target's answer (or the error summary when it failed); `""` when the turn left none. */
   text: string;
@@ -80,6 +89,11 @@ export type SessionSentCallState = "sending" | "sent" | "failed";
 
 /** The `data-compozy-session-message` part (S3). */
 export interface SessionSentMessagePart {
+  /** The selector of the call. A name can move to another computer, so it never makes a link. */
+  targetComputer?: string;
+  /** The computer that got the message and its name then; absent until the result, and in an older record. */
+  targetComputerId?: string;
+  targetComputerName?: string;
   toolCallId: string;
   targetSessionId: string;
   targetWorkspaceId: string;
@@ -120,6 +134,9 @@ export function sessionMessageOriginFromPayload(
   const sessionId = origin.session_id?.trim();
   if (!sessionId) return null;
   const inReplyTo = trimmedOrNull(origin.in_reply_to);
+  const computerId = trimmedOrNull(origin.computer_id);
+  const computerName = trimmedOrNull(origin.computer_name);
+  const profileId = trimmedOrNull(origin.profile_id);
   return {
     sessionId,
     workspaceId: origin.workspace_id?.trim() ?? "",
@@ -129,6 +146,9 @@ export function sessionMessageOriginFromPayload(
     notifyOnComplete: origin.notify_on_complete === true,
     replyWatchId: trimmedOrNull(origin.reply_watch_id),
     ...(inReplyTo ? { inReplyTo } : {}),
+    ...(computerId ? { computerId } : {}),
+    ...(computerName ? { computerName } : {}),
+    ...(profileId ? { profileId } : {}),
   };
 }
 
@@ -148,6 +168,9 @@ function originPayloadFromRecord(value: unknown): PromptOriginPayload | null {
     notify_on_complete: value.notify_on_complete === true,
     reply_watch_id: stringField(value, "reply_watch_id"),
     in_reply_to: stringField(value, "in_reply_to"),
+    computer_id: stringField(value, "computer_id"),
+    computer_name: stringField(value, "computer_name"),
+    profile_id: stringField(value, "profile_id"),
   };
 }
 
@@ -220,6 +243,9 @@ interface SessionReplySyntheticPayload {
   child_session_id?: string;
   child_workspace_id?: string;
   child_agent_name?: string;
+  child_computer_id?: string;
+  child_computer_name?: string;
+  child_title?: string;
   reason?: string;
   /** The reply text, bounded to 12,000 runes by the daemon. */
   summary?: string;
@@ -235,6 +261,9 @@ function replySyntheticPayload(value: unknown): SessionReplySyntheticPayload | n
     child_session_id: stringField(value, "child_session_id"),
     child_workspace_id: stringField(value, "child_workspace_id"),
     child_agent_name: stringField(value, "child_agent_name"),
+    child_computer_id: stringField(value, "child_computer_id"),
+    child_computer_name: stringField(value, "child_computer_name"),
+    child_title: stringField(value, "child_title"),
     reason: stringField(value, "reason"),
     summary: stringField(value, "summary"),
     reply_truncated: value.reply_truncated === true,
@@ -255,6 +284,11 @@ export function sessionReplyMeta(metadata: unknown): SessionReplyMeta | null {
     targetSessionId,
     targetWorkspaceId: synthetic.child_workspace_id?.trim() ?? "",
     targetAgentName: trimmedOrNull(synthetic.child_agent_name),
+    ...(synthetic.child_computer_id ? { computerId: synthetic.child_computer_id.trim() } : {}),
+    ...(synthetic.child_computer_name
+      ? { computerName: synthetic.child_computer_name.trim() }
+      : {}),
+    ...(synthetic.child_title ? { targetTitle: synthetic.child_title.trim() } : {}),
     outcome: REPLY_OUTCOMES.has(reason) ? (reason as SessionReplyOutcome) : "unknown",
     text: synthetic.summary?.trim() ?? "",
     truncated: synthetic.reply_truncated === true,
@@ -322,6 +356,9 @@ interface SessionMessagePartPayload {
   tool_call_id: string;
   target_session_id: string;
   target_workspace_id?: string;
+  target_computer?: string;
+  target_computer_id?: string;
+  target_computer_name?: string;
   message_id?: string;
   /** The requested mode (`queue` · `steer` · `interrupt`). */
   mode?: string;
@@ -344,6 +381,9 @@ function sessionMessagePartPayload(data: unknown): SessionMessagePartPayload | n
     tool_call_id: toolCallId,
     target_session_id: targetSessionId,
     target_workspace_id: stringField(data, "target_workspace_id"),
+    target_computer: stringField(data, "target_computer"),
+    target_computer_id: stringField(data, "target_computer_id"),
+    target_computer_name: stringField(data, "target_computer_name"),
     message_id: stringField(data, "message_id"),
     mode: stringField(data, "mode"),
     delivery: stringField(data, "delivery"),
@@ -387,6 +427,9 @@ export function sessionSentMessagePart(name: string, data: unknown): SessionSent
   const inReplyTo = trimmedOrNull(part.in_reply_to);
   return {
     toolCallId: part.tool_call_id.trim(),
+    ...(part.target_computer ? { targetComputer: part.target_computer.trim() } : {}),
+    ...(part.target_computer_id ? { targetComputerId: part.target_computer_id.trim() } : {}),
+    ...(part.target_computer_name ? { targetComputerName: part.target_computer_name.trim() } : {}),
     targetSessionId,
     targetWorkspaceId: part.target_workspace_id?.trim() ?? "",
     messageId: trimmedOrNull(part.message_id),

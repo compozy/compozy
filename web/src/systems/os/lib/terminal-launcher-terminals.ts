@@ -1,6 +1,7 @@
 import {
   sessionTerminalTitle,
   terminalFolderName,
+  terminalSessionOwner,
   type SessionTerminal,
   type SessionTerminalState,
   type TerminalInfo,
@@ -80,7 +81,7 @@ export function terminalLauncherSections(
         input.push(row);
         break;
       case "running": {
-        const sessionId = row.terminal.owner?.home_session_id;
+        const sessionId = terminalSessionOwner(row.terminal)?.home_session_id;
         if (!sessionId) {
           unowned.push(row);
           break;
@@ -123,7 +124,7 @@ export function terminalSessionWindow(
     activeDesktopId,
   }: { windows: Readonly<Record<string, OsWindow>>; activeDesktopId: string | null }
 ): OsWindow | undefined {
-  const { owner } = terminal;
+  const owner = terminalSessionOwner(terminal);
   if (!owner) return undefined;
   const sessions = Object.values(windows).filter(
     window => window.app === "session" && window.shown && window.desktopId === activeDesktopId

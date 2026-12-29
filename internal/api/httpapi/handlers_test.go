@@ -459,6 +459,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/search",
 		"GET /api/sessions/search/index",
 		"GET /api/sessions/search/preview",
+		"GET /api/sessions/messages",
 		"GET /api/sessions/catalog-stream",
 		"GET /api/session-moves",
 		"GET /api/session-moves/:move_id",

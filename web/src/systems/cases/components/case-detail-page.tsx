@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 import { Alert, AlertTitle } from "@compozy/ui";
 import { WifiOff } from "@compozy/ui/icons";
 
+// Direct file: the agent barrel imports this system.
+import { AgentIdentityScopeContext } from "@/systems/agent/lib/agent-identity-context";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
 import { isCaseUnavailable } from "../adapters/cases-api";
@@ -19,7 +21,7 @@ import { useMinuteNow } from "../hooks/use-minute-now";
 import { useCaseMemory } from "../hooks/use-case-memory";
 import type { CaseDetailSearch, CaseListSearch } from "../lib/case-search";
 import { clock } from "../lib/format";
-import { rowOfSession } from "../lib/selectors";
+import { caseAgentScope, rowOfSession } from "../lib/selectors";
 import { caseMemory } from "../lib/view-memory";
 import type { Case } from "../types";
 import { CaseLoading, CaseReadError, CaseUnavailable } from "./case-placeholders";
@@ -69,24 +71,26 @@ function LoadedCase({
   );
   const selection = selectedId ? { attempt: selectedId } : {};
   return (
-    <CaseScreen
-      kinds={search.kind ?? []}
-      model={model}
-      notice={notice}
-      now={now}
-      onKinds={kinds =>
-        go({
-          ...selection,
-          view: "events",
-          ...(kinds.length > 0 ? { kind: kinds } : {}),
-        })
-      }
-      onView={view => {
-        caseMemory.trigger.viewChosen({ window, view });
-        go({ ...kept, ...selection, view });
-      }}
-      view={search.view ?? memory.view}
-    />
+    <AgentIdentityScopeContext value={caseAgentScope(detail)}>
+      <CaseScreen
+        kinds={search.kind ?? []}
+        model={model}
+        notice={notice}
+        now={now}
+        onKinds={kinds =>
+          go({
+            ...selection,
+            view: "events",
+            ...(kinds.length > 0 ? { kind: kinds } : {}),
+          })
+        }
+        onView={view => {
+          caseMemory.trigger.viewChosen({ window, view });
+          go({ ...kept, ...selection, view });
+        }}
+        view={search.view ?? memory.view}
+      />
+    </AgentIdentityScopeContext>
   );
 }
 

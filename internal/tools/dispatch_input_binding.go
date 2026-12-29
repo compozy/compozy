@@ -11,7 +11,15 @@ func (r *RuntimeRegistry) bindCallInput(
 	descriptor Descriptor,
 	req CallRequest,
 ) (CallRequest, error) {
-	if r.callInputBinder == nil || req.ForwardComputer != "" {
+	if req.ForwardComputer != "" {
+		if scope.SessionID != "" {
+			if err := RequireRemoteTerminalWorkspace(req.ToolID, req.Input); err != nil {
+				return req, err
+			}
+		}
+		return req, nil
+	}
+	if r.callInputBinder == nil {
 		return req, nil
 	}
 	bound, err := r.callInputBinder.BindCallInput(ctx, scope, cloneDescriptor(descriptor), req.Input)

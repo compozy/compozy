@@ -120,6 +120,15 @@ func (s *ApprovalTokenStore) CreateToolApproval(
 	scope Scope,
 	req ApprovalTokenRequest,
 ) (ApprovalTokenGrant, error) {
+	if scope.RemoteCaller != nil {
+		return ApprovalTokenGrant{}, NewToolError(
+			ErrorCodeDenied,
+			req.ToolID,
+			"A remote agent cannot create an approval token.",
+			ErrToolDenied,
+			ReasonPolicyDenied,
+		)
+	}
 	if s == nil {
 		return ApprovalTokenGrant{}, approvalTokenError(
 			req.ToolID,

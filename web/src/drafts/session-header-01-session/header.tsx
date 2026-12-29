@@ -120,6 +120,7 @@ export function ViewOptions({ options, inline }: { options: HeaderProps; inline:
       <SessionViewToggle
         value={mode}
         onValueChange={next => {
+          if (next === "map") return;
           setMode(next);
           setOpen(false);
         }}

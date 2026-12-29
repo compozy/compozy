@@ -7,6 +7,7 @@ import { PROFILE_AGGREGATE } from "@/systems/profiles";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import type { SessionCatalogEventPayload, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
+import { recordCatalogChanges, recordCatalogSessions } from "./session-catalog-changes";
 import { queryKeyHasScope } from "./session-query-policy";
 
 /**
@@ -139,6 +140,7 @@ export function invalidateSessionMutationQueries(
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
+  recordCatalogSessions(queryClient, sessionCatalogScopes(workspaceId, computerId), [sessionId]);
   return invalidateSessionReads(
     queryClient,
     sessionMutationReads(workspaceId, [sessionId], computerId)
@@ -173,6 +175,7 @@ export function rereadSessionMutationQueries(
   sessionIds: readonly string[],
   computerId?: ComputerId
 ): Promise<void> {
+  recordCatalogSessions(queryClient, sessionCatalogScopes(workspaceId, computerId), sessionIds);
   return rereadWithoutAbort(
     queryClient,
     sessionReadFilter(queryClient, sessionMutationReads(workspaceId, sessionIds, computerId))
@@ -245,6 +248,7 @@ export function createSessionLiveQueryInvalidator(
           }
           tailRefreshes.set(query, now);
           if (active) activeCatalogRefreshes.set(query, now);
+          recordCatalogChanges(query, { whole: false, sessionIds: new Set([sessionId]) });
           selected.add(query);
           return true;
         },

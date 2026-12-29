@@ -22,6 +22,9 @@ import type {
   AcknowledgeAttentionNotificationsData,
   AcknowledgeAttentionNotificationsErrors,
   AcknowledgeAttentionNotificationsResponses,
+  AckRemoteReplyData,
+  AckRemoteReplyErrors,
+  AckRemoteReplyResponses,
   ActivatePeerComputerMoveData,
   ActivatePeerComputerMoveErrors,
   ActivatePeerComputerMoveResponses,
@@ -700,6 +703,9 @@ import type {
   FindFilesData,
   FindFilesErrors,
   FindFilesResponses,
+  FindRemoteReplyData,
+  FindRemoteReplyErrors,
+  FindRemoteReplyResponses,
   FindSessionFilesData,
   FindSessionFilesErrors,
   FindSessionFilesResponses,
@@ -756,6 +762,9 @@ import type {
   GetAgentMemoryErrors,
   GetAgentMemoryResponses,
   GetAgentMeResponses,
+  GetAgentReachData,
+  GetAgentReachErrors,
+  GetAgentReachResponses,
   GetAgentResponses,
   GetAgentSkillReviewData,
   GetAgentSkillReviewErrors,
@@ -1459,6 +1468,9 @@ import type {
   ListSessionLinkedWorkData,
   ListSessionLinkedWorkErrors,
   ListSessionLinkedWorkResponses,
+  ListSessionMessagesData,
+  ListSessionMessagesErrors,
+  ListSessionMessagesResponses,
   ListSessionMonitorsData,
   ListSessionMonitorsErrors,
   ListSessionMonitorsResponses,
@@ -1642,6 +1654,9 @@ import type {
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
+  PollRemoteRepliesData,
+  PollRemoteRepliesErrors,
+  PollRemoteRepliesResponses,
   PreflightComputerMoveData,
   PreflightComputerMoveErrors,
   PreflightComputerMoveResponses,
@@ -13914,6 +13929,24 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List message deliveries without message text
+   */
+  public listSessionMessages<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionMessagesData, ThrowOnError>
+  ): RequestResult<ListSessionMessagesResponses, ListSessionMessagesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListSessionMessagesResponses,
+      ListSessionMessagesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/messages",
+      ...options,
+    });
+  }
+
+  /**
    * Read session rows by ID
    */
   public listSessionRows<ThrowOnError extends boolean = true>(
@@ -17962,6 +17995,24 @@ export class remote extends HeyApiClient {
   }
 
   /**
+   * Read the agent protocol and the current nonce
+   */
+  public getAgentReach<ThrowOnError extends boolean = true>(
+    options?: Options<GetAgentReachData, ThrowOnError>
+  ): RequestResult<GetAgentReachResponses, GetAgentReachErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetAgentReachResponses,
+      GetAgentReachErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/agent-reach",
+      ...options,
+    });
+  }
+
+  /**
    * List devices allowed on this computer
    */
   public listRemoteDevices<ThrowOnError extends boolean = true>(
@@ -18077,6 +18128,72 @@ export class remote extends HeyApiClient {
       headers: {
         "Content-Type": "application/json",
         ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Acknowledge all revisions through the specified revision
+   */
+  public ackRemoteReply<ThrowOnError extends boolean = true>(
+    options: Options<AckRemoteReplyData, ThrowOnError>
+  ): RequestResult<AckRemoteReplyResponses, AckRemoteReplyErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      AckRemoteReplyResponses,
+      AckRemoteReplyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/replies/ack",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Find a reply watch by request ID
+   */
+  public findRemoteReply<ThrowOnError extends boolean = true>(
+    options: Options<FindRemoteReplyData, ThrowOnError>
+  ): RequestResult<FindRemoteReplyResponses, FindRemoteReplyErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      FindRemoteReplyResponses,
+      FindRemoteReplyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/replies/find",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Wait up to 25 seconds for reply revisions
+   */
+  public pollRemoteReplies<ThrowOnError extends boolean = true>(
+    options: Options<PollRemoteRepliesData, ThrowOnError>
+  ): RequestResult<PollRemoteRepliesResponses, PollRemoteRepliesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      PollRemoteRepliesResponses,
+      PollRemoteRepliesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/replies/poll",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
       },
     });
   }

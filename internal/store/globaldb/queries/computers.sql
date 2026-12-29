@@ -14,8 +14,8 @@ WHERE c.account_id = ? AND r.computer_id = ? AND r.removed = 0
 ORDER BY r.position, r.id;
 
 -- name: AddControllerComputer :exec
-INSERT INTO computers (id, account_id, name, enabled, platform, version, tls_root_sha256, weight, added_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO computers (id, account_id, name, enabled, platform, version, tls_root_sha256, weight, added_at, device_kind, model)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateControllerComputer :execrows
 UPDATE computers SET
@@ -25,7 +25,7 @@ UPDATE computers SET
 WHERE account_id = sqlc.arg(account_id) AND id = sqlc.arg(id);
 
 -- name: RecordControllerConnection :exec
-UPDATE computers SET last_connected_at = ?, platform = ?, version = ? WHERE account_id = ? AND id = ?;
+UPDATE computers SET last_connected_at = ?, platform = ?, version = ?, device_kind = ?, model = ? WHERE account_id = ? AND id = ?;
 
 -- name: DeleteControllerComputer :execrows
 DELETE FROM computers WHERE account_id = ? AND id = ?;

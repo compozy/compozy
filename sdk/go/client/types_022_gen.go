@@ -7,6 +7,49 @@ import (
 	"time"
 )
 
+// PanelLogEntry is a daemon API value.
+type PanelLogEntry struct {
+	ID        string   `json:"id"`
+	Action    string   `json:"action"`
+	Actor     string   `json:"actor,omitempty"`
+	Subject   string   `json:"subject,omitempty"`
+	After     string   `json:"after,omitempty"`
+	Quote     string   `json:"quote,omitempty"`
+	At        *int64   `json:"at,omitempty"`
+	TimeLabel string   `json:"time_label,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Thread    string   `json:"thread,omitempty"`
+	Merges    []string `json:"merges,omitempty"`
+	Detail    string   `json:"detail,omitempty"`
+}
+
+// PanelLoop is a daemon API value.
+type PanelLoop struct {
+	ID      string   `json:"id"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Count   int      `json:"count"`
+	Label   string   `json:"label,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	Failed  bool     `json:"failed,omitzero"`
+}
+
+// PanelMark is a daemon API value.
+type PanelMark struct {
+	Lane     string   `json:"lane"`
+	At       int64    `json:"at"`
+	Ref      string   `json:"ref"`
+	ID       string   `json:"id,omitempty"`
+	Label    string   `json:"label,omitempty"`
+	Tone     string   `json:"tone,omitempty"`
+	To       []string `json:"to,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Headline string   `json:"headline,omitempty"`
+	ReplyTo  int64    `json:"reply_to,omitzero"`
+	Part     string   `json:"part,omitempty"`
+}
+
 // PanelMedia is a daemon API value.
 type PanelMedia struct {
 	Asset   string `json:"asset"`
@@ -294,28 +337,35 @@ type PatchOp struct {
 
 // PendingInteractionPayload is a daemon API value.
 type PendingInteractionPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	ChoicesOnly        bool          `json:"choices_only,omitempty"`
-	Multiple           bool          `json:"multiple,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	ExpiresAt          *time.Time    `json:"expires_at,omitempty"`
-	SessionID          string        `json:"session_id"`
-	InteractionID      string        `json:"interaction_id"`
-	Kind               string        `json:"kind"`
-	ProviderRequestID  string        `json:"provider_request_id"`
-	TurnID             string        `json:"turn_id,omitempty"`
-	Title              string        `json:"title,omitempty"`
-	Choices            []string      `json:"choices,omitempty"`
-	Decisions          []string      `json:"decisions,omitempty"`
-	ToolID             string        `json:"tool_id,omitempty"`
-	Status             string        `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
-	Resolution         string        `json:"resolution,omitempty"`
-	ResolvedBy         string        `json:"resolved_by,omitempty"`
+	Agent              string               `json:"agent,omitempty"`
+	Place              map[string]string    `json:"place,omitempty"`
+	Action             map[string]any       `json:"action,omitempty"`
+	ActionComplete     bool                 `json:"action_complete,omitzero"`
+	ActionHiddenFields []string             `json:"action_hidden_fields,omitempty"`
+	Resource           string               `json:"resource,omitempty"`
+	Mode               string               `json:"mode,omitempty"`
+	ChoicesOnly        bool                 `json:"choices_only,omitempty"`
+	Multiple           bool                 `json:"multiple,omitempty"`
+	Description        string               `json:"description,omitempty"`
+	Recommended        *int                 `json:"recommended,omitzero"`
+	ChoiceDescriptions []string             `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem        `json:"questions,omitempty"`
+	ExpiresAt          *time.Time           `json:"expires_at,omitempty"`
+	SessionID          string               `json:"session_id"`
+	InteractionID      string               `json:"interaction_id"`
+	Kind               string               `json:"kind"`
+	ProviderRequestID  string               `json:"provider_request_id"`
+	TurnID             string               `json:"turn_id,omitempty"`
+	Title              string               `json:"title,omitempty"`
+	Choices            []string             `json:"choices,omitempty"`
+	Decisions          []string             `json:"decisions,omitempty"`
+	ToolID             string               `json:"tool_id,omitempty"`
+	Status             string               `json:"status"`
+	CreatedAt          time.Time            `json:"created_at"`
+	ResolvedAt         *time.Time           `json:"resolved_at,omitempty"`
+	Resolution         string               `json:"resolution,omitempty"`
+	ResolvedBy         string               `json:"resolved_by,omitempty"`
+	Resolver           *InteractionResolver `json:"resolver,omitempty"`
 }
 
 // PendingLogin is a daemon API value.
@@ -395,55 +445,4 @@ type Pick struct {
 // PickFilesEffect is a daemon API value.
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
-}
-
-// Predicate is a daemon API value.
-type Predicate struct {
-	Key      ContextKey        `json:"key"`
-	Operator PredicateOperator `json:"operator,omitempty"`
-	Value    any               `json:"value"`
-	Reason   string            `json:"reason,omitempty"`
-}
-
-// PredicateOperator is a daemon API value.
-type PredicateOperator string
-
-// PreviewProposal is a daemon API value.
-type PreviewProposal struct {
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	ItemKeys []string `json:"item_keys,omitempty"`
-}
-
-// ProcessesResponse is a daemon API value.
-type ProcessesResponse struct {
-	Supported bool                         `json:"supported"`
-	ScannedAt time.Time                    `json:"scanned_at"`
-	Groups    []SessionProcessGroupPayload `json:"groups"`
-}
-
-// Profile is a daemon API value.
-type Profile struct {
-	ID                     string                         `json:"id"`
-	Name                   string                         `json:"name"`
-	Color                  string                         `json:"color"`
-	Icon                   *string                        `json:"icon"`
-	Emoji                  *string                        `json:"emoji"`
-	State                  string                         `json:"state"`
-	CreatedAt              time.Time                      `json:"created_at"`
-	ArchivedAt             *time.Time                     `json:"archived_at,omitempty"`
-	WorkItems              int                            `json:"work_items,omitzero"`
-	NeedsSetup             bool                           `json:"needs_setup,omitzero"`
-	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
-}
-
-// ProfileClearResult is a daemon API value.
-type ProfileClearResult struct {
-	ID           string   `json:"id"`
-	Deleted      bool     `json:"deleted"`
-	Cleared      bool     `json:"cleared"`
-	AffectedTabs int      `json:"affected_tabs"`
-	ClosedTabs   int      `json:"closed_tabs"`
-	Blockers     []string `json:"blockers"`
-	Partial      bool     `json:"partial"`
 }

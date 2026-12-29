@@ -53,6 +53,11 @@ func (r *RuntimeRegistry) requestApproval(
 	target *dispatchTarget,
 	req *CallRequest,
 ) error {
+	if scope.RemoteCaller != nil && req != nil {
+		req.ApprovalGranted = true
+		req.ApprovalLabel = "approved_on_source"
+		return nil
+	}
 	if target == nil || !target.view.Decision.ApprovalRequired {
 		return nil
 	}

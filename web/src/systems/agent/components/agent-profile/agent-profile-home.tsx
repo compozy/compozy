@@ -7,7 +7,8 @@ import { Alert, AlertDescription, AlertTitle, Button, type AgentAvatarState } fr
 
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import { agentCanResume } from "../../lib/agent-profile";
-import { agentPausePlain, type AgentTeamPlace } from "../../lib/agent-team";
+import { agentPausePlain, agentPauseTitle } from "../../lib/agent-pause-copy";
+import type { AgentTeamPlace } from "../../lib/agent-team";
 import { AgentCasesLink } from "@/systems/cases";
 import { AgentDiagnosticsBanner } from "../agent-diagnostics-banner";
 import {
@@ -91,11 +92,7 @@ function Stopped({ places }: { places: readonly AgentTeamPlace[] }) {
   if (!stopped?.pauseReason) return null;
   return (
     <Alert data-testid="agent-profile-stopped" variant="warning">
-      <AlertTitle>
-        {agentCanResume(stopped.pauseReason)
-          ? m.agent_heartbeats_kept_failing({}, { locale })
-          : m.agent_it_cant_resume({}, { locale })}
-      </AlertTitle>
+      <AlertTitle>{agentPauseTitle(stopped.pauseReason, locale)}</AlertTitle>
       <AlertDescription>{agentPausePlain(stopped.instance, locale)}</AlertDescription>
     </Alert>
   );

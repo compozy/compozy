@@ -94,6 +94,9 @@ func (h *BaseHandlers) listSessionCatalog(c *gin.Context, rows bool) {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
+	view := h.creatorViewer(c)
+	view.ApplyCreators(c.Request.Context(), page.Sessions, response.Sessions)
+	view.ApplyCreators(c.Request.Context(), page.Ancestors, response.Ancestors)
 	response.InstanceThreads = sessionCatalogInstanceThreadsEcho(query.InstanceThreads)
 	c.JSON(http.StatusOK, response)
 }

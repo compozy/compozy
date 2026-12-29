@@ -75,6 +75,8 @@ type SessionPromptAdmissionResult struct {
 
 // SessionPromptAdmission is the durable command receipt for one external prompt or steer request.
 type SessionPromptAdmission struct {
+	ReplyRequestID     string `json:"-"`
+	OriginSenderKey    string `json:"-"`
 	ID                 string
 	WorkspaceID        string
 	SessionID          string
@@ -87,7 +89,7 @@ type SessionPromptAdmission struct {
 	Mode               string
 	AuthoredText       string
 	// Runtime preserves the resolved admission defaults for replay after dispatch.
-	Runtime          SessionInputRuntime
+	Runtime          *SessionInputRuntime
 	SkillInvocations []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
 	MentionsJSON           string
@@ -109,7 +111,10 @@ type SessionPromptAdmission struct {
 
 // SessionPromptAdmissionRequest carries immutable command identity and request material.
 type SessionPromptAdmissionRequest struct {
-	ToolGrantPlan PromptToolGrantPlan
+	ReplyRequestID   string    `json:"-"`
+	RemoteVerifiedAt time.Time `json:"-"`
+	OriginSenderKey  string    `json:"-"`
+	ToolGrantPlan    PromptToolGrantPlan
 	// InstanceTarget fences a named send against the current main inside admission.
 	InstanceTarget *InstancePromptTarget
 	// HumanSpawnOrigin inherits dispatch class only, never human permission or mention authority.
@@ -129,7 +134,7 @@ type SessionPromptAdmissionRequest struct {
 	UnattributedFingerprint  string
 	Mode                     string
 	AuthoredText             string
-	Runtime                  SessionInputRuntime
+	Runtime                  *SessionInputRuntime
 	SkillInvocations         []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
 	MentionsJSON           string
@@ -162,10 +167,23 @@ func (r SessionPromptAdmissionRequest) Normalize() SessionPromptAdmissionRequest
 	normalized.RequestFingerprint = strings.TrimSpace(normalized.RequestFingerprint)
 	normalized.Mode = strings.TrimSpace(normalized.Mode)
 	normalized.AuthoredText = NormalizeSessionInputText(normalized.AuthoredText, normalized.Origin)
-	normalized.Runtime = normalized.Runtime.Normalize()
+	normalized.Runtime = new(r.Runtime.Value().Normalize())
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
 	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)
+	normalized.OriginSenderKey = strings.TrimSpace(r.OriginSenderKey)
+	if normalized.OriginSenderKey == "" && len(r.Origin) > 0 {
+		var sender struct {
+			SessionID           string `json:"session_id"`
+			InvocationSessionID string `json:"invocation_session_id"`
+		}
+		if json.Unmarshal(r.Origin, &sender) == nil {
+			normalized.OriginSenderKey = sender.SessionID
+			if normalized.OriginSenderKey == "" {
+				normalized.OriginSenderKey = sender.InvocationSessionID
+			}
+		}
+	}
 	normalized.Origin = append(json.RawMessage(nil), normalized.Origin...)
 	normalized.Attachments = cloneSessionInputAttachments(normalized.Attachments)
 	normalized.TurnID = strings.TrimSpace(normalized.TurnID)
@@ -190,7 +208,7 @@ func (r SessionPromptAdmissionRequest) Validate() error {
 	if err := ValidateMentionsJSON(normalized.MentionsJSON); err != nil {
 		return err
 	}
-	if err := ValidateSessionInputRuntime(normalized.Runtime); err != nil {
+	if err := ValidateSessionInputRuntime(*normalized.Runtime); err != nil {
 		return err
 	}
 	switch {

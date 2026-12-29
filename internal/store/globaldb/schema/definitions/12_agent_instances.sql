@@ -16,7 +16,8 @@ CREATE TABLE agent_instances (
     updated_at TEXT NOT NULL,
     archived_at TEXT,
     -- Operator-only per-instance skill auto-approve (off by default; agents may only turn it off).
-    skill_auto_approve INTEGER NOT NULL DEFAULT 0 CHECK (skill_auto_approve IN (0, 1))
+    skill_auto_approve INTEGER NOT NULL DEFAULT 0 CHECK (skill_auto_approve IN (0, 1)),
+    creator_limits TEXT NOT NULL DEFAULT ''
 );
 
 CREATE UNIQUE INDEX idx_agent_instances_live_identity

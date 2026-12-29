@@ -28,7 +28,7 @@ func AgentCaseAccess(
 	if policy == nil {
 		return access, nil
 	}
-	decision, err := policy.Authorize(ctx, workspaceaccess.Request{
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 		Actor: actor,
 		Target: workspaceaccess.TargetRef{
 			Kind:        workspaceaccess.TargetAggregate,
@@ -54,7 +54,7 @@ func AgentCaseAccess(
 		if workspace.ID == actor.WorkspaceID {
 			continue
 		}
-		decision, err := policy.Authorize(ctx, workspaceaccess.Request{
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 			Actor: actor,
 			Target: workspaceaccess.TargetRef{
 				Kind:        workspaceaccess.TargetWorkspace,

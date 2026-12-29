@@ -57,7 +57,7 @@ Send one sanitized, rate-limited notification from the bound session to live ope
 
 **Session Approve**
 
-Resolve one pending permission request on another session authorized by workspace access policy.
+Resolve one pending permission request on an authorized session. Use only the offered decisions. For a reach question, allow-session covers one place. It approves the displayed action once. Rejection blocks that place for the requesting session. A timeout stores no decision.
 
 - Risk · `mutating`
 - Approval · required
@@ -409,7 +409,7 @@ List this profile&#39;s groups and active labels or a bounded archived page.
 
 **Session Label Manage**
 
-Edit profile label definitions using the current catalog revision. Requires unrestricted access.
+Edit profile label definitions using the current catalog revision. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required
@@ -492,6 +492,17 @@ Choose session_ids, root_session_id or all_workspaces. Otherwise the call covers
 - Approval · required
 - Inputs · `acknowledge_blockers`, `all_workspaces`, `dry_run`, `profile`, `root_session_id`, `session_ids`, `workspace`
 - CLI · `compozy tool info compozy__session_mark_seen_batch`
+
+## `compozy__session_messages`
+
+**Session Messages**
+
+List deliveries to sessions on this computer without message text. Use since for an RFC 3339 time within seven days. The default is one hour ago. Use next_cursor as cursor for the next page. A hidden sender has no identity fields.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `all_profiles`, `cursor`, `limit`, `profile`, `scope`, `since`, `workspace`
+- CLI · `compozy tool info compozy__session_messages`
 
 ## `compozy__session_move`
 

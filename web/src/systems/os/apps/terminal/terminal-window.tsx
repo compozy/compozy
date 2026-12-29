@@ -321,6 +321,7 @@ function TerminalWindowJournal({
 }) {
   const locale = useLocale();
   const {
+    catalog,
     journal,
     journalUnlocked,
     journalChips,
@@ -382,6 +383,7 @@ function TerminalWindowJournal({
       }
       selectedCommandId={selectedCommandId}
       showOwner={profile.aggregate}
+      terminals={catalog.data}
     />
   );
 }

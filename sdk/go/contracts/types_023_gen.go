@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+type SessionChildWorktreeInfo struct {
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch"`
+	BaseCommit string `json:"base_commit"`
+}
+
 // SessionConfigOptionPayload is one active ACP session config option.
 type SessionConfigOptionPayload struct {
 	ID             string                            `json:"id"`
@@ -255,9 +262,4 @@ type SessionInputReplaceParams struct {
 	Text           string `json:"text"`
 	MessageID      string `json:"message_id"`
 	IdempotencyKey string `json:"idempotency_key"`
-}
-
-// SessionInputResult returns one durable pending input.
-type SessionInputResult struct {
-	Input SessionInput `json:"input"`
 }

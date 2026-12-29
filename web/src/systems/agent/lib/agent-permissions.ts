@@ -21,40 +21,65 @@ const PERMISSION_LEVELS = [
     value: "deny-all",
     label: m.agent_editors_ask_before_every_action,
     description: m.agent_editors_every_action_waits_for_your_approval,
+    reach: m.agent_editors_reach_never,
     icon: Lock,
   },
   {
     value: "approve-reads",
     label: m.agent_editors_ask_before_changes,
     description: m.agent_editors_reading_is_automatic_changes_and_commands_still_ask,
+    reach: m.agent_editors_reach_asks,
     icon: Eye,
   },
   {
     value: "approve-edits",
     label: m.agent_editors_accept_edits,
     description: m.agent_editors_edits_files_and_runs_its_own_coordination_commands,
+    reach: m.agent_editors_reach_asks,
     icon: PencilLine,
   },
   {
     value: "auto",
     label: m.agent_editors_auto_review,
     description: m.agent_editors_the_providers_ai_reviewer_approves_routine_work_and,
+    reach: m.agent_editors_reach_asks,
     icon: ShieldCheck,
   },
   {
     value: "approve-all",
     label: m.agent_editors_full_access,
-    description: m.agent_editors_acts_without_asking_for_agents_you_trust,
+    description: m.agent_editors_for_agents_you_trust,
+    reach: m.agent_editors_reach_everywhere,
     icon: Zap,
   },
 ] as const;
 
-export function agentPermissionLevels(locale: Locale): AgentPermissionLevelOption[] {
+/**
+ * What an agent can reach at a level. The wider-access grant changes only the lower levels,
+ * because Full access has no limit to remove. Null for a level that this version doesn't know.
+ */
+export function agentReachText(
+  level: string | null | undefined,
+  widerAccess: boolean,
+  locale: Locale
+): string | null {
+  const known = PERMISSION_LEVELS.find(option => option.value === level?.trim());
+  if (!known) return null;
+  return widerAccess && known.value !== "approve-all"
+    ? m.agent_editors_reach_wider({}, { locale })
+    : known.reach({}, { locale });
+}
+
+/** `widerAccess` is the `workspace_access: unrestricted` grant of the agent. */
+export function agentPermissionLevels(
+  locale: Locale,
+  widerAccess = false
+): AgentPermissionLevelOption[] {
   return PERMISSION_LEVELS.map(({ value, icon, label, description }) => ({
     value,
     icon,
     label: label({}, { locale }),
-    description: description({}, { locale }),
+    description: `${agentReachText(value, widerAccess, locale)} ${description({}, { locale })}`,
   }));
 }
 

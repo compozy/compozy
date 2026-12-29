@@ -67,7 +67,7 @@ func workspaceLayoutDescriptor(
 	hints []string,
 ) toolspkg.Descriptor {
 	descriptor := nativeDescriptor(
-		id, nativeName, title, description+" Requires an operator or an unrestricted agent.",
+		id, nativeName, title, description+" Needs access to all projects. Full access has it. Other levels ask.",
 		inputSchema, risk, readOnly, false, false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorkspace},
 		[]string{workspaceWorkspaceKey, sessionsFolderKey},

@@ -34,9 +34,11 @@ const (
 	designSyncScriptPath      = "scripts/sync-design-md.mjs"
 	fontSizeSyncScriptPath    = "scripts/sync-font-size-classes.mjs"
 	lucideIconsSyncScriptPath = "scripts/sync-lucide-icons.mjs"
+	agentLooksSyncScriptPath  = "scripts/sync-agent-looks.mjs"
 	emojibaseSyncScriptPath   = "scripts/sync-emojibase.mjs"
 	oauthPageSyncScriptPath   = "scripts/sync-mcp-oauth-page-assets.mjs"
 	mobileThemeScriptPath     = "mobile/scripts/generate-theme.ts"
+	mobileHeadsScriptPath     = "mobile/scripts/generate-agent-heads.ts"
 )
 
 type mageStep struct {

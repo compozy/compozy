@@ -21,6 +21,7 @@ func (d *DB) InsertTerminalCommand(ctx context.Context, row TerminalCommandWrite
 		return queries.InsertTerminalCommand(ctx, sqlcgen.InsertTerminalCommandParams{
 			ID: row.ID, TerminalID: nullableString(row.TerminalID), ProfileID: row.ProfileID,
 			ActorKind: row.ActorKind, ActorID: row.ActorID,
+			ActorComputerID: row.ActorComputerID, ActorComputerName: row.ActorComputerName,
 			SessionID: nullableString(row.SessionID), RunID: nullableString(row.RunID),
 			Command: row.Command, ArgvDigest: nullableString(row.ArgvDigest), Cwd: row.Cwd,
 			StartedAt: row.StartedAt, DurationMs: nullableInt64(row.DurationMs),

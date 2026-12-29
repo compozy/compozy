@@ -45,6 +45,7 @@ func (n *daemonNativeTools) sessionStatus(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	payload.StartedBy = n.creatorViewer(scope).StartedBy(ctx, info.StartedBy)
 	if resolved.RootMissing {
 		payload.Diagnostics = core.MissingWorkspaceDiagnostics(resolved.ID)
 	}
@@ -279,6 +280,7 @@ func (n *daemonNativeTools) sessionEvents(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	events, page, err := readNativeSessionEventPage(
 		ctx,
 		n.deps.Sessions,
@@ -316,6 +318,7 @@ func (n *daemonNativeTools) sessionHistory(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	history, page, err := readNativeSessionHistoryPage(
 		ctx,
 		n.deps.Sessions,
@@ -363,6 +366,7 @@ func (n *daemonNativeTools) sessionDescribe(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	events, eventsPage, err := readNativeSessionEventPage(
 		ctx,
 		n.deps.Sessions,
@@ -392,6 +396,7 @@ func (n *daemonNativeTools) sessionDescribe(
 	if resolved.RootMissing {
 		payload.Diagnostics = core.MissingWorkspaceDiagnostics(resolved.ID)
 	}
+	payload.StartedBy = n.creatorViewer(scope).StartedBy(ctx, info.StartedBy)
 	grants, err := activeDescribedSessionToolGrants(ctx, n.deps.Sessions, info.ID)
 	if err != nil {
 		return toolspkg.ToolResult{}, err

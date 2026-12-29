@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
@@ -16,6 +17,10 @@ func insertPromptAdmissionClaim(
 	queries *sqlcgen.Queries,
 	req *store.SessionPromptAdmissionRequest,
 ) error {
+	// Check inside the write transaction, after any wait for the writer lock.
+	if !req.RemoteVerifiedAt.IsZero() && time.Since(req.RemoteVerifiedAt) > 2*time.Minute {
+		return fmt.Errorf("%w: remote prompt verification expired", context.DeadlineExceeded)
+	}
 	nowRaw := store.FormatTimestamp(req.Now)
 	skillInvocations := append([]commandpkg.Invocation{}, req.SkillInvocations...)
 	skillInvocationsJSON, err := json.Marshal(skillInvocations)
@@ -29,6 +34,7 @@ func insertPromptAdmissionClaim(
 	if err != nil {
 		return err
 	}
+	runtime := req.Runtime.Value()
 	if err := queries.InsertSessionPromptAdmission(ctx, sqlcgen.InsertSessionPromptAdmissionParams{
 		ID:                   req.ID,
 		WorkspaceID:          req.WorkspaceID,
@@ -49,12 +55,13 @@ func insertPromptAdmissionClaim(
 		},
 		HumanIngress:           boolToInt64(req.HumanIngress),
 		AppIngress:             boolToInt64(req.AppIngress),
+		OriginSenderKey:        req.OriginSenderKey,
 		OriginJson:             sql.NullString{String: string(req.Origin), Valid: len(req.Origin) > 0},
 		AttachmentsJson:        attachmentsJSON,
-		RuntimeProvider:        req.Runtime.Provider,
-		RuntimeModel:           req.Runtime.Model,
-		RuntimeReasoningEffort: req.Runtime.ReasoningEffort,
-		RuntimeSpeed:           req.Runtime.Speed,
+		RuntimeProvider:        runtime.Provider,
+		RuntimeModel:           runtime.Model,
+		RuntimeReasoningEffort: runtime.ReasoningEffort,
+		RuntimeSpeed:           runtime.Speed,
 		RuntimeAcpOptionsJson:  runtimeOptionsJSON,
 		TurnID:                 req.TurnID,
 		EventID:                req.EventID,

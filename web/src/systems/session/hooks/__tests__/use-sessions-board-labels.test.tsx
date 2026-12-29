@@ -2251,6 +2251,70 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     qc.clear();
   });
 
+  it("Should send the filters and the search of the window on every read of the board", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    const reads: URLSearchParams[] = [];
+    const facetReads: URLSearchParams[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") return jsonResp(makeCatalog("c1", "loc"));
+      if (url.pathname === "/api/sessions/facets") {
+        facetReads.push(url.searchParams);
+        return jsonResp(makeFacetsBody(9));
+      }
+      if (url.pathname === "/api/sessions") reads.push(url.searchParams);
+      const isWorking = url.searchParams.get("board_column") === "working";
+      const sessions = isWorking ? [makeSession("fix", "Fix it")] : [];
+      return jsonResp({ sessions, page: { has_more: false, limit: 50, total: sessions.length } });
+    });
+    const { result, unmount } = renderHook(
+      () =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort: "last_activity",
+          groupBy: "none",
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+          filterParams: { q: "fix", search_fields: "title_agent", agents: ["claude"] },
+        }),
+      { wrapper: wrap(qc) }
+    );
+    await waitFor(() => {
+      const working = result.current.columns.find(({ id }) => id === "working");
+      expect(working?.sessions.map(({ id }) => id)).toEqual(["fix"]);
+    });
+    expect(reads.map(query => [query.get("q"), query.get("agents")])).toEqual(
+      reads.map(() => ["fix", "claude"])
+    );
+    // The daemon counts with the filters but without the search, so the board shows no such count.
+    await waitFor(() => expect(facetReads.length).toBeGreaterThan(0));
+    expect(facetReads.every(query => query.get("agents") === "claude")).toBe(true);
+    expect(result.current.columns.map(({ count }) => count)).toEqual(
+      result.current.columns.map(() => undefined)
+    );
+    unmount();
+    qc.clear();
+  });
+
   it("Should propagate denied gate without Retry or totals for a single denied remote peer under Unlabeled Kanban Status while keeping Retry working for 503 (#608)", async () => {
     const unlabeledView: SessionLabelViewState = {
       ...DEFAULT_SESSION_LABEL_VIEW_STATE,

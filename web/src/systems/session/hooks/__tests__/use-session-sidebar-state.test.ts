@@ -44,6 +44,7 @@ import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { sessionLabelFoldKey, sessionLabelViewKey } from "../../lib/session-labels-view-state";
 import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
+import { sessionWindowSearchStore } from "../../lib/session-window-search";
 import {
   pruneSessionSidebarScopes,
   resolveSessionWindowOrder,
@@ -69,6 +70,8 @@ function resetSidebarStores() {
   if (shelfScopes.length > 0) {
     sessionListShelfStore.trigger.scopesReleased({ scopeIds: shelfScopes });
   }
+  const searchScopes = Object.keys(sessionWindowSearchStore.getSnapshot().context.byScope);
+  sessionWindowSearchStore.trigger.scopesReleased({ scopeIds: searchScopes });
 }
 
 /** A reload: clears in-memory stores without wiping storage, then rehydrates from localStorage. */
@@ -372,6 +375,14 @@ describe("useSessionSidebarState", () => {
       view: "list",
       hideChildren: true,
     });
+  });
+
+  it("Should restore a window's Map view after a reload", async () => {
+    const one = renderView(WINDOW_ONE);
+    act(() => one.current.setView("map"));
+    await reloadSidebarState();
+    await waitFor(() => expect(renderView(WINDOW_ONE).current.view).toBe("map"));
+    expect(renderView(WINDOW_TWO).current.view).toBe("list");
   });
 
   it("Should upgrade stored child filters: a missing key defaults on, a stored value stays, and the shell's never seeds", async () => {
@@ -828,6 +839,9 @@ describe("useSessionSidebarState", () => {
       two.current.toggleFolder("sfold-b");
       one.result.current.setShelf("archive");
       two.current.setShelf("later");
+      for (const scopeId of [WINDOW_ONE, WINDOW_TWO]) {
+        sessionWindowSearchStore.trigger.searchChanged({ scopeId, search: scopeId });
+      }
     });
 
     act(() => {
@@ -845,6 +859,10 @@ describe("useSessionSidebarState", () => {
     // A closed window's shelf goes with it; a live window keeps its own.
     expect(sessionListShelfStore.getSnapshot().context.byScope).toEqual({
       [WINDOW_TWO]: "later",
+    });
+    // So does its search text.
+    expect(sessionWindowSearchStore.getSnapshot().context.byScope).toEqual({
+      [WINDOW_TWO]: WINDOW_TWO,
     });
   });
 

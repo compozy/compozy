@@ -5,7 +5,8 @@ import * as m from "@compozy/i18n/messages/agent";
 import type { AgentAvatarState } from "@compozy/ui";
 
 import { formatRelativeClock } from "./agent-time";
-import { agentPauseShort, type AgentTeamPlace } from "./agent-team";
+import { agentPauseShort } from "./agent-pause-copy";
+import type { AgentTeamPlace } from "./agent-team";
 import type { AgentActivityPayload, AgentPayload } from "../types";
 
 export const AGENT_PROFILE_PANELS = ["tools"] as const;

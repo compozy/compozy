@@ -19,7 +19,7 @@ import {
   permissionTitle,
 } from "../permission-request";
 import { RequestCard, type RequestCardProps } from "../request-card";
-import { storyEntry } from "../story-entries";
+import { answeredHere, storyEntry } from "../story-entries";
 
 /** A card with the text field that its owner keeps. */
 function EditableCard({
@@ -75,9 +75,34 @@ describe("RequestCard", () => {
     expect(screen.getByRole("button", { name: "Show less" })).toBeOnTheScreen();
   });
 
-  it("Should warn when the request details did not arrive", async () => {
+  it("Should warn and only reject when the request details did not arrive", async () => {
     await render(<RequestCard entry={storyEntry(fixtureRequests.noDetails)} />);
     expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Don't allow" })).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: /^(Always allow|Allow)/ })).toBeNull();
+  });
+
+  it("Should name the fields that the computer hides, and offer no approval", async () => {
+    const { interaction } = fixtureRequests.command;
+    const asked = {
+      ...interaction,
+      action: { command: "make deploy" },
+      action_complete: false,
+      action_hidden_fields: ["env", "credential"],
+    };
+    await render(<RequestCard entry={storyEntry({ interaction: asked })} />);
+    expect(screen.getByText("make deploy")).toBeOnTheScreen();
+    expect(screen.getByText(/^Hidden here: env, credential\./)).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: /^(Always allow|Allow)/ })).toBeNull();
+  });
+
+  it("Should offer every answer when the pending request has the full action", async () => {
+    const { interaction } = fixtureRequests.command;
+    const asked = { ...interaction, action: { command: "make deploy" }, action_complete: true };
+    await render(<RequestCard entry={storyEntry({ interaction: asked })} />);
+    expect(screen.getByText("make deploy")).toBeOnTheScreen();
+    expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Always allow", "Allow once"]));
   });
 
   it.each([
@@ -104,6 +129,83 @@ describe("RequestCard", () => {
     // The computer does not accept an answer to remember for this command.
     expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once"]));
     expect(screen.queryByRole("button", { name: /^(Always|Never) allow$/ })).toBeNull();
+  });
+
+  it("Should ask for the place and the command of a reach question in one card", async () => {
+    const onDecide = jest.fn();
+    const { reach } = fixtureRequests;
+    await render(<RequestCard entry={storyEntry(reach)} onDecide={onDecide} />);
+
+    expect(screen.getByText("claude wants to work in project ws_storefront")).toBeOnTheScreen();
+    expect(screen.getByText("git log --oneline")).toBeOnTheScreen();
+    expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    expect(labels()).toEqual(
+      expect.arrayContaining(["Reject", "Allow for this session", "Allow once"])
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Allow for this session" }));
+    expect(onDecide).toHaveBeenCalledWith("allow-session");
+  });
+
+  it("Should keep the place and only the rejection when the reach details did not arrive", async () => {
+    const { interaction } = fixtureRequests.reach;
+    await render(<RequestCard entry={storyEntry({ interaction })} />);
+    expect(screen.getByText("claude wants to work in ws_storefront")).toBeOnTheScreen();
+    expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
+  });
+
+  it("Should name the project and the computer before the reach details arrive", async () => {
+    const { interaction } = fixtureRequests.reach;
+    const asked = {
+      ...interaction,
+      agent: "claude",
+      place: {
+        label: "computer cmp_studio in workspace ws_storefront",
+        computer_id: "cmp_studio",
+        computer_name: "Mac Studio",
+        workspace_id: "ws_storefront",
+        workspace_name: "storefront",
+      },
+      action: { command: "git", args: ["log", "--oneline"] },
+    };
+    await render(<RequestCard entry={storyEntry({ interaction: asked })} />);
+    expect(
+      screen.getByText("claude wants to work in computer Mac Studio · project storefront")
+    ).toBeOnTheScreen();
+    expect(screen.getByText("git log --oneline")).toBeOnTheScreen();
+    // The computer did not say that this row has the full action.
+    expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
+  });
+
+  it.each([
+    ["en", /All projects/],
+    ["pt-BR", /Todos os projetos/],
+  ] as const)(
+    "Should say in %s that a reach question covers every project",
+    async (locale, all) => {
+      const { interaction } = fixtureRequests.reach;
+      const asked = {
+        ...interaction,
+        agent: "claude",
+        place: { label: "all projects", all_profiles: "true" },
+        action: { command: "git", args: ["log"] },
+        action_complete: true,
+      };
+      await render(
+        <LocaleProvider locale={locale}>
+          <RequestCard entry={storyEntry({ interaction: asked })} />
+        </LocaleProvider>
+      );
+      expect(screen.getByText(all)).toBeOnTheScreen();
+    }
+  );
+
+  it("Should say that the rejection of a place lasts for the session", async () => {
+    const entry = storyEntry(fixtureRequests.reach, answeredHere("reject-always"));
+    await render(<RequestCard entry={entry} />);
+    expect(screen.getByText("Rejected for this session")).toBeOnTheScreen();
   });
 
   it("Should send a choice at one tap and a text with the send button (US-019)", async () => {

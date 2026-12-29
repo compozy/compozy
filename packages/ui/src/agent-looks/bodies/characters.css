@@ -1,0 +1,211 @@
+/* Art palette of the cast. Interface colors stay in tokens. */
+@layer components {
+  /* A caller can place the character with a utility class. */
+  .fv-character {
+    position: relative;
+  }
+}
+
+.fv-character {
+  --fv-art-shadow: rgb(24 16 12 / 0.3);
+  --fv-art-zz: #dbe6ff;
+  --fv-art-lamp: #35e4f2;
+  --fv-art-lamp-core: #d9fdff;
+  --fv-art-lamp-off: #6b7688;
+  --fv-art-zz-edge: rgb(24 26 48 / 0.75);
+  --fv-art-ink: #2b1a1a;
+
+  display: block;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.fv-sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  pointer-events: none;
+}
+
+.fv-sprite.fv-crown {
+  inset: auto;
+  height: auto;
+}
+
+.fv-body {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+/* An always-on agent: the body, the head on it and its light. */
+.fv-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.fv-head-box {
+  position: absolute;
+  display: grid;
+  width: 50%;
+  height: 50%;
+  place-items: center;
+  transform-origin: 50% 100%;
+}
+
+.fv-crown-on-head {
+  position: absolute;
+  left: 50%;
+  height: auto;
+  max-width: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.fv-light-glow {
+  fill: var(--fv-art-lamp);
+  opacity: 0.3;
+}
+
+.fv-light-bulb {
+  fill: var(--fv-art-lamp);
+  stroke: var(--fv-art-ink);
+  stroke-width: 3.5;
+}
+
+.fv-light-core {
+  fill: var(--fv-art-lamp-core);
+}
+
+/* A paused agent, or one whose computer does not answer: all of it is dim and the light is off. */
+.fv-character[data-light="off"] .fv-body {
+  filter: brightness(0.7) saturate(0.5);
+}
+
+.fv-character[data-light="off"] .fv-light-bulb {
+  fill: var(--fv-art-lamp-off);
+}
+
+.fv-character[data-light="off"] :is(.fv-light-glow, .fv-light-core) {
+  display: none;
+}
+
+.fv-head {
+  display: grid;
+  place-items: center;
+}
+
+.fv-shadow {
+  position: absolute;
+  top: 88%;
+  left: 24%;
+  width: 52%;
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--fv-art-shadow) 55%, transparent);
+}
+
+.fv-zz {
+  position: absolute;
+  top: 2%;
+  right: -4%;
+  width: 34%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--fv-art-zz);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 1px var(--fv-art-zz-edge));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fv-character[data-pose="work"]:not([data-still]) .fv-body {
+    animation: fv-work 1.8s ease-in-out infinite;
+  }
+
+  .fv-character[data-pose="ask"]:not([data-still]) .fv-body {
+    animation: fv-ask 2.4s ease-in-out infinite;
+  }
+
+  .fv-character[data-pose="sleep"]:not([data-still]) .fv-body {
+    animation: fv-breathe 3.6s ease-in-out infinite;
+  }
+
+  .fv-character[data-pose="sleep"]:not([data-still]) .fv-zz {
+    animation: fv-zz 3.6s ease-in-out infinite;
+  }
+
+  .fv-character[data-light="pulse"] .fv-light-glow {
+    animation: fv-heartbeat 1.8s ease-in-out infinite;
+  }
+
+  /* The camera moves one layer. Loops rest while it moves. */
+  [data-fv-moving] .fv-light-glow,
+  [data-fv-moving] .fv-body,
+  [data-fv-moving] .fv-zz {
+    animation-play-state: paused !important;
+  }
+}
+
+@keyframes fv-work {
+  50% {
+    transform: scale(1.012, 0.985);
+  }
+}
+
+@keyframes fv-ask {
+  0%,
+  56%,
+  100% {
+    transform: none;
+  }
+
+  10%,
+  34% {
+    transform: rotate(-4deg);
+  }
+
+  22%,
+  46% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes fv-heartbeat {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+
+  45% {
+    opacity: 1;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes fv-breathe {
+  50% {
+    transform: scale(1.02, 0.975);
+  }
+}
+
+@keyframes fv-zz {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateY(6%);
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateY(-8%);
+  }
+}

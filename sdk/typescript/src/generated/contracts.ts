@@ -5902,7 +5902,23 @@ export type Badge =
   | "needs-attention"
   | "waiting";
 
+export interface InteractionResolver {
+  kind?: string;
+  hidden?: boolean;
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  session_title?: string;
+}
+
 export interface PendingInteractionPayload {
+  agent?: string;
+  place?: Record<string, string>;
+  action?: Record<string, JSONValue>;
+  action_complete?: boolean;
+  action_hidden_fields?: string[];
+  resource?: string;
   mode?: string;
   choices_only?: boolean;
   multiple?: boolean;
@@ -5925,6 +5941,7 @@ export interface PendingInteractionPayload {
   resolved_at?: ISODateTime;
   resolution?: string;
   resolved_by?: string;
+  resolver?: InteractionResolver;
 }
 
 export type LineageKind = string;
@@ -7017,7 +7034,19 @@ export interface ToolCallPatch {
   tool_input?: JSONValue;
 }
 
+export interface ToolRemoteCaller {
+  kind: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  workspace_id?: string;
+  profile_id?: string;
+  agent_name?: string;
+  title?: string;
+}
+
 export interface ToolCallRef {
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7046,6 +7075,7 @@ export interface ToolPostCallPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7086,6 +7116,7 @@ export interface ToolPostErrorPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7117,6 +7148,7 @@ export interface ToolPreCallPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;

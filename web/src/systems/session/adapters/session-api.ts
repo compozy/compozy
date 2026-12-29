@@ -15,6 +15,7 @@ import {
 import type {
   ApproveSessionParams,
   CreateSessionParams,
+  SessionApprovalResponse,
   SessionPayload,
   SessionPromptRequest,
   SessionPromptResponse,
@@ -442,14 +443,18 @@ export async function clearSessionConversation(
   return body.session;
 }
 
+/**
+ * Sends one permission decision. The first decision wins and a later one still gets a 200, with
+ * `outcome: "already-resolved"`, so read the outcome before you report a delivery.
+ */
 export async function approveSession(
   workspaceId: string,
   id: string,
   params: ApproveSessionParams,
   signal?: AbortSignal,
   computerId?: ComputerId
-): Promise<void> {
-  const { error, response } = await apiClientFor(computerId).POST(
+): Promise<SessionApprovalResponse | undefined> {
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/approve",
     {
       params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },
@@ -465,4 +470,5 @@ export async function approveSession(
       id
     );
   }
+  return data;
 }

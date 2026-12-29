@@ -332,6 +332,7 @@ export type {
   ToolID,
   ToolCallPatch,
   ToolCallRef,
+  ToolRemoteCaller,
   ToolLocation,
   ToolPostCallPayload,
   ToolPostErrorPatch,

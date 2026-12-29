@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -41,14 +42,27 @@ func instanceCeilingReader(repo *globaldb.InstanceRepo) session.InstanceCeilingR
 		ceiling = store.DecodeInstanceCeilingIntent(ceiling, instance.Depth)
 		ceiling.MaterializedTools, ceiling.MaterializedMCPServers = false, false
 		grant := instance.GrantCeiling
+		var level compozyconfig.PermissionMode
+		if instance.CreatorLimits != "" {
+			var limits store.CreatorLimits
+			if err := json.Unmarshal([]byte(instance.CreatorLimits), &limits); err != nil {
+				return nil, err
+			}
+			level = compozyconfig.PermissionMode(limits.Level)
+			if level.Rank() < 0 {
+				return nil, agentinstance.ErrForbidden
+			}
+			grant = workspaceaccess.NarrowGrant(grant, limits.WorkspaceAccess)
+		}
 		if caller != nil {
 			ceiling = agentinstance.IntersectPermissions(ceiling, caller.PermissionPolicy)
 			grant = workspaceaccess.NarrowGrant(grant, caller.Grant)
 		}
 		return &session.InstanceCeiling{
-			Policy: ceiling,
-			Grant:  grant,
-			Main:   starting || sessionID == instance.MainSessionID,
+			CreatorLevel: level,
+			Policy:       ceiling,
+			Grant:        grant,
+			Main:         starting || sessionID == instance.MainSessionID,
 			ActiveMain: sessionID == instance.MainSessionID && instance.State == nativeFilterActiveValue &&
 				instance.ArchivedAt == nil,
 		}, nil

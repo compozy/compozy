@@ -153,7 +153,8 @@ func toolExecutionMetadataEqual(a, b *ToolExecutionMetadata) bool {
 		a.MaxResultBytes != b.MaxResultBytes ||
 		a.Idempotent != b.Idempotent ||
 		a.InputErrorCode != b.InputErrorCode ||
-		a.RemoteScope != b.RemoteScope {
+		a.RemoteScope != b.RemoteScope ||
+		a.ComputerMode != b.ComputerMode {
 		return false
 	}
 	if a.OutputViews != b.OutputViews && !reflect.DeepEqual(a.OutputViews, b.OutputViews) {
@@ -220,8 +221,8 @@ func (d Descriptor) Tool() Tool {
 // Validate ensures the descriptor is dispatchable metadata.
 func (d Descriptor) Validate() error {
 	metadata := d.ExecutionMetadata()
-	if metadata.RemoteScope != "" && !metadata.RemoteScope.Valid() {
-		return NewValidationError("remote_scope", ReasonPolicyDenied, "must be a declared remote scope")
+	if err := metadata.validateComputerMode(d.Source.Kind); err != nil {
+		return err
 	}
 	if metadata.InputErrorCode != "" && metadata.InputErrorCode != ErrorCodeInvalidRequest {
 		return NewValidationError("input_error_code", ReasonSchemaInvalid, "must be invalid_request or omitted")

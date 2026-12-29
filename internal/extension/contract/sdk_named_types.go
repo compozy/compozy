@@ -16,6 +16,7 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 	sdkSessionContextValue:          {Name: sdkSessionContextValue, Value: hooks.SessionContext{}},
 	sdkTurnContextValue:             {Name: sdkTurnContextValue, Value: hooks.TurnContext{}},
 	sdkContextBlockValue:            {Name: sdkContextBlockValue, Value: hooks.ContextBlock{}},
+	sdkToolRemoteCallerValue:        {Name: sdkToolRemoteCallerValue, Value: hooks.ToolRemoteCaller{}},
 	sdkToolCallRefValue:             {Name: sdkToolCallRefValue, Value: hooks.ToolCallRef{}},
 	sdkToolLocationValue:            {Name: sdkToolLocationValue, Value: hooks.ToolLocation{}},
 	sdkPermissionOptionValue:        {Name: sdkPermissionOptionValue, Value: hooks.PermissionOption{}},

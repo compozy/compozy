@@ -1,9 +1,6 @@
-import { pendingInteractionPermission } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
-import { isRemoteComputerId } from "@/lib/computer-scope";
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /**
  * S11: asks from sessions this agent started, on its main session. Answering here is the same as
  * answering there: decisions go to the original session and request.
@@ -17,11 +14,11 @@ import { inlineMessage } from "@/lib/inline-message";
 import { isSingular } from "@/lib/plural";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { profileSpriteUrl } from "@/systems/profiles";
-import { terminalPermissionDetail } from "@/systems/terminal/parts";
+import { terminalBlockedRememberedDecisions } from "@/systems/terminal/parts";
 
 import { usePermissionDock } from "../../../hooks/use-permission-dock";
+import { useRelayedAsk } from "../../../hooks/use-relayed-ask";
 import { useRelayedAsks } from "../../../hooks/use-relayed-asks";
-import { useSession } from "../../../hooks/use-sessions";
 import { countWord } from "../../../lib/session-away";
 import type { SessionPendingInteraction } from "../../../types";
 import { PermissionDockView } from "../../permission-dock-view";
@@ -55,9 +52,15 @@ function RelayedAsk({
 }) {
   const locale = useLocale();
 
-  const computerId = useCurrentComputerId();
-  const permission = pendingInteractionPermission(ask);
-  const { data: session } = useSession(ask.session_id);
+  const {
+    permission,
+    isReach,
+    place,
+    terminalDetail,
+    session,
+    canDecide,
+    workspaceId: ownerWorkspaceId,
+  } = useRelayedAsk(ask, workspaceId);
   const name = session?.agent_name ?? "";
   const agent = reportAgent(
     instances.find(
@@ -70,12 +73,18 @@ function RelayedAsk({
   );
   const [now] = useState(() => Date.now());
   const subject = ask.title ?? null;
-  const canDecide = !!session || !isRemoteComputerId(computerId);
-  const { decide, decisionOptions, isResolved, isSubmitting } = usePermissionDock({
+  const {
+    decide,
+    decisionOptions,
+    isResolved,
+    isSubmitting,
+    subject: action,
+  } = usePermissionDock({
     permission,
     sessionId: ask.session_id,
-    workspaceId: session ? (session.workspace_id ?? "") : workspaceId,
+    workspaceId: ownerWorkspaceId,
     enabled: canDecide,
+    blockedDecisions: isReach ? [] : terminalBlockedRememberedDecisions(terminalDetail),
     onResolved: decision =>
       onDecided({
         allowed: decision.startsWith("allow"),
@@ -111,8 +120,10 @@ function RelayedAsk({
         </span>
       }
       permission={permission}
-      subject={subject}
-      terminalDetail={terminalPermissionDetail(permission.toolName, permission.toolInput)}
+      place={place}
+      // The title of the ask can be shorter than the action, so it shows only without an action.
+      subject={action ?? (isReach ? null : subject)}
+      terminalDetail={terminalDetail}
     />
   );
 }

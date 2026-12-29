@@ -79,7 +79,7 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 			h.respondError(c, http.StatusInternalServerError, err)
 			return
 		}
-		response.PendingInteractions = PendingInteractionPayloadsFromStore(interactions)
+		response.PendingInteractions = VisibleInteractionPayloads(c.Request.Context(), interactions)
 	}
 	if h.HeartbeatStatus != nil && len(response.Diagnostics) == 0 {
 		status, err := h.availableHeartbeatStatusForHealth(c.Request.Context(), health, info, false)

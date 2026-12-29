@@ -1305,3 +1305,218 @@ func requireSQLiteConstraintError(t *testing.T, err error) {
 		t.Fatalf("error = %v, want sqlite constraint failure", err)
 	}
 }
+
+// IT-010 starts at the last global migration in v0.8.20.
+func TestAgentReachMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should omit the upgrade notice on a fresh database", func(t *testing.T) {
+		t.Parallel()
+		db := openFreshTestGlobalDB(t)
+		assertAgentReachNotice(t, db, false)
+	})
+	t.Run("Should preserve local senders and deliver a watch from v0.8.20", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00279_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+		stamp := store.FormatTimestamp(now)
+		const workspace = "ws-input-queue-workspace"
+		target := registerInputQueueMigrationPrefixSession(t, old, now)
+		seedReachPolicies(t, old, stamp, workspace)
+		for _, sender := range []string{"peer-a", "peer-b"} {
+			insertPrefixRow(t, old, "sessions", map[string]any{
+				"id": sender, "profile_id": store.DefaultProfileID, "agent_name": "peer", "provider": "claude",
+				"workspace_id": workspace, "state": "active", "created_at": stamp, "updated_at": stamp,
+			})
+			origin := `{"kind":"session","session_id":"` + sender + `","workspace_id":"ws-input-queue-workspace","hop":1}`
+			insertPrefixRow(t, old, "session_prompt_admissions", map[string]any{
+				"id": "adm-" + sender, "workspace_id": workspace, "session_id": target, "message_id": sender,
+				"idempotency_key": sender, "operation": "steer", "fingerprint_version": "session-prompt/v5",
+				"request_fingerprint": sender, "state": "reserved", "origin_json": origin, "turn_id": "turn-" + sender,
+				"event_id": "event-" + sender, "created_at": stamp, "updated_at": stamp,
+			})
+			insertPrefixRow(t, old, "session_input_queue", map[string]any{
+				"id":                "queue-" + sender,
+				"session_id":        target,
+				"status":            "queued",
+				"mode":              "steer",
+				"text":              "work",
+				"origin_json":       origin,
+				"origin_class":      "agent",
+				"origin_session_id": sender,
+				"enqueued_at":       stamp,
+				"updated_at":        stamp,
+			})
+		}
+		watchID := store.ReplyWatchID(target, "peer-a")
+		insertPrefixRow(t, old, "session_prompt_reply_watches", map[string]any{
+			"id": watchID, "workspace_id": workspace, "sender_session_id": "peer-a", "target_workspace_id": workspace,
+			"target_session_id": target, "message_id": "peer-a", "admission_id": "adm-peer-a", "hop": 1,
+			"state": "fired", "outcome": "completed", "reply_text": "result", "fired_at": stamp, "created_at": stamp,
+		})
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), old, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx := globalMigrationTestContext(t)
+		assertReachPolicies(t, db, target)
+		assertAgentReachNotice(t, db, true)
+		if status, err := store.Status(ctx, db.db, MigrationStream()); err != nil || status.Version < 281 {
+			t.Fatalf("upgrade: %+v, %v", status, err)
+		}
+		for _, sender := range []string{"peer-a", "peer-b"} {
+			admission, found, err := db.LookupSessionPromptAdmissionByMessageID(ctx, workspace, target, sender)
+			if err != nil || !found || admission.OriginSenderKey != sender {
+				t.Fatalf("admission %s: key %q, found %v, error %v", sender, admission.OriginSenderKey, found, err)
+			}
+			entry, err := db.GetSessionInputQueueEntry(ctx, target, "queue-"+sender)
+			if err != nil || entry.OriginSenderKey != sender || entry.OriginSessionID != sender ||
+				entry.Text != "work" {
+				t.Fatalf("queue %s: %+v, %v", sender, entry, err)
+			}
+		}
+		watch, err := db.GetReplyWatch(ctx, watchID)
+		if err != nil || watch.Role != store.ReplyWatchRoleLocal || watch.SenderKey != "peer-a" ||
+			watch.ReplyText != "result" {
+			t.Fatalf("watch: %+v, %v", watch, err)
+		}
+		wake := store.SessionInputQueueInsert{
+			ID:        "wake",
+			SessionID: watch.SenderSessionID,
+			MessageID: watch.WakeMessageID(),
+			Priority:  1,
+			OwnerKind: store.SessionInputOwnerSynthetic,
+			Text:      watch.ReplyText,
+			TurnID:    "reply-turn",
+			Mode:      store.SessionInputQueueModeQueue,
+			Delivery:  store.SessionInputDeliveryAfterTurn,
+			QueueCap:  1,
+			Now:       now,
+			SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+				RunID:    watch.WakeMessageID(),
+				Metadata: []byte(`{"kind":"session_reply","reason":"completed"}`),
+			},
+		}
+		if ok, err := db.DeliverReplyWatch(ctx, watchID, wake, false); err != nil || !ok {
+			t.Fatalf("delivery: %v, %v", ok, err)
+		}
+		if entry, err := db.GetSessionInputQueueEntry(ctx, "peer-a", wake.ID); err != nil || entry.Text != "result" {
+			t.Fatalf("wake: %+v, %v", entry, err)
+		}
+	})
+}
+
+func assertAgentReachNotice(t *testing.T, db *GlobalDB, eligible bool) {
+	t.Helper()
+	ctx := t.Context()
+	now := time.Now().UTC()
+	for _, want := range []bool{eligible, false} {
+		if err := db.RecordAgentReachNotice(ctx, true, now); err != nil {
+			t.Fatal(err)
+		}
+		notices, err := db.ListMigrationNotices(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, notice := range notices {
+			if notice.Key == store.AgentReachNoticeKey {
+				found = true
+			}
+		}
+		if found != want {
+			t.Fatalf("agent reach notice present = %t, want %t", found, want)
+		}
+		if err := db.DismissMigrationNotice(ctx, store.AgentReachNoticeKey, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func seedReachPolicies(t *testing.T, db *sql.DB, stamp, workspace string) {
+	t.Helper()
+	const policy = `{"workspace_paths":["/project"],"tools_mode":"list"}`
+	for depth, id := range []string{"owner", "delegate"} {
+		insertPrefixRow(t, db, "agent_instances", map[string]any{
+			"id":                 id,
+			"profile_id":         store.DefaultProfileID,
+			"agent_name":         id,
+			"workspace_id":       workspace,
+			"state":              "starting",
+			"created_by_kind":    "human",
+			"created_by_id":      "",
+			"depth":              depth,
+			"created_at":         stamp,
+			"updated_at":         stamp,
+			"permission_ceiling": policy,
+		})
+	}
+	for _, row := range []struct{ id, kind, lineage, instance string }{
+		{"main", "user", "", "owner"}, {"triage", "triage", "", "delegate"}, {"spawn", "spawned", "spawn", "owner"},
+		{"child", "user", "provenance", ""}, {"spawn-local", "spawned", "spawn", ""},
+	} {
+		values := map[string]any{
+			"id":                     row.id,
+			"profile_id":             store.DefaultProfileID,
+			"agent_name":             "peer",
+			"workspace_id":           workspace,
+			"state":                  "active",
+			"created_at":             stamp,
+			"updated_at":             stamp,
+			"session_type":           row.kind,
+			"lineage_kind":           row.lineage,
+			"permission_policy_json": policy,
+		}
+		if row.instance != "" {
+			values["instance_id"] = row.instance
+		}
+		if row.lineage != "" {
+			values["parent_session_id"] = "main"
+		}
+		insertPrefixRow(t, db, "sessions", values)
+	}
+}
+
+func assertReachPolicies(t *testing.T, db *GlobalDB, target string) {
+	t.Helper()
+	for id, want := range map[string]store.PermissionIntent{
+		target: store.PermissionInherit, "main": store.PermissionInherit, "triage": store.PermissionInherit,
+		"child": store.PermissionInherit, "spawn": store.PermissionList, "spawn-local": store.PermissionList,
+	} {
+		var raw string
+		if err := db.db.QueryRowContext(t.Context(), "SELECT permission_policy_json FROM sessions WHERE id = ?", id).
+			Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		policy, err := store.DecodeSessionPermissionPolicy(raw)
+		if err != nil || policy.WorkspacePathsMode != want ||
+			(id != target && (policy.ToolsMode != store.PermissionList || !reflect.DeepEqual(policy.WorkspacePaths, []string{"/project"}))) {
+			t.Fatalf("session %s policy: %+v, %v", id, policy, err)
+		}
+	}
+	for id, want := range map[string]store.PermissionIntent{"owner": store.PermissionInherit, "delegate": store.PermissionList} {
+		instance, err := db.Instances().Get(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, err := store.DecodeSessionPermissionPolicy(instance.PermissionCeiling)
+		if err != nil || policy.WorkspacePathsMode != want || policy.ToolsMode != store.PermissionList ||
+			!reflect.DeepEqual(policy.WorkspacePaths, []string{"/project"}) {
+			t.Fatalf("instance %s ceiling: %+v, %v", id, policy, err)
+		}
+	}
+}

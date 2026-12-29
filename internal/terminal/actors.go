@@ -5,7 +5,7 @@ import "strings"
 // processEnvironment copies caller overrides and enforces the originating agent identity fields.
 func processEnvironment(actor Actor, overrides map[string]string) map[string]string {
 	env := cloneStringMap(overrides)
-	if actor.Kind != ActorKindAgent {
+	if !actor.IsAgent() {
 		return env
 	}
 	if env == nil {
@@ -19,13 +19,40 @@ func processEnvironment(actor Actor, overrides map[string]string) map[string]str
 			delete(env, key)
 		}
 	}
-	env["COMPOZY_SESSION_ID"] = actor.SessionID
+	if actor.Kind == ActorKindAgent {
+		env["COMPOZY_SESSION_ID"] = actor.SessionID
+	}
 	env["COMPOZY_AGENT"] = actor.ID
 	env["COMPOZY_AGENT_NAME"] = actor.ID
 	return env
 }
 
+// IsAgent includes local and remote agents. Only local agents bind a prompt run.
+func (a Actor) IsAgent() bool {
+	return a.Kind == ActorKindAgent || a.Kind == ActorKindRemoteAgent
+}
+
+// RemoteOwnerValue returns a copy of the remote identity or its zero value for a local actor.
+func (a Actor) RemoteOwnerValue() RemoteOwner {
+	if a.Remote == nil {
+		return RemoteOwner{}
+	}
+	return *a.Remote
+}
+
+// RunScope returns the local scope that owns the prompt run.
+func (a Actor) RunScope(workspaceID string) ActorSource {
+	if a.Source != nil {
+		return *a.Source
+	}
+	return ActorSource{WorkspaceID: workspaceID, ProfileID: a.ProfileID}
+}
+
 func sameActor(left, right Actor) bool {
+	if left.Kind == ActorKindRemoteAgent || right.Kind == ActorKindRemoteAgent {
+		return left.Kind == right.Kind && left.ProfileID == right.ProfileID && left.SenderKey != "" &&
+			left.SenderKey == right.SenderKey
+	}
 	return left.Kind == right.Kind && left.ID == right.ID && left.ProfileID == right.ProfileID &&
 		left.SessionID == right.SessionID && left.RunID == right.RunID && left.Generation == right.Generation
 }

@@ -94,12 +94,14 @@ func cloneMessagePayload(payload MessagePayload) MessagePayload {
 }
 
 func cloneToolPreCallPayload(payload ToolPreCallPayload) ToolPreCallPayload {
+	payload.RemoteCaller = clonePointer(payload.RemoteCaller)
 	payload.SessionContext = cloneSessionContext(payload.SessionContext)
 	payload.ToolInput = cloneRawJSON(payload.ToolInput)
 	return payload
 }
 
 func cloneToolPostCallPayload(payload ToolPostCallPayload) ToolPostCallPayload {
+	payload.RemoteCaller = clonePointer(payload.RemoteCaller)
 	payload.SessionContext = cloneSessionContext(payload.SessionContext)
 	payload.ToolInput = cloneRawJSON(payload.ToolInput)
 	payload.ToolResult = cloneRawJSON(payload.ToolResult)
@@ -107,6 +109,7 @@ func cloneToolPostCallPayload(payload ToolPostCallPayload) ToolPostCallPayload {
 }
 
 func cloneToolPostErrorPayload(payload ToolPostErrorPayload) ToolPostErrorPayload {
+	payload.RemoteCaller = clonePointer(payload.RemoteCaller)
 	payload.SessionContext = cloneSessionContext(payload.SessionContext)
 	payload.ToolInput = cloneRawJSON(payload.ToolInput)
 	return payload

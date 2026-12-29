@@ -164,28 +164,17 @@ func (h *BaseHandlers) mayReadQuietCheckIns(
 	actor workspaceaccess.ActorRef,
 	instance agentinstance.Instance,
 ) (bool, error) {
-	if err := h.AgentInstances.Authority.Authorize(ctx, actor, instance, "reports"); err != nil {
-		if errors.Is(err, agentinstance.ErrForbidden) {
-			return false, nil
-		}
-		return false, err
-	}
-	if actor.Operator {
-		return true, nil
-	}
-	if h.WorkspaceAccess == nil {
+	if h.WorkspaceAccess == nil && !actor.Operator && actor.Kind != workspaceaccess.ActorRemoteAgent {
 		return false, nil
 	}
-	decision, err := h.WorkspaceAccess.Authorize(ctx, workspaceaccess.Request{
-		Actor:    actor,
-		Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
-		ReadOnly: true,
-		Seam:     workspaceaccess.SeamTool,
-	})
-	if err != nil {
-		return false, err
-	}
-	return decision.Allowed, nil
+	return h.AgentInstances.mayReadInstance(
+		ctx,
+		actor,
+		h.WorkspaceAccess,
+		instance,
+		"reports",
+		workspaceaccess.SeamTool,
+	)
 }
 
 func (api *AgentInstanceAPI) QuietCheckIns(

@@ -120,6 +120,19 @@ describe("createComputerNeedsYouApi", () => {
     expect(commands).toEqual([{ command: "deploy ses_one" }, { command: "deploy ses_two" }]);
   });
 
+  it("Should not take the command of an earlier turn for a request ID that came again", async () => {
+    const { api, list } = setup();
+    const ask = { ...fixturePermission, turn_id: "turn_later" };
+    list.mockResolvedValue({
+      sessions: [{ ...waiting[0]!, pending_interactions: [ask] }],
+      nextCursor: null,
+    });
+
+    const [studio] = await api.list();
+    expect(studio?.interactions).toHaveLength(1);
+    expect(studio?.permissions?.get(needsYouItemKey(online.computer.id, ask))).toBeUndefined();
+  });
+
   it("Should leave out a question that does not stop the agent", async () => {
     const { api, list } = setup();
     const question = { ...fixtureQuestion, mode: "nonblocking" };

@@ -27,6 +27,7 @@ import {
   Switch,
 } from "@compozy/ui";
 
+import { modelLine } from "../lib/model-line";
 import { type ComputerFixture, type ComputerRouteFixture } from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPermissionsPanel } from "./computer-permissions-panel";
@@ -262,7 +263,7 @@ export function ComputerRow({
           <ComputerPlatformIcon
             iconKind={computer.iconKind}
             platform={computer.platform}
-            size="sm"
+            size="md"
             tone="muted"
           />
         </ListingRow.Icon>
@@ -321,6 +322,7 @@ function ComputerRowMetadata({
 }) {
   const locale = useLocale();
 
+  const model = modelLine(computer);
   const routeText = primaryRouteText(computer, locale);
   const showLoad = computer.status === "connected" || computer.status === "needs_attention";
   const routesLabel =
@@ -329,6 +331,12 @@ function ComputerRowMetadata({
       : m.computers_length_routes({ length: computer.routes.length }, { locale });
   return (
     <ListingRow.Meta className="mt-1">
+      {model ? (
+        <>
+          <span className="min-w-0 wrap-anywhere text-muted-foreground">{model}</span>
+          <ListingRow.MetaDot />
+        </>
+      ) : null}
       {routeText ? (
         <span className="min-w-0 wrap-anywhere text-muted-foreground">{routeText}</span>
       ) : null}

@@ -65,17 +65,17 @@ the same message identity again. The table of codes and next actions is in
 
 ## Workspace Boundary
 
-Your scope is one workspace and one profile, or the User scope of one profile. A call that names a different workspace,
-a different profile or All projects is a cross-scope request. The daemon decides it from the effective permission mode:
+Your starting place is a project or User scope in one profile.
+Read `references/agent-reach.md` before work in another place, including a linked computer.
 
-- `workspace_access: unrestricted`: the grant allows the request.
-- `approve-all`: a different workspace is open for reads and writes. A different profile and All projects are open for reads only.
-- `approve-reads`, `approve-edits` and `auto`: the native tool asks the operator. Spawn and the other agent routes deny, unless an `allow_session` answer exists.
-- `deny-all`: each request is denied, without a prompt.
+- Full access permits reads and changes across projects, profiles, All projects and connected computers.
+- At `approve-reads`, `approve-edits` or `auto`, a native tool asks for each new destination.
+- At `deny-all`, stay in the current place.
+- An effective `workspace_access: unrestricted` permits access at lower levels without a destination question.
 
-A denied call returns `workspace_access_denied`. On denial, report the hint to the operator and stop that line of work. Do
-not retry the same call, re-enter through another seam, spawn a child to cross for you, or edit `permissions.*` in config
-or an agent definition. The operator owns the mode.
+Explicit folder and tool limits, creator limits, device scopes and operator-only restrictions still apply.
+A refusal returns `workspace_access_denied`. Report the reason to the operator and stop that line of work. Do not retry
+the same call, re-enter through another seam, spawn a child to cross for you, or edit `permissions.*`.
 
 Results from outside your scope are redacted. The redaction uses patterns, so a secret can still pass.
 

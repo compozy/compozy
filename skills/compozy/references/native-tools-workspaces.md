@@ -74,27 +74,18 @@ operations fail with `user_scope_unsupported`.
 Use the workspace ID or its current name after a reserved name migration. The old name no longer selects
 the workspace. Data tools reject `global` with `workspace_reserved`.
 
-A call that names a workspace other than the bound session's, another profile (`profile`, `all_profiles`), or an All projects aggregate is a cross-scope request. An effective `workspace_access: unrestricted` grant allows it with audit source `agent_grant`; otherwise the session's effective permission mode decides:
-
-- `approve-all`: another workspace is allowed at every seam, for reads and writes, as before. Another profile and aggregates are allowed for reads (read-only tools, `GET` routes); writes there are denied and need the grant.
-- `deny-all`: denied at every seam, including native tools. CompozyOS never prompts for crossing under this mode.
-- `approve-reads`, `approve-edits` and `auto`: the native-tool seam prompts the operator while the session is running; the agent-identity, spawn, and workspace-coordination seams deny unless an `allow_session` answer is already recorded. A write to another profile or through an aggregate is asked like any crossing and, once allowed, still denied for lack of the grant, so a missing target and a real one get the same prompt.
-
-A session tool called with a `session_id` and no `workspace` resolves the target from that session: the daemon fills in its workspace (or `@user`) and authorizes against its own workspace and profile, so an `approve-all` session reads `compozy__session_status`, `compozy__session_history`, and the other session tools of any session by id alone. `compozy__session_describe` still describes the calling session. A caller the policy denies gets the same denial, and an `approve-reads` caller the same prompt (`Read session <id> outside this workspace or profile`), whether the session exists or not; a caller the policy allows gets `session_not_found` for a missing id.
-
-Denied native calls return `workspace_access_denied`. The message names the axis that denied the call and what would allow it, never the target: `deny-all` mode, a missing `approve-reads` answer, a rejected answer, or a write to another profile or aggregate that needs `workspace_access: unrestricted`. Branch on the code and reason, not the text. Seams outside native tools keep this hint:
-
-    access could not be authorized for the caller workspace and profile; ask the operator to inspect the session identity and workspace access policy
+Use `references/agent-reach.md` for access to another workspace, User, profile, aggregate or computer.
+One call uses one final place. A session ID selects its own workspace and profile.
+A refusal does not reveal whether the session exists. Check the error code and reason before a retry.
 
 When a native call is allowed outside the caller's own workspace and profile, the dispatch boundary redacts the result before hooks, events, and the agent see it. Every string in the result (session names, messages, tool inputs and outputs, previews, metadata) passes the shared secret redactor with its heuristics always on: known credential shapes (`Authorization`/`Bearer` values, `key=value` and `--flag value` pairs whose key names a secret, URL userinfo, `env:`/`vault:` references, CompozyOS claim tokens and app credentials, registered runtime secrets), well-known provider token prefixes (`sk-`, `ghp_`, `github_pat_`, `xox*-`, `AKIA`, and others), and high-entropy mixed-case tokens of 28 or more characters become `[REDACTED]`. Fields named `*_id`, hashes, digests, and cursors stay readable. This is pattern-based: a secret with no recognizable shape or key, a short or low-entropy secret, or a secret split across fields can still pass, and errors and binary artifacts are not rewritten. Own-scope reads are unchanged. Redaction applies to native tool results; HTTP/UDS responses to agent-credentialed requests are not rewritten, because a process in the session can drop the agent headers and read as the operator (the soft boundary in `references/agent-definitions.md`).
 
-Under `approve-reads`, a call that crosses two axes, such as `all_profiles` on another workspace, asks once per axis: first `Access workspace <id>`, then `Read all profiles` or `Read profile <id>`.
+A session answer covers one place. A different profile for the same workspace is a different place.
 
 Session monitor targets also recheck the authenticated viewer's access and redact foreign names
 on HTTP/UDS list and cancel responses. Operator monitor reads retain the authorized operator view.
 
-Read prompts offer `allow_once` (this call), `allow_always` (remember this read scope),
-`reject_once` (this call), and `reject_session` (deny later crossings by this session). An operator
+Only an eligible local read offers **Always allow**. An operator decision of
 `allow_always` persists a tool approval for the acting agent in its own workspace/profile, the tool,
 and the exact target workspace/profile scope. Different session IDs and inputs in that scope reuse
 it across session rotation and daemon restart. List and revoke it through tool approvals; revocation
@@ -102,8 +93,7 @@ restores prompting. User-scope agents own these grants in User; use `--workspace
 non-tool seams, and cannot bypass permission ceilings. Always-on agents cannot create durable grants
 by answering approval prompts or using grant management tools.
 
-Write prompts retain `allow_session` instead of `allow_always`. A `*_session` answer lives only in
-daemon memory, applies at every seam, and expires when the session stops or the daemon restarts.
+The daemon keeps a session answer in memory for that place until the session stops or the daemon restarts.
 A prompt timeout, transport failure, or unknown answer denies and stores no answer.
 
 Granted agents may also select any active `profile` for writes, use `all_profiles` on reads, and read aggregate routes regardless of mode. Work a granted agent creates in profile P is owned by P; the acting session's tool-approval grants apply. Tool-risk approvals still follow the session's `permissions` mode. Desktop tools remain restricted to project partitions and the caller profile's `user` partition; `global`, another profile's partitions, presence leases, and notification receipts stay operator-only. The full authority matrix and the operator-only authoring rule are in `references/agent-definitions.md` (Unrestricted Workspace Access). User Scope Work ADR-003 supersedes cross-workspace ADR-007 §1 for this one operator-authored field.
@@ -111,23 +101,19 @@ Granted agents may also select any active `profile` for writes, use `all_profile
 The id-only orchestration tools `session_wait`, `session_stop`, `session_approve`,
 `session_clarify_answer`, `session_prompt_cancel`, and `session_compact` use this target-owner policy;
 no workspace selector is needed. Domain restrictions, self-target refusals and approval authority still
-apply. Cross-profile mutations still require `workspace_access: unrestricted`.
+apply. A change in another profile uses the same reach policy.
 
 Explicit exceptions retain their own boundary: `session_processes_*` requires the caller workspace
 and profile; `session_reparent` can select an authorized workspace but keeps source and parent in that
 workspace and the caller profile. `session_move_to_profile` keeps the source in the selected workspace
 and caller profile and authorizes the target-profile write. Taking over a governed worker remains
-operator-only. Pull-request monitors use the caller's repository/workspace and terminal tools and
-terminal monitors use the caller workspace/profile; there is no cross-workspace selector for them.
+operator-only. Pull request monitors use the caller’s repository. See `references/terminal.md` for terminal destinations.
 
 `scope=global` and `scope=all` reads use the same policy rather than an unconditional grant barrier.
 Task reads, including `all_profiles`, classify each row as a read; mutations still classify as writes.
-`agent_create` and `extensions_install` are writes, so their global-scope gate still needs the operator
-or unrestricted grant. Extension installation also retains its service boundary: agent changes stay
-in the caller workspace/profile and cannot replace code shared outside it; global/shared installation
-requires the operator. `workspace_folder_*` and cleanup `all_workspaces` keep their operator or
-unrestricted requirement. `agent_memory_*` requires the owning always-on-agent main session; changing
-permission mode does not confer that identity.
+Global definition writes, workspace folder changes and cleanup across projects use the reach policy.
+Extension installation keeps its own limits. Only the operator can change shared installations.
+`agent_memory_*` requires the main session of the owner instance.
 
 A successful native read admitted by the separate consent gate also records `workspace.access_granted` with source `tool_consent`; the initial policy miss remains attributable.
 
@@ -139,12 +125,11 @@ On denial, report the hint to the operator and stop that line of work. Do not re
 
 All projects means every registered project plus User rows (`workspace_id` absent or empty), within
 the current profile lens. It never widens the profile lens; that remains `profile=` or
-`all_profiles=true`. Agent identities read aggregates through the workspace-access policy: an
-effective unrestricted grant or `approve-all` allows the read (an `approve-reads` session needs a
-recorded `allow_session` answer), audited with target kind `aggregate`; other agents and every
-agent write through an aggregate route without the grant get `403 agent_scope_denied` with the
-denying axis in the message. The new aggregate routes deny app tokens. Native list tools keep their
-workspace-bound inputs and gain no aggregate parameters, so use the CLI or HTTP/UDS for these reads.
+`all_profiles=true`. Agent identities need access to this aggregate for reads and changes.
+Full access and wider access permit the crossing within the session limits.
+At intermediate levels, obtain consent for this aggregate through a native tool.
+A non-interactive route cannot ask. New aggregate routes refuse app tokens.
+For message receipts across projects, use `compozy__session_messages` with `scope: "all"`.
 
 Breadth vocabulary, the same on every route (each route keeps its existing selector, omission
 population, and envelope):

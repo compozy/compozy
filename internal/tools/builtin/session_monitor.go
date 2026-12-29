@@ -157,6 +157,7 @@ const monitorItemSchema = `{
 	"required":["monitor_id","session_id","kind","description","status","created_at","deadline_at"],
 	"properties":{
 		"monitor_id":{"type":"string"},
+		"computer_id":{"type":"string"},
 		"session_id":{"type":"string"},
 		"kind":{"type":"string","enum":["terminal","timer","pull_request","session","browser"]},
 		"description":{"type":"string"},

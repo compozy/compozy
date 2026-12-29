@@ -41,7 +41,8 @@ func (h *BaseHandlers) CheckAgentInstance(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if options.Mode == heartbeat.CheckModeRun && !actor.Operator {
+	if options.Mode == heartbeat.CheckModeRun && !actor.Operator &&
+		!agentinstance.ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID) {
 		h.instanceError(c, agentinstance.ErrForbidden)
 		return
 	}

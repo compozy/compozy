@@ -1325,7 +1325,7 @@
     "destructive": false,
     "open_world": true,
     "input_schema_digest": "3d896a1bef18aa18611b875372f33e97bb86e2eea7dd437458246a42655fbf9a",
-    "output_schema_digest": "e991e33dfe01ce0943b1b334c7470f8172c435605d97552af5898fc149b0a3f0",
+    "output_schema_digest": "175c8f2abd0ce9756f52ed0ed7a30cc4dbd60f7d399643f00e69094324831907",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -1337,7 +1337,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
-    "output_schema_digest": "64036e2d34a39063b055f6f5d19a272430230f1c8060beb9e2386a3b4fef15fb",
+    "output_schema_digest": "dce5da94039ade23af8958898e46752cb95c05e2579fda6b32fcefdd8b6e268d",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -1409,7 +1409,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "edf9aab1fda640465c91e2a89ac6059b04e1f643957c3dd8e010e8075b5c5f95",
-    "output_schema_digest": "0a624d2413e124773723d9578f4e03ec9098382d0c9efe98070423a0dff8778c",
+    "output_schema_digest": "9ec6f2c28a006252ce7d1f2414e6e67febb000e26825c887f25621be763211aa",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3017,7 +3017,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "15d96ad35622688826df2db7f9d8e0615515908754dfaa2efe37f0fe72ec7561",
-    "output_schema_digest": "103979d5dcba3b6a8205546d035c4f58e2ee605b44e8f8fcd88eba799088d3d0",
+    "output_schema_digest": "7e0751c7c404aa635edb40d3a0f85547e9ea36766b2f266439a543ca123e2e21",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3032,7 +3032,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "fe69600eb907e9f1acb7d0dde35b53c671ee7fc1c26ccf9445fa8cde2635dc2e",
-    "output_schema_digest": "103979d5dcba3b6a8205546d035c4f58e2ee605b44e8f8fcd88eba799088d3d0",
+    "output_schema_digest": "7e0751c7c404aa635edb40d3a0f85547e9ea36766b2f266439a543ca123e2e21",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3047,7 +3047,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
-    "output_schema_digest": "d800421ccd9cee8611aba9860ff5a5531d2198bf42238e7d4bd0af7475383025",
+    "output_schema_digest": "cf26b4b0b825677c81fed733f969f22e006e316ce6c50094685166d3eeb1e55b",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3342,7 +3342,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "8e8e744e7aabfa6863f982b332d0e174ccd83e806d07bda82429d3401699665c",
+    "input_schema_digest": "c3d60dcf4207d319ff2865eabc402c02f46c8bb17101199de770eefa02349361",
     "output_schema_digest": "954e6122be3871e0f9815bfb02482d52dc6266df60140d5457bb3a2f294f1f47",
     "result_contract": "single",
     "single_result_reason": "minimal"
@@ -3373,7 +3373,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "e8135c284183bd9953ed4f8e42e9d0419b4efcb0a9fe1bb3e177c2028d72a0c4",
+    "input_schema_digest": "35807b3dd59076119fd24a76cc70541d8695db245d49b342807e5cc2ca1abd2b",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "minimal"
@@ -3449,7 +3449,7 @@
     "read_only": false,
     "destructive": true,
     "open_world": false,
-    "input_schema_digest": "690c67e77e4fac2a158c3f3da504f8f95900dda642f1ecb7caa7c2fddfacc16c",
+    "input_schema_digest": "468c945866b9dad80ca4319e794a15ddd015b53b5eae8fb38269000b3f541f19",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "minimal"
@@ -3755,7 +3755,7 @@
     "destructive": true,
     "open_world": false,
     "input_schema_digest": "7a8fb691dd32b65d58d2ff9474037c6762d7d65b7ae1a46605f560ab5f5cdfa0",
-    "output_schema_digest": "eb7cfea2da422e4740c4727efda30f516b940539f45327a563b7ce9a2389e394",
+    "output_schema_digest": "2f0459a06097a6996e22010d9ae747b91fdffe1032e48b94c581d75d5a036291",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3770,7 +3770,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "acfd42b7914c4d6e4cf8a6558403f7134335cae77a780d2ff2def791afd52d8a",
-    "output_schema_digest": "eb7cfea2da422e4740c4727efda30f516b940539f45327a563b7ce9a2389e394",
+    "output_schema_digest": "2f0459a06097a6996e22010d9ae747b91fdffe1032e48b94c581d75d5a036291",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3973,6 +3973,21 @@
     "single_result_reason": "caller_bounded"
   },
   {
+    "tool_id": "compozy__session_messages",
+    "native_name": "session_messages",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "fcdc46f06eb3373359b3f096b87bac23b78654a9032a0ca9785786daa216f2fe",
+    "output_schema_digest": "623a534f55c0e368f75a0c8bdaff74f64239039790b76037e915e5f799db4ccf",
+    "result_contract": "single",
+    "single_result_reason": "caller_bounded"
+  },
+  {
     "tool_id": "compozy__session_move",
     "native_name": "session_move",
     "toolsets": [
@@ -4119,8 +4134,8 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "9cd7872677cab016ea2a9a232e9206e31543ae50a0823e3f94f524101bb89d5f",
-    "output_schema_digest": "eb7cfea2da422e4740c4727efda30f516b940539f45327a563b7ce9a2389e394",
+    "input_schema_digest": "ff8db0440cbefb581bdbb547ba2093a83c1430a46d1a4852fd12cb15c76bf1b8",
+    "output_schema_digest": "d4b8c1f13fc3c7431b8e4c226dad2ad999fead0616830b8f4c66fe7f1ae51540",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -4732,8 +4747,8 @@
     "read_only": false,
     "destructive": true,
     "open_world": true,
-    "input_schema_digest": "2182d33c16c5e7c10c1c35b64a802b0981187b5eb3291a8984eb881c71c0a6e4",
-    "output_schema_digest": "e294842c37dee12bcf6ace47925aeed7fc3dc6e8f03bec49b8155787d9b1a434",
+    "input_schema_digest": "c4941b91db768355dd87715b3c67e061463718a2fed9dbfe352822be80b07d0c",
+    "output_schema_digest": "d46df312d9cabbf87c32f49c04ea0a926827112ec0259b5728d99866262ab720",
     "result_contract": "single",
     "single_result_reason": "content",
     "required_capabilities": [
@@ -4750,11 +4765,11 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "d568e31996d4360e5021eff9d3484fd7781fc7f5d1a3c5ceed03a43e6f882e90",
-    "output_schema_digest": "f0615469aa627cba3819193d4a70f5ca931a401c9f264e8f4d63057cc08480d0",
+    "input_schema_digest": "5278db49413a3714aceff1925e365f8167ba6eec27956c742036e66c36a0de6b",
+    "output_schema_digest": "a88f6cd55c3b87913fc10ee6293e5fafafbd0fb40aa832fecb60e3ac5cdf94ef",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "f0615469aa627cba3819193d4a70f5ca931a401c9f264e8f4d63057cc08480d0",
-    "full_output_schema_digest": "811062667b4a754fd9591ccb8c5ee2d615d64173ab5bc9a5a3ecf3c78c7e75e8",
+    "compact_output_schema_digest": "a88f6cd55c3b87913fc10ee6293e5fafafbd0fb40aa832fecb60e3ac5cdf94ef",
+    "full_output_schema_digest": "007a2ee52e997c12daeb80c5b67a1e82e47b5dbb95ed625202788811eb1acf18",
     "required_capabilities": [
       "terminal.observe"
     ]
@@ -4769,7 +4784,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": true,
-    "input_schema_digest": "c476f8ce6b31988d9129f3451e1e729adb11069fd21a6354cc8b372a10f1c495",
+    "input_schema_digest": "ef521e20e980bf80463771b47ad29a4c1e56734f6a3698715edda9501bc27fbf",
     "output_schema_digest": "8a18967993509b4b659c19c1dc4d9cec5d41d66c96132839ba43b376f0bfc4b5",
     "result_contract": "single",
     "single_result_reason": "minimal",

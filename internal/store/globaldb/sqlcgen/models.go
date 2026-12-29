@@ -111,6 +111,7 @@ type AgentInstance struct {
 	UpdatedAt         string         `json:"updated_at"`
 	ArchivedAt        sql.NullString `json:"archived_at"`
 	SkillAutoApprove  int64          `json:"skill_auto_approve"`
+	CreatorLimits     string         `json:"creator_limits"`
 }
 
 type AgentInstanceCheckPreview struct {
@@ -1164,6 +1165,8 @@ type Computer struct {
 	Weight          int64          `json:"weight"`
 	AddedAt         string         `json:"added_at"`
 	LastConnectedAt sql.NullString `json:"last_connected_at"`
+	DeviceKind      string         `json:"device_kind"`
+	Model           string         `json:"model"`
 }
 
 type ComputerRoute struct {
@@ -2569,6 +2572,46 @@ type RemoteIdentity struct {
 	Name             string `json:"name"`
 }
 
+type RemoteReplyAttempt struct {
+	CollectorID   string `json:"collector_id"`
+	Hop           int64  `json:"hop"`
+	Attempts      int64  `json:"attempts"`
+	LastAttemptAt string `json:"last_attempt_at"`
+}
+
+type RemoteReplyCollector struct {
+	ID               string `json:"id"`
+	SenderSessionID  string `json:"sender_session_id"`
+	TargetComputerID string `json:"target_computer_id"`
+	TargetAddress    string `json:"target_address"`
+	TargetSessionID  string `json:"target_session_id"`
+	MessageID        string `json:"message_id"`
+	RemoteWatchID    string `json:"remote_watch_id"`
+	Hop              int64  `json:"hop"`
+	SentAs           string `json:"sent_as"`
+	State            string `json:"state"`
+	LastRevision     int64  `json:"last_revision"`
+	CreatedAt        string `json:"created_at"`
+	ExpiresAt        string `json:"expires_at"`
+}
+
+type RemoteReplyOutbox struct {
+	WatchID         string `json:"watch_id"`
+	Revision        int64  `json:"revision"`
+	Final           int64  `json:"final"`
+	Interim         int64  `json:"interim"`
+	Outcome         string `json:"outcome"`
+	ReplyText       string `json:"reply_text"`
+	ReplyTruncated  int64  `json:"reply_truncated"`
+	Hop             int64  `json:"hop"`
+	FromSessionID   string `json:"from_session_id"`
+	FromWorkspaceID string `json:"from_workspace_id"`
+	FromProfileID   string `json:"from_profile_id"`
+	FromAgentName   string `json:"from_agent_name"`
+	FromTitle       string `json:"from_title"`
+	CreatedAt       string `json:"created_at"`
+}
+
 type RemoteSecurityState struct {
 	ID           int64  `json:"id"`
 	AppliedEpoch int64  `json:"applied_epoch"`
@@ -2711,6 +2754,13 @@ type Session struct {
 	PinnedAt                 sql.NullString `json:"pinned_at"`
 	PinPosition              sql.NullInt64  `json:"pin_position"`
 	PendingCredentialCount   int64          `json:"pending_credential_count"`
+	StartedByKind            string         `json:"started_by_kind"`
+	StartedByComputerID      string         `json:"started_by_computer_id"`
+	StartedByName            string         `json:"started_by_name"`
+	StartedBySessionID       string         `json:"started_by_session_id"`
+	StartedByWorkspaceID     string         `json:"started_by_workspace_id"`
+	StartedByProfileID       string         `json:"started_by_profile_id"`
+	StartedByTitle           string         `json:"started_by_title"`
 	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
 	AnnotationKey            sql.NullString `json:"annotation_key"`
 	AnnotationKind           sql.NullString `json:"annotation_kind"`
@@ -2864,6 +2914,7 @@ type SessionInputQueue struct {
 	AppIngress               int64          `json:"app_ingress"`
 	UnattendedCounted        int64          `json:"unattended_counted"`
 	BrowserAnnotationsJson   string         `json:"browser_annotations_json"`
+	OriginSenderKey          string         `json:"origin_sender_key"`
 }
 
 type SessionLabel struct {
@@ -2910,6 +2961,24 @@ type SessionLabelState struct {
 	Revision    int64  `json:"revision"`
 }
 
+type SessionMessageReceipt struct {
+	Seq                 int64  `json:"seq"`
+	ItemID              string `json:"item_id"`
+	Kind                string `json:"kind"`
+	CreatedAt           string `json:"created_at"`
+	ReceiverSessionID   string `json:"receiver_session_id"`
+	ReceiverWorkspaceID string `json:"receiver_workspace_id"`
+	SenderKind          string `json:"sender_kind"`
+	SenderKey           string `json:"sender_key"`
+	SenderComputerID    string `json:"sender_computer_id"`
+	SenderComputerName  string `json:"sender_computer_name"`
+	SenderSessionID     string `json:"sender_session_id"`
+	SenderWorkspaceID   string `json:"sender_workspace_id"`
+	SenderProfileID     string `json:"sender_profile_id"`
+	SenderTitle         string `json:"sender_title"`
+	SenderAgentName     string `json:"sender_agent_name"`
+}
+
 type SessionMonitor struct {
 	ID                 string        `json:"id"`
 	SessionID          string        `json:"session_id"`
@@ -2941,6 +3010,7 @@ type SessionMonitor struct {
 	TargetScopes       string        `json:"target_scopes"`
 	BrowserTabID       string        `json:"browser_tab_id"`
 	StatusMin          int64         `json:"status_min"`
+	ComputerID         string        `json:"computer_id"`
 }
 
 type SessionMove struct {
@@ -3113,6 +3183,7 @@ type SessionPromptAdmission struct {
 	HumanIngress           int64          `json:"human_ingress"`
 	AppIngress             int64          `json:"app_ingress"`
 	BrowserAnnotationsJson string         `json:"browser_annotations_json"`
+	OriginSenderKey        string         `json:"origin_sender_key"`
 }
 
 type SessionPromptReplyWatch struct {
@@ -3137,6 +3208,14 @@ type SessionPromptReplyWatch struct {
 	DeliveredAt       sql.NullString `json:"delivered_at"`
 	FollowUpAfter     int64          `json:"follow_up_after"`
 	InterimWait       sql.NullString `json:"interim_wait"`
+	Role              string         `json:"role"`
+	SenderKey         string         `json:"sender_key"`
+	LastRevision      int64          `json:"last_revision"`
+	RequestID         string         `json:"request_id"`
+	FromWorkspaceID   string         `json:"from_workspace_id"`
+	FromProfileID     string         `json:"from_profile_id"`
+	FromAgentName     string         `json:"from_agent_name"`
+	FromTitle         string         `json:"from_title"`
 }
 
 type SessionReplacement struct {

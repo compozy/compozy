@@ -198,6 +198,22 @@ func assertConditionalCloseActor(t *testing.T, outcome string) {
 	}
 }
 
+func testRemoteActor() Actor {
+	return Actor{
+		Kind:      ActorKindRemoteAgent,
+		ID:        "agent",
+		ProfileID: "profile-a",
+		SenderKey: "cmp:studio/session-child",
+		Remote: &RemoteOwner{
+			ComputerID:   "studio",
+			ComputerName: "Studio",
+			SessionID:    "session-child",
+			AgentName:    "agent",
+			Title:        "Build",
+		},
+	}
+}
+
 // TestManagerAdmissionAndScope verifies terminal admission, actor identity, and workspace isolation across launch paths.
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
@@ -1638,6 +1654,86 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject a terminal ID shared by two profiles", func(t *testing.T) {
+		t.Parallel()
+		const id ID = "term-aaaaaaaaaaaa"
+		m := &Service{terminals: map[terminalKey]*session{
+			{workspaceID: "workspace-a", profileID: "a", id: id}: {},
+			{workspaceID: "workspace-a", profileID: "b", id: id}: {},
+		}}
+		if _, ok := m.TerminalDestination(id); ok {
+			t.Fatal("ambiguous owner")
+		}
+	})
+	t.Run("Should isolate the remote sender and let a local person close the terminal", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		actor := testRemoteActor()
+		h, err := m.Open(t.Context(), OpenRequest{WS: "workspace-a", Shell: "sh", Actor: actor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := h.Info()
+		if info.BoundRun != nil || !info.Owner.BelongsTo(actor) || info.Owner.Remote == nil ||
+			*info.Owner.Remote != *actor.Remote ||
+			info.Owner.SessionID != "" {
+			t.Fatalf("unexpected remote owner: %+v", info.Owner)
+		}
+		info.Owner.Remote.Title = "changed"
+		if h.Info().Owner.Remote.Title != actor.Remote.Title {
+			t.Fatal("reader changed the terminal owner")
+		}
+		owner, ok := m.TerminalDestination(info.ID)
+		if !ok || owner.WorkspaceID != info.WS || owner.ProfileID != actor.ProfileID {
+			t.Fatalf("destination = %+v, %v", owner, ok)
+		}
+		if _, err := m.Handle(t.Context(), info.WS, "profile-b", info.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("foreign handle = %v", err)
+		}
+		if state, err := m.PollMonitor(
+			t.Context(),
+			owner,
+			info.ID,
+			"",
+		); err != nil ||
+			state.Reason != terminalWaitStillRunning {
+			t.Fatalf("monitor = %+v, %v", state, err)
+		}
+		other := actor
+		other.SenderKey = "cmp:other/session-child"
+		for _, foreign := range []Actor{other, testAgentActor()} {
+			if info.Owner.BelongsTo(foreign) ||
+				!errors.Is(h.Write(t.Context(), foreign, []byte("wrong")), ErrNotFound) {
+				t.Fatal("another sender controlled the terminal")
+			}
+		}
+		if err := h.Write(t.Context(), actor, []byte("pwd\n")); err != nil {
+			t.Fatal(err)
+		}
+		if closed, err := m.CloseIdleSessionTerminals(t.Context(), actor.Remote.SessionID); err != nil || closed != 0 {
+			t.Fatalf("local session stop = %d, %v", closed, err)
+		}
+		person := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: info.ProfileID}
+		if _, err := m.Close(t.Context(), info.WS, info.ID, person, SignalHUP); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should release a terminal in another workspace when the source run ends", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		actor := testAgentActor()
+		actor.Source = &ActorSource{WorkspaceID: "workspace-b", ProfileID: actor.ProfileID}
+		h, err := m.Open(t.Context(), OpenRequest{WS: "workspace-a", Shell: "sh", Actor: actor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.RunEnded(t.Context(), "workspace-a", actor) != 0 || h.Info().BoundRun == nil {
+			t.Fatal("destination released the source run")
+		}
+		if m.RunEnded(t.Context(), "workspace-b", actor) != 1 || h.Info().BoundRun != nil {
+			t.Fatal("source run stayed bound")
+		}
+	})
 	t.Run("Should keep the owner session of a subagent after its run ends", func(t *testing.T) {
 		t.Parallel()
 		type call struct{ workspaceID, profileID, sessionID string }
@@ -2802,6 +2898,7 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			name       string
 			ttl        time.Duration
 			human      bool
+			remote     bool
 			keepRun    bool
 			viewer     bool
 			viewerLeft bool
@@ -2812,6 +2909,9 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			wantClosed bool
 		}{
 			{
+				name: "Should close an idle remote shell without a run notification", remote: true, ttl: time.Minute, wantClosed: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			}, {
 				name: "Should close an idle shell", ttl: time.Minute, wantClosed: true,
 				processes: terminalpty.ProcessActivity{Verified: true},
 			},
@@ -2868,9 +2968,19 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 				settings.AgentIdleTTL, settings.DetachedTTL = tc.ttl, time.Hour
 				manager, starter, _ := newTestManager(t, settings, WithClock(clock.Now), WithNotifier(bus))
 				var target *session
-				if tc.human {
+				switch {
+				case tc.remote:
+					handle, err := manager.Open(
+						t.Context(),
+						OpenRequest{WS: "workspace-a", Shell: "sh", Actor: testRemoteActor()},
+					)
+					if err != nil {
+						t.Fatal(err)
+					}
+					target = handle.(*session)
+				case tc.human:
 					target = openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
-				} else {
+				default:
 					target, _ = openAgentShell(t, manager, starter)
 				}
 				proc := starter.latest()
@@ -2893,7 +3003,7 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 					})
 					defer leave()
 				}
-				if !tc.keepRun && !tc.human {
+				if !tc.keepRun && !tc.human && !tc.remote {
 					manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
 				}
 				run := testAgentActor()
@@ -4049,6 +4159,68 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		},
 	)
 
+	t.Run("Should return a catalog ID for a short remote pipe and keep the command policy", func(t *testing.T) {
+		t.Parallel()
+		journal := &fakeRecordingJournal{}
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithJournal(journal))
+		remote := testRemoteActor()
+		request := ExecRequest{
+			WS:       "workspace-a",
+			Actor:    remote,
+			Command:  "rm",
+			Args:     []string{"-rf", "/"},
+			Approval: ApprovalOnSource,
+		}
+		if _, err := manager.Exec(
+			t.Context(),
+			request,
+		); !errors.Is(err, ErrPolicyDenied) ||
+			starter.starts.Load() != 0 {
+			t.Fatalf("remote command denial = %v", err)
+		}
+		request.Command, request.Args = "pwd", nil
+		request.Env = map[string]string{"COMPOZY_SESSION_ID": "fake"}
+		done := make(chan error, 1)
+		var result *ExecResult
+		go func() {
+			var err error
+			result, err = manager.Exec(t.Context(), request)
+			done <- err
+		}()
+		proc := receiveStartedProc(t, starter)
+		if proc.spec.Env["COMPOZY_SESSION_ID"] != "" || proc.spec.Env["COMPOZY_AGENT"] != remote.ID {
+			t.Error("incorrect remote process identity")
+		}
+		if err := proc.emit([]byte("result")); err != nil {
+			t.Fatal(err)
+		}
+		proc.complete(terminalExit("exited", new(7), nil))
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if result.TerminalID == nil || result.ExitCode == nil || *result.ExitCode != 7 || result.Output != "result" {
+			t.Fatalf("remote result = %+v", result)
+		}
+		info, err := manager.Get(t.Context(), request.WS, remote.ProfileID, *result.TerminalID)
+		if err != nil || info.Mode != ModePipe || !info.Owner.BelongsTo(remote) {
+			t.Fatalf("remote pipe = %+v, %v", info, err)
+		}
+		journal.mu.Lock()
+		defer journal.mu.Unlock()
+		if len(journal.rows) != 1 || journal.rows[0].Approval != ApprovalOnSource {
+			t.Fatalf("remote approval = %+v", journal.rows)
+		}
+	})
+	t.Run("Should require local approval despite a source label", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		_, err := manager.Exec(t.Context(), ExecRequest{
+			WS: "workspace-a", Actor: testAgentActor(), Command: "pwd", Approval: ApprovalOnSource,
+		})
+		if !errors.Is(err, ErrApprovalRequired) || starter.starts.Load() != 0 {
+			t.Fatalf("local approval = %v, starts = %d", err, starter.starts.Load())
+		}
+	})
 	t.Run("Should preserve an irreversible policy denial instead of requesting approval", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())
@@ -4521,6 +4693,41 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		}
 		if starts := starter.starts.Load(); starts != execCeilingFactor {
 			t.Fatalf("process starts = %d, want %d", starts, execCeilingFactor)
+		}
+	})
+
+	t.Run("Should keep a published command when the remote sender disconnects before yield", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		bus := NewNotifier(nil)
+		var id ID
+		bus.Observe(func(_ context.Context, event Event) {
+			if event.Kind == EventKindOpened {
+				id = event.TerminalID
+				cancel()
+			}
+		})
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithNotifier(bus))
+		remote := testRemoteActor()
+		_, err := manager.Exec(ctx, ExecRequest{
+			WS: "workspace-a", Command: "server", Actor: remote, Approval: "approved_once",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("sender error = %v", err)
+		}
+		info, err := manager.Get(t.Context(), "workspace-a", remote.ProfileID, id)
+		if err != nil || info.Exit != nil || !info.Owner.BelongsTo(remote) {
+			t.Fatalf("terminal after disconnect = %+v, %v", info, err)
+		}
+		select {
+		case <-starter.latest().done:
+			t.Fatal("sender disconnect stopped the remote command")
+		default:
+		}
+		person := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: remote.ProfileID}
+		if _, err := manager.Close(t.Context(), info.WS, id, person, SignalHUP); err != nil {
+			t.Fatal(err)
 		}
 	})
 

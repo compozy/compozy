@@ -27,6 +27,8 @@ Use `compozy__computer_list` for the registry and local execution settings. Pass
 The Web shows linked computers in separate List sections or Kanban bands by default. The operator
 can combine computers in one view or scope a window to one computer. Each folder belongs to one computer.
 
+Read `references/agent-reach.md` to message a session or run a command in another project or on a linked computer.
+
 Call native tools with a declared `remote_scope` using an optional `computer` name or ID. `compozy__session_list` with `{"computer":"devbox"}` lists sessions in User on the destination. Supply the destination's workspace name or ID in `workspace` to list a project. The source session policy, pre-call hooks and approvals apply before the destination checks the device's scopes and its own operator policy. The result is the destination's result and `_meta.computer_id` identifies where it ran. A session confined to workspace paths receives `tool_forward_denied`. Session-bound Goal reports and controller-local tools return `tool_not_forwardable` when given `computer`.
 
 ## Move a session to another computer

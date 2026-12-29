@@ -27,6 +27,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/hostmodel"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -180,6 +181,9 @@ func (l *remoteHostLab) startHost(
 	t.Helper()
 	host, err := remotehost.NewHost(t.Context(), storage, l.cloud, l.service, cfg, remotehost.HostOptions{
 		Now: l.test.clock.Now, Operator: operator,
+		ReadModel: func(context.Context) hostmodel.Model {
+			return hostmodel.Model{DeviceKind: "mac-studio", Name: "Mac Studio"}
+		},
 		Home: l.paths.HomeDir, InstallCloudflared: holdHostedConnector,
 	})
 	if err != nil {

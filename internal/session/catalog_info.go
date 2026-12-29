@@ -44,6 +44,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		SelectedRuntime:          runtimeSelectionFromSessionStore(info.SelectedRuntime),
 		RuntimeSelectionRevision: info.RuntimeSelectionRevision,
 		WorkspaceID:              strings.TrimSpace(info.WorkspaceID),
+		StartedBy:                info.StartedBy,
 		EffectiveWorkspaceAccess: strings.TrimSpace(info.EffectiveWorkspaceAccess),
 		WorktreeID:               strings.TrimSpace(info.WorktreeID),
 		Type:                     Type(strings.TrimSpace(info.SessionType)),

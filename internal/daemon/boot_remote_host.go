@@ -2,11 +2,14 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"sync/atomic"
 	"time"
+
+	"github.com/compozy/compozy/internal/computers"
 
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/config"
@@ -96,6 +99,17 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		workers.account,
 		state.cfg.Remote,
 		remotehost.HostOptions{
+			AccountComputer: func(ctx context.Context, id remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+				registry := state.runtimeWorkers.computers
+				if registry == nil {
+					return remoteproto.AccountComputer{}, remotehost.ErrCallerUnavailable
+				}
+				computer, err := registry.AccountComputer(ctx, id)
+				if errors.Is(err, computers.ErrNotFound) {
+					err = remotehost.ErrMissing
+				}
+				return computer, err
+			},
 			Now:                  d.remoteAuthTime,
 			MoveKeyRetirement:    retireMoveKey,
 			Clock:                d.remoteHostClock,

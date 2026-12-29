@@ -4,6 +4,49 @@ package client
 
 import "time"
 
+// ConfigLayerDiagnosticPayload is a daemon API value.
+type ConfigLayerDiagnosticPayload struct {
+	Code    string `json:"code"`
+	Layer   string `json:"layer"`
+	Profile string `json:"profile"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// ConfigRuntimeStatusPayload is a daemon API value.
+type ConfigRuntimeStatusPayload struct {
+	Status          string                         `json:"status"`
+	Validated       bool                           `json:"validated"`
+	ValidationError string                         `json:"validation_error,omitempty"`
+	HomeDir         string                         `json:"home_dir,omitempty"`
+	ConfigFile      string                         `json:"config_file,omitempty"`
+	RestartRequired bool                           `json:"restart_required"`
+	ApplyState      string                         `json:"apply_state"`
+	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// ConfirmComputerMoveRequest is a daemon API value.
+type ConfirmComputerMoveRequest struct {
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
+}
+
+// ConfirmCredentialApproverRequest is a daemon API value.
+type ConfirmCredentialApproverRequest struct {
+	Code  string         `json:"code"`
+	Proof *ApprovalProof `json:"proof,omitzero"`
+}
+
+// Confirmation is a daemon API value.
+type Confirmation struct {
+	Title   string `json:"title"`
+	Body    string `json:"body,omitempty"`
+	Confirm string `json:"confirm"`
+}
+
+// ContextKey is a daemon API value.
+type ContextKey string
+
 // ContinueSessionRequest is a daemon API value.
 type ContinueSessionRequest struct {
 	AgentName           string                         `json:"agent_name"`
@@ -389,57 +432,4 @@ type CredentialItemsResponse struct {
 // CredentialRef is a daemon API value.
 type CredentialRef struct {
 	Ref string `json:"ref"`
-}
-
-// CredentialRequest is a daemon API value.
-type CredentialRequest struct {
-	RequestID       string             `json:"request_id"`
-	SessionID       string             `json:"session_id"`
-	ParentSessionID string             `json:"parent_session_id"`
-	WorkspaceID     string             `json:"workspace_id"`
-	Profile         string             `json:"profile"`
-	Agent           string             `json:"agent"`
-	Status          string             `json:"status"`
-	Reason          string             `json:"reason"`
-	CreatedAt       time.Time          `json:"created_at"`
-	ExpiresAt       time.Time          `json:"expires_at"`
-	DecidedAt       *time.Time         `json:"decided_at"`
-	DecidedBy       *CredentialDecider `json:"decided_by"`
-	Subject         string             `json:"subject,omitempty"`
-	OfferedSeconds  *[]int64           `json:"offered_seconds,omitzero"`
-	Grant           *CredentialGrant   `json:"grant"`
-}
-
-// CredentialRequestResponse is a daemon API value.
-type CredentialRequestResponse struct {
-	Request CredentialRequest `json:"request"`
-}
-
-// CredentialRequestsResponse is a daemon API value.
-type CredentialRequestsResponse struct {
-	Requests   []CredentialRequest `json:"requests"`
-	Recent     []CredentialRequest `json:"recent"`
-	NextCursor string              `json:"next_cursor"`
-}
-
-// CredentialSigningContextResponse is a daemon API value.
-type CredentialSigningContextResponse struct {
-	AuthorityID     string                 `json:"authority_id"`
-	DeviceID        string                 `json:"device_id"`
-	ComputerName    string                 `json:"computer_name"`
-	Admission       string                 `json:"admission"`
-	ActiveApprovers int                    `json:"active_approvers"`
-	ServerTime      int64                  `json:"server_time"`
-	MaxGrantSeconds int64                  `json:"max_grant_seconds"`
-	ThisDevice      []CredentialSigningKey `json:"this_device"`
-}
-
-// CredentialSigningKey is a daemon API value.
-type CredentialSigningKey struct {
-	KeyID        string `json:"key_id"`
-	Kind         string `json:"kind"`
-	Origin       string `json:"origin"`
-	RPID         string `json:"rp_id"`
-	State        string `json:"state"`
-	CredentialID string `json:"credential_id"`
 }

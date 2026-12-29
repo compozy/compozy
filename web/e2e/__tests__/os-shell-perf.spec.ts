@@ -1,3 +1,7 @@
+import type { SessionPayload } from "@/systems/session/types";
+
+import { EXTREME_POPULATION, serveExtremeMap } from "../fixtures/extreme-map";
+import { appWindow, setGlobalScope } from "../fixtures/os-navigation";
 import {
   desktopTabIds,
   moveWindowFromCLI,
@@ -6,14 +10,21 @@ import {
   tabForWindow,
   windowManagerSnapshot,
 } from "../fixtures/os-shell-wm";
-import { openPeerPage, prepareShell } from "../fixtures/os-shell-helpers";
+import {
+  createNamedSession,
+  openPeerPage,
+  prepareShell,
+  requiredBox,
+} from "../fixtures/os-shell-helpers";
 import {
   type SwitchProbeRecords,
   attributePeerLongTasks,
   attributeSwitchLongTasks,
+  installLongFrameRecorder,
   installLongTaskQuietProbe,
   installPeerConvergenceProbe,
   installSwitchProbe,
+  readLongFrames,
   readPeerConvergenceProbe,
   readSwitchProbe,
   waitForLongTaskQuiet,
@@ -238,4 +249,153 @@ test("E2E-023: the 11-tab envelope holds for tab switches, restore, and converge
 
   // The dedicated performance census applies the unchanged 50 ms budget to
   // the median of five complete executions. Keep every raw sample above.
+});
+
+const MAP_FRAMES = "__mapFrames";
+const PAN_MS = 2_000;
+
+/** What the page itself records while the map opens. */
+interface MapOpenProbe {
+  pressedAt: number;
+  readyAt: number | null;
+  /** The sessions that each computer represents on the map, by computer ID. */
+  population: Record<string, number>;
+}
+
+test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", async ({
+  appPage,
+  runtime,
+}, testInfo) => {
+  const workspace = await prepareShell(appPage, runtime);
+  const { id } = await createNamedSession(runtime, workspace.id, "Plan the release");
+  const { session: template } = await runtime.requestJSON<{ session: SessionPayload }>(
+    `/api/workspaces/${workspace.id}/sessions/${id}`
+  );
+  await serveExtremeMap(appPage, runtime, template);
+  // Each scope has its own desktop, so the scope changes before the window opens.
+  await setGlobalScope(appPage, true);
+  await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+  const session = appWindow(appPage, "session");
+  const mapButton = session
+    .getByRole("group", { name: "View" })
+    .getByRole("button", { name: "Map" });
+  await expect(mapButton).toBeVisible();
+  await installLongTaskQuietProbe(appPage);
+  await waitForLongTaskQuiet(appPage);
+
+  // The page records its own times, because an assertion polls and would add its interval. The map
+  // is open when each computer represents all of its sessions. A group represents its members.
+  await appPage.evaluate(expected => {
+    const probe: MapOpenProbe = { pressedAt: 0, readyAt: null, population: {} };
+    Reflect.set(window, "__mapOpen", probe);
+    const pressed = () => {
+      probe.pressedAt = performance.now();
+    };
+    document.addEventListener("click", pressed, { capture: true, once: true });
+    const look = () => {
+      const population: Record<string, number> = {};
+      const places = document.querySelectorAll<HTMLElement>(
+        '.fv-stage[aria-busy="false"] .fv-place[data-computer]'
+      );
+      for (const place of places) {
+        let sessions = 0;
+        for (const seat of place.querySelectorAll<HTMLElement>(".fv-hit[data-sessions]")) {
+          sessions += Number(seat.dataset.sessions);
+        }
+        population[place.dataset.computer!] = sessions;
+      }
+      probe.population = population;
+      const ids = Object.keys(expected);
+      const isWhole =
+        places.length === ids.length && ids.every(id => population[id] === expected[id]);
+      if (isWhole) {
+        probe.readyAt = performance.now();
+        return;
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, EXTREME_POPULATION);
+  const readProbe = () => appPage.evaluate(() => Reflect.get(window, "__mapOpen") as MapOpenProbe);
+  await mapButton.click();
+  const map = session.getByRole("region", { name: "Map of your computers" });
+  await expect
+    .poll(async () => (await readProbe()).population, { timeout: 30_000 })
+    .toEqual(EXTREME_POPULATION);
+  await waitForLongTaskQuiet(appPage);
+  const { pressedAt, readyAt, population } = await readProbe();
+  if (readyAt === null) throw new Error("the map must represent every session");
+  const openMs = Math.round(readyAt - pressedAt);
+  const counts = Object.values(population);
+
+  // Trusted input directly, as in the envelope above: the mouse helper takes a DOM snapshot for
+  // each action on the thread that this test measures.
+  const box = await requiredBox(map);
+  // A press on a card or on a control does not pan, so the drag starts on the map itself.
+  const ground = await map.evaluate(stage => {
+    const { left, top, width, height } = stage.getBoundingClientRect();
+    for (const across of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+      for (const down of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+        const point = { x: left + width * across, y: top + height * down };
+        const target = document.elementFromPoint(point.x, point.y);
+        if (target && stage.contains(target) && !target.closest("[data-fv-chrome]")) return point;
+      }
+    }
+    return null;
+  });
+  if (!ground) throw new Error("the map must have free ground to drag");
+  const world = map.locator(".fv-world");
+  const poseOf = () => world.evaluate(layer => getComputedStyle(layer).transform);
+  const before = await poseOf();
+  const input = await appPage.context().newCDPSession(appPage);
+  const drag = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
+    input.send("Input.dispatchMouseEvent", {
+      type,
+      x,
+      y,
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+  let moves = 0;
+  try {
+    await drag("mousePressed", ground.x, ground.y);
+    await installLongFrameRecorder(appPage, MAP_FRAMES);
+    const start = Date.now();
+    while (Date.now() - start < PAN_MS) {
+      const turn = ((Date.now() - start) / PAN_MS) * Math.PI * 2.5;
+      await drag(
+        "mouseMoved",
+        ground.x + Math.sin(turn) * box.width * 0.25,
+        ground.y + Math.sin(turn) * box.height * 0.15
+      );
+      moves += 1;
+      // One move for each frame that the page paints.
+      await appPage.evaluate(
+        () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      );
+    }
+  } finally {
+    await drag("mouseReleased", ground.x, ground.y);
+    await input.detach();
+  }
+  const longFrames = await readLongFrames(appPage, MAP_FRAMES);
+
+  const measured = {
+    sessions: counts.reduce((sum, count) => sum + count, 0),
+    computers: counts.length,
+    openMs,
+    panMoves: moves,
+    worstPanFrameMs: Math.max(0, ...longFrames.map(({ duration }) => duration)),
+    panFramesOver50ms: longFrames,
+  };
+  console.log(`[map-performance] ${JSON.stringify(measured)}`);
+  await testInfo.attach("map-performance", {
+    body: JSON.stringify(measured, null, 2),
+    contentType: "application/json",
+  });
+  // The performance census applies the budgets to the median of five executions: 3 seconds to open
+  // the map, and 50 ms for the longest frame of the pan (`magefiles/gotest_census_perf.go`).
+  expect(openMs).toBeGreaterThan(0);
+  expect(await poseOf()).not.toBe(before);
 });

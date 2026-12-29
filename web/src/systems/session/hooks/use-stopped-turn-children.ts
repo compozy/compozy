@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import type { ComputerId } from "@/lib/computer-scope";
 import { stopSession } from "../adapters/session-lifecycle-api";
 import { cancelSubagent } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
@@ -14,11 +15,16 @@ import { useSubagentRosterContext } from "./use-subagent-roster-context";
 
 /**
  * The live work that a stopped turn leaves behind, with one stop for all of it.
+ * An absent owner computer is the computer of the window.
  * Side chats have their own catalog. A delegation and its session share one stop target.
  */
-export function useStoppedTurnChildren(profile: string, waiting: readonly SubagentView[]) {
+export function useStoppedTurnChildren(
+  profile: string,
+  waiting: readonly SubagentView[],
+  ownerComputerId?: ComputerId
+) {
   const locale = useLocale();
-  const computerId = useCurrentComputerId();
+  const computerId = useCurrentComputerId(ownerComputerId);
   const client = useQueryClient();
   const { workspaceId, sessionId } = useSubagentRosterContext();
   const tree = useQuery({

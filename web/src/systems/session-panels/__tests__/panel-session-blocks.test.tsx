@@ -70,6 +70,7 @@ const io = vi.hoisted(() => ({
   clarifications: vi.fn(async (): Promise<ClarificationPending[]> => []),
   answer: vi.fn(async () => ({}) as never),
   unarchive: vi.fn<() => Promise<SessionPayload>>(),
+  transcript: vi.fn(async (): Promise<unknown> => ({ entries: [] })),
 }));
 
 function readOf(id: string): SessionRead {
@@ -80,6 +81,11 @@ vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
   useSession: vi.fn((id: string) => readOf(id)),
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
+}));
+
+vi.mock("@/systems/session/adapters/session-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-api")>()),
+  fetchSessionTranscript: io.transcript,
 }));
 
 vi.mock("@/systems/session/adapters/session-owner-api", async importOriginal => ({
@@ -582,6 +588,7 @@ describe("attention block [UT-051]", () => {
               provider_request_id: "perm-1",
               title: "make migrate",
               decisions: ["allow-once", "reject-once"],
+              action_complete: true,
               created_at: "2026-12-09T14:30:00Z",
             }),
           ],
@@ -609,6 +616,51 @@ describe("attention block [UT-051]", () => {
       "permission"
     );
     expect(screen.getByTestId("permission-dock")).toBeInTheDocument();
+    expect(screen.getByTestId("permission-allow-once")).toBeInTheDocument();
+  });
+
+  it("Should only reject a permission whose action the computer does not send completely", async () => {
+    const read = io.sessions.get("sess-web")!.data!;
+    const asks = read.pending_interactions!.map(item => ({
+      ...item,
+      action: { command: "make migrate" },
+      action_complete: false,
+      action_hidden_fields: ["env"],
+    }));
+    io.sessions.set("sess-web", live({ ...read, pending_interactions: asks }));
+    renderBlocks([attentionBlock()]);
+
+    expect(await screen.findByTestId("permission-dock-incomplete")).toHaveTextContent("env");
+    expect(screen.queryByTestId("permission-allow-once")).toBeNull();
+    expect(screen.getByTestId("permission-reject-once")).toBeInTheDocument();
+  });
+
+  it("Should show an always-on agent with its own face, and a named member with the member face", async () => {
+    const agents = [
+      {
+        name: "reviewer",
+        label: "Reviewer",
+        resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
+      },
+    ];
+    const asks = (id: string, overrides: Partial<SessionPayload>) => {
+      const read = io.sessions.get(id)!.data!;
+      io.sessions.set(id, live({ ...read, agent_name: "reviewer", ...overrides }));
+    };
+    asks("sess-api", { instance_id: "ain-reviewer" });
+    asks("sess-web", { instance_id: undefined });
+    render(
+      <AgentIdentityCatalogContext value={() => agents}>
+        <PanelBlockList blocks={[attentionBlock()]} />
+      </AgentIdentityCatalogContext>,
+      { wrapper: Providers }
+    );
+
+    await screen.findByTestId("clarification-dock");
+    const alwaysOn = within(screen.getByTestId("panel-attention-ask-int-1"));
+    const member = within(screen.getByTestId("panel-attention-ask-int-2"));
+    expect(alwaysOn.getByText("🔍")).toBeInTheDocument();
+    expect(member.queryByText("🔍")).toBeNull();
   });
 
   it("Should drop an ask that was answered elsewhere on the next session update", async () => {

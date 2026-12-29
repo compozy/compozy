@@ -79,7 +79,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 11 || status.AppliedCount != 11 {
+		if err != nil || status.Version != 12 || status.AppliedCount != 12 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -161,7 +161,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 11 || status.AppliedCount != 11 {
+		if err != nil || status.Version != 12 || status.AppliedCount != 12 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())

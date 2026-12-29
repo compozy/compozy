@@ -78,6 +78,7 @@ export function useSessionWindowSidebar({
   );
   const view = useSessionListView({
     scope,
+    sharesSearch: true,
     worktreeId: worktree.worktreeId,
     enabled: railShown && worktree.resolved && scope !== null,
     // An open rail waiting on its destination or worktree filter is loading, not empty.

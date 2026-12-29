@@ -28,27 +28,28 @@ func AcceptedPromptStreamTurnID(result session.SendPromptResult) (string, error)
 }
 
 type promptAgentEventPayload struct {
-	ProviderToolCallID  string                           `json:"provider_tool_call_id,omitempty"`
-	OriginalDenialActor string                           `json:"original_denial_actor,omitempty"`
-	ResolvedBy          string                           `json:"resolved_by,omitempty"`
-	Type                string                           `json:"type"`
-	SessionID           string                           `json:"session_id,omitempty"`
-	TurnID              string                           `json:"turn_id,omitempty"`
-	RequestID           string                           `json:"request_id,omitempty"`
-	Timestamp           string                           `json:"timestamp,omitempty"`
-	Text                string                           `json:"text,omitempty"`
-	Title               string                           `json:"title,omitempty"`
-	ToolCallID          string                           `json:"tool_call_id,omitempty"`
-	StopReason          string                           `json:"stop_reason,omitempty"`
-	Action              string                           `json:"action,omitempty"`
-	Resource            string                           `json:"resource,omitempty"`
-	Decision            string                           `json:"decision,omitempty"`
-	Error               string                           `json:"error,omitempty"`
-	ProviderError       *acp.ProviderErrorDiagnostic     `json:"provider_error,omitzero"`
-	Delivery            *acp.DeliveryManifest            `json:"delivery,omitzero"`
-	Usage               *promptTokenUsagePayload         `json:"usage,omitzero"`
-	Runtime             *contract.RuntimeActivityPayload `json:"runtime,omitzero"`
-	Raw                 json.RawMessage                  `json:"raw,omitempty"`
+	ProviderToolCallID  string `json:"provider_tool_call_id,omitempty"`
+	OriginalDenialActor string `json:"original_denial_actor,omitempty"`
+	// Only ResolvedBy travels here. The durable transcript names the agent after its viewer check.
+	ResolvedBy    string                           `json:"resolved_by,omitempty"`
+	Type          string                           `json:"type"`
+	SessionID     string                           `json:"session_id,omitempty"`
+	TurnID        string                           `json:"turn_id,omitempty"`
+	RequestID     string                           `json:"request_id,omitempty"`
+	Timestamp     string                           `json:"timestamp,omitempty"`
+	Text          string                           `json:"text,omitempty"`
+	Title         string                           `json:"title,omitempty"`
+	ToolCallID    string                           `json:"tool_call_id,omitempty"`
+	StopReason    string                           `json:"stop_reason,omitempty"`
+	Action        string                           `json:"action,omitempty"`
+	Resource      string                           `json:"resource,omitempty"`
+	Decision      string                           `json:"decision,omitempty"`
+	Error         string                           `json:"error,omitempty"`
+	ProviderError *acp.ProviderErrorDiagnostic     `json:"provider_error,omitzero"`
+	Delivery      *acp.DeliveryManifest            `json:"delivery,omitzero"`
+	Usage         *promptTokenUsagePayload         `json:"usage,omitzero"`
+	Runtime       *contract.RuntimeActivityPayload `json:"runtime,omitzero"`
+	Raw           json.RawMessage                  `json:"raw,omitempty"`
 }
 
 type promptTokenUsagePayload struct {

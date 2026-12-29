@@ -99,7 +99,7 @@ func (q *Queries) EndCaseAttemptTurn(ctx context.Context, arg EndCaseAttemptTurn
 }
 
 const getCaseAdmission = `-- name: GetCaseAdmission :one
-SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json FROM session_prompt_admissions WHERE id = ?
+SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json, origin_sender_key FROM session_prompt_admissions WHERE id = ?
 `
 
 func (q *Queries) GetCaseAdmission(ctx context.Context, id string) (SessionPromptAdmission, error) {
@@ -137,12 +137,13 @@ func (q *Queries) GetCaseAdmission(ctx context.Context, id string) (SessionPromp
 		&i.HumanIngress,
 		&i.AppIngress,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
 
 const getCaseAdmissionQueueEntry = `-- name: GetCaseAdmissionQueueEntry :one
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue WHERE prompt_admission_id = ?1
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue WHERE prompt_admission_id = ?1
 `
 
 func (q *Queries) GetCaseAdmissionQueueEntry(ctx context.Context, admissionID sql.NullString) (SessionInputQueue, error) {
@@ -216,6 +217,7 @@ func (q *Queries) GetCaseAdmissionQueueEntry(ctx context.Context, admissionID sq
 		&i.AppIngress,
 		&i.UnattendedCounted,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
@@ -249,7 +251,7 @@ func (q *Queries) GetCaseOpenTurn(ctx context.Context, sessionID string) (string
 }
 
 const getCaseSession = `-- name: GetCaseSession :one
-SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, blocker_revision, blocker_ack_revision, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, pending_credential_count, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, annotation_outcome, annotation_left, stop_actor, stop_seq FROM sessions WHERE id = ?
+SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, blocker_revision, blocker_ack_revision, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, pending_credential_count, started_by_kind, started_by_computer_id, started_by_name, started_by_session_id, started_by_workspace_id, started_by_profile_id, started_by_title, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, annotation_outcome, annotation_left, stop_actor, stop_seq FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetCaseSession(ctx context.Context, id string) (Session, error) {
@@ -344,6 +346,13 @@ func (q *Queries) GetCaseSession(ctx context.Context, id string) (Session, error
 		&i.PinnedAt,
 		&i.PinPosition,
 		&i.PendingCredentialCount,
+		&i.StartedByKind,
+		&i.StartedByComputerID,
+		&i.StartedByName,
+		&i.StartedBySessionID,
+		&i.StartedByWorkspaceID,
+		&i.StartedByProfileID,
+		&i.StartedByTitle,
 		&i.AnnotationNamespace,
 		&i.AnnotationKey,
 		&i.AnnotationKind,
@@ -503,7 +512,7 @@ func (q *Queries) ListCaseChanges(ctx context.Context, arg ListCaseChangesParams
 }
 
 const listCaseRecentAdmissions = `-- name: ListCaseRecentAdmissions :many
-SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json FROM session_prompt_admissions WHERE created_at >= ?1 AND id > ?2
+SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json, origin_sender_key FROM session_prompt_admissions WHERE created_at >= ?1 AND id > ?2
 AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT ?3
 `
 
@@ -554,6 +563,7 @@ func (q *Queries) ListCaseRecentAdmissions(ctx context.Context, arg ListCaseRece
 			&i.HumanIngress,
 			&i.AppIngress,
 			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
 		); err != nil {
 			return nil, err
 		}

@@ -20,8 +20,17 @@ CREATE TABLE session_prompt_reply_watches (
     delivered_at TEXT,
     follow_up_after INTEGER NOT NULL DEFAULT 0,
     interim_wait TEXT,
+    role TEXT NOT NULL DEFAULT 'local' CHECK (role IN ('local', 'remote')),
+    sender_key TEXT NOT NULL DEFAULT '',
+    last_revision INTEGER NOT NULL DEFAULT 0,
+    request_id TEXT NOT NULL DEFAULT '',
+    from_workspace_id TEXT NOT NULL DEFAULT '',
+    from_profile_id TEXT NOT NULL DEFAULT '',
+    from_agent_name TEXT NOT NULL DEFAULT '',
+    from_title TEXT NOT NULL DEFAULT '',
     UNIQUE (target_session_id, message_id)
 );
+CREATE UNIQUE INDEX uq_reply_watches_request ON session_prompt_reply_watches(sender_key, request_id) WHERE request_id <> '';
 CREATE INDEX idx_reply_watches_sender_state ON session_prompt_reply_watches(sender_session_id, state);
 CREATE INDEX idx_reply_watches_target_turn ON session_prompt_reply_watches(target_session_id, turn_id);
 CREATE INDEX idx_reply_watches_target_queue ON session_prompt_reply_watches(target_session_id, queue_entry_id);

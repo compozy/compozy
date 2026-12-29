@@ -19,8 +19,9 @@ import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
 import { terminalApprovalCopy, terminalExitCopy } from "../lib/terminal-copy";
-import { terminalJournalActorLabel } from "../lib/terminal-journal-actor";
+import { terminalJournalActorName } from "../lib/terminal-journal-actor";
 import { formatTerminalJournalClock } from "../lib/terminal-journal-clock";
+import type { TerminalRemoteOwner } from "../lib/terminal-owner";
 import type { TerminalJournalEntry } from "../types";
 import { TerminalJournalConfidence } from "./terminal-journal-confidence";
 
@@ -33,6 +34,8 @@ export interface TerminalJournalRowProps {
   focusStop: boolean;
   /** Names the owning profile. Only the read-only all-profiles view sets it. */
   showOwner?: boolean;
+  /** Set when an agent on another computer opened the terminal of this command. */
+  remoteOwner?: TerminalRemoteOwner;
   /** Attribute columns fold away while the record rail is open. */
   compact?: boolean;
   onSelect: () => void;
@@ -47,16 +50,30 @@ export interface TerminalJournalRowProps {
  * warning on this screen marks a guess, never a failure.
  */
 /** An id that is a machine id has no agent to name, so the kind label keeps standing in. */
-function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] }) {
+function TerminalJournalActor({
+  actor,
+  remoteOwner,
+}: {
+  actor: TerminalJournalEntry["actor"];
+  remoteOwner?: TerminalRemoteOwner;
+}) {
   const locale = useLocale();
 
   const identity = useAgentIdentityView(actor.id);
-  const label = terminalJournalActorLabel(actor, locale);
+  const label = terminalJournalActorName(actor, remoteOwner, locale);
   if (actor.kind !== "agent") {
     return (
       <>
-        <OwnerAvatar name={label} ownerId={actor.id} ownerKind={actor.kind} size="sm" />
-        <span className="min-w-0 flex-[1_1_4rem] truncate text-form-input text-fg">{label}</span>
+        <OwnerAvatar
+          name={label}
+          ownerId={actor.id}
+          // An agent on another computer is an agent, but no agent here has its face.
+          ownerKind={actor.kind === "remote_agent" ? "agent" : actor.kind}
+          size="sm"
+        />
+        <span className="min-w-0 flex-[1_1_4rem] truncate text-form-input text-fg" title={label}>
+          {label}
+        </span>
       </>
     );
   }
@@ -82,6 +99,7 @@ export function TerminalJournalRow({
   selected,
   focusStop,
   showOwner = false,
+  remoteOwner,
   compact = false,
   onSelect,
   onReplay,
@@ -140,7 +158,7 @@ export function TerminalJournalRow({
           {/* The actor's kind is the daemon's own: a system action is not a
               person, and folding it into `human` would put a face on the
               runtime. */}
-          <TerminalJournalActor actor={entry.actor} />
+          <TerminalJournalActor actor={entry.actor} remoteOwner={remoteOwner} />
           {showOwner ? (
             <Pill
               data-testid={`terminal-journal-owner-${entry.command_id}`}

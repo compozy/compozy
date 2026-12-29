@@ -14,6 +14,11 @@ import (
 // StartupPromptContext carries the durable session metadata available during
 // startup prompt assembly and overlay selection.
 type StartupPromptContext struct {
+	Permissions              compozyconfig.PermissionMode
+	EffectiveWorkspaceAccess string
+	LocalComputerName        string
+
+	StartedBy          store.SessionStartedBy `json:"-"`
 	InstanceID         string
 	AncestorInstanceID string
 	SessionID          string

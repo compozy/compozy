@@ -95,8 +95,9 @@ func (h *BaseHandlers) ListSessionInteractions(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
+	h.setResolverViewer(c)
 	c.JSON(http.StatusOK, contract.SessionInteractionsResponse{
-		Interactions: PendingInteractionPayloadsFromStore(interactions),
+		Interactions: VisibleInteractionPayloads(c.Request.Context(), interactions),
 	})
 }
 

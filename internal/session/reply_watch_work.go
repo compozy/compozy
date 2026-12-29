@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+const replyWaitOtherSessions = "replies from other sessions"
 const replyWaitUninspected = "remaining work could not be inspected"
 
 func (s *replyWatchService) initialReplyWait(ctx context.Context, w store.ReplyWatch, after int64) string {
@@ -52,10 +53,20 @@ func (s *replyWatchService) replyContinuationWork(ctx context.Context, w store.R
 	now := s.manager.now()
 	for _, reply := range replies {
 		// Waiting on the sender cannot be the reason to hold the sender's answer.
-		if reply.TargetSessionID != w.SenderSessionID && !s.replyWatchExpired(reply, now) {
-			add("replies from other sessions")
+		if (w.Role == store.ReplyWatchRoleRemote || reply.TargetSessionID != w.SenderSessionID) &&
+			!s.replyWatchExpired(reply, now) {
+			add(replyWaitOtherSessions)
 			break
 		}
+	}
+	if err := s.eachCollector(ctx, w.TargetSessionID, func(c store.RemoteReplyCollector) error {
+		if c.State != store.RemoteReplyClosing && now.Before(c.ExpiresAt) &&
+			w.SenderKey != computerReplyKey(c.TargetComputerID, c.TargetSessionID) {
+			add(replyWaitOtherSessions)
+		}
+		return nil
+	}); err != nil {
+		return "", err
 	}
 	if err := s.manager.inspectAdmittedReplyWakes(ctx, w, add); err != nil {
 		return "", err
@@ -122,7 +133,7 @@ func (m *Manager) inspectAdmittedReplyWakes(ctx context.Context, w store.ReplyWa
 			if err != nil {
 				return err
 			}
-			add(replyWakeLabel(meta, w.SenderSessionID))
+			add(replyWakeLabel(meta, w.SenderKey))
 		}
 	}
 	run, err := m.ActivePromptRun(ctx, w.TargetSessionID)
@@ -143,7 +154,7 @@ func (m *Manager) inspectAdmittedReplyWakes(ctx context.Context, w store.ReplyWa
 		if err != nil {
 			return fmt.Errorf("session: decode active turn reply wake: %w", err)
 		}
-		add(replyWakeLabel(event.Synthetic, w.SenderSessionID))
+		add(replyWakeLabel(event.Synthetic, w.SenderKey))
 	}
 	return nil
 }
@@ -163,7 +174,7 @@ func (m *Manager) replyWakeAfter(ctx context.Context, w store.ReplyWatch, after 
 			if err != nil {
 				return "", fmt.Errorf("session: decode reply wake after the consuming turn: %w", err)
 			}
-			if label := replyWakeLabel(event.Synthetic, w.SenderSessionID); label != "" {
+			if label := replyWakeLabel(event.Synthetic, w.SenderKey); label != "" {
 				return label, nil
 			}
 		}
@@ -184,8 +195,12 @@ func replyWakeLabel(meta *acp.PromptSyntheticMeta, sender string) string {
 	case SpawnWakeKindChildSettled, acp.PromptSyntheticKindSessionChild, subagentWakeKind:
 		return "subagent or child completion wakes"
 	case acp.PromptSyntheticKindSessionReply:
-		if meta.ChildSessionID != "" && meta.ChildSessionID != sender {
-			return "replies from other sessions"
+		key := meta.ChildSessionID
+		if meta.ChildComputerID != "" {
+			key = computerReplyKey(meta.ChildComputerID, key)
+		}
+		if meta.ChildSessionID != "" && key != sender {
+			return replyWaitOtherSessions
 		}
 	case "":
 		// Plain creator notifications and scheduler task wakes predate discriminator kinds.

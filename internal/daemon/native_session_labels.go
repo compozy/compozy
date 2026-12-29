@@ -38,7 +38,7 @@ func (n *daemonNativeTools) sessionLabels(
 		}
 		return result(s.ReadLabelCatalog(ctx, profile.ProfileID, input.Archived, input.Limit, input.Cursor))
 	case toolspkg.ToolIDSessionLabelManage:
-		if err := n.requireWorkspaceLayoutAuthority(ctx, req.ToolID, scope); err != nil {
+		if err := n.requireAggregateAccess(ctx, req.ToolID, scope); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 		var e store.SessionLabelEdit
@@ -97,23 +97,19 @@ func sessionLabelResult(req toolspkg.CallRequest) func(any, error) (toolspkg.Too
 	}
 }
 
-// sessionLabelManageAvailability mirrors the invoke-time workspace-layout
-// authority for the manage op so tool_info and projections report the tool as
-// not callable for a session that lacks the unrestricted grant. It first
-// repeats the handler's label-store capability assertion, then the authority
-// decision. It is scoped (Shared false): the authority answer depends on the
-// caller's own session.
+// Discovery never asks for consent. Dispatch asks before the edit.
 func (n *daemonNativeTools) sessionLabelManageAvailability() *toolspkg.NativeAvailabilityGroup {
 	return &toolspkg.NativeAvailabilityGroup{
 		Check: func(ctx context.Context, scope toolspkg.Scope) toolspkg.Availability {
 			if _, ok := n.deps.Sessions.(store.SessionLabelStore); !ok {
 				return toolspkg.Unavailable(toolspkg.ReasonDependencyMissing)
 			}
-			err := n.requireWorkspaceLayoutAuthority(ctx, toolspkg.ToolIDSessionLabelManage, scope)
-			if err == nil {
+			decision, err := n.aggregateDecision(ctx, toolspkg.ToolIDSessionLabelManage, scope)
+			if err == nil && (decision.Allowed || decision.PromptEligible) {
 				return toolspkg.Available()
 			}
-			if reason, ok := toolspkg.ReasonOf(err); ok && reason == toolspkg.ReasonWorkspaceAccessDenied {
+			reason, _ := toolspkg.ReasonOf(err)
+			if err == nil || reason == toolspkg.ReasonWorkspaceAccessDenied {
 				return toolspkg.Unavailable(toolspkg.ReasonWorkspaceAccessDenied)
 			}
 			return toolspkg.Unavailable(toolspkg.ReasonBackendUnhealthy)

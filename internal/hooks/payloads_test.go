@@ -826,6 +826,27 @@ func TestSubagentHookPayloads(t *testing.T) {
 	})
 }
 
+func TestToolRemoteCallerPatches(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject changes to remote attribution in tool patches", func(t *testing.T) {
+		t.Parallel()
+		raw := []byte(`{"remote_caller":{"session_id":"replacement"}}`)
+		if _, err := decodeJSONStrict[ToolCallPatch](raw); err == nil {
+			t.Fatal("pre-call patch accepted a remote caller")
+		}
+		if _, err := decodeJSONStrict[ToolResultPatch](raw); err == nil {
+			t.Fatal("result patch accepted a remote caller")
+		}
+		original := ToolPreCallPayload{RemoteCaller: &ToolRemoteCaller{SessionID: "source"}}
+		cloned := cloneToolPreCallPayload(original)
+		cloned.RemoteCaller.SessionID = "other"
+		patched := applyToolCallPatch(original, ToolCallPatch{ToolInput: json.RawMessage(`{"x":1}`)})
+		if patched.RemoteCaller.SessionID != "source" {
+			t.Fatalf("caller = %+v", patched.RemoteCaller)
+		}
+	})
+}
+
 func TestToolResultViewPayloads(t *testing.T) {
 	t.Parallel()
 	for _, view := range []string{"", "compact", "full"} {

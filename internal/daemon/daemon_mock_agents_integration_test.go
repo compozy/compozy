@@ -2068,7 +2068,7 @@ func TestDaemonE2EWorkspaceAccessModeAndConsentMatrix(t *testing.T) {
 			onceClient,
 			"cross-once-2",
 			target.ID,
-			"reject-once",
+			"reject-always",
 		)
 		assertWorkspaceAccessDeniedResult(t, secondOnce)
 		waitForRuntimeCondition(t, "allow-once workspace access audits", 5*time.Second, func() bool {
@@ -2335,9 +2335,12 @@ func assertWorkspaceAccessDeniedResult(t testing.TB, result *sdkmcp.CallToolResu
 	if !ok {
 		t.Fatalf("workspace access result content[0] = %T, want *sdkmcp.TextContent", result.Content[0])
 	}
-	// The denial names the access axis (permissions.mode) so the agent knows what to ask for.
+	// Each public refusal identifies the rule or the operator decision.
 	if !strings.Contains(content.Text, string(toolspkg.ReasonWorkspaceAccessDenied)) ||
-		!strings.Contains(content.Text, " denied: ") || !strings.Contains(content.Text, "permissions.mode") {
+		!strings.Contains(
+			content.Text,
+			" denied: ",
+		) || (!strings.Contains(content.Text, "Deny all") && !strings.Contains(content.Text, "operator refused")) {
 		t.Fatalf("workspace access result text = %q, want the canonical axis denial", content.Text)
 	}
 	if strings.Contains(content.Text, workspaceaccess.DenialHint) {

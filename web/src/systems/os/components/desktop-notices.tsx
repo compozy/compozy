@@ -7,7 +7,7 @@ import { isSingular } from "@/lib/plural";
 import { GateGraceBanner } from "@/systems/account";
 import { RuntimeRestartNoticeHost } from "@/systems/settings";
 import { useProjectApprovalNotice } from "../hooks/use-project-approval-notice";
-import { OsUpgradeNotice } from "./os-upgrade-notice";
+import { AgentReachNotice, OsUpgradeNotice } from "./os-upgrade-notice";
 
 export function DesktopNotices() {
   const locale = useLocale();
@@ -21,6 +21,7 @@ export function DesktopNotices() {
     <>
       <GateGraceBanner />
       <OsUpgradeNotice />
+      <AgentReachNotice onReview={() => void navigate({ to: "/agents" })} />
       {notice && values ? (
         <ActionResultBanner
           className="items-center"

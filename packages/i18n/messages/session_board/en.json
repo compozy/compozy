@@ -19,6 +19,7 @@
     "session_board_child_sessions_of_value": "Child sessions of {value}",
     "session_board_list": "List",
     "session_board_kanban": "Kanban",
+    "session_board_map": "Map",
     "session_board_session_view_label_detail1": "Session view: {label}{detail1}",
     "session_board_session_view": "Session view",
     "session_board_nothing_needs_you": "Nothing needs you",

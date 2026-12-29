@@ -30,8 +30,10 @@ Compare it with the durable permission interaction for that request. Check the f
 once`); `timeout` → `Timed out before anyone answered · <command> did not run` (generic tools:
 `Timed out before anyone answered · <tool> — <subject>`); `provider`/`system` → `Allowed by the
 runtime · …` / `Not allowed by the runtime · …` (never asserts whether a question was shown:
-`provider` is also the daemon's fallback actor); `agent_session:<id>` → `Allowed by another
-agent · …` / `Not allowed by another agent · …`; no row or an unknown actor → neutral `Not allowed ·
+`provider` is also the daemon's fallback actor); `agent_session:<id>` → `Allowed by <agent> on
+<computer> · …` / `Not allowed by <agent> on <computer> · …` from the structured `resolver`. An agent
+of this computer has no computer name. An old record without `resolver`, or a hidden agent, →
+`Allowed by another agent · …` / `Not allowed by another agent · …`; no row or an unknown actor → neutral `Not allowed ·
 <subject>` and the bare `Allowed …`. The receipt exposes `data-actor` (`you` | `agent` | `timeout` |
 `runtime` | `unknown`) next to `data-decision`. The Web reads `?status=resolved` while a decided
 receipt is on screen and once more per newly decided ask (no polling), so a decision made in the dock
@@ -117,6 +119,18 @@ Repeat with `choices_only: true` and with the field absent: neither offers the f
 Confirm a question without choices still accepts text. Integration QA owns this walk.
 
 In a 320px pane with all four decisions enabled, inspect a long subject with the keyboard. Verify that the decision row wraps without clipping or changing its order. Check the irreversible terminal warning before dismissing the request.
+
+## Complete action before an approval
+
+1. Request `compozy__terminal_exec` with `env` that has one plain value and one secret. The dock lists the
+   plain value. It names the secret variable as protected and never shows its value.
+2. Request a tool with parameters other than its command or file. The dock lists each one.
+3. Repeat from a session that an always-on agent started, and from a member of a swarm. Look at the dock of
+   the main session and at the team panel. While the details load, the dock names the hidden fields, has no
+   allow button, and keys 1, 2 and 5 do nothing. The rejection works.
+4. After the details load, the same dock lists them and offers the allow decisions.
+
+QA impact 2026-12-28: this section is new. Not walked.
 
 ## Manual decisions and tool outcomes
 

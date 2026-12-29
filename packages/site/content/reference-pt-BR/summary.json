@@ -762,5 +762,10 @@
     "Start device registration": "Iniciar o registro de um dispositivo",
     "Record a local batch of Web timings or desktop process samples": "Registrar um lote local de tempos da Web ou amostras de processos do desktop",
     "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.": "Marcar sessões de um perfil como vistas. Escolha até 500 IDs de sessão, uma família, um workspace ou todos os workspaces.",
-    "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.": "Marcar a ocorrência atual como vista. Use acknowledge_blockers para silenciar solicitações pendentes sem responder a elas."
+    "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.": "Marcar a ocorrência atual como vista. Use acknowledge_blockers para silenciar solicitações pendentes sem responder a elas.",
+    "Acknowledge all revisions through the specified revision": "Confirmar todas as revisões até a revisão informada",
+    "Find a reply watch by request ID": "Encontrar uma espera por resposta pelo ID da solicitação",
+    "List message deliveries without message text": "Listar entregas de mensagens sem o texto",
+    "Read the agent protocol and the current nonce": "Ler o protocolo de agentes e o nonce atual",
+    "Wait up to 25 seconds for reply revisions": "Aguardar revisões da resposta por até 25 segundos"
 }

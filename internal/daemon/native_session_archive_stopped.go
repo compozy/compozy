@@ -10,7 +10,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type sessionArchiveStoppedInput struct {
@@ -46,14 +45,8 @@ func (n *daemonNativeTools) sessionArchiveStopped(
 		CallerSessionID: scope.SessionID,
 	}
 	if input.AllWorkspaces {
-		allowed, err := n.sessionCleanupReachesAllWorkspaces(ctx, scope)
-		if err != nil {
+		if err := n.requireAggregateAccess(ctx, req.ToolID, scope); err != nil {
 			return toolspkg.ToolResult{}, err
-		}
-		if !allowed {
-			return toolspkg.ToolResult{}, nativeWorkspaceAccessDecisionError(
-				req.ToolID, workspaceaccess.Decision{Denial: workspaceaccess.DenialNeedsGrant},
-			)
 		}
 		request.AllWorkspaces = true
 	} else {

@@ -9,6 +9,21 @@ import (
 	"strconv"
 )
 
+// ListAvailableComputers List linked computers available to add
+func (c *Client) ListAvailableComputers(ctx context.Context) (*AvailableComputersResponse, error) {
+	path := "/api/computers/available"
+	var out AvailableComputersResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListBrowserPeersParams carries the path, query, and header parameters.
+type ListBrowserPeersParams struct {
+	DPoP string `url:"DPoP"`
+}
+
 // ListBrowserPeers List other hosted computers on this account
 func (c *Client) ListBrowserPeers(ctx context.Context, params ListBrowserPeersParams) (*BrowserPeersResponse, error) {
 	path := "/remote/v1/browser/peers"
@@ -420,27 +435,4 @@ type ListExtensionComponentsParams struct {
 	Extension *string `url:"extension"`
 	Workspace *string `url:"workspace"`
 	Profile   *string `url:"profile"`
-}
-
-// ListExtensionComponents List transcript component declarations and their status Experimental: pin the exact SDK version.
-func (c *Client) ListExtensionComponents(ctx context.Context, params ListExtensionComponentsParams) (*ExtensionComponentsResponse, error) {
-	path := "/api/extensions/components"
-	query := url.Values{}
-	if params.Extension != nil {
-		query.Set("extension", *params.Extension)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ExtensionComponentsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

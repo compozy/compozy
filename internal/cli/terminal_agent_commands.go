@@ -204,7 +204,7 @@ func newTerminalJournalCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	addTerminalWorkspaceFlag(command, &workspace)
-	command.Flags().StringVar(&actor, "actor", "", "Filter by human or agent")
+	command.Flags().StringVar(&actor, "actor", "", "Filter by human, agent, remote_agent or system")
 	command.Flags().StringVar(&since, "since", "", "Filter by age, such as 24h")
 	command.Flags().StringVar(&terminalID, "terminal", "", "Filter by terminal id")
 	command.Flags().StringVar(&cursor, "cursor", "", "Continue from the previous page")

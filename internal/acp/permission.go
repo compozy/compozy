@@ -10,6 +10,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -57,6 +58,8 @@ type ApproveRequest struct {
 	TurnID     string `json:"turn_id,omitempty"`
 	Decision   string `json:"decision"`
 	ResolvedBy string `json:"-"`
+	// Resolver names the agent that decides. It is nil for a person or a device.
+	Resolver *store.InteractionResolver `json:"-"`
 }
 
 // RequestPermissionRequest asks the session permission bridge for a tool-call decision.
@@ -406,7 +409,11 @@ func isWithinRoot(root, target string) bool {
 
 func parsePermissionDecision(raw string) (permissionDecision, error) {
 	switch permissionDecision(strings.TrimSpace(raw)) {
-	case decisionAllowOnce, decisionAllowAlways, decisionRejectOnce, decisionRejectAlways:
+	case decisionAllowOnce,
+		PermissionDecisionAllowSession,
+		decisionAllowAlways,
+		decisionRejectOnce,
+		decisionRejectAlways:
 		return permissionDecision(strings.TrimSpace(raw)), nil
 	default:
 		return "", fmt.Errorf("acp: invalid decision %q", raw)

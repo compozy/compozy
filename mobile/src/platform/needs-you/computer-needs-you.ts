@@ -4,6 +4,7 @@ import {
   PERMISSION_INTERACTION_KIND,
   derivePendingPermissions,
   interactionBlocksAgent,
+  isPermissionOfInteraction,
   needsYouItemKey,
   pendingInteractions,
   type InteractionAnswerResult,
@@ -130,7 +131,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       const { entries } = await withinLimit(sessions.transcript(ref));
       const request = derivePendingPermissions(
         entries.map(({ message }) => ({ content: message.parts }))
-      ).find(({ requestId }) => requestId === interaction.provider_request_id);
+      ).find(candidate => isPermissionOfInteraction(candidate, interaction));
       if (request) permissions.set(key, request);
       return request ?? null;
     } catch (cause) {

@@ -1,4 +1,5 @@
 import type { CompozyPermissionData } from "@compozy/client-core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -7,6 +8,9 @@ import {
   deriveSessionRows,
   type SessionTimelinePart,
 } from "@/components/assistant-ui/session-timeline.logic";
+import { workspacesListOptions } from "@/systems/workspace";
+import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
+
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import type { SessionInteractionRecord } from "../../types";
 import { PermissionDataPart } from "../permission-data-part";
@@ -113,6 +117,45 @@ describe("PermissionDataPart", () => {
     expect(receipt).toHaveAttribute("data-tone", "allowed");
     expect(receipt).toHaveAttribute("data-decision", "allow-once");
     expect(receipt).toHaveTextContent("Allowed Bash once — rm -rf /tmp/test");
+  });
+
+  it.each([
+    ["allow-once", "Allowed work in {place} once — git status"],
+    ["allow-session", "Allowed work in {place} for this session — git status"],
+    ["reject-always", "Not allowed · work in {place} for this session — git status"],
+    ["canceled", "work in {place} — git status"],
+  ])("Should name the place and the action of a reach question settled by %s", (decision, text) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(workspacesListOptions().queryKey, [primaryWorkspaceFixture]);
+    render(
+      <QueryClientProvider client={client}>
+        <PermissionDataPart
+          data={{
+            ...basePermissionData,
+            title: `coder wants to work in ${primaryWorkspaceFixture.id}`,
+            raw: {
+              tool_id: "compozy__terminal_exec",
+              options: [
+                { decision: "allow-once" },
+                { decision: "allow-session" },
+                { decision: "reject-always" },
+              ],
+              tool_input: {
+                agent: "coder",
+                place: primaryWorkspaceFixture.id,
+                target_workspace_id: primaryWorkspaceFixture.id,
+                action: { command: "git", args: ["status"] },
+              },
+            },
+            decision,
+          }}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.getByTestId(/^permission-(allowed-receipt|rejected-notice|expired-receipt)$/)
+    ).toHaveTextContent(text.replace("{place}", primaryWorkspaceFixture.name));
   });
 
   it("Should phrase an allow-always receipt as a project-and-agent grant", () => {
@@ -261,6 +304,59 @@ describe("PermissionDataPart", () => {
     expect(allowed).toHaveAttribute("data-actor", "agent");
     expect(allowed).toHaveTextContent(
       "Allowed by another agent · rm -rf /var/lib/atlas/journal-backups for this project and this agent"
+    );
+  });
+
+  const remoteReviewer = {
+    kind: "computer",
+    agent_name: "reviewer",
+    computer_id: "cmp_studio",
+    computer_name: "Studio",
+    session_id: "sess-reviewer",
+  };
+
+  it("Should name the agent and the computer that allowed", () => {
+    renderWithResolvedRow(
+      { ...terminalExecData, decision: "allow-always" },
+      resolvedRow("agent_session:cmp:cmp_studio/sess-reviewer", {
+        resolution: "allow-always",
+        resolver: remoteReviewer,
+      })
+    );
+
+    expect(screen.getByTestId("permission-allowed-receipt")).toHaveTextContent(
+      "Allowed by reviewer on Studio · rm -rf /var/lib/atlas/journal-backups for this project and this agent"
+    );
+  });
+
+  it("Should name the agent of the event when the interaction row is absent", () => {
+    render(
+      <PermissionDataPart
+        data={{
+          ...terminalExecData,
+          decision: "reject-once",
+          resolved_by: "agent_session:cmp:cmp_studio/sess-reviewer",
+          resolver: remoteReviewer,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId("permission-rejected-notice")).toHaveTextContent(
+      "Not allowed by reviewer on Studio · rm -rf /var/lib/atlas/journal-backups did not run"
+    );
+  });
+
+  it("Should not name an agent that this reader cannot access", () => {
+    renderWithResolvedRow(
+      { ...terminalExecData, decision: "allow-once" },
+      resolvedRow("agent_session:sess-reviewer", {
+        resolution: "allow-once",
+        resolver: { hidden: true },
+      })
+    );
+
+    expect(screen.getByTestId("permission-allowed-receipt")).toHaveTextContent(
+      "Allowed by another agent"
     );
   });
 

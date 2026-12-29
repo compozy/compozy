@@ -1,0 +1,163 @@
+/* Lines */
+.fv-lines {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.fv-line,
+.fv-line-edge {
+  fill: none;
+  stroke-linecap: round;
+  transition: stroke-width 180ms;
+}
+
+.fv-family {
+  opacity: 1;
+}
+
+.fv-line {
+  stroke: var(--fv-art-line);
+  stroke-opacity: var(--fv-line-ink);
+  stroke-width: var(--fv-line-width);
+}
+
+.fv-line-edge {
+  stroke: var(--fv-art-line-edge);
+  stroke-width: calc(var(--fv-line-width) + 2.6px);
+}
+
+.fv-arrow {
+  fill: var(--fv-art-line);
+  stroke: var(--fv-art-line-edge);
+  stroke-width: 1.2px;
+}
+
+.fv-lines-far .fv-line {
+  stroke-width: 1.6px;
+  vector-effect: non-scaling-stroke;
+}
+
+.fv-lines-far .fv-line-edge {
+  display: none;
+}
+
+.fv-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.fv-link path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.fv-link-line {
+  stroke: var(--fv-art-link);
+  stroke-width: 2.6px;
+}
+
+.fv-link .fv-link-glow {
+  stroke: var(--fv-art-link-glow);
+  stroke-width: 9px;
+}
+
+.fv-link .fv-link-arrow {
+  fill: var(--fv-art-link);
+}
+
+.fv-link[data-type="parent"] .fv-link-line {
+  stroke-dasharray: 2 8;
+}
+
+.fv-link[data-type="parent"] .fv-link-glow {
+  display: none;
+}
+
+.fv-spark {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  opacity: 0;
+  background: var(--fv-art-paper);
+  box-shadow: 0 0 10px 3px color-mix(in srgb, var(--fv-art-link) 80%, transparent);
+}
+
+.fv-link-label {
+  position: absolute;
+  display: flex;
+  width: max-content;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translate(-50%, -11px) scale(var(--fv-inv));
+  transform-origin: 50% 11px;
+}
+
+.fv-envelope {
+  width: 30px;
+  fill: var(--fv-art-paper);
+  stroke: var(--fv-art-ink);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+.fv-envelope path {
+  fill: none;
+}
+
+.fv-link-word {
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: var(--color-fg-2);
+  font-size: var(--text-eyebrow);
+  line-height: 17px;
+  background: color-mix(in srgb, var(--color-canvas) 82%, transparent);
+}
+
+/* Far away the lines stay thinner than the amber marks. A place under the pointer lights its own. */
+.fv-stage[data-fv-detail="far"] .fv-link {
+  opacity: 0.85;
+}
+
+/* The camera scales the page, so a fixed width needs the inverse zoom. */
+.fv-stage[data-fv-detail="far"] .fv-link-line {
+  stroke-width: calc(1.5px * var(--fv-inv));
+}
+
+.fv-stage[data-fv-detail="far"] .fv-link[data-type="parent"] .fv-link-line {
+  stroke-dasharray: calc(1.5px * var(--fv-inv)) calc(5px * var(--fv-inv));
+}
+
+.fv-stage[data-fv-detail="far"] .fv-link-arrow {
+  stroke: var(--fv-art-link);
+  stroke-linejoin: round;
+  stroke-width: calc(4px * var(--fv-inv));
+}
+
+.fv-stage[data-fv-detail="far"] .fv-link-glow {
+  display: none;
+}
+
+.fv-stage[data-fv-detail="far"] .fv-link-label {
+  opacity: 0.85;
+}
+
+.fv-stage[data-fv-detail="far"] .fv-link-word {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 2px);
+  padding: 0 5px;
+  color: var(--color-fg);
+  transform: translateY(-50%);
+}
+
+.fv-stage[data-fv-detail="far"] .fv-envelope {
+  width: 20px;
+}

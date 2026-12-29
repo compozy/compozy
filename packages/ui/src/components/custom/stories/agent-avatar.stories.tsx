@@ -17,7 +17,7 @@ const meta: Meta<typeof AgentAvatar> = {
     docs: {
       description: {
         component:
-          "An agent's mark: a generated face, icon or emoji, with its pose, provider badge from 24 px and a state signal. Only `working` animates.",
+          "An agent's mark: a character, generated face, icon or emoji, with its pose, provider badge from 24 px and a state signal. Only `working` animates.",
       },
     },
   },
@@ -40,6 +40,27 @@ export const Poses: Story = {
 
 export const Emoji: Story = {
   args: { appearance: { avatar: "emoji", emoji: "🦊", color: "#e8b04a" }, state: "working" },
+};
+
+const CHARACTER: AgentAvatarAppearance = { avatar: "character", character: "robots/bolt" };
+
+/** A character changes its face with the state, and its drawing below 24 px. */
+export const Character: Story = {
+  args: { appearance: CHARACTER, provider: "claude" },
+  render: args => (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-6">
+        {STATES.map(state => (
+          <AgentAvatar {...args} key={state} state={state} />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-6">
+        {SIZES.map(size => (
+          <AgentAvatar {...args} key={size} size={size} state="working" />
+        ))}
+      </div>
+    </div>
+  ),
 };
 
 export const NeedsYou: Story = { args: { provider: "codex", state: "needs-you" } };

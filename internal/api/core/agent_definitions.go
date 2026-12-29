@@ -341,7 +341,7 @@ func updateAgentDraft(
 	}
 	// Structural comparison permits unchanged future appearance blocks to round-trip.
 	if !compozyconfig.EqualAgentAppearance(draft.Appearance, currentDraft.Appearance) {
-		if err := compozyconfig.ValidateAgentAppearance(draft.Appearance); err != nil {
+		if err := compozyconfig.ValidateAgentAppearanceForKind(draft.Appearance, draft.Kind); err != nil {
 			return compozyconfig.AgentDefinitionDraft{}, errors.Join(compozyconfig.ErrInvalidAgentDefinition, err)
 		}
 	}

@@ -1,4 +1,7 @@
 {
+    "daemon_errors_computer_update_required": "Update the other computer to receive messages and commands from agents.",
+    "daemon_errors_computer_not_added": "This computer is on your account. Add it with compozy__computer_add.",
+    "daemon_errors_computer_connection_changed": "The connection changed before the call. Nothing was sent. Try again.",
     "daemon_errors_project_declaration_changed": "The declaration changed. Review it again before you allow it.",
     "daemon_errors_project_declaration_not_found": "This declaration no longer exists. Review the project settings.",
     "daemon_errors_project_declaration_operator_only": "Only the operator can change project approvals.",
@@ -1130,5 +1133,8 @@
     "daemon_errors_credential_remote_unsupported": "Run the session on the computer that needs the credential.",
     "daemon_errors_credential_stdin_incomplete": "The command did not read all of the value. The approval was used.",
     "daemon_errors_terminal_input_failed": "The terminal did not accept the value. Look at the terminal before you try again.",
-    "daemon_errors_credential_unsupported": "This computer has an older CompozyOS. Update it. CompozyOS did not send the command."
+    "daemon_errors_credential_unsupported": "This computer has an older CompozyOS. Update it. CompozyOS did not send the command.",
+    "daemon_errors_remote_caller_invalid": "The other computer could not confirm the agent that sent this request. Connect the two computers again.",
+    "daemon_errors_remote_caller_stale": "The other computer restarted. Try again.",
+    "daemon_errors_remote_caller_unavailable": "The other computer cannot confirm agents now. Try again in a moment."
 }

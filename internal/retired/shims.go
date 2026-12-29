@@ -20,11 +20,12 @@ func CompatibilityShims() []Shim {
 	return append(publicShims(), savedStateShims()...)
 }
 
+func public(id, removal, replacement string, files ...string) Shim {
+	return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
+}
+
 func publicShims() []Shim {
-	public := func(id, removal, replacement string, files ...string) Shim {
-		return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
-	}
-	return []Shim{
+	earlier := []Shim{
 		public("push-relay-deadline", "v0.8.21", "Use a notification relay that accepts expires_at.",
 			"internal/mobilepush/relay.go"),
 		public(
@@ -40,6 +41,12 @@ func publicShims() []Shim {
 			"internal/cli/extension_authoring.go"),
 		public("extension-event-page", "v0.8.21", "Supply limit and offset to sessions/events.",
 			"internal/extension/host_api_sessions.go"),
+		public(
+			"cli-local-prompt-operator",
+			"v0.8.22",
+			"Use compozy session prompt --from-session auto in a managed session.",
+			"internal/cli/session_prompt_origin.go",
+		),
 		public("gateway-verbs", "v0.9.0", "Use compozy computer.",
 			"internal/cli/removed_verbs.go"),
 		public("config-home", "v0.9.0", "Set COMPOZY_HOME in the shell.",
@@ -71,6 +78,12 @@ func publicShims() []Shim {
 			"extensions/swarm/captures.go",
 			"extensions/swarm/message_compatibility.go",
 		),
+	}
+	return append(earlier, publicShimsForV010()...)
+}
+
+func publicShimsForV010() []Shim {
+	return []Shim{
 		public("swarm-progress", "v0.10.0", "Use Overview or the member view.",
 			"extensions/swarm/panel_progress.go", "extensions/swarm/tools.go"),
 		public("extension-environment", "v0.10.0", "Bind required variables before enabling the extension.",
@@ -106,6 +119,13 @@ func savedStateShims() []Shim {
 	}
 
 	return []Shim{
+		saved(
+			"workspace-paths-mode",
+			"Resolve folder limits from the session row and the instance row separately.",
+			"internal/store/session_permission_intent.go",
+			"internal/store/meta.go",
+			"internal/store/session_catalog_owner.go",
+		),
 		saved("config-upgrade", "Translate released keys at load time.",
 			"internal/config/merge.go", "internal/config/merge_session.go", "internal/config/shell.go",
 			"internal/config/supervision_compatibility.go", "internal/config/persistence_marketplace.go",

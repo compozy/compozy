@@ -493,7 +493,7 @@ func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 }
 
 func TestSessionPromptOriginLanguage(t *testing.T) {
-	t.Run("Should preserve the sender ID and the original machine hint for a rejected reply", func(t *testing.T) {
+	t.Run("Should localize the operator warning only for human output", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newWorkspaceTestDeps(t, &stubClient{})
 		deps.getenv = func(key string) string {
@@ -504,14 +504,15 @@ func TestSessionPromptOriginLanguage(t *testing.T) {
 		}
 		args := []string{"session", "prompt", "target", "message", "--in-reply-to", "msg-1"}
 		_, hint, err := executeRootCommand(t, deps, args...)
-		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "desta sessão (active)") {
+		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "próxima versão") ||
+			!strings.Contains(hint, "--from-session auto") {
 			t.Fatalf("reply hint = %q, %v", hint, err)
 		}
 		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "--in-reply-to exige") {
 			t.Fatalf("localized reply error = %q", text)
 		}
 		_, hint, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
-		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "this session (active)") {
+		if !errors.Is(err, errPromptReplyRequiresSession) || hint != fromSessionWarning+"\n" {
 			t.Fatalf("JSON reply hint = %q, %v", hint, err)
 		}
 	})
@@ -8583,6 +8584,27 @@ func TestSessionGoalErrorLanguage(t *testing.T) {
 		if !ok || json.Unmarshal(data, &payload) != nil || payload.ReasonCode == nil ||
 			*payload.ReasonCode != contract.GoalReasonWaitTimeout {
 			t.Fatalf("Goal JSON = %s", data)
+		}
+	})
+}
+
+func TestSessionMessages(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject a duration over seven days with exit status two", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "session", "messages", "--since", "30d")
+		if usage, ok := errors.AsType[*cliUsageError](err); !ok || usage.cliExitCode() != 2 {
+			t.Fatalf("usage error = %v", err)
+		}
+	})
+	t.Run("Should accept a whole week or an RFC 3339 timestamp", func(t *testing.T) {
+		t.Parallel()
+		now := func() time.Time { return fixedTestNow }
+		for _, value := range []string{"7d", "168h", fixedTestNow.Add(-store.SessionMessageRetention).Format(time.RFC3339Nano)} {
+			got, err := messageStart(value, now)
+			if err != nil || !got.Equal(fixedTestNow.Add(-store.SessionMessageRetention)) {
+				t.Fatalf("since %s = %v, %v", value, got, err)
+			}
 		}
 	})
 }

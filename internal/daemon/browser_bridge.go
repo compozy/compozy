@@ -227,10 +227,14 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 	if a.Kind != browser.ActorAgent {
 		return ctx.Err()
 	}
+	// The tool boundary already authorized this target for the acting remote agent, which has no local session.
+	if remote := session.ActingRemoteCaller(ctx); remote != nil && remote.SenderKey() == a.ID {
+		return ctx.Err()
+	}
 	if s.accessPolicy == nil {
 		return denied
 	}
-	decision, err := s.accessPolicy.Authorize(ctx, workspaceaccess.Request{
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, s.accessPolicy, &workspaceaccess.Request{
 		Actor: workspaceaccess.ActorRef{
 			Kind:        workspaceaccess.ActorAgentSession,
 			SessionID:   a.ID,

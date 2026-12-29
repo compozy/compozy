@@ -19,6 +19,7 @@ const PEEK = 4;
 const SHRINK = 2;
 
 function TileMark({ window }: { window: DraftWindow }) {
+  if (window.mark) return window.mark;
   if (window.provider) {
     return (
       <KindIcon

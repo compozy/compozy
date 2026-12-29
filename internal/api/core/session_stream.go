@@ -54,7 +54,7 @@ func parseSessionStreamOptions(c *gin.Context) (sessionStreamOptions, error) {
 
 	return sessionStreamOptions{
 		frameMode:          frameMode,
-		partsPatch:         frameMode == contract.SessionStreamFrameTranscript && c.Query("parts_patch") == "true",
+		partsPatch:         frameMode == contract.SessionStreamFrameTranscript && c.Query("parts_patch") == trueValue,
 		expectedEpoch:      expectedEpoch,
 		expectedGeneration: expectedGeneration,
 	}, nil

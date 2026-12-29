@@ -75,7 +75,7 @@ func (s *replyWatchService) deliveredCreatorReply(
 ) bool {
 	matched, err := s.manager.findReplyInputTurn(ctx, childSessionID, turnID, func(event *acp.AgentEvent) bool {
 		origin := event.PromptOrigin()
-		if !origin.IsSessionMessage() || origin.SessionID != creatorSessionID || origin.ReplyWatchID == "" {
+		if !origin.IsSessionMessage() || originAddress(origin) != creatorSessionID || origin.ReplyWatchID == "" {
 			return false
 		}
 		watch, found, err := s.store.ReplyWatchByMessage(ctx, childSessionID, event.MessageIDValue())

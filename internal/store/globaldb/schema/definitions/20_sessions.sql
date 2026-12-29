@@ -115,6 +115,13 @@ CREATE TABLE sessions (
 		-- one below the current smallest. Pin sets it and unpin clears it with pinned_at.
 		pin_position INTEGER,
 		pending_credential_count INTEGER NOT NULL DEFAULT 0 CHECK (pending_credential_count >= 0),
+		started_by_kind TEXT NOT NULL DEFAULT '',
+		started_by_computer_id TEXT NOT NULL DEFAULT '',
+		started_by_name TEXT NOT NULL DEFAULT '',
+		started_by_session_id TEXT NOT NULL DEFAULT '',
+		started_by_workspace_id TEXT NOT NULL DEFAULT '',
+		started_by_profile_id TEXT NOT NULL DEFAULT '',
+		started_by_title TEXT NOT NULL DEFAULT '',
 		FOREIGN KEY (workspace_id, worktree_id)
 			REFERENCES worktrees(workspace_id, id),
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),

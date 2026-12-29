@@ -51,11 +51,15 @@ func (m *Manager) resolveCreateStartSpec(ctx context.Context, opts *CreateOpts) 
 	if err != nil {
 		return sessionStartSpec{}, err
 	}
+	if opts.Creator.Limits != nil && opts.Creator.Origin.Kind != "" {
+		opts.Origin = opts.Creator.Origin
+	}
 	initiatorKind, initiatorID, err := m.resolveCreateInitiator(ctx, opts.Origin, sessionID, lineage)
 	if err != nil {
 		return sessionStartSpec{}, err
 	}
 	return sessionStartSpec{
+		creator:       opts.Creator,
 		initiatorKind: initiatorKind, initiatorID: initiatorID,
 		instanceID:               opts.InstanceID,
 		sessionID:                sessionID,
@@ -224,6 +228,15 @@ func (m *Manager) createSessionLineage(
 	lineage, err := m.normalizeCreateOptsLineage(ctx, sessionID, sessionType, workspaceID, opts)
 	if err == nil {
 		policy := lineage.PermissionPolicy.Thaw()
+		if policy.WorkspacePathsMode == "" && len(policy.WorkspacePaths) > 0 {
+			policy.WorkspacePathsMode = store.PermissionList
+		}
+		policy.WorkspacePathsMode = store.EffectivePathsMode(
+			policy.WorkspacePathsMode,
+			lineage.Kind,
+			string(sessionType),
+			0,
+		)
 		if policy.MCPServersMode == "" {
 			policy.MCPServersMode = store.PermissionInherit
 			if sessionType == SessionTypeSpawned || sessionType == SessionTypeCoordinator ||

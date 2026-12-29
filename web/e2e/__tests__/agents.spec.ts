@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+import { attachPicture, chooseTheme, mapInStyle } from "../fixtures/fleet-map";
 import { appWindow, ensureAppWindow, openAppWindow } from "../fixtures/os-navigation";
 import { sessionLifecycleSelectors } from "../fixtures/selectors";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace, completeOnboardingIfPrompted } from "../fixtures/workspace";
@@ -253,12 +254,47 @@ test.describe("seeded agent detail", () => {
   });
 });
 
-/** Creates an always-on agent through the create screen, unstarted, at the given permission level. */
+const OWL_WIZARD = {
+  avatar: "character",
+  character: "animals/owl",
+  body: { id: "outfits/wizard" },
+};
+
+/** Opens the chooser of an always-on agent and picks a head and a body. The caller closes it. */
+async function pickOwlWizard(
+  page: Page,
+  onPart: (chooser: Locator, part: "head" | "body") => Promise<void> = async () => {}
+) {
+  await page.getByTestId("agent-create-avatar").click();
+  const chooser = page.getByTestId("agent-look-chooser");
+  const pick = (step: string, name: string) =>
+    chooser
+      .getByRole("region", { name: step, exact: true })
+      .getByRole("button", { name, exact: true });
+  await pick("Style", "Animals").click();
+  await pick("Character", "Owl").click();
+  await expect(pick("Character", "Owl")).toHaveAttribute("aria-pressed", "true");
+  await onPart(chooser, "head");
+  await chooser.getByRole("tab", { name: /^Body/ }).click();
+  await pick("Group", "Outfits").click();
+  await pick("Body", "Wizard").click();
+  await expect(pick("Body", "Wizard")).toHaveAttribute("aria-pressed", "true");
+  await onPart(chooser, "body");
+  await expect(chooser.getByText("Owl · Wizard")).toBeVisible();
+}
+
+/**
+ * Creates an always-on agent through the create screen, unstarted. The options set its permission
+ * level and its look.
+ */
 async function createAlwaysOnAgent(
   appPage: Page,
   runtime: { url: (path: string) => string },
   name: string,
-  level?: "approve-all"
+  {
+    level,
+    look,
+  }: { level?: "approve-all"; look?: { pick: () => Promise<void>; saved: object } } = {}
 ) {
   await appPage.goto(runtime.url("/agents"), { waitUntil: "domcontentloaded" });
   await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
@@ -290,6 +326,11 @@ async function createAlwaysOnAgent(
   await expect(appPage.getByTestId("agent-create-kind-on-demand")).toContainText("On-demand");
   await alwaysOn.click();
   await expect(runtimeTrigger).toContainText(reasoningCatalogModelLabel);
+  if (look) {
+    await look.pick();
+    await appPage.getByTestId("agent-look-done").click();
+    await expect(appPage.getByTestId("agent-look-chooser")).toHaveCount(0);
+  }
   await appPage.getByTestId("agent-create-where").click();
   await appPage.getByText("Decide later", { exact: true }).click();
   await expect(appPage.getByTestId("agent-create-where")).toContainText("Decide later");
@@ -320,6 +361,7 @@ async function createAlwaysOnAgent(
       provider: mockAgentProvider,
       model: reasoningCatalogModel,
       ...(level ? { permissions: level } : {}),
+      ...(look ? { appearance: look.saved } : {}),
     },
   });
   const response = await createResponse;
@@ -347,7 +389,7 @@ test.describe("always-on agent vocabulary", () => {
     appPage,
     runtime,
   }) => {
-    await createAlwaysOnAgent(appPage, runtime, "watch-captain", "approve-all");
+    await createAlwaysOnAgent(appPage, runtime, "watch-captain", { level: "approve-all" });
     await expect(appPage.getByTestId("agent-profile-kind")).toHaveText("Always-on");
     await expect(appPage.getByTestId("agent-setup-permissions")).toContainText("Full access");
     await expect(appPage.getByText(/Stays on/)).toHaveCount(0);
@@ -383,6 +425,74 @@ test.describe("always-on agent vocabulary", () => {
       await expect(win.getByTestId(`session-board-card-${instance.main_session_id}`)).toHaveCount(
         1
       );
+    });
+  });
+
+  // The head goes to each list and to the map. The body goes only to the map and the chooser.
+  test("agent-reach E2E-004: an always-on agent keeps its chosen head and body in the list and on the map", async ({
+    appPage,
+    runtime,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const agent = "night-owl";
+    await chooseTheme(appPage, runtime, "dark");
+    await createAlwaysOnAgent(appPage, runtime, agent, {
+      look: {
+        pick: () =>
+          pickOwlWizard(appPage, (chooser, part) =>
+            attachPicture(chooser, testInfo, `chooser-${part}-dark`)
+          ),
+        saved: OWL_WIZARD,
+      },
+    });
+    await ensureProjectWorkspace(appPage, runtime);
+    const workspace =
+      runtime.seeded.workspace ??
+      (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+    if (!workspace) throw new Error("The map needs a workspace.");
+    const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+      "/api/agent-instances",
+      { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+    );
+
+    for (const theme of ["dark", "light"] as const) {
+      await chooseTheme(appPage, runtime, theme);
+      await appPage.goto(runtime.url("/agents"), { waitUntil: "domcontentloaded" });
+      const fleet = appPage.getByTestId("agent-fleet-page");
+      const entry = fleet
+        .locator(`[data-testid="agent-card-${agent}"], [data-testid="agent-row-${agent}"]`)
+        .first();
+      await expect(entry.locator('[data-slot="agent-avatar"] .avatar-character')).toBeVisible();
+      await attachPicture(fleet, testInfo, `agent-list-${theme}`);
+
+      await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+      const win = appWindow(appPage, "session");
+      const view = win.getByRole("group", { name: "View" });
+      await view.getByRole("button", { name: "List" }).click();
+      await expect(
+        win
+          .getByTestId(`always-on-avatar-cell-${instance.main_session_id}`)
+          .locator(".avatar-character")
+      ).toBeVisible();
+      await attachPicture(win, testInfo, `session-list-${theme}`);
+      await view.getByRole("button", { name: "Map" }).click();
+      const map = await mapInStyle(appPage, "offices");
+      const seat = map
+        .locator(".fv-seat")
+        .filter({ has: appPage.getByRole("button", { name: /Always-on agent\./ }) });
+      await expect(seat).toHaveCount(1);
+      await expect(seat.locator(".fv-character .avatar-character")).toBeVisible();
+      await attachPicture(win, testInfo, `agent-on-map-${theme}`);
+    }
+
+    await test.step("The chooser in the light theme", async () => {
+      await appPage.goto(runtime.url("/agents"), { waitUntil: "domcontentloaded" });
+      await appPage.getByTestId("agents-topbar-create").click();
+      await appPage.getByTestId("agent-create-kind-always-on").click();
+      await appPage.getByTestId("agent-create-avatar").click();
+      const chooser = appPage.getByTestId("agent-look-chooser");
+      await expect(chooser.getByRole("tab", { name: /^Body/ })).toBeVisible();
+      await attachPicture(chooser, testInfo, "chooser-head-light");
     });
   });
 

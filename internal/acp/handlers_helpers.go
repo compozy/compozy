@@ -233,14 +233,17 @@ func (p *AgentProcess) resolveInteractivePermission(
 		appliedDecision = decisionCanceled
 	}
 	endPermissionWaitSpan(waitSpan, appliedDecision)
-	if p.permissionExpiryCountsAsDenial(actor, decision) {
+	// Reach has its own place cache. A timeout must permit a fresh question.
+	_, reach := pending.supportedDecisions[PermissionDecisionAllowSession]
+	if (!reach || in.cancellationActor != permissionActorSystem) &&
+		p.permissionExpiryCountsAsDenial(actor, decision) {
 		p.permissionDenials.record(digest, denialEpoch, actor)
 	}
 	if in.hosted.toolID != "" && (appliedDecision == decisionAllowOnce || appliedDecision == decisionAllowAlways) {
 		p.hostedApprovals.record(in.hosted, timeNowUTC())
 	}
 	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
-	p.emitPermissionEvent(
+	p.deliverPermissionEvent(newPermissionEvent(
 		sessionID,
 		in.turnID,
 		requestID,
@@ -250,7 +253,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 		appliedDecision,
 		actor,
 		permissionReceipt(raw, in.providerID, ""),
-	)
+	).WithResolver(pending.resolver))
 	if in.cancellationActor == permissionActorSystem && actor == permissionActorTimeout {
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
 	}

@@ -11,6 +11,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(
 		newSessionCreateCommand(deps),
 		newSessionListCommand(deps),
+		newSessionMessagesCommand(deps),
 		newSessionSubagentsCommand(deps),
 		newSessionInteractionsCommand(deps),
 		newSessionPendingCommand(deps),
@@ -55,7 +56,6 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 		newSessionClarifyCommand(deps),
 		newSessionWaitCommand(deps),
 		newSessionPromptCancelCommand(deps),
-		newSessionPromptCommand(deps),
 		newSessionInputCommand(deps),
 		newSessionAttachmentsCommand(deps),
 		newSessionEventsCommand(deps),
@@ -69,6 +69,8 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 		newSessionGoalCommand(deps),
 	)
 	configureSessionProfileCommands(cmd, deps)
+	// A managed prompt resolves the caller profile on the source computer.
+	cmd.AddCommand(newSessionPromptCommand(deps))
 	// Continue and fork are not profile-scoped reads (the new session inherits the
 	// source's profile), and the profile read step resolves the cwd workspace through
 	// a detail read that lists, and so repairs, its sessions: the source must stay

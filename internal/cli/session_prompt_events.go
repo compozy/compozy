@@ -60,7 +60,10 @@ func newSessionPromptCommand(deps commandDeps) *cobra.Command {
 		"Stable command idempotency key for an explicit retry",
 	)
 	addMessageFileFlag(cmd)
-	cmd.Flags().StringArrayVar(&flags.attachmentPaths, "attachment", nil, "Attach a file path (repeatable)")
+	cmd.Flags().StringArrayVar(
+		&flags.attachmentPaths, "attachment", nil,
+		"Attach a file (repeatable). With --computer, a managed session uses paths on the selected computer",
+	)
 	bindSessionPromptRuntimeFlags(cmd, &flags.runtime)
 	bindSessionPromptOriginFlags(cmd, flags)
 	return cmd
@@ -101,6 +104,8 @@ func newSessionPromptCobraCommand(deps commandDeps, flags *sessionPromptCommandF
   compozy session prompt sess_1234 "Plan approved." --from-session auto --in-reply-to msg_5678
 
   # Retry the same submission with its original identities
+  # With --computer, reuse prompt.message_id and prompt.idempotency_key. Use target_message_id ` +
+			`for the remote transcript.
   compozy session prompt sess_1234 "Run the next check." \
     --message-id msg_1234 --idempotency-key idem_1234`,
 		Args: flags.validateArgs,
@@ -150,7 +155,7 @@ func (flags *sessionPromptCommandFlags) run(deps commandDeps) func(*cobra.Comman
 		if err != nil {
 			return err
 		}
-		client, err := clientFromDeps(deps)
+		client, computer, err := flags.promptClient(cmd, deps)
 		if err != nil {
 			return err
 		}
@@ -161,11 +166,21 @@ func (flags *sessionPromptCommandFlags) run(deps commandDeps) func(*cobra.Comman
 		if runtimeSelection != nil && flags.steer {
 			return cliErrorf("cli: runtime selection applies only to submitted prompts")
 		}
-		if !flags.steer {
-			flags.credentials, err = flags.originCredentials(cmd, deps, client)
-			if err != nil {
-				return err
-			}
+		if computer != "" {
+			return flags.invokeComputerPrompt(
+				cmd,
+				deps,
+				client,
+				computer,
+				args,
+				runtimeSelection,
+				messageID,
+				idempotencyKey,
+			)
+		}
+		flags.credentials, err = flags.originCredentials(cmd, deps, client)
+		if err != nil {
+			return err
 		}
 		flags.attachments, err = uploadSessionPromptAttachments(cmd.Context(), client, args[0], flags.attachmentPaths)
 		if err != nil {

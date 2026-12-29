@@ -1,19 +1,10 @@
-import * as m from "@compozy/i18n/messages/shell_apps";
-import { useLocale } from "@compozy/i18n/react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
-
-import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
-import { notifyUser } from "@/lib/user-feedback";
 import {
-  SESSION_BOARD_DRAWER_SEARCH_KEY,
-  sessionDetailOptions,
-  setSessionWindowView,
   useSessionCreateActions,
   useSessionLabelViewState,
   useSessionsBoard,
   useSessionSidebarState,
+  useSessionWindowFilters,
   useSessionWindowOrder,
   useSessionWindowViewState,
   type SessionBoardPayload,
@@ -21,20 +12,11 @@ import {
   type SessionWindowViewMode,
 } from "@/systems/session";
 import { useProfileReadScope } from "@/systems/profiles";
-import { ownerDataScope, useDataScope, workspaceSelectorForScope } from "@/systems/workspace";
+import { useDataScope } from "@/systems/workspace";
 
-import { useOsShell } from "../../../hooks/use-os-shell";
 import { useSessionListLifecycleActions } from "../../../hooks/use-session-list-lifecycle-actions";
-import {
-  sessionWindowInstanceKey,
-  sessionWindowRouteComputer,
-} from "../../../lib/session-window-identity";
-import { mruWindowInstance } from "../../../lib/window-instance-lookup";
-
-import {
-  useSessionWindowOpenSession,
-  type SessionWindowSidebarTarget,
-} from "../use-session-window-open-session";
+import { useOpenSessionInDrawer } from "./use-open-session-in-drawer";
+import { useSessionAgentLookup } from "./use-session-agent-lookup";
 import { useSessionBoardDrawer } from "./use-session-board-drawer";
 
 const EMPTY_LABEL_SOURCES: SessionLabelSourcesModel = {
@@ -57,14 +39,13 @@ export function useSessionBoardWindow(
   sessionId: string | null,
   drawerOpen: boolean
 ) {
-  const locale = useLocale();
   const scope = useDataScope();
   const profile = useProfileReadScope();
-  const { coordinator, manager } = useOsShell();
   const view = useSessionWindowViewState();
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
   const labelState = useSessionLabelViewState(order.computerScope, profile.key);
+  const windowFilters = useSessionWindowFilters();
   const board = useSessionsBoard({
     scope,
     hideChildren: view.hideChildren,
@@ -73,52 +54,11 @@ export function useSessionBoardWindow(
     showEmptyProjects: sidebar.showEmptyProjects,
     showAutomation: sidebar.showAutomation,
     labelView: labelState.view,
+    filterParams: windowFilters.params,
   });
   const effectiveLabelSources = board.labelSources ?? EMPTY_LABEL_SOURCES;
   const { openForAgent } = useSessionCreateActions();
-  const openSession = useSessionWindowOpenSession({ windowId, sessionId: sessionId ?? undefined });
-
-  const openInDrawer = (target: SessionWindowSidebarTarget) => {
-    const state = manager.getState();
-    const computerId = normalizeComputerId(target.computerId);
-    const matchingWindows = Object.fromEntries(
-      Object.entries(state.windows).filter(
-        ([, win]) => sessionWindowRouteComputer(win.route) === computerId
-      )
-    );
-    const focusOrder = state.client?.focusOrder ?? [];
-    const owner =
-      mruWindowInstance(matchingWindows, focusOrder, {
-        app: "session",
-        instanceKey: sessionWindowInstanceKey(target.sessionId, computerId),
-      }) ??
-      mruWindowInstance(matchingWindows, focusOrder, {
-        app: "session",
-        instanceKey: target.sessionId,
-      });
-    // One window per session: a session another window shows is focused there, in List.
-    if (owner && owner.id !== windowId) {
-      setSessionWindowView(owner.id, "list");
-      if (isRemoteComputerId(computerId)) {
-        const search = { ...owner.route.search };
-        delete search[SESSION_BOARD_DRAWER_SEARCH_KEY];
-        void coordinator
-          .userRetarget(owner.id, {
-            app: "session",
-            instanceKey: sessionWindowInstanceKey(target.sessionId, computerId),
-            route: { ...owner.route, search },
-          })
-          .then(applied => {
-            if (applied) void coordinator.userActivateWindow(owner.id);
-          });
-      } else {
-        openSession(target, { newWindow: false, drawer: false });
-      }
-      return false;
-    }
-    openSession(target, { newWindow: false, drawer: true });
-    return true;
-  };
+  const openInDrawer = useOpenSessionInDrawer(windowId, sessionId);
   const drawer = useSessionBoardDrawer({
     windowId,
     sessionId,
@@ -128,39 +68,20 @@ export function useSessionBoardWindow(
   const lifecycle = useSessionListLifecycleActions({ onRemoved: drawer.onSessionRemoved });
   const actions = drawer.withLanding(lifecycle.actions);
 
-  const queryClient = useQueryClient();
-  // The latest open wins: a slower child lookup never replaces a later choice.
-  const openRequest = useRef(0);
-  const onOpen = (session: SessionBoardPayload) => {
-    const request = ++openRequest.current;
-    const workspaceId = session.workspace_id ?? "";
-    const computerId = session.computerId;
-    const open = (agentName: string) =>
+  const withAgent = useSessionAgentLookup();
+  const onOpen = (session: SessionBoardPayload) =>
+    withAgent(session, agentName =>
       drawer.openCard(
-        { sessionId: session.id, agentName, workspaceId, computerId },
+        {
+          sessionId: session.id,
+          agentName,
+          workspaceId: session.workspace_id ?? "",
+          computerId: session.computerId,
+        },
         sessionRowKeyFor(session)
-      );
-    if (session.agent_name.trim()) {
-      open(session.agent_name);
-      return;
-    }
-    // A rolled-up linked-work item names only its child session: read the child's agent so it
-    // still opens in this drawer rather than in another window.
-    const selector = workspaceSelectorForScope(ownerDataScope(workspaceId));
-    void queryClient
-      .ensureQueryData(sessionDetailOptions(selector, session.id, computerId))
-      .then(child => {
-        if (request === openRequest.current) open(child.agent_name);
-      })
-      .catch(() => {
-        if (request !== openRequest.current) return;
-        notifyUser({
-          message: m.shell_apps_couldnt_open_this_session_try_again({}, { locale }),
-          tone: "error",
-        });
-      });
-  };
-  /** List shows the drawer's session full size: leaving the board takes the drawer with it. */
+      )
+    );
+  /** List shows the drawer's session full size, so it closes the drawer. The map keeps it. */
   const setView = (next: SessionWindowViewMode) => {
     if (next === "list" && drawerOpen) drawer.close();
     view.setView(next);
@@ -174,6 +95,7 @@ export function useSessionBoardWindow(
     profile,
     labelState,
     labelSources: effectiveLabelSources,
+    windowFilters,
     board,
     lifecycle,
     actions,

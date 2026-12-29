@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
-import { PROFILE_IDENTITY_SWATCHES, useProfileReadScope } from "@/systems/profiles";
+import { useProfileReadScope } from "@/systems/profiles";
 import type { RuntimeProviderOption } from "@/systems/runtime";
 
 import type {
@@ -11,14 +11,17 @@ import type {
 import { errorMessage } from "./agent-create-dialog-logic";
 import { useCreateAgent, useDuplicateAgent } from "./use-agents";
 import { useCreateAgentInstance } from "./use-agent-instances";
+import { agentAvatarColors } from "../lib/agent-avatar-colors";
 import {
   AGENT_PLACE_LATER,
+  agentCreateAppearance,
   buildCreateAgentParams,
   buildDuplicateAgentParams,
   validateAgentCreateDraft,
   type AgentCreateDialogDraft,
 } from "../lib/agent-create-draft";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
+import type { LooksInUse } from "../lib/agent-look-model";
 import type { AgentPayload } from "../types";
 
 interface AgentCreateSubmitArgs {
@@ -27,6 +30,8 @@ interface AgentCreateSubmitArgs {
   draft: AgentCreateDialogDraft;
   flow: AgentCreateFlow;
   instanceCapacity: AgentInstanceCapacity;
+  /** The other agents, so the first head is the one that the screen shows. */
+  looksInUse: LooksInUse;
   providerOptions: RuntimeProviderOption[];
   providersError: string | null;
   providersLoading: boolean;
@@ -36,15 +41,17 @@ interface AgentCreateSubmitArgs {
 export function useAgentCreateSubmit({
   activeWorkspaceId,
   dialogStore,
-  draft,
+  draft: storedDraft,
   flow,
   instanceCapacity,
+  looksInUse,
   providerOptions,
   providersError,
   providersLoading,
 }: AgentCreateSubmitArgs) {
   const locale = useLocale();
 
+  const draft = { ...storedDraft, appearance: agentCreateAppearance(storedDraft, looksInUse) };
   const { destination } = useProfileReadScope();
   const { mutateAsync: createAgent } = useCreateAgent();
   const { mutateAsync: duplicateAgent } = useDuplicateAgent();
@@ -97,7 +104,8 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      locale
+      locale,
+      agentAvatarColors()
     );
     if (!params)
       return reject(m.agent_fix_the_highlighted_fields_before_duplicating_an_agent({}, { locale }));
@@ -117,7 +125,7 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value),
+      agentAvatarColors(),
       locale
     );
     if (!params)

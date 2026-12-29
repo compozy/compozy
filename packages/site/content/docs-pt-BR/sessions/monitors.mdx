@@ -46,6 +46,14 @@ Se a própria verificação falhar, o comando será executado.
 
 Cada sessão pode ter até 8 monitores ativos e cada terminal, até 4. Se você registrar novamente a mesma condição de terminal, o CompozyOS retorna o monitor ativo. A comparação considera terminal, `until`, padrão, prazo normalizado e descrição. A mesma regra vale para a mesma branch de um pull request ou a mesma condição de sessão. Repetir a chamada não gera um segundo aviso.
 
+### Acompanhe outro computador
+
+Informe `computer` em `compozy__monitor_create` para `kind: "session"` ou `kind: "terminal"`.
+Use `target_session_ids` para sessões ou o `terminal_id` recebido para um comando.
+Inclua uma descrição curta em `description`. Crie um monitor por computador. O monitor fica no computador de origem.
+Se a conexão cair, o estado passa a `unknown`. Esse estado não satisfaz a condição.
+As leituras voltam após a reconexão. O prazo continua em vigor.
+
 ### Como aguardar outras sessões
 
 Com um monitor do tipo `session`, o agente pode distribuir trabalho entre várias sessões, encerrar o turno e receber um único aviso quando terminarem. O aviso lista cada sessão e seu estado.

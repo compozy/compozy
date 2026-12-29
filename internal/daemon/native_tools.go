@@ -11,6 +11,7 @@ import (
 
 	core "github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -85,10 +86,17 @@ func newDaemonNativeProvider(deps *daemonNativeToolsDeps) (toolspkg.Provider, er
 					return toolspkg.ToolResult{}, err
 				}
 				origin := workspaceaccess.Origin{}
-				if effectiveScope.Operator {
+				if remote := effectiveScope.RemoteCaller; remote != nil {
+					origin = workspaceaccess.Origin{
+						Kind:    workspaceaccess.ActorRemoteAgent,
+						ID:      remote.SenderKey(),
+						Ceiling: remote.Ceiling.WorkspaceAccess,
+					}
+					ctx = session.WithToolActor(ctx, effectiveScope)
+				} else if effectiveScope.HumanOperator() {
 					origin.Kind = workspaceaccess.ActorHuman
 				}
-				if effectiveScope.SessionID != "" {
+				if effectiveScope.RemoteCaller == nil && effectiveScope.SessionID != "" {
 					info, err := adapter.deps.Sessions.Status(ctx, effectiveScope.SessionID)
 					if err != nil {
 						return toolspkg.ToolResult{}, err

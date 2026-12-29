@@ -26,6 +26,7 @@ func (s *replyWatchService) start(ctx context.Context) {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	s.cancel, s.sweepDone, s.runCtx = cancel, done, runCtx
+	s.startCollectors(runCtx)
 	go func() { defer close(done); s.run(runCtx) }()
 }
 

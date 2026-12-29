@@ -2,6 +2,9 @@ import type { SessionWindowViewMode } from "../../lib/session-sidebar-scope";
 import { SessionPanelToggle } from "../session-panel-toggle";
 import { SessionWindowViewControls } from "./session-window-view-controls";
 
+/** A rail with room for the words of the three views and the scope picker. */
+const WIDE_RAIL_PX = 440;
+
 /**
  * The head's start edge over the list view: the rail toggle and the view controls. With the
  * rail open the edge spans the rail, so its divider continues the rail's own; with the rail
@@ -44,6 +47,7 @@ export function SessionListHeadStart({
           onManageComputers={onManageComputers}
           onValueChange={onViewChange}
           value={view}
+          viewIconsOnly={width < WIDE_RAIL_PX}
           windowScopeId={windowId}
         />
       )}

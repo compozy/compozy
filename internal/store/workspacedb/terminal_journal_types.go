@@ -2,16 +2,17 @@ package workspacedb
 
 // TerminalCommandWrite is the storage boundary for one immutable command row.
 type TerminalCommandWrite struct {
-	ID, ProfileID, ActorKind, ActorID string
-	Command, Cwd, ExitCause           string
-	DetectedBy, Approval              string
-	TerminalID, SessionID, RunID      *string
-	ArgvDigest, ExitSignal            *string
-	RecordingID                       *string
-	StartedAt, OutputBytes            int64
-	DurationMs                        *int64
-	ExitCode                          *int
-	Truncated                         bool
+	ActorComputerID, ActorComputerName string
+	ID, ProfileID, ActorKind, ActorID  string
+	Command, Cwd, ExitCause            string
+	DetectedBy, Approval               string
+	TerminalID, SessionID, RunID       *string
+	ArgvDigest, ExitSignal             *string
+	RecordingID                        *string
+	StartedAt, OutputBytes             int64
+	DurationMs                         *int64
+	ExitCode                           *int
+	Truncated                          bool
 }
 
 // TerminalArtifactWrite is the storage boundary for retained command output.

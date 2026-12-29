@@ -61,6 +61,7 @@ type DeriveFences struct {
 
 // ContinueSessionOpts continues a user session with another agent, runtime, or route.
 type ContinueSessionOpts struct {
+	Creator         Creator `json:"-"`
 	SourceSessionID string
 	WorkspaceID     string
 	ProfileID       string
@@ -81,6 +82,7 @@ type ContinueSessionOpts struct {
 // ForkSessionOpts forks a user session with the same agent, runtime, and account; the
 // whole conversation, or through one durable user message and its turn.
 type ForkSessionOpts struct {
+	Creator         Creator `json:"-"`
 	SourceSessionID string
 	WorkspaceID     string
 	ProfileID       string

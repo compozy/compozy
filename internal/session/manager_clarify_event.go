@@ -70,6 +70,7 @@ func (m *Manager) publishClarifyEvent(
 	if event.Status == toolspkg.ClarifyStatusResolved ||
 		(event.Status == toolspkg.ClarifyStatusCanceled && event.ResolvedBy != "") {
 		event.ResolvedBy = resolvedByFromContext(ctx, PendingInteractionActorOperator)
+		event.Resolver = m.interactionResolver(ctx)
 	}
 	if err := event.Validate(); err != nil {
 		return nil, err
@@ -113,7 +114,7 @@ func (m *Manager) appendClarifyTranscriptEvent(
 		TurnID:    turnID,
 		Timestamp: event.At.UTC(),
 		Raw:       payload,
-	}.WithRequestID(event.Request.RequestID).WithResolvedBy(event.ResolvedBy))
+	}.WithRequestID(event.Request.RequestID).WithResolvedBy(event.ResolvedBy).WithResolver(event.Resolver))
 	if err != nil {
 		return fmt.Errorf("session: encode clarification transcript event: %w", err)
 	}

@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+/*
+ProfileLens is the required profile axis for every command-palette projection.
+ID is either one stable profile ULID or the reserved aggregate identity @all.
+*/
+type ProfileLens struct {
+	ID   ProfileLensID `json:"profile_lens_id"`
+	Name string        `json:"profile_name"`
+}
+
 // ProfileLensID partitions personalization by one real profile or the explicit aggregate lens.
 type ProfileLensID string
 
@@ -177,12 +186,3 @@ type RemotePushPayload struct {
 }
 
 type RemoteprotoScope string
-
-// SessionPayload is the shared session response payload.
-type ReplyWatchPayload struct {
-	ID              string    `json:"id"`
-	TargetSessionID string    `json:"target_session_id"`
-	MessageID       string    `json:"message_id"`
-	State           string    `json:"state"`
-	CreatedAt       time.Time `json:"created_at"`
-}

@@ -160,6 +160,13 @@ func (m *Manager) attributeProviderPrompt(
 	return message
 }
 
+func originWithMessageID(origin *acp.PromptOriginMeta, id string) *acp.PromptOriginMeta {
+	if origin.IsSessionMessage() && origin.ComputerName != "" {
+		origin.DeliveryMessageID = id
+	}
+	return origin
+}
+
 func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 	origin = acp.ClonePromptOriginMeta(origin)
 	if !attributedPromptOrigin(origin) {
@@ -178,14 +185,34 @@ func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 			"If you end this turn with a registered wait or delegated work, that reply is interim. " +
 			"CompozyOS also sends your answer from the later turn that settles the work."
 	}
+	place := ""
+	if origin.ComputerName != "" {
+		place = fmt.Sprintf(" on computer %q", origin.ComputerName)
+		if origin.ComputerID == "" {
+			place = fmt.Sprintf(" on device %q", origin.ComputerName)
+			if !origin.NotifyOnComplete {
+				reply = ""
+			}
+			reply = strings.TrimSpace(reply + " A direct reply is not possible.")
+		} else if !origin.NotifyOnComplete {
+			reply = fmt.Sprintf("To reply, call compozy__session_prompt with computer %q and session_id %q.",
+				origin.ComputerID, origin.SessionID)
+			if origin.DeliveryMessageID != "" {
+				reply += fmt.Sprintf(" Set in_reply_to to %q.", origin.DeliveryMessageID)
+			}
+		}
+		if origin.DeliveryMessageID != "" && (origin.NotifyOnComplete || origin.ComputerID == "") {
+			reply = fmt.Sprintf("Message ID %q. %s", origin.DeliveryMessageID, reply)
+		}
+	}
 	identity := origin.SessionID
 	if origin.AgentName != "" {
 		identity += ", agent " + origin.AgentName
 	}
 	return fmt.Sprintf(
-		"[Message from session %q (%s) via compozy__session_prompt — another agent, not the operator. %s]\n\n%s",
+		"[Message from session %q (%s)%s via compozy__session_prompt — another agent, not the operator. %s]\n\n%s",
 		origin.TitleAtSend,
-		identity,
+		identity, place,
 		reply,
 		message,
 	)
@@ -352,8 +379,8 @@ func (c *turnMessageContext) addOrigin(origin *acp.PromptOriginMeta) {
 	if origin == nil {
 		return
 	}
-	c.addSenderHop(origin.DeliverySessionID(), origin.Hop)
-	if id := strings.TrimSpace(origin.SessionID); id != "" {
+	c.addSenderHop(originAddress(origin), origin.Hop)
+	if id := originAddress(origin); origin.IsSessionMessage() && id != "" {
 		c.senders[id] = struct{}{}
 	}
 }
@@ -369,8 +396,9 @@ func (c *turnMessageContext) addPromptMeta(meta acp.PromptMeta) {
 	}
 	c.addOrigin(meta.Origin)
 	if meta.Synthetic != nil && meta.Synthetic.Kind == acp.PromptSyntheticKindSessionReply {
-		c.addSenderHop(meta.Synthetic.ChildSessionID, meta.Synthetic.Hop)
-		if id := strings.TrimSpace(meta.Synthetic.ChildSessionID); id != "" {
+		id := replyChildAddress(meta.Synthetic)
+		c.addSenderHop(id, meta.Synthetic.Hop)
+		if id != "" {
 			c.senders[id] = struct{}{}
 		}
 	}
@@ -394,6 +422,9 @@ func (m *Manager) PromptAdmissionReplayOrigin(
 	admission, found, err := lookup.LookupSessionPromptAdmission(ctx, workspaceID, sessionID, idempotencyKey)
 	if err != nil || !found || admission.MessageID != messageID {
 		return false, nil, err
+	}
+	if key := remoteSenderKey(ctx); key != "" && key != admission.OriginSenderKey {
+		return false, nil, nil
 	}
 	origin, err := decodePromptOrigin(admission.Origin)
 	if err != nil {

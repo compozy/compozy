@@ -4,9 +4,9 @@ area: ET
 title: Decide cross-workspace requests from the session permission mode
 persona: Ada
 journey: J-cross-workspace-access
-expected: An approve-all session reaches another workspace at every seam, a deny-all session is denied at every seam with the permission-mode hint and no prompt, and an approve-reads session is denied with the same hint at the agent-identity and spawn seams; each policy evaluation produces the expected workspace.access_granted or workspace.access_denied audit event in a healthy store, naming target, seam, source, and mode.
+expected: The effective level, folder limits and consent for the selected destination control access. The audit identifies each crossing.
 entry_points: compozy__session_status; compozy__session_history; GET /api/sessions?all_workspaces=true (agent identity); compozy__workspace_info; compozy__loop_executions; compozy spawn --workspace; POST /api/agent/spawn (HTTP+UDS); GET /api/agent/me (HTTP+UDS); compozy logs --type workspace.access_denied; /docs/cli/spawn; /docs/agents/spawning; /docs/sessions/safe-spawn; /docs/configuration/config-toml; /docs/hooks/event-catalog; /docs/sessions/permissions#cross-workspace-access; /docs/workspaces; /docs/workspaces/resolver#isolation-and-cross-workspace-access; skills/compozy/references/native-tools.md; skills/compozy/references/agent-definitions.md
-qa_status: skipped
+qa_status: untested
 bug_ids: BUG-20260730-tool-invoke-202-empty-success; BUG-20260910-cursor-mcp-error-schema; BUG-20260910-cursor-denial-hides-workspace-policy; BUG-20260910-task-claim-workspace-identity
 fix_status: pending
 retest_status:
@@ -16,8 +16,22 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-workspace-access-prompt-outcomes; ET-native-workspace-scope-isolation; MS-workspace-resolution-chain
 ---
 
-Create source and target workspaces and exercise the listed seams with approve-all, deny-all, and approve-reads sessions. Read and write decisions must follow the configured mode with the permission-mode hint on refusal and no hidden prompt. Repeat via CLI, native tools, HTTP and UDS. Inspect workspace.access_granted and workspace.access_denied for the target, seam, source, and mode; unauthenticated requests must never gain a cross-workspace grant.
+## Agent reach (2026-12-28)
 
+1. Start in project A. Repeat a native read and change in B, another profile, User scope and All projects.
+2. At Full access, expect both operations without a destination question. Include workspace folders and a stopped-session archive preview.
+3. At Approve reads, Accept edits and Auto-review, expect one question per new destination. Choose Allow for this session.
+4. Check that separate tool approvals still apply. Repeat the same destination through the agent API before and after consent.
+5. At Deny all, expect refusal without a question. Confirm that an unknown session reveals no target details.
+6. Repeat with wider access. Check the grant source in the audit. Confirm explicit folder limits still restrict Full access.
+7. Compare CLI, native, HTTP and UDS outcomes. Check actor, destination, mode and source in the access events.
+8. Repeat on a linked computer with RT-agent-reach-two-computers.
+
+No manual walk for this change. CI coverage: Verify `TestPlaceReach`, `TestNativeSessionTargetAccess` and Go integration `TestWorkspaceAccessIntegration`, `TestDaemonComputerAgentLevels`.
+
+## Earlier coverage
+
+These records describe previous releases. Use the steps above for the current version.
 
 2026-09-27 scope update: current coverage follows the surviving product surfaces; a fresh walk is required.
 

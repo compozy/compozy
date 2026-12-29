@@ -406,13 +406,13 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 				scope,
 				call,
 				descriptor,
-				workspaceAccessPrompt{label: "ws-b"},
+				workspaceAccessPrompt{place: "ws:ws-b:p1", label: "ws-b"},
 			)
 			if err != nil || !allowed {
 				t.Fatalf("RequestWorkspaceAccess(%d) = %v, %v, want allowed", attempt, allowed, err)
 			}
 		}
-		if _, ok := cache.ConsentFor(t.Context(), "sess-1"); ok {
+		if _, ok := cache.ConsentFor(t.Context(), "sess-1", "ws:ws-b:p1"); ok {
 			t.Fatal("allow_once wrote session consent")
 		}
 		if len(requester.requests) != 2 {
@@ -446,7 +446,7 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 				scope,
 				call,
 				descriptor,
-				workspaceAccessPrompt{label: "ws-b"},
+				workspaceAccessPrompt{place: "ws:ws-b:p1", label: "ws-b"},
 			)
 			if err != nil {
 				t.Fatalf("RequestWorkspaceAccess() error = %v", err)
@@ -454,7 +454,7 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 			if allowed != test.wantAllowed {
 				t.Fatalf("allowed = %v, want %v", allowed, test.wantAllowed)
 			}
-			consent, ok := cache.ConsentFor(t.Context(), "sess-1")
+			consent, ok := cache.ConsentFor(t.Context(), "sess-1", "ws:ws-b:p1")
 			if !ok || consent != test.wantConsent {
 				t.Fatalf("consent = %q, %v, want %q", consent, ok, test.wantConsent)
 			}
@@ -469,7 +469,6 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 			wantIDs := []acpsdk.PermissionOptionId{
 				workspaceAccessAllowOnceID,
 				workspaceAccessAllowSessionID,
-				workspaceAccessRejectOnceID,
 				workspaceAccessRejectSessionID,
 			}
 			if !slices.Equal(gotIDs, wantIDs) {
@@ -497,7 +496,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 		readDescriptor := descriptor
 		readDescriptor.ReadOnly = true
 		allowed, err := bridge.RequestWorkspaceAccess(t.Context(), scope, call, readDescriptor,
-			workspaceAccessPrompt{label: "ws-b", remember: true})
+			workspaceAccessPrompt{place: "ws:ws-b:p1", label: "ws-b", remember: true})
 		if err != nil || !allowed {
 			t.Fatalf("RequestWorkspaceAccess() = %t, %v, want session consent", allowed, err)
 		}
@@ -506,7 +505,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 		}
 		if consent, ok := cache.ConsentFor(
 			t.Context(),
-			scope.SessionID,
+			scope.SessionID, "ws:ws-b:p1",
 		); !ok ||
 			consent != workspaceaccess.ConsentAllow {
 			t.Fatalf("cached consent = %q, %t, want session allow", consent, ok)
@@ -531,11 +530,12 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 			t.Fatalf("RequestWorkspaceAccess() = %t, %v", allowed, err)
 		}
 		request := requester.requests[0]
-		if title, ok := request.ToolCall.Title.Value(); !ok || title != "Read profile p-target in workspace ws-target" {
+		if title, ok := request.ToolCall.Title.Value(); !ok ||
+			title != "This session wants to work in profile p-target in workspace ws-target" {
 			t.Fatalf("prompt title = %q, want both target workspace and profile", title)
 		}
 		raw, ok := request.ToolCall.RawInput.Value()
-		var input map[string]string
+		var input map[string]any
 		if !ok || json.Unmarshal(raw, &input) != nil || input["target_profile"] != "p-target" ||
 			input["target_workspace_id"] != "ws-target" {
 			t.Fatalf("prompt input = %s, want both target workspace and profile", raw)
@@ -564,11 +564,12 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 			t.Fatalf("RequestWorkspaceAccess() = %t, %v", allowed, err)
 		}
 		request := requester.requests[0]
-		if title, ok := request.ToolCall.Title.Value(); !ok || title != "Read profile p-target in User scope" {
+		if title, ok := request.ToolCall.Title.Value(); !ok ||
+			title != "This session wants to work in profile p-target in User scope" {
 			t.Fatalf("prompt title = %q, want both target workspace and profile", title)
 		}
 		raw, ok := request.ToolCall.RawInput.Value()
-		var input map[string]string
+		var input map[string]any
 		if !ok || json.Unmarshal(raw, &input) != nil || input["target_profile"] != "p-target" ||
 			input["target_workspace_id"] != workspaceaccess.UserSelector {
 			t.Fatalf("prompt input = %s, want both target workspace and profile", raw)
@@ -589,7 +590,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		allowed, err := bridge.RequestWorkspaceAccess(
-			ctx, scope, call, descriptor, workspaceAccessPrompt{label: "ws-b"},
+			ctx, scope, call, descriptor, workspaceAccessPrompt{place: "ws:ws-b:p1", label: "ws-b"},
 		)
 		if err != nil || !allowed {
 			t.Fatalf("RequestWorkspaceAccess(canceled origin) = %v, %v, want allowed", allowed, err)
@@ -614,7 +615,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 		readDescriptor.ReadOnly = true
 		allowed, err := bridge.RequestWorkspaceAccess(
 			t.Context(), scope, call, readDescriptor,
-			workspaceAccessPrompt{label: "ws-b", remember: true, grant: &key},
+			workspaceAccessPrompt{place: "ws:ws-b:p1", label: "ws-b", remember: true, grant: &key},
 		)
 		if err == nil || allowed || !strings.Contains(err.Error(), "remember workspace access grant") {
 			t.Fatalf("RequestWorkspaceAccess() = %v, %v, want a remember failure denial", allowed, err)
@@ -641,7 +642,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 					return acp.RequestPermissionResponse{}, ctx.Err()
 				}},
 				timeout:   time.Nanosecond,
-				wantError: "workspace access prompt timed out",
+				wantError: "Nobody answered the question about ws-b",
 			},
 			{
 				name:      "Should reject an unknown answer",
@@ -675,7 +676,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 					scope,
 					call,
 					descriptor,
-					workspaceAccessPrompt{label: "ws-b"},
+					workspaceAccessPrompt{place: "ws:ws-b:p1", label: "ws-b"},
 				)
 				if err == nil || allowed {
 					t.Fatalf("RequestWorkspaceAccess() = %v, %v, want denial error", allowed, err)
@@ -683,7 +684,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 				if !strings.Contains(err.Error(), test.wantError) {
 					t.Fatalf("RequestWorkspaceAccess() error = %v, want %q", err, test.wantError)
 				}
-				if _, ok := cache.ConsentFor(t.Context(), "sess-1"); ok {
+				if _, ok := cache.ConsentFor(t.Context(), "sess-1", "ws:ws-b:p1"); ok {
 					t.Fatal("failed prompt wrote session consent")
 				}
 			})
@@ -1719,6 +1720,7 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 							ProfileID:         "profile-a",
 							WorkspaceID:       "workspace-a",
 							AgentName:         "agent-a",
+							State:             sessionpkg.StateActive,
 							RuntimeGeneration: 1,
 						}, nil
 					},

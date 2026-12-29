@@ -315,7 +315,7 @@ func (m *Manager) newQueuedInputPromptRequest(
 	if err != nil {
 		return req, err
 	}
-	req.meta.Origin = origin
+	req.meta.Origin = originWithMessageID(origin, req.messageID)
 	turnID := strings.TrimSpace(entry.turnID)
 	if turnID == "" {
 		var err error

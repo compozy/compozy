@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -29,7 +31,9 @@ import (
 const catalogWorkspace = "ws-catalog"
 
 type instanceCatalogFixture struct {
+	creator store.SessionStartedBy
 	handlerFixture
+	manager *session.Manager
 	db      *globaldb.GlobalDB
 	batches [][]string
 }
@@ -60,12 +64,13 @@ func newInstanceCatalogFixture(t *testing.T) *instanceCatalogFixture {
 			t.Error(err)
 		}
 	})
-	f := &instanceCatalogFixture{db: db}
+	f := &instanceCatalogFixture{db: db, manager: manager}
 	f.handlerFixture = newHandlerFixture(t, &testutil.StubSessionManager{
 		ListPageFn: manager.ListPage, CatalogFacetsFn: manager.CatalogFacets,
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			return &session.Info{ID: id, AgentName: "peer", WorkspaceID: ws.ID, ProfileID: store.DefaultProfileID,
-				State: session.StateActive, EffectiveWorkspaceAccess: workspaceaccess.Unrestricted}, nil
+				State: session.StateActive, EffectiveWorkspaceAccess: workspaceaccess.Unrestricted,
+				StartedBy: f.creator}, nil
 		},
 	}, testutil.StubObserver{}, testutil.StubWorkspaceService{
 		GetFn:  func(context.Context, string) (workspacepkg.Workspace, error) { return ws, nil },
@@ -85,6 +90,8 @@ func newInstanceCatalogFixture(t *testing.T) *instanceCatalogFixture {
 			return db.Instances().InstanceCatalog(ctx, ids, details)
 		},
 	}
+	f.Handlers.SessionCatalog = db
+	f.Engine.GET(contract.SessionMessagesPath, f.Handlers.ListSessionMessages)
 	f.Engine.GET("/api/sessions", f.Handlers.ListSessions)
 	f.Engine.GET("/api/sessions/rows", f.Handlers.ListSessionRows)
 	f.Engine.GET("/api/sessions/facets", f.Handlers.ListSessionFacets)
@@ -503,6 +510,261 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 		decodeJSON(t, response.Body.Bytes(), &payload)
 		if !strings.Contains(payload.Error, session.ErrListCursorInvalid.Error()) {
 			t.Fatalf("replayed cursor error = %q, want %q", payload.Error, session.ErrListCursorInvalid)
+		}
+	})
+}
+
+// UT-013 exercises the committed page and the catalog stream against the same SQLite transaction.
+func TestSessionMessageCatalog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the local sender profile even in the same workspace", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		ctx := t.Context()
+		now := time.Now().UTC()
+		f.register(t, "recipient", "coder")
+		const other = "other-profile"
+		for _, profile := range []string{store.DefaultProfileID, other, ""} {
+			id := "msg-" + profile
+			raw, err := json.Marshal(
+				acp.PromptOriginMeta{
+					Kind:        acp.PromptOriginKindSession,
+					SessionID:   "sender-" + id,
+					WorkspaceID: catalogWorkspace,
+					ProfileID:   profile,
+					TitleAtSend: "source title",
+					AgentName:   "agent",
+					Hop:         1,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := store.SessionPromptAdmissionRequest{
+				ID:                 "admission-" + id,
+				WorkspaceID:        catalogWorkspace,
+				SessionID:          "recipient",
+				MessageID:          id,
+				IdempotencyKey:     id,
+				Operation:          store.SessionPromptOperationPrompt,
+				FingerprintVersion: "prompt/v1",
+				RequestFingerprint: "fp-" + id,
+				Mode:               store.SessionInputQueueModeQueue,
+				AuthoredText:       "hello",
+				TurnID:             "turn-" + id,
+				EventID:            "event-" + id,
+				Now:                now,
+				Origin:             raw,
+			}
+			if _, _, err := f.db.ClaimSessionPromptAdmission(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.CommitSessionPromptDispatch(ctx, catalogWorkspace, req.SessionID, id, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		viewer := core.SessionMessageViewer{
+			Actor: workspaceaccess.ActorRef{
+				Kind:      workspaceaccess.ActorAgentSession,
+				SessionID: "reader",
+				ProfileID: store.DefaultProfileID,
+			},
+			Policy: testutil.StubWorkspaceAccessPolicy{
+				AuthorizeFn: func(_ context.Context, r workspaceaccess.Request) (workspaceaccess.Decision, error) {
+					return workspaceaccess.Decision{Allowed: r.Target.ProfileID != other}, nil
+				},
+			},
+		}
+		query := core.SessionMessagesQuery{
+			Scope:     store.ReadScope{ProfileID: store.DefaultProfileID},
+			Workspace: catalogWorkspace,
+		}
+		for _, operator := range []bool{false, true} {
+			viewer.Actor.Operator = operator
+			page, err := core.SessionMessages(ctx, f.db, viewer, query, now)
+			if err != nil || len(page.Messages) != 3 {
+				t.Fatalf("messages = %+v, %v", page, err)
+			}
+			hidden := contract.SessionMessageSender{Hidden: true}
+			if page.Messages[0].From.SessionID == "" || page.Messages[2].From != hidden ||
+				(!operator && page.Messages[1].From != hidden) || (operator && page.Messages[1].From.SessionID == "") {
+				t.Fatalf("operator = %t, messages = %+v", operator, page)
+			}
+		}
+	})
+	t.Run("Should page equal timestamps and publish only committed deliveries", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		ctx := t.Context()
+		now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+		f.Handlers.Now = func() time.Time { return now }
+		f.register(t, "target", "coder")
+		scope := session.CatalogScope{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: catalogWorkspace,
+		}
+		live, cancel, err := f.manager.SubscribeSessionCatalogEvents(ctx, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		other := scope
+		other.WorkspaceID = "ws-other"
+		denied, stop, err := f.manager.SubscribeSessionCatalogEvents(ctx, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stop()
+		f.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+			AuthorizeFn: func(_ context.Context, r workspaceaccess.Request) (workspaceaccess.Decision, error) {
+				return workspaceaccess.Decision{
+					Allowed: r.Target.WorkspaceID != "ws-private",
+					Source:  workspaceaccess.SourceAgentGrant,
+				}, nil
+			},
+		}
+		var page contract.SessionMessagesResponse
+		for _, id := range []string{"first", "second"} {
+			req := store.SessionPromptAdmissionRequest{
+				ID:                 "admit-" + id,
+				WorkspaceID:        catalogWorkspace,
+				SessionID:          "target",
+				MessageID:          id,
+				IdempotencyKey:     id,
+				Operation:          store.SessionPromptOperationPrompt,
+				FingerprintVersion: "prompt/v1",
+				RequestFingerprint: "sha256:" + id,
+				Mode:               store.SessionInputQueueModeQueue,
+				AuthoredText:       "never expose this",
+				TurnID:             "turn-" + id,
+				EventID:            "ev-" + id,
+				Now:                now,
+				Origin: json.RawMessage(
+					`{"kind":"session","session_id":"source","workspace_id":"ws-private","profile_id":"default","title_at_send":"private"}`,
+				),
+			}
+			if id == "second" {
+				req.OriginSenderKey = "dev:dev_secret/source"
+				req.Origin = json.RawMessage(
+					`{"kind":"session","session_id":"source","computer_name":"Remote","workspace_id":"ws-private","in_reply_to":"question"}`,
+				)
+			}
+			if _, created, claimErr := f.db.ClaimSessionPromptAdmission(ctx, req); claimErr != nil || !created {
+				t.Fatalf("claim = %t, %v", created, claimErr)
+			}
+			if id == "first" {
+				f.read(t, "/messages", "", false, &page)
+				if len(page.Messages) != 0 || len(live) != 0 {
+					t.Fatal("reserved admission has a receipt")
+				}
+			}
+			if err := f.db.CommitSessionPromptDispatch(ctx, catalogWorkspace, "target", id, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(denied) != 0 || len(live) != 2 {
+			t.Fatalf("live events = %d, foreign = %d", len(live), len(denied))
+		}
+		first := <-live
+		second := <-live
+		if first.Name != session.CatalogEventNameMessage || first.Message == nil || second.Message == nil ||
+			first.Message.SenderProfileID != "default" || second.Message.SenderKey != "" {
+			t.Fatalf("events = %+v %+v", first, second)
+		}
+		scope.Replay, scope.ReplayAfter = true, first.Sequence
+		replay, closeReplay, err := f.manager.SubscribeSessionCatalogEvents(ctx, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeReplay()
+		if len(replay) != 1 || (<-replay).Sequence != second.Sequence {
+			t.Fatal("replay lost its sequence fence")
+		}
+		week := now.Add(-store.SessionMessageRetention).Format(time.RFC3339)
+		f.Handlers.Now = func() time.Time { return now.Add(100 * time.Millisecond) }
+		f.read(t, "/messages", "&limit=1&since="+week, true, &page)
+		if len(page.Messages) != 1 || page.Messages[0].ID != first.Message.ItemID || page.NextCursor == "" ||
+			page.Messages[0].From != (contract.SessionMessageSender{Hidden: true}) {
+			t.Fatalf("page one = %+v", page)
+		}
+		f.Handlers.Now = func() time.Time { return now.Add(time.Minute) }
+		f.read(t, "/messages", "&limit=500&cursor="+url.QueryEscape(page.NextCursor), true, &page)
+		f.Handlers.Now = func() time.Time { return now }
+		if len(page.Messages) != 1 || page.Messages[0].ID != second.Message.ItemID ||
+			page.Messages[0].Kind != "answer" ||
+			!page.Messages[0].From.Hidden ||
+			page.NextCursor != "" {
+			t.Fatalf("page two = %+v", page)
+		}
+		response := performRequest(
+			t,
+			f.Engine,
+			http.MethodGet,
+			contract.SessionMessagesPath+"?all_workspaces=true&since="+now.Add(-store.SessionMessageRetention).
+				Format(time.RFC3339),
+			nil,
+		)
+		if response.Code != 200 || strings.Contains(response.Body.String(), "dev_secret") ||
+			strings.Contains(response.Body.String(), "never expose this") ||
+			!strings.Contains(response.Body.String(), "Remote") {
+			t.Fatalf("operator page = %d %s", response.Code, response.Body)
+		}
+		for _, query := range []string{"limit=0", "limit=501", "cursor=invalid", "since=" + now.Add(-store.SessionMessageRetention-time.Second).Format(time.RFC3339)} {
+			res := performRequest(
+				t,
+				f.Engine,
+				http.MethodGet,
+				contract.SessionMessagesPath+"?all_workspaces=true&"+query,
+				nil,
+			)
+			if res.Code != 400 {
+				t.Fatalf("%s status = %d", query, res.Code)
+			}
+		}
+	})
+	t.Run("Should hide a remote creator even from the session it created", func(t *testing.T) {
+		t.Parallel()
+		source := store.SessionStartedBy{
+			Kind:       "computer",
+			SessionID:  "creator",
+			ComputerID: "cmp_other",
+			Title:      "Remote",
+		}
+		viewer := core.SessionMessageViewer{
+			Actor: workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, SessionID: "child"},
+		}
+		if got := viewer.StartedBy(
+			t.Context(),
+			source,
+		); got == nil ||
+			*got != (contract.SessionStartedBy{Hidden: true}) {
+			t.Fatalf("agent creator = %+v", got)
+		}
+		viewer.Actor = workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true}
+		if got := viewer.StartedBy(
+			t.Context(),
+			source,
+		); got == nil || got.ComputerID != source.ComputerID ||
+			got.SessionID != source.SessionID {
+			t.Fatalf("operator creator = %+v", got)
+		}
+	})
+	t.Run("Should show the remote creator in the session detail only to a person", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		f.register(t, "child", "coder")
+		f.creator = store.SessionStartedBy{
+			Kind: "computer", ComputerID: "cmp_other", SessionID: "creator", Title: "Remote",
+		}
+		var person, agent contract.SessionResponse
+		f.read(t, "/child", "", false, &person)
+		if got := person.Session.StartedBy; got == nil || got.Hidden ||
+			got.ComputerID != f.creator.ComputerID || got.SessionID != f.creator.SessionID {
+			t.Fatalf("operator creator = %+v", got)
+		}
+		f.read(t, "/child", "", true, &agent)
+		if got := agent.Session.StartedBy; got == nil || *got != (contract.SessionStartedBy{Hidden: true}) {
+			t.Fatalf("agent creator = %+v", got)
 		}
 	})
 }

@@ -34,7 +34,8 @@ CREATE TABLE session_monitors (
   -- Immutable target owners for access checks after deletion, private to the daemon.
   target_scopes TEXT NOT NULL DEFAULT '[]',
   browser_tab_id TEXT NOT NULL DEFAULT '',
-  status_min INTEGER NOT NULL DEFAULT 0
+  status_min INTEGER NOT NULL DEFAULT 0,
+  computer_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_session_monitors_session ON session_monitors (session_id);
 CREATE INDEX idx_session_monitors_status ON session_monitors (status, fired_at);

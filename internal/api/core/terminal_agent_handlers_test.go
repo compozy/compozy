@@ -144,7 +144,19 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
 	handle := &terminalAgentHandleStub{pending: &terminalpkg.PendingInputRequest{ID: "input-a", Redacted: true}}
-	journal := &terminalAgentJournalStub{}
+	journal := &terminalAgentJournalStub{
+		entries: []terminalpkg.CommandRow{
+			{
+				ID:        "cmd-remote",
+				ProfileID: store.DefaultProfileID,
+				Actor: terminalpkg.Actor{
+					Kind:   terminalpkg.ActorKindRemoteAgent,
+					ID:     "agent",
+					Remote: &terminalpkg.RemoteOwner{ComputerID: "studio", ComputerName: "Studio"},
+				},
+			},
+		},
+	}
 	manager := &terminalAgentManagerStub{terminalManagerStub: terminalManagerStub{}, handle: handle, journal: journal}
 	provider := &terminalProviderStub{Manager: manager}
 	handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
@@ -237,10 +249,10 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 		{
 			"journal",
 			http.MethodGet,
-			"/api/workspaces/workspace-a/terminal-journal?all_profiles=true&limit=25",
+			"/api/workspaces/workspace-a/terminal-journal?all_profiles=true&limit=25&actor=remote_agent",
 			"",
 			http.StatusOK,
-			[]string{`"entries"`},
+			[]string{`"entries"`, `"computer_id":"studio"`, `"computer_name":"Studio"`, `"kind":"remote_agent"`},
 		},
 	}
 	for _, testCase := range testCases {
@@ -271,7 +283,8 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 		handle.rejected != "input-a" || handle.recordStarts != 1 || handle.recordStops != 1 {
 		t.Fatalf("handler actor/effects = manager:%#v handle:%#v", manager, handle)
 	}
-	if !manager.inputScope.AllProfiles || !journal.scope.AllProfiles || journal.query.Limit != 25 {
+	if !manager.inputScope.AllProfiles || !journal.scope.AllProfiles || journal.query.Limit != 25 ||
+		journal.query.Actor != "remote_agent" {
 		t.Fatalf(
 			"aggregate scopes/query = input:%#v journal:%#v query:%#v",
 			manager.inputScope,

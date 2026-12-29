@@ -2025,6 +2025,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_inputs_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDSessionMessages, risk: toolspkg.RiskRead, readOnly: true},
 		{id: "compozy__session_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_label_catalog", risk: toolspkg.RiskRead, readOnly: true},
@@ -2535,7 +2536,13 @@ func assertSessionPromptMutationSchema(t *testing.T, descriptor toolspkg.Descrip
 			}
 		})
 	}
-	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
+	assertSessionPromptMutationOutputSchema(
+		t,
+		descriptor.ID.String()+" output",
+		descriptor.OutputSchema,
+		"prompt",
+		"retry",
+	)
 }
 
 type clarifySchemaCase struct {
@@ -2709,13 +2716,13 @@ func assertSessionRuntimeMutationSchemas(
 	}
 }
 
-func assertSessionPromptMutationOutputSchema(t *testing.T, owner string, raw json.RawMessage) {
+func assertSessionPromptMutationOutputSchema(t *testing.T, owner string, raw json.RawMessage, wantKeys ...string) {
 	t.Helper()
 	var envelope nativeObjectSchema
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		t.Fatalf("%s schema unmarshal error = %v", owner, err)
 	}
-	assertClosedObjectSchema(t, owner, envelope, []string{"prompt"})
+	assertClosedObjectSchema(t, owner, envelope, wantKeys)
 	var prompt nativeObjectSchema
 	if err := json.Unmarshal(envelope.Properties["prompt"], &prompt); err != nil {
 		t.Fatalf("%s prompt schema unmarshal error = %v", owner, err)
@@ -2825,7 +2832,7 @@ func assertSessionInputCancelSchema(t *testing.T, descriptor toolspkg.Descriptor
 	if !slices.Equal(input.Required, []string{"session_id", "queue_entry_id"}) {
 		t.Fatalf("%s input required = %#v, want [session_id queue_entry_id]", descriptor.ID, input.Required)
 	}
-	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
+	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema, "prompt")
 }
 
 func assertSessionInputPromoteSchema(t *testing.T, descriptor toolspkg.Descriptor) {
@@ -2842,7 +2849,7 @@ func assertSessionInputPromoteSchema(t *testing.T, descriptor toolspkg.Descripto
 	}, []string{
 		"session_id", "queue_entry_id", "text", "message_id", "idempotency_key",
 	}, true)
-	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
+	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema, "prompt")
 }
 
 func assertSessionInputMutationSchema(

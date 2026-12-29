@@ -6,32 +6,25 @@ import type { ReactNode } from "react";
 import { Button, type TopbarSlotValue } from "@compozy/ui";
 
 import {
-  DEFAULT_SESSION_LIST_FILTERS,
-  DeferredSessionLaterDialog,
   SESSION_BOARD_SORTS,
-  SessionDeleteDialog,
   SessionsBoard,
   SessionsBoardSelection,
   SessionFoldAllButton,
-  SessionListFilterButton,
-  SessionListFilterChips,
-  SessionProcessChoiceDialog,
-  SessionRenameDialog,
   SessionViewOptionsMenu,
   SessionWindowViewControls,
   sessionBoardSort,
 } from "@/systems/session";
-import { SessionListModelProvider } from "@/systems/session/components/session-list/session-list-model-provider";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { useDataScope } from "@/systems/workspace";
 
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
-import { ShellOverlayBoundary } from "../../components/shell-overlay-boundary";
 import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
 import { useSessionBoardWindow } from "./hooks/use-session-board-window";
 import { useSessionWindowRuntime } from "./hooks/use-session-window-runtime";
 import { SessionBoardDrawer } from "./session-board-drawer";
 import { useSessionWindowSize } from "./hooks/use-session-window-size";
+import { SessionLifecycleDialogs } from "./session-lifecycle-dialogs";
+import { SessionWindowFilterButton, SessionWindowFilterChips } from "./session-window-filter";
 
 /**
  * The session window in Kanban mode (US-011): the body becomes the board for
@@ -66,6 +59,7 @@ export function SessionBoardWindow({
     profile,
     labelState,
     labelSources,
+    windowFilters,
     board,
     lifecycle,
     actions,
@@ -123,18 +117,11 @@ export function SessionBoardWindow({
     actions: (
       <>
         {labelBoardButtonOrFold(board, sidebar, labelColumnsActive, labelSwimlanesActive)}
-        {boardLabelFilter ? (
-          <SessionListModelProvider>
-            <SessionListFilterButton
-              agents={[]}
-              filters={DEFAULT_SESSION_LIST_FILTERS}
-              labels={boardLabelFilter}
-              onChange={() => undefined}
-              projects={null}
-              testIdPrefix="sessions-board"
-            />
-          </SessionListModelProvider>
-        ) : null}
+        <SessionWindowFilterButton
+          labels={boardLabelFilter}
+          testIdPrefix="sessions-board"
+          window={windowFilters}
+        />
         <SessionViewOptionsMenu
           computerLayout={
             board.hasRemoteComputers && order.computerScope === "all"
@@ -181,7 +168,6 @@ export function SessionBoardWindow({
     ),
   };
 
-  const { deleteDialog, processDialog, renameDialog, laterDialog } = lifecycle;
   return (
     <OsSessionsDeriveHost workspaceId={scope?.kind === "project" ? scope.workspaceId : null}>
       {() => (
@@ -212,20 +198,11 @@ export function SessionBoardWindow({
                   ref={drawer.boardRef}
                   {...drawer.boardPointerHandlers}
                 >
-                  {boardLabelFilter && labelState.hasFilters ? (
-                    <div className="pt-2">
-                      <SessionListModelProvider>
-                        <SessionListFilterChips
-                          agents={[]}
-                          filters={DEFAULT_SESSION_LIST_FILTERS}
-                          labels={boardLabelFilter}
-                          onChange={() => undefined}
-                          projects={null}
-                          testIdPrefix="sessions-board"
-                        />
-                      </SessionListModelProvider>
-                    </div>
-                  ) : null}
+                  <SessionWindowFilterChips
+                    labels={boardLabelFilter}
+                    testIdPrefix="sessions-board"
+                    window={windowFilters}
+                  />
                   <SessionsBoard
                     actions={actions}
                     board={board}
@@ -248,37 +225,7 @@ export function SessionBoardWindow({
               </SessionsBoardSelection>
             </SessionBoardDrawer>
           </div>
-          {deleteDialog.session ? (
-            <SessionDeleteDialog
-              isDeleting={deleteDialog.isDeleting}
-              processCount={deleteDialog.processCount}
-              childSessions={deleteDialog.childSessions}
-              sideChats={deleteDialog.sideChats}
-              onConfirm={deleteDialog.onConfirm}
-              onOpenChange={deleteDialog.onOpenChange}
-              onRetry={deleteDialog.onRetry}
-              open={deleteDialog.open}
-              results={deleteDialog.results}
-              session={deleteDialog.session}
-              sessions={deleteDialog.sessions}
-              subagents={deleteDialog.subagents}
-            />
-          ) : null}
-          {processDialog.open ? <SessionProcessChoiceDialog {...processDialog} /> : null}
-          {laterDialog.open ? (
-            <ShellOverlayBoundary onClose={() => laterDialog.onOpenChange(false)}>
-              <DeferredSessionLaterDialog {...laterDialog} />
-            </ShellOverlayBoundary>
-          ) : null}
-          {renameDialog.open && renameDialog.session ? (
-            <SessionRenameDialog
-              isRenaming={renameDialog.isRenaming}
-              onConfirm={renameDialog.onConfirm}
-              onOpenChange={renameDialog.onOpenChange}
-              open
-              session={renameDialog.session}
-            />
-          ) : null}
+          <SessionLifecycleDialogs lifecycle={lifecycle} />
         </>
       )}
     </OsSessionsDeriveHost>

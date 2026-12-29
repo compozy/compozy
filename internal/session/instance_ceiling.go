@@ -18,9 +18,10 @@ import (
 
 // InstanceCeiling is the authority an instance lineage imposes on one session.
 type InstanceCeiling struct {
-	Policy store.SessionPermissionPolicy
-	Grant  string
-	// Main marks the instance's own session, which always runs at its configured level.
+	CreatorLevel compozyconfig.PermissionMode
+	Policy       store.SessionPermissionPolicy
+	Grant        string
+	// Main resolves its configured level before the creator limit applies.
 	Main bool
 	// ActiveMain requires a published binding to a running, unarchived instance.
 	ActiveMain bool
@@ -73,6 +74,10 @@ func (m *Manager) applyInstanceCeiling(
 	)
 	spec.instancePermissionCeiling = &policy
 	spec.permissions = m.instanceLevel(spec, *resolved, ceiling.Main)
+	if ceiling.CreatorLevel != "" {
+		spec.permissions = lowerLevel(spec.permissions, ceiling.CreatorLevel)
+		spec.instanceCreatorBound = true
+	}
 	spec.workspace.Skills = slices.DeleteFunc(
 		slices.Clone(spec.workspace.Skills),
 		func(skill workspacepkg.SkillPath) bool {
@@ -105,6 +110,11 @@ func (m *Manager) instanceToolPolicy(
 		policy.MaterializedTools = stored.MaterializedTools && slices.Equal(policy.Tools, stored.Tools)
 		policy.MaterializedMCPServers = stored.MaterializedMCPServers &&
 			slices.Equal(policy.MCPServers, stored.MCPServers)
+	} else if spec.lineage != nil {
+		if stored := spec.lineage.PermissionPolicy.Thaw(); stored.WorkspacePathsMode == store.PermissionList {
+			bounded := agentinstance.IntersectPermissions(policy, stored)
+			policy.WorkspacePathsMode, policy.WorkspacePaths = bounded.WorkspacePathsMode, bounded.WorkspacePaths
+		}
 	}
 	definitionPolicy := store.SessionPermissionPolicy{Tools: tools, ToolsMode: store.PermissionInherit}
 	if resolved.ToolPolicyEnforced || len(resolved.Tools) > 0 || len(resolved.Toolsets) > 0 {
@@ -119,7 +129,7 @@ func (m *Manager) instanceToolPolicy(
 // withManagedWorktree admits a worktree of a workspace inside the ceiling. Managed worktrees belong
 // to their workspace, yet their default root sits outside it.
 func withManagedWorktree(ceiling store.SessionPermissionPolicy, spec *sessionStartSpec) []string {
-	if spec.worktreeRoot == "" || !withinCeiling(ceiling, spec.workspace.RootDir) {
+	if spec.worktreeRoot == "" || (ceiling.ConfinedToPaths() && !withinCeiling(ceiling, spec.workspace.RootDir)) {
 		return ceiling.WorkspacePaths
 	}
 	return append(slices.Clone(ceiling.WorkspacePaths), spec.worktreeRoot)
@@ -173,6 +183,9 @@ func validateInstanceLaunch(spec *sessionStartSpec, before, after acp.StartOpts)
 // validateInstancePaths names the refused path and the allowed folders, so the calling agent can
 // correct the call instead of repeating it.
 func validateInstancePaths(ceiling store.SessionPermissionPolicy, cwd string, additionalDirs []string) error {
+	if !ceiling.ConfinedToPaths() {
+		return nil
+	}
 	for _, path := range append([]string{cwd}, additionalDirs...) {
 		if withinCeiling(ceiling, path) {
 			continue

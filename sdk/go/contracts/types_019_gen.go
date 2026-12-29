@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+type PanelSpan struct {
+	Type       string   `json:"type,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Lane       string   `json:"lane,omitempty"`
+	From       int64    `json:"from,omitzero"`
+	To         int64    `json:"to,omitzero"`
+	Tone       string   `json:"tone,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	DurationMS *int64   `json:"duration_ms,omitempty"`
+	Deps       []string `json:"deps,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Rounds     *int     `json:"rounds,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Tokens     *int64   `json:"tokens,omitempty"`
+}
+
 type PanelStage struct {
 	ID       string   `json:"id"`
 	Label    string   `json:"label"`
@@ -72,28 +95,35 @@ type PayloadBase struct {
 
 // PendingInteractionPayload is the sanitized public interaction projection.
 type PendingInteractionPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	ChoicesOnly        bool          `json:"choices_only,omitempty"`
-	Multiple           bool          `json:"multiple,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	ExpiresAt          *time.Time    `json:"expires_at,omitempty"`
-	SessionID          string        `json:"session_id"`
-	InteractionID      string        `json:"interaction_id"`
-	Kind               string        `json:"kind"`
-	ProviderRequestID  string        `json:"provider_request_id"`
-	TurnID             string        `json:"turn_id,omitempty"`
-	Title              string        `json:"title,omitempty"`
-	Choices            []string      `json:"choices,omitempty"`
-	Decisions          []string      `json:"decisions,omitempty"`
-	ToolID             string        `json:"tool_id,omitempty"`
-	Status             string        `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
-	Resolution         string        `json:"resolution,omitempty"`
-	ResolvedBy         string        `json:"resolved_by,omitempty"`
+	Agent              string               `json:"agent,omitempty"`
+	Place              map[string]string    `json:"place,omitempty"`
+	Action             map[string]any       `json:"action,omitempty"`
+	ActionComplete     bool                 `json:"action_complete,omitzero"`
+	ActionHiddenFields []string             `json:"action_hidden_fields,omitempty"`
+	Resource           string               `json:"resource,omitempty"`
+	Mode               string               `json:"mode,omitempty"`
+	ChoicesOnly        bool                 `json:"choices_only,omitempty"`
+	Multiple           bool                 `json:"multiple,omitempty"`
+	Description        string               `json:"description,omitempty"`
+	Recommended        *int                 `json:"recommended,omitzero"`
+	ChoiceDescriptions []string             `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem        `json:"questions,omitempty"`
+	ExpiresAt          *time.Time           `json:"expires_at,omitempty"`
+	SessionID          string               `json:"session_id"`
+	InteractionID      string               `json:"interaction_id"`
+	Kind               string               `json:"kind"`
+	ProviderRequestID  string               `json:"provider_request_id"`
+	TurnID             string               `json:"turn_id,omitempty"`
+	Title              string               `json:"title,omitempty"`
+	Choices            []string             `json:"choices,omitempty"`
+	Decisions          []string             `json:"decisions,omitempty"`
+	ToolID             string               `json:"tool_id,omitempty"`
+	Status             string               `json:"status"`
+	CreatedAt          time.Time            `json:"created_at"`
+	ResolvedAt         *time.Time           `json:"resolved_at,omitempty"`
+	Resolution         string               `json:"resolution,omitempty"`
+	ResolvedBy         string               `json:"resolved_by,omitempty"`
+	Resolver           *InteractionResolver `json:"resolver,omitempty"`
 }
 
 // PermissionDeniedPatch is the denied patch surface.
@@ -280,13 +310,4 @@ type ProbeResult struct {
 	Error      string    `json:"error,omitempty"`
 	CheckedAt  time.Time `json:"checked_at"`
 	DurationMS int64     `json:"duration_ms"`
-}
-
-/*
-ProfileLens is the required profile axis for every command-palette projection.
-ID is either one stable profile ULID or the reserved aggregate identity @all.
-*/
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
 }

@@ -35,7 +35,7 @@ func (r *nativeToolHookRunner) PreCall(
 	payload, err := r.hooks.DispatchToolPreCall(ctx, hookspkg.ToolPreCallPayload{
 		PayloadBase: r.base(hookspkg.HookToolPreCall), SessionContext: sessionCtx,
 		TurnID:      call.TurnID,
-		ToolCallRef: nativeHookToolRef(descriptor, call), ToolInput: call.Input,
+		ToolCallRef: nativeHookToolRef(&descriptor, &call, scope.RemoteCaller), ToolInput: call.Input,
 	})
 	if err != nil {
 		return call, allowed, err
@@ -90,7 +90,7 @@ func (r *nativeToolHookRunner) PostCall(
 	payload, err := r.hooks.DispatchToolPostCall(ctx, hookspkg.ToolPostCallPayload{
 		PayloadBase: r.base(hookspkg.HookToolPostCall), SessionContext: sessionCtx,
 		TurnID:      call.TurnID,
-		ToolCallRef: nativeHookToolRef(descriptor, call), ToolInput: call.Input,
+		ToolCallRef: nativeHookToolRef(&descriptor, &call, scope.RemoteCaller), ToolInput: call.Input,
 		Title: result.Preview, ToolResult: encoded, ResultView: string(call.View),
 	})
 	if err != nil {
@@ -121,9 +121,16 @@ func (r *nativeToolHookRunner) PostError(
 		return callErr, err
 	}
 	payload, err := r.hooks.DispatchToolPostError(ctx, hookspkg.ToolPostErrorPayload{
-		PayloadBase: r.base(hookspkg.HookToolPostError), SessionContext: sessionCtx,
-		TurnID:      call.TurnID,
-		ToolCallRef: nativeHookToolRef(descriptor, call), ToolInput: call.Input, Error: callErr.Error(),
+		PayloadBase:    r.base(hookspkg.HookToolPostError),
+		SessionContext: sessionCtx,
+		TurnID:         call.TurnID,
+		ToolCallRef: nativeHookToolRef(
+			&descriptor,
+			&call,
+			scope.RemoteCaller,
+		),
+		ToolInput: call.Input,
+		Error:     callErr.Error(),
 	})
 	if err != nil || payload.Error == callErr.Error() {
 		return callErr, err
@@ -182,8 +189,12 @@ func (r *nativeToolHookRunner) base(event hookspkg.HookEvent) hookspkg.PayloadBa
 	return hookspkg.PayloadBase{Event: event, Timestamp: timestamp}
 }
 
-func nativeHookToolRef(descriptor toolspkg.Descriptor, call toolspkg.CallRequest) hookspkg.ToolCallRef {
-	return hookspkg.ToolCallRef{
+func nativeHookToolRef(
+	descriptor *toolspkg.Descriptor,
+	call *toolspkg.CallRequest,
+	caller *toolspkg.RemoteCaller,
+) hookspkg.ToolCallRef {
+	ref := hookspkg.ToolCallRef{
 		ComputerID:       call.ForwardComputer,
 		ToolID:           call.ToolID.String(),
 		ToolCallID:       call.ToolCallID,
@@ -191,6 +202,19 @@ func nativeHookToolRef(descriptor toolspkg.Descriptor, call toolspkg.CallRequest
 		HasResultViews:   descriptor.ResultViews() != nil,
 		PinnedResultView: string(call.PinnedView),
 	}
+	if caller == nil {
+		return ref
+	}
+	if caller.ComputerID == "" {
+		ref.RemoteCaller = &hookspkg.ToolRemoteCaller{Kind: caller.Kind, ComputerName: caller.DisplayName}
+	} else {
+		ref.RemoteCaller = &hookspkg.ToolRemoteCaller{
+			Kind: caller.Kind, ComputerID: caller.ComputerID, ComputerName: caller.DisplayName,
+			SessionID: caller.SessionID, WorkspaceID: caller.WorkspaceID, ProfileID: caller.ProfileID,
+			AgentName: caller.AgentName, Title: caller.Title,
+		}
+	}
+	return ref
 }
 
 func nativeHookWorkspaceChanged(

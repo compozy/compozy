@@ -67,6 +67,11 @@ describe("agentPauseCopy", () => {
     });
     expect(agentPauseCopy(instance)).toBe("Paused after 300 steps without you.");
   });
+
+  it("Should say that another agent paused it", () => {
+    const instance = agentInstanceFixture({ state: "paused", pause_reason: "agent" });
+    expect(agentPauseCopy(instance)).toBe("Paused by another agent.");
+  });
 });
 
 describe("agentNextWakeLine", () => {

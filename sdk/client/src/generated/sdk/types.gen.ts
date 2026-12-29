@@ -616,6 +616,11 @@ export type AgentInstancePayload = {
   provider: string;
   quiet_streak: number;
   resolved_appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   scope: string;
@@ -964,6 +969,11 @@ export type AgentPayload = {
   accepts?: Array<string>;
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -992,6 +1002,11 @@ export type AgentPayload = {
   provider: string;
   reasoning_effort?: string;
   resolved_appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   session_approval?: string;
@@ -1024,6 +1039,11 @@ export type AgentProbeHealthPayload = {
   status: string;
 };
 
+export type AgentReachResponse = {
+  nonce: string;
+  protocol: string;
+};
+
 export type AgentRef = {
   label: string;
   session_id: string;
@@ -1048,6 +1068,7 @@ export type AgentSessionPayload = {
   id: string;
   lineage?: SessionLineagePayload | null;
   name?: string;
+  started_by?: SessionStartedBy | null;
   state: "starting" | "active" | "stopping" | "stopped";
   type?: "user" | "system" | "coordinator" | "spawned";
   updated_at: string;
@@ -1389,7 +1410,7 @@ export type ApproveLoopRunRequest = {
 };
 
 export type ApproveSessionRequest = {
-  decision: string;
+  decision: "allow-once" | "allow-session" | "allow-always" | "reject-once" | "reject-always";
   request_id: string;
   turn_id: string;
 };
@@ -1801,6 +1822,14 @@ export type BusyInputState = {
     | "pending_boundary"
     | "after_turn"
     | "interrupt_fallback";
+};
+
+export type CallerCeiling = {
+  approvals: string;
+  instance_depth: number;
+  level: string;
+  tools?: Array<string> | null;
+  workspace_access?: string;
 };
 
 export type CancelComputerMoveResponse = {
@@ -2550,6 +2579,11 @@ export type CloseSessionComponentLiveResponse = {
   closed: boolean;
 };
 
+export type ClosedWatch = {
+  reason: string;
+  watch_id: string;
+};
+
 export type CmdPaletteClient = {
   attached_at: string;
   client_id: string;
@@ -2716,11 +2750,13 @@ export type ComponentImageRequest = {
 export type Computer = {
   account_id: string;
   added_at: string;
+  device_kind?: string;
   diagnosis: ComputerDiagnosis | null;
   enabled: boolean;
   id: string;
   last_connected_at: string | null;
   load_balancing_weight: number;
+  model?: string;
   name: string;
   plan_state: string;
   platform: string;
@@ -3399,6 +3435,11 @@ export type CountedCursorPagePayload = {
 export type CreateAgentPayload = {
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -3424,6 +3465,11 @@ export type CreateAgentPayload = {
   reasoning_effort?: string;
   remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   session_approval?: string;
@@ -4013,6 +4059,11 @@ export type DrainStatusResponse = {
 export type DuplicateAgentOverrides = {
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -6136,6 +6187,16 @@ export type InstallExtensionResponse = {
   extension: ExtensionPayload;
 };
 
+export type InteractionResolver = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  session_title?: string;
+};
+
 export type Inventory = {
   generated_at: string;
   runtimes: Array<Snapshot>;
@@ -6262,9 +6323,15 @@ export type KindDescriptor = {
 };
 
 export type LocalComputer = {
+  device_kind?: string;
+  id?: string;
   load_balancing: boolean;
   load_balancing_weight: number;
+  model?: string;
+  name?: string;
+  platform?: string;
   run_agents: boolean;
+  version?: string;
 };
 
 export type LogEntry = {
@@ -8038,6 +8105,11 @@ export type MigrationSummary = {
 
 export type MobileAgentOption = {
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   default: boolean;
@@ -9279,6 +9351,12 @@ export type PatchOp = {
 };
 
 export type PendingInteractionPayload = {
+  action?: {
+    [key: string]: unknown;
+  };
+  action_complete?: boolean;
+  action_hidden_fields?: Array<string>;
+  agent?: string;
   choice_descriptions?: Array<string>;
   choices?: Array<string>;
   choices_only?: boolean;
@@ -9290,12 +9368,17 @@ export type PendingInteractionPayload = {
   kind: string;
   mode?: string;
   multiple?: boolean;
+  place?: {
+    [key: string]: string;
+  };
   provider_request_id: string;
   questions?: Array<ClarifyItem>;
   recommended?: number | null;
   resolution?: string;
   resolved_at?: string | null;
   resolved_by?: string;
+  resolver?: InteractionResolver | null;
+  resource?: string;
   session_id: string;
   status: string;
   title?: string;
@@ -9581,10 +9664,13 @@ export type PromptBrowserAnnotation = {
 export type PromptOriginMeta =
   | {
       agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
       hop: number;
       in_reply_to?: string;
       kind: string;
       notify_on_complete?: boolean;
+      profile_id?: string;
       reply_watch_id?: string;
       session_id: string;
       title_at_send?: string;
@@ -10253,6 +10339,20 @@ export type ReloadExtensionRequest = {
   generation_hash: string;
 };
 
+export type RemoteCaller = {
+  agent_name?: string;
+  ceiling: CallerCeiling;
+  hop: number;
+  nonce: string;
+  profile_id: string;
+  reply_request_id?: string;
+  session_id: string;
+  title?: string;
+  tool_call_id?: string;
+  turn_id?: string;
+  workspace_id: string;
+};
+
 export type RemoteDevicePatchRequest = {
   approval_id?: string;
   approved?: boolean | null;
@@ -10311,6 +10411,60 @@ export type RemotePushTestRequest = {
 export type RemotePushTestResponse = {
   event_id: string;
   results: Array<PushTestOutcome>;
+};
+
+export type RemoteReply = {
+  final: boolean;
+  from: ReplySource;
+  hop: number;
+  interim: boolean;
+  outcome: string;
+  revision: number;
+  text: string;
+  truncated: boolean;
+  watch_id: string;
+};
+
+export type RemoteReplyAckInput = {
+  nonce: string;
+  revision: number;
+  watch_id: string;
+};
+
+export type RemoteReplyAckRequest = {
+  computer_proof?: string;
+  request: RemoteReplyAckInput;
+};
+
+export type RemoteReplyFindInput = {
+  nonce: string;
+  request_id: string;
+};
+
+export type RemoteReplyFindRequest = {
+  computer_proof?: string;
+  request: RemoteReplyFindInput;
+};
+
+export type RemoteReplyFindResponse = {
+  found: boolean;
+  session_id?: string;
+  watch_id?: string;
+};
+
+export type RemoteReplyPollInput = {
+  cursors: Array<ReplyCursor>;
+  nonce: string;
+};
+
+export type RemoteReplyPollRequest = {
+  computer_proof?: string;
+  request: RemoteReplyPollInput;
+};
+
+export type RemoteReplyPollResponse = {
+  closed: Array<ClosedWatch>;
+  replies: Array<RemoteReply>;
 };
 
 export type RemoteStatusResponse = {
@@ -10422,6 +10576,19 @@ export type ReplaceSessionInputRequest = {
   idempotency_key: string;
   message_id: string;
   text: string;
+};
+
+export type ReplyCursor = {
+  last_revision: number;
+  watch_id: string;
+};
+
+export type ReplySource = {
+  agent_name: string;
+  profile_id: string;
+  session_id: string;
+  title: string;
+  workspace_id: string;
 };
 
 export type ReplyWatchPayload = {
@@ -11112,6 +11279,11 @@ export type SessionActivityHealthPayload = {
 
 export type SessionAgentChoice = {
   appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   fallback_chain?: Array<SessionAgentRoute>;
@@ -12235,8 +12407,38 @@ export type SessionMarkSeenRequest = {
   acknowledge_blockers?: boolean;
 };
 
+export type SessionMessagePayload = {
+  created_at: string;
+  from: SessionMessageSender;
+  id: string;
+  kind: "message" | "answer" | "file";
+  to: SessionMessageReceiver;
+};
+
+export type SessionMessageReceiver = {
+  session_id: string;
+  workspace_id: string;
+};
+
+export type SessionMessageSender = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
+};
+
+export type SessionMessagesResponse = {
+  messages: Array<SessionMessagePayload>;
+  next_cursor: string;
+};
+
 export type SessionMonitorPayload = {
   branch?: string;
+  computer_id?: string;
   created_at: string;
   deadline_at: string;
   description: string;
@@ -12366,6 +12568,7 @@ export type SessionPayload = {
   runtime: SessionRuntimePayload;
   scope: string;
   session_labels?: Array<SessionLabel>;
+  started_by?: SessionStartedBy | null;
   state: "starting" | "active" | "stopping" | "stopped";
   stop_cause?: string;
   stop_detail?: string;
@@ -12412,6 +12615,7 @@ export type SessionPermissionPolicy = {
   tools: Array<string>;
   tools_mode?: string;
   workspace_paths: Array<string>;
+  workspace_paths_mode?: string;
 };
 
 export type SessionPresenceRequest = {
@@ -12623,6 +12827,9 @@ export type SessionReplySent = {
   interim: boolean;
   message_id: string;
   outcome: string;
+  sender_agent_name?: string;
+  sender_computer_id?: string;
+  sender_computer_name?: string;
   sender_session_id: string;
   sender_title: string;
   sender_workspace_id: string;
@@ -12874,6 +13081,17 @@ export type SessionSkillInvocationPayload = {
 export type SessionSoulRefreshRequest = {
   expected_digest: string;
   idempotency_key?: string;
+};
+
+export type SessionStartedBy = {
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  profile_id?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
 };
 
 export type SessionStatusResponse = {
@@ -15623,13 +15841,21 @@ export type TerminalCloseRequest = {
 };
 
 export type TerminalCommandActorPayload = {
+  computer_id?: string;
+  computer_name?: string;
   id: string;
-  kind: "human" | "agent" | "system";
+  kind: "human" | "agent" | "remote_agent" | "system";
 };
 
 export type TerminalCommandRowPayload = {
   actor: TerminalCommandActorPayload;
-  approval: "approved_once" | "approved_always" | "allowlisted" | "human" | "none";
+  approval:
+    | "approved_once"
+    | "approved_always"
+    | "approved_on_source"
+    | "allowlisted"
+    | "human"
+    | "none";
   argv_digest?: string | null;
   command: string;
   command_id: string;
@@ -15750,7 +15976,7 @@ export type TerminalInfoPayload = {
 
 export type TerminalInputActorPayload = {
   id: string;
-  kind: "human" | "agent" | "system";
+  kind: "human" | "agent" | "remote_agent" | "system";
 };
 
 export type TerminalInputAnswerResponse = {
@@ -15791,7 +16017,8 @@ export type TerminalOutputShape = {
 
 export type TerminalOwnerPayload = {
   home_session_id: string;
-  opened_by: "human" | "agent" | "system";
+  opened_by: "human" | "agent" | "remote_agent" | "system";
+  remote?: TerminalRemoteOwnerPayload | null;
   session_id: string;
 };
 
@@ -15845,6 +16072,14 @@ export type TerminalRecordingResponse = {
 
 export type TerminalRejectInputRequest = {
   reason: string;
+};
+
+export type TerminalRemoteOwnerPayload = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  title?: string;
 };
 
 export type TerminalResolvedInputRequest = {
@@ -16654,8 +16889,10 @@ export type ToolInvokeMetadata = {
 export type ToolInvokeRequest = {
   agent_name?: string;
   approval_token?: string;
+  computer_proof?: string;
   correlation_id?: string;
   input: unknown;
+  remote_caller?: RemoteCaller | null;
   sensitive_input_fields?: Array<string>;
   session_id?: string;
   tool_call_id?: string;
@@ -18060,6 +18297,11 @@ export type AgentMCPServerInputWritable = {
 export type CreateAgentPayloadWritable = {
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -18085,6 +18327,11 @@ export type CreateAgentPayloadWritable = {
   reasoning_effort?: string;
   remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   session_approval?: string;
@@ -35394,6 +35641,59 @@ export type PatchRemoteStatusResponses = {
 export type PatchRemoteStatusResponse =
   PatchRemoteStatusResponses[keyof PatchRemoteStatusResponses];
 
+export type GetAgentReachData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/remote/agent-reach";
+};
+
+export type GetAgentReachErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetAgentReachError = GetAgentReachErrors[keyof GetAgentReachErrors];
+
+export type GetAgentReachResponses = {
+  /**
+   * Agent reach capability
+   */
+  200: AgentReachResponse;
+};
+
+export type GetAgentReachResponse = GetAgentReachResponses[keyof GetAgentReachResponses];
+
 export type ListRemoteDevicesData = {
   body?: never;
   path?: never;
@@ -35737,6 +36037,175 @@ export type TestRemotePushResponses = {
 };
 
 export type TestRemotePushResponse = TestRemotePushResponses[keyof TestRemotePushResponses];
+
+export type AckRemoteReplyData = {
+  /**
+   * JSON request body
+   */
+  body: RemoteReplyAckRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/replies/ack";
+};
+
+export type AckRemoteReplyErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type AckRemoteReplyError = AckRemoteReplyErrors[keyof AckRemoteReplyErrors];
+
+export type AckRemoteReplyResponses = {
+  /**
+   * Acknowledgement accepted
+   */
+  204: void;
+};
+
+export type AckRemoteReplyResponse = AckRemoteReplyResponses[keyof AckRemoteReplyResponses];
+
+export type FindRemoteReplyData = {
+  /**
+   * JSON request body
+   */
+  body: RemoteReplyFindRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/replies/find";
+};
+
+export type FindRemoteReplyErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type FindRemoteReplyError = FindRemoteReplyErrors[keyof FindRemoteReplyErrors];
+
+export type FindRemoteReplyResponses = {
+  /**
+   * Reply watch identity
+   */
+  200: RemoteReplyFindResponse;
+};
+
+export type FindRemoteReplyResponse = FindRemoteReplyResponses[keyof FindRemoteReplyResponses];
+
+export type PollRemoteRepliesData = {
+  /**
+   * JSON request body
+   */
+  body: RemoteReplyPollRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/replies/poll";
+};
+
+export type PollRemoteRepliesErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PollRemoteRepliesError = PollRemoteRepliesErrors[keyof PollRemoteRepliesErrors];
+
+export type PollRemoteRepliesResponses = {
+  /**
+   * Revisions after each cursor
+   */
+  200: RemoteReplyPollResponse;
+};
+
+export type PollRemoteRepliesResponse =
+  PollRemoteRepliesResponses[keyof PollRemoteRepliesResponses];
 
 export type ListResourcesData = {
   body?: never;
@@ -39128,6 +39597,69 @@ export type MarkSessionsSeenResponses = {
 };
 
 export type MarkSessionsSeenResponse = MarkSessionsSeenResponses[keyof MarkSessionsSeenResponses];
+
+export type ListSessionMessagesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace ID or path
+     */
+    workspace_id?: string;
+    /**
+     * Include all readable workspaces
+     */
+    all_workspaces?: boolean;
+    /**
+     * Start time within the last seven days. The default is one hour ago.
+     */
+    since?: string;
+    /**
+     * Page size from 1 to 500. The default is 100.
+     */
+    limit?: number;
+    /**
+     * Continuation cursor from the previous page
+     */
+    cursor?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/messages";
+};
+
+export type ListSessionMessagesErrors = {
+  /**
+   * Invalid range or cursor
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type ListSessionMessagesError = ListSessionMessagesErrors[keyof ListSessionMessagesErrors];
+
+export type ListSessionMessagesResponses = {
+  /**
+   * Message deliveries
+   */
+  200: SessionMessagesResponse;
+};
+
+export type ListSessionMessagesResponse =
+  ListSessionMessagesResponses[keyof ListSessionMessagesResponses];
 
 export type ListSessionRowsData = {
   body?: never;
@@ -61340,7 +61872,7 @@ export type QueryTerminalJournalData = {
     /**
      * Filter by actor kind
      */
-    actor?: "human" | "agent";
+    actor?: "human" | "agent" | "remote_agent" | "system";
     /**
      * Filter by relative duration
      */

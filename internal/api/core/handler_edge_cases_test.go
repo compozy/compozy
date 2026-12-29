@@ -1821,27 +1821,36 @@ func (c lineageOnlyCallers) OriginatingInstanceID(context.Context, string) (stri
 func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should exclude phone subscriptions from operator notice delivery", func(t *testing.T) {
-		t.Parallel()
-		var excluded bool
-		manager := &testutil.StubSessionManager{
-			SubscribeCatalogFn: func(_ context.Context, scope session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
-				excluded = scope.ExcludeOperatorNotifications
-				events := make(chan session.CatalogEvent)
-				close(events)
-				return events, func() {}, nil
-			},
-		}
-		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
-		ctx := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/sessions/catalog-stream?all_workspaces=true", nil)
-		response := httptest.NewRecorder()
-		fixture.Engine.ServeHTTP(response, req)
-		if response.Code != http.StatusOK || !excluded {
-			t.Fatalf("phone subscription excluded=%t, response=%d %s", excluded, response.Code, response.Body)
-		}
-	})
-
+	for _, device := range []struct {
+		name    string
+		request func(*testing.T, ...remoteproto.Scope) context.Context
+	}{{"phone", testutil.MobileRemoteRequestContext}, {"remote desktop", testutil.RemoteRequestContext}} {
+		t.Run("Should exclude "+device.name+" subscriptions from operator notice delivery", func(t *testing.T) {
+			t.Parallel()
+			var excluded bool
+			manager := &testutil.StubSessionManager{
+				SubscribeCatalogFn: func(_ context.Context, scope session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+					excluded = scope.ExcludeOperatorNotifications
+					events := make(chan session.CatalogEvent)
+					close(events)
+					return events, func() {}, nil
+				},
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			ctx := device.request(t, remoteproto.ScopeSessions)
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodGet,
+				"/sessions/catalog-stream?all_workspaces=true",
+				nil,
+			)
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, req)
+			if response.Code != http.StatusOK || !excluded {
+				t.Fatalf("subscription excluded=%t, response=%d %s", excluded, response.Code, response.Body)
+			}
+		})
+	}
 	for _, operator := range []bool{false, true} {
 		name := "Should filter foreign instance events for a granted agent"
 		if operator {
@@ -2718,6 +2727,102 @@ func TestBaseHandlersHiddenTriage(t *testing.T) {
 			response := performRequest(t, fixture.Engine, route.method, route.path, []byte(route.body))
 			if response.Code != 404 {
 				t.Fatalf("response=%d %s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+// IT-011 projects the same catalog record for each live or replay subscriber.
+func TestSessionMessageStream(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		caller       string
+		deny         bool
+		replay       bool
+		visible      bool
+		localProfile string
+	}{
+		{"operator", "", false, false, true, ""},
+		{"receiving agent", "receiver", false, true, true, ""},
+		{"unrelated agent", "caller", false, false, false, ""},
+		{"unrelated agent on replay", "caller", false, true, false, ""},
+		{"denied receiver", "caller", true, false, false, ""},
+		{"different profile", "caller", false, false, false, "other"},
+		{"different profile on replay", "caller", false, true, false, "other"},
+		{"same profile", "caller", false, true, true, store.DefaultProfileID},
+	} {
+		t.Run("Should apply message visibility for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			id := store.SessionMessageReceiptID("msg:receiver:original")
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID:        id,
+						AgentName: "coder",
+						ProfileID: store.DefaultProfileID,
+						State:     session.StateActive,
+					}, nil
+				},
+				SubscribeCatalogFn: func(_ context.Context, scope session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+					if scope.Replay != tc.replay {
+						t.Fatalf("replay = %t", scope.Replay)
+					}
+					ch := make(chan session.CatalogEvent, 1)
+					event := session.CatalogEvent{
+						Name: session.CatalogEventNameMessage, Sequence: 12, ProfileID: store.DefaultProfileID,
+						SessionID: "receiver", WorkspaceID: "ws-target",
+						Message: &store.SessionMessageReceipt{
+							ItemID:              id,
+							Kind:                "message",
+							ReceiverSessionID:   "receiver",
+							ReceiverWorkspaceID: "ws-target",
+							SenderKind:          "computer",
+							SenderComputerID:    "cmp_other",
+							SenderSessionID:     "private",
+							SenderKey:           "dev_secret",
+						},
+					}
+					if tc.localProfile != "" {
+						event.Message.SenderKind = "session"
+						event.Message.SenderComputerID = ""
+						event.Message.SenderProfileID = tc.localProfile
+						event.Message.SenderWorkspaceID = event.WorkspaceID
+					}
+					ch <- event
+					close(ch)
+					return ch, func() {}, nil
+				},
+			}
+			f := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			f.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+				AuthorizeFn: func(_ context.Context, r workspaceaccess.Request) (workspaceaccess.Decision, error) {
+					return workspaceaccess.Decision{
+						Allowed: (!tc.deny && r.Target.ProfileID != "other") ||
+							r.Target.Kind == workspaceaccess.TargetAggregate,
+						Source: workspaceaccess.SourceAgentGrant,
+					}, nil
+				},
+			}
+			path := "/sessions/catalog-stream?all_workspaces=true"
+			if tc.replay {
+				path += "&last_event_id=11"
+			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+			if tc.caller != "" {
+				req.Header.Set(agentidentity.HeaderSessionID, tc.caller)
+				req.Header.Set(agentidentity.HeaderAgent, "coder")
+			}
+			res := httptest.NewRecorder()
+			f.Engine.ServeHTTP(res, req)
+			body := res.Body.String()
+			if res.Code != 200 || strings.Contains(body, "event: session.message") == tc.deny ||
+				strings.Contains(body, id) == tc.deny ||
+				strings.Contains(body, "private") != tc.visible ||
+				strings.Contains(body, "cmp_other") != (tc.visible && tc.localProfile == "") ||
+				strings.Contains(body, "dev_secret") ||
+				strings.Contains(body, `"from":{"hidden":true}`) != (!tc.deny && !tc.visible) {
+				t.Fatalf("stream = %d %s", res.Code, body)
 			}
 		})
 	}

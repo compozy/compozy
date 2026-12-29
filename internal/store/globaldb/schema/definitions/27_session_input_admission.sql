@@ -31,6 +31,7 @@
 		human_ingress INTEGER NOT NULL DEFAULT 0,
 		app_ingress INTEGER NOT NULL DEFAULT 1,
 		browser_annotations_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(browser_annotations_json)),
+		origin_sender_key TEXT NOT NULL DEFAULT '',
 		FOREIGN KEY (workspace_id, session_id) REFERENCES sessions(workspace_id, id) ON DELETE CASCADE,
 		UNIQUE (workspace_id, session_id, idempotency_key),
 		UNIQUE (workspace_id, session_id, message_id)
@@ -83,7 +84,8 @@
 			human_ingress INTEGER NOT NULL DEFAULT 0,
 			app_ingress INTEGER NOT NULL DEFAULT 1,
 			unattended_counted INTEGER NOT NULL DEFAULT 0,
-			browser_annotations_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(browser_annotations_json)));
+			browser_annotations_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(browser_annotations_json)),
+            origin_sender_key TEXT NOT NULL DEFAULT '');
 
 CREATE INDEX idx_session_input_queue_generation
 			ON session_input_queue(session_id, session_generation, status);
@@ -115,7 +117,7 @@ CREATE INDEX idx_session_input_queue_board_pending
 			WHERE human_ingress = 1 AND dispatch_committed_at IS NOT NULL;
 
 CREATE UNIQUE INDEX uq_session_input_queue_active_steer
-			ON session_input_queue(session_id, origin_session_id)
+			ON session_input_queue(session_id, CASE WHEN origin_class = 'human' THEN '' ELSE origin_sender_key END)
 			WHERE mode = 'steer' AND status = 'queued';
 
 CREATE UNIQUE INDEX uq_session_input_queue_goal_prompt

@@ -19,8 +19,9 @@ import { normalizeSessionLabelViews } from "./session-labels-view-state";
 import type { SessionLabelViewState } from "./session-labels-types";
 import { normalizeSessionSidebarWidth } from "./session-sidebar-width";
 
-/** The session window body: the list + transcript, or the sessions board. */
-export type SessionWindowViewMode = "list" | "kanban";
+/** The session window body: the list + transcript, the sessions board, or the map of the computers. */
+export const SESSION_WINDOW_VIEW_MODES = ["list", "kanban", "map"] as const;
+export type SessionWindowViewMode = (typeof SESSION_WINDOW_VIEW_MODES)[number];
 
 /** Per-window computer filter: every enabled computer (`all`), this computer (`local`), or a remote id. */
 export type SessionWindowComputerScope = "all" | "local" | (string & {});
@@ -216,7 +217,7 @@ export function normalizedScopeState(value: unknown): SessionSidebarScopeState {
     collapsedGroups: normalizedCollapsedFlags(value.collapsedGroups),
     width: normalizeSessionSidebarWidth(value.width),
     drawerWidth: normalizeSessionBoardDrawerWidth(value.drawerWidth),
-    view: value.view === "kanban" ? "kanban" : "list",
+    view: oneOf(SESSION_WINDOW_VIEW_MODES, value.view) ?? DEFAULT_SCOPE_STATE.view,
     // Absent in blobs written before #1118: the default (on) holds. A stored `false` stays, even
     // though the old default wrote it for every window: it cannot be told from a real choice.
     hideChildren:

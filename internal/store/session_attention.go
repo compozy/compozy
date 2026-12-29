@@ -130,44 +130,6 @@ func (a SessionAttention) Unseen() bool {
 	return a.LastSettledRevision > a.LastSeenRevision
 }
 
-// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
-type PendingInteractionPayload struct {
-	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
-	Mode               string                `json:"mode,omitempty"`
-	Description        string                `json:"description,omitempty"`
-	Recommended        *int                  `json:"recommended,omitempty"`
-	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
-	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
-
-	Action    string   `json:"action,omitempty"`
-	Resource  string   `json:"resource,omitempty"`
-	Choices   []string `json:"choices,omitempty"`
-	Decisions []string `json:"decisions,omitempty"`
-	// ChoicesOnly marks a clarify question that refuses free-text answers.
-	ChoicesOnly bool `json:"choices_only,omitempty"`
-	// Multiple marks a clarify question answered with a set of choices.
-	Multiple bool `json:"multiple,omitempty"`
-	// AnswerIndices carries the indices the winning answer marked on a multiple
-	// clarify question. The stored resolution is display text; these indices are
-	// the structured winner, so a competing answer returns the same set instead of
-	// rebuilding it from labels.
-	AnswerIndices []int `json:"answer_indices,omitempty"`
-	// AnswerText carries the winning answer's free-text companion. It travels with
-	// the indices so the structured winner survives a truncated or ambiguous
-	// display resolution. A companion the durable budget cut short carries the
-	// truncation marker, so a shortened copy never reads as a complete one.
-	AnswerText string `json:"answer_text,omitempty"`
-	// AnswerTextTruncated records that the winning answer's free-text companion
-	// did not fit the durable budget at all. The mirror then carries no note
-	// body, and this flag says so: a reader never mistakes a companion the
-	// budget dropped for a note the operator never gave.
-	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
-	ToolID              string `json:"tool_id,omitempty"`
-	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
-	// the ACP operation that raised it.
-	ToolKind string `json:"tool_kind,omitempty"`
-}
-
 type PendingClarifyAnswer struct {
 	Choice *int `json:"choice,omitempty"`
 	// ChoiceIndices carries the marked choices of a multiple question, in the
@@ -232,6 +194,7 @@ func SanitizePendingInteraction(interaction PendingInteraction) PendingInteracti
 		Status:        interaction.Status,
 		Resolution:    interaction.Resolution,
 		ResolvedBy:    interaction.ResolvedBy,
+		Resolver:      interaction.Payload.Resolver,
 		At:            interaction.CreatedAt,
 	}.Normalize()
 	interaction.InteractionID = content.InteractionID
@@ -241,6 +204,8 @@ func SanitizePendingInteraction(interaction PendingInteraction) PendingInteracti
 	interaction.TurnID = content.TurnID
 	interaction.Title = content.Title
 	interaction.Payload = content.Payload
+	// The answer budget of the payload does not count the resolver, so it returns after the fit.
+	interaction.Payload.Resolver = resolution.Resolver
 	interaction.Status = strings.TrimSpace(interaction.Status)
 	interaction.Resolution = resolution.Resolution
 	interaction.ResolvedBy = resolution.ResolvedBy
@@ -333,6 +298,7 @@ type PendingInteractionTransition struct {
 	Status            string
 	Resolution        string
 	ResolvedBy        string
+	Resolver          *InteractionResolver
 	At                time.Time
 	ContinuationInput *SessionInputQueueInsert
 	// AnswerIndices carries the indices the winning answer marked on a multiple
@@ -352,6 +318,7 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
 	// The resolver is an identity such as device:<id>. Clients match it with their own ID.
 	r.ResolvedBy = diagnostics.RedactExactAndBound(r.ResolvedBy, PendingInteractionResolutionMaxBytes)
+	r.Resolver = SanitizeInteractionResolver(r.Resolver)
 	// The winning answer's companion reaches the payload the same way the
 	// resolution does: redacted and bounded before it can reach persistence.
 	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)

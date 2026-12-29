@@ -2290,6 +2290,25 @@
           },
           "resolved_appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "scope": {
@@ -3562,6 +3581,25 @@
           },
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "auto_compact_window": {
@@ -3675,6 +3713,25 @@
           },
           "resolved_appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "session_approval": {
@@ -3795,6 +3852,21 @@
         ],
         "type": "object"
       },
+      "AgentReachResponse": {
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "protocol"
+        ],
+        "type": "object"
+      },
       "AgentRef": {
         "properties": {
           "label": {
@@ -3886,6 +3958,19 @@
           },
           "name": {
             "type": "string"
+          },
+          "started_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionStartedBy"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "state": {
             "enum": [
@@ -5165,6 +5250,13 @@
       "ApproveSessionRequest": {
         "properties": {
           "decision": {
+            "enum": [
+              "allow-once",
+              "allow-session",
+              "allow-always",
+              "reject-once",
+              "reject-always"
+            ],
             "type": "string"
           },
           "request_id": {
@@ -6646,6 +6738,35 @@
         "required": [
           "default_mode",
           "steer_capability"
+        ],
+        "type": "object"
+      },
+      "CallerCeiling": {
+        "properties": {
+          "approvals": {
+            "type": "string"
+          },
+          "instance_depth": {
+            "type": "integer"
+          },
+          "level": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "workspace_access": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approvals",
+          "instance_depth",
+          "level"
         ],
         "type": "object"
       },
@@ -9359,6 +9480,21 @@
         ],
         "type": "object"
       },
+      "ClosedWatch": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "watch_id"
+        ],
+        "type": "object"
+      },
       "CmdPaletteCatalogChangedEvent": {
         "properties": {
           "catalog_revision": {
@@ -10024,6 +10160,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "device_kind": {
+            "type": "string"
+          },
           "diagnosis": {
             "oneOf": [
               {
@@ -10050,6 +10189,9 @@
           },
           "load_balancing_weight": {
             "type": "integer"
+          },
+          "model": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -12866,6 +13008,25 @@
           },
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "auto_compact_window": {
@@ -12965,6 +13126,25 @@
           },
           "resolved_appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "session_approval": {
@@ -15136,6 +15316,25 @@
           },
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "auto_compact_window": {
@@ -22235,6 +22434,32 @@
         ],
         "type": "object"
       },
+      "InteractionResolver": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Inventory": {
         "properties": {
           "generated_at": {
@@ -22775,14 +23000,32 @@
       },
       "LocalComputer": {
         "properties": {
+          "device_kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
           "load_balancing": {
             "type": "boolean"
           },
           "load_balancing_weight": {
             "type": "integer"
           },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
           "run_agents": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "required": [
@@ -29333,6 +29576,25 @@
         "properties": {
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "default": {
@@ -33886,6 +34148,22 @@
       },
       "PendingInteractionPayload": {
         "properties": {
+          "action": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "action_complete": {
+            "type": "boolean"
+          },
+          "action_hidden_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agent": {
+            "type": "string"
+          },
           "choice_descriptions": {
             "items": {
               "type": "string"
@@ -33931,6 +34209,12 @@
           "multiple": {
             "type": "boolean"
           },
+          "place": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "provider_request_id": {
             "type": "string"
           },
@@ -33953,6 +34237,22 @@
             "type": "string"
           },
           "resolved_by": {
+            "type": "string"
+          },
+          "resolver": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InteractionResolver"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "resource": {
             "type": "string"
           },
           "session_id": {
@@ -34913,6 +35213,12 @@
               "agent_name": {
                 "type": "string"
               },
+              "computer_id": {
+                "type": "string"
+              },
+              "computer_name": {
+                "type": "string"
+              },
               "hop": {
                 "maximum": 8,
                 "minimum": 1,
@@ -34927,6 +35233,9 @@
               },
               "notify_on_complete": {
                 "type": "boolean"
+              },
+              "profile_id": {
+                "type": "string"
               },
               "reply_watch_id": {
                 "type": "string"
@@ -37353,6 +37662,52 @@
         ],
         "type": "object"
       },
+      "RemoteCaller": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "ceiling": {
+            "$ref": "#/components/schemas/CallerCeiling"
+          },
+          "hop": {
+            "type": "integer"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "reply_request_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool_call_id": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ceiling",
+          "hop",
+          "nonce",
+          "profile_id",
+          "session_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
       "RemoteDevicePatchRequest": {
         "properties": {
           "approval_id": {
@@ -37539,6 +37894,183 @@
         "required": [
           "event_id",
           "results"
+        ],
+        "type": "object"
+      },
+      "RemoteReply": {
+        "properties": {
+          "final": {
+            "type": "boolean"
+          },
+          "from": {
+            "$ref": "#/components/schemas/ReplySource"
+          },
+          "hop": {
+            "type": "integer"
+          },
+          "interim": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "final",
+          "from",
+          "hop",
+          "interim",
+          "outcome",
+          "revision",
+          "text",
+          "truncated",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyAckInput": {
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "revision",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyAckRequest": {
+        "properties": {
+          "computer_proof": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RemoteReplyAckInput"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyFindInput": {
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyFindRequest": {
+        "properties": {
+          "computer_proof": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RemoteReplyFindInput"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyFindResponse": {
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyPollInput": {
+        "properties": {
+          "cursors": {
+            "items": {
+              "$ref": "#/components/schemas/ReplyCursor"
+            },
+            "type": "array"
+          },
+          "nonce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cursors",
+          "nonce"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyPollRequest": {
+        "properties": {
+          "computer_proof": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RemoteReplyPollInput"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyPollResponse": {
+        "properties": {
+          "closed": {
+            "items": {
+              "$ref": "#/components/schemas/ClosedWatch"
+            },
+            "type": "array"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteReply"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "closed",
+          "replies"
         ],
         "type": "object"
       },
@@ -37938,6 +38470,49 @@
           "idempotency_key",
           "message_id",
           "text"
+        ],
+        "type": "object"
+      },
+      "ReplyCursor": {
+        "properties": {
+          "last_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_revision",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "ReplySource": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "profile_id",
+          "session_id",
+          "title",
+          "workspace_id"
         ],
         "type": "object"
       },
@@ -40494,6 +41069,25 @@
         "properties": {
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "fallback_chain": {
@@ -44936,9 +45530,108 @@
         },
         "type": "object"
       },
+      "SessionMessagePayload": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/SessionMessageSender"
+          },
+          "id": {
+            "pattern": "^rcpt_[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "message",
+              "answer",
+              "file"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SessionMessageReceiver"
+          }
+        },
+        "required": [
+          "created_at",
+          "from",
+          "id",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "SessionMessageReceiver": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "SessionMessageSender": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessionMessagesResponse": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMessagePayload"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
       "SessionMonitorPayload": {
         "properties": {
           "branch": {
+            "type": "string"
+          },
+          "computer_id": {
             "type": "string"
           },
           "created_at": {
@@ -45570,6 +46263,19 @@
             },
             "type": "array"
           },
+          "started_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionStartedBy"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "state": {
             "enum": [
               "starting",
@@ -45771,6 +46477,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "workspace_paths_mode": {
+            "type": "string"
           }
         },
         "required": [
@@ -46562,6 +47271,15 @@
             "type": "string"
           },
           "outcome": {
+            "type": "string"
+          },
+          "sender_agent_name": {
+            "type": "string"
+          },
+          "sender_computer_id": {
+            "type": "string"
+          },
+          "sender_computer_name": {
             "type": "string"
           },
           "sender_session_id": {
@@ -47618,6 +48336,35 @@
         "required": [
           "expected_digest"
         ],
+        "type": "object"
+      },
+      "SessionStartedBy": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionStatusResponse": {
@@ -56918,6 +57665,12 @@
       },
       "TerminalCommandActorPayload": {
         "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -56925,6 +57678,7 @@
             "enum": [
               "human",
               "agent",
+              "remote_agent",
               "system"
             ],
             "type": "string"
@@ -56945,6 +57699,7 @@
             "enum": [
               "approved_once",
               "approved_always",
+              "approved_on_source",
               "allowlisted",
               "human",
               "none"
@@ -57476,6 +58231,7 @@
             "enum": [
               "human",
               "agent",
+              "remote_agent",
               "system"
             ],
             "type": "string"
@@ -57615,9 +58371,23 @@
             "enum": [
               "human",
               "agent",
+              "remote_agent",
               "system"
             ],
             "type": "string"
+          },
+          "remote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalRemoteOwnerPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "session_id": {
             "type": "string"
@@ -57829,6 +58599,26 @@
         "required": [
           "reason"
         ],
+        "type": "object"
+      },
+      "TerminalRemoteOwnerPayload": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "TerminalResolvedInputRequest": {
@@ -59574,10 +60364,26 @@
           "approval_token": {
             "type": "string"
           },
+          "computer_proof": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string"
           },
           "input": {},
+          "remote_caller": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteCaller"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "sensitive_input_fields": {
             "items": {
               "type": "string"
@@ -100547,6 +101353,111 @@
         ]
       }
     },
+    "/api/remote/agent-reach": {
+      "get": {
+        "operationId": "getAgentReach",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentReachResponse"
+                }
+              }
+            },
+            "description": "Agent reach capability"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read the agent protocol and the current nonce",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
     "/api/remote/devices": {
       "get": {
         "operationId": "listRemoteDevices",
@@ -101226,6 +102137,347 @@
         "x-compozy-transports": [
           "http",
           "uds"
+        ]
+      }
+    },
+    "/api/remote/replies/ack": {
+      "post": {
+        "operationId": "ackRemoteReply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteReplyAckRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Acknowledgement accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Acknowledge all revisions through the specified revision",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/remote/replies/find": {
+      "post": {
+        "operationId": "findRemoteReply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteReplyFindRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteReplyFindResponse"
+                }
+              }
+            },
+            "description": "Reply watch identity"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Find a reply watch by request ID",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/remote/replies/poll": {
+      "post": {
+        "operationId": "pollRemoteReplies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteReplyPollRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteReplyPollResponse"
+                }
+              }
+            },
+            "description": "Revisions after each cursor"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Wait up to 25 seconds for reply revisions",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
         ]
       }
     },
@@ -107206,6 +108458,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/MCPAuthGrantRejectedEventPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionMessagePayload"
                     }
                   ]
                 }
@@ -108332,6 +109587,122 @@
           }
         },
         "summary": "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/messages": {
+      "get": {
+        "operationId": "listSessionMessages",
+        "parameters": [
+          {
+            "description": "Workspace ID or path",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include all readable workspaces",
+            "in": "query",
+            "name": "all_workspaces",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Start time within the last seven days. The default is one hour ago.",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size from 1 to 500. The default is 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Continuation cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionMessagesResponse"
+                }
+              }
+            },
+            "description": "Message deliveries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid range or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "List message deliveries without message text",
         "tags": [
           "sessions"
         ],
@@ -152566,7 +153937,9 @@
             "schema": {
               "enum": [
                 "human",
-                "agent"
+                "agent",
+                "remote_agent",
+                "system"
               ],
               "type": "string"
             }

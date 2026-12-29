@@ -67,6 +67,14 @@ terminal condition again (same terminal, `until`, pattern, normalized timeout, a
 same branch for a pull request monitor, or the same session condition returns the monitor that is
 already active, so a retried call never adds a second wake.
 
+### Watch another computer
+
+Set `computer` on `compozy__monitor_create` for `kind: "session"` or `kind: "terminal"`.
+Use `target_session_ids` for sessions or the returned `terminal_id` for a command.
+Include a short `description`. Create one monitor per computer. The monitor runs on the sender's computer.
+If the link fails, the state becomes `unknown`. It cannot satisfy the condition.
+Reads resume after reconnection. The timeout still applies.
+
 ### Waiting for other sessions
 
 A `session` monitor lets an agent hand work to several sessions, end its turn, and get one wake when

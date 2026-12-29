@@ -53,9 +53,14 @@ func (o SessionOwner) BindMetadata(meta *SessionMeta) error {
 	meta.WorkspaceID = o.WorkspaceID
 	meta.ProfileID = o.ProfileID
 	intent := o.PermissionPolicy.canonical().policy
-	if intent.ToolsMode != "" || intent.MCPServersMode != "" {
+	if intent.WorkspacePathsMode != "" || intent.ToolsMode != "" || intent.MCPServersMode != "" {
 		meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
-		policy := meta.Lineage.PermissionPolicy.policy
+		policy := meta.Lineage.PermissionPolicy.canonical().policy
+		// An explicit mode in the document wins. The catalog supplies only an absent one.
+		if intent.WorkspacePathsMode != "" && (meta.pathsModeMissing || policy.WorkspacePathsMode == "") {
+			policy.WorkspacePathsMode = intent.WorkspacePathsMode
+			meta.pathsModeMissing = false
+		}
 		if intent.ToolsMode != "" {
 			policy.ToolsMode = intent.ToolsMode
 		}
@@ -120,8 +125,14 @@ func (entry *SessionInfo) catalogOwner(target string) SessionOwner {
 		SessionID: target, ProfileID: strings.TrimSpace(entry.ProfileID),
 		WorkspaceID: strings.TrimSpace(entry.WorkspaceID),
 	}
+	kind := LineageKindRoot
 	if entry.Lineage != nil {
+		kind = entry.Lineage.Kind
 		owner.PermissionPolicy = entry.Lineage.PermissionPolicy
+	}
+	if policy := owner.PermissionPolicy.canonical().policy; policy.WorkspacePathsMode == "" {
+		policy.WorkspacePathsMode = EffectivePathsMode("", kind, entry.SessionType, 0)
+		owner.PermissionPolicy = freezeCanonicalPolicy(policy)
 	}
 	return owner
 }

@@ -298,6 +298,7 @@ export const fixtureManySessions: SessionSummary[] = Array.from({ length: 50 }, 
 
 /** The faces that agents saved. The others get a face from their name, as on the computer. */
 const SAVED_FACES: Record<string, AgentAppearance> = {
+  analyst: { version: 1, avatar: "character", character: "animals/owl" },
   checker: { version: 1, avatar: "icon", icon: "shield-check", color: "#4db6ac" },
   frontend: { version: 1, avatar: "generated", seed: "frontend", color: "#f0a860" },
   ledger: { version: 1, avatar: "emoji", emoji: "📒", color: "#a78bfa" },

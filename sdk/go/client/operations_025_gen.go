@@ -9,6 +9,22 @@ import (
 	"strings"
 )
 
+// ListAgentInstanceCheckInsParams carries the path, query, and header parameters.
+type ListAgentInstanceCheckInsParams struct {
+	ID           string  `url:"id"`
+	Occurrence   *string `url:"occurrence"`
+	QuietReason  *string `url:"quiet_reason"`
+	RawReason    *string `url:"raw_reason"`
+	Evidence     *string `url:"evidence"`
+	FailedSource *string `url:"failed_source"`
+	Since        *string `url:"since"`
+	Until        *string `url:"until"`
+	Cursor       *string `url:"cursor"`
+	Limit        *int    `url:"limit"`
+	Profile      *string `url:"profile"`
+	AllProfiles  *bool   `url:"all_profiles"`
+}
+
 // ListAgentInstanceCheckIns List instance wake events
 func (c *Client) ListAgentInstanceCheckIns(ctx context.Context, params ListAgentInstanceCheckInsParams) (*AgentInstanceCheckInsResponse, error) {
 	path := "/api/agent-instances/{id}/check-ins"
@@ -426,21 +442,4 @@ func (c *Client) ListAgentsAggregate(ctx context.Context, params ListAgentsAggre
 // ListAppTokensParams carries the path, query, and header parameters.
 type ListAppTokensParams struct {
 	State *string `url:"state"`
-}
-
-// ListAppTokens List app tokens without their bearer secrets Experimental: pin the exact SDK version.
-func (c *Client) ListAppTokens(ctx context.Context, params ListAppTokensParams) (*AppTokensResponse, error) {
-	path := "/api/app-tokens"
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AppTokensResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -95,7 +95,7 @@ An operator-owned partition of work on one CompozyOS installation. Each work roo
 
 Every installation has the permanent `default` profile, structurally identical to any other, which cannot be archived, deleted, or renamed. Names match `^[a-z][a-z0-9-]{0,31}$`, are unique across active and archived profiles, and reserve `default`, `all`, and `global`. The name doubles as a repository folder name and as the binding key extensions place resources into; the stamp itself is a stable ULID, so a rename never touches work.
 
-**Organization for the operator.** Any active profile is selectable by the operator; archived profiles remain visible in aggregate reads and must be unarchived before selection. Agents act in their session profile. Reads of another profile and aggregate reads follow the session's permission mode (see [Cross-workspace access](#cross-workspace-access)); an operator-authored unrestricted agent grant also permits cross-profile writes. Access control for more than one operator is a separate future program.
+**Organization for the operator.** Any active profile is selectable by the operator; archived profiles remain visible in aggregate reads and must be unarchived before selection. Agents start in one profile. [Agent reach](#agent-reach) governs reads and changes in other profiles. Access control for more than one operator is a separate future program.
 
 **Bare "Profile" names only this concept.** The pre-existing compounds keep their own meaning and are unrelated: [Task Execution Profile](#task-execution-profile), layout profile, and session creation profile. Renaming them was considered and rejected; this entry is the arbitration line for any future collision.
 
@@ -355,11 +355,25 @@ features.
 
 ---
 
+### Agent reach
+
+The places where an agent session can read or change work. A place is one workspace or User scope in a profile,
+a profile aggregate, All projects across profiles, or one linked computer. A computer is a single destination for consent.
+
+**Full access** permits reads and changes across projects, profiles and linked, enabled computers.
+The three intermediate levels ask before access to a new place. Deny all keeps the session in its own place.
+The [unrestricted grant](#unrestricted-grant) removes the reach question at lower levels, including Deny all.
+Creator limits, tool lists, device scopes, destination policy and irreversible command rules still apply.
+
+A folder list from a person or parent takes priority over any level or grant.
+Only a local project with its root inside that list can qualify as another destination.
+Automatic folders impose no reach limit. A check-in leaves changes elsewhere to the main session.
+
 ### Cross-workspace access
 
-An agent session reaching a scope other than its own: another [workspace](#workspace), the [User scope](#user-scope) from a project (or a project from User), or the same workspace under another profile. Same scope means same workspace and profile, or User of the same profile. It is a **boundary anchored on the session's effective `PermissionMode`**, evaluated by `internal/workspaceaccess` at the agent-identity, task, native-tool, spawn, and workspace-coordination seams: `approve-all` allows, `deny-all` denies with no prompt, `approve-reads` prompts at the native-tool seam and denies at every other seam.
-
-**Reads reach every profile and All projects (#1169).** Owner decision 2026-11-03 reverses the part of User Scope Work ADR-003 that kept the profile axis and aggregates out of the permission mode: the same mode table applies to reads of another profile and to [All projects](#all-projects) aggregate reads. Writes to another profile, and writes through an aggregate route, still need the [unrestricted grant](#unrestricted-grant). A native session tool named by `session_id` alone is authorized against that session's own workspace and profile; a denied caller gets the same answer whether or not the session exists. Results an agent reads outside its own workspace or profile are secret-redacted at the native dispatch boundary.
+[Agent reach](#agent-reach) outside the current workspace or User scope. The same workspace in another profile counts as another place.
+A session ID selects its own workspace and profile. Refusals do not reveal whether the target session exists.
+The native dispatcher redacts secrets in results from other workspaces, profiles, or computers.
 
 **Orchestration and monitors (#1779).** `session_wait`, `session_stop`, `session_approve`,
 `session_clarify_answer`, `session_prompt_cancel`, and `session_compact` authorize the named session's
@@ -368,8 +382,10 @@ registration and recheck before wake delivery and native or authenticated HTTP/U
 target's name, state, and match with `unknown` and reports `access_denied`; foreign names are
 secret-redacted. Process tools remain local to the caller workspace/profile. Reparenting preserves
 one workspace and the source profile; profile moves additionally require authorization for the target
-profile write. Pull-request monitors and native terminals use the caller workspace/profile.
-`scope=global/all` reads follow policy; global definition writes retain their unrestricted barrier.
+profile write. Pull request monitors use the caller's workspace. Terminal creation and listing accept a workspace.
+Later terminal operations use the terminal's workspace. A session or terminal monitor can watch one other computer from the source.
+Global definition writes, folder changes and cleanup across projects follow the reach policy.
+
 Extension installation still requires the caller workspace/profile, with global/shared changes
 reserved for the operator. `agent_memory_*` requires the owning always-on-agent main session.
 
@@ -377,9 +393,13 @@ reserved for the operator. `agent_memory_*` requires the owning always-on-agent 
 
 The grant is immutable for a session. Creation intersects the target definition with the authenticated creator ceiling; deferred tasks, automations, and Loops persist that ceiling. Agent edits to executable definitions can only narrow it. Legacy records have an empty ceiling. Marketplace and extension definitions cannot supply the grant.
 
-Prompt answers `allow_session`/`reject_session` are **session consent**: in-memory, session-scoped, applied at every seam, cleared when the session stops, with no management surface. Policy evaluations use the best-effort audit event types `workspace.access_granted` / `workspace.access_denied`.
+### Reach question
 
-`deny-all` is deliberately asymmetric: "ask for everything" on the tool-risk axis, "never cross" on the workspace axis.
+The source asks about one place and shows the agent and action. The destination can refuse without another prompt.
+**Allow once** covers one call. **Allow for this session** permits the place and approves the displayed action once.
+**Reject** blocks that place for the session. A timeout stores nothing. **Always allow** can persist an eligible local read.
+The daemon keys session consent by session and place. Session stop or daemon restart clears it.
+The audit events are `workspace.access_granted` and `workspace.access_denied`.
 
 Operator access is not cross-workspace access — operators are not governed by this policy, and the web deep-link workspace switch is operator UX, not an agent path.
 
@@ -569,7 +589,10 @@ The set of pull requests, branches and worktrees that belong to a session (0..N)
 
 ### Session Message
 
-A prompt one agent session sends to another with `compozy__session_prompt`. The daemon stamps the sender from the calling session's scope (no input overrides it) as a typed `origin` (`kind = "session"`, sender session/workspace/agent, `title_at_send`, `hop`, `notify_on_complete`, `reply_watch_id`) that survives queue, steer, interrupt, and restart. The receiving agent gets a provider-only sender header; transcripts, history, and the UI keep the original text with the origin as metadata. A session message is agent-authored: operators can cancel or Steer (promote) it from the queue but not edit it (`input_agent_authored`). Operator input always sorts ahead of session messages. A session cannot message itself; a chain stops at 8 forwarding hops (`message_hop_limit`), answers keep the hop (`in_reply_to`), and each sender→target pair has a rate budget (`message_rate_limited`). Operator prompts over HTTP/CLI carry no origin unless the CLI opts in with `--from-session` (HTTP: daemon-validated agent identity headers).
+A prompt one agent session sends to another with `compozy__session_prompt`. The daemon stamps the sender from the calling session's scope (no input overrides it) as a typed `origin` (`kind = "session"`, sender session/workspace/agent, `title_at_send`, `hop`, `notify_on_complete`, `reply_watch_id`) that survives queue, steer, interrupt, and restart. The receiving agent gets a provider-only sender header; transcripts, history, and the UI keep the original text with the origin as metadata. A session message is agent-authored: operators can cancel or Steer (promote) it from the queue but not edit it (`input_agent_authored`). Operator input always sorts ahead of session messages. A session cannot message itself; a chain stops at 8 forwarding hops (`message_hop_limit`), answers keep the hop (`in_reply_to`), and each sender→target pair has a rate budget (`message_rate_limited`). A managed CLI prompt to another computer uses the session identity.
+For one release, local CLI prompts without `--from-session` still use operator identity with a warning.
+Remote origin can include computer ID, computer name and profile ID. The destination assigns the stored message ID.
+A **message receipt** records delivery time, kind, sender and recipient on the receiving computer. It omits message text.
 
 **UI label:** "message from {session}" ("From {title}" on the receiver's card, "Sent to {title}" on the sender's). Never "DM", "inbox", or "thread".
 
@@ -601,7 +624,19 @@ The per-profile scope for work that belongs to no project: sessions, Loop runs a
 
 ### All projects
 
-The breadth mode toggled by the topbar globe: every registered project plus [User scope](#user-scope) rows, within the current profile lens. It never widens the profile lens (that is **All profiles**). Client state in the destination store (`breadthMode: "all" | "focused"`, focus = a project or User); it binds the profile's reserved `global` desktop partition. Public reads: `all_workspaces=true` (+ repeatable `workspace_ids`, `@user` for User) on HTTP/UDS and `--all-workspaces` on CLI lists. Agent aggregate reads follow [Cross-workspace access](#cross-workspace-access) (`approve-all`, `approve-reads` consent, or the grant); other agents and ungranted aggregate writes get `agent_scope_denied`; app tokens are denied on new routes. Replaces "Global scope" as the mode name; the palette ID `scope.global.toggle` is unchanged. Spec: `all-projects`.
+The breadth mode toggled by the topbar globe: every registered project plus [User scope](#user-scope) rows, within the current profile lens. It never widens the profile lens (that is **All profiles**). Client state in the destination store (`breadthMode: "all" | "focused"`, focus = a project or User); it binds the profile's reserved `global` desktop partition. Public reads: `all_workspaces=true` (+ repeatable `workspace_ids`, `@user` for User) on HTTP/UDS and `--all-workspaces` on CLI lists. Agent reads and changes across projects follow [Cross-workspace access](#cross-workspace-access). App tokens cannot use the new routes. Replaces "Global scope" as the mode name; the palette ID `scope.global.toggle` is unchanged. Spec: `all-projects`.
+
+### Map
+
+The Sessions view that groups sessions by computer. Offices, City and Islands show the same data and actions.
+A crown marks a leader. Family lines can cross computers. Directed lines show recent messages, answers and files.
+**Started by** identifies the creator of a session. It grants no control over that session.
+
+### Agent look
+
+The **head** identifies the agent in lists, tabs, notifications and the Map. A character is one head option.
+Only an always-on agent can have a **body**. The Map and the look chooser show it.
+The head and body have independent colors. A session without an agent look uses its provider identity.
 
 ### Computer section
 
@@ -621,7 +656,7 @@ The window remembers its scope. A new window starts at **All computers**.
 
 ### Unrestricted grant
 
-The AGENT.md field `workspace_access: unrestricted`, the only grant vocabulary in CompozyOS (see [Cross-workspace access](#cross-workspace-access)). Operator-authored only (`workspace_access_operator_only`; dropped from marketplace/extension sources). Resolved once per session into `effective_workspace_access`; agent-originated creations get `min(creator, definition)`; deferred records persist `grant_ceiling`. Allows every workspace, User, every profile, and aggregates, audited as `workspace.access_granted` with source `agent_grant`. Does not change tool-risk approvals, the `global` desktop partition, other profiles' partitions, presence, or notification receipts. UI badge: **Unrestricted**.
+The AGENT.md field `workspace_access: unrestricted`, the only grant vocabulary in CompozyOS (see [Cross-workspace access](#cross-workspace-access)). Operator-authored only (`workspace_access_operator_only`; dropped from marketplace/extension sources). Resolved once per session into `effective_workspace_access`; agent-originated creations get `min(creator, definition)`; deferred records persist `grant_ceiling`. Permits reach across projects, User, profiles, aggregates and linked computers within explicit limits. CompozyOS records access as `workspace.access_granted` with source `agent_grant`. Does not change tool-risk approvals, the `global` desktop partition, other profiles' partitions, presence, or notification receipts. UI badge: **Unrestricted**.
 
 ### Desktop
 

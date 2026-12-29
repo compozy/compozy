@@ -34,6 +34,7 @@ import { useUniwind } from "uniwind";
 
 import { faceMarks, type GeneratedAppearance } from "./agent-face-marks";
 import { FaceFigure } from "./face-figure";
+import { HeadFigure } from "./head-figure";
 import { LucideSymbol } from "./lucide-symbol";
 
 /** The spoken state. An unknown state adds no word. */
@@ -122,7 +123,7 @@ function SymbolFace({
   size,
   theme,
 }: {
-  appearance: Exclude<AgentAvatarAppearance, { avatar: "generated" }>;
+  appearance: Extract<AgentAvatarAppearance, { avatar: "icon" | "emoji" }>;
   size: number;
   theme: IdentityTheme;
 }) {
@@ -155,8 +156,8 @@ function SymbolFace({
 }
 
 /**
- * The face of an agent: the same generated blob, icon, or emoji that the web app draws. A face
- * without a saved appearance comes from the agent name, so it is stable on every device.
+ * The face of an agent: the same character, generated blob, icon, or emoji that the web app draws.
+ * A face without a saved appearance comes from the agent name, so it is stable on every device.
  */
 export const AgentFace = memo(function AgentFace({
   agent,
@@ -179,14 +180,14 @@ export const AgentFace = memo(function AgentFace({
         importantForAccessibility: "no-hide-descendants",
       } as const)
     : ({ accessible: true, accessibilityRole: "image", accessibilityLabel: label } as const);
-  const face =
-    appearance.avatar === "generated" ? (
-      <GeneratedFace appearance={appearance} size={size} state={state} theme={theme} />
-    ) : (
-      <SymbolFace appearance={appearance} size={size} theme={theme} />
-    );
-  const breathes =
-    appearance.avatar === "generated" && state === "working" && size >= BREATH_MIN_SIZE;
+  let face: ReactNode;
+  if (appearance.avatar === "character")
+    face = <HeadFigure look={appearance} size={size} state={state} theme={theme} />;
+  else if (appearance.avatar === "generated")
+    face = <GeneratedFace appearance={appearance} size={size} state={state} theme={theme} />;
+  else face = <SymbolFace appearance={appearance} size={size} theme={theme} />;
+  const hasExpression = appearance.avatar === "character" || appearance.avatar === "generated";
+  const breathes = hasExpression && state === "working" && size >= BREATH_MIN_SIZE;
   return (
     <View {...access} style={{ width: size, height: size }}>
       {breathes ? <Breathing>{face}</Breathing> : face}

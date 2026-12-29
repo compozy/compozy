@@ -40,7 +40,7 @@ func (m *Manager) ClearPendingInputs(
 	}
 	cleared, err := m.inputQueue.Clear(ctx, store.SessionInputClearRequest{
 		SessionID: session.ID, TurnID: turnID, ActorKind: caller.Kind, ActorID: caller.ID,
-		ExpectedQueuedIDs: expectedQueuedIDs,
+		ExpectedQueuedIDs: expectedQueuedIDs, OnlySenderKey: remoteSenderKey(ctx),
 	})
 	if errors.Is(err, store.ErrSessionInputQueueChanged) {
 		return ClearPendingInputsResult{}, err

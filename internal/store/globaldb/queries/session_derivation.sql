@@ -194,3 +194,10 @@ WHERE workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id
   AND parent_session_id = sqlc.arg(parent_session_id)
   AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
 ORDER BY id;
+
+-- name: GetSessionDerivationOwner :one
+SELECT workspace_id, profile_id
+FROM session_derivations
+WHERE source_session_id = sqlc.arg(source_session_id)
+  AND idempotency_key = sqlc.arg(idempotency_key)
+  AND kind = sqlc.arg(kind);

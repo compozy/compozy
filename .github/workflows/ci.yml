@@ -395,7 +395,7 @@ jobs:
           bunx --no-install turbo run build --filter=compozy-web
           cp web/.artifacts/i18n-bundle.json ../shell-reference.json
 
-      - name: Limit initial shell gzip growth to three percent
+      - name: Limit initial shell gzip growth to three percent and 40 KB
         if: github.event_name == 'pull_request' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
         run: bun packages/i18n/scripts/shell-budget.ts
 
@@ -1461,6 +1461,18 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+      - name: Upload map and agent look pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fleet-ui-shard-${{ matrix.shard }}
+          path: |
+            .tmp/playwright/test-results/**/fleet-*.png
+            !.tmp/playwright/test-results/**/attachments/**
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload web E2E artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -1632,7 +1644,7 @@ jobs:
           CI: "true"
           COMPOZY_CODEGEN_CHECKED: "1"
           COMPOZY_E2E_PERF: "1"
-      - name: Judge the median against the unchanged 50 ms budget
+      - name: Judge the medians of E2E-023 and PT-001 against their budgets
         id: judge
         # Provisioning/build failures produce no report and belong to their own
         # failing step. A successful collection must produce a judgeable report;

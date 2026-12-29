@@ -27,6 +27,7 @@
     "session_api_failed_to_search_sessions": "Failed to search sessions",
     "session_api_session_catalog_count_was_not_returned": "Session catalog count was not returned",
     "session_api_failed_to_fetch_session_counts": "Failed to fetch session counts",
+    "session_api_failed_to_fetch_session_messages": "Failed to fetch session messages",
     "session_api_couldnt_read_changes": "Couldn't read changes",
     "session_api_couldnt_load_this_diff": "Couldn't load this diff",
     "session_api_couldnt_load_this_file": "Couldn't load this file",

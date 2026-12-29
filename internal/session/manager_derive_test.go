@@ -32,6 +32,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const (
@@ -230,6 +231,58 @@ func TestDeriveSourceProfileFence(t *testing.T) {
 	}
 }
 
+func TestRemoteDeriveReceiptOwner(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []store.LineageKind{store.LineageKindContinue, store.LineageKindFork} {
+		t.Run("Should replay "+string(kind)+" only for the original sender after source deletion", func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			const key = "remote-retry"
+			caller := func(computer string) context.Context {
+				return WithToolActor(t.Context(), toolspkg.Scope{RemoteCaller: &toolspkg.RemoteCaller{
+					ComputerID: computer, SessionID: "sender", AgentName: "builder",
+				}})
+			}
+			derive := func(ctx context.Context) (DeriveResult, error) {
+				workspace, profile, err := h.manager.RemoteDeriveOwner(ctx, source.ID, key, kind)
+				if err != nil {
+					return DeriveResult{}, err
+				}
+				if workspace != h.workspaceID || profile != store.DefaultProfileID {
+					t.Fatalf("destination = %q, %q", workspace, profile)
+				}
+				if kind == store.LineageKindContinue {
+					opts := h.continueOpts(source, key)
+					opts.ProfileID, opts.SourceProfileID = profile, profile
+					return h.manager.ContinueSession(ctx, opts)
+				}
+				return h.manager.ForkSession(ctx, ForkSessionOpts{
+					SourceSessionID: source.ID, WorkspaceID: workspace, IdempotencyKey: key,
+					ProfileID: profile, SourceProfileID: profile,
+				})
+			}
+			first, err := derive(caller("studio"))
+			if err != nil || first.ChildSessionID == "" {
+				t.Fatalf("first derive = %+v, %v", first, err)
+			}
+			if err := h.manager.Stop(t.Context(), source.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Delete(t.Context(), source.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := derive(caller("other")); !errors.Is(err, ErrSessionNotFound) {
+				t.Fatalf("foreign sender = %v", err)
+			}
+			replay, err := derive(caller("studio"))
+			if err != nil || !replay.Replayed || replay.ChildSessionID != first.ChildSessionID {
+				t.Fatalf("replay = %+v, %v", replay, err)
+			}
+		})
+	}
+}
+
 type workerResumeCatalog struct {
 	*globaldb.GlobalDB
 	fail atomic.Bool
@@ -282,6 +335,101 @@ func assertCarriedWorkerHistory(ctx context.Context, t *testing.T, h *deriveHarn
 	}
 	if !bytes.Contains(encoded, []byte(carriedWorkerMessage)) {
 		t.Fatalf("worker transcript has lost its original message: %s", encoded)
+	}
+}
+
+func deriveTestCreator(origin, level string, tools []string) Creator {
+	creator := Creator{
+		Origin: workspaceaccess.Origin{
+			Kind:    workspaceaccess.ActorAgentSession,
+			Ceiling: workspaceaccess.Unrestricted,
+		},
+		StartedBy: store.SessionStartedBy{
+			Kind:        origin,
+			SessionID:   "caller",
+			Title:       "Review",
+			WorkspaceID: "other",
+		},
+		Limits: &store.CreatorLimits{
+			Level:           level,
+			WorkspaceAccess: workspaceaccess.Unrestricted,
+			Tools:           &tools,
+			PathsMode:       store.PermissionInherit,
+		},
+	}
+	if origin == "computer" {
+		creator.StartedBy.ComputerID = "laptop"
+		creator.Origin.Kind = workspaceaccess.ActorRemoteAgent
+	}
+	return creator
+}
+
+func (h *deriveHarness) deriveWithCreator(t *testing.T, kind string, source *Session, creator Creator) *Info {
+	t.Helper()
+	var result DeriveResult
+	var err error
+	if kind == "continue" {
+		opts := h.continueOpts(source, "creator")
+		opts.Creator = creator
+		result, err = h.manager.ContinueSession(t.Context(), opts)
+	} else {
+		opts := h.forkOpts(source, "creator")
+		opts.Creator = creator
+		result, err = h.manager.ForkSession(t.Context(), opts)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := h.manager.Status(t.Context(), result.ChildSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
+}
+
+// UT-011. A derived session cannot exceed the source or the initiating agent.
+func TestDerivedCreatorLimits(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"continue", "fork"} {
+		for _, origin := range []string{"session", "computer"} {
+			t.Run("Should intersect the "+origin+" creator and source for "+kind, func(t *testing.T) {
+				t.Parallel()
+				h := newDeriveHarness(t, creatorTestTools)
+				setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
+				grantCreatorTestTargets(t, h.harness)
+				source := h.newDeriveSource(t)
+				authority := h.manager.mcpAuthorityResolver()
+				h.manager.SetMCPAuthorityResolver(
+					lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+						policy, err := authority.EffectiveMCPAuthority(ctx, id)
+						if id == source.ID {
+							policy.ToolsMode = store.PermissionList
+							policy.Tools = []string{toolspkg.ToolIDSkillView.String()}
+						}
+						return policy, err
+					}),
+				)
+				creator := deriveTestCreator(origin, "approve-reads", []string{toolspkg.ToolIDTerminalExec.String()})
+				child := h.deriveWithCreator(t, kind, source, creator)
+				requireCreatorCeiling(t, h, child, source.ID, creator.StartedBy, nil)
+			})
+			t.Run("Should keep earlier remote limits for "+kind+" by a wider "+origin+" creator", func(t *testing.T) {
+				t.Parallel()
+				h, info, previous := newRemoteCreatorSession(t)
+				h.promptSource(t, info.ID, "Review this change")
+				source, ok := h.manager.Get(info.ID)
+				if !ok {
+					t.Fatalf("missing source %q", info.ID)
+				}
+				allowed := []string{toolspkg.ToolIDSkillView.String()}
+				requireCreatorCeiling(t, h, source.Info(), "", previous.StartedBy, allowed)
+				creator := deriveTestCreator(origin, "approve-all", []string{
+					toolspkg.ToolIDSkillView.String(), toolspkg.ToolIDTerminalExec.String(),
+				})
+				child := h.deriveWithCreator(t, kind, source, creator)
+				requireCreatorCeiling(t, h, child, source.ID, creator.StartedBy, allowed)
+			})
+		}
 	}
 }
 

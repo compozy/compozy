@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"time"
 
 	speedpkg "github.com/compozy/compozy/internal/speed"
@@ -66,12 +67,15 @@ type SessionPendingRoute struct {
 
 // SessionFirstPrompt records whether the derive admitted a first message.
 type SessionFirstPrompt struct {
-	Message      string                   `json:"message,omitempty"`
-	Attachments  []SessionInputAttachment `json:"attachments,omitempty"`
-	State        string                   `json:"state"`
-	AdmissionKey string                   `json:"admission_key,omitempty"`
-	MessageID    string                   `json:"message_id,omitempty"`
-	Failed       bool                     `json:"failed,omitzero"`
+	Origin           json.RawMessage          `json:"origin,omitempty"`
+	OriginSenderKey  string                   `json:"origin_sender_key,omitempty"`
+	RemoteVerifiedAt time.Time                `json:"remote_verified_at,omitzero"`
+	Message          string                   `json:"message,omitempty"`
+	Attachments      []SessionInputAttachment `json:"attachments,omitempty"`
+	State            string                   `json:"state"`
+	AdmissionKey     string                   `json:"admission_key,omitempty"`
+	MessageID        string                   `json:"message_id,omitempty"`
+	Failed           bool                     `json:"failed,omitzero"`
 }
 
 // SessionImportedContext is the immutable carried context of a derived child: the
@@ -111,6 +115,7 @@ func CloneSessionDerivation(derivation *SessionDerivation) *SessionDerivation {
 		return nil
 	}
 	cloned := *derivation
+	cloned.FirstPrompt.Origin = append(json.RawMessage(nil), derivation.FirstPrompt.Origin...)
 	if derivation.FirstPrompt.Attachments != nil {
 		cloned.FirstPrompt.Attachments = cloneSessionInputAttachments(derivation.FirstPrompt.Attachments)
 	}

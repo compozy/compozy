@@ -70,5 +70,6 @@ func (h *BaseHandlers) respondSessionRows(
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
+	h.creatorViewer(c).ApplyCreators(c.Request.Context(), infos, rows)
 	c.JSON(http.StatusOK, contract.SessionRowsResponse{Sessions: rows, Missing: missing})
 }

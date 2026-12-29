@@ -35,12 +35,13 @@ func (m *Manager) sessionMCPServers(
 ) ([]compozyconfig.MCPServer, error) {
 	if spec.sessionType == SessionTypeTriage {
 		spec.checkInToolsStatus = statusUnavailable
-		if m.checkInToolsDisabled {
+		if m.checkInToolsDisabled || spec.permissions == compozyconfig.PermissionModeDenyAll {
 			spec.checkInToolsStatus = "disabled"
+			return nil, nil
 		}
-	}
-	if spec.sessionType == SessionTypeTriage && (m.checkInToolsDisabled || !resolved.SessionMCP || m.hostedMCP == nil) {
-		return nil, nil
+		if !resolved.SessionMCP || m.hostedMCP == nil {
+			return nil, nil
+		}
 	}
 	required := sessionRequiresHostedMCP(spec, resolved)
 	if strings.EqualFold(spec.runtimeMode, RuntimeModeVerdictOnly) {

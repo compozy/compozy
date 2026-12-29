@@ -59,7 +59,7 @@ func newComputerListCommand(deps commandDeps) *cobra.Command {
 				rows,
 				rows,
 				"Computers",
-				[]string{cliNameHeader, "ID", cliStatusHeader, "ROUTE", "PLAN"},
+				[]string{cliNameHeader, "ID", cliStatusHeader, "ROUTE", "PLAN", cliKindHeader, "Model"},
 				"computers",
 				[]string{
 					automationNameKey,
@@ -67,6 +67,8 @@ func newComputerListCommand(deps commandDeps) *cobra.Command {
 					automationStatusKey,
 					"route",
 					"plan_state",
+					"device_kind",
+					agentModelKey,
 				},
 				computerHumanRow,
 				computerRow,
@@ -119,7 +121,7 @@ func computerRow(item contract.Computer) []string {
 	if item.RouteInUse != nil {
 		route = string(item.RouteInUse.Kind)
 	}
-	return []string{item.Name, string(item.ID), item.Status, route, item.PlanState}
+	return []string{item.Name, string(item.ID), item.Status, route, item.PlanState, item.DeviceKind, item.Model}
 }
 
 func newComputerStatusCommand(deps commandDeps) *cobra.Command {

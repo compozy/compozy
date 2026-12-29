@@ -78,6 +78,60 @@ describe("pendingInteractionReason", () => {
     ).toBe("wants to run");
   });
 
+  it("Should keep the title of a reach question, which names the place", () => {
+    const title = "coder wants to work in ws-2";
+    expect(
+      pendingInteractionReason(
+        sessionWith([
+          interaction({
+            kind: "permission",
+            title,
+            tool_id: "compozy__terminal_exec",
+            decisions: ["allow-once", "allow-session", "reject-always"],
+          }),
+        ])
+      )
+    ).toBe(title);
+  });
+
+  it("Should name the place of a reach question when the daemon sends the names", () => {
+    const reach = interaction({
+      kind: "permission",
+      title: "coder wants to work in computer cmp-1 in workspace ws-2",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+      agent: "coder",
+      place: {
+        label: "computer cmp-1 in workspace ws-2",
+        computer_id: "cmp-1",
+        computer_name: "Mac Studio",
+        workspace_id: "ws-2",
+        workspace_name: "storefront",
+      },
+    });
+    expect(pendingInteractionReason(sessionWith([reach]), "en")).toBe(
+      "coder wants to work in Mac Studio · storefront"
+    );
+    expect(pendingInteractionReason(sessionWith([reach]), "pt-BR")).toBe(
+      "coder quer trabalhar em Mac Studio · storefront"
+    );
+  });
+
+  it("Should say in each language that a reach question covers every project", () => {
+    const reach = interaction({
+      kind: "permission",
+      title: "coder wants to work in all projects",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+      agent: "coder",
+      place: { label: "all projects", all_profiles: "true" },
+    });
+    expect(pendingInteractionReason(sessionWith([reach]), "en")).toBe(
+      "coder wants to work in All projects"
+    );
+    expect(pendingInteractionReason(sessionWith([reach]), "pt-BR")).toBe(
+      "coder quer trabalhar em Todos os projetos"
+    );
+  });
+
   it("Should leave a human pending title untouched", () => {
     expect(
       pendingInteractionReason(

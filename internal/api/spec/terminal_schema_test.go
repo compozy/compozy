@@ -195,8 +195,23 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 		if journal == nil || journal.Get == nil {
 			t.Fatal("GET terminal journal operation is missing")
 		}
+		assertParameterEnumValues(t, journal.Get, "actor", "human", "agent", "remote_agent", "system")
 		entry := propertySchema(t, jsonResponseSchema(t, journal.Get, http.StatusOK), "entries").Items.Value
-		assertEnumValues(t, propertySchema(t, propertySchema(t, entry, "actor"), "kind"), "human", "agent", "system")
+		actor := propertySchema(t, entry, "actor")
+		for _, field := range []string{"computer_id", "computer_name"} {
+			assertNotRequired(t, actor, field)
+			if !propertySchema(t, actor, field).Type.Is("string") {
+				t.Fatalf("journal actor %s must be a string", field)
+			}
+		}
+		assertEnumValues(
+			t,
+			propertySchema(t, actor, "kind"),
+			"human",
+			"agent",
+			"remote_agent",
+			"system",
+		)
 		assertEnumValues(t, propertySchema(t, entry, "exit_cause"), "exited", "signaled", "unknown")
 		assertEnumValues(t, propertySchema(t, entry, "signal"), "INT", "TERM", "KILL", "HUP")
 		assertEnumValues(t, propertySchema(t, entry, "detected_by"), "exact", "marker", "idle")
@@ -205,6 +220,7 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 			propertySchema(t, entry, "approval"),
 			"approved_once",
 			"approved_always",
+			"approved_on_source",
 			"allowlisted",
 			"human",
 			"none",

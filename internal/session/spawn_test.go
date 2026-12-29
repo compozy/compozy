@@ -1901,6 +1901,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	}
 	ancestor := []string{"filesystem"}
 	inherited := store.SessionPermissionPolicy{
+		WorkspacePathsMode: store.PermissionInherit,
 		ToolsMode:          store.PermissionInherit,
 		MCPServersMode:     store.PermissionInherit,
 		AncestorMCPCeiling: &ancestor,
@@ -1936,6 +1937,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should inherit scope intent but leave omitted skills empty without inheritance",
 			opts: SpawnOpts{},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionInherit,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1954,6 +1956,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				PermissionNarrowing: &SubagentPermissionNarrowing{Tools: []string{testToolRead}, Skills: []string{}},
 			},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1964,6 +1967,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should select only parent-granted toolset members",
 			opts: SpawnOpts{Toolsets: []string{"compozy__files"}},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1974,6 +1978,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should let toolsets replace an inherited tool ceiling",
 			opts: SpawnOpts{InheritPermissions: true, Toolsets: []string{"compozy__files"}},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -2116,8 +2121,9 @@ func TestManagerSpawnNamesTheRefusedPermission(t *testing.T) {
 			t.Parallel()
 
 			h := newHostedMCPHarness(t)
-			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{Tools: []string{testToolRead}},
-				store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1})
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				Tools: []string{testToolRead}, WorkspacePathsMode: store.PermissionList,
+			}, store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1})
 			cleanupSessionStop(t, h, parent.ID)
 			opts := tt.opts
 			opts.ParentSessionID, opts.AgentName, opts.TTL = parent.ID, "coder", time.Minute

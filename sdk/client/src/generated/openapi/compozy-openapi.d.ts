@@ -4262,6 +4262,23 @@ export interface paths {
     patch: operations["patchRemoteStatus"];
     trace?: never;
   };
+  "/api/remote/agent-reach": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the agent protocol and the current nonce */
+    get: operations["getAgentReach"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remote/devices": {
     parameters: {
       query?: never;
@@ -4326,6 +4343,57 @@ export interface paths {
     put?: never;
     /** Send a test notification to the phones of this account */
     post: operations["testRemotePush"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/replies/ack": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Acknowledge all revisions through the specified revision */
+    post: operations["ackRemoteReply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/replies/find": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Find a reply watch by request ID */
+    post: operations["findRemoteReply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/replies/poll": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Wait up to 25 seconds for reply revisions */
+    post: operations["pollRemoteReplies"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5113,6 +5181,23 @@ export interface paths {
     put?: never;
     /** Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces. */
     post: operations["markSessionsSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List message deliveries without message text */
+    get: operations["listSessionMessages"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -11931,6 +12016,12 @@ export interface components {
       /** Format: int64 */
       quiet_streak: number;
       resolved_appearance: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       scope: string;
@@ -12271,6 +12362,12 @@ export interface components {
       accepts?: string[];
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
@@ -12300,6 +12397,12 @@ export interface components {
       provider: string;
       reasoning_effort?: string;
       resolved_appearance: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       session_approval?: string;
@@ -12332,6 +12435,10 @@ export interface components {
       provider?: string;
       status: string;
     };
+    AgentReachResponse: {
+      nonce: string;
+      protocol: string;
+    };
     AgentRef: {
       label: string;
       session_id: string;
@@ -12356,6 +12463,7 @@ export interface components {
       id: string;
       lineage?: components["schemas"]["SessionLineagePayload"] | null;
       name?: string;
+      started_by?: components["schemas"]["SessionStartedBy"] | null;
       /** @enum {string} */
       state: "starting" | "active" | "stopping" | "stopped";
       /** @enum {string} */
@@ -12688,7 +12796,8 @@ export interface components {
       gate_id: string;
     };
     ApproveSessionRequest: {
-      decision: string;
+      /** @enum {string} */
+      decision: "allow-once" | "allow-session" | "allow-always" | "reject-once" | "reject-always";
       request_id: string;
       turn_id: string;
     };
@@ -13106,6 +13215,13 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+    };
+    CallerCeiling: {
+      approvals: string;
+      instance_depth: number;
+      level: string;
+      tools?: string[] | null;
+      workspace_access?: string;
     };
     CancelComputerMoveResponse: {
       phase: string;
@@ -13817,6 +13933,10 @@ export interface components {
     CloseSessionComponentLiveResponse: {
       closed: boolean;
     };
+    ClosedWatch: {
+      reason: string;
+      watch_id: string;
+    };
     CmdPaletteCatalogChangedEvent: {
       catalog_revision: string;
       profile_lens: components["schemas"]["ProfileLens"];
@@ -13983,12 +14103,14 @@ export interface components {
       account_id: string;
       /** Format: date-time */
       added_at: string;
+      device_kind?: string;
       diagnosis: components["schemas"]["ComputerDiagnosis"] | null;
       enabled: boolean;
       id: string;
       /** Format: date-time */
       last_connected_at: string | null;
       load_balancing_weight: number;
+      model?: string;
       name: string;
       plan_state: string;
       platform: string;
@@ -14689,6 +14811,12 @@ export interface components {
     CreateAgentPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
@@ -14716,6 +14844,12 @@ export interface components {
       reasoning_effort?: string;
       remove_mcp_servers?: string[];
       resolved_appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       session_approval?: string;
@@ -15269,6 +15403,12 @@ export interface components {
     DuplicateAgentOverrides: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
@@ -17400,6 +17540,15 @@ export interface components {
       enable_error?: components["schemas"]["ExtensionEnableError"] | null;
       extension: components["schemas"]["ExtensionPayload"];
     };
+    InteractionResolver: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      session_id?: string;
+      session_title?: string;
+    };
     Inventory: {
       /** Format: date-time */
       generated_at: string;
@@ -17527,9 +17676,15 @@ export interface components {
       title: string;
     };
     LocalComputer: {
+      device_kind?: string;
+      id?: string;
       load_balancing: boolean;
       load_balancing_weight: number;
+      model?: string;
+      name?: string;
+      platform?: string;
       run_agents: boolean;
+      version?: string;
     };
     LogEntry: {
       column?: number;
@@ -19393,6 +19548,12 @@ export interface components {
     };
     MobileAgentOption: {
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       default: boolean;
@@ -20602,6 +20763,12 @@ export interface components {
       value?: unknown;
     };
     PendingInteractionPayload: {
+      action?: {
+        [key: string]: unknown;
+      };
+      action_complete?: boolean;
+      action_hidden_fields?: string[];
+      agent?: string;
       choice_descriptions?: string[];
       choices?: string[];
       choices_only?: boolean;
@@ -20615,6 +20782,9 @@ export interface components {
       kind: string;
       mode?: string;
       multiple?: boolean;
+      place?: {
+        [key: string]: string;
+      };
       provider_request_id: string;
       questions?: components["schemas"]["ClarifyItem"][];
       recommended?: number | null;
@@ -20622,6 +20792,8 @@ export interface components {
       /** Format: date-time */
       resolved_at?: string | null;
       resolved_by?: string;
+      resolver?: components["schemas"]["InteractionResolver"] | null;
+      resource?: string;
       session_id: string;
       status: string;
       title?: string;
@@ -20888,10 +21060,13 @@ export interface components {
     PromptOriginMeta:
       | {
           agent_name?: string;
+          computer_id?: string;
+          computer_name?: string;
           hop: number;
           in_reply_to?: string;
           kind: string;
           notify_on_complete?: boolean;
+          profile_id?: string;
           reply_watch_id?: string;
           session_id: string;
           title_at_send?: string;
@@ -21584,6 +21759,19 @@ export interface components {
     ReloadExtensionRequest: {
       generation_hash: string;
     };
+    RemoteCaller: {
+      agent_name?: string;
+      ceiling: components["schemas"]["CallerCeiling"];
+      hop: number;
+      nonce: string;
+      profile_id: string;
+      reply_request_id?: string;
+      session_id: string;
+      title?: string;
+      tool_call_id?: string;
+      turn_id?: string;
+      workspace_id: string;
+    };
     RemoteDevicePatchRequest: {
       approval_id?: string;
       approved?: boolean | null;
@@ -21636,6 +21824,53 @@ export interface components {
     RemotePushTestResponse: {
       event_id: string;
       results: components["schemas"]["PushTestOutcome"][];
+    };
+    RemoteReply: {
+      final: boolean;
+      from: components["schemas"]["ReplySource"];
+      hop: number;
+      interim: boolean;
+      outcome: string;
+      /** Format: int64 */
+      revision: number;
+      text: string;
+      truncated: boolean;
+      watch_id: string;
+    };
+    RemoteReplyAckInput: {
+      nonce: string;
+      /** Format: int64 */
+      revision: number;
+      watch_id: string;
+    };
+    RemoteReplyAckRequest: {
+      computer_proof?: string;
+      request: components["schemas"]["RemoteReplyAckInput"];
+    };
+    RemoteReplyFindInput: {
+      nonce: string;
+      request_id: string;
+    };
+    RemoteReplyFindRequest: {
+      computer_proof?: string;
+      request: components["schemas"]["RemoteReplyFindInput"];
+    };
+    RemoteReplyFindResponse: {
+      found: boolean;
+      session_id?: string;
+      watch_id?: string;
+    };
+    RemoteReplyPollInput: {
+      cursors: components["schemas"]["ReplyCursor"][];
+      nonce: string;
+    };
+    RemoteReplyPollRequest: {
+      computer_proof?: string;
+      request: components["schemas"]["RemoteReplyPollInput"];
+    };
+    RemoteReplyPollResponse: {
+      closed: components["schemas"]["ClosedWatch"][];
+      replies: components["schemas"]["RemoteReply"][];
     };
     RemoteStatusResponse: {
       cloud_route: components["schemas"]["HostedStatus"];
@@ -21728,6 +21963,18 @@ export interface components {
       idempotency_key: string;
       message_id: string;
       text: string;
+    };
+    ReplyCursor: {
+      /** Format: int64 */
+      last_revision: number;
+      watch_id: string;
+    };
+    ReplySource: {
+      agent_name: string;
+      profile_id: string;
+      session_id: string;
+      title: string;
+      workspace_id: string;
     };
     ReplyWatchPayload: {
       /** Format: date-time */
@@ -22424,6 +22671,12 @@ export interface components {
     };
     SessionAgentChoice: {
       appearance: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       fallback_chain?: components["schemas"]["SessionAgentRoute"][];
@@ -23590,8 +23843,36 @@ export interface components {
     SessionMarkSeenRequest: {
       acknowledge_blockers?: boolean;
     };
+    SessionMessagePayload: {
+      /** Format: date-time */
+      created_at: string;
+      from: components["schemas"]["SessionMessageSender"];
+      id: string;
+      /** @enum {string} */
+      kind: "message" | "answer" | "file";
+      to: components["schemas"]["SessionMessageReceiver"];
+    };
+    SessionMessageReceiver: {
+      session_id: string;
+      workspace_id: string;
+    };
+    SessionMessageSender: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
+    };
+    SessionMessagesResponse: {
+      messages: components["schemas"]["SessionMessagePayload"][];
+      next_cursor: string;
+    };
     SessionMonitorPayload: {
       branch?: string;
+      computer_id?: string;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -23726,6 +24007,7 @@ export interface components {
       runtime: components["schemas"]["SessionRuntimePayload"];
       scope: string;
       session_labels?: components["schemas"]["SessionLabel"][];
+      started_by?: components["schemas"]["SessionStartedBy"] | null;
       /** @enum {string} */
       state: "starting" | "active" | "stopping" | "stopped";
       stop_cause?: string;
@@ -23778,6 +24060,7 @@ export interface components {
       tools: string[];
       tools_mode?: string;
       workspace_paths: string[];
+      workspace_paths_mode?: string;
     };
     SessionPresenceRequest: {
       lease_id?: string;
@@ -23986,6 +24269,9 @@ export interface components {
       interim: boolean;
       message_id: string;
       outcome: string;
+      sender_agent_name?: string;
+      sender_computer_id?: string;
+      sender_computer_name?: string;
       sender_session_id: string;
       sender_title: string;
       sender_workspace_id: string;
@@ -24249,6 +24535,16 @@ export interface components {
     SessionSoulRefreshRequest: {
       expected_digest: string;
       idempotency_key?: string;
+    };
+    SessionStartedBy: {
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      profile_id?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
     };
     SessionStatusResponse: {
       active_prompt: boolean;
@@ -27010,14 +27306,22 @@ export interface components {
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
     TerminalCommandActorPayload: {
+      computer_id?: string;
+      computer_name?: string;
       id: string;
       /** @enum {string} */
-      kind: "human" | "agent" | "system";
+      kind: "human" | "agent" | "remote_agent" | "system";
     };
     TerminalCommandRowPayload: {
       actor: components["schemas"]["TerminalCommandActorPayload"];
       /** @enum {string} */
-      approval: "approved_once" | "approved_always" | "allowlisted" | "human" | "none";
+      approval:
+        | "approved_once"
+        | "approved_always"
+        | "approved_on_source"
+        | "allowlisted"
+        | "human"
+        | "none";
       argv_digest?: string | null;
       command: string;
       command_id: string;
@@ -27143,7 +27447,7 @@ export interface components {
     TerminalInputActorPayload: {
       id: string;
       /** @enum {string} */
-      kind: "human" | "agent" | "system";
+      kind: "human" | "agent" | "remote_agent" | "system";
     };
     TerminalInputAnswerResponse: {
       delivered?: boolean;
@@ -27178,7 +27482,8 @@ export interface components {
     TerminalOwnerPayload: {
       home_session_id: string;
       /** @enum {string} */
-      opened_by: "human" | "agent" | "system";
+      opened_by: "human" | "agent" | "remote_agent" | "system";
+      remote?: components["schemas"]["TerminalRemoteOwnerPayload"] | null;
       session_id: string;
     };
     TerminalPendingInputRequest: {
@@ -27235,6 +27540,13 @@ export interface components {
     };
     TerminalRejectInputRequest: {
       reason: string;
+    };
+    TerminalRemoteOwnerPayload: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      session_id?: string;
+      title?: string;
     };
     TerminalResolvedInputRequest: {
       id: string;
@@ -28056,8 +28368,10 @@ export interface components {
     ToolInvokeRequest: {
       agent_name?: string;
       approval_token?: string;
+      computer_proof?: string;
       correlation_id?: string;
       input: unknown;
+      remote_caller?: components["schemas"]["RemoteCaller"] | null;
       sensitive_input_fields?: string[];
       session_id?: string;
       tool_call_id?: string;
@@ -54477,6 +54791,98 @@ export interface operations {
       };
     };
   };
+  getAgentReach: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Agent reach capability */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentReachResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listRemoteDevices: {
     parameters: {
       query?: never;
@@ -55037,6 +55443,295 @@ export interface operations {
       };
       /** @description Compozy Cloud is unreachable */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  ackRemoteReply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteReplyAckRequest"];
+      };
+    };
+    responses: {
+      /** @description Acknowledgement accepted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  findRemoteReply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteReplyFindRequest"];
+      };
+    };
+    responses: {
+      /** @description Reply watch identity */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteReplyFindResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  pollRemoteReplies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteReplyPollRequest"];
+      };
+    };
+    responses: {
+      /** @description Revisions after each cursor */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteReplyPollResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -59388,7 +60083,8 @@ export interface operations {
             | components["schemas"]["SessionAttentionEventPayload"]
             | components["schemas"]["OperatorNotificationEventPayload"]
             | components["schemas"]["AgentInstancePayload"]
-            | components["schemas"]["MCPAuthGrantRejectedEventPayload"];
+            | components["schemas"]["MCPAuthGrantRejectedEventPayload"]
+            | components["schemas"]["SessionMessagePayload"];
         };
       };
       /** @description Internal server error */
@@ -59928,6 +60624,68 @@ export interface operations {
       };
       /** @description Service unavailable - dependent service missing */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionMessages: {
+    parameters: {
+      query?: {
+        /** @description Workspace ID or path */
+        workspace_id?: string;
+        /** @description Include all readable workspaces */
+        all_workspaces?: boolean;
+        /** @description Start time within the last seven days. The default is one hour ago. */
+        since?: string;
+        /** @description Page size from 1 to 500. The default is 100. */
+        limit?: number;
+        /** @description Continuation cursor from the previous page */
+        cursor?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Message deliveries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionMessagesResponse"];
+        };
+      };
+      /** @description Invalid range or cursor */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
         headers: {
           [name: string]: unknown;
         };
@@ -88894,7 +89652,7 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Filter by actor kind */
-        actor?: "human" | "agent";
+        actor?: "human" | "agent" | "remote_agent" | "system";
         /** @description Filter by relative duration */
         since?: string;
         /** @description Only failed commands */

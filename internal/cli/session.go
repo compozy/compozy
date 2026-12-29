@@ -325,8 +325,10 @@ func newSessionApproveCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&request.RequestID, "request-id", "", "Pending permission request id")
 	cmd.Flags().StringVar(&request.TurnID, "turn-id", "", "Pending permission turn id")
-	cmd.Flags().
-		StringVar(&request.Decision, "decision", "", "Decision: allow-once, allow-always, reject-once, or reject-always")
+	cmd.Flags().StringVar(
+		&request.Decision, "decision", "",
+		"Decision: allow-once, allow-session, allow-always, reject-once, or reject-always",
+	)
 	mustMarkFlagRequired(cmd, "decision")
 	return cmd
 }

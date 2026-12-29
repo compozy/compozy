@@ -54,7 +54,7 @@ func (h *BaseHandlers) SessionInheritedTranscript(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	respondSessionTranscript(c, page, epoch, query.Limit)
+	respondSessionTranscript(c, childID, page, epoch, query.Limit)
 }
 
 // SessionTranscript returns one bounded materialized transcript page.
@@ -79,12 +79,12 @@ func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 		return
 	}
 
-	respondSessionTranscript(c, page, page.Epoch, query.Limit)
+	respondSessionTranscript(c, sessionID, page, page.Epoch, query.Limit)
 }
 
-func respondSessionTranscript(c *gin.Context, page transcript.Page, epoch int64, limit int) {
+func respondSessionTranscript(c *gin.Context, sessionID string, page transcript.Page, epoch int64, limit int) {
 	c.JSON(http.StatusOK, contract.SessionTranscriptResponse{
-		Entries:            transcriptEntriesFor(c.Request.Context(), page.Entries),
+		Entries:            transcriptEntriesFor(c.Request.Context(), sessionID, page.Entries),
 		Epoch:              epoch,
 		Generation:         page.Generation,
 		MaxSequence:        page.MaxSequence,
@@ -94,8 +94,17 @@ func respondSessionTranscript(c *gin.Context, page transcript.Page, epoch int64,
 	})
 }
 
-// routeSessionRead keeps Global reads fenced by workspace-free ownership and profile.
+// routeSessionRead authorizes the read and records its viewer for the attribution of decisions.
 func (h *BaseHandlers) routeSessionRead(c *gin.Context) (string, *session.Info, bool) {
+	id, info, ok := h.authorizeRouteSessionRead(c)
+	if ok {
+		h.setResolverViewer(c)
+	}
+	return id, info, ok
+}
+
+// authorizeRouteSessionRead keeps Global reads fenced by workspace-free ownership and profile.
+func (h *BaseHandlers) authorizeRouteSessionRead(c *gin.Context) (string, *session.Info, bool) {
 	if strings.TrimSpace(c.Param("workspace_id")) != "" {
 		_, id, info, ok := h.routeSessionInWorkspace(c)
 		return id, info, ok

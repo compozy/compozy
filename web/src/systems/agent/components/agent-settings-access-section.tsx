@@ -10,6 +10,8 @@ import { TokenListField } from "./token-list-field";
 
 export interface AgentSettingsAccessSectionProps {
   draft: AgentSettingsDraft;
+  /** The level the agent runs at while its definition sets none; absent when it is not known. */
+  defaultLevel?: string;
   disabled: boolean;
   readOnly: boolean;
   onPatch: (patch: Partial<AgentSettingsDraft>) => void;
@@ -17,6 +19,7 @@ export interface AgentSettingsAccessSectionProps {
 
 export function AgentSettingsAccessSection({
   draft,
+  defaultLevel,
   disabled,
   readOnly,
   onPatch,
@@ -28,6 +31,7 @@ export function AgentSettingsAccessSection({
       <AgentSettingsWorkspaceAccessField
         disabled={disabled}
         draft={draft}
+        level={draft.permissions || (draft.permissions === null ? undefined : defaultLevel)}
         onPatch={onPatch}
         readOnly={readOnly}
       />

@@ -3,11 +3,10 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
+	"github.com/compozy/compozy/internal/api/core"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -48,92 +47,13 @@ func (t monitorSessionTargets) ReadTargets(ctx context.Context, spec monitorpkg.
 	return statuses
 }
 
-// settledTargetChecks is how many times a settled target's queue is read, each one after a state read.
-const settledTargetChecks = 2
-
-// readMonitorTarget keeps a target with queued input from reading as settled: between two turns its
-// badge is idle or done for a moment, but its next turn is already committed. An input stays pending
-// until its turn is active, so a turn that starts between reads shows in the next state read, and the
-// last queue read catches an input that arrived after the previous one.
 func readMonitorTarget(
 	ctx context.Context,
 	manager monitorTargetManager,
 	target string,
 	spec monitorpkg.Spec,
 ) monitorpkg.TargetStatus {
-	status := monitorpkg.TargetStatus{SessionID: target, State: monitorpkg.TargetStateUnknown}
-	// Wrappers can route Status to a different manager.
-	readStatus := manager.Status
-	if direct, ok := manager.(*session.Manager); ok {
-		readStatus = direct.StoredStatusWithoutInstance
-	}
-	for check := 1; ; check++ {
-		info, err := readStatus(ctx, target)
-		switch {
-		case errors.Is(err, session.ErrSessionNotFound),
-			errors.Is(err, store.ErrSessionNotFound),
-			errors.Is(err, store.ErrSessionSuperseded):
-			status.State = monitorpkg.TargetStateGone
-			return status
-		case err != nil || info == nil:
-			status.State = monitorpkg.TargetStateUnknown
-			return status
-		}
-		if len(spec.TargetScopes) == 0 &&
-			(info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID) {
-			// A Loop wait has no stored target ownership, so it stays inside its run's workspace and
-			// profile: a foreign state could settle the wait and reveal work this scope cannot read.
-			// Report it unknown so it never satisfies a condition and the authored expiry decides.
-			status.State = monitorpkg.TargetStateUnknown
-			return status
-		}
-		status.Name = info.Name
-		if info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID {
-			// A native monitor authorized this target explicitly; only its name is cross-scope.
-			status.Name = redact.CrossScopeString(status.Name)
-		}
-		status.State, status.TurnFailed = monitorTargetState(info)
-		if slices.Contains(spec.States, monitorpkg.TargetStateNextIdle) {
-			status.SettledRevision = info.LastSettledRevision
-		}
-		status.OccurrenceID = monitorAttentionOccurrence(info, session.Badge(status.State))
-		if !settledBadgeState(status.State) && !status.TurnFailed {
-			return status
-		}
-		queue, err := manager.InputQueueSummary(ctx, target)
-		switch {
-		case err != nil:
-			status.State = monitorpkg.TargetStateUnknown
-			return status
-		case queue.PendingInputs > 0:
-			status.State, status.TurnFailed = string(session.BadgeRunning), false
-			return status
-		case check == settledTargetChecks:
-			return status
-		}
-	}
-}
-
-func settledBadgeState(state string) bool {
-	return state == monitorpkg.TargetStateIdle || state == monitorpkg.TargetStateDone
-}
-
-// monitorTargetState folds a stopped session to a final state: its badge can still describe why it
-// stopped, such as pending authentication, but a stopped session cannot make progress on its own.
-// A session the daemon stopped and did not resume is reported apart, because its work did not end.
-// A live session whose last turn failed reports failed, and turnFailed is true.
-func monitorTargetState(info *session.Info) (state string, turnFailed bool) {
-	badge := session.BadgeForInfo(info)
-	if session.TurnFailedAttention(info, badge) {
-		return monitorpkg.TargetStateFailed, true
-	}
-	if info.State != session.StateStopped || badge == session.BadgeFailed {
-		return string(badge), false
-	}
-	if info.StopReason == store.StopShutdown {
-		return monitorpkg.TargetStateInterrupted, false
-	}
-	return monitorpkg.TargetStateStopped, false
+	return core.ReadMonitorTarget(ctx, manager, target, spec)
 }
 
 // TargetChanges reduces the workspace catalog to a signal for spec's targets. The catalog closes a
@@ -191,19 +111,4 @@ func forwardMonitorTargetChanges(
 			}
 		}
 	}
-}
-
-func monitorAttentionOccurrence(info *session.Info, badge session.Badge) string {
-	settled := badge == session.BadgeIdle || badge == session.BadgeDone ||
-		(badge == session.BadgeFailed && session.TurnFailedAttention(info, session.BadgeForInfo(info)))
-	if info != nil && settled && info.LastSettledRevision > 0 {
-		return fmt.Sprintf("%d:settled:%d", info.TranscriptEpoch, info.LastSettledRevision)
-	}
-	if session.EndedEarlyAttention(info, badge) {
-		return fmt.Sprintf("%d:ended-early:%s", info.TranscriptEpoch, info.EndedEarlyTurnID)
-	}
-	if info != nil && badge == session.BadgeNeedsAttention && info.AttentionRevision > 0 {
-		return fmt.Sprintf("%d:attention:%d", info.TranscriptEpoch, info.AttentionRevision)
-	}
-	return ""
 }

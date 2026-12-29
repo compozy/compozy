@@ -282,7 +282,7 @@ const EXTRA_SESSION_DETAILS: Record<
 export const REMOTE_SESSION_ENTRIES: readonly RemoteSessionRowEntry[] = UNIFIED_SESSIONS.map(
   session => {
     const hardware = COMPUTER_LOOKUP.get(session.computerId) ?? {
-      iconKind: "server" as const,
+      iconKind: "linux" as const,
       platform: "linux_x86_64" as const,
     };
     const extra = EXTRA_SESSION_DETAILS[session.id] ?? {

@@ -6,6 +6,48 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
+// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
+type PendingInteractionPayload struct {
+	// Resolver names the agent that decided. Only a transition sets it.
+	Resolver           *InteractionResolver  `json:"resolver,omitempty"`
+	Reach              *PendingReach         `json:"reach,omitempty"`
+	Input              *PendingActionInput   `json:"input,omitempty"`
+	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
+	Mode               string                `json:"mode,omitempty"`
+	Description        string                `json:"description,omitempty"`
+	Recommended        *int                  `json:"recommended,omitempty"`
+	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
+	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
+
+	Action    string   `json:"action,omitempty"`
+	Resource  string   `json:"resource,omitempty"`
+	Choices   []string `json:"choices,omitempty"`
+	Decisions []string `json:"decisions,omitempty"`
+	// ChoicesOnly marks a clarify question that refuses free-text answers.
+	ChoicesOnly bool `json:"choices_only,omitempty"`
+	// Multiple marks a clarify question answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. The stored resolution is display text; these indices are
+	// the structured winner, so a competing answer returns the same set instead of
+	// rebuilding it from labels.
+	AnswerIndices []int `json:"answer_indices,omitempty"`
+	// AnswerText carries the winning answer's free-text companion. It travels with
+	// the indices so the structured winner survives a truncated or ambiguous
+	// display resolution. A companion the durable budget cut short carries the
+	// truncation marker, so a shortened copy never reads as a complete one.
+	AnswerText string `json:"answer_text,omitempty"`
+	// AnswerTextTruncated records that the winning answer's free-text companion
+	// did not fit the durable budget at all. The mirror then carries no note
+	// body, and this flag says so: a reader never mistakes a companion the
+	// budget dropped for a note the operator never gave.
+	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
+	ToolID              string `json:"tool_id,omitempty"`
+	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
+	// the ACP operation that raised it.
+	ToolKind string `json:"tool_kind,omitempty"`
+}
+
 func sanitizePendingChoices(choices []string, limit int) []string {
 	result := make([]string, len(choices))
 	for i, raw := range choices {
@@ -36,6 +78,10 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 		AnswerTextTruncated: payload.AnswerTextTruncated,
 		ToolID:              diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
 		ToolKind:            diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+	}
+	result.Reach, result.Input = sanitizePendingAction(payload.Reach, payload.Input)
+	if result.Input != nil && result.Resource != strings.TrimSpace(payload.Resource) {
+		result.Input.Complete = false
 	}
 	if payload.Recommended != nil {
 		result.Recommended = new(*payload.Recommended)
@@ -90,7 +136,7 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 
 func validPendingInteractionDecision(value string) bool {
 	switch value {
-	case "allow-once", "allow-always", "reject-once", "reject-always":
+	case "allow-once", "allow-session", "allow-always", "reject-once", "reject-always":
 		return true
 	default:
 		return false

@@ -40,7 +40,10 @@ import {
   summarizeMultiQuerySlots,
   useMultiComputerBoardShelf,
 } from "../use-sessions-board-multi-pages";
+import { computerCatalogReads } from "../../lib/all-computers-catalog";
 import { buildTogetherColumnSlots } from "../../lib/session-board-multi-specs";
+import { buildBoardBaseAndMultiFilters } from "../../lib/session-board-view-helpers";
+import { sessionWindowFilterParams } from "../../lib/session-window-search";
 import { resolveBoardLabelActiveSources } from "../../lib/session-board-label-owners";
 import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
 import {
@@ -150,6 +153,65 @@ describe("Multi-computer Kanban columns, shelves, and project-scoped filters", (
     expect(result.current?.sessions).toEqual([]);
     expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
   });
+
+  // Invariant: the board and the map send the same filters of the window to a computer. The Project
+  // filter names projects of this computer, so another one does not get it.
+  it.each([
+    { computer: "this computer", key: LOCAL_COMPUTER_ID, projects: ["ws_local_1"] },
+    { computer: "a linked computer", key: "cmp_studio", projects: undefined },
+  ])(
+    "Should read $computer with the filters and the search of the window on the board and on the map",
+    ({ key, projects }) => {
+      const is = (...values: string[]) => ({ match: "is" as const, values });
+      const filterParams = sessionWindowFilterParams(
+        {
+          type: is("always_on"),
+          agent: { match: "is_not", values: ["claude"] },
+          model: is("openai/*"),
+          project: is("ws_local_1"),
+          automation: false,
+        },
+        " fix "
+      );
+      const source = makeSource({ key, name: key });
+      const scope: DataScope = { kind: "all" };
+      const lens = { profile: "default" };
+      const { multiShared } = buildBoardBaseAndMultiFilters({
+        scope,
+        computerScope: "all",
+        aggregate: false,
+        groupBy: "none",
+        sort: "last_activity",
+        hideChildren: true,
+        showAutomation: false,
+        filterParams,
+      });
+      const board = boardFiltersForSource(source, scope, multiShared, lens).filters;
+      const [map] = computerCatalogReads({
+        sources: [source],
+        scope,
+        lens,
+        showAutomation: false,
+        filterParams,
+        labels: null,
+      });
+      const expected = {
+        q: "fix",
+        search_fields: "title_agent",
+        kind: ["always_on"],
+        agents: ["claude"],
+        agents_match: "is_not",
+        model: ["openai/*"],
+        subagents: "include",
+      };
+      expect(board).toMatchObject(expected);
+      expect(map?.filters).toMatchObject(expected);
+      expect(board.workspace_ids).toEqual(projects);
+      expect(map?.filters.workspace_ids).toEqual(projects);
+      // The Type filter alone decides which kinds of sessions the board shows.
+      expect(board.children).toBeUndefined();
+    }
+  );
 
   it("Should exclude cached archive rows and totals when the remote repository does not match", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

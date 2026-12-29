@@ -188,6 +188,8 @@ export interface UseSessionListViewOptions {
   readOnly?: boolean;
   /** Controlled search string from a parent multi-computer container (`F7`, `F12`). */
   search?: string;
+  /** The list of the window: its board and its map obey the search text too. */
+  sharesSearch?: boolean;
   /** Whether the window currently shows multiple computers (`O3`, `Q-G`). */
   multiComputer?: boolean;
   /** Skip the Pinned read when a parent container renders one combined Pinned section (`F12`). */

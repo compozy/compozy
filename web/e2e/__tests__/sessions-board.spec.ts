@@ -5,8 +5,18 @@ import { fileURLToPath } from "node:url";
 
 import type { APIResponse, Locator, Page, Request, Route, TestInfo } from "@playwright/test";
 
+import type { SessionPayload } from "@/systems/session/types";
+
+import {
+  attachPicture,
+  chooseTheme,
+  MAP_STYLES,
+  mapInStyle,
+  pickMapStyle,
+  serveTwoComputers,
+} from "../fixtures/fleet-map";
 import { reloadDaemonServedPage } from "../fixtures/navigation";
-import { sessionWindow } from "../fixtures/os-navigation";
+import { appWindow, sessionWindow, setGlobalScope } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { seedSessionsBoard } from "../fixtures/sessions-board";
@@ -20,7 +30,9 @@ import { ensureProjectWorkspace } from "../fixtures/workspace";
 // page by 50; archived sessions live in the Archive bar; child sessions start hidden, link
 // to their parent once shown (E2E-005..E2E-007); cards multi-select and run the List's bulk
 // verbs against the daemon (E2E-008). In List, annotated child sessions fold under their lead
-// with the catalog's group summary, and an unfolded branch survives a reload (E2E-003).
+// with the catalog's group summary, and an unfolded branch survives a reload (E2E-003). The third
+// view is the map of all computers. It keeps its style in a reload, and the keyboard changes the
+// view and the style and opens a session (agent-reach E2E-003).
 // Owner: public session window + daemon catalog. Durable rows come from the store
 // seeder; mapping rules and rendering states are owned by the Vitest suites.
 // Use the blank page fixture: the seeder restarts the daemon, so loading the app
@@ -1466,6 +1478,109 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
   } finally {
     if (!appPage.isClosed()) {
       await appPage.unroute("**/api/sessions**", boardRoutes);
+    }
+  }
+});
+
+test("agent-reach E2E-003: the window shows List, Kanban and the map in three styles, and a reload keeps them", async ({
+  page,
+  runtime,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const workspace = await resolveWorkspace(runtime);
+  const sessionId = await createLiveSession(runtime, workspace.id, "Plan the release");
+  const { frame } = await openBoardPage(page, runtime, sessionId);
+  const view = frame.getByRole("group", { name: "View" });
+  const button = (name: string) => view.getByRole("button", { name });
+
+  await test.step("The pointer changes the view and the style", async () => {
+    await button("List").click();
+    await expect(frame.locator(`[data-testid$="-session-${sessionId}"]`)).toBeVisible();
+    await switchToKanban(frame);
+    await expect(frame.getByTestId(`session-board-card-${sessionId}`)).toBeVisible();
+    await button("Map").click();
+    const map = await mapInStyle(page, "offices");
+    await expect(map.getByRole("button", { name: /^Plan the release\./ })).toBeVisible();
+    for (const style of ["islands", "city"] as const) {
+      const styled = await pickMapStyle(page, style);
+      await expect(styled.getByRole("button", { name: /^Plan the release\./ })).toBeVisible();
+    }
+  });
+
+  await test.step("A reload keeps the view and the style", async () => {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(button("Map")).toHaveAttribute("aria-pressed", "true");
+    await mapInStyle(page, "city");
+  });
+
+  await test.step("The keyboard changes the view and the style, and opens a session", async () => {
+    await button("Kanban").focus();
+    await page.keyboard.press("Enter");
+    await expect(frame.getByTestId("sessions-board")).toBeVisible();
+    await button("Map").focus();
+    await page.keyboard.press("Enter");
+    await mapInStyle(page, "city");
+
+    await page.getByTestId("fleet-style-picker").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("fleet-style-city")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("fleet-style-islands")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("fleet-style-picker")).toBeFocused();
+    const map = await mapInStyle(page, "islands");
+
+    await map.focus();
+    await page.keyboard.press("Tab");
+    const character = map.getByRole("button", { name: /^Plan the release\./ });
+    await expect(character).toBeFocused();
+    await page.keyboard.press("Enter");
+    const drawer = frame.getByRole("dialog", { name: "Plan the release" });
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(character).toBeFocused();
+  });
+
+  await test.step("The map speaks the second language", async () => {
+    await page.locator('[data-slot="os-rail-language"]').click();
+    await page.getByRole("option", { name: "Português (Brasil)", exact: true }).click();
+    await expect(frame.getByRole("region", { name: "Mapa dos seus computadores" })).toBeVisible();
+    await expect(page.getByTestId("fleet-style-picker")).toHaveAccessibleName(/Ilhas$/);
+  });
+});
+
+test("agent-reach E2E-003: the map shows two computers, their agents and a message in each style", async ({
+  appPage,
+  runtime,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  await appPage.setViewportSize({ width: 1600, height: 1000 });
+  await ensureProjectWorkspace(appPage, runtime);
+  const workspace = await resolveWorkspace(runtime);
+  const id = await createLiveSession(runtime, workspace.id, "Ship the new checkout");
+  const { session: lead } = await runtime.requestJSON<{ session: SessionPayload }>(
+    `/api/workspaces/${workspace.id}/sessions/${id}`
+  );
+  await serveTwoComputers(appPage, runtime, lead);
+
+  for (const theme of ["dark", "light"] as const) {
+    await chooseTheme(appPage, runtime, theme);
+    // Each scope has its own desktop, so the scope changes before the window opens.
+    await setGlobalScope(appPage, true);
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    const frame = appWindow(appPage, "session");
+    await frame.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
+    for (const style of MAP_STYLES) {
+      const map = await pickMapStyle(appPage, style);
+      await expect(map.locator(".fv-place")).toHaveCount(2);
+      await expect(map.getByRole("button", { name: /^Ship the new checkout\./ })).toBeVisible();
+      await expect(
+        map.getByRole("button", { name: /^Lookout\..*Always-on agent\..*On studio\.$/ })
+      ).toBeVisible();
+      await expect(map.getByRole("button", { name: "Keep it" })).toBeVisible();
+      await expect(map.locator('.fv-link[data-type="message"]')).not.toHaveCount(0);
+      await attachPicture(frame, testInfo, `map-${style}-${theme}`);
     }
   }
 });

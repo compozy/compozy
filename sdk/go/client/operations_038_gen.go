@@ -189,6 +189,16 @@ func (c *Client) PlanSessionHistoryCleanup(ctx context.Context, params PlanSessi
 	return &out, nil
 }
 
+// PollRemoteReplies Wait up to 25 seconds for reply revisions
+func (c *Client) PollRemoteReplies(ctx context.Context, body RemoteReplyPollRequest) (*RemoteReplyPollResponse, error) {
+	path := "/api/remote/replies/poll"
+	var out RemoteReplyPollResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PreflightComputerMove Inspect a session and its move targets
 func (c *Client) PreflightComputerMove(ctx context.Context, body StartComputerMoveRequest) (*ComputerMovePreflightResponse, error) {
 	path := "/api/session-moves/preflight"

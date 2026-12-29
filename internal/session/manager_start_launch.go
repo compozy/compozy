@@ -58,6 +58,9 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session pre-start hook cwd is invalid", err)
 	}
+	if err := validateCreatorLaunch(spec, startOpts.Permissions, startOpts.Cwd, startOpts.AdditionalDirs); err != nil {
+		return acp.StartOpts{}, err
+	}
 	startOpts, err = resolveProviderNativeCLI(launchAgent, startOpts)
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session native provider startup failed", err)
@@ -340,7 +343,7 @@ func (m *Manager) constrainTriageLaunch(
 ) {
 	if spec.sessionType == SessionTypeTriage {
 		startOpts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
-		startOpts.Permissions = compozyconfig.PermissionModeApproveReads
+		startOpts.Permissions = lowerLevel(spec.permissions, compozyconfig.PermissionModeApproveReads)
 		startOpts.MCPServers = slices.Clone(runtime.mcpServers)
 		m.configureSessionMCPActivation(spec.sessionID, startOpts)
 		startOpts.CheckInTools = len(runtime.mcpServers) > 0

@@ -60,7 +60,7 @@ func attachTerminalWindowBridge(
 	}
 	terminals.Observe(func(ctx context.Context, event terminalpkg.Event) {
 		retire := event.Kind == terminalpkg.EventKindDeleted ||
-			(event.Kind == terminalpkg.EventKindClosed && event.Origin.Kind == terminalpkg.ActorKindAgent)
+			(event.Kind == terminalpkg.EventKindClosed && event.Origin.IsAgent())
 		if !retire {
 			return
 		}

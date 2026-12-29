@@ -61,11 +61,18 @@ func (a *instanceAdmission) ResolveCreate(
 		CreatedByID:   req.Actor.SessionID,
 	}
 	policy := store.DecodeInstanceCeilingIntent(definition.Policy, 0)
-	if req.Actor.Operator {
+	switch {
+	case req.Actor.Kind == workspaceaccess.ActorRemoteAgent:
+		policy, err = remoteInstancePolicy(ctx, req.Actor, policy)
+		if err != nil {
+			return agentinstance.Instance{}, err
+		}
+		result.Depth = 1
+	case req.Actor.Operator:
 		if req.Workspace == "" {
 			result.GrantCeiling = definition.Grant
 		}
-	} else {
+	default:
 		if req.Actor.Kind != workspaceaccess.ActorAgentSession {
 			return agentinstance.Instance{}, agentinstance.ErrForbidden
 		}
@@ -73,17 +80,30 @@ func (a *instanceAdmission) ResolveCreate(
 		if err != nil {
 			return agentinstance.Instance{}, err
 		}
-		if caller.AgentName != req.Agent || caller.ProfileID != req.Profile {
+		if !agentinstance.ControlsInReach(req.Actor, req.Workspace, req.Profile) &&
+			(caller.AgentName != req.Agent || caller.ProfileID != req.Profile) {
 			return agentinstance.Instance{}, agentinstance.ErrForbidden
 		}
 		if caller.InstanceDepth >= 1 {
 			return agentinstance.Instance{}, agentinstance.ErrDepth
 		}
 		result.Depth = 1
-		policy, err = a.intersectCreateAuthority(ctx, req, caller.PermissionPolicy, policy)
+		policy, err = a.intersectCreateAuthority(ctx, req, caller, policy)
 		if err != nil {
 			return agentinstance.Instance{}, err
 		}
+	}
+	if result.Depth > 0 {
+		limits := store.CreatorLimits{Level: req.Actor.Level, WorkspaceAccess: req.Actor.WorkspaceAccess}
+		if limits.Level == "" {
+			limits.Level = string(compozyconfig.PermissionModeDenyAll)
+		}
+		raw, err := json.Marshal(limits)
+		if err != nil {
+			return agentinstance.Instance{}, err
+		}
+		result.CreatorLimits = string(raw)
+		result.GrantCeiling = workspaceaccess.NarrowGrant(definition.Grant, limits.WorkspaceAccess)
 	}
 	policy.MaterializedTools, policy.MaterializedMCPServers = false, false
 	encoded, err := json.Marshal(policy)
@@ -97,8 +117,12 @@ func (a *instanceAdmission) ResolveCreate(
 // Same-scope instances retain the caller's stored intent. Only a scope change
 // freezes live authority, so later source admission cannot widen cross-workspace reach.
 func (a *instanceAdmission) intersectCreateAuthority(
-	ctx context.Context, req agentinstance.CreateRequest, caller, definition store.SessionPermissionPolicy,
+	ctx context.Context,
+	req agentinstance.CreateRequest,
+	source agentinstance.Caller,
+	definition store.SessionPermissionPolicy,
 ) (store.SessionPermissionPolicy, error) {
+	caller := source.PermissionPolicy
 	ceiling := caller
 	if a.authority != nil {
 		var err error
@@ -107,7 +131,7 @@ func (a *instanceAdmission) intersectCreateAuthority(
 			return store.SessionPermissionPolicy{}, err
 		}
 	}
-	crossScope := req.Actor.WorkspaceID != req.Workspace
+	crossScope := req.Actor.WorkspaceID != req.Workspace || source.ProfileID != req.Profile
 	if crossScope {
 		caller = ceiling
 		caller.MCPServersMode, caller.ToolsMode = store.PermissionList, store.PermissionList
@@ -153,7 +177,7 @@ func (a *instanceAdmission) ResolveAdopt(
 	ctx context.Context,
 	req agentinstance.AdoptRequest,
 ) (agentinstance.Instance, error) {
-	if !req.Actor.Operator {
+	if !req.Actor.Operator || req.Actor.Kind == workspaceaccess.ActorRemoteAgent {
 		return agentinstance.Instance{}, agentinstance.ErrForbidden
 	}
 	info, policy, err := a.sessions.AdoptionSession(ctx, req.SessionID)
@@ -215,4 +239,25 @@ func (a *instanceAdmission) validateAdoptionAuthority(
 		return agentinstance.ErrWorkspaceAccessDenied
 	}
 	return nil
+}
+
+func remoteInstancePolicy(
+	ctx context.Context, actor workspaceaccess.ActorRef, policy store.SessionPermissionPolicy,
+) (store.SessionPermissionPolicy, error) {
+	remote := session.ActingRemoteCaller(ctx)
+	if remote == nil || !actor.InstanceControl || actor.SessionID != remote.SenderKey() {
+		return store.SessionPermissionPolicy{}, agentinstance.ErrForbidden
+	}
+	if remote.Ceiling.InstanceDepth != 0 {
+		return store.SessionPermissionPolicy{}, agentinstance.ErrDepth
+	}
+	if !agentinstance.CanLeavePlace(actor) {
+		return store.SessionPermissionPolicy{}, agentinstance.ErrForbidden
+	}
+	if remote.Ceiling.Tools != nil {
+		caller := policy
+		caller.ToolsMode, caller.Tools = store.PermissionList, *remote.Ceiling.Tools
+		policy = agentinstance.IntersectPermissions(caller, policy)
+	}
+	return policy, nil
 }

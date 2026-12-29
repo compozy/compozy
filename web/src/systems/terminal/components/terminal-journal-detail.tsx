@@ -15,6 +15,7 @@ import {
 import { terminalApprovalCopy, terminalExitCopy } from "../lib/terminal-copy";
 import { formatTerminalJournalClock } from "../lib/terminal-journal-clock";
 import { copyTerminalJournalCommand } from "../lib/terminal-journal-copy";
+import { terminalRemoteAgentLabel, type TerminalRemoteOwner } from "../lib/terminal-owner";
 import type { TerminalJournalEntry } from "../types";
 import { TerminalJournalConfidence } from "./terminal-journal-confidence";
 import { TerminalErrorHandoff } from "./terminal-error-handoff";
@@ -24,6 +25,8 @@ export interface TerminalJournalDetailProps {
   entry: TerminalJournalEntry;
   /** The zone of the reader, for the start time. */
   timeZone: string;
+  /** Set when an agent on another computer opened the terminal of this command. */
+  remoteOwner?: TerminalRemoteOwner;
   onClose: () => void;
   onOpenTerminal?: () => void;
   onCopyCommand?: (command: string) => void | Promise<void>;
@@ -45,6 +48,7 @@ function focusOnMount(element: HTMLElement | null): void {
 export function TerminalJournalDetail({
   entry,
   timeZone,
+  remoteOwner,
   onClose,
   onOpenTerminal,
   onCopyCommand,
@@ -141,6 +145,14 @@ export function TerminalJournalDetail({
           <PropertyRow label={m.terminal_ran_under({}, { locale })}>
             {entry.profile_name}
           </PropertyRow>
+          {remoteOwner ? (
+            <PropertyRow
+              data-testid="terminal-journal-opened-by"
+              label={m.terminal_opened_by({}, { locale })}
+            >
+              {terminalRemoteAgentLabel(remoteOwner, locale)}
+            </PropertyRow>
+          ) : null}
         </div>
 
         <TerminalJournalOutput outputBytes={entry.output_bytes} truncated={entry.truncated} />

@@ -30,7 +30,7 @@ const (
 
 // ProposalOperatorGuard rejects agent calls before an approval can suggest operator authority.
 func ProposalOperatorGuard(scope Scope, id ToolID) error {
-	if scope.Operator && scope.SessionID == "" {
+	if scope.HumanOperator() && scope.SessionID == "" {
 		return nil
 	}
 	code := proposalOperatorCode(id)

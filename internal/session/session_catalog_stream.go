@@ -69,6 +69,7 @@ func (s CatalogScope) matches(event CatalogEvent) bool {
 type CatalogEventName string
 
 const (
+	CatalogEventNameMessage              CatalogEventName = "session.message"
 	CatalogEventNameSide                 CatalogEventName = "session_side_changed"
 	CatalogEventNameChanged              CatalogEventName = "session_catalog_changed"
 	CatalogEventNameAttention            CatalogEventName = "session_attention_changed"
@@ -100,6 +101,7 @@ const (
 
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
 type CatalogEvent struct {
+	Message                  *store.SessionMessageReceipt `json:"-"`
 	DeletedSession           *Info
 	InstanceID               string
 	NameChanged              bool

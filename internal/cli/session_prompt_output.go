@@ -28,7 +28,12 @@ func sessionPromptCommandBundle(record SessionPromptRecord, target func() (strin
 	computer, selected := target()
 	if selected && computer != localComputer {
 		bundle.human = func() (string, error) {
-			return fmt.Sprintf("%s  %s  %s\n", prompt.TargetSessionID, computer, humanSessionState("active")), nil
+			summary := fmt.Sprintf("%s  %s  %s\n", prompt.TargetSessionID, computer, humanSessionState("active"))
+			if record.TargetMessageID == "" {
+				return summary, nil
+			}
+			details, err := renderHumanSectionResult("Prompt", record.promptRows())
+			return summary + details, err
 		}
 	}
 	return bundle
@@ -61,10 +66,15 @@ func sessionPromptBundle(record SessionPromptRecord) outputBundle {
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
-			return renderHumanSectionResult("Prompt", sessionPromptRows(record.Prompt))
+			return renderHumanSectionResult("Prompt", record.promptRows())
 		},
 		toon: func() (string, error) {
-			return renderToonObject("prompt", sessionPromptFields(), sessionPromptValues(record.Prompt)), nil
+			fields, values := sessionPromptFields(), sessionPromptValues(record.Prompt)
+			if record.TargetMessageID != "" {
+				fields = append(fields, "target_message_id", "target_idempotency_key")
+				values = append(values, record.TargetMessageID, record.TargetIdempotencyKey)
+			}
+			return renderToonObject("prompt", fields, values), nil
 		},
 	}
 }
@@ -131,6 +141,15 @@ func goalCommandValues(prompt SessionPromptResultRecord, result contract.GoalCom
 	values[9] = prompt.MessageID
 	values[10] = prompt.IdempotencyKey
 	return values
+}
+
+func (record *SessionPromptRecord) promptRows() []keyValue {
+	rows := sessionPromptRows(record.Prompt)
+	if record.TargetMessageID != "" {
+		rows = append(rows, keyValue{Label: "Target Message ID", Value: record.TargetMessageID},
+			keyValue{Label: "Target Idempotency Key", Value: record.TargetIdempotencyKey})
+	}
+	return rows
 }
 
 func sessionPromptRows(result SessionPromptResultRecord) []keyValue {

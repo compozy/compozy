@@ -19,6 +19,7 @@
     "session_board_child_sessions_of_value": "Sessões filhas de {value}",
     "session_board_list": "Lista",
     "session_board_kanban": "Kanban",
+    "session_board_map": "Mapa",
     "session_board_session_view_label_detail1": "Visualização de sessões: {label}{detail1}",
     "session_board_session_view": "Visualização de sessões",
     "session_board_nothing_needs_you": "Nada precisa de você",

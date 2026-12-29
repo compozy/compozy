@@ -3,11 +3,10 @@ import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
-import { AgentAvatar, Empty, PillGroup, SearchInput, useTopbarSlot } from "@compozy/ui";
+import { Empty, PillGroup, SearchInput, useTopbarSlot } from "@compozy/ui";
 
-import { agentAvatarAppearance, humanizeAgentSlug } from "@/systems/agent";
+import { AgentMark, humanizeAgentSlug, useAgentIdentityResolverView } from "@/systems/agent";
 import { ActivitySwitch } from "@/systems/cases";
-import { profileSpriteUrl } from "@/systems/profiles";
 
 import { useActivityPage } from "../../hooks/use-activity-page";
 import type { ActivityFilter } from "../../lib/activity-view";
@@ -29,27 +28,26 @@ const FILTERS = (locale: Locale): { value: ActivityFilter; label: string }[] => 
   },
 ];
 
-function agentMark(name: string, size: number) {
-  const label = humanizeAgentSlug(name);
-  return {
-    label,
-    avatar: (
-      <AgentAvatar
-        appearance={agentAvatarAppearance(undefined, name)}
-        label={label}
-        quietIdle
-        size={size}
-        spriteUrl={profileSpriteUrl}
-        surfaceClassName="ring-card"
-      />
-    ),
-  };
-}
-
 export function ActivityPage({ onBack }: { onBack: () => void }) {
   const locale = useLocale();
 
   const page = useActivityPage();
+  const identityOf = useAgentIdentityResolverView();
+  const agentMark = (name: string, size: number) => {
+    const label = humanizeAgentSlug(name);
+    return {
+      label,
+      avatar: (
+        <AgentMark
+          appearance={identityOf(name).appearance}
+          label={label}
+          quietIdle
+          size={size}
+          surfaceClassName="ring-card"
+        />
+      ),
+    };
+  };
 
   useTopbarSlot({
     crumb: m.dashboard_activity({}, { locale }),

@@ -4,6 +4,7 @@ import * as composerMessages from "@compozy/i18n/messages/composer";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector } from "@xstate/store-react";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import { useSessionRightRegion } from "@/systems/session-panels/right-region";
 
 import {
@@ -73,6 +74,8 @@ export interface UseSessionQuestionnaireOptions {
   clarification: ClarificationPending;
   sessionId: string;
   workspaceId: string;
+  /** Computer of the session. Absent: the computer of the window. */
+  computerId?: ComputerId;
   /** Document shortcuts listen only on the focused session's own surface. */
   enabled?: boolean;
   /** The surface can open the session's Questions panel. */
@@ -88,18 +91,19 @@ export function useSessionQuestionnaire({
   clarification,
   sessionId,
   workspaceId,
+  computerId,
   enabled = true,
   panelAvailable = true,
   onResolved,
 }: UseSessionQuestionnaireOptions) {
   const locale = useLocale();
 
-  const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
+  const answerMutation = useAnswerSessionClarification(workspaceId, sessionId, computerId);
   const region = useSessionRightRegion(panelAvailable ? sessionId : "");
   const questionnaire = questionnaireFromPending(clarification);
   const requestId = questionnaire.requestId;
-  const isSending = useClarificationSendGuard(workspaceId, sessionId);
-  const submission = useClarificationSubmission(workspaceId, sessionId, requestId);
+  const isSending = useClarificationSendGuard(workspaceId, sessionId, computerId);
+  const submission = useClarificationSubmission(workspaceId, sessionId, requestId, computerId);
   const panelOpen = panelAvailable && region.value.kind === "questions";
   const closure = useSelector(
     sessionQuestionnaireStore,

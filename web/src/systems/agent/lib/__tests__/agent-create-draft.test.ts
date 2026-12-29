@@ -1,8 +1,10 @@
+import { AGENT_CHARACTER_IDS } from "@compozy/client-core/identity";
 import { describe, expect, it } from "vitest";
 
 import type { RuntimeProviderOption } from "@/systems/runtime";
 
 import {
+  agentCreateAppearance,
   buildCreateAgentParams,
   buildDraftFromAgentPayload,
   buildDuplicateAgentParams,
@@ -16,6 +18,7 @@ import {
   withAutoAvatarColor,
   type AgentIdentityPatch,
 } from "../agent-create-identity";
+import { appearanceToSave, type LooksInUse } from "../agent-look-model";
 import type { AgentPayload } from "../../types";
 
 const providerOptions: readonly RuntimeProviderOption[] = [{ id: "codex", name: "Codex" }];
@@ -194,6 +197,100 @@ describe("agent-create-draft disclosure tiers", () => {
   });
 });
 
+// Invariant: a new agent gets a head that no other agent of the profile has while there is one, and
+// only an always-on agent has a body. The head and the body never change each other.
+describe("the look of a new agent", () => {
+  const wearing = (characters: readonly string[]): LooksInUse =>
+    characters.map((character, at) => ({
+      name: `agent-${at}`,
+      label: `Agent ${at}`,
+      appearance: { avatar: "character", character } as LooksInUse[number]["appearance"],
+    }));
+  const all = [...AGENT_CHARACTER_IDS];
+  const draft = (overrides: Partial<AgentCreateDialogDraft> = {}) => ({
+    ...baseDraft(""),
+    ...overrides,
+  });
+
+  it.each([0, 0.4, 0.999])("Should start with the one free head from the chance %d", lookChance => {
+    const inUse = wearing(all.filter(id => id !== "people/chef"));
+    expect(agentCreateAppearance(draft({ lookChance }), inUse)).toEqual({
+      avatar: "character",
+      character: "people/chef",
+    });
+  });
+
+  it("Should start with the least used head when every head is in use", () => {
+    const inUse = wearing([...all, ...all.filter(id => id !== "gadgets/cog")]);
+    expect(agentCreateAppearance(draft({ lookChance: 0.2 }), inUse)).toMatchObject({
+      character: "gadgets/cog",
+    });
+  });
+
+  it("Should keep its head when it is in the list itself", () => {
+    const first = agentCreateAppearance(draft({ lookChance: 0.5 }));
+    const inUse = [{ name: "release-captain", label: "Release Captain", appearance: first }];
+    expect(agentCreateAppearance(draft({ lookChance: 0.5 }), inUse)).toEqual(first);
+  });
+
+  it("Should send a body only for an always-on agent, and no color that nobody picked", () => {
+    const sent = (kind: AgentCreateDialogDraft["kind"]) =>
+      buildCreateAgentParams(draft({ kind, lookChance: 0.3 }), null, context, ["#2aa8a8"])?.agent
+        .appearance;
+    const onDemand = sent("on_demand");
+    expect(onDemand).toEqual({
+      version: 1,
+      avatar: "character",
+      character: expect.stringContaining("/"),
+    });
+    expect(sent("always_on")).toEqual({
+      ...onDemand,
+      body: { id: expect.stringMatching(/^(outfits|rides|odd)\//u) },
+    });
+  });
+
+  it("Should keep a picked head on the first body, and a picked body on its head", () => {
+    const head = { avatar: "emoji", emoji: "🦊", color: "#e5484d" } as const;
+    const first = agentCreateAppearance(draft({ kind: "always_on", appearance: head }));
+    expect(first).toEqual({ ...head, body: { id: expect.any(String) } });
+    const picked = { ...head, body: { id: "odd/pot", color: "#2aa8a8" } } as const;
+    expect(agentCreateAppearance(draft({ kind: "always_on", appearance: picked }))).toEqual(picked);
+  });
+});
+
+// Invariant: a save changes only the part of the look that the person changed. The other part goes
+// back as the daemon gave it.
+describe("the look of an agent that exists", () => {
+  const head = { avatar: "generated", seed: "triage", generation: 1, color: "#7c5cff" } as const;
+  const agent = (stored: object | undefined, kind = "always_on") =>
+    ({
+      name: "triage",
+      kind,
+      appearance: stored,
+      resolved_appearance: { version: 1, ...head, body: { id: "odd/crab" } },
+    }) as unknown as AgentPayload;
+  const bolt = { avatar: "character", character: "robots/bolt" } as const;
+
+  it("Should send a new body with the head and the color that the agent has", () => {
+    const next = { avatar: "generated", seed: "triage", body: { id: "rides/duck" } } as const;
+    expect(appearanceToSave(agent(undefined), next)).toEqual({
+      ...head,
+      body: { id: "rides/duck" },
+    });
+  });
+
+  it("Should send a new head with the saved body, and leave out a body that comes from the name", () => {
+    const next = { ...bolt, body: { id: "odd/crab" } } as const;
+    expect(appearanceToSave(agent({ ...head, body: { id: "odd/crab" } }), next)).toEqual(next);
+    expect(appearanceToSave(agent(head), next)).toEqual(bolt);
+  });
+
+  it("Should never send a body for an on-demand agent", () => {
+    const next = { ...bolt, body: { id: "rides/duck" } } as const;
+    expect(appearanceToSave(agent(head, "on_demand"), next)).toEqual(bolt);
+  });
+});
+
 describe("duplicate draft mapping", () => {
   const source: AgentPayload = {
     label: "Release Captain",
@@ -250,6 +347,29 @@ describe("duplicate draft mapping", () => {
       },
     });
     expect(params).not.toHaveProperty("agent");
+  });
+
+  it("Should send the look of the copy only when it is another one", () => {
+    const appearance = {
+      version: 1,
+      avatar: "character",
+      character: "robots/bolt",
+      body: { id: "rides/duck" },
+    };
+    const crew: AgentPayload = { ...source, kind: "always_on", appearance };
+    const draft = { ...buildDraftFromAgentPayload(crew, true), name: "release-captain-copy" };
+    const workspaceContext = { ...context, hasActiveWorkspace: true };
+    const overridesOf = (patch: Partial<AgentCreateDialogDraft>) =>
+      buildDuplicateAgentParams(crew, { ...draft, ...patch }, "ws_alpha", workspaceContext)
+        ?.overrides;
+
+    expect(overridesOf({})).toBeUndefined();
+    const next = {
+      avatar: "character",
+      character: "robots/bolt",
+      body: { id: "odd/pot" },
+    } as const;
+    expect(overridesOf({ appearance: next })).toEqual({ appearance: { version: 1, ...next } });
   });
 
   it("Should include changed typed ACP selections in duplicate overrides", () => {
@@ -310,6 +430,7 @@ describe("duplicate draft mapping", () => {
 
 // Invariant: every face the profile header's avatar editor saves goes out with `version: 1`
 // and a `#rrggbb` color, the block `ValidateAgentAppearance` in internal/config accepts (#1204).
+// Only a character can go out without a color.
 describe("profile identity patch mapping", () => {
   const colors = ["#2aa8a8", "#e5484d"];
   const saved = (appearance: AgentIdentityPatch["appearance"]) =>
@@ -335,6 +456,8 @@ describe("profile identity patch mapping", () => {
     [{ avatar: "icon", icon: "radar", color: "#2aa8a8" }],
     [{ avatar: "emoji", emoji: "🦊", color: "#e5484d" }],
     [{ avatar: "icon", icon: "radar", color: "#2aa8a8", background: "none" }],
+    [{ avatar: "character", character: "robots/bolt" }],
+    [{ avatar: "character", character: "robots/bolt", color: "#e5484d", body: { id: "odd/pot" } }],
   ] as const)("Should keep a picked face and version it: %o", appearance => {
     expect(saved(appearance as AgentIdentityPatch["appearance"])).toEqual({
       version: 1,

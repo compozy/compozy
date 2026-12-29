@@ -81,6 +81,8 @@ type SpawnOpts struct {
 	subagentSlotReserved bool
 }
 
+const workspacePathsPermission = "workspace_paths"
+
 type permissionCategory struct {
 	name   string
 	values func(store.SessionPermissionPolicy) []string
@@ -90,7 +92,10 @@ var knownPermissionCategories = []permissionCategory{
 	{name: "tools", values: func(p store.SessionPermissionPolicy) []string { return p.Tools }},
 	{name: "skills", values: func(p store.SessionPermissionPolicy) []string { return p.Skills }},
 	{name: "mcp_servers", values: func(p store.SessionPermissionPolicy) []string { return p.MCPServers }},
-	{name: "workspace_paths", values: func(p store.SessionPermissionPolicy) []string { return p.WorkspacePaths }},
+	{
+		name:   workspacePathsPermission,
+		values: func(p store.SessionPermissionPolicy) []string { return p.WorkspacePaths },
+	},
 }
 
 // Spawn creates a bounded child session after enforcing lineage, TTL, caps,
@@ -387,7 +392,7 @@ func (m *Manager) authorizeSpawnWorkspace(ctx context.Context, parent *Info, tar
 		if policy == nil {
 			return spawnWorkspaceAccessDenied(targetWorkspaceID, parentWorkspaceID)
 		}
-		decision, authorizeErr := policy.Authorize(ctx, workspaceaccess.Request{
+		decision, authorizeErr := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 			Actor: workspaceaccess.ActorRef{
 				Kind:        workspaceaccess.ActorAgentSession,
 				SessionID:   strings.TrimSpace(parent.ID),

@@ -15,13 +15,21 @@ func (n *daemonNativeTools) terminalWrite(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalWriteInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{id: terminalpkg.ID(input.TerminalID)},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
+	if scope.RemoteCaller != nil && input.Credential != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, credential.ErrRemoteUnsupported)
 	}
 	if (input.Data == nil) == (input.Credential == nil) || (input.Data != nil && *input.Data == "") {
 		return toolspkg.ToolResult{}, nativeRequiredInputError(req.ToolID, "data or credential")
@@ -51,13 +59,18 @@ func (n *daemonNativeTools) terminalRead(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalReadInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{id: terminalpkg.ID(input.TerminalID)},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	sinceSeq, err := parseNativeTerminalSequence(req.ToolID, input.SinceSeq)
 	if err != nil {
@@ -108,13 +121,18 @@ func (n *daemonNativeTools) terminalWait(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalWaitInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{id: terminalpkg.ID(input.TerminalID)},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	handle, err := manager.Handle(ctx, workspaceID, actor.ProfileID, terminalpkg.ID(input.TerminalID))
 	if err != nil {
@@ -134,13 +152,18 @@ func (n *daemonNativeTools) terminalSignal(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	manager, actor, workspaceID, err := n.nativeTerminalContext(ctx, scope, req)
-	if err != nil {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
-	}
 	var input terminalSignalInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	manager, actor, workspaceID, err := n.nativeTerminalContext(
+		ctx,
+		scope,
+		req,
+		nativeTerminalTarget{id: terminalpkg.ID(input.TerminalID)},
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	handle, err := manager.Handle(ctx, workspaceID, actor.ProfileID, terminalpkg.ID(input.TerminalID))
 	if err == nil {

@@ -11,9 +11,12 @@ func controllerComputerDescriptors() []toolspkg.Descriptor {
 		controllerComputerDescriptor(
 			toolspkg.ToolIDComputerList,
 			"List computers",
-			"List added computers on this controller and its local execution settings.",
+			"List linked computers and local execution settings. On supported tools, set computer to a linked name or ID. "+
+				"Omit computer for local calls. For computer_not_found, select a listed name. "+
+				"For computer_not_added, use compozy__computer_add with operator authorization. "+
+				"For computer_update_required, ask the operator to update the destination.",
 			emptyInputSchema,
-			`{"type":"object","required":["computers","local"],"properties":{"computers":{"type":"array","items":`+computerStatusOutput+`},"local":{"type":"object","required":["run_agents","load_balancing","load_balancing_weight"],"properties":{"run_agents":{"type":"boolean"},"load_balancing":{"type":"boolean"},"load_balancing_weight":{"type":"integer"}}}}}`,
+			computerListOutput,
 			toolspkg.RiskRead,
 		),
 		controllerComputerDescriptor(
@@ -123,9 +126,18 @@ const accountDeviceOutput = `{"type":"object","required":["id","name","kind","ad
 	"properties":{"id":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string"},"admin":{"type":"boolean"},
 	"last_seen_at":{"type":"string","format":"date-time"},"this_device":{"type":"boolean"}}}`
 
+const computerIdentityProperties = `"id":{"type":"string"},"name":{"type":"string"},
+	"platform":{"type":"string"},"version":{"type":"string"},"device_kind":{"type":"string"},"model":{"type":"string"}`
+
+const computerListOutput = `{"type":"object","required":["computers","local"],"properties":{
+	"computers":{"type":"array","items":` + computerStatusOutput + `},
+	"local":{"type":"object","required":["run_agents","load_balancing","load_balancing_weight"],
+	"properties":{` + computerIdentityProperties + `,"run_agents":{"type":"boolean"},
+	"load_balancing":{"type":"boolean"},"load_balancing_weight":{"type":"integer"}}}}}`
+
 const computerStatusOutput = `{"type":"object",
 	"required":["id","name","status","enabled","load_balancing_weight","routes","scopes"],
-	"properties":{"id":{"type":"string"},"name":{"type":"string"},"status":{"type":"string"},"enabled":{"type":"boolean"},
+	"properties":{` + computerIdentityProperties + `,"status":{"type":"string"},"enabled":{"type":"boolean"},
 	"load_balancing_weight":{"type":"integer"},"routes":{"type":"array","items":{"type":"object"}},
 	"scopes":{"type":["array","null"],"items":{"type":"string"}}}}`
 

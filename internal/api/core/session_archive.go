@@ -84,7 +84,7 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 }
 
 func (h *BaseHandlers) respondArchivedSession(c *gin.Context, info *session.Info) {
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
+	payload, err := h.sessionPayloadForCaller(c, info, false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

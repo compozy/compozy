@@ -101,6 +101,9 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 	}
 	payload.Derivation = sessionDerivationPayload(info)
 	payload.ParentTitle = info.ParentTitle
+	if info.StartedBy.Kind != "" {
+		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
+	}
 	payload.TreeParentSessionID = info.TreeParentSessionID
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
@@ -168,7 +171,18 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 				ChoiceDescriptions: item.ChoiceDescriptions,
 			})
 		}
+		var reach store.PendingReach
+		if value.Payload.Reach != nil {
+			reach = *value.Payload.Reach
+		}
+		var action store.PendingActionInput
+		if value.Payload.Input != nil {
+			action = *value.Payload.Input
+		}
 		result = append(result, contract.PendingInteractionPayload{
+			Agent: reach.Agent, Place: reach.Place,
+			Action: action.Fields, ActionComplete: action.Complete, ActionHiddenFields: action.Hidden,
+			Resource:           value.Payload.Resource,
 			Questions:          questions,
 			InteractionID:      strings.TrimSpace(value.InteractionID),
 			SessionID:          strings.TrimSpace(value.SessionID),
@@ -191,6 +205,7 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 			ResolvedAt:         cloneTimePtr(value.ResolvedAt),
 			Resolution:         strings.TrimSpace(value.Resolution),
 			ResolvedBy:         strings.TrimSpace(value.ResolvedBy),
+			Resolver:           value.Payload.Resolver,
 		})
 	}
 	return result

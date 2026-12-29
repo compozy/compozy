@@ -1,4 +1,5 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import type { ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { SessionApiError } from "../adapters/session-api-errors";
@@ -57,13 +58,16 @@ export function useSideChatLifecycle({
   workspaceId,
   parentSessionId,
   profile,
+  computerId: ownerComputerId,
 }: {
   workspaceId: string;
   parentSessionId: string;
   profile: string;
+  /** Computer of the session. Absent: the computer of the window. */
+  computerId?: ComputerId;
 }) {
   const queryClient = useQueryClient();
-  const computerId = useCurrentComputerId();
+  const computerId = useCurrentComputerId(ownerComputerId);
   const keys = sessionKeys.forComputer(computerId);
   const reread = (sideId: string) => {
     void queryClient.invalidateQueries({

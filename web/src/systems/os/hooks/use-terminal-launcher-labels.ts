@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 
-import type { SessionTerminal } from "@/systems/terminal";
+import { terminalSessionOwner, type SessionTerminal } from "@/systems/terminal";
 import { workspaceBadgeIdentity } from "@/systems/workspace";
 
 import type { TerminalLauncherDestination } from "../lib/terminal-launcher-model";
@@ -27,10 +27,10 @@ export function useTerminalLauncherLabels({
   /** The title of a session, or its project while the session is not loaded. */
   const sessionTitleOf = (sessionId: string, workspaceId: string) =>
     sessionTitles.get(sessionId) ?? projectName(workspaceId);
-  const ownerTitleOf = ({ terminal }: SessionTerminal) =>
-    terminal.owner
-      ? sessionTitleOf(terminal.owner.home_session_id, terminal.workspace_id)
-      : undefined;
+  const ownerTitleOf = ({ terminal }: SessionTerminal) => {
+    const owner = terminalSessionOwner(terminal);
+    return owner ? sessionTitleOf(owner.home_session_id, terminal.workspace_id) : undefined;
+  };
   const labeled = ({ terminal }: SessionTerminal, place: string | undefined) =>
     withProfile ? [terminal.profile_name, place].filter(Boolean).join(" · ") : place;
   /** Where a terminal is, below a heading that already names its session. */

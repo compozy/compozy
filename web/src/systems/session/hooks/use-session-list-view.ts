@@ -39,6 +39,7 @@ import { useSessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 import { useSessionListPinnedRead } from "./use-session-list-pinned-read";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 import { useSessionListLabelRead } from "./use-session-list-label-read";
+import { useSessionWindowSearch } from "./use-session-window-filters";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
@@ -151,6 +152,17 @@ function resolveSessionListReadParams(input: {
   };
 }
 
+/** The search of the caller, of the window, or of this list alone. */
+function useListSearch({ search, sharesSearch }: UseSessionListViewOptions) {
+  const shared = useSessionWindowSearch();
+  const { draftValue, committedValue, setDraftValue } = useDebouncedInput({
+    externalValue: sharesSearch ? shared.search : "",
+    onCommit: sharesSearch ? shared.setSearch : () => undefined,
+  });
+  if (search !== undefined) return { search, remoteSearch: search, setSearch: undefined };
+  return { search: draftValue, remoteSearch: committedValue, setSearch: setDraftValue };
+}
+
 /**
  * View model behind every session list: the topbar breadth and profile lens,
  * the window's order and grouping (shared with its Kanban), and either one flat catalog or
@@ -163,14 +175,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   const { registeredWorkspaces: localWorkspaces, dataScope } = useActiveWorkspace();
   const profile = useProfileReadScope();
   const sidebar = useSessionSidebarState();
-  const {
-    draftValue: localSearch,
-    committedValue: localRemoteSearch,
-    setDraftValue: setLocalSearch,
-  } = useDebouncedInput({ externalValue: "", onCommit: () => undefined });
-  const search = options.search ?? localSearch;
-  const remoteSearch = options.search ?? localRemoteSearch;
-  const setSearch = options.search === undefined ? setLocalSearch : undefined;
+  const { search, remoteSearch, setSearch } = useListSearch(options);
   const axes = listReadAxes(options, localWorkspaces, dataScope, profile, preferences);
   const {
     computerId,

@@ -62,8 +62,11 @@ func (n *daemonNativeTools) sessionStop(
 	if err := n.prepareSessionProcessPolicy(ctx, req.ToolID, input.Processes); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	ctx = session.WithActingSession(ctx, scope.SessionID)
+	ctx = session.WithToolActor(ctx, scope)
 	detail := "native session_stop requested by " + strings.TrimSpace(scope.SessionID)
+	if remote := scope.RemoteCaller; remote != nil {
+		detail = "native session_stop requested by remote session " + remote.SessionID
+	}
 	if input.Wait == nil {
 		return toolspkg.ToolResult{}, nativeCommandInvalidInputError(req.ToolID, "set wait to true or false")
 	}
@@ -103,19 +106,26 @@ func (n *daemonNativeTools) sessionStop(
 			StopCause: session.CauseUserRequested.String(), Escalated: info.StopEscalated,
 		}, "stopping")
 	}
+	return n.awaitSessionStop(ctx, manager, req.ToolID, target, info, input.Processes)
+}
+
+func (n *daemonNativeTools) awaitSessionStop(
+	ctx context.Context, manager nativeSessionStopper, id toolspkg.ToolID, target string,
+	info *session.Info, processes contract.SessionProcessPolicy,
+) (toolspkg.ToolResult, error) {
 	// Accepted stop and explicit cleanup outlive cancellation of the calling turn.
-	if input.Processes == contract.SessionProcessesTerminate {
+	if processes == contract.SessionProcessesTerminate {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 	}
 	outcome, err := manager.AwaitStopped(ctx, target)
 	if err != nil && !errors.Is(err, session.ErrStopVerificationFailed) {
-		n.continueSessionProcessCleanup(target, input.Processes, err)
-		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
+		n.continueSessionProcessCleanup(target, processes, err)
+		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(id, err)
 	}
 	if outcome.Verified {
-		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
+		if err := n.finishSessionProcessPolicy(ctx, processes, info); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}

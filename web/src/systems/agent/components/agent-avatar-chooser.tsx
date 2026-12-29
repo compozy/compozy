@@ -1,246 +1,265 @@
-import { type Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/agent";
+/**
+ * The look chooser of an agent: its head and, for an always-on agent, its body. Both parts have the
+ * same steps, and no part changes the other one. Each pick applies at once, and the owner of the
+ * agent keeps the picks.
+ */
+import type { AgentAvatarAppearance } from "@compozy/client-core/identity";
+import * as m from "@compozy/i18n/messages/agent_looks";
 import { useLocale } from "@compozy/i18n/react";
-import { Dices } from "@compozy/ui/icons";
-import { useState } from "react";
-
 import {
   Button,
-  PillGroup,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  SymbolPicker,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   cn,
-  identitySurfaceFor,
-  type AgentAvatarAppearance,
-  type SymbolValue,
+  dialogShellClass,
 } from "@compozy/ui";
+import { AgentHead } from "@compozy/ui/agent-looks";
+import { Dices, X } from "@compozy/ui/icons";
+import { useState, type ReactNode } from "react";
 
-import {
-  PROFILE_EMOJIBASE_URL,
-  profileIdentitySwatches,
-  profileSpriteUrl,
-  useProfileIconCatalog,
-} from "@/systems/profiles";
-import { useThemePreference } from "@/systems/theme";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { profileSpriteUrl } from "@/systems/profiles";
 
-import { nextAgentAvatarSeed } from "../lib/agent-avatar-seed";
-import {
-  agentSymbolAppearance,
-  agentSymbolBackgroundOf,
-  agentSymbolOf,
-} from "../lib/agent-symbol-appearance";
-import { AgentMark } from "./agent-mark";
+import { agentAvatarColors } from "../lib/agent-avatar-colors";
+import { drawnLook } from "../lib/agent-create-identity";
+import { NO_LOOKS, randomAppearance, withHead, type LooksInUse } from "../lib/agent-look-model";
+import { LazyBodyPart, LazyBodyWord } from "./agent-look/body-lazy";
+import { HeadPart } from "./agent-look/head-part";
+import { LookFigure } from "./agent-look/look-figure";
+import type { LookPose } from "./agent-look/look-poses";
+import { LookPreview } from "./agent-look/look-preview";
+import { headName } from "./agent-look/look-words";
 
-const HERO = 112;
-const FACE = 92;
-const SHUFFLE_PICKS = 6;
-const SYMBOL_COLOR = "#2aa8a8";
+const PHONE = "(max-width: 760px)";
+const TAB_HEAD = 28;
+const TAB_BODY = 38;
+const PART =
+  "flex min-w-0 flex-col gap-4 p-4 min-[761px]:min-h-0 min-[761px]:overflow-y-auto min-[761px]:px-5";
+type ChooserPart = "head" | "body";
 
-type Mode = "generated" | "symbol";
-
-const MODE_ITEMS = (locale: Locale) => [
-  {
-    value: "generated" as const,
-    get label() {
-      return m.agent_character({}, { locale });
-    },
-  },
-  {
-    value: "symbol" as const,
-    get label() {
-      return m.agent_icon_or_emoji({}, { locale });
-    },
-  },
-];
-
-function seedOf(appearance: AgentAvatarAppearance) {
-  return appearance.avatar === "generated" ? appearance.seed : "new-agent";
-}
-
-function generated(seed: string, color: string | undefined): AgentAvatarAppearance {
-  return { avatar: "generated", seed, generation: 1, ...(color ? { color } : {}) };
-}
-
-function CharacterPane({
-  appearance,
-  name,
-  onChange,
-}: {
+export interface AgentAvatarChooserProps {
   appearance: AgentAvatarAppearance;
-  name: string;
   onChange: (next: AgentAvatarAppearance) => void;
-}) {
-  const locale = useLocale();
+  /** Only an always-on agent has a body. */
+  alwaysOn: boolean;
+  /** The name of the agent on the screen. It is empty for a new agent without one. */
+  label: string;
+  /** Its slug: the seed of its blobs, and of its body when it never chose one. */
+  name: string;
+  /** The looks of the other agents of the profile. */
+  inUse?: LooksInUse;
+}
 
-  const seed = seedOf(appearance);
-  const { color } = appearance;
-  const picks = Array.from({ length: SHUFFLE_PICKS }, (_, index) => `${seed}.${index}`);
+/** One part, with its picture and its pick of now, so both parts are always in view. */
+function PartTab({
+  part,
+  word,
+  pick,
+  picture,
+}: {
+  part: ChooserPart;
+  word: string;
+  pick: ReactNode;
+  picture: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-3 gap-2">
-        {picks.map(pick => (
-          <button
-            aria-label={m.agent_pick_this_face_for_value(
-              { value: name || m.agent_your_agent({}, { locale }) },
-              { locale }
-            )}
-            className="grid h-20 place-items-center rounded-md bg-sunken outline-none hover:bg-hover focus-visible:shadow-focus-ring"
-            key={pick}
-            onClick={() => onChange(generated(pick, color))}
-            type="button"
-          >
-            <AgentMark
-              appearance={generated(pick, color)}
-              label={name || m.agent_new_agent({}, { locale })}
-              quietIdle
-              size={52}
-            />
-          </button>
-        ))}
-      </div>
-      <Button
-        onClick={() => onChange(generated(nextAgentAvatarSeed(seed), color))}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        <Dices aria-hidden="true" />
-        {m.agent_show_me_more({}, { locale })}
-      </Button>
-      <fieldset className="flex flex-wrap items-center justify-between gap-1">
-        <legend className="sr-only">{m.agent_color({}, { locale })}</legend>
-        <Button
-          aria-pressed={color === undefined}
-          onClick={() => onChange(generated(seed, undefined))}
-          size="xs"
-          type="button"
-          variant={color === undefined ? "secondary" : "ghost"}
-        >
-          {m.agent_auto({}, { locale })}
-        </Button>
-        {profileIdentitySwatches(locale).map(swatch => (
-          <button
-            aria-label={swatch.label}
-            aria-pressed={color === swatch.value}
-            className={cn(
-              "size-5 rounded-full outline-none focus-visible:shadow-focus-ring",
-              color === swatch.value && "ring-2 ring-fg ring-offset-2 ring-offset-popover"
-            )}
-            key={swatch.value}
-            onClick={() => onChange(generated(seed, swatch.value))}
-            style={{ backgroundColor: swatch.value }}
-            type="button"
-          />
-        ))}
-      </fieldset>
-    </div>
+    <TabsTrigger className="h-14 min-w-0 justify-center px-3" value={part}>
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center">
+          {picture}
+        </span>
+        <span className="flex min-w-0 flex-col items-start text-left leading-tight">
+          <span>{word}</span>
+          <span className="max-w-full truncate text-meta font-normal text-muted-foreground">
+            {pick}
+          </span>
+        </span>
+      </span>
+    </TabsTrigger>
   );
 }
 
-function SymbolPane({
+/** The panel, without a host. It remembers the look that it opened with. */
+function ChooserPanel({
   appearance,
   onChange,
-}: {
-  appearance: AgentAvatarAppearance;
-  onChange: (next: AgentAvatarAppearance) => void;
-}) {
+  alwaysOn,
+  label,
+  name,
+  inUse = NO_LOOKS,
+}: AgentAvatarChooserProps) {
   const locale = useLocale();
-  const { resolvedTheme } = useThemePreference();
-  const catalog = useProfileIconCatalog();
-  const color = appearance.color ?? SYMBOL_COLOR;
-  const symbol = agentSymbolOf(appearance);
-  const background = agentSymbolBackgroundOf(appearance);
-  const commit = (next: SymbolValue, nextColor: string, nextBackground = background) =>
-    onChange(agentSymbolAppearance(next, nextColor, nextBackground));
-  return (
-    <SymbolPicker
-      color={color}
-      emojibaseUrl={PROFILE_EMOJIBASE_URL}
-      icons={catalog.icons}
-      iconsLoading={catalog.loading}
-      background={background}
-      onBackgroundChange={next => commit(symbol, color, next)}
-      onColorChange={next => commit(symbol, next)}
-      onSymbolChange={next => commit(next, color)}
-      spriteUrl={profileSpriteUrl}
-      surface={identitySurfaceFor(resolvedTheme)}
-      swatches={profileIdentitySwatches(locale)}
-      symbol={symbol}
+  const phone = useMediaQuery(PHONE);
+  const [opening] = useState(() => appearance);
+  const [part, setPart] = useState<ChooserPart>("head");
+  const [pose, setPose] = useState<LookPose["pose"]>("wait");
+  const [roll, setRoll] = useState(0);
+  const shown = drawnLook(appearance, opening, agentAvatarColors());
+
+  const preview = (
+    <LookPreview
+      alwaysOn={alwaysOn}
+      appearance={shown}
+      label={label}
+      name={name}
+      onPose={setPose}
+      phone={phone}
+      pose={pose}
+      roll={roll}
     />
   );
-}
-
-/** The big avatar: click to change it, or press the dice to get a different face right away. */
-export function AgentAvatarChooser({
-  appearance,
-  name,
-  onChange,
-}: {
-  appearance: AgentAvatarAppearance;
-  name: string;
-  onChange: (next: AgentAvatarAppearance) => void;
-}) {
-  const locale = useLocale();
-
-  const [mode, setMode] = useState<Mode>(
-    appearance.avatar === "generated" ? "generated" : "symbol"
+  const head = (
+    <HeadPart
+      inUse={inUse}
+      look={appearance}
+      name={name}
+      onLook={next => onChange(withHead(appearance, next))}
+    />
+  );
+  const parts = alwaysOn ? (
+    <TabsList
+      aria-label={m.agent_looks_chooser_part({}, { locale })}
+      className="grid w-full grid-cols-2 gap-0 bg-popover data-[orientation=horizontal]:overflow-visible"
+    >
+      <PartTab
+        part="head"
+        pick={headName(appearance, locale)}
+        picture={<AgentHead look={shown} size={TAB_HEAD} spriteUrl={profileSpriteUrl} />}
+        word={m.agent_looks_chooser_head({}, { locale })}
+      />
+      <PartTab
+        part="body"
+        pick={<LazyBodyWord appearance={appearance} name={name} />}
+        picture={<LookFigure alwaysOn appearance={shown} name={name} size={TAB_BODY} still />}
+        word={m.agent_looks_chooser_body({}, { locale })}
+      />
+    </TabsList>
+  ) : null;
+  const steps = alwaysOn ? (
+    <>
+      {/* The head keeps its place: a page of new blobs is not lost on a visit to the body. */}
+      <TabsContent className={cn(PART, part !== "head" && "hidden")} keepMounted value="head">
+        {head}
+      </TabsContent>
+      <TabsContent className={PART} value="body">
+        <LazyBodyPart
+          appearance={shown}
+          name={name}
+          // It draws the shown head. The head of now stays as it is.
+          onChange={next => onChange(withHead(next, appearance))}
+          phone={phone}
+        />
+      </TabsContent>
+    </>
+  ) : (
+    <div className={PART}>{head}</div>
+  );
+  const frame = cn(
+    "min-h-0 gap-0",
+    phone
+      ? "block overflow-x-hidden overflow-y-auto overscroll-contain"
+      : "grid grid-cols-[17.5rem_minmax(0,1fr)]"
+  );
+  const content = phone ? (
+    <>
+      <div className="sticky top-0 z-10">
+        {preview}
+        {parts}
+      </div>
+      {steps}
+    </>
+  ) : (
+    <>
+      {preview}
+      <div
+        className={cn(
+          "grid h-[min(35rem,calc(100vh-8.25rem))] min-h-0 min-w-0",
+          alwaysOn ? "grid-rows-[auto_minmax(0,1fr)]" : "grid-rows-[minmax(0,1fr)]"
+        )}
+      >
+        {parts}
+        {steps}
+      </div>
+    </>
   );
   return (
-    <div className="relative shrink-0" style={{ height: HERO, width: HERO }}>
-      <Popover>
-        <PopoverTrigger
-          render={
-            <button
-              aria-label={m.agent_change_how_your_agent_looks({}, { locale })}
-              className="group grid size-full place-items-center rounded-2xl outline-none hover:bg-hover focus-visible:shadow-focus-ring data-popup-open:bg-hover"
-              data-testid="agent-create-avatar"
-              type="button"
-            />
-          }
+    <>
+      {alwaysOn ? (
+        <Tabs className={frame} onValueChange={next => setPart(next as ChooserPart)} value={part}>
+          {content}
+        </Tabs>
+      ) : (
+        <div className={frame}>{content}</div>
+      )}
+      <footer className="flex items-center justify-between gap-2 border-t border-line px-5 py-3 max-[760px]:px-4">
+        <Button
+          data-testid="agent-look-random"
+          onClick={() => {
+            setRoll(roll + 1);
+            onChange(randomAppearance(appearance, inUse, alwaysOn));
+          }}
+          size={phone ? "lg" : "sm"}
+          type="button"
+          variant="secondary"
         >
-          <AgentMark
-            appearance={appearance}
-            label={name || m.agent_new_agent({}, { locale })}
-            quietIdle
-            size={FACE}
-          />
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="flex w-80 max-w-(--available-width) flex-col gap-4 p-3"
+          <Dices aria-hidden="true" data-icon="inline-start" />
+          {m.agent_looks_chooser_random({}, { locale })}
+        </Button>
+        <DialogClose
+          data-testid="agent-look-done"
+          render={<Button size={phone ? "lg" : "sm"} type="button" />}
         >
-          <PillGroup items={MODE_ITEMS(locale)} onChange={setMode} size="md" value={mode} />
-          {mode === "generated" ? (
-            <CharacterPane appearance={appearance} name={name} onChange={onChange} />
-          ) : (
-            <SymbolPane appearance={appearance} onChange={onChange} />
-          )}
-        </PopoverContent>
-      </Popover>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              aria-label={m.agent_shuffle({}, { locale })}
-              className="absolute right-0 bottom-0 rounded-full bg-surface-2 shadow-card hover:bg-selected"
-              onClick={() =>
-                onChange(generated(nextAgentAvatarSeed(seedOf(appearance)), appearance.color))
-              }
-              size="icon-sm"
-              type="button"
-              variant="quiet"
-            >
-              <Dices aria-hidden="true" />
-            </Button>
-          }
-        />
-        <TooltipContent>{m.agent_shuffle({}, { locale })}</TooltipContent>
-      </Tooltip>
-    </div>
+          {m.agent_looks_chooser_done({}, { locale })}
+        </DialogClose>
+      </footer>
+    </>
+  );
+}
+
+export interface AgentAvatarChooserDialogProps extends AgentAvatarChooserProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** In a dialog. On a phone it is a sheet from the bottom. */
+export function AgentAvatarChooserDialog({
+  open,
+  onOpenChange,
+  ...panel
+}: AgentAvatarChooserDialogProps) {
+  const locale = useLocale();
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent
+        className={cn(
+          dialogShellClass("lg"),
+          "grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden text-fg"
+        )}
+        data-testid="agent-look-chooser"
+        showCloseButton={false}
+        unframed
+      >
+        <header className="flex items-center justify-between gap-3 border-b border-line py-2.5 pr-3 pl-5 max-[760px]:pl-4">
+          <DialogTitle className="min-w-0 truncate text-modal-title font-medium text-fg-strong">
+            {panel.label
+              ? m.agent_looks_chooser_title_named({ name: panel.label }, { locale })
+              : m.agent_looks_chooser_title_new({}, { locale })}
+          </DialogTitle>
+          <DialogClose
+            aria-label={m.agent_looks_chooser_close({}, { locale })}
+            render={<Button size="icon-sm" type="button" variant="quiet" />}
+          >
+            <X aria-hidden="true" />
+          </DialogClose>
+        </header>
+        <ChooserPanel {...panel} />
+      </DialogContent>
+    </Dialog>
   );
 }

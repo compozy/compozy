@@ -73,6 +73,10 @@ The app uses Figtree and Geist Mono as static files, one family for each typefac
 
 `assets/tabs/` holds the tab bar glyphs as template images, because the system tab bar takes no React component. They are the Lucide icons of `src/features/shell/tabs.ts` at 23 pt with a stroke of 1.75. When you change an icon there, replace its three images too.
 
+## Agent heads
+
+`packages/ui/src/agent-looks` owns the drawings of the agent characters. `bun run heads` writes each head, in each mood, to `src/components/ui/agent-heads.generated.json`. `make codegen` runs it too, and `make codegen-check` fails when the file is out of date. Do not edit the file, and do not draw a head in this app. `src/components/ui/agent-head-format.ts` describes the format.
+
 ## Languages
 
 The app uses the catalogs of `packages/i18n`, in the `mobile_*` domains. Run `bun run i18n` at the repository root after you change one. Metro, Jest, and TypeScript read the generated modules, so they fail without them.

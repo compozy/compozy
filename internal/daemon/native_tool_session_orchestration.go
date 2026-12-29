@@ -81,13 +81,21 @@ func (n *daemonNativeTools) sessionApprove(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeApprovalSelfError(req.ToolID, err)
 	}
+	ctx = session.WithToolActor(ctx, scope)
+	decision := strings.TrimSpace(input.Decision)
+	if scope.RemoteCaller != nil {
+		decision, err = session.AlwaysOnApprovalDecision(ctx, scope.SenderKey(), decision, n.deps.Sessions.Status)
+		if err != nil {
+			return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
+		}
+	}
 	result, err := n.deps.Sessions.ApprovePermission(
-		session.WithActingSession(ctx, scope.SessionID),
+		ctx,
 		target,
 		acp.ApproveRequest{
 			RequestID:  strings.TrimSpace(input.RequestID),
-			Decision:   strings.TrimSpace(input.Decision),
-			ResolvedBy: "agent_session:" + strings.TrimSpace(scope.SessionID),
+			Decision:   decision,
+			ResolvedBy: session.ResolvedByFromContext(ctx, session.PendingInteractionActorOperator),
 		},
 	)
 	if err != nil {
@@ -117,9 +125,10 @@ func (n *daemonNativeTools) sessionClarifyAnswer(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeApprovalSelfError(req.ToolID, err)
 	}
+	ctx = session.WithToolActor(ctx, scope)
 	if err := session.AuthorizeSessionApproval(
 		ctx,
-		scope.SessionID,
+		scope.SenderKey(),
 		target,
 		n.deps.Sessions.Status,
 		n.deps.WorkspaceAccess,
@@ -135,7 +144,7 @@ func (n *daemonNativeTools) sessionClarifyAnswer(
 		index := *input.Choice - 1
 		choiceIndex = &index
 	}
-	result, err := broker.Answer(session.WithActingSession(ctx, scope.SessionID), toolspkg.Scope{
+	result, err := broker.Answer(ctx, toolspkg.Scope{RemoteCaller: scope.RemoteCaller,
 		WorkspaceID: info.WorkspaceID, SessionID: target, AgentName: info.AgentName, Operator: true,
 	}, strings.TrimSpace(input.RequestID), toolspkg.ClarifyAnswerRequest{
 		ChoiceIndex: choiceIndex, Text: strings.TrimSpace(input.Text), Cancel: input.Cancel, Answers: input.Answers,
@@ -166,7 +175,7 @@ func (n *daemonNativeTools) sessionPromptCancel(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	result, err := n.deps.Sessions.CancelPrompt(session.WithActingSession(ctx, scope.SessionID), target)
+	result, err := n.deps.Sessions.CancelPrompt(session.WithToolActor(ctx, scope), target)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
 	}
@@ -191,7 +200,7 @@ func (n *daemonNativeTools) nativeOrchestrationTarget(
 	if err != nil {
 		return "", nil, err
 	}
-	if denySelf && target == strings.TrimSpace(scope.SessionID) {
+	if denySelf && target == scope.SenderKey() {
 		return "", nil, nativeSelfTargetError(id)
 	}
 	if toolspkg.SessionTargetAuthorized(ctx, target) || (scope.Operator && nativePolicySessionTargetTool(id)) {

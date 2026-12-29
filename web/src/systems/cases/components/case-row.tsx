@@ -18,6 +18,7 @@ import {
   outcomeCount,
   seenAgainText,
 } from "../lib/labels";
+import { caseAgentScope } from "../lib/selectors";
 import { caseStateOf, type CaseSummary } from "../types";
 import { CaseStateMark, OutcomeMark } from "./outcome-mark";
 import { AgentFace } from "./step-face";
@@ -98,7 +99,12 @@ function Facts({
       ) : null}
       {agent ? (
         <span className="inline-flex items-center gap-1.5">
-          <AgentFace label={agentRefText(agent, locale)} name={agent.agent_name} size={14} />
+          <AgentFace
+            label={agentRefText(agent, locale)}
+            name={agent.agent_name}
+            scope={caseAgentScope(data)}
+            size={14}
+          />
           {agentRefText(agent, locale)}
         </span>
       ) : null}
