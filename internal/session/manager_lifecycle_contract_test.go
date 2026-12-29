@@ -605,6 +605,7 @@ func TestAgentExitClassification(t *testing.T) {
 
 	cases := []struct {
 		name         string
+		storeTimeout bool
 		shutdown     bool
 		restart      bool
 		wantReason   store.StopReason
@@ -615,6 +616,15 @@ func TestAgentExitClassification(t *testing.T) {
 	}{
 		{
 			name:         "Should classify an agent exit while the daemon runs as a crash",
+			wantReason:   store.StopAgentCrashed,
+			wantDetail:   "boom",
+			wantFailure:  store.FailureProcess,
+			wantCrash:    true,
+			wantErrorEvt: true,
+		},
+		{
+			name:         "Should settle the same crash after a catalog timeout",
+			storeTimeout: true,
 			wantReason:   store.StopAgentCrashed,
 			wantDetail:   "boom",
 			wantFailure:  store.FailureProcess,
@@ -660,7 +670,19 @@ func TestAgentExitClassification(t *testing.T) {
 				},
 			)
 			logs := diagnostics.NewTailBuffer(64 << 10)
-			h := newHarness(t, WithHookSet(fullHookSet(hooks)), WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+			opts := []Option{WithHookSet(fullHookSet(hooks)), WithLogger(slog.New(slog.NewJSONHandler(logs, nil)))}
+			var failed atomic.Bool
+			if tc.storeTimeout {
+				catalog := newRecordingSessionCatalog()
+				catalog.updateHook = func(update store.SessionStateUpdate) error {
+					if update.State == string(StateStopped) && failed.CompareAndSwap(false, true) {
+						return context.DeadlineExceeded
+					}
+					return nil
+				}
+				opts = append(opts, WithSessionCatalog(catalog))
+			}
+			h := newHarness(t, opts...)
 			session := createSession(t, h)
 			if tc.shutdown {
 				if err := h.manager.PrepareDaemonShutdown(t.Context(), tc.restart); err != nil {
@@ -670,6 +692,9 @@ func TestAgentExitClassification(t *testing.T) {
 
 			h.driver.lastProcess().crash(errors.New("boom"), "stderr trace")
 			h.notifier.waitForStopped(t, session.ID)
+			if tc.storeTimeout && !failed.Load() {
+				t.Fatal("the stopped catalog write did not use the injected timeout")
+			}
 			if _, ok := h.manager.Get(session.ID); ok {
 				t.Fatalf("Get(%q) found session after stopped notification", session.ID)
 			}

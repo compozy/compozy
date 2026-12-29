@@ -169,6 +169,7 @@ type Session struct {
 	creatorSteerInputs map[string]creatorSteerInput
 
 	checkInToolsStatus           string
+	triageCleanupPending         bool // Protected by mu.
 	interactionLifecycleMu       sync.Mutex
 	lifecycleNotifyMu            sync.Mutex // Orders creation and terminal callbacks across activation hooks.
 	hostedMCPRequiresReload      bool

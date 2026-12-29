@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -170,9 +171,11 @@ func (g *SessionRepo) ListSessions(
 	sqlQuery, args = store.AppendLimit(sqlQuery, args, query.Limit)
 
 	// dynamic-sql: session catalog filters, resumability, ordering, and limit alter statement structure.
+	started := time.Now()
+	poolBefore := g.readDB.Stats()
 	rows, err := g.queryRead(ctx, sqlQuery, args...)
 	if err != nil {
-		return nil, fmt.Errorf("store: query sessions: %w", err)
+		return nil, g.sessionReadError(ctx, query, started, poolBefore, "query", 0, err)
 	}
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
@@ -185,7 +188,7 @@ func (g *SessionRepo) ListSessions(
 	for rows.Next() {
 		session, scanErr := reader.scan(rows)
 		if scanErr != nil {
-			return nil, scanErr
+			return nil, g.sessionReadError(ctx, query, started, poolBefore, "scan", len(sessions), scanErr)
 		}
 		if expiry := session.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
 			session.SetAttach("", nil)
@@ -193,7 +196,7 @@ func (g *SessionRepo) ListSessions(
 		sessions = append(sessions, session)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate sessions: %w", err)
+		return nil, g.sessionReadError(ctx, query, started, poolBefore, "iterate", len(sessions), err)
 	}
 
 	return sessions, nil

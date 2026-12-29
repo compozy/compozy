@@ -136,7 +136,14 @@ func (m *Manager) handleProcessExit(
 		}
 	}
 
-	return m.finalizeStopped(ctx, session, waitErr)
+	err := m.finalizeStopped(ctx, session, waitErr)
+	if !retryableLifecycleStoreError(err) {
+		return err
+	}
+	// The process exit still belongs to this session. Retry its durable stop.
+	retryCtx, cancel := m.lifecycleCleanupContext()
+	defer cancel()
+	return m.finalizeStopped(retryCtx, session, waitErr)
 }
 
 func (m *Manager) resolveStartMCPServers(

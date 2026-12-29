@@ -1077,6 +1077,39 @@ func TestRepositoryCheckReady(t *testing.T) {
 }
 
 func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
+	t.Run("Should report pool saturation when the session read deadline expires", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		db.readDB.SetMaxOpenConns(1)
+		conn, err := db.readDB.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		const id = "private-session-id"
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err = db.ListSessions(ctx, store.SessionListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true}, ID: id, Limit: 1,
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("ListSessions() error = %v, want deadline exceeded", err)
+		}
+		message := err.Error()
+		for _, field := range []string{"pool_max=1", "pool_in_use_start=1", "budget=", "by_id=true"} {
+			if !strings.Contains(message, field) {
+				t.Errorf("ListSessions() error = %q, want %q", message, field)
+			}
+		}
+		if strings.Contains(message, id) {
+			t.Fatalf("ListSessions() error exposed the query ID: %q", message)
+		}
+	})
+
 	t.Run("Should retain a retired spec binding until the session leads a swarm", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)
