@@ -39,6 +39,7 @@ export function createReminderSettings(
   storage: KeyValueStore
 ): ReminderSettingsApi {
   const key = (id: string) => "notifications.reminders." + id;
+  const read = async (id: string) => settings(await calls.read<Reply>(id, path));
   return {
     cached(id) {
       const value = storage.getString(key(id));
@@ -59,12 +60,15 @@ export function createReminderSettings(
       return null;
     },
     remember: (id, value) => storage.set(key(id), JSON.stringify(value)),
-    async read(id) {
-      return settings(await calls.read<Reply>(id, path));
-    },
+    read,
     async update(id, change, revision) {
       const body: Update = { config: change, expected_revision: revision };
-      return settings(await calls.read<Reply>(id, path, jsonRequest("PATCH", body)));
+      await calls.read<components["schemas"]["SettingsApplyResponse"]>(
+        id,
+        path,
+        jsonRequest("PATCH", body)
+      );
+      return read(id);
     },
   };
 }

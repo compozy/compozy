@@ -9,18 +9,20 @@ export function createFixtureReminderSettings(
 ): ReminderSettingsApi {
   const values = new Map<string, ReminderSettings>();
   const cached = (id: string) => values.get(id) ?? defaults;
+  const read = async (id: string) => cached(id);
+  let revision = 0;
   return {
     cached,
     remember: (id, value) => values.set(id, value),
-    read: async id => cached(id),
+    read,
     async update(id, change) {
       const current = cached(id);
       const value =
         "quiet_hours" in change
           ? { ...current, quietHours: change.quiet_hours }
           : { ...current, delays: change.reminder_delays };
-      values.set(id, value);
-      return value;
+      values.set(id, { ...value, revision: "fixture-" + ++revision });
+      return read(id);
     },
   };
 }

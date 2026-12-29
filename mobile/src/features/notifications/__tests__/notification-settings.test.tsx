@@ -98,20 +98,25 @@ describe("notification summary of Settings", () => {
 describe("computer reminders [UT-029]", () => {
   const label = "Remind me on " + online.computer.name;
   const save = "Save quiet hours";
-  async function setup({ offline = false, push = true, refuse = false } = {}) {
+  async function setup({ offline = false, push = true, refuse = false, failRefresh = false } = {}) {
     const computer = offline
       ? { computer: { ...online.computer, online: false }, connection: { state: "idle" as const } }
       : online;
     const source = createFixtureDataSource({ latencyMs: 0, computers: [computer] });
-    const requests: { id: string; path: string; body: unknown }[] = [];
+    const requests: { id: string; path: string; method: string; body: unknown }[] = [];
     let config = { reminder_delays: ["25m"], quiet_hours: "21:00-07:00", push_enabled: push };
     const calls = createComputerCalls(id => async (path, init) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      requests.push({ id, path: String(path), body });
+      requests.push({ id, path: String(path), body, method: init?.method ?? "GET" });
       if (init?.method === "PATCH") {
         if (refuse) throw new Error("conflict");
         config = { ...config, ...body.config };
+        return {
+          ok: true,
+          json: async () => ({ applied: true, revision: "rev" + requests.length }),
+        } as Response;
       }
+      if (failRefresh && requests.length === 3) throw new Error("offline");
       return {
         ok: true,
         json: async () => ({ config, revision: "rev" + requests.length }),
@@ -155,16 +160,32 @@ describe("computer reminders [UT-029]", () => {
     await fireEvent(toggle(label), "valueChange", true);
     await fireEvent(toggle("Quiet hours for " + online.computer.name), "valueChange", false);
     expect(screen.queryByLabelText("End")).toBeNull();
-    const target = { id: online.computer.id, path: "/api/settings/always-on" };
+    const target = { id: online.computer.id, path: "/api/settings/always-on", method: "PATCH" };
+    const read = { ...target, method: "GET", body: undefined };
     expect(requests).toEqual([
-      { ...target, body: undefined },
+      read,
       { ...target, body: { expected_revision: "rev1", config: { quiet_hours: "22:30-08:15" } } },
-      { ...target, body: { expected_revision: "rev2", config: { reminder_delays: [] } } },
-      { ...target, body: { expected_revision: "rev3", config: { reminder_delays: ["25m"] } } },
-      { ...target, body: { expected_revision: "rev4", config: { quiet_hours: "" } } },
+      read,
+      { ...target, body: { expected_revision: "rev3", config: { reminder_delays: [] } } },
+      read,
+      { ...target, body: { expected_revision: "rev5", config: { reminder_delays: ["25m"] } } },
+      read,
+      { ...target, body: { expected_revision: "rev7", config: { quiet_hours: "" } } },
+      read,
     ]);
+    expect(reminders.cached(online.computer.id)?.revision).toBe("rev9");
     expect(reminders.cached(online.computer.id)?.quietHours).toBe("");
     expect(reminders.cached("other")).toBeNull();
+  });
+  it("Should retry only the read when the computer accepts a change but the next read fails", async () => {
+    const { requests, reminders } = await setup({ failRefresh: true });
+    await fireEvent(toggle(label), "valueChange", false);
+    expect(toggle(label)).toBeDisabled();
+    expect(reminders.cached(online.computer.id)?.delays).toEqual(["25m"]);
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(toggle(label)).toHaveProp("value", false);
+    expect(reminders.cached(online.computer.id)?.delays).toEqual([]);
+    expect(requests.map(request => request.method)).toEqual(["GET", "PATCH", "GET", "GET"]);
   });
   it("Should show the last values without connecting to an offline computer", async () => {
     const { requests } = await setup({ offline: true });
