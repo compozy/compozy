@@ -16,11 +16,6 @@ func (s *replyWatchService) AwaitingReplySignals(
 	sender string,
 	until time.Time,
 ) ([]WorkSignal, error) {
-	ctx, finish, ok := s.admit(ctx)
-	if !ok {
-		return nil, nil
-	}
-	defer finish()
 	rows, err := s.store.ListPendingReplyWatchesBySender(ctx, sender)
 	if err != nil {
 		return nil, err

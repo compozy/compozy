@@ -427,11 +427,6 @@ func (s *replyWatchService) OnSenderGone(ctx context.Context, sender string) err
 // ListForSender lists the sender's pending watches in exactly one scope; an empty workspace is the
 // User scope, never a wildcard.
 func (s *replyWatchService) ListForSender(ctx context.Context, workspace, sender string) ([]store.ReplyWatch, error) {
-	ctx, finish, ok := s.admit(ctx)
-	if !ok {
-		return nil, nil
-	}
-	defer finish()
 	if sender == "" {
 		return nil, errors.New("session: reply watch sender scope is required")
 	}

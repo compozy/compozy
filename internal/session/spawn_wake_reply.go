@@ -37,11 +37,6 @@ func (m *Manager) creatorReplyCoversTurn(
 	if turnID == "" || !ok || service == nil || service.store == nil {
 		return false
 	}
-	ctx, finish, admitted := service.admit(ctx)
-	if !admitted {
-		return false
-	}
-	defer finish()
 	watches, err := service.store.ListPendingReplyWatchesBySender(ctx, strings.TrimSpace(creatorSessionID))
 	if err != nil {
 		m.logReplyWatchLookupFailure(ctx, creatorSessionID, childSessionID, err)

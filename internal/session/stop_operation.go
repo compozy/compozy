@@ -281,7 +281,10 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 func (m *Manager) startSessionStopTermination(
 	ctx context.Context, run *sessionStopRun, session *Session, proc *AgentProcess, cause StopCause, requested bool,
 ) {
-	observed := m.observeFinalization(session)
+	var observed *sessionFinalization
+	if !m.daemonShuttingDown() {
+		observed = m.observeFinalization(session)
+	}
 	promptDone := session.currentPromptCompletion()
 	m.startTrackedPromptTask(func() {
 		defer close(run.done)

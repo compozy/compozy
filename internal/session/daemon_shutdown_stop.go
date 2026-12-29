@@ -109,11 +109,35 @@ func (m *Manager) awaitStoppedTurnTerminal(ctx context.Context, promptDone <-cha
 	}
 }
 
-// Join writers before the terminal receipt commits. A timeout leaves recovery ownership with the stop.
-func (m *Manager) joinInterruptedTurnWriters(ctx context.Context, session *Session) error {
-	if err := m.awaitStoppedTurnTerminal(ctx, session.currentPromptCompletion()); err != nil {
+// A prompt can read its checkpoint before it releases the slot, so join it before claiming finalization.
+func (m *Manager) awaitDaemonShutdownPrompt(ctx context.Context, session *Session, waitErr error) error {
+	stop := m.daemonShutdown.Load()
+	promptDone := session.currentPromptCompletion()
+	if stop == nil || promptDone == nil || ctx == nil {
+		return nil
+	}
+	if !stop.restart {
+		classified := m.classifyDaemonShutdownExit(session, waitErr)
+		if cause, detail := session.stopCauseDetail(); cause == CauseUserRequested {
+			markInterruptedDaemonStop(session, cause, detail, classified)
+			if err := m.persistSessionLifecycleState(ctx, session, false); err != nil {
+				return fmt.Errorf("session: persist explicit daemon stop: %w", err)
+			}
+		}
+	}
+	if err := m.awaitStoppedTurnTerminal(ctx, promptDone); err != nil {
 		return fmt.Errorf("session: wait for interrupted turn: %w", err)
 	}
+	return nil
+}
+
+func markInterruptedDaemonStop(session *Session, cause StopCause, detail string, waitErr error) {
+	reason, summary := classifyStopReason(cause, waitErr, detail)
+	session.setStopClassification(reason, summary)
+}
+
+// Join the remaining recorder writers before storing the terminal receipt.
+func (m *Manager) joinShutdownRecorderWriters(ctx context.Context, session *Session) error {
 	join, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
 	defer cancel()
 	if err := m.QuiesceReplyWatches(join); err != nil {

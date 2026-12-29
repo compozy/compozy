@@ -162,19 +162,7 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.resourceReconcile != nil {
 		workers.run("daemon: close resource reconcile driver", targets.resourceReconcile.Close)
 	}
-	if targets.transcriptComponents != nil || targets.extensions != nil {
-		workers.group.Go(func() {
-			if targets.transcriptComponents != nil {
-				// In-flight component renders still call the extension runtime.
-				drain, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
-				workers.record("daemon: drain component renders", targets.transcriptComponents.Shutdown(drain))
-				cancel()
-			}
-			if targets.extensions != nil {
-				workers.record("daemon: stop extensions", targets.extensions.Stop(ctx))
-			}
-		})
-	}
+	workers.group.Go(func() { stopExtensionsAndComponents(ctx, targets, &workers) })
 	if targets.automation != nil {
 		workers.run("daemon: shutdown automation", targets.automation.Shutdown)
 	}
@@ -201,6 +189,18 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	}
 	targets.runtimeWorkers.stop(&workers)
 	workers.wait(errs)
+}
+
+func stopExtensionsAndComponents(ctx context.Context, targets *shutdownTargets, workers *workerShutdown) {
+	if targets.transcriptComponents != nil {
+		// In-flight component renders still call the extension runtime.
+		drain, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+		workers.record("daemon: drain component renders", targets.transcriptComponents.Shutdown(drain))
+		cancel()
+	}
+	if targets.extensions != nil {
+		workers.record("daemon: stop extensions", targets.extensions.Stop(ctx))
+	}
 }
 
 type workerShutdown struct {

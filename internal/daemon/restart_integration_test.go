@@ -59,7 +59,8 @@ type restartLabProcess struct {
 
 const (
 	serviceBootFailureFixture = "fail-next-service-boot"
-	restartAfterDrainTimeout  = "restart after drain timeout"
+	restartAfterDrainTimeout  = "restart with an expired drain"
+	stopAfterDrainTimeout     = "explicit stop with an expired drain"
 )
 
 // The systemd manager must own the ready replacement recorded in the restart journal.
@@ -252,9 +253,10 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 		t.Skip("subprocess signal scenario requires Unix")
 	}
 	driver := acpmock.RequireDriver(t)
-	for _, mode := range []string{"restart", restartAfterDrainTimeout, "crash", "stop"} {
+	for _, mode := range []string{"restart", restartAfterDrainTimeout, "crash", "stop", stopAfterDrainTimeout} {
 		t.Run("Should recover concurrent sessions after "+mode, func(t *testing.T) {
 			t.Parallel()
+			explicitStop := mode == "stop" || mode == stopAfterDrainTimeout
 			root := t.TempDir()
 			restartLabFixture(t, root)
 			first, original := startRestartLabDaemon(t, root, driver, mode, "first")
@@ -282,7 +284,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						t.Fatalf("lost conversation: original=%#v restored=%#v", want, got)
 					}
 					if i >= 3 {
-						wantLive := phase == "second" && mode != "stop"
+						wantLive := phase == "second" && !explicitStop
 						if got.Continuations != 0 || got.Finished || (got.State == "active") != wantLive ||
 							(i == 4 && got.MonitorActive != wantLive) {
 							t.Fatalf("idle monitor lineage lost or replayed: %#v", got)
@@ -292,20 +294,20 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						}
 						continue
 					}
-					if mode == "stop" {
+					if explicitStop {
 						if got.Continuations != 0 || got.Finished || got.StopReason != string(store.StopUserCanceled) {
 							t.Fatalf("explicit stop resumed: %#v", got)
 						}
 					} else if got.Continuations != 1 || !got.Finished {
 						t.Fatalf("restart did not finish exactly once: %#v", got)
 					}
-					if i == 0 && mode != "stop" && got.ShutdownWakes != 1 {
+					if i == 0 && !explicitStop && got.ShutdownWakes != 1 {
 						t.Fatalf("child shutdown wake was lost or duplicated: %#v", got)
 					}
 					if i == 1 && mode == restartAfterDrainTimeout && got.FollowUps != 1 {
 						t.Fatalf("timed-out session lost or repeated queued work: %#v", got)
 					}
-					if i == 2 && mode != "stop" && (got.FollowUps != 1 || (phase == "second" && !got.MonitorActive)) {
+					if i == 2 && !explicitStop && (got.FollowUps != 1 || (phase == "second" && !got.MonitorActive)) {
 						t.Fatalf("spawned worker lost queued work or its monitor: %#v", got)
 					}
 				}
@@ -323,7 +325,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 					}
 				}
 				wantContinued := 3
-				if mode == "stop" {
+				if explicitStop {
 					wantContinued = 0
 				}
 				if continued != wantContinued {
@@ -735,7 +737,7 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	defer signal.Stop(signals)
 	mode, phase := os.Getenv("COMPOZY_RESTART_MODE"), os.Getenv("COMPOZY_RESTART_PHASE")
 	var gate *restartLabTerminalGate
-	if mode == restartAfterDrainTimeout && phase == "first" {
+	if (mode == restartAfterDrainTimeout || mode == stopAfterDrainTimeout) && phase == "first" {
 		gate = &restartLabTerminalGate{entered: make(chan struct{})}
 	}
 	d := bootRestartLabDaemon(t, root, os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN"), gate)
@@ -812,8 +814,8 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	}
 	<-signals
 	switch mode {
-	case restartAfterDrainTimeout:
-		stopRestartLabWithPendingWrite(t, d, gate)
+	case restartAfterDrainTimeout, stopAfterDrainTimeout:
+		stopRestartLabWithPendingWrite(t, d, gate, mode == restartAfterDrainTimeout)
 	case "restart":
 		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 			return restartProcessStub{pid: os.Getpid()}, nil
@@ -852,10 +854,10 @@ func (g *restartLabTerminalGate) DispatchEventPreRecord(
 	return g.EventHooks.DispatchEventPreRecord(ctx, payload)
 }
 
-func stopRestartLabWithPendingWrite(t *testing.T, d *Daemon, gate *restartLabTerminalGate) {
+func stopRestartLabWithPendingWrite(t *testing.T, d *Daemon, gate *restartLabTerminalGate, restart bool) {
 	t.Helper()
 	d.mu.Lock()
-	d.restartRequested = true
+	d.restartRequested = restart
 	d.mu.Unlock()
 	ctx := t.Context()
 	run, started, targets, _, err := d.beginShutdownOperation(ctx, true)

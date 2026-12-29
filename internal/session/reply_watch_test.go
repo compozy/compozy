@@ -3995,8 +3995,13 @@ func TestReplyWatchShutdownConsumedAnswer(t *testing.T) {
 	// Owner: reply watch lifecycle. Close joins callbacks that already entered the store.
 	t.Run("Should join admitted callbacks and reject new callbacks during shutdown", func(t *testing.T) {
 		t.Parallel()
-		h, db, _, _, target, watch := replyWatchFixture(t)
+		h, db, _, sender, target, watch := replyWatchFixture(t)
 		ctx := testutil.Context(t)
+		if _, err := db.FireReplyWatch(
+			ctx, watch.ID, store.ReplyWatchFire{Outcome: store.ReplyOutcomeCompleted, Text: "answer"},
+		); err != nil {
+			t.Fatal(err)
+		}
 		entered, hold, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		release := sync.OnceFunc(func() { close(hold) })
 		defer release()
@@ -4032,7 +4037,11 @@ func TestReplyWatchShutdownConsumedAnswer(t *testing.T) {
 		if calls := blocking.calls.Load(); calls != 1 {
 			t.Fatalf("store callbacks = %d, want one admitted before shutdown", calls)
 		}
-		requireReplyWatchState(t, db, watch.ID, store.ReplyWatchArmed)
+		requireReplyWatchState(t, db, watch.ID, store.ReplyWatchFired)
+		inputs, err := db.ListPendingSessionInputs(ctx, sender.ID)
+		if err != nil || len(inputs) != 0 {
+			t.Fatalf("pending wakes after quiescence = %v, %v", inputs, err)
+		}
 	})
 
 	// A reply-driven resume may enter stop finalization before it leaves the wake group.

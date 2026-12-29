@@ -9,6 +9,9 @@ import (
 )
 
 func (m *Manager) finalizeStopped(ctx context.Context, session *Session, waitErr error) error {
+	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		return err
+	}
 	owned, err := m.claimOrWaitFinalization(ctx, session)
 	if err != nil || !owned {
 		return err
@@ -22,6 +25,9 @@ func (m *Manager) finalizeObservedStop(
 	observed *sessionFinalization,
 	waitErr error,
 ) error {
+	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		return err
+	}
 	owned, err := m.claimOrWaitObservedFinalization(ctx, session, observed)
 	if err != nil || !owned {
 		return err
@@ -62,12 +68,6 @@ func (m *Manager) finalizeStoppedOwned(
 			return errors.Join(append(errs, ctx.Err())...)
 		}
 	}
-	shuttingDown := m.daemonShuttingDown()
-	if shuttingDown {
-		if err := m.joinInterruptedTurnWriters(ctx, session); err != nil {
-			return errors.Join(append(errs, err)...)
-		}
-	}
 	var classificationErr error
 	if session.pendingStopState() {
 		classificationErr = m.restoreActiveStopClassification(session)
@@ -79,6 +79,12 @@ func (m *Manager) finalizeStoppedOwned(
 	if errors.Is(classificationErr, ErrRecoveryPersistence) {
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(errs...)
+	}
+	shuttingDown := m.daemonShuttingDown()
+	if shuttingDown {
+		if err := m.joinShutdownRecorderWriters(ctx, session); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
 	}
 	if !session.stopProcessExitRecorded {
 		processErr := m.recordProcessExitEvent(ctx, session, waitErr, promptOwnsTerminalFailure)
