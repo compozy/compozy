@@ -187,6 +187,55 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 			t.Fatal("releasing the fixture secrets did not restore the original view")
 		}
 	})
+
+	t.Run("Should ignore unrelated secrets when discovery masked credential-shaped text", func(t *testing.T) {
+		const related = "mcp-cache-related-fixture-91c2"
+		source := SourceRef{Kind: SourceMCP, Owner: "desktop", RawServerName: "desktop"}
+		raw := []MCPToolDescriptor{
+			{
+				RawName: "click", Description: "- element_token: AX action path.",
+				InputSchema: json.RawMessage(`{"type":"object"}`),
+			},
+			{RawName: "read", Description: related, InputSchema: json.RawMessage(`{"type":"object"}`)},
+		}
+		catalog, err := InternMCPCatalog(toolcatalog.Digest{}, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := make([]MCPToolDescriptor, len(raw))
+		for i := range raw {
+			listed[i], err = RedactMCPToolDescriptor(raw[i], redact.RegisteredSecretSnapshot())
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		provider := &MCPProvider{catalog: &mcpCatalogRefresh{}}
+		published, err := provider.normalizeDiscoveredCatalog(
+			source, MCPToolListing{Descriptors: listed, Catalog: catalog}, false,
+		)
+		if err != nil || len(published) != 2 {
+			t.Fatalf("discovery = %d tools, %v", len(published), err)
+		}
+		if want := "- element_token: " + redact.Marker + " action path."; published[0].Description != want {
+			t.Fatalf("published description = %q, want %q", published[0].Description, want)
+		}
+		if provider.SecretRevision() != ([sha256.Size]byte{}) {
+			t.Fatal("masked text alone changed the secret revision")
+		}
+		t.Cleanup(redact.RegisterRequiredSecret(related + "-outside-the-catalog"))
+		if provider.SecretRevision() != ([sha256.Size]byte{}) {
+			t.Fatal("an unrelated secret changed the revision of a masked catalog")
+		}
+		release := redact.RegisterRequiredSecret(related)
+		t.Cleanup(release)
+		if provider.SecretRevision() == ([sha256.Size]byte{}) {
+			t.Fatal("a matching secret kept the revision of a masked catalog")
+		}
+		release()
+		if provider.SecretRevision() != ([sha256.Size]byte{}) {
+			t.Fatal("releasing the matching secret did not restore the revision")
+		}
+	})
 }
 
 func TestMCPProviderProjectionGeneration(t *testing.T) {

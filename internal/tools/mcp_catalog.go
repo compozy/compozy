@@ -150,5 +150,10 @@ func (s *mcpDiscoverySnapshot) buildDescriptorView(
 			safe = append(safe, d)
 		}
 	}
+	// Discovery already applied masks that no registered secret causes, such as credential-shaped text.
+	// Equal content keeps the published slice, so changedBySecrets reports only secret matches.
+	if DescriptorsEqual(safe, s.descriptors) {
+		return s.descriptors
+	}
 	return safe
 }
