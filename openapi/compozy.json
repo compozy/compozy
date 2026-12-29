@@ -2907,6 +2907,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "delivery_state": {
+            "type": "string"
+          },
           "detail": {
             "type": "string"
           },
@@ -2932,6 +2935,9 @@
             "type": "string"
           },
           "occurrence_id": {
+            "type": "string"
+          },
+          "origin_session_id": {
             "type": "string"
           },
           "picks": {
@@ -2965,6 +2971,9 @@
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "request_id": {
             "type": "string"
           },
           "resource": {
@@ -72861,6 +72870,14 @@
             "name": "cursor",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Show only actions that ran without an operator decision",
+            "in": "query",
+            "name": "without_question",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

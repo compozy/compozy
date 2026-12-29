@@ -414,6 +414,9 @@ type AgentInstanceProposalSource struct {
 
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
+	DeliveryState    string                     `json:"delivery_state,omitempty"`
+	RequestID        string                     `json:"request_id,omitempty"`
+	OriginSessionID  string                     `json:"origin_session_id,omitempty"`
 	ReadStatus       string                     `json:"read_status,omitempty"`
 	UnsatisfiedReads []UnsatisfiedRead          `json:"unsatisfied_reads"`
 	ReadEvidence     []ReadEvidence             `json:"read_evidence"`

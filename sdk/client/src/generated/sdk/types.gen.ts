@@ -777,6 +777,7 @@ export type AgentInstanceReportPayload = {
   action?: string;
   cause?: string;
   created_at: string;
+  delivery_state?: string;
   detail?: string;
   diagnostics?: Array<string>;
   dispositions: Array<AgentInstanceProposalDisposition>;
@@ -784,12 +785,14 @@ export type AgentInstanceReportPayload = {
   id: string;
   kind: string;
   occurrence_id?: string;
+  origin_session_id?: string;
   picks: Array<Pick>;
   picks_tracked: boolean;
   proposals?: Array<AgentInstanceProposal>;
   read_evidence: Array<ReadEvidence>;
   read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason?: string;
+  request_id?: string;
   resource?: string;
   session_id?: string;
   since?: string;
@@ -20923,6 +20926,10 @@ export type ListAgentInstanceDecisionsData = {
      * Next page cursor
      */
     cursor?: string;
+    /**
+     * Show only actions that ran without an operator decision
+     */
+    without_question?: boolean;
     /**
      * Page size from 1 to 100
      */

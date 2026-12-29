@@ -12438,6 +12438,7 @@ export interface components {
       cause?: string;
       /** Format: date-time */
       created_at: string;
+      delivery_state?: string;
       detail?: string;
       diagnostics?: string[];
       dispositions: components["schemas"]["AgentInstanceProposalDisposition"][];
@@ -12445,6 +12446,7 @@ export interface components {
       id: string;
       kind: string;
       occurrence_id?: string;
+      origin_session_id?: string;
       picks: components["schemas"]["Pick"][];
       picks_tracked: boolean;
       proposals?: components["schemas"]["AgentInstanceProposal"][];
@@ -12452,6 +12454,7 @@ export interface components {
       /** @enum {string} */
       read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason?: string;
+      request_id?: string;
       resource?: string;
       session_id?: string;
       since?: string;
@@ -34272,6 +34275,8 @@ export interface operations {
         since?: string;
         /** @description Next page cursor */
         cursor?: string;
+        /** @description Show only actions that ran without an operator decision */
+        without_question?: boolean;
         /** @description Page size from 1 to 100 */
         limit?: number;
         /** @description Read one profile's rows by name */

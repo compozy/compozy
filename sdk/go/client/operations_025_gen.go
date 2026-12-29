@@ -213,12 +213,13 @@ func (c *Client) ListAgentInstanceCheckIns(ctx context.Context, params ListAgent
 
 // ListAgentInstanceDecisionsParams carries the path, query, and header parameters.
 type ListAgentInstanceDecisionsParams struct {
-	ID          string  `url:"id"`
-	Since       *string `url:"since"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+	ID              string  `url:"id"`
+	Since           *string `url:"since"`
+	Cursor          *string `url:"cursor"`
+	WithoutQuestion *bool   `url:"without_question"`
+	Limit           *int    `url:"limit"`
+	Profile         *string `url:"profile"`
+	AllProfiles     *bool   `url:"all_profiles"`
 }
 
 // ListAgentInstanceDecisions List redacted action decisions in reverse time order
@@ -231,6 +232,9 @@ func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgen
 	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)
+	}
+	if params.WithoutQuestion != nil {
+		query.Set("without_question", strconv.FormatBool(*params.WithoutQuestion))
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))

@@ -158,7 +158,8 @@ func (q *Queries) ListReminderCandidates(ctx context.Context, arg ListReminderCa
 const skipReminderStep = `-- name: SkipReminderStep :exec
 UPDATE request_reminders SET state='canceled'
 WHERE request_kind=?1 AND request_id=?2
- AND step=?3 AND profile_id=?4 AND state='waiting'
+ AND step=?3 AND profile_id=?4 AND (state='waiting' OR
+ (state='sending' AND request_kind='credential' AND event_id=?5))
 `
 
 type SkipReminderStepParams struct {
@@ -166,6 +167,7 @@ type SkipReminderStepParams struct {
 	RequestID   string `json:"request_id"`
 	Step        int64  `json:"step"`
 	ProfileID   string `json:"profile_id"`
+	EventID     string `json:"event_id"`
 }
 
 func (q *Queries) SkipReminderStep(ctx context.Context, arg SkipReminderStepParams) error {
@@ -174,6 +176,7 @@ func (q *Queries) SkipReminderStep(ctx context.Context, arg SkipReminderStepPara
 		arg.RequestID,
 		arg.Step,
 		arg.ProfileID,
+		arg.EventID,
 	)
 	return err
 }

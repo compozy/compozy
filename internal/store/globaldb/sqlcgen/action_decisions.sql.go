@@ -138,22 +138,26 @@ func (q *Queries) InsertActionDecision(ctx context.Context, arg InsertActionDeci
 const listActionDecisions = `-- name: ListActionDecisions :many
 SELECT id, session_id, instance_id, tool_id, input_digest, verdict, decided_by, risk, reason, model, summary, created_at FROM action_decisions
 WHERE instance_id = ?1 AND created_at >= ?2
- AND (created_at < ?3 OR (created_at = ?3 AND id < ?4))
-ORDER BY created_at DESC, id DESC LIMIT ?5
+ AND (CAST(?3 AS INTEGER) = 0 OR
+      (verdict = 'run' AND decided_by IN ('policy', 'reviewer')))
+ AND (created_at < ?4 OR (created_at = ?4 AND id < ?5))
+ORDER BY created_at DESC, id DESC LIMIT ?6
 `
 
 type ListActionDecisionsParams struct {
-	InstanceID string `json:"instance_id"`
-	SinceTime  int64  `json:"since_time"`
-	BeforeTime int64  `json:"before_time"`
-	BeforeID   string `json:"before_id"`
-	PageLimit  int64  `json:"page_limit"`
+	InstanceID      string `json:"instance_id"`
+	SinceTime       int64  `json:"since_time"`
+	WithoutQuestion int64  `json:"without_question"`
+	BeforeTime      int64  `json:"before_time"`
+	BeforeID        string `json:"before_id"`
+	PageLimit       int64  `json:"page_limit"`
 }
 
 func (q *Queries) ListActionDecisions(ctx context.Context, arg ListActionDecisionsParams) ([]ActionDecision, error) {
 	rows, err := q.db.QueryContext(ctx, listActionDecisions,
 		arg.InstanceID,
 		arg.SinceTime,
+		arg.WithoutQuestion,
 		arg.BeforeTime,
 		arg.BeforeID,
 		arg.PageLimit,
