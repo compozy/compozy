@@ -55,7 +55,7 @@ UPDATE tool_approval_pending SET
  grant_state=CASE WHEN grant_state IN ('waiting','ready') THEN 'expired' ELSE grant_state END,
  wake_state=CASE WHEN approval_status='pending' THEN 'due' ELSE wake_state END
 WHERE origin='provider_request' AND (approval_status='pending' OR grant_state IN ('waiting','ready'))
- AND (sqlc.narg(child_id) IS NULL OR session_id=sqlc.narg(child_id))
+ AND (CAST(sqlc.narg(child_id) AS TEXT) IS NULL OR session_id=sqlc.narg(child_id))
  AND EXISTS (
   SELECT 1 FROM sessions s WHERE s.id=tool_approval_pending.session_id AND s.profile_id=tool_approval_pending.profile_id
    AND COALESCE(s.parent_session_id,'')<>''
