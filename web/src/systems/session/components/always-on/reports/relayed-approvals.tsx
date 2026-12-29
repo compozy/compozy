@@ -1,4 +1,4 @@
-import { pendingInteractionPermission } from "@compozy/client-core";
+import { isReachRequest, pendingInteractionPermission } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
@@ -111,7 +111,8 @@ function RelayedAsk({
         </span>
       }
       permission={permission}
-      subject={subject}
+      // The title of a reach question already leads the dock.
+      subject={isReachRequest(permission) ? null : subject}
       terminalDetail={terminalPermissionDetail(permission.toolName, permission.toolInput)}
     />
   );

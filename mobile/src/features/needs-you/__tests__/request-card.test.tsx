@@ -19,7 +19,7 @@ import {
   permissionTitle,
 } from "../permission-request";
 import { RequestCard, type RequestCardProps } from "../request-card";
-import { storyEntry } from "../story-entries";
+import { answeredHere, storyEntry } from "../story-entries";
 
 /** A card with the text field that its owner keeps. */
 function EditableCard({
@@ -104,6 +104,37 @@ describe("RequestCard", () => {
     // The computer does not accept an answer to remember for this command.
     expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once"]));
     expect(screen.queryByRole("button", { name: /^(Always|Never) allow$/ })).toBeNull();
+  });
+
+  it("Should ask for the place and the command of a reach question in one card", async () => {
+    const onDecide = jest.fn();
+    const { reach } = fixtureRequests;
+    await render(<RequestCard entry={storyEntry(reach)} onDecide={onDecide} />);
+
+    expect(screen.getByText("claude wants to work in project ws_storefront")).toBeOnTheScreen();
+    expect(screen.getByText("git log --oneline")).toBeOnTheScreen();
+    expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    expect(labels()).toEqual(
+      expect.arrayContaining(["Reject", "Allow for this session", "Allow once"])
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Allow for this session" }));
+    expect(onDecide).toHaveBeenCalledWith("allow-session");
+  });
+
+  it("Should keep the place and every answer when the reach details did not arrive", async () => {
+    const { interaction } = fixtureRequests.reach;
+    await render(<RequestCard entry={storyEntry({ interaction })} />);
+    expect(screen.getByText("claude wants to work in ws_storefront")).toBeOnTheScreen();
+    expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
+    expect(labels()).toEqual(
+      expect.arrayContaining(["Reject", "Allow for this session", "Allow once"])
+    );
+  });
+
+  it("Should say that the rejection of a place lasts for the session", async () => {
+    const entry = storyEntry(fixtureRequests.reach, answeredHere("reject-always"));
+    await render(<RequestCard entry={entry} />);
+    expect(screen.getByText("Rejected for this session")).toBeOnTheScreen();
   });
 
   it("Should send a choice at one tap and a text with the send button (US-019)", async () => {

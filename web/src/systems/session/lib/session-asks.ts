@@ -1,4 +1,5 @@
 import {
+  isReachRequest,
   PERMISSION_INTERACTION_KIND,
   QUESTION_INTERACTION_KIND,
   pendingInteractions,
@@ -50,13 +51,24 @@ export type SessionAskAnswer =
 
 /**
  * Both once-only decisions, or none. A remembered decision also covers later requests, so the
- * operator makes it in the session, next to the facts of the request.
+ * operator makes it in the session, next to the facts of the request. A reach question has its own
+ * three answers, and none of them outlives the session.
  */
 function approvalChoices(
   ask: SessionPendingInteraction,
   locale: Locale
 ): SessionAskChoice[] | undefined {
   const offered = permissionDecisionOptions({ supportedDecisions: ask.decisions });
+  if (isReachRequest({ supportedDecisions: ask.decisions })) {
+    const answers: SessionAskChoice[] = [
+      { id: "allow-once", label: m.transcript_cards_allow_once({}, { locale }) },
+      { id: "allow-session", label: m.transcript_cards_allow_for_this_session({}, { locale }) },
+      { id: "reject-always", label: m.transcript_cards_reject({}, { locale }) },
+    ];
+    return answers.every(answer => offered.some(decision => decision === answer.id))
+      ? answers
+      : undefined;
+  }
   if (!offered.includes("allow-once") || !offered.includes("reject-once")) return undefined;
   return [
     { id: "allow-once", label: m.transcript_cards_allow_once({}, { locale }) },

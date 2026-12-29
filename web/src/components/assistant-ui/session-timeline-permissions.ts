@@ -4,6 +4,7 @@
 import {
   type CompozyPermissionData,
   isAgentEventPayload,
+  isAllowPermissionDecision,
   normalizePermissionDecision,
   toPermissionRequest,
 } from "@compozy/client-core";
@@ -33,7 +34,7 @@ export function isCompozyPermissionData(value: unknown): value is CompozyPermiss
 function allowedPermission(part: SessionTimelineDataPart): CompozyPermissionData | null {
   if (part.name !== "data-compozy-permission" || !isCompozyPermissionData(part.data)) return null;
   const decision = normalizePermissionDecision(part.data.decision);
-  if (decision !== "allow-once" && decision !== "allow-always") return null;
+  if (decision === null || !isAllowPermissionDecision(decision)) return null;
   return part.data;
 }
 

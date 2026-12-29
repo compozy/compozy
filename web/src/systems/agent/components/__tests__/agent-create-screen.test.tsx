@@ -596,6 +596,20 @@ describe("AgentCreateScreen", () => {
     );
   });
 
+  it("Should say what each permission level can reach", async () => {
+    const user = userEvent.setup();
+    renderScreen({ draft: validDraft({ kind: "on_demand" }) });
+
+    await user.click(advancedToggle());
+
+    const level = (value: string) => screen.getByTestId(`agent-create-permissions-${value}`);
+    expect(level("approve-all")).toHaveTextContent(
+      "Works in every project and on every connected computer without asking."
+    );
+    expect(level("approve-edits")).toHaveTextContent("Asks before it leaves this project.");
+    expect(level("deny-all")).toHaveTextContent("Never leaves this project.");
+  });
+
   it("Should show nothing set on an always-on agent as the Accept edits default", async () => {
     const user = userEvent.setup();
     renderScreen({ draft: validDraft({ kind: "always_on" }) });

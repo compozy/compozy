@@ -5,10 +5,10 @@ import type { ButtonVariant } from "@/components/ui";
 import type { TerminalRisk } from "./terminal-request";
 
 export const MAX_ROW = 3;
-/** The places of the row, in the desktop order: refuse, always allow, allow one time. */
+/** The places of the row, in the desktop order: refuse, allow for longer, allow one time. */
 const ROW: readonly (readonly string[])[] = [
   ["reject-once", "reject-always"],
-  ["allow-always"],
+  ["allow-session", "allow-always"],
   ["allow-once"],
 ];
 /** The computer never remembers an answer to these commands, so it does not accept one. */

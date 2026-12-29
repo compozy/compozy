@@ -1,9 +1,10 @@
 import { isRecord } from "../internal/records";
 import type { CompozyPermissionData } from "./event-payloads";
 
-/** The four ACP permission decisions, in canonical order. */
+/** Each permission decision, in canonical order. Only the reach question offers `allow-session`. */
 export const PERMISSION_DECISIONS = [
   "allow-once",
+  "allow-session",
   "allow-always",
   "reject-once",
   "reject-always",
@@ -11,7 +12,14 @@ export const PERMISSION_DECISIONS = [
 
 export type PermissionDecision = (typeof PERMISSION_DECISIONS)[number];
 
-const FALLBACK_PERMISSION_DECISIONS: PermissionDecision[] = [...PERMISSION_DECISIONS];
+/** The four ACP decisions, for a request that advertises none. */
+export const ACP_PERMISSION_DECISIONS = PERMISSION_DECISIONS.filter(
+  decision => decision !== "allow-session"
+);
+
+export function isAllowPermissionDecision(decision: string): boolean {
+  return decision === "allow-once" || decision === "allow-session" || decision === "allow-always";
+}
 
 /**
  * The fields of a `compozy-permission` transcript data part that the permission models read.
@@ -140,7 +148,7 @@ export function permissionDecisionOptions(
   permission: Pick<PermissionRequest, "supportedDecisions">
 ): PermissionDecision[] {
   if (permission.supportedDecisions == null || permission.supportedDecisions.length === 0) {
-    return FALLBACK_PERMISSION_DECISIONS;
+    return ACP_PERMISSION_DECISIONS;
   }
   const supported = new Set(permission.supportedDecisions);
   return PERMISSION_DECISIONS.filter(decision => supported.has(decision));

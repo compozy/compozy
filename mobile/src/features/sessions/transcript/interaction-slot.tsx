@@ -18,7 +18,7 @@ import {
   type NeedsYouSnapshot,
 } from "@/features/needs-you/needs-you-store";
 import { RequestDock, type RequestDockProps } from "@/features/needs-you/request-card";
-import { isQuestion } from "@/features/needs-you/request-entry";
+import { isQuestion, isReach } from "@/features/needs-you/request-entry";
 
 /** Time to read an outcome. After it, the line leaves the screen. */
 const OUTCOME_MS = 8_000;
@@ -130,7 +130,11 @@ export function InteractionSlot({
     <View className="bg-background">
       {latest?.phase.kind === "settled" && (
         <Animated.View key={latest.item.key} exiting={LINE_LEAVE} className="px-4.5 pb-1 pt-2">
-          <OutcomeReceipt phase={latest.phase} question={isQuestion(latest)} />
+          <OutcomeReceipt
+            phase={latest.phase}
+            question={isQuestion(latest)}
+            reach={isReach(latest)}
+          />
         </Animated.View>
       )}
       {current && (

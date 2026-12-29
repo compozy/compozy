@@ -78,6 +78,19 @@ export function terminalPermissionDetail(
 }
 
 /**
+ * The terminal detail of the action in a reach question.
+ *
+ * The daemon refuses an irreversible command before it asks, and it does not send its
+ * classification with the action. So an absent one makes no claim here.
+ */
+export function reachTerminalPermissionDetail(
+  toolName: string,
+  toolInput: Record<string, unknown>
+): TerminalPermissionDetail | null {
+  return terminalPermissionDetail(toolName, { risk: "ordinary", ...toolInput });
+}
+
+/**
  * Remembered decisions are a pattern to keep. Irreversible and unclassifiable
  * always ask, so neither polarity — allow-always nor reject-always — can be
  * stored. Ordinary exec keeps both; open is not this rule.

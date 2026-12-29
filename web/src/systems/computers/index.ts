@@ -277,4 +277,5 @@ export type {
   RemoveComputerResponse,
 } from "./types";
 
+export { useMigrationNotice } from "./hooks/use-migration-notice";
 export { GatewayUpgradeNotice } from "./components/gateway-upgrade-notice";

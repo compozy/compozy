@@ -1,7 +1,7 @@
 import type { components } from "@compozy/client";
 
 import {
-  PERMISSION_DECISIONS,
+  ACP_PERMISSION_DECISIONS,
   permissionSubject,
   type PermissionRequest,
 } from "../messages/permission-parts";
@@ -56,7 +56,7 @@ export function permissionCardModel(
   const offered =
     interaction.decisions && interaction.decisions.length > 0
       ? interaction.decisions
-      : PERMISSION_DECISIONS;
+      : ACP_PERMISSION_DECISIONS;
   const seen = new Set<string>();
   const choices: PermissionChoice[] = [];
   for (const raw of offered) {

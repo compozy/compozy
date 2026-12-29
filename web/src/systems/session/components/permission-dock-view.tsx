@@ -1,4 +1,4 @@
-import type { PermissionRequest } from "@compozy/client-core";
+import { isReachRequest, type PermissionRequest } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
@@ -38,6 +38,8 @@ export interface PermissionDockViewProps {
   decisionOptions: PermissionDecision[];
   isSubmitting: boolean;
   permission: PermissionRequest;
+  /** Where the agent wants to work, when the ask is about a place outside its project. */
+  place?: string | null;
   subject: string | null;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
   /** Who asks, in place of the tool's mark, when it reached this session from another one. */
@@ -57,6 +59,7 @@ export function PermissionDockView({
   isSubmitting,
   origin,
   permission,
+  place,
   subject,
   terminalDetail,
 }: PermissionDockViewProps) {
@@ -78,10 +81,12 @@ export function PermissionDockView({
         countLabel={countLabel}
         origin={origin}
         permission={permission}
+        place={place}
         terminalDetail={terminalDetail}
       />
       <PermissionDockBody
         permission={permission}
+        place={place}
         subject={subject}
         terminalDetail={terminalDetail}
       />
@@ -89,6 +94,7 @@ export function PermissionDockView({
         decide={decide}
         decisionOptions={decisionOptions}
         irreversible={irreversible}
+        isReach={isReachRequest(permission)}
         isSubmitting={isSubmitting}
         terminalDetail={terminalDetail}
       />
@@ -108,8 +114,9 @@ function PermissionDockHead({
   countLabel,
   origin,
   permission,
+  place,
   terminalDetail,
-}: Pick<PermissionDockViewProps, "asker" | "countLabel" | "origin" | "permission"> & {
+}: Pick<PermissionDockViewProps, "asker" | "countLabel" | "origin" | "permission" | "place"> & {
   agentName: string;
   catalogTitle?: string;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
@@ -134,9 +141,11 @@ function PermissionDockHead({
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Dock.Title data-testid="permission-dock-title" title={permission.toolId ?? undefined}>
-          {terminalDetail
-            ? terminalAskTitle(terminalDetail, agentName, catalogTitle, locale)
-            : genericAskTitle(permission.toolName, agentName, locale)}
+          {place
+            ? m.transcript_cards_reach_title({ agent: agentName, place }, { locale })
+            : terminalDetail
+              ? terminalAskTitle(terminalDetail, agentName, catalogTitle, locale)
+              : genericAskTitle(permission.toolName, agentName, locale)}
         </Dock.Title>
         {origin}
       </span>
@@ -160,14 +169,25 @@ function genericAskTitle(toolName: string, agentName: string, locale: Locale): s
 
 function PermissionDockBody({
   permission,
+  place,
   subject,
   terminalDetail,
-}: Pick<PermissionDockViewProps, "permission"> & {
+}: Pick<PermissionDockViewProps, "permission" | "place"> & {
   subject: string | null;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
 }) {
+  const locale = useLocale();
+
   return (
     <Dock.Body>
+      {place ? (
+        <Dock.Meta data-testid="permission-dock-reach-action">
+          {m.transcript_cards_reach_action(
+            { action: toolAskPhrase(permission.toolName, locale) ?? permission.toolName },
+            { locale }
+          )}
+        </Dock.Meta>
+      ) : null}
       {terminalDetail ? (
         <TerminalApprovalDetail detail={terminalDetail} />
       ) : subject ? (
@@ -195,12 +215,14 @@ function PermissionDockActions({
   decide,
   decisionOptions,
   irreversible,
+  isReach,
   isSubmitting,
   terminalDetail,
 }: {
   decide: (decision: PermissionDecision) => void;
   decisionOptions: PermissionDecision[];
   irreversible: boolean;
+  isReach: boolean;
   isSubmitting: boolean;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
 }) {
@@ -211,6 +233,7 @@ function PermissionDockActions({
     <Dock.Actions className="flex-wrap justify-end border-t border-line pt-3">
       <PermissionRejectActions
         decide={decide}
+        isReach={isReach}
         isSubmitting={isSubmitting}
         offersRejectAlways={offersRejectAlways}
         offersRejectOnce={offersRejectOnce}
@@ -219,7 +242,13 @@ function PermissionDockActions({
         available={decisionOptions.includes("allow-always")}
         decide={decide}
         isSubmitting={isSubmitting}
-        terminalDetail={terminalDetail}
+        // A remembered reach covers the place, not one command.
+        terminalDetail={isReach ? null : terminalDetail}
+      />
+      <PermissionAllowSessionAction
+        available={decisionOptions.includes("allow-session")}
+        decide={decide}
+        isSubmitting={isSubmitting}
       />
       <PermissionAllowOnceAction
         available={decisionOptions.includes("allow-once")}
@@ -288,12 +317,36 @@ function PermissionAllowAlwaysAction({
   );
 }
 
+function PermissionAllowSessionAction({
+  available,
+  decide,
+  isSubmitting,
+}: PermissionActionProps & { available: boolean }) {
+  const locale = useLocale();
+
+  if (!available) return null;
+  return (
+    <Button
+      variant="secondary"
+      disabled={isSubmitting}
+      onClick={() => decide("allow-session")}
+      aria-keyshortcuts="5"
+      kbd="5"
+      data-testid="permission-allow-session"
+    >
+      {m.transcript_cards_allow_for_this_session({}, { locale })}
+    </Button>
+  );
+}
+
 function PermissionRejectActions({
   decide,
+  isReach,
   isSubmitting,
   offersRejectAlways,
   offersRejectOnce,
 }: PermissionActionProps & {
+  isReach: boolean;
   offersRejectAlways: boolean;
   offersRejectOnce: boolean;
 }) {
@@ -309,7 +362,10 @@ function PermissionRejectActions({
         kbd="4"
         data-testid="permission-reject-always"
       >
-        {m.transcript_cards_never_allow({}, { locale })}
+        {/* The rejection of a place lasts for one session, so it is not "never". */}
+        {isReach
+          ? m.transcript_cards_reject({}, { locale })
+          : m.transcript_cards_never_allow({}, { locale })}
       </Button>
     ) : null;
   }

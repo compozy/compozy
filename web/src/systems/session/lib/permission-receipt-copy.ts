@@ -1,4 +1,11 @@
-import { type PermissionRequest, primaryPermissionSubject } from "@compozy/client-core";
+import {
+  isAllowPermissionDecision,
+  isReachRequest,
+  type PermissionRequest,
+  primaryPermissionSubject,
+  reachQuestion,
+  type ReachQuestion,
+} from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /**
@@ -6,7 +13,8 @@ import * as m from "@compozy/i18n/messages/transcript_status";
  *
  * Terminal asks speak the board's register (command, project + agent, did not
  * run). Generic tools keep the tool name and never claim a command they do not
- * have. Allow-always is a remembered project+agent grant, not a session grant.
+ * have. Allow-always is a remembered project+agent grant, not a session grant. A
+ * reach question leads with the place, and its rejection lasts for the session.
  *
  * Who decided comes from the daemon's resolved interaction row, never from the
  * transcript part: "by you" only when an operator surface answered, "another
@@ -41,10 +49,11 @@ interface TerminalPermissionDescriptor {
 function terminalPermissionDescriptor(
   permission: PermissionRequest
 ): TerminalPermissionDescriptor | null {
-  const detail = terminalPermissionDetail(
-    permission.toolId ?? permission.toolName,
-    permission.toolInput
-  );
+  const reach = reachQuestion(permission);
+  // A reach request without its input names no terminal action.
+  if (!reach && isReachRequest(permission)) return null;
+  const { toolId, toolName, toolInput } = reach?.action ?? permission;
+  const detail = terminalPermissionDetail(toolId ?? toolName, toolInput);
   if (!detail) return null;
   if (detail.kind === "exec") {
     return { kind: "exec", subject: detail.command, verb: "run" };
@@ -56,12 +65,21 @@ function unsupportedDecision(decision: PermissionDecision): never {
   throw new Error(`unsupported permission decision: ${decision}`);
 }
 
-function isAllowDecision(decision: PermissionDecision): boolean {
-  return decision === "allow-once" || decision === "allow-always";
-}
-
-function isAlwaysDecision(decision: PermissionDecision): boolean {
-  return decision === "allow-always" || decision === "reject-always";
+/** How long the decision holds, or null when it covers one request. */
+function decisionScope(
+  permission: PermissionRequest,
+  decision: PermissionDecision,
+  locale: Locale
+): string | null {
+  if (
+    decision === "allow-session" ||
+    (decision === "reject-always" && isReachRequest(permission))
+  ) {
+    return m.transcript_status_for_this_session({}, { locale });
+  }
+  return decision === "allow-always" || decision === "reject-always"
+    ? m.transcript_status_for_this_project_and_this_agent({}, { locale })
+    : null;
 }
 
 /**
@@ -74,7 +92,7 @@ function decisionLead(
   actor: PermissionDecisionActor,
   locale: Locale
 ): string {
-  if (isAllowDecision(decision)) {
+  if (isAllowPermissionDecision(decision)) {
     switch (actor) {
       case "agent":
         return m.transcript_status_allowed_by_another_agent({}, { locale });
@@ -108,17 +126,18 @@ function decisionLead(
   }
 }
 
-const getAlwaysScope = m.transcript_status_for_this_project_and_this_agent;
-
 export function permissionReceiptCopy(
   permission: PermissionRequest,
   decision: PermissionDecision,
   actor: PermissionDecisionActor = "unknown",
   locale: Locale,
-  paired = false
+  paired = false,
+  /** The name of the place in a reach question. The words of the daemon stand in for it. */
+  place?: string | null
 ): PermissionReceiptCopy {
   switch (decision) {
     case "allow-once":
+    case "allow-session":
     case "allow-always":
     case "reject-once":
     case "reject-always":
@@ -126,28 +145,34 @@ export function permissionReceiptCopy(
     default:
       return unsupportedDecision(decision);
   }
-  const tone: PermissionReceiptTone = isAllowDecision(decision) ? "allowed" : "rejected";
+  const tone: PermissionReceiptTone = isAllowPermissionDecision(decision) ? "allowed" : "rejected";
   const lead = decisionLead(decision, actor, locale);
+  const scope = decisionScope(permission, decision, locale);
+  const reach = reachQuestion(permission);
+  if (reach) {
+    return {
+      tone,
+      ...reachReceipt(permission, reach, place, decision, lead, scope, paired, locale),
+    };
+  }
   if (paired)
     return {
       tone,
       prefix: lead,
       join: "",
       subject: null,
-      suffix: isAlwaysDecision(decision)
-        ? getAlwaysScope({}, { locale })
-        : isAllowDecision(decision)
-          ? m.transcript_status_once({}, { locale })
-          : "",
+      suffix:
+        scope ??
+        (isAllowPermissionDecision(decision) ? m.transcript_status_once({}, { locale }) : ""),
     };
   const terminal = terminalPermissionDescriptor(permission);
   if (terminal?.kind === "exec" && terminal.subject) {
-    return { tone, ...execReceipt(terminal.subject, decision, lead, locale) };
+    return { tone, ...execReceipt(terminal.subject, decision, lead, scope, locale) };
   }
   if (terminal?.kind === "open") {
-    return { tone, ...openReceipt(terminal.subject, decision, lead, locale) };
+    return { tone, ...openReceipt(terminal.subject, decision, lead, scope, locale) };
   }
-  return { tone, ...genericReceipt(permission, decision, lead, locale) };
+  return { tone, ...genericReceipt(permission, decision, lead, scope, locale) };
 }
 
 type ReceiptSentence = Omit<PermissionReceiptCopy, "tone">;
@@ -159,29 +184,65 @@ function allowedPrefix(lead: string, locale: Locale): string {
     : `${lead} · `;
 }
 
+function reachPhrase(
+  reach: ReachQuestion,
+  place: string | null | undefined,
+  locale: Locale
+): string {
+  return m.transcript_status_work_in({ place: place || reach.place.label }, { locale });
+}
+
+/** What the agent wanted to do in the place: its exact command, or the tool. */
+function reachSubject(permission: PermissionRequest, { action }: ReachQuestion): string {
+  return (
+    terminalPermissionDescriptor(permission)?.subject ??
+    primaryPermissionSubject(action) ??
+    action.toolName
+  );
+}
+
+function reachReceipt(
+  permission: PermissionRequest,
+  reach: ReachQuestion,
+  place: string | null | undefined,
+  decision: PermissionDecision,
+  lead: string,
+  scope: string | null,
+  paired: boolean,
+  locale: Locale
+): ReceiptSentence {
+  const phrase = reachPhrase(reach, place, locale);
+  const prefix = isAllowPermissionDecision(decision)
+    ? `${allowedPrefix(lead, locale)}${phrase}${scope ?? m.transcript_status_once({}, { locale })}`
+    : `${lead} · ${phrase}${scope ?? ""}`;
+  return {
+    prefix,
+    join: paired ? "" : " — ",
+    subject: paired ? null : reachSubject(permission, reach),
+    suffix: "",
+  };
+}
+
 function execReceipt(
   command: string,
   decision: PermissionDecision,
   lead: string,
+  scope: string | null,
   locale: Locale
 ): ReceiptSentence {
-  if (isAllowDecision(decision)) {
+  if (isAllowPermissionDecision(decision)) {
     return {
       prefix: allowedPrefix(lead, locale),
       join: "",
       subject: command,
-      suffix: isAlwaysDecision(decision)
-        ? getAlwaysScope({}, { locale })
-        : m.transcript_status_once({}, { locale }),
+      suffix: scope ?? m.transcript_status_once({}, { locale }),
     };
   }
   return {
     prefix: `${lead} · `,
     join: "",
     subject: command,
-    suffix: isAlwaysDecision(decision)
-      ? getAlwaysScope({}, { locale })
-      : m.transcript_status_did_not_run({}, { locale }),
+    suffix: scope ?? m.transcript_status_did_not_run({}, { locale }),
   };
 }
 
@@ -189,27 +250,26 @@ function openReceipt(
   title: string | null,
   decision: PermissionDecision,
   lead: string,
+  scope: string | null,
   locale: Locale
 ): ReceiptSentence {
-  if (isAllowDecision(decision)) {
+  if (isAllowPermissionDecision(decision)) {
     return {
       prefix: `${allowedPrefix(lead, locale)}${m.transcript_status_opening({}, { locale })}`,
       join: "",
       subject: title,
-      suffix: isAlwaysDecision(decision)
-        ? getAlwaysScope({}, { locale })
-        : m.transcript_status_once({}, { locale }),
+      suffix: scope ?? m.transcript_status_once({}, { locale }),
     };
   }
   return {
     prefix: `${lead} · `,
     join: "",
     subject: title,
-    suffix: isAlwaysDecision(decision)
-      ? getAlwaysScope({}, { locale })
-      : title
+    suffix:
+      scope ??
+      (title
         ? m.transcript_status_did_not_open({}, { locale })
-        : m.transcript_status_the_terminal_did_not_open({}, { locale }),
+        : m.transcript_status_the_terminal_did_not_open({}, { locale })),
   };
 }
 
@@ -229,21 +289,21 @@ function genericReceipt(
   permission: PermissionRequest,
   decision: PermissionDecision,
   lead: string,
+  scope: string | null,
   locale: Locale
 ): ReceiptSentence {
   const subject = dedupPermissionSubject(permission.toolName, primaryPermissionSubject(permission));
   const join = subject ? " — " : "";
-  const scope = isAlwaysDecision(decision) ? getAlwaysScope({}, { locale }) : "";
-  if (isAllowDecision(decision)) {
+  if (isAllowPermissionDecision(decision)) {
     return {
-      prefix: `${allowedPrefix(lead, locale)}${permission.toolName}${scope || m.transcript_status_once({}, { locale })}`,
+      prefix: `${allowedPrefix(lead, locale)}${permission.toolName}${scope ?? m.transcript_status_once({}, { locale })}`,
       join,
       subject,
       suffix: "",
     };
   }
   return {
-    prefix: `${lead} · ${permission.toolName}${scope}`,
+    prefix: `${lead} · ${permission.toolName}${scope ?? ""}`,
     join,
     subject,
     suffix: "",
@@ -293,9 +353,17 @@ export function permissionExpiredReceiptCopy(
   permission: PermissionRequest,
   cause: PermissionExpiredCause,
   locale: Locale,
-  paired = false
+  paired = false,
+  place?: string | null
 ): PermissionExpiredReceiptCopy {
   const lead = EXPIRED_LEAD(locale)[cause];
+  const reach = reachQuestion(permission);
+  if (reach) {
+    const prefix = `${lead} · ${reachPhrase(reach, place, locale)}`;
+    return paired
+      ? { prefix, subject: null, suffix: "" }
+      : { prefix: `${prefix} — `, subject: reachSubject(permission, reach), suffix: "" };
+  }
   if (paired) return { prefix: lead, subject: null, suffix: "" };
   const terminal = terminalPermissionDescriptor(permission);
   if (terminal?.kind === "exec" && terminal.subject) {

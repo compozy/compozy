@@ -16,8 +16,13 @@ import {
   SheetTitle,
 } from "@compozy/ui";
 
+import { useSettingsGeneral } from "@/systems/settings";
+
 import { useAgentSettingsPage } from "../../hooks/use-agent-settings-page";
-import { permissionsBlockedMessage } from "../../lib/agent-permissions";
+import {
+  ALWAYS_ON_DEFAULT_PERMISSION,
+  permissionsBlockedMessage,
+} from "../../lib/agent-permissions";
 import type { AgentProfilePanel } from "../../lib/agent-profile";
 import { AgentSettingsAccessSection } from "../agent-settings-access-section";
 import { AgentSettingsMcpSection } from "../agent-settings-mcp-section";
@@ -36,10 +41,16 @@ function PanelBody({
   readOnly: boolean;
 }) {
   const { agent, draft } = page;
+  const settings = useSettingsGeneral();
   if (!agent || !draft) return null;
   return (
     <div className="flex flex-col gap-5">
       <AgentSettingsAccessSection
+        defaultLevel={
+          agent.kind === "always_on"
+            ? ALWAYS_ON_DEFAULT_PERMISSION
+            : settings.data?.config.permissions.mode
+        }
         disabled={page.phase === "saving"}
         draft={draft}
         onPatch={page.patchDraft}

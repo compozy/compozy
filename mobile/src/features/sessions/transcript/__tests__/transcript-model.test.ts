@@ -324,6 +324,38 @@ describe("transcriptRows", () => {
     };
     expect(permissionReceipt(data, "en")?.row.subject).toBe("git push --force");
   });
+
+  it.each([
+    ["allow-session", true, "Allowed for this session · work in User scope"],
+    ["reject-always", false, "Not allowed by you for this session · work in User scope"],
+  ])(
+    "names the place and the action of a reach question settled by %s",
+    (decision, allowed, text) => {
+      const data = {
+        type: "permission",
+        request_id: "perm_reach",
+        title: "claude wants to work in @user",
+        resource: "claude wants to work in @user",
+        decision,
+        resolved_by: "operator",
+        raw: {
+          tool_id: "compozy__terminal_exec",
+          options: [{ decision: "allow-session" }, { decision: "reject-always" }],
+          tool_input: {
+            agent: "claude",
+            place: "@user",
+            target_workspace_id: "@user",
+            action: { command: "git", args: ["status"] },
+          },
+        },
+      };
+      expect(permissionReceipt(data, "en")?.row).toMatchObject({
+        allowed,
+        text,
+        subject: "git status",
+      });
+    }
+  );
 });
 
 describe("unreadCount", () => {

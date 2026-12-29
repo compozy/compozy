@@ -851,6 +851,11 @@ describe("answers for a session on another computer", () => {
       ask: { kind: "permission", decisions: ["allow-always", "reject-always"] },
       ids: undefined,
     },
+    {
+      name: "a question about a place",
+      ask: { kind: "permission", decisions: ["allow-once", "allow-session", "reject-always"] },
+      ids: ["allow-once", "allow-session", "reject-always"],
+    },
   ])("Should offer the short choices of $name", ({ ask, ids }) => {
     const [projected] = sessionAsks({ pending_interactions: [{ ...question, ...ask }] }, STUDIO);
 

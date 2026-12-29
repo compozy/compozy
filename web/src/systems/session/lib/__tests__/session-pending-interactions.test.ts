@@ -78,6 +78,22 @@ describe("pendingInteractionReason", () => {
     ).toBe("wants to run");
   });
 
+  it("Should keep the title of a reach question, which names the place", () => {
+    const title = "coder wants to work in ws-2";
+    expect(
+      pendingInteractionReason(
+        sessionWith([
+          interaction({
+            kind: "permission",
+            title,
+            tool_id: "compozy__terminal_exec",
+            decisions: ["allow-once", "allow-session", "reject-always"],
+          }),
+        ])
+      )
+    ).toBe(title);
+  });
+
   it("Should leave a human pending title untouched", () => {
     expect(
       pendingInteractionReason(

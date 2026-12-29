@@ -53,6 +53,8 @@ import { ScheduleRequiredReadsList } from "../agent-editors/check-in-schedule-re
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
 import { AgentMemoryEditor } from "../agent-editors/agent-memory-editor";
 import { AgentPermissionsEditor } from "../agent-editors/agent-permissions-editor";
+import { AgentSettingsAccessSection } from "../agent-settings-access-section";
+import { buildSettingsDraftFromAgent } from "../../lib/agent-settings-draft";
 import {
   AgentWhatItDoesEditor,
   type AgentEditorProps,
@@ -2326,6 +2328,57 @@ describe("Permissions", () => {
       expect(screen.queryByRole("radiogroup", { name: "Approval reach" })).toBeNull();
     }
   );
+
+  // Invariant (BR-7): each screen that shows a level says when the wider-access grant changes it.
+  it("Should say that wider access changes a lower level, and not Full access", async () => {
+    const user = userEvent.setup();
+    const wider: AgentPayload = {
+      ...alwaysOn,
+      permissions: "approve-edits",
+      workspace_access: "unrestricted",
+    };
+    serveAgent(wider);
+    renderEditor(<AgentPermissionsEditor {...props({ agent: wider })} />);
+    const edits = await screen.findByTestId("agent-permissions-level-approve-edits");
+    expect(edits).toHaveTextContent("Wider access is on");
+
+    const full = screen.getByTestId("agent-permissions-level-approve-all");
+    await user.click(full);
+    expect(full).toHaveTextContent("Works in every project");
+    expect(full).not.toHaveTextContent("Wider access is on");
+  });
+
+  it("Should offer the access field only below Full access, and keep the stored grant", () => {
+    const onPatch = vi.fn();
+    const section = (permissions: string | undefined, defaultLevel?: string) => (
+      <AgentSettingsAccessSection
+        defaultLevel={defaultLevel}
+        disabled={false}
+        draft={buildSettingsDraftFromAgent({
+          ...agent,
+          permissions,
+          workspace_access: "unrestricted",
+        })}
+        onPatch={onPatch}
+        readOnly={false}
+      />
+    );
+    const { rerender } = render(section("approve-edits"));
+    expect(screen.getByTestId("agent-settings-workspace-access")).toBeInTheDocument();
+    expect(screen.getByTestId("agent-settings-workspace-access-reach")).toHaveTextContent(
+      "Wider access is on"
+    );
+
+    // Its own level, and the Settings level that it follows.
+    for (const full of [section("approve-all"), section(undefined, "approve-all")]) {
+      rerender(full);
+      expect(screen.queryByTestId("agent-settings-workspace-access")).toBeNull();
+      expect(screen.getByTestId("agent-settings-workspace-access-reach")).toHaveTextContent(
+        "Works in every project"
+      );
+    }
+    expect(onPatch).not.toHaveBeenCalled();
+  });
 
   it("Should mark Auto unavailable from the provider's empty reviewer_mode", async () => {
     const user = userEvent.setup();

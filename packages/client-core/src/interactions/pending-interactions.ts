@@ -6,6 +6,7 @@
 import type { components } from "@compozy/client";
 
 import type { PermissionRequest } from "../messages/permission-parts";
+import { isReachRequest } from "../messages/reach-question";
 
 export type PendingInteraction = components["schemas"]["PendingInteractionPayload"];
 
@@ -36,10 +37,14 @@ export function pendingInteractionPermission(
     "provider_request_id" | "tool_id" | "title" | "decisions" | "turn_id"
   >
 ): PermissionRequest {
+  // The title of a reach question names the place. The tool ID does not.
+  const named = isReachRequest({ supportedDecisions: ask.decisions })
+    ? ask.title || ask.tool_id
+    : ask.tool_id || ask.title;
   return {
     requestId: ask.provider_request_id,
     ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
-    toolName: ask.tool_id || ask.title || "unknown",
+    toolName: named || "unknown",
     toolInput: {},
     action: "",
     resource: "",

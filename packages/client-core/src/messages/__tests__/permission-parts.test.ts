@@ -18,6 +18,7 @@ import {
   toPermissionRequest,
   type PermissionRequest,
 } from "../permission-parts";
+import { reachQuestion } from "../reach-question";
 
 function permissionPart(data: Record<string, unknown>) {
   return { type: "data-compozy-permission", data };
@@ -87,6 +88,51 @@ describe("toPermissionRequest", () => {
       permissionDecisionOptions({ ...base, supportedDecisions: ["reject-once", "allow-once"] })
     ).toEqual(["allow-once", "reject-once"]);
     expect(permissionDecisionOptions({ ...base, supportedDecisions: ["custom"] })).toEqual([]);
+    expect(
+      permissionDecisionOptions({
+        ...base,
+        supportedDecisions: ["reject-always", "allow-session", "allow-once"],
+      })
+    ).toEqual(["allow-once", "allow-session", "reject-always"]);
+  });
+});
+
+describe("reachQuestion", () => {
+  const input = {
+    agent: "coder",
+    place: "ws_web",
+    target_workspace_id: "ws_web",
+    tool_id: "compozy__terminal_exec",
+    action: { command: "git", args: ["status"] },
+  };
+  const request = (toolInput: Record<string, unknown>, decisions: string[]): PermissionRequest => ({
+    requestId: "reach-1",
+    toolId: "compozy__terminal_exec",
+    toolName: "coder wants to work in ws_web",
+    toolInput,
+    action: "",
+    resource: "coder wants to work in ws_web",
+    supportedDecisions: decisions,
+  });
+  const decisions = ["allow-once", "allow-session", "reject-always"];
+
+  it("Should split one request into its place and the action of the tool", () => {
+    expect(reachQuestion(request(input, decisions))).toMatchObject({
+      agent: "coder",
+      place: { label: "ws_web", workspaceId: "ws_web", computerId: null, allProjects: false },
+      action: {
+        requestId: "reach-1",
+        toolName: "compozy__terminal_exec",
+        toolInput: { command: "git", args: ["status"] },
+        resource: "",
+        supportedDecisions: decisions,
+      },
+    });
+  });
+
+  it("Should not read a tool with a `place` input, or a reach without its input, as a place", () => {
+    expect(reachQuestion(request(input, ["allow-once", "reject-once"]))).toBeNull();
+    expect(reachQuestion(request({}, decisions))).toBeNull();
   });
 });
 

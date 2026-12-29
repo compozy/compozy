@@ -1,15 +1,20 @@
 import {
   isAgentEventPayload,
+  isAllowPermissionDecision,
+  isReachRequest,
   normalizePermissionDecision,
   permissionCancellationStatus,
   primaryPermissionSubject,
+  reachQuestion,
   toPermissionRequest,
   type CompozyPermissionData,
+  type PermissionDecision,
   type PermissionRequest,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 
+import { reachPlaceName } from "@/features/needs-you/reach-place";
 import { commandLine } from "@/features/needs-you/terminal-request";
 
 import type { Message } from "./messages";
@@ -27,27 +32,35 @@ export interface PermissionReceipt {
   row: Omit<ReceiptRow, "key">;
 }
 
-/** What a decision says: about one request, or about each later one in this project. */
+/**
+ * What a decision says: about one request, about a place for this session, or about each later one
+ * in this project. A rule and the permission level never answer for a session.
+ */
 interface DecisionMessages {
   once: Message;
+  session?: Message;
   always: Message;
 }
 
 const ALLOWED: DecisionMessages = {
   once: m.mobile_transcript_allowed_once,
+  session: m.mobile_transcript_allowed_session,
   always: m.mobile_transcript_allowed_always,
 };
 const REFUSED: DecisionMessages = {
   once: m.mobile_transcript_refused_once,
+  session: m.mobile_transcript_refused_session,
   always: m.mobile_transcript_refused_always,
 };
 const ALLOWED_BY_RUNTIME: DecisionMessages = {
   once: m.mobile_transcript_allowed_runtime_once,
+  session: m.mobile_transcript_allowed_runtime_session,
   always: m.mobile_transcript_allowed_runtime_always,
 };
 const ALLOWED_BY: Readonly<Record<string, DecisionMessages>> = {
   agent: {
     once: m.mobile_transcript_allowed_agent_once,
+    session: m.mobile_transcript_allowed_agent_session,
     always: m.mobile_transcript_allowed_agent_always,
   },
   rule: {
@@ -63,15 +76,18 @@ const ALLOWED_BY: Readonly<Record<string, DecisionMessages>> = {
 };
 const REFUSED_BY_RUNTIME: DecisionMessages = {
   once: m.mobile_transcript_refused_runtime_once,
+  session: m.mobile_transcript_refused_runtime_session,
   always: m.mobile_transcript_refused_runtime_always,
 };
 const REFUSED_BY: Readonly<Record<string, DecisionMessages>> = {
   operator: {
     once: m.mobile_transcript_refused_operator_once,
+    session: m.mobile_transcript_refused_operator_session,
     always: m.mobile_transcript_refused_operator_always,
   },
   agent: {
     once: m.mobile_transcript_refused_agent_once,
+    session: m.mobile_transcript_refused_agent_session,
     always: m.mobile_transcript_refused_agent_always,
   },
   rule: {
@@ -105,12 +121,27 @@ function receiptSubject(request: PermissionRequest): string | null {
   return primaryPermissionSubject(request);
 }
 
+/** How long the computer remembers the decision. The rejection of a place ends with the session. */
+function decisionScope(
+  decision: PermissionDecision,
+  request: PermissionRequest
+): keyof DecisionMessages {
+  if (decision === "allow-session") return "session";
+  if (decision === "reject-always") return isReachRequest(request) ? "session" : "always";
+  return decision === "allow-always" ? "always" : "once";
+}
+
 /** Reads a settled request. An open one has its own card below the transcript. */
 export function permissionReceipt(data: unknown, locale: Locale): PermissionReceipt | null {
   if (!isPermission(data)) return null;
   const actor = data.resolved_by ?? "";
   const request = toPermissionRequest(data);
-  const subject = receiptSubject(request);
+  const reach = reachQuestion(request);
+  const asked = reach?.action ?? request;
+  const subject = receiptSubject(asked) ?? (reach && asked.toolName);
+  const place =
+    reach &&
+    m.mobile_transcript_work_in({ place: reachPlaceName(reach.place, locale) }, { locale });
   const common = {
     toolCallId: data.provider_tool_call_id?.trim() || data.tool_call_id?.trim() || null,
     automatic: actor === "policy" || actor === "rule",
@@ -121,17 +152,22 @@ export function permissionReceipt(data: unknown, locale: Locale): PermissionRece
       canceled === "timed_out"
         ? m.mobile_transcript_undecided_expired({}, { locale })
         : m.mobile_transcript_undecided_canceled({}, { locale });
-    const row = { kind: "receipt", allowed: false, text: lead, subject } as const;
+    const row = {
+      kind: "receipt",
+      allowed: false,
+      text: place ? `${lead} · ${place}` : lead,
+      subject,
+    } as const;
     return { ...common, allowed: false, short: lead, row };
   }
   const decision = normalizePermissionDecision(data.decision);
   if (!decision) return null;
-  const allowed = decision === "allow-once" || decision === "allow-always";
-  const always = decision === "allow-always" || decision === "reject-always";
+  const allowed = isAllowPermissionDecision(decision);
   const messages = allowed ? (ALLOWED_BY[actor] ?? ALLOWED) : (REFUSED_BY[actor] ?? REFUSED);
   // Without a command or a file, the request is named by its tool.
-  const named = subject ? "" : ` · ${request.toolName}`;
-  const short = messages[always ? "always" : "once"]({}, { locale });
+  const named = place ? ` · ${place}` : subject ? "" : ` · ${request.toolName}`;
+  const message = messages[decisionScope(decision, request)] ?? messages.once;
+  const short = message({}, { locale });
   return {
     ...common,
     allowed,

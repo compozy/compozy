@@ -22,6 +22,11 @@ const DECISIONS: Record<string, { choice: Words; short?: Words; done: Words }> =
     short: m.mobile_needs_you_allow_once_short,
     done: m.mobile_needs_you_allowed_once,
   },
+  "allow-session": {
+    choice: m.mobile_needs_you_allow_session,
+    short: m.mobile_needs_you_allow_session_short,
+    done: m.mobile_needs_you_allowed_session,
+  },
   "allow-always": {
     choice: m.mobile_needs_you_always_allow,
     done: m.mobile_needs_you_always_allowed,
@@ -33,23 +38,36 @@ const DECISIONS: Record<string, { choice: Words; short?: Words; done: Words }> =
   },
 };
 
+/** The decisions of a reach question that do not mean what their ID says. */
+const REACH_DECISIONS: typeof DECISIONS = {
+  // The computer remembers the rejection of a place only until the session ends.
+  "reject-always": { choice: m.mobile_needs_you_reject, done: m.mobile_needs_you_rejected_session },
+};
+
+function decisionWords(decision: string, reach: boolean) {
+  return (reach ? REACH_DECISIONS[decision] : undefined) ?? DECISIONS[decision];
+}
+
 /** An agent can offer a decision that this build does not know. Its ID becomes the label. */
 function readable(decision: string): string {
   const words = decision.replace(/[-_]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function decisionLabel(decision: string, locale: Locale): string {
-  return DECISIONS[decision]?.choice({}, { locale }) ?? readable(decision);
+export function decisionLabel(decision: string, locale: Locale, reach = false): string {
+  return decisionWords(decision, reach)?.choice({}, { locale }) ?? readable(decision);
 }
 
 /** The label of a choice between two other ones, where the full Portuguese label does not fit. */
-export function decisionShortLabel(decision: string, locale: Locale): string {
-  return DECISIONS[decision]?.short?.({}, { locale }) ?? decisionLabel(decision, locale);
+export function decisionShortLabel(decision: string, locale: Locale, reach = false): string {
+  return (
+    decisionWords(decision, reach)?.short?.({}, { locale }) ??
+    decisionLabel(decision, locale, reach)
+  );
 }
 
-export function decisionDoneLabel(decision: string, locale: Locale): string {
-  return DECISIONS[decision]?.done({}, { locale }) ?? readable(decision);
+export function decisionDoneLabel(decision: string, locale: Locale, reach = false): string {
+  return decisionWords(decision, reach)?.done({}, { locale }) ?? readable(decision);
 }
 
 /** The sentence of a failed answer. `computerName` is empty while the phone does not know it. */
@@ -106,10 +124,13 @@ const quiet = (icon: IconComponent, title: string): OutcomePresentation => ({
   detail: null,
 });
 
-/** How a card shows a request that has an outcome. `answer` is what this phone sent. */
+/**
+ * How a card shows a request that has an outcome. `answer` is what this phone sent, and `reach`
+ * is true for a question about a place.
+ */
 export function presentOutcome(
   state: InteractionState,
-  options: { question: boolean; answer?: string | null },
+  options: { question: boolean; reach?: boolean; answer?: string | null },
   locale: Locale
 ): OutcomePresentation {
   switch (state.kind) {
@@ -123,7 +144,7 @@ export function presentOutcome(
       return {
         icon: denied ? Ban : Check,
         color: denied ? "destructive" : "success",
-        title: answer ? decisionDoneLabel(answer, locale) : answered,
+        title: answer ? decisionDoneLabel(answer, locale, options.reach) : answered,
         detail: m.mobile_needs_you_on_this_phone({}, { locale }),
       };
     }
@@ -131,7 +152,9 @@ export function presentOutcome(
       const { decision } = state;
       return {
         ...quiet(Monitor, answeredFirstText(state, locale)),
-        detail: decision && (options.question ? decision : decisionDoneLabel(decision, locale)),
+        detail:
+          decision &&
+          (options.question ? decision : decisionDoneLabel(decision, locale, options.reach)),
       };
     }
     case "expired":
@@ -150,13 +173,13 @@ export function presentOutcome(
 /** What a screen reader says after an answer. Null when nothing changed for the user. */
 export function announcement(
   phase: AnswerPhase,
-  options: { question: boolean; computerName: string },
+  options: { question: boolean; reach?: boolean; computerName: string },
   locale: Locale
 ): string | null {
   if (phase.kind === "settled") {
     const { title, detail } = presentOutcome(
       phase.state,
-      { question: options.question, answer: phase.answer },
+      { question: options.question, reach: options.reach, answer: phase.answer },
       locale
     );
     return detail ? `${title}. ${detail}` : title;

@@ -23,6 +23,7 @@ import {
 import { buildNeedsYouQueue } from "../needs-you-queue";
 import {
   blockingQuestionPending,
+  pendingInteractionPermission,
   pendingInteractions,
   type PendingInteraction,
 } from "../pending-interactions";
@@ -121,6 +122,21 @@ describe("pendingInteractions", () => {
       blockingQuestionPending(sessionWith([interaction({ kind: "clarify", status: "resolved" })]))
     ).toBe(false);
     expect(blockingQuestionPending(sessionWith([interaction({ kind: "permission" })]))).toBe(false);
+  });
+});
+
+describe("pendingInteractionPermission", () => {
+  it("Should lead with the title that names the place of a reach question", () => {
+    const ask = interaction({
+      kind: "permission",
+      title: "coder wants to work in ws_web",
+      tool_id: "compozy__terminal_open",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+    });
+    expect(pendingInteractionPermission(ask).toolName).toBe("coder wants to work in ws_web");
+    expect(
+      pendingInteractionPermission({ ...ask, decisions: ["allow-once", "reject-once"] }).toolName
+    ).toBe("compozy__terminal_open");
   });
 });
 

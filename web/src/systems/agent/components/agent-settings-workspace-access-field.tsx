@@ -4,6 +4,7 @@ import { AlertTriangle } from "@compozy/ui/icons";
 import { Alert, AlertDescription, Field, FieldLabel, RadioCardGroup } from "@compozy/ui";
 
 import { agentWorkspaceAccessCopy } from "../lib/agent-access-copy";
+import { agentReachText } from "../lib/agent-permissions";
 import {
   agentWorkspaceAccessEditable,
   type AgentSettingsDraft,
@@ -12,6 +13,8 @@ import {
 
 export interface AgentSettingsWorkspaceAccessFieldProps {
   draft: AgentSettingsDraft;
+  /** The level the agent runs at; absent when it is not known. */
+  level?: string;
   disabled: boolean;
   readOnly: boolean;
   onPatch: (patch: Partial<AgentSettingsDraft>) => void;
@@ -21,9 +24,11 @@ export interface AgentSettingsWorkspaceAccessFieldProps {
  * The per-agent workspace grant (USW S6). Unrestricted shows an inline warning
  * and saves without an extra dialog; definitions from a marketplace or an
  * extension never carry the grant, so the field is read-only with a note.
+ * Full access has no limit to remove, so only its reach shows; the stored grant stays.
  */
 export function AgentSettingsWorkspaceAccessField({
   draft,
+  level,
   disabled,
   readOnly,
   onPatch,
@@ -36,6 +41,16 @@ export function AgentSettingsWorkspaceAccessField({
   ];
 
   const editable = agentWorkspaceAccessEditable(draft);
+  const reach = agentReachText(level, draft.workspaceAccess === "unrestricted", locale);
+  const reachLine = reach ? (
+    <p
+      className="text-small-body text-muted-foreground"
+      data-testid="agent-settings-workspace-access-reach"
+    >
+      {reach}
+    </p>
+  ) : null;
+  if (level === "approve-all") return reachLine;
   return (
     <Field data-testid="agent-settings-workspace-access">
       <FieldLabel id="agent-settings-workspace-access-label">{copy.label}</FieldLabel>
@@ -53,6 +68,7 @@ export function AgentSettingsWorkspaceAccessField({
         readOnly={readOnly || !editable}
         value={draft.workspaceAccess}
       />
+      {reachLine}
       {!editable ? (
         <p
           className="text-small-body text-muted-foreground"

@@ -1,5 +1,7 @@
 import {
+  isReachRequest,
   permissionCardModel,
+  reachQuestion,
   type PermissionCardModel,
   type PermissionChoice,
   type PermissionRequest,
@@ -28,6 +30,7 @@ import {
   permissionTitle,
   type PermissionSubject,
 } from "./permission-request";
+import { reachPlaceName } from "./reach-place";
 import { permissionIcon } from "./request-icon";
 import { RequestChange, RequestText } from "./request-text";
 import { permissionToolName, terminalRisk, type TerminalRisk } from "./terminal-request";
@@ -49,7 +52,10 @@ export interface PermissionCardProps {
   onDecide?(decision: string): void;
 }
 
-/** M8: what the agent wants to do, and every choice that it offers (US-018). */
+/**
+ * M8: what the agent wants to do, and every choice that it offers (US-018). A reach question leads
+ * with the place and shows the action itself, because one answer covers both.
+ */
 export function PermissionCard({
   entry,
   docked = false,
@@ -58,22 +64,41 @@ export function PermissionCard({
   onDecide,
 }: PermissionCardProps) {
   const locale = useLocale();
-  const { phase, permission, item } = entry;
-  const card = permissionCardModel(item.interaction, permission);
+  const { phase, item } = entry;
+  const card = permissionCardModel(item.interaction, entry.permission);
+  const isReach = isReachRequest({
+    supportedDecisions: card.choices.map(({ decision }) => decision),
+  });
+  const reach = useMemo(
+    () => entry.permission && reachQuestion(entry.permission),
+    [entry.permission]
+  );
+  // Without its place, the input of a reach question is not the action.
+  const permission = isReach ? (reach?.action ?? null) : entry.permission;
   const subject = useMemo(() => describePermission(permission), [permission]);
   const tool = permissionToolName(permission, card.toolId ?? card.title);
-  const risk = terminalRisk(tool, permission?.toolInput ?? {});
+  // The computer refuses an irreversible command before a reach question, and sends no `risk`.
+  const input = permission?.toolInput ?? {};
+  const risk = terminalRisk(tool, reach ? { risk: "ordinary", ...input } : input);
   const complete = detailsShown(permission, subject, tool);
+  const action = permissionTitle(tool, subject, locale);
+  const title = reach
+    ? m.mobile_needs_you_reach_title(
+        { agent: reach.agent, place: reachPlaceName(reach.place, locale) },
+        { locale }
+      )
+    : isReach
+      ? m.mobile_needs_you_reach_elsewhere({}, { locale })
+      : action;
+  // The title of the computer names the place while the request is not loaded.
+  const reachNote = reach ? action : card.title;
   return (
     <View className="gap-3">
-      <Dock.Head
-        icon={permissionIcon(tool, subject)}
-        title={permissionTitle(tool, subject, locale)}
-        count={count ?? undefined}
-      />
+      <Dock.Head icon={permissionIcon(tool, subject)} title={title} count={count ?? undefined} />
       <AskBody docked={docked}>
         <Details
           card={card}
+          note={isReach ? reachNote : permissionNote(card.title, subject)}
           permission={permission}
           subject={subject}
           risk={risk}
@@ -86,7 +111,7 @@ export function PermissionCard({
         )}
       </AskBody>
       {phase.kind === "settled" ? (
-        <OutcomeReceipt phase={phase} question={false} />
+        <OutcomeReceipt phase={phase} question={false} reach={isReach} />
       ) : (
         <>
           {phase.kind === "idle" && phase.problem && (
@@ -94,7 +119,9 @@ export function PermissionCard({
           )}
           <Choices
             choices={card.choices}
-            risk={permission ? risk : "ordinary"}
+            reach={isReach}
+            // The computer remembers a place, not the command, so each choice stays.
+            risk={permission && !isReach ? risk : "ordinary"}
             detailsShown={complete}
             pending={phase.kind === "idle" ? null : phase.choice}
             onDecide={onDecide}
@@ -108,12 +135,15 @@ export function PermissionCard({
 /** What the tool will do, and every warning about it. */
 function Details({
   card,
+  note,
   permission,
   subject,
   risk,
   complete,
 }: {
   card: PermissionCardModel;
+  /** The words under the title. */
+  note: string | null;
   permission: PermissionRequest | null;
   subject: PermissionSubject | null;
   risk: TerminalRisk;
@@ -121,7 +151,6 @@ function Details({
   complete: boolean;
 }) {
   const locale = useLocale();
-  const note = permissionNote(card.title, subject);
   const folder = permissionFolder(permission);
   return (
     <>
@@ -205,12 +234,14 @@ function Subject({ subject }: { subject: PermissionSubject }) {
 /** Up to three choices in the desktop order. The other ones open with "More choices". */
 function Choices({
   choices,
+  reach,
   risk,
   detailsShown,
   pending,
   onDecide,
 }: {
   choices: readonly PermissionChoice[];
+  reach: boolean;
   risk: TerminalRisk;
   detailsShown: boolean;
   pending: string | null;
@@ -228,11 +259,11 @@ function Choices({
       key={choice.decision}
       label={
         crowded && className === ROW_CLASS
-          ? decisionShortLabel(choice.decision, locale)
-          : decisionLabel(choice.decision, locale)
+          ? decisionShortLabel(choice.decision, locale, reach)
+          : decisionLabel(choice.decision, locale, reach)
       }
       // The short label drops "once", so a screen reader gets the full one.
-      accessibilityLabel={decisionLabel(choice.decision, locale)}
+      accessibilityLabel={decisionLabel(choice.decision, locale, reach)}
       size={className === ROW_CLASS ? "row" : "md"}
       variant={choiceVariant(choice, { detailsShown, risk })}
       loading={pending === choice.decision}

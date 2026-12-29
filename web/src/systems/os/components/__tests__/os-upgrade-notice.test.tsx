@@ -6,6 +6,7 @@
 // daemon would refuse because the layout changed since the failure (or a 409 that still arrives)
 // is offered as a confirmed "Replace current layout": confirming sends `replace: true` once,
 // cancelling sends nothing (US-017.AC-6, EC-6, EC-8; operator decision Q1 — a).
+// The agent reach notice shows while the daemon lists `agent_reach`, and one answer removes it.
 // Owning layer: OsUpgradeNotice + useOsUpgradeNotice over the shell projection of the cached
 // snapshot. Boundary OUT: the migration HTTP adapter (mocked at the I/O boundary); the stream's
 // same-revision frame handling is owned by the stream hook suite.
@@ -39,7 +40,7 @@ import type {
 import { deriveUpgradeNoticeState } from "../../hooks/use-os-upgrade-notice";
 import { useProjectApprovalNotice } from "../../hooks/use-project-approval-notice";
 import { projectApprovalNoticeStore } from "../../stores/project-approval-notice-store";
-import { OsUpgradeNotice } from "../os-upgrade-notice";
+import { AgentReachNotice, OsUpgradeNotice } from "../os-upgrade-notice";
 
 const api = vi.hoisted(() => ({ updateWindowManagerMigration: vi.fn() }));
 
@@ -351,6 +352,66 @@ describe("OsUpgradeNotice", () => {
     expect(await screen.findByRole("button", { name: "Replace current layout" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(api.updateWindowManagerMigration).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AgentReachNotice", () => {
+  const server = setupServer();
+  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  afterAll(() => server.close());
+  afterEach(() => {
+    cleanup();
+    server.resetHandlers();
+  });
+
+  /** A daemon that lists the notices until each one is dismissed. */
+  function serveNotices(...keys: string[]) {
+    let notices = keys.map(key => ({ key, created_at: "2026-12-28T10:00:00Z", payload: {} }));
+    const dismissed: unknown[] = [];
+    server.use(
+      http.get("*/api/migration-notices", () => HttpResponse.json({ notices })),
+      http.post("*/api/migration-notices/:key/dismiss", ({ params }) => {
+        dismissed.push(params.key);
+        notices = notices.filter(notice => notice.key !== params.key);
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+    return dismissed;
+  }
+
+  function renderReach(onReview = vi.fn()) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AgentReachNotice onReview={onReview} />
+      </QueryClientProvider>
+    );
+    return { client, onReview };
+  }
+
+  const TITLE = "Full access now covers every project, profile and connected computer";
+
+  it.each([
+    ["Dismiss", 0],
+    ["Review agents", 1],
+  ])("Should leave for good after %s", async (name, reviews) => {
+    const user = userEvent.setup();
+    const dismissed = serveNotices("agent_reach");
+    const { onReview } = renderReach();
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name }));
+
+    await waitFor(() => expect(dismissed).toEqual(["agent_reach"]));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(onReview).toHaveBeenCalledTimes(reviews);
+  });
+
+  it("Should show nothing for the notice of another change", async () => {
+    serveNotices("gateway_removed");
+    const { client } = renderReach();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByText(TITLE)).toBeNull();
   });
 });
 

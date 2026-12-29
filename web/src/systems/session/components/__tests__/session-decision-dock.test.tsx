@@ -257,6 +257,53 @@ describe("SessionDecisionDock", () => {
     expect(approveSession).not.toHaveBeenCalled();
   });
 
+  it("Should ask for the place and the action of a reach question in one prompt", async () => {
+    renderDock({
+      messages: [
+        permissionMessage("req-reach", {
+          title: "coder wants to work in @user",
+          resource: "coder wants to work in @user",
+          raw: {
+            tool_id: "compozy__terminal_exec",
+            options: ["allow-once", "allow-session", "reject-always"].map(decision => ({
+              decision,
+              option_id: decision,
+            })),
+            tool_input: {
+              agent: "coder",
+              place: "@user",
+              target_workspace_id: "@user",
+              tool_id: "compozy__terminal_exec",
+              action: { command: "git", args: ["status"], cwd: "~/dev/web" },
+            },
+          },
+        }),
+      ],
+    });
+
+    expect(screen.getByTestId("permission-dock-title")).toHaveTextContent(
+      "coder wants to work in User scope"
+    );
+    expect(screen.getByTestId("permission-dock")).toHaveTextContent("git status");
+    // The daemon sends no classification with the action, so the dock claims none.
+    expect(screen.queryByTestId("terminal-approval-irreversible")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("permission-allow-always")).not.toBeInTheDocument();
+    expect(screen.getByTestId("permission-allow-once")).toBeInTheDocument();
+    expect(screen.getByTestId("permission-allow-session")).toHaveTextContent(
+      "Allow for this session"
+    );
+    expect(screen.getByTestId("permission-reject-always")).toHaveTextContent("Reject");
+
+    fireEvent.keyDown(document.body, { key: "5" });
+    await waitFor(() => {
+      expect(approveSession).toHaveBeenCalledWith(WORKSPACE_ID, SESSION_ID, {
+        request_id: "req-reach",
+        turn_id: "turn-001",
+        decision: "allow-session",
+      });
+    });
+  });
+
   it("Should say why an unreadable command always asks", () => {
     renderDock({
       messages: [

@@ -1,5 +1,6 @@
 import {
   interactionBlocksAgent,
+  isReachRequest,
   pendingInteractions,
   type PermissionRequest,
 } from "@compozy/client-core";
@@ -77,7 +78,10 @@ export function pendingInteractionReason(
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];
-  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
+  // The title of a reach question names the place, which the terminal reason would replace.
+  const rewritten = isReachRequest({ supportedDecisions: preferred?.decisions })
+    ? null
+    : terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
   if (rewritten) return rewritten;
   const title = preferred?.title?.trim();
   return title ? title : null;

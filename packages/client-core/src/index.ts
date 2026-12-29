@@ -60,6 +60,7 @@ export { parseProviderFailure, type ProviderFailureText } from "./messages/provi
 export { isToolImagePayload } from "./messages/tool-images";
 export {
   PERMISSION_DECISIONS,
+  isAllowPermissionDecision,
   normalizePermissionDecision,
   permissionCancellationStatus,
   permissionDecisionOptions,
@@ -70,6 +71,12 @@ export {
   type PermissionPartData,
   type PermissionRequest,
 } from "./messages/permission-parts";
+export {
+  isReachRequest,
+  reachQuestion,
+  type ReachPlace,
+  type ReachQuestion,
+} from "./messages/reach-question";
 export {
   deriveDecidedPermissionRequestIds,
   derivePendingPermissions,

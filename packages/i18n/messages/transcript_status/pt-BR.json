@@ -35,6 +35,8 @@
     "transcript_status_not_allowed_by_the_permission_level": "O nível de permissão impediu a ação",
     "transcript_status_not_allowed": "Não permitido",
     "transcript_status_for_this_project_and_this_agent": " para este projeto e este agente",
+    "transcript_status_for_this_session": " nesta sessão",
+    "transcript_status_work_in": "trabalhar em {place}",
     "transcript_status_allowed_2": "Permitido ",
     "transcript_status_did_not_run": " não foi executado",
     "transcript_status_did_not_open": " não foi aberto",

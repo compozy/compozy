@@ -13,12 +13,14 @@ import { isEditableTarget } from "../lib/editable-target";
 import { useSessionPermissionDecision } from "./use-session-permission-decision";
 
 // Fixed key map per the ACP decision contract: 1 allow-once · 2 allow-always ·
-// 3 reject-once · 4 reject-always. Key 4 fires even while the menu is closed.
+// 3 reject-once · 4 reject-always. Key 4 fires even while the menu is closed. Key 5 is the
+// answer for one session, which only a reach question offers.
 const DECISION_KEYS: Record<string, AcpPermissionDecision> = {
   "1": "allow-once",
   "2": "allow-always",
   "3": "reject-once",
   "4": "reject-always",
+  "5": "allow-session",
 };
 
 export interface UsePermissionDockOptions {

@@ -35,6 +35,8 @@
     "transcript_status_not_allowed_by_the_permission_level": "Not allowed by the permission level",
     "transcript_status_not_allowed": "Not allowed",
     "transcript_status_for_this_project_and_this_agent": " for this project and this agent",
+    "transcript_status_for_this_session": " for this session",
+    "transcript_status_work_in": "work in {place}",
     "transcript_status_allowed_2": "Allowed ",
     "transcript_status_did_not_run": " did not run",
     "transcript_status_did_not_open": " did not open",

@@ -3,6 +3,8 @@ import {
   normalizePermissionDecision,
   permissionCancellationStatus,
   type PermissionRequest,
+  reachQuestion,
+  type ReachPlace,
   toPermissionRequest,
 } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/transcript_cards";
@@ -11,7 +13,10 @@ import { Check, RotateCcw, X } from "@compozy/ui/icons";
 
 import { Receipt, Time } from "@compozy/ui";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+
 import type { PermissionDecision } from "../adapters/session-api";
+import { useReachPlace } from "../hooks/use-reach-place";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import {
   permissionExpiredReceiptCopy,
@@ -35,6 +40,8 @@ export interface PermissionReceiptProps {
    */
   actor?: PermissionDecisionActor;
   paired?: boolean;
+  /** The name of the place in a reach question. */
+  place?: string | null;
   askedAt?: string;
 }
 
@@ -47,11 +54,12 @@ export function PermissionReceipt({
   decision,
   actor = "unknown",
   paired,
+  place,
   askedAt,
 }: PermissionReceiptProps) {
   const locale = useLocale();
 
-  const copy = permissionReceiptCopy(permission, decision, actor, locale, paired);
+  const copy = permissionReceiptCopy(permission, decision, actor, locale, paired, place);
   return (
     <Receipt
       tone={copy.tone}
@@ -82,6 +90,8 @@ export function PermissionReceipt({
 
 export interface PermissionExpiredReceiptProps {
   paired?: boolean;
+  /** The name of the place in a reach question. */
+  place?: string | null;
   permission: PermissionRequest;
   interaction: Pick<SessionInteractionRecord, "status" | "resolution" | "resolved_by">;
   askedAt?: string;
@@ -96,6 +106,7 @@ export function PermissionExpiredReceipt({
   permission,
   interaction,
   paired,
+  place,
   askedAt,
 }: PermissionExpiredReceiptProps) {
   const locale = useLocale();
@@ -105,7 +116,7 @@ export function PermissionExpiredReceipt({
     : interaction.status === "timed_out"
       ? "expired"
       : "canceled";
-  const copy = permissionExpiredReceiptCopy(permission, cause, locale, paired);
+  const copy = permissionExpiredReceiptCopy(permission, cause, locale, paired, place);
   return (
     <Receipt
       tone="neutral"
@@ -137,13 +148,35 @@ export function PermissionExpiredReceipt({
  * interaction row instead. A recorded decision names its actor only from the
  * daemon's resolved row; without one the receipt stays neutral.
  */
-export function PermissionDataPart({
-  data,
-  paired,
-}: {
+export function PermissionDataPart({ data, paired }: PermissionDataPartProps) {
+  const reach = reachQuestion(toPermissionRequest(data));
+  return reach ? (
+    <ReachPermissionRecord data={data} paired={paired} reachPlace={reach.place} />
+  ) : (
+    <PermissionRecord data={data} paired={paired} />
+  );
+}
+
+interface PermissionDataPartProps {
   data: CompozyPermissionData;
   paired?: boolean;
-}) {
+}
+
+/** Only a reach question reads the names of the projects, profiles and computers. */
+function ReachPermissionRecord({
+  data,
+  paired,
+  reachPlace,
+}: PermissionDataPartProps & { reachPlace: ReachPlace }) {
+  const place = useReachPlace(reachPlace, useCurrentComputerId());
+  return <PermissionRecord data={data} paired={paired} place={place} />;
+}
+
+function PermissionRecord({
+  data,
+  paired,
+  place,
+}: PermissionDataPartProps & { place?: string | null }) {
   const renderContext = useSessionRuntimeRenderContext();
   const expiredInteractions = renderContext?.expiredInteractions;
   const permission = toPermissionRequest(data);
@@ -158,6 +191,7 @@ export function PermissionDataPart({
       <PermissionReceipt
         actor={actor}
         paired={paired}
+        place={place}
         askedAt={data.timestamp}
         decision={decision}
         permission={permission}
@@ -170,6 +204,7 @@ export function PermissionDataPart({
     return (
       <PermissionExpiredReceipt
         paired={paired}
+        place={place}
         permission={permission}
         interaction={{
           status: canceledStatus,
@@ -184,6 +219,7 @@ export function PermissionDataPart({
     return (
       <PermissionExpiredReceipt
         paired={paired}
+        place={place}
         askedAt={data.timestamp}
         interaction={expired}
         permission={permission}
