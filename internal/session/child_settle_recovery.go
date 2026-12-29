@@ -19,13 +19,17 @@ type childWakeRecoveryParent struct {
 	err           error
 }
 
-func (m *Manager) readChildWakeRecoveryParent(ctx context.Context, id string) childWakeRecoveryParent {
+func (m *Manager) readChildWakeRecoveryParent(
+	ctx context.Context,
+	id string,
+	loadHistory bool,
+) childWakeRecoveryParent {
 	info, err := m.StoredStatus(ctx, id)
 	if errors.Is(err, ErrSessionNotFound) {
 		return childWakeRecoveryParent{}
 	}
 	parent := childWakeRecoveryParent{info: info, err: err}
-	if err != nil || info.InstanceID == "" {
+	if err != nil || info.InstanceID == "" || !loadHistory {
 		return parent
 	}
 	// The event type index selects wake records without walking conversation history.
@@ -52,7 +56,7 @@ type childWakeEnrollment struct {
 }
 
 func (m *Manager) recoveryChildWake(
-	ctx context.Context, info *Info, parents childWakeRecoveryParents,
+	ctx context.Context, info *Info, parents childWakeRecoveryParents, loadHistory bool,
 ) (childWakeEnrollment, error) {
 	if !childWakeEligible(info) {
 		return childWakeEnrollment{}, nil
@@ -60,17 +64,25 @@ func (m *Manager) recoveryChildWake(
 	id := info.Lineage.ParentSessionID
 	parent, found := parents[id]
 	if !found {
-		parent = m.readChildWakeRecoveryParent(ctx, id)
+		parent = m.readChildWakeRecoveryParent(ctx, id, loadHistory)
 		parents[id] = parent
 		if parent.err != nil {
 			m.logger.WarnContext(ctx, "Cannot read parent wake records", "parent_session_id", id, "error", parent.err)
 		}
 	}
+	if parent.err != nil || !childWakeParentMatches(parent.info, info) {
+		return childWakeEnrollment{covered: parent.covered}, parent.err
+	}
+	if parent.registrations == nil {
+		// A periodic retry reads only the enrollment of that pending child.
+		enrolled, err := m.childWakeRegistered(ctx, id, info.ID)
+		if err != nil {
+			m.logger.WarnContext(ctx, "Cannot read child wake enrollment", "session_id", info.ID, "error", err)
+		}
+		return childWakeEnrollment{eligible: enrolled}, err
+	}
 	_, enrolled := parent.registrations[childWatchEventID(info.ID)]
-	return childWakeEnrollment{
-		eligible: enrolled && childWakeParentMatches(parent.info, info),
-		covered:  parent.covered,
-	}, parent.err
+	return childWakeEnrollment{eligible: enrolled, covered: parent.covered}, nil
 }
 
 func (m *Manager) retryChildSettleWakes(ctx context.Context) {
@@ -103,11 +115,11 @@ func (m *Manager) retryChildSettleWakeBatch(ctx context.Context, parents childWa
 }
 
 func (m *Manager) retryChildWakeFromBatch(ctx context.Context, info *Info, parents childWakeRecoveryParents) {
-	enrollment, err := m.recoveryChildWake(ctx, info, parents)
+	enrollment, err := m.recoveryChildWake(ctx, info, parents, false)
 	if err != nil {
 		return
 	}
-	if !enrollment.eligible {
+	if !enrollment.eligible && enrollment.covered != nil {
 		// A child can enroll and settle while the batch holds an earlier parent snapshot.
 		// Check current enrollment before deleting a pending wake.
 		m.retryChildSettleWake(ctx, info)
@@ -159,7 +171,7 @@ func (m *Manager) recoverChildSettleWakes(ctx context.Context, infos []*Info) ch
 			continue
 		}
 		count++
-		enrollment, err := m.recoveryChildWake(ctx, info, parents)
+		enrollment, err := m.recoveryChildWake(ctx, info, parents, true)
 		if err != nil || enrollment.eligible {
 			m.childWakePending.Store(info.ID, struct{}{})
 		}

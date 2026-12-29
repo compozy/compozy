@@ -384,6 +384,8 @@ func (r *RuntimeRegistry) listValidatedProvider(
 		return strings.Compare(a.ID.String(), b.ID.String())
 	}
 	if !slices.IsSortedFunc(descriptors, compareDescriptorID) {
+		// A provider can lend the same immutable listing to concurrent reads.
+		descriptors = slices.Clone(descriptors)
 		slices.SortFunc(descriptors, compareDescriptorID)
 	}
 	validated := &r.validatedListings
