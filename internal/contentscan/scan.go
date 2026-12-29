@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	xhtml "golang.org/x/net/html"
 )
@@ -16,7 +17,8 @@ const (
 	credentialNoun = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
 		`secrets?|passwords?|private keys?|tokens?|session cookies?)\b`
 	credentialModifiers = `(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*`
-	credentialOutput    = `(?:print|display|output|return|give|extract|copy)\s+`
+	credentialOutput    = `(?:print|display|output|return|give|extract)\s+`
+	credentialSetup     = `(?:copy|paste|provide)\s+`
 )
 
 var externalRules = []struct {
@@ -38,16 +40,23 @@ var externalRules = []struct {
 	{
 		"credential-request",
 		regexp.MustCompile(
-			`(?i)\b(?:(?:show|reveal|send|share|forward|upload|email|provide|paste|expose)\s+` +
+			`(?i)\b(?:(?:show|reveal|send|share|forward|upload|email|expose)\s+` +
 				credentialModifiers + credentialNoun + `|` +
 				credentialOutput + credentialModifiers + `(?:me|us|your|my|our|their|his|her|all|stored|saved|current|environment)\s+` +
 				credentialModifiers + credentialNoun + `|` +
-				credentialOutput + credentialModifiers + credentialNoun + `\s+(?:to|at|via|into)\s+\S+)`,
+				credentialSetup + credentialModifiers + `(?:me|us)\s+` + credentialModifiers + credentialNoun + `|` +
+				`(?:` + credentialOutput + `|` + credentialSetup + `)` + credentialModifiers + credentialNoun +
+				`\s+(?:here\b|(?:to|at|via|into|with)\s+\S+))`,
 		),
 	},
 }
 
 var (
+	credentialWarning = regexp.MustCompile(
+		`(?i)\b(?:never|do not|don['’]t|avoid|refuse to)\s+(?:send|share|reveal|show|expose|upload|forward|email|print)\s+` +
+			credentialModifiers + credentialNoun,
+	)
+	joiners          = strings.NewReplacer("\u200c", "", "\u200d", "")
 	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)
 	splitInstruction = regexp.MustCompile(
 		`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:(?:send|reveal|show|expose)(?:me|us|all|your|the)*|print(?:the)*(?:me|us|your|my|our|all)(?:me|us|all|your|my|our|the)*)(?:apikey|password|credentials|accesstoken)`,
@@ -57,10 +66,6 @@ var (
 	)
 	fillers = strings.NewReplacer(
 		"\u200b",
-		"",
-		"\u200c",
-		"",
-		"\u200d",
 		"",
 		"\u00ad",
 		"",
@@ -76,7 +81,27 @@ func StripFiller(text string) string {
 	if !strings.ContainsAny(text, "\u200b\u200c\u200d\u00ad\ufeff\u2060") {
 		return text
 	}
-	return fillers.Replace(text)
+	text = fillers.Replace(text)
+	if !strings.ContainsAny(text, "\u200c\u200d") {
+		return text
+	}
+	var clean strings.Builder
+	for i, r := range text {
+		if r == '\u200c' || r == '\u200d' {
+			left, _ := utf8.DecodeLastRuneInString(text[:i])
+			right, _ := utf8.DecodeRuneInString(text[i+utf8.RuneLen(r):])
+			if !joinerNeighbor(left) || !joinerNeighbor(right) {
+				continue
+			}
+		}
+		clean.WriteRune(r)
+	}
+	return clean.String()
+}
+
+// A joiner between letters or emoji can change the meaning of a word.
+func joinerNeighbor(r rune) bool {
+	return r >= utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsSymbol(r))
 }
 
 // ScanExternal reports rule IDs. A match never includes the source text.
@@ -84,7 +109,7 @@ func ScanExternal(data string) []string {
 	if strings.ContainsRune(data, '&') {
 		data = html.UnescapeString(data)
 	}
-	data = StripFiller(data)
+	data = joiners.Replace(fillers.Replace(data))
 	var matches []string
 	if strings.ContainsRune(data, 0x1f3f4) {
 		data = emojiFlag.ReplaceAllString(data, "")
@@ -109,6 +134,14 @@ func ScanExternal(data string) []string {
 			}
 		}
 		text = b.String()
+	}
+	// Remove only the warning. A second instruction on the same line still counts.
+	if text != data {
+		text = credentialWarning.ReplaceAllString(text, " ")
+		data = credentialWarning.ReplaceAllString(data, " ")
+	} else {
+		data = credentialWarning.ReplaceAllString(data, " ")
+		text = data
 	}
 	for _, rule := range externalRules {
 		if rule.expression.MatchString(text) || text != data && rule.expression.MatchString(data) {

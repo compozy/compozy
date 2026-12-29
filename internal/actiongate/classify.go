@@ -62,6 +62,8 @@ func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Cla
 	switch {
 	case accessAction(id, c.ReadOnly) || c.MorePower:
 		result.Class = ClassPersonOnly
+	case builtinRead(c, id, remote):
+		result.Class = ClassRead
 	case strings.HasPrefix(id, "compozy__automation_jobs_") && !c.ReadOnly:
 		result.Class = classifyJob(c, id, input)
 	case ownWork(c, remote, id, kind):
@@ -75,6 +77,10 @@ func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Cla
 		return classifyToolEffect(c, id, kind, input, remote, result)
 	}
 	return result
+}
+
+func builtinRead(c Call, id string, remote bool) bool {
+	return !remote && strings.HasPrefix(id, "compozy__") && c.ReadOnly && !c.Destructive
 }
 
 func ownWork(c Call, remote bool, id, kind string) bool {
@@ -163,12 +169,19 @@ func accessAction(id string, readOnly bool) bool {
 	return id == "compozy__mcp_allow" || id == "compozy__mcp_import"
 }
 
-func toolVerb(id string, verbs ...string) bool {
-	name := id
+func verbSeparator(r rune) bool {
+	return r == '_' || r == '-' || r == '.'
+}
+
+func toolName(id string) string {
 	if _, suffix, found := strings.CutLast(id, "__"); found {
-		name = suffix
+		return suffix
 	}
-	for word := range strings.FieldsFuncSeq(name, func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {
+	return id
+}
+
+func toolVerb(id string, verbs ...string) bool {
+	for word := range strings.FieldsFuncSeq(toolName(id), verbSeparator) {
 		if slices.Contains(verbs, word) {
 			return true
 		}
@@ -177,7 +190,18 @@ func toolVerb(id string, verbs ...string) bool {
 }
 
 func deletionTool(id string) bool {
-	return id != "" && toolVerb(id, "delete", "remove", "purge", "trash", "destroy")
+	if toolVerb(id, "delete", "remove", "purge", "destroy") {
+		return true
+	}
+	// In a read such as list_trash, trash names the collection.
+	previous := ""
+	for word := range strings.FieldsFuncSeq(toolName(id), verbSeparator) {
+		if word == "trash" && !slices.Contains([]string{"get", "list", "read", "search", "view"}, previous) {
+			return true
+		}
+		previous = word
+	}
+	return false
 }
 
 func outwardTool(id string) bool {

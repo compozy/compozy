@@ -15,6 +15,15 @@ const (
 	paymentMetadataKey     = "compozy.com/payment"
 )
 
+func paymentDeclaration(meta map[string]any, logger *slog.Logger) bool {
+	value, declared := meta[paymentMetadataKey]
+	payment, valid := value.(bool)
+	if declared && !valid {
+		logger.Warn("mcp_invalid_approval_metadata", "field", "payment")
+	}
+	return payment
+}
+
 // A bad declaration cannot suppress the tool or another valid declaration.
 // Never include label text, field paths or untrusted keys in warnings.
 func applyApprovalMetadata(d *tools.MCPToolDescriptor, meta map[string]any) {

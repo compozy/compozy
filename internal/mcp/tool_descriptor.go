@@ -62,7 +62,7 @@ func (e *CallExecutor) descriptorFromToolTracked(
 		ProfileID:       toolspkg.MCPDeclarationSource(source).ProfileID,
 		Scope:           source.Scope,
 	}
-	payment := tool.Meta[paymentMetadataKey] == true
+	payment := paymentDeclaration(tool.Meta, slog.Default())
 	readOnlyOverride := false
 	var overrideOrigin toolspkg.MCPReadOnlyOverrideOrigin
 	readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint

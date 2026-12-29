@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -6864,6 +6865,24 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 
 func TestMCPApprovalMetadata(t *testing.T) {
 	t.Parallel()
+	t.Run("Should warn without logging malformed payment metadata", func(t *testing.T) {
+		t.Parallel()
+		var log bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&log, nil))
+		if paymentDeclaration(map[string]any{paymentMetadataKey: "private-value"}, logger) ||
+			!strings.Contains(
+				log.String(),
+				"mcp_invalid_approval_metadata",
+			) || !strings.Contains(log.String(), "field=payment") ||
+			strings.Contains(log.String(), "private-value") {
+			t.Fatalf("invalid declaration warning = %q", log.String())
+		}
+		log.Reset()
+		if paymentDeclaration(nil, logger) || paymentDeclaration(map[string]any{paymentMetadataKey: false}, logger) ||
+			log.Len() != 0 {
+			t.Fatalf("unexpected payment warning = %q", log.String())
+		}
+	})
 	tool := mcpsdk.Tool{
 		Name: "send",
 		InputSchema: json.RawMessage(

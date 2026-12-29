@@ -77,6 +77,37 @@ func TestActionGateIntegration(t *testing.T) {
 			t.Fatalf("sensitive edit = %v, want ask", verdict)
 		}
 	})
+	for _, tc := range []struct {
+		id    tools.ToolID
+		input string
+		want  actiongate.Class
+	}{
+		{tools.ToolIDExtensionsSetup, `{"name":"kit"}`, actiongate.ClassRead},
+		{tools.ToolIDExtensionsSetup, `{"name":"kit","inputs":{"project":{}}}`, actiongate.ClassPersonOnly},
+		{tools.ToolIDSessionCleanup, `{"dry_run":true}`, actiongate.ClassRead},
+		{tools.ToolIDSessionArchiveStopped, `{"dry_run":true}`, actiongate.ClassRead},
+	} {
+		t.Run("Should classify the final input for "+tc.id.String()+" as "+string(tc.want), func(t *testing.T) {
+			t.Parallel()
+			view := toolApprovalTestView()
+			view.Descriptor.ID = tc.id
+			view.Descriptor.Destructive = tc.id == tools.ToolIDSessionCleanup
+			view.Decision.ApprovalRequired = tc.want != actiongate.ClassRead
+			call := toolApprovalTestCall(tc.id, "ws-1")
+			call.Input = []byte(tc.input)
+			bridge := &toolApprovalBridge{}
+			action := bridge.boundHostedAction(
+				t.Context(),
+				tools.Scope{WorkspaceID: call.WorkspaceID},
+				call,
+				&view,
+				config.PermissionModeAuto,
+			)
+			if got := actiongate.Classify(action.call); got.Class != tc.want {
+				t.Fatalf("class = %v, want %v", got.Class, tc.want)
+			}
+		})
+	}
 	t.Run("Should open a local tab without a public inspection grant", func(t *testing.T) {
 		t.Parallel()
 		bridge := &toolApprovalBridge{}

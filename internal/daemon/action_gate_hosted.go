@@ -195,6 +195,9 @@ func (b *toolApprovalBridge) boundHostedAction(
 			level != config.PermissionModeApproveAll,
 		Outside: tools.OutsideCallerScope(ctx) || scope.ProfileSwitchAuthorized || call.ForwardComputer != "",
 	}
+	if !c.Outside && !view.Decision.ApprovalRequired && tools.BuiltinInputReadsOnly(d, call.Input) {
+		c.ReadOnly, c.Destructive, c.OwnWork = true, false, false
+	}
 	if d.ID == tools.ToolIDTerminalExec {
 		var input terminalExecInput
 		if json.Unmarshal(call.Input, &input) == nil {

@@ -133,14 +133,19 @@ func isOwnRecordWrite(d Descriptor) bool {
 func (e *EffectivePolicyEvaluator) inputSkipsPermissionCeiling(d Descriptor, input json.RawMessage) bool {
 	switch e.permissionMode() {
 	case PermissionModeApproveReads:
-		return isInstanceSelfServiceCall(d, input) || classifySessionCleanupCall(d, input) == sessionCleanupReads ||
-			isExtensionSetupRead(d, input) || isSessionBatchPreview(d, input)
+		return isInstanceSelfServiceCall(d, input) || BuiltinInputReadsOnly(d, input)
 	case PermissionModeApproveEdits, PermissionModeAuto:
-		return classifySessionCleanupCall(d, input) != sessionCleanupDeletes ||
+		return isInstanceSelfServiceCall(d, input) || classifySessionCleanupCall(d, input) != sessionCleanupDeletes ||
 			isExtensionSetupRead(d, input) || isSessionBatchPreview(d, input)
 	default:
 		return false
 	}
+}
+
+// BuiltinInputReadsOnly identifies previews of otherwise mutating tools.
+func BuiltinInputReadsOnly(d Descriptor, input json.RawMessage) bool {
+	return classifySessionCleanupCall(d, input) == sessionCleanupReads || isExtensionSetupRead(d, input) ||
+		isSessionBatchPreview(d, input)
 }
 
 // Session cleanup actions; the plan action deletes unless dry_run stays true.

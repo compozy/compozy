@@ -2333,6 +2333,11 @@ func TestInstanceCallApproval(t *testing.T) {
 		deny         bool
 		wantCall     bool
 	}{
+		{"pause at edit level", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveEdits, false, true},
+		{"pause at auto", ToolIDAgentInstancePause, `{}`, "", PermissionModeAuto, false, true},
+		{"ensure main at edit level", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeApproveEdits, false, true},
+		{"ensure main at auto", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeAuto, false, true},
+		{"pause with deny rule", ToolIDAgentInstancePause, `{}`, "", PermissionModeAuto, true, false},
 		{"pause", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveReads, false, true},
 		{"case statement", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeApproveReads, false, true},
 		{"case statement at deny all", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeDenyAll, false, false},
