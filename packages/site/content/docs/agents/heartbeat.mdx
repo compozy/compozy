@@ -748,6 +748,33 @@ Reports count execution errors in `tool_calls.errors` and denials in `tool_calls
 If the latest check failed with `triage_unsupported` or `triage_config_unavailable`, read `triage_remediation` on the instance.
 It gives the original code, current provider, and suggested providers. These errors do not increase the failure streak.
 
+## How a check selects a model
+
+An explicit [`roles.background` model](/docs/configuration/config-toml) takes priority.
+Otherwise, the check uses the entry for the triage provider in `[agents.heartbeat.triage_models]`.
+Without an override, automatic selection requires an available model from the same provider with a lower input price in the live account catalog.
+If the catalog cannot confirm a cheaper option, the check keeps the configured agent model.
+The savings percentage compares input prices only. Disabling the background role keeps the configured triage route.
+
+Before a write, the model can request one continuation with the agent model.
+The same check retains its read evidence, tool limits and usage record.
+A write attempt prevents another model from repeating the work.
+
+### What qualifies as a proposal
+
+Each proposal needs a title, body, `item_keys` from this check, an observed `fact`, an `action` and a `next_step`.
+Use `act` for a concrete action. The daemon derives `kind` from the declared action ID or `source/<source_id>`.
+A free-text action appears in `action_text`. It cannot select a declared action automatically.
+
+A `verify` response requests one correction for the same items. Unresolved items stay in history with a reason.
+Invalid evidence cannot trigger automatic selection or consume its quota.
+Until v0.10.0, the daemon reads older replies without `kind`, `fact` and `next_step` and logs a warning.
+It uses the first sentence of `body` as the fact. A recognized action implies `act`. Other replies need verification.
+
+[Scheduled checks](/docs/automation/schedules) in `check` mode can use approved `allow_writes` and `auto_accept` actions.
+The `report_always` mode and `--read-preview` permit only reads and never select proposals automatically.
+[Events and webhooks](/docs/automation/events) can request checks. They cannot start a scheduled `act` turn.
+
 ## Actions and proposal picks
 
 Declare up to eight actions in `HEARTBEAT.md`. Each action has a unique lowercase

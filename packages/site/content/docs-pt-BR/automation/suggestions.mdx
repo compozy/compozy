@@ -1,50 +1,62 @@
 ---
 title: "Sugestões de automação"
-description: "Revise propostas de jobs do workspace, crie os que forem úteis e dispense os demais de forma permanente."
+description: Revise o agendamento sugerido, consulte os pedidos originais e edite o job antes da criação.
 ---
 
-As sugestões de automação oferecem automações agendadas (jobs) pré-preenchidas para um workspace. O gerador de catálogo incluído propõe jobs independentes de provedor que usam o agente padrão do workspace. O CompozyOS só cria ou executa um job proposto depois que um operador ou agente o aceita.
-
-Abra **Automações** em um projeto sem automações e consulte as pendências em **Automações sugeridas**. Você também pode usar uma interface estruturada.
+Abra **Automações** no projeto. Uma sugestão só pode rodar depois que alguém a aceita.
+Liste as sugestões pendentes desse workspace pela CLI.
 
 ```bash
 compozy automation suggestions --workspace /absolute/path/to/workspace -o json
 ```
 
-A primeira listagem de cada workspace inicializa o catálogo sem duplicar entradas em consultas posteriores. Cada proposta inclui o payload exato do job que o CompozyOS validará no aceite, com agente, prompt, agendamento, política de compensação e vínculo com o workspace.
+A primeira consulta adiciona jobs do catálogo inicial. Eles usam o agente padrão do workspace.
+Uma sugestão com `source: "usage"` vem de pedidos repetidos a um agente sempre ativo.
 
-Se a pasta do projeto não existir, você ainda pode listar e dispensar as sugestões armazenadas. O CompozyOS não adiciona novas. Você só pode aceitar uma sugestão quando a pasta voltar. Até lá, a API responde `410` com o código `workspace_root_missing`.
+Uma vez por dia, o CompozyOS pesquisa suas mensagens dos últimos 30 dias no mesmo perfil e workspace.
+Ele agrupa pedidos semelhantes localmente. O modelo em segundo plano recebe exemplos para confirmar a rotina em pelo menos duas sessões.
+Ele pode propor até três rotinas por rodada. Um agendamento equivalente impede a duplicação.
 
 ## Crie um job sugerido
 
-Ao aceitar uma sugestão pendente, você muda o estado para `accepted` e cria o job determinístico dela. A validação e o armazenamento seguem o mesmo fluxo da criação dinâmica de jobs comuns.
+1. Abra as conversas vinculadas para comparar os pedidos originais. Conversas excluídas ficam indisponíveis.
+2. Selecione **Revisar e criar** na rotina. Confira o agente, a instrução, o agendamento e o fuso horário.
+3. Confira o [modo de entrega](/docs/automation/schedules). O modo sugerido `act` executa a instrução.
+4. Edite o job conforme necessário e confirme a criação.
+
+Só uma pessoa pode aceitar uma sugestão de uso ou alterar uma proposta durante o aceite.
+Para aceitar o job sem alterações, execute este comando como operador.
 
 ```bash
 compozy automation suggestions accept <suggestion-id> \
-  --workspace /absolute/path/to/workspace \
-  -o json
+  --workspace /absolute/path/to/workspace -o json
 ```
 
-A proteção contra comandos de ciclo de vida atua antes de salvar o consentimento. Se o prompt proposto pedir que um agente reinicie, pare ou encerre à força o daemon do CompozyOS, a proposta será recusada e continuará pendente. Nenhum job será criado. Em aceites simultâneos, uma operação de comparação e troca garante que só uma chamada crie o job.
+Em HTTP ou UDS, envie o job editado completo em `job` na solicitação de aceite.
+O CompozyOS valida o job e salva o job e o aceite na mesma transação. Solicitações simultâneas criam apenas um job.
+Um prompt que pede ao agente para parar ou reiniciar o daemon mantém a proposta pendente.
+Se a pasta do projeto não existir, o aceite retorna HTTP 410 com `workspace_root_missing`. Você ainda pode listar e dispensar propostas.
 
 ## Dispense uma sugestão
 
-Dispense uma proposta se o job não for útil para o workspace.
-
 ```bash
 compozy automation suggestions dismiss <suggestion-id> \
-  --workspace /absolute/path/to/workspace \
-  -o json
+  --workspace /absolute/path/to/workspace -o json
 ```
 
-A dispensa é permanente. O bloqueio pela chave `(workspace_id, dedup_key)` impede que a mesma proposta reapareça em listagens posteriores. Por padrão, o CompozyOS mantém até cinco sugestões pendentes por workspace. Para aumentar ou reduzir a fila de revisão, defina outro limite positivo em `config.toml`.
+Uma sugestão dispensada do catálogo permanece oculta. Uma rotina pode voltar após 30 dias se você repetir o pedido.
+Cada workspace aceita cinco sugestões pendentes por padrão.
+Para desativar a descoberta de rotinas e manter o catálogo, defina `routine_suggestions` como `false` no [config.toml](/docs/configuration/config-toml).
 
 ```toml
+[agents.always_on]
+routine_suggestions = false
+
 [automation.suggestions]
 pending_cap = 5
 ```
 
-O sistema aplica o limite na mesma gravação serializada que elimina duplicatas e valida a contagem de pendências. Alterações exigem reinicialização. Para gerenciamento estruturado por agentes, use `compozy config set automation.suggestions.pending_cap <value>`.
+Use `compozy config set automation.suggestions.pending_cap <value>` para definir um limite positivo. Reinicie o daemon após alterar esse limite.
 
 ## Interfaces públicas
 

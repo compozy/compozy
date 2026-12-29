@@ -1,65 +1,62 @@
 ---
 title: Automation Suggestions
-description: Review workspace-scoped Job proposals, create the useful ones, and durably dismiss the rest.
+description: Review a proposed schedule, check the requests that explain it and edit the job before creation.
 ---
 
-Automation suggestions provide prefilled scheduled automations (jobs) for one workspace. The shipped
-catalog emitter proposes provider-neutral jobs using the workspace's default agent. CompozyOS does not
-create or run a proposed job until an operator or agent accepts it.
-
-Open **Automations** on a project with no automations to review pending suggestions under
-**Suggested automations**, or use a structured surface:
+Open **Automations** in your project. A suggestion cannot run until someone accepts it.
+List the pending suggestions for that workspace with the CLI.
 
 ```bash
 compozy automation suggestions --workspace /absolute/path/to/workspace -o json
 ```
 
-The first list for a workspace idempotently seeds the starter catalog. Each proposal contains the
-exact Job payload CompozyOS will validate at acceptance time, including its agent, prompt, schedule, catch-up
-policy, and workspace ownership.
+The first list adds starter jobs from the catalog. They use the default workspace agent.
+A suggestion with `source: "usage"` comes from repeated requests to an always-on agent.
 
-When the project folder is missing, you can still list and dismiss the stored suggestions. CompozyOS adds
-no new ones. You cannot accept a suggestion until the folder is back: the API answers `410` with the code
-`workspace_root_missing`.
+Once a day, CompozyOS searches the last 30 days of your messages in the same profile and workspace.
+It groups similar requests locally. The background model receives examples to confirm a routine across at least two sessions.
+It can propose up to three routines per pass. An equivalent schedule prevents a duplicate.
 
 ## Create a suggested Job
 
-Accepting a pending suggestion changes it to `accepted` and creates its deterministic Job through the
-same validation and persistence path as ordinary dynamic Job creation:
+1. Open the linked conversations to compare the original requests. A deleted conversation can no longer open.
+2. Select **Review and create** for a routine. Check the agent, instruction, schedule and time zone.
+3. Review the [delivery mode](/docs/automation/schedules). The proposed `act` mode runs the instruction.
+4. Edit the job as needed and confirm creation.
+
+Only a person can accept a usage suggestion or change a proposal during acceptance.
+To accept the proposed job unchanged, run this command as the operator.
 
 ```bash
 compozy automation suggestions accept <suggestion-id> \
-  --workspace /absolute/path/to/workspace \
-  -o json
+  --workspace /absolute/path/to/workspace -o json
 ```
 
-The lifecycle-command guard runs before consent is persisted. A proposed prompt that asks an agent to
-restart, stop, or kill the CompozyOS daemon is rejected and remains pending; no Job is created. Concurrent
-acceptance is compare-and-swap protected, so only one caller creates the Job.
+For HTTP or UDS, send the complete edited job in `job` on the acceptance request.
+CompozyOS validates the job and saves it with the acceptance in one transaction. Concurrent requests create only one job.
+A prompt that asks the agent to stop or restart the daemon leaves the proposal pending.
+If the project folder is missing, acceptance returns HTTP 410 with `workspace_root_missing`. You can still list and dismiss proposals.
 
 ## Dismiss a suggestion
 
-Dismiss a proposal when the Job is not useful for that workspace:
-
 ```bash
 compozy automation suggestions dismiss <suggestion-id> \
-  --workspace /absolute/path/to/workspace \
-  -o json
+  --workspace /absolute/path/to/workspace -o json
 ```
 
-Dismissal is durable. The `(workspace_id, dedup_key)` latch prevents the same catalog proposal from
-returning on later lists. CompozyOS keeps at most five pending suggestions per workspace by default. Set a
-different positive cap in `config.toml` when a workspace needs a tighter or wider review queue:
+A dismissed catalog suggestion stays hidden. A routine can return after 30 days if you repeat the request.
+Each workspace can have five pending suggestions by default.
+To disable routine discovery and keep the catalog, set `routine_suggestions` to `false` in [config.toml](/docs/configuration/config-toml).
 
 ```toml
+[agents.always_on]
+routine_suggestions = false
+
 [automation.suggestions]
 pending_cap = 5
 ```
 
-The cap is enforced inside the same serialized store write as deduplication and pending-count
-validation. Changes are restart-required;
-`compozy config set automation.suggestions.pending_cap <value>` provides the structured
-agent-management path.
+Use `compozy config set automation.suggestions.pending_cap <value>` to set a positive limit. Restart the daemon after you change that limit.
 
 ## Public surfaces
 

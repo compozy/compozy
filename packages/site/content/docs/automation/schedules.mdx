@@ -87,7 +87,7 @@ the job has never run. The human table shows it as the **Last Run** column, for 
 | `workspace` / `workspace_id` | Workspace jobs only | TOML uses `workspace`; API payloads and stored jobs use `workspace_id`. Global jobs must leave it empty.                                                                                    |
 | `target_kind`                | No                  | `agent`, `agent_instance`, or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                 |
 | `agent` / `agent_name`       | Agent targets       | TOML uses `agent`; API payloads use `agent_name`. For an Agent target, after trimming it must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). It must be empty for Loop targets. |
-| `prompt`                     | Agent targets       | Required for `agent`, optional for `agent_instance`. Omit this field for a Loop.                                                                                                            |
+| `prompt`                     | Agent targets       | Required for `agent`, required for `agent_instance` in `act` mode and optional for checks. Omit this field for a Loop.                                                                                                            |
 | `loop_target`                | Loop targets        | Selects `workspace_id`, `loop_name`, static `inputs`, and an optional fire-time `input_command`. Scheduled jobs reject `input_mapping`.                                                     |
 | `schedule`                   | Yes                 | One of `cron`, `every`, or `at`; recurring schedules may set catch-up policy and misfire grace.                                                                                             |
 | `enabled`                    | No                  | Defaults to `true` for parsed config definitions. Disabled jobs stay stored but are not registered with the scheduler.                                                                      |
@@ -109,10 +109,25 @@ compozy automation jobs create --name morning-calendar --scope global \
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```
 
-Each fire queues one read-only check. It runs separately from ambient sources and other events.
-The default `check` mode can stay quiet. Use `report_always` for an informational briefing even when no items match.
-The job respects [Heartbeat](/docs/agents/heartbeat) by default.
-Use `--ignore-quiet-window` only when the job must also run outside active days and hours.
+Choose `--delivery-mode` for an `agent_instance` schedule. In the app, select the matching option.
+
+| Mode | Option | Result |
+| --- | --- | --- |
+| `act` | **Do the work** | Run the required prompt as an agent turn. The run ends when the turn finishes. |
+| `check` | **Check quietly** | Report findings only. The check can use approved writes and actions with automatic acceptance. |
+| `report_always` | **Always send a report** | Send a read-only briefing even when nothing matches. The check cannot select actions automatically. |
+
+If you omit the mode on creation, CompozyOS uses `check` and warns you. The default changes to `act` in v0.10.0.
+Set the mode explicitly in scripts, API requests and agent tools to preserve your intent.
+
+An `act` job skips triage. The daemon records its author in `authored_by`.
+An agent that schedules work cannot grant more access than it has.
+When the author has fewer permissions, a restricted child session does the work and returns the result.
+[Approval rules](/docs/sessions/permissions) still apply. Inspect the run history for the outcome.
+After a restart, the daemon uses the run receipt to avoid a second submission.
+
+Schedules respect pauses, spending limits and [Heartbeat](/docs/agents/heartbeat) hours.
+Use `--ignore-quiet-window` only when the job must run outside active days and hours.
 
 Use `--expires-at` with an RFC3339 timestamp after creation and any one-time fire.
 At the deadline, CompozyOS disables the job and skips pending events that have expired.
@@ -120,7 +135,7 @@ A manual trigger then returns HTTP 409 with `automation_job_expired`.
 Use `jobs update <id> --clear-expires-at` to remove a dynamic job's deadline.
 Use `--clear-timezone` to inherit the shared zone again.
 
-A completed run confirms delivery. The list shows the check outcome under `last_read_status`.
+For `check` and `report_always`, a completed run confirms delivery. The list shows the check outcome under `last_read_status`.
 HTTP, UDS, and native tools apply `target=agent_instance` and the exact `agent_name` before pagination.
 Each instance accepts 100 pending scheduled checks. A full queue rejects the next event with `instance_event_queue_full`.
 After three unsuccessful attempts, CompozyOS consumes the event and records a failure.
@@ -570,7 +585,7 @@ These rules decide which runs count:
 - A manual run does not count.
 - A run that a daemon restart interrupted does not count.
 - For a Loop, only a run whose Loop does not start counts. The result of the Loop does not count.
-- For an always-on agent, only a check that the queue refuses counts.
+- For `check` and `report_always`, only a delivery that the queue refuses counts.
 
 ## Worked example: daily code review
 

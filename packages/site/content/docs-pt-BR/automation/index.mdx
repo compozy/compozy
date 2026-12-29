@@ -102,7 +102,7 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 
 As tabelas para leitura de `compozy automation jobs` e `compozy automation triggers` incluem a coluna **Last Run**. Ela mostra o status e há quanto tempo a execução começou (“failed 7h ago”) ou `—` se nunca houve execução. Um disparo ignorado aparece como `skipped` por sobreposição ou `missed` se o prazo para iniciar terminou. Ele nunca aparece como `canceled`. No JSON, `skip_reason` distingue os dois casos. A opção `-o toon` acrescenta `last_run_status` (status bruto) e `last_run_started_at`.
 
-Os dois comandos de listagem também aceitam `--target agent|loop` para filtrar pela ação. As rotas HTTP e as ferramentas `compozy__automation_jobs_list` e `compozy__automation_triggers_list` aceitam o mesmo filtro `target`. Agendamentos `job.task` anteriores à v0.8.5 continuam nas listas como desativados (`retired_target`) e nunca disparam.
+Os dois comandos de listagem também aceitam `--target agent|agent_instance|loop` para filtrar pela ação. As rotas HTTP e as ferramentas `compozy__automation_jobs_list` e `compozy__automation_triggers_list` aceitam o mesmo filtro `target`. Agendamentos `job.task` anteriores à v0.8.5 continuam nas listas como desativados (`retired_target`) e nunca disparam.
 
 ```bash
 compozy automation jobs --workspace checkout-api --target loop -o json | jq -r '.jobs[].name'
@@ -171,7 +171,9 @@ Uma sessão de job ou gatilho sai da lista de sessões e do quadro quando termin
 
 ## Paridade entre ferramentas e CLI
 
-Os agentes podem gerenciar o ciclo de vida das automações. As ferramentas de `compozy__automation` e as APIs HTTP e UDS aceitam todas as variantes de solicitação para agentes e Loops. A CLI `compozy automation` usa os mesmos validadores e mecanismos de gravação para as flags aceitas. Comandos de criação definem um agente ou Loop como destino. Comandos de atualização alteram campos comuns sem substituir o tipo de destino. Comandos de leitura e de ciclo de vida funcionam com ambos.
+A CLI `compozy automation`, HTTP, UDS e ferramentas nativas aceitam agentes, instâncias sempre ativas e Loops.
+Para `agent_instance`, escolha um [modo de agendamento](/docs/automation/schedules) ou envie um [evento](/docs/automation/events) para verificação.
+Só uma pessoa pode aceitar uma [sugestão baseada em pedidos anteriores](/docs/automation/suggestions).
 
 | Interface | Ferramentas de leitura                                                                                          | Ferramentas de alteração                                                                                                                                                                                           | Recursos da CLI                                                                  |
 | --------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
