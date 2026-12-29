@@ -207,7 +207,10 @@ func (n *daemonNativeTools) browserActor(
 		a.WorkspaceID = workspaceaccess.UserSelector
 	}
 	if remote := scope.RemoteCaller; remote != nil {
-		a.Kind, a.ID, a.RunID = browser.ActorAgent, remote.SenderKey(), remote.TurnID
+		// The end of a remote turn is not reported here. One identity lets the agent keep its own tab
+		// in the next turn, and the idle limit releases it for others.
+		a.Kind, a.ID = browser.ActorAgent, remote.SenderKey()
+		a.RunID, a.RunGeneration = a.ID, 1
 		return a, nil
 	}
 	if scope.HumanOperator() && req.SessionID == "" {

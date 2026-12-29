@@ -6,6 +6,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	stdjson "encoding/json"
 	"encoding/json/v2"
@@ -85,6 +86,7 @@ func TestDaemonComputerAgentReplies(t *testing.T) {
 				// Release the poll during the interruption, so the first poll after it collects the answer.
 				tc.interrupt(b, func() { hold.Store(false) })
 			}
+			t.Cleanup(b.logSourceReplies)
 			record := reachPrompt(t, b.controller, b.source, b.target)
 			meta := record.PromptMeta.Synthetic
 			if meta == nil || meta.Kind != acp.PromptSyntheticKindSessionReply || meta.ChildSessionID != b.target ||
@@ -254,6 +256,37 @@ func (b *reachBridge) waitForAnswer(pending bool) {
 		}
 		return found == pending
 	})
+}
+
+// logSourceReplies shows where an answer stopped on A when the test fails.
+func (b *reachBridge) logSourceReplies() {
+	t := b.t
+	if !t.Failed() {
+		return
+	}
+	// The test context ends before the cleanup.
+	ctx := context.Background()
+	db, err := store.OpenSQLiteReadPool(ctx, b.controller.databasePath)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var state string
+	if err := db.QueryRowContext(ctx, `SELECT json_object(
+		'sender', (SELECT json_object('state', state, 'stop_reason', stop_reason) FROM sessions WHERE id = ?1),
+		'collectors', (SELECT json_group_array(json_object('state', state, 'revision', last_revision))
+			FROM remote_reply_collectors WHERE sender_session_id = ?1),
+		'inputs', (SELECT json_group_array(json_object('status', status, 'generation', session_generation,
+			'message', message_id)) FROM session_input_queue WHERE session_id = ?1))`, b.source).Scan(&state); err != nil {
+		t.Error(err)
+		return
+	}
+	t.Logf("source replies: %s", state)
 }
 
 func stopReachSession(t *testing.T, d daemonAccountFixture, id string) {

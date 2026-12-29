@@ -110,7 +110,7 @@ func (c *nativeComputerCall) identity(
 	if err != nil || instance.SessionID != info.ID {
 		return nil, zero, denied
 	}
-	ceiling, err := c.callerCeiling(info, instance)
+	ceiling, err := c.callerCeiling(ctx, info, instance)
 	if err != nil {
 		return nil, zero, err
 	}
@@ -231,7 +231,7 @@ func (c *nativeComputerCall) activeCallerRun(
 }
 
 func (c *nativeComputerCall) callerCeiling(
-	info *session.Info, instance agentinstance.Caller,
+	ctx context.Context, info *session.Info, instance agentinstance.Caller,
 ) (remoteproto.CallerCeiling, error) {
 	policy := instance.PermissionPolicy
 	if !policy.ConfinedToPaths() && info.Lineage != nil {
@@ -264,11 +264,43 @@ func (c *nativeComputerCall) callerCeiling(
 			ceiling.Approvals = remoteproto.CallerApprovalsOnce
 		}
 	}
-	if policy.ToolsMode == store.PermissionList {
-		if !slices.Contains(policy.Tools, c.descriptor.ID.String()) {
-			return remoteproto.CallerCeiling{}, forwardDenied(c.descriptor.ID)
-		}
-		ceiling.Tools = new(slices.Clone(policy.Tools))
+	tools, err := c.callerTools(ctx, info, policy)
+	if err != nil {
+		return remoteproto.CallerCeiling{}, err
 	}
+	if tools != nil && !slices.Contains(*tools, c.descriptor.ID.String()) {
+		return remoteproto.CallerCeiling{}, forwardDenied(c.descriptor.ID)
+	}
+	ceiling.Tools = tools
 	return ceiling, nil
+}
+
+// callerTools returns nil when no author limits the tools. The instance policy omits a list from the
+// agent definition, so the live creator policy supplies it.
+func (c *nativeComputerCall) callerTools(
+	ctx context.Context, info *session.Info, policy store.SessionPermissionPolicy,
+) (*[]string, error) {
+	var tools *[]string
+	if policy.ToolsMode == store.PermissionList {
+		tools = new(slices.Clone(policy.Tools))
+	}
+	reader, ok := c.source.sessions.(interface {
+		CreatorPolicy(context.Context, string) (store.SessionPermissionPolicy, error)
+	})
+	if !ok {
+		return tools, nil
+	}
+	live, err := reader.CreatorPolicy(session.WithMCPAuthoritySession(ctx, info), info.ID)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: read the tools of the calling session: %w", err)
+	}
+	if live.ToolsMode != store.PermissionList {
+		return tools, nil
+	}
+	allowed := append([]string{}, live.Tools...)
+	if tools != nil {
+		allowed = slices.DeleteFunc(allowed, func(id string) bool { return !slices.Contains(*tools, id) })
+	}
+	slices.Sort(allowed)
+	return &allowed, nil
 }

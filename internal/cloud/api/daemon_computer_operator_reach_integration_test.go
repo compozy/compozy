@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -235,7 +236,10 @@ func (b *reachBridge) restartSource(offline func()) {
 		t,
 		b.cloud,
 		b.controller.home,
-		daemonAccountBoot{direct: true, keyring: b.sourceRing},
+		daemonAccountBoot{direct: true, keyring: b.sourceRing, options: []daemon.Option{
+			// The recovery of a stopped sender reports its steps as information.
+			daemon.WithLogger(slog.New(slog.NewTextHandler(t.Output(), nil))),
+		}},
 	)
 	waitForHostLease(t, b.controller)
 	waitComputerRoute(t, b.controller, b.computer, remoteproto.RouteDirect)
