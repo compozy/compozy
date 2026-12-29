@@ -146,10 +146,11 @@ func (l hostedMCPLauncherAdapter) CancelLaunch(sessionID string) {
 	}
 }
 
-func (l hostedMCPLauncherAdapter) StopHostedWatches() {
-	if l.service != nil {
-		l.service.StopHostedWatches()
+func (l hostedMCPLauncherAdapter) StopHostedWatches(ctx context.Context) error {
+	if l.service == nil {
+		return nil
 	}
+	return l.service.StopHostedWatches(ctx)
 }
 
 func (l hostedMCPLauncherAdapter) ReleaseSession(sessionID string) {

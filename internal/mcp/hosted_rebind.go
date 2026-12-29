@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -18,20 +19,45 @@ type hostedParent struct {
 	started time.Time
 }
 
-func hostedProxyParent(pid int) (hostedParent, time.Time) {
-	child, err := procutil.InspectProcess(pid)
-	if err != nil || child.Zombie || child.PPID <= 1 || child.StartedAt.IsZero() {
-		return hostedParent{}, time.Time{}
+func (s *HostedService) proxyParent(pid int, childStarted time.Time) hostedParent {
+	if pid <= 1 || childStarted.IsZero() {
+		return hostedParent{}
 	}
-	parent, err := procutil.InspectProcess(child.PPID)
-	if err != nil || parent.Zombie || parent.StartedAt.IsZero() || parent.StartedAt.After(child.StartedAt) {
-		return hostedParent{}, time.Time{}
+	parent, err := s.inspectProcess(pid)
+	if err != nil || parent.Zombie || parent.StartedAt.IsZero() || parent.StartedAt.After(childStarted) {
+		return hostedParent{}
 	}
-	return hostedParent{pid: parent.PID, started: parent.StartedAt}, child.StartedAt
+	return hostedParent{pid: parent.PID, started: parent.StartedAt}
+}
+
+// A zombie still answers signal zero. Only a confirmed exit or PID reuse
+// overrides that signal. An unreadable identity alone does not end a bind.
+func (s *HostedService) proxyExited(bind *hostedBindRecord) bool {
+	if !s.peerAlive(bind.peer.PID) {
+		return true
+	}
+	if !bind.codex {
+		return false
+	}
+	child, err := s.inspectProcess(bind.peer.PID)
+	if err != nil {
+		return errors.Is(err, procutil.ErrProcessIdentityGone)
+	}
+	return child.Zombie || !bind.proxyStarted.IsZero() && !child.StartedAt.IsZero() &&
+		!child.StartedAt.Equal(bind.proxyStarted)
 }
 
 func (s *HostedService) acceptProxyLocked(launch *hostedLaunchRecord, pid int) (time.Time, bool) {
-	parent, started := s.proxyParent(pid)
+	child, err := s.inspectProcess(pid)
+	if errors.Is(err, procutil.ErrProcessIdentityGone) || err == nil && child.Zombie {
+		return time.Time{}, false
+	}
+	var parent hostedParent
+	var started time.Time
+	if err == nil {
+		started = child.StartedAt
+		parent = s.proxyParent(child.PPID, started)
+	}
 	if !launch.everBound {
 		// Unsupported systems retain initial startup but cannot authorize a replacement.
 		launch.parent = parent
@@ -124,9 +150,7 @@ func (s *HostedService) reapProxiesLocked(launch *hostedLaunchRecord) []string {
 	for _, id := range launch.bindIDs {
 		bind := s.binds[id]
 		expired := bind.flight != nil && !s.now().Before(bind.initialDeadline)
-		_, started := s.proxyParent(bind.peer.PID)
-		reused := !started.IsZero() && !started.Equal(bind.proxyStarted)
-		if expired || reused || !s.peerAlive(bind.peer.PID) {
+		if expired || s.proxyExited(bind) {
 			released = append(released, id)
 		}
 	}
@@ -142,23 +166,45 @@ func (s *HostedService) stopWatchLocked(launch *hostedLaunchRecord) {
 		launch.cancelLoss = nil
 	}
 	if launch.watch != nil {
-		// A stopped timer never enters its callback to release the wait group.
+		// A stopped timer never enters its callback to signal completion.
 		if launch.watch.Stop() {
-			s.watchCallbacks.Done()
+			s.finishWatchLocked()
 		}
 		launch.watch = nil
 	}
 }
 
-// StopHostedWatches prevents delayed transcript writes after manager shutdown.
-func (s *HostedService) StopHostedWatches() {
+func (s *HostedService) finishWatchLocked() {
+	s.watchCallbacks--
+	if s.watchCallbacks == 0 && s.watchesDrained != nil {
+		close(s.watchesDrained)
+		s.watchesDrained = nil
+	}
+}
+
+// StopHostedWatches cancels reports and joins callbacks within the shutdown budget.
+// A later call can resume the wait after a timeout.
+func (s *HostedService) StopHostedWatches(ctx context.Context) error {
 	s.mu.Lock()
 	s.watchesStopped = true
 	for _, launch := range s.launches {
 		s.stopWatchLocked(launch)
 	}
+	if s.watchCallbacks == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.watchesDrained == nil {
+		s.watchesDrained = make(chan struct{})
+	}
+	done := s.watchesDrained
 	s.mu.Unlock()
-	s.watchCallbacks.Wait()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // TrackProxyStream registers an authenticated stream and returns its close handler.
@@ -201,9 +247,13 @@ func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
 	}
 	s.stopWatchLocked(launch)
 	var timer *time.Timer
-	s.watchCallbacks.Add(1)
+	s.watchCallbacks++
 	timer = time.AfterFunc(s.bindNonceTTL, func() {
-		defer s.watchCallbacks.Done()
+		defer func() {
+			s.mu.Lock()
+			s.finishWatchLocked()
+			s.mu.Unlock()
+		}()
 		s.mu.Lock()
 		if s.launches[launch.sessionID] != launch || launch.watch != timer {
 			s.mu.Unlock()

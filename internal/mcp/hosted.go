@@ -108,9 +108,10 @@ type HostedService struct {
 	now                  func() time.Time
 	nonceReader          func([]byte) error
 	peerAlive            func(pid int) bool
-	proxyParent          func(int) (hostedParent, time.Time)
+	inspectProcess       func(int) (procutil.ScannedProcess, error)
 	watchesStopped       bool
-	watchCallbacks       sync.WaitGroup
+	watchCallbacks       int
+	watchesDrained       chan struct{}
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -304,7 +305,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		now:                  now,
 		nonceReader:          nonceReader,
 		peerAlive:            procutil.Alive,
-		proxyParent:          hostedProxyParent,
+		inspectProcess:       procutil.InspectProcess,
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),

@@ -18,6 +18,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -836,7 +837,9 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 					service.ReleaseSession(req.SessionID)
 				case "shutdown":
 					service.ReleaseBind(bound.BindID)
-					service.StopHostedWatches()
+					if err := service.StopHostedWatches(t.Context()); err != nil {
+						t.Fatal(err)
+					}
 				}
 				<-time.After(3 * service.bindNonceTTL)
 				synctest.Wait()
@@ -856,6 +859,49 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 			})
 		})
 	}
+
+	t.Run("Should keep an unreadable Codex process but retire a zombie before the parent reaps it", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, req, peer, _ := hostedCodexLaunch(t)
+			defer service.ReleaseSession(req.SessionID)
+			var reports atomic.Int32
+			service.projectionFailed = func(context.Context, string) { reports.Add(1) }
+			bound, err := service.Bind(t.Context(), req, peer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, peer, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			receipt := HostedServedRequest{BindID: bound.BindID, Digest: "served"}
+			if err := service.ReportServedCatalog(t.Context(), receipt, peer); err != nil {
+				t.Fatal(err)
+			}
+			// Signal zero succeeds in both cases. The zombie has no usable start time.
+			var zombie atomic.Bool
+			service.inspectProcess = func(pid int) (procutil.ScannedProcess, error) {
+				if !zombie.Load() {
+					return procutil.ScannedProcess{}, os.ErrPermission
+				}
+				return procutil.ScannedProcess{PID: pid, Zombie: true}, nil
+			}
+			service.TrackProxyStream(bound.BindID, peer)()
+			<-time.After(service.bindNonceTTL)
+			synctest.Wait()
+			_, ready := service.InitialToolDigest(req.SessionID)
+			if !ready || service.ServedCatalogDigest(req.SessionID) != receipt.Digest || reports.Load() != 0 {
+				t.Fatal("an inspection failure retired a live proxy")
+			}
+			zombie.Store(true)
+			<-time.After(service.bindNonceTTL)
+			synctest.Wait()
+			_, ready = service.InitialToolDigest(req.SessionID)
+			if ready || service.ServedCatalogDigest(req.SessionID) != "" || reports.Load() != 1 {
+				t.Fatal("expected the zombie to lose readiness and its receipt, with one loss report")
+			}
+		})
+	})
 
 	t.Run("Should replace a dead Codex proxy before the first tools list", func(t *testing.T) {
 		t.Parallel()
@@ -908,10 +954,14 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		if _, err := service.StreamProjection(ctx, bound.BindID, first, bound.Digest); err != nil {
 			t.Fatal(err)
 		}
-		original, started := service.proxyParent(first.PID)
+		child, err := service.inspectProcess(first.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original := service.proxyParent(child.PPID, child.StartedAt)
 		for _, parent := range []hostedParent{{}, {pid: original.pid + 1, started: original.started},
 			{pid: original.pid, started: original.started.Add(time.Second)}} {
-			service.proxyParent = func(int) (hostedParent, time.Time) { return parent, started }
+			service.inspectProcess = hostedTestInspector(parent, child.StartedAt)
 			if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
 				t.Fatalf("Bind(parent=%v) = %v", parent, err)
 			}
@@ -920,7 +970,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
 			t.Fatalf("Bind(reused parent PID) = %v", err)
 		}
-		service.proxyParent = func(int) (hostedParent, time.Time) { return original, started }
+		service.inspectProcess = hostedTestInspector(original, child.StartedAt)
 		wrong := req
 		wrong.Nonce = "wrong"
 		if _, err := service.Bind(ctx, wrong, second); !errors.Is(err, ErrHostedNonceInvalid) {
@@ -951,8 +1001,12 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		if _, err := service.Bind(t.Context(), req, peer); !errors.Is(err, ErrHostedNonceInvalid) {
 			t.Fatalf("retired proxy replay = %v", err)
 		}
-		parent, started := service.proxyParent(peer.PID)
-		service.proxyParent = func(int) (hostedParent, time.Time) { return parent, started.Add(time.Second) }
+		child, err := service.inspectProcess(peer.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent := service.proxyParent(child.PPID, child.StartedAt)
+		service.inspectProcess = hostedTestInspector(parent, child.StartedAt.Add(time.Second))
 		next, err := service.Bind(t.Context(), req, peer)
 		if err != nil || next.BindID == first.BindID {
 			t.Fatalf("bind with reused PID = %q, %v", next.BindID, err)
@@ -1028,22 +1082,27 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 			if report.Value(launchKey{}) != req.SessionID || report.Err() != nil {
 				t.Error("loss report did not retain the detached launch context")
 			}
-			stopped := make(chan struct{})
-			go func() {
-				service.StopHostedWatches()
-				close(stopped)
-			}()
-			synctest.Wait()
+			shutdown, stop := context.WithTimeout(t.Context(), time.Second)
+			defer stop()
+			if err := service.StopHostedWatches(shutdown); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("shutdown with a blocked callback = %v, want deadline exceeded", err)
+			}
 			if !errors.Is(report.Err(), context.Canceled) {
 				t.Error("shutdown did not cancel the report")
 			}
+			stopped := make(chan error, 1)
+			go func() { stopped <- service.StopHostedWatches(t.Context()) }()
+			synctest.Wait()
 			select {
-			case <-stopped:
-				t.Error("shutdown returned before the report finished")
+			case err := <-stopped:
+				close(finish)
+				t.Fatalf("shutdown returned before the report finished: %v", err)
 			default:
 			}
 			close(finish)
-			<-stopped
+			if err := <-stopped; err != nil {
+				t.Fatal(err)
+			}
 		})
 	})
 
@@ -4360,8 +4419,8 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 		for _, limit := range []int{-1, maxHostedCodexProxies + 1} {
 			if _, err := NewHostedService(
 				&HostedConfig{ExpectedBinary: executable, MaxCodexProxies: limit},
-			); err == nil {
-				t.Fatalf("accepted invalid proxy limit %d", limit)
+			); err == nil || !strings.Contains(err.Error(), "MaxCodexProxies must be between 0 and 16") {
+				t.Fatalf("proxy limit %d returned %v, want the proxy limit validation error", limit, err)
 			}
 		}
 		limited, err := NewHostedService(&HostedConfig{ExpectedBinary: executable, MaxCodexProxies: 2})
@@ -4527,14 +4586,21 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 	})
 }
 
+func hostedTestInspector(parent hostedParent, started time.Time) func(int) (procutil.ScannedProcess, error) {
+	return func(pid int) (procutil.ScannedProcess, error) {
+		if pid == parent.pid {
+			return procutil.ScannedProcess{PID: pid, StartedAt: parent.started}, nil
+		}
+		return procutil.ScannedProcess{PID: pid, PPID: parent.pid, StartedAt: started}, nil
+	}
+}
+
 func hostedCodexLaunch(t *testing.T) (*HostedService, HostedBindRequest, PeerInfo, PeerInfo) {
 	t.Helper()
 	executable := hostedTestExecutable(t, "compozy")
 	registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView("compozy__hosted_echo")}}
 	service := newHostedTestService(t, executable, registry, time.Now)
-	service.proxyParent = func(int) (hostedParent, time.Time) {
-		return hostedParent{pid: 42, started: time.Unix(100, 0)}, time.Unix(101, 0)
-	}
+	service.inspectProcess = hostedTestInspector(hostedParent{pid: 42, started: time.Unix(100, 0)}, time.Unix(101, 0))
 	req := HostedBindRequest{SessionID: "sess-codex"}
 	server, err := service.Launch(
 		t.Context(),

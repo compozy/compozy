@@ -108,7 +108,7 @@ func (s *HostedService) lostBindLocked(launch *hostedLaunchRecord) bool {
 	if request := record.flight.request; request != nil && request() != nil {
 		return true
 	}
-	return !s.peerAlive(record.peer.PID)
+	return s.proxyExited(record)
 }
 
 // abandonBind gives a replacement proxy a complete window, as the release of a bind does. The build
