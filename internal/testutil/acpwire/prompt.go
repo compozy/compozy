@@ -4,6 +4,7 @@ package acpwire
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -15,7 +16,7 @@ const usageKey = "compozy.test/legacyPromptUsage"
 func PromptResponse(reason acpsdk.StopReason, usage acpsdk.Usage) (acpsdk.PromptResponse, error) {
 	response := acpsdk.PromptResponse{StopReason: reason}
 	if err := response.Meta.Set(usageKey, usage); err != nil {
-		return acpsdk.PromptResponse{}, err
+		return acpsdk.PromptResponse{}, fmt.Errorf("encode legacy prompt usage metadata: %w", err)
 	}
 	return response, nil
 }
@@ -42,7 +43,7 @@ func (w promptWriter) Write(line []byte) (int, error) {
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(line, &frame); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("decode legacy prompt reply: %w", err)
 	}
 	usage, ok := frame.Result.Meta[usageKey]
 	if !ok || frame.Result.StopReason == "" || len(frame.ID) == 0 {
@@ -52,15 +53,15 @@ func (w promptWriter) Write(line []byte) (int, error) {
 	frame.Result.Usage = usage
 	encoded, err := json.Marshal(frame)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("encode legacy prompt reply: %w", err)
 	}
 	encoded = append(encoded, '\n')
 	n, err := w.output.Write(encoded)
-	if err != nil {
-		return 0, err
+	if err == nil && n != len(encoded) {
+		err = io.ErrShortWrite
 	}
-	if n != len(encoded) {
-		return 0, io.ErrShortWrite
+	if err != nil {
+		return 0, fmt.Errorf("write legacy prompt usage: %w", err)
 	}
 	return len(line), nil
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -51,9 +52,12 @@ func (a *mockAgent) sendInvalidUsage(ctx context.Context, sessionID string, usag
 		"params":  map[string]any{"sessionId": sessionID, "update": update},
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("encode invalid usage update: %w", err)
 	}
-	return a.performDriverControl(ctx, acpmock.DriverControlStep{
+	if err := a.performDriverControl(ctx, acpmock.DriverControlStep{
 		Action: acpmock.DriverControlWriteRawJSONRPC, RawJSONRPC: string(frame),
-	})
+	}); err != nil {
+		return fmt.Errorf("send invalid usage update: %w", err)
+	}
+	return nil
 }

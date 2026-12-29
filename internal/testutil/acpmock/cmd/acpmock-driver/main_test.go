@@ -18,35 +18,44 @@ import (
 func TestPromptResponseUsagePreservesExplicitZeroTotal(t *testing.T) {
 	t.Parallel()
 
-	fixture, err := acpmock.ParseFixture([]byte(`{
-		"version": 2,
-		"agents": [{
-			"name": "usage-agent",
-			"provider": "claude",
-			"turns": [{
-				"match": {"turn_source": "user", "user_text": "measure"},
-				"steps": [{"kind": "assistant", "text": "measured"}],
-				"usage": {"input_tokens": 10, "output_tokens": 2, "total_tokens": 0}
+	t.Run("Should retain a zero total when input and output counts are positive", func(t *testing.T) {
+		t.Parallel()
+		fixture, err := acpmock.ParseFixture([]byte(`{
+			"version": 2,
+			"agents": [{
+				"name": "usage-agent",
+				"provider": "claude",
+				"turns": [{
+					"match": {"turn_source": "user", "user_text": "measure"},
+					"steps": [{"kind": "assistant", "text": "measured"}],
+					"usage": {"input_tokens": 10, "output_tokens": 2, "total_tokens": 0}
+				}]
 			}]
-		}]
-	}`))
-	if err != nil {
-		t.Fatalf("ParseFixture() error = %v", err)
-	}
+		}`))
+		if err != nil {
+			t.Fatalf("ParseFixture() error = %v", err)
+		}
 
-	usage := promptResponseUsage(fixture.Agents[0].Turns[0])
-	if usage == nil || usage.TotalTokens != 0 {
-		t.Fatalf("promptResponseUsage().TotalTokens = %v, want explicit zero", usage)
-	}
-	if usage.InputTokens == nil || *usage.InputTokens != 10 || usage.OutputTokens == nil || *usage.OutputTokens != 2 ||
-		usage.CachedReadTokens != nil || usage.CachedWriteTokens != nil {
-		t.Fatalf("prompt usage = %+v, want the reported counts and no cache counts", usage)
-	}
-	usage = promptResponseUsage(acpmock.TurnFixture{Usage: &acpmock.TurnUsage{CacheReadTokens: new(0)}})
-	if usage.InputTokens == nil || *usage.InputTokens != 0 || usage.OutputTokens == nil || *usage.OutputTokens != 0 ||
-		usage.CachedReadTokens == nil || *usage.CachedReadTokens != 0 || usage.CachedWriteTokens != nil {
-		t.Fatalf("prompt usage = %+v, want explicit zero values and no cache write count", usage)
-	}
+		usage := promptResponseUsage(fixture.Agents[0].Turns[0])
+		if usage == nil || usage.TotalTokens != 0 {
+			t.Fatalf("promptResponseUsage().TotalTokens = %v, want explicit zero", usage)
+		}
+		if usage.InputTokens == nil || *usage.InputTokens != 10 ||
+			usage.OutputTokens == nil || *usage.OutputTokens != 2 ||
+			usage.CachedReadTokens != nil || usage.CachedWriteTokens != nil {
+			t.Fatalf("prompt usage = %+v, want the reported counts and no cache counts", usage)
+		}
+	})
+
+	t.Run("Should distinguish zero cache reads from absent cache writes", func(t *testing.T) {
+		t.Parallel()
+		usage := promptResponseUsage(acpmock.TurnFixture{Usage: &acpmock.TurnUsage{CacheReadTokens: new(0)}})
+		if usage == nil || usage.InputTokens == nil || *usage.InputTokens != 0 ||
+			usage.OutputTokens == nil || *usage.OutputTokens != 0 ||
+			usage.CachedReadTokens == nil || *usage.CachedReadTokens != 0 || usage.CachedWriteTokens != nil {
+			t.Fatalf("prompt usage = %+v, want explicit zero values and no cache write count", usage)
+		}
+	})
 }
 
 func TestExtractPromptTextPreservesAugmentedPromptDiagnostics(t *testing.T) {
