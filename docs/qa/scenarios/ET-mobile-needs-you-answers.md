@@ -4,8 +4,8 @@ area: ET
 title: Answer permission requests and questions from the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. When the computer hides a part of the action, the card names it and offers only the rejection until the details load. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision. A decision that the user makes just before the app leaves the screen still arrives."
-entry_points: Phone app Needs you tab and badge; permission card; question card; request dock of the session screen; GET …/interactions/{request_id}
+expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. When the computer hides a part of the action, the card names it and offers only the rejection until the details load. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision. A decision that the user makes just before the app leaves the screen still arrives. A held edit retains its draft on network failure. An uncertain delivery replaces its linked approval. Each open request has at most two reminders."
+entry_points: Phone app Needs you tab and badge; permission card; question card; request dock of the session screen; GET …/interactions/{request_id}; notification settings for the computer
 qa_status: untested
 bug_ids:
 fix_status:
@@ -115,3 +115,43 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 4. Deny the password request. The badge reads 0. The denied card stays until you leave the tab.
 5. Stop the computer. Its permission requests hide as before. The password card stays, and
    **Approve** says that the computer is offline.
+
+### Edit a held action on a phone
+
+Use the physical release devices above. Enable app lock. Use two test inboxes and an always-on agent at Accept edits.
+The retry in step 10 above applies to live requests. Use a held email for this case.
+
+1. Open the pending email from its notification. Check that the lock hides its content until authentication.
+2. Match the computer, profile, recipient, reason, age and expiry with the Web request. Check one badge entry.
+3. Tap **Edit**. Check the email keyboard for **To**. Enter two test recipients separated by a comma.
+4. Check that **Approve this version** remains reachable above the keyboard. Check accessible labels in both locales.
+5. Cancel biometric authentication. Confirm that the computer still shows the original pending request and both inboxes remain empty.
+6. Disconnect the phone. Submit a changed message. Check **Not sent. Try again** and the retained draft.
+7. Reconnect. Confirm that the app does not submit this draft automatically. Approve it once with authentication.
+8. Compare the final receipt with the computer. Check one delivery per displayed recipient and none to the removed address.
+9. Repeat while the computer approves another version first. Check **Approved with changes on another device.** and no decision buttons.
+10. Open a tool without editable fields. Expect no **Edit**. Deny with a note and compare the computer's receipt.
+11. Reopen an expired request. Confirm that it cannot run. Check the badge after returning to the queue.
+
+### Answer an uncertain delivery
+
+Use the [interrupted delivery case](ET-web-session-permission-dock.md#resolve-an-uncertain-send-once).
+Open **Needs you** on both phones before answering.
+
+1. Check a single entry for the operation and its linked approval. The card must ask about delivery.
+2. Confirm delivery in the destination account. Answer that the message was sent.
+3. Refresh the other phone and the computer. Confirm that the question disappears and the destination still has one message.
+4. Repeat with verified non-delivery. Answer that the message was not sent. Confirm zero messages after reconnecting.
+
+### Check reminders across phones
+
+1. Open the computer's notification settings. Enable **Remind me**. Check that the second phone reads the same setting.
+2. Leave a held request unanswered. Record the initial notice and reminders at 15 minutes and four hours.
+3. Keep the request open past four hours. Expect no third reminder. Answer and check that the notice disappears.
+4. Repeat with a nonblocking question. Check its immediate notice. Answer before 15 minutes and expect no reminder.
+5. Repeat with an expiring request and a snoozed request. Expect no later reminder for either.
+6. Create two requests within five minutes on one computer. Check grouping without losing either queue item.
+7. Set quiet hours across midnight. Check that a reminder due inside that interval waits until the end.
+8. Keep the computer asleep through both reminders. Wake it after ten hours. Expect one reminder for the open request.
+9. Disable reminders. Check that initial notices still arrive. Disable push and expect no notices.
+10. Disconnect the computer. Check that its settings become read-only. Verify that another computer keeps its own values.

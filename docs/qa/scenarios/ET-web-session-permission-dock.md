@@ -4,8 +4,8 @@ area: ET
 title: Permission and clarification decisions dock on the composer
 persona: Théo
 journey: J-answer-agent-requests
-expected: A pending permission docks above the composer (fused corners) with buttons only for the decisions the runtime offers; keys 1–4 map to allow-once / allow-always / reject-once / reject-always, key 4 firing even while the reject split menu is closed; digit shortcuts ignore focused inputs; resolving leaves a one-line receipt in the transcript for BOTH outcomes (allowed and rejected). A pending clarification docks with 30px choice rows on keys 1–9, and, when free text is allowed, a “Something else…” row that opens the free-text form; questions without choices show the form directly (Enter submits, Shift+Enter breaks); the deadline hint is static, sans with tabular figures, and never ticks; submitting/retryable errors render as quiet dock status lines; multiple pending decisions queue with a sans tabular "1/N" counter, permissions first. No text in the dock family renders below 11px or in mono except the choice keycaps.
-entry_points: web session window composer zone; POST session approve; session clarifications REST
+expected: A pending permission docks above the composer (fused corners) with buttons only for the decisions the runtime offers; keys 1–4 map to allow-once / allow-always / reject-once / reject-always, key 4 firing even while the reject split menu is closed; digit shortcuts ignore focused inputs; resolving leaves a one-line receipt in the transcript for BOTH outcomes (allowed and rejected). A pending clarification docks with 30px choice rows on keys 1–9, and, when free text is allowed, a “Something else…” row that opens the free-text form; questions without choices show the form directly (Enter submits, Shift+Enter breaks); the deadline hint is static, sans with tabular figures, and never ticks; submitting/retryable errors render as quiet dock status lines; multiple pending decisions queue with a sans tabular "1/N" counter, permissions first. No text in the dock family renders below 11px or in mono except the choice keycaps. A held action survives restart. The first decision fixes the version. An uncertain send has one question and no automatic retry.
+entry_points: web session window composer zone; POST session approve; session clarifications REST; Needs you; compozy approvals show; agent instance operations
 qa_status: untested
 bug_ids:
 fix_status:
@@ -172,3 +172,39 @@ QA impact 2026-12-28: this section is new. Not walked.
 3. Check that the child request appears immediately after the third result. Check each receipt in the main transcript.
 4. Repeat with a single denied request. Check that its receipt briefly appears and the dock closes.
 5. Repeat with a failed action and an uncertain action. Check that both receipts stay open for review.
+
+## Edit a held email while the agent continues
+
+Use an always-on agent at Accept edits. Use two test inboxes and a hosted tool with an editable recipient.
+Keep the original live permission and restart checks above in an on-demand session.
+
+1. Ask the agent to send the draft to Ana, then edit an unrelated workspace file.
+2. Leave the action pending. Check the title, reason, recipient, body, waiting time and remaining time.
+3. Check the file after the turn ends. Both inboxes must remain empty.
+4. Open **Needs you** and the session. Match the single request with `compozy approvals show <approval-id>`.
+5. Restart the daemon. Reload the session. Check the same ID and expiry. The default lifetime is 72 hours.
+6. Select **Edit**. Change the recipient. Discard the changes and check the original address.
+7. Submit an invalid recipient for a tool that validates addresses. Check the field error and retained draft.
+8. Correct the address. Check that **Approve this version** applies only to the displayed edit. No permanent permission appears.
+9. Approve while the other window still edits the original request. Check that submission disables duplicate decisions.
+10. Check that the other window announces the winning edit and closes its controls. Its draft must never reach either inbox.
+11. Open the linked turn. Compare the final recipient and result with the receipt after reload.
+12. Count one message in the corrected inbox, none in the original, and one result wake.
+
+Repeat with a denial and an optional reason. Check the reason in the wake and both empty inboxes.
+Let another request expire. Compare the receipt time with `expires_at`. No message should arrive.
+Repeat with a tool without editable fields. Check that **Edit** stays hidden.
+At 390 and 720 pixels, check both themes and both locales. Use the keyboard to edit, discard and deny.
+Check focus after discard. A new hold in an open session announces immediately. Other state changes use polite announcements.
+
+## Resolve an uncertain send once
+
+1. Use a test destination that accepts the email before the connection breaks. Stop the daemon before it receives the result.
+2. Restart and compare the destination with `compozy agent instance operations assistant --workspace site --state uncertain`.
+3. Check the recipient, content and time. The linked approval and operation count once in **Needs you**.
+4. Open the session and companion panel. Find **Was this sent?** without another approval prompt.
+5. Select **It was sent** in one view. Check that both views clear after refresh.
+6. Check one resolution wake and one delivered message after another restart.
+7. Repeat with a connection loss before delivery. Verify an empty destination before selecting **It was not sent**.
+8. Confirm that neither answer sends another message. Keep an inconclusive result open.
+9. Compare a read-only view. It must not offer a decision.
