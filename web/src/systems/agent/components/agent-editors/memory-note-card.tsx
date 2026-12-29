@@ -7,7 +7,6 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 
 import {
   Button,
-  ConfirmDialog,
   DateTimePicker,
   FieldHeader,
   HelpTip,
@@ -30,7 +29,7 @@ import { agentEditorMark } from "../../lib/agent-editor-mark";
 import { agentScopeLabel } from "../../lib/agent-instance";
 import type { AgentPayload } from "../../types";
 import type { MemoryEditorModel } from "../../hooks/use-memory-editor";
-import { MemorySourceLink, NoteActions } from "./memory-entry-actions";
+import { MemorySourceLink, NoteActions, NoteDeleteDialog } from "./memory-entry-actions";
 import { AgentMark } from "../agent-mark";
 import { InlineCodeText } from "../inline-code-text";
 
@@ -290,6 +289,14 @@ function NoteMarks({ rule, pending }: { rule: boolean; pending: boolean }) {
   );
 }
 
+function noteActionState(note: MemoryNote, model: MemoryEditorModel) {
+  const { controls, document } = model;
+  const direct = Boolean(note.entry?.learned || controls.archived);
+  const disabled =
+    direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving);
+  return { direct, disabled };
+}
+
 export function NoteCard({
   agent,
   model,
@@ -318,10 +325,8 @@ export function NoteCard({
 
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { controls, document } = model;
-  const direct = Boolean(note.entry?.learned || controls.archived);
-  const disabled =
-    direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving);
+  const { controls } = model;
+  const { direct, disabled } = noteActionState(note, model);
   const expired = memoryNoteExpired(note, today);
   const rule = isMemoryRule(note);
   return (
@@ -379,20 +384,11 @@ export function NoteCard({
         )}
       </NoteSheet>
       {deleting && note.entry ? (
-        <ConfirmDialog
-          open
+        <NoteDeleteDialog
+          entry={note.entry}
+          text={note.text}
+          controls={controls}
           onOpenChange={setDeleting}
-          title={m.agent_editors_memory_delete_title({}, { locale })}
-          description={
-            note.entry.learned ? m.agent_editors_memory_delete_hint({}, { locale }) : note.text
-          }
-          confirmLabel={m.agent_editors_delete({}, { locale })}
-          cancelLabel={m.agent_editors_cancel({}, { locale })}
-          isPending={controls.savingEntry}
-          onConfirm={async () => {
-            if (note.entry && (await controls.saveEntry(note.entry.entry_digest, null)))
-              setDeleting(false);
-          }}
         />
       ) : null}
     </li>

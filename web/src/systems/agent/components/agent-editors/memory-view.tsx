@@ -167,9 +167,8 @@ function MemoryStarters({ agent, label, model }: MemoryPartProps & { label: stri
 function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "state">) {
   const locale = useLocale();
 
-  const { saved, filter, today, controls } = model;
+  const { filter, controls } = model;
   const { archived } = controls;
-  const shown = archived ? controls.archiveNotes : model.shown;
   const search = archived ? controls.archiveSearch : model.search;
   if (archived && controls.archiveError)
     return (
@@ -196,47 +195,57 @@ function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "s
           <PillGroup items={FILTERS(locale)} onChange={model.setFilter} value={filter} />
         ) : null}
       </div>
-      {shown.length > 0 ? (
-        <NoteBoard>
-          <NotePiles
-            notes={shown}
-            render={note => (
-              <NoteCard
-                agent={agent}
-                key={note.entry ? `${note.id}:${note.entry.entry_digest}` : note.id}
-                model={model}
-                note={note}
-                onEdit={text => model.update(note.id, text)}
-                onKind={() => model.setKind(note.id, isMemoryRule(note) ? "note" : "rule")}
-                onRemove={() => model.remove(note.id)}
-                pending={
-                  !archived &&
-                  !saved.some(other => other.id === note.id && sameMemoryNote(other, note))
-                }
-                scopeLabel={scopeLabel}
-                today={today}
-              />
-            )}
-          />
-        </NoteBoard>
-      ) : (
-        <Empty
-          description={
-            archived
-              ? undefined
-              : m.agent_editors_try_another_word_or_show_all_notes({}, { locale })
-          }
-          fill={false}
-          icon={SearchX}
-          size="compact"
-          title={
-            !archived && filter === "learned" && !search && model.learned === 0
-              ? m.agent_editors_memory_no_learned({}, { locale })
-              : m.agent_editors_no_notes_match({}, { locale })
-          }
-        />
-      )}
+      <MemoryNoteResults agent={agent} model={model} scopeLabel={scopeLabel} search={search} />
     </>
+  );
+}
+
+function MemoryNoteResults({
+  agent,
+  model,
+  scopeLabel,
+  search,
+}: Omit<AgentMemoryViewProps, "state"> & { search: string }) {
+  const locale = useLocale();
+  const { saved, filter, today, controls } = model;
+  const { archived } = controls;
+  const shown = archived ? controls.archiveNotes : model.shown;
+  return shown.length > 0 ? (
+    <NoteBoard>
+      <NotePiles
+        notes={shown}
+        render={note => (
+          <NoteCard
+            agent={agent}
+            key={note.entry ? `${note.id}:${note.entry.entry_digest}` : note.id}
+            model={model}
+            note={note}
+            onEdit={text => model.update(note.id, text)}
+            onKind={() => model.setKind(note.id, isMemoryRule(note) ? "note" : "rule")}
+            onRemove={() => model.remove(note.id)}
+            pending={
+              !archived && !saved.some(other => other.id === note.id && sameMemoryNote(other, note))
+            }
+            scopeLabel={scopeLabel}
+            today={today}
+          />
+        )}
+      />
+    </NoteBoard>
+  ) : (
+    <Empty
+      description={
+        archived ? undefined : m.agent_editors_try_another_word_or_show_all_notes({}, { locale })
+      }
+      fill={false}
+      icon={SearchX}
+      size="compact"
+      title={
+        !archived && filter === "learned" && !search && model.learned === 0
+          ? m.agent_editors_memory_no_learned({}, { locale })
+          : m.agent_editors_no_notes_match({}, { locale })
+      }
+    />
   );
 }
 

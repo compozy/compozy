@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
-import { Button } from "@compozy/ui";
+import { Button, ConfirmDialog } from "@compozy/ui";
 import { Gavel, NotebookPen, Pencil, Trash2 } from "@compozy/ui/icons";
 
 import type { MemoryEditorModel } from "../../hooks/use-memory-editor";
@@ -24,12 +24,13 @@ export function MemorySourceLink({
       </span>
     );
   }
+  const label = m.agent_editors_memory_source({}, { locale });
   const href = `/agents/${encodeURIComponent(name)}/sessions/${encodeURIComponent(session)}?turn=${encodeURIComponent(turn)}`;
   return (
     <Button
       role="link"
       nativeButton={false}
-      render={<a href={href} />}
+      render={<a href={href} aria-label={label} />}
       variant="link"
       size="xs"
       className="self-start px-0 underline underline-offset-2"
@@ -40,7 +41,7 @@ export function MemorySourceLink({
         controls.openSource(session, turn);
       }}
     >
-      {m.agent_editors_memory_source({}, { locale })}
+      {label}
     </Button>
   );
 }
@@ -111,5 +112,33 @@ export function NoteActions({
         <Trash2 aria-hidden="true" />
       </Button>
     </div>
+  );
+}
+
+export function NoteDeleteDialog({
+  entry,
+  text,
+  controls,
+  onOpenChange,
+}: {
+  entry: AgentMemoryEntry;
+  text: string;
+  controls: MemoryEditorModel["controls"];
+  onOpenChange: (open: boolean) => void;
+}) {
+  const locale = useLocale();
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={onOpenChange}
+      title={m.agent_editors_memory_delete_title({}, { locale })}
+      description={entry.learned ? m.agent_editors_memory_delete_hint({}, { locale }) : text}
+      confirmLabel={m.agent_editors_delete({}, { locale })}
+      cancelLabel={m.agent_editors_cancel({}, { locale })}
+      isPending={controls.savingEntry}
+      onConfirm={async () => {
+        if (await controls.saveEntry(entry.entry_digest, null)) onOpenChange(false);
+      }}
+    />
   );
 }
