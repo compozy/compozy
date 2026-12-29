@@ -100,6 +100,53 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 			t.Fatalf("checkpoint after retry = %+v, want ready", point)
 		}
 	})
+	t.Run("Should cancel an in-flight close retry during manager shutdown", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openManagerInputQueueStore(t)
+		retryEntered := make(chan struct{})
+		attempts := 0
+		history := checkoutWriterCloseHook{db, func(ctx context.Context, _ store.CheckoutWriter, _ time.Time) error {
+			attempts++
+			if attempts == 1 {
+				return context.DeadlineExceeded
+			}
+			if attempts == 2 {
+				close(retryEntered)
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		h := newHarness(t, WithSessionCheckpoints(CheckpointDependencies{
+			Config: config.DefaultSessionCheckpointsConfig(), History: history,
+		}))
+		cleanupTestManager(t, h.manager)
+		writer := createSession(t, h)
+		stopCheckpointHarness(t, h, writer.ID)
+		finish, err := h.manager.beginCheckoutTurn(ctx, writer.ID, writer.CWD)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, writer.ID); err != nil {
+			t.Fatal(err)
+		}
+		finish()
+		select {
+		case <-retryEntered:
+		case <-ctx.Done():
+			t.Fatal("retry did not reach the store")
+		}
+
+		shutdown, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if err := h.manager.Shutdown(shutdown); err != nil {
+			t.Fatalf("shutdown with a pending close retry: %v", err)
+		}
+		open := openCheckpointWriters(ctx, t, db)
+		if attempts != 2 || len(open) != 1 || open[0].SessionID != writer.ID {
+			t.Fatalf("open writers after shutdown = %+v, close attempts = %d", open, attempts)
+		}
+	})
 	for _, tc := range []struct {
 		name         string
 		stopDaemon   bool

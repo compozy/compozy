@@ -128,7 +128,8 @@ func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(
 			m.logger.ErrorContext(cleanup, "session.checkpoint.writer_close_failed",
 				"session_id", sid, "writer_id", writer.ID, "error", err)
 			m.startTrackedPromptTask(func() {
-				m.retryCheckoutWriterClose(m.fallbackLifecycleContext(), writer, closeWriter)
+				retryCtx, _ := m.checkpoints.writerCloseRetryLifetime()
+				m.retryCheckoutWriterClose(retryCtx, writer, closeWriter)
 			})
 		}
 	}, nil
@@ -150,6 +151,14 @@ func (m *Manager) retryCheckoutWriterClose(
 	// The open record still blocks restores and remains available for crash recovery.
 	m.logger.ErrorContext(ctx, "session.checkpoint.writer_close_retries_exhausted",
 		"session_id", writer.SessionID, "writer_id", writer.ID, "error", err)
+}
+
+func (m *Manager) cancelCheckoutWriterRetries() {
+	if m.checkpoints == nil || m.checkpoints.writerCloseRetryLifetime == nil {
+		return
+	}
+	_, cancel := m.checkpoints.writerCloseRetryLifetime()
+	cancel()
 }
 
 func (m *Manager) recordCheckoutActivity(ctx context.Context, sid, cwd string, readOnly bool) error {

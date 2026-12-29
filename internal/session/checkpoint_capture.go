@@ -46,13 +46,14 @@ type CheckpointDependencies struct {
 }
 
 type checkpointServices struct {
-	probeBudget            time.Duration
-	probeWindow            time.Duration
-	writerCloseRetryDelays []time.Duration
-	captureMu              sync.Mutex
-	capturing              map[string]int
-	slowUntil              map[string]time.Time
-	health                 checkpointHealth
+	probeBudget              time.Duration
+	probeWindow              time.Duration
+	writerCloseRetryDelays   []time.Duration
+	writerCloseRetryLifetime func() (context.Context, context.CancelFunc)
+	captureMu                sync.Mutex
+	capturing                map[string]int
+	slowUntil                map[string]time.Time
+	health                   checkpointHealth
 	// settling holds the ended turns whose files are not on record yet.
 	settling map[*turnCheckpoint]chan struct{}
 	sweep    *sessioncheckpoint.RefOwners
@@ -88,10 +89,14 @@ func WithSessionCheckpoints(d CheckpointDependencies) Option {
 			probeBudget:            d.ProbeBudget,
 			probeWindow:            d.ProbeWindow,
 			writerCloseRetryDelays: delays,
-			reservations:           d.Reservations,
-			history:                d.History,
-			recovery:               d.Recovery,
-			liveProcesses:          d.LiveProcesses,
+			// Resolve the parent context after the manager applies all options.
+			writerCloseRetryLifetime: sync.OnceValues(func() (context.Context, context.CancelFunc) {
+				return context.WithCancel(m.fallbackLifecycleContext())
+			}),
+			reservations:  d.Reservations,
+			history:       d.History,
+			recovery:      d.Recovery,
+			liveProcesses: d.LiveProcesses,
 		}
 		m.checkpoints.settings.Store(&d.Config)
 	}

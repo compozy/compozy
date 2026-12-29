@@ -83,6 +83,7 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 4. Check that the retry used the first turn's original finish time. End the second turn.
 5. Send a new peer prompt. Check that its file checkpoint reports `ready`.
 6. Repeat the failure and interrupt the daemon before the retry. Check that restart recovery examines the open writer record.
+7. Block a retry in the test fixture and start shutdown. Check that shutdown cancels the retry and leaves the record open.
 
 The session regression suite covers the writer IDs, timestamps, checkpoint availability, and restart reconciliation in `TestCheckoutWriterCloseRetry`.
 
