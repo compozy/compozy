@@ -92,7 +92,9 @@ func (d *Daemon) prepareBootSessionWorkSources(ctx context.Context, state *bootS
 	return nil
 }
 
-func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
+func (d *Daemon) bootSessionSupervision(
+	ctx context.Context, state *bootState, cleanup *bootCleanup, childWakeRecovery <-chan func(context.Context),
+) error {
 	if state.sessionWatchGate != nil {
 		defer close(state.sessionWatchGate)
 	}
@@ -123,7 +125,11 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 		return cadence
 	}
 	lastRetentionSweep := time.Time{}
+	ready := d.readyCh
 	worker := retention.NewPeriodicWorker("session supervision", func(ctx context.Context) error {
+		if !runReadyChildWakeRecovery(ctx, ready, childWakeRecovery) {
+			return nil
+		}
 		var registryErr error
 		if state.processRegistry != nil {
 			registryErr = state.processRegistry.Reconcile(ctx)
@@ -167,6 +173,21 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 	cleanup.add(replacementStops.Shutdown)
 	state.runtimeWorkers.replacementStops = replacementStops
 	return d.bootInstanceMaintenance(ctx, state, cleanup, interval)
+}
+
+// The same supervisor owns the historical pass and the regular wake retries.
+func runReadyChildWakeRecovery(ctx context.Context, ready <-chan struct{}, recovery <-chan func(context.Context)) bool {
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		return false
+	}
+	select {
+	case recoverChildWakes := <-recovery:
+		recoverChildWakes(ctx)
+	default:
+	}
+	return ctx.Err() == nil
 }
 
 func (d *Daemon) bootInstanceMaintenance(

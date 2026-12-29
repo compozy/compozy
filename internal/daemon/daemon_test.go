@@ -13831,6 +13831,27 @@ func TestLifecycleStepPublishesReadiness(t *testing.T) {
 			t.Fatalf("lifecycle logs = %q, want the failed step as error and the canceled step as warning", lines)
 		}
 	})
+
+	// The daemon owns the readiness fence for historical child wake recovery.
+	t.Run("Should recover historical child wakes once after readiness", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ready := make(chan struct{})
+			recovery := make(chan func(context.Context), 1)
+			calls := 0
+			recovery <- func(context.Context) { calls++ }
+			done := make(chan bool, 1)
+			go func() { done <- runReadyChildWakeRecovery(t.Context(), ready, recovery) }()
+			synctest.Wait()
+			if calls != 0 {
+				t.Fatal("historical wake recovery started before readiness")
+			}
+			close(ready)
+			if !<-done || !runReadyChildWakeRecovery(t.Context(), ready, recovery) || calls != 1 {
+				t.Fatalf("historical wake recovery calls = %d, want one", calls)
+			}
+		})
+	})
 }
 
 type caseMaintenanceRegistry struct {
