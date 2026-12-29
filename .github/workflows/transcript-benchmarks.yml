@@ -8,6 +8,7 @@ on:
       - "internal/store/sessiondb/session_db.go"
       - "internal/store/sessiondb/content_conversion*.go"
       - "internal/store/sessiondb/perf_bench_test.go"
+      - "internal/store/sessiondb/event_query*.go"
       - "internal/transcript/**"
       - "go.mod"
       - "go.sum"
@@ -58,6 +59,7 @@ jobs:
             go test ./internal/store/sessiondb -run '^$' -bench '^BenchmarkSessionDBAppendLongAssistantTurn$' -benchmem -benchtime=40x -count=3 -timeout=45m
           ) | tee "$RUNNER_TEMP/transcript-benchmarks/base.txt"
           go test ./internal/store/sessiondb -run '^$' -bench '^BenchmarkSessionDBAppendLongAssistantTurn$' -benchmem -benchtime=40x -count=3 -timeout=45m | tee "$RUNNER_TEMP/transcript-benchmarks/head.txt"
+          go test ./internal/store/sessiondb -run '^$' -bench '^BenchmarkSessionDBUsageChangeRead$' -benchmem -benchtime=300ms -count=6 | tee "$RUNNER_TEMP/transcript-benchmarks/projections.txt"
           go test ./internal/store/sessiondb -run '^$' -bench '^BenchmarkSessionDBAppendDuringConversion$' -benchtime=4000x -count=3 -timeout=10m | tee "$RUNNER_TEMP/transcript-benchmarks/conversion.txt"
           df -h "$RUNNER_TEMP"
           go test ./internal/store/sessiondb -run '^$' -bench '^BenchmarkSessionDBOpenDuringCompaction$' -benchtime=1x -timeout=20m | tee "$RUNNER_TEMP/transcript-benchmarks/compaction.txt"
