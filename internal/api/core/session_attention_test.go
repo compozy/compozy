@@ -368,6 +368,7 @@ func failedDelegationAttentionFixture(t *testing.T, childState string) (handlerF
 	if err != nil {
 		t.Fatal(err)
 	}
+	manager.SetMCPAuthorityResolver(emptyAttentionMCPAuthority{})
 	t.Cleanup(func() {
 		if err := manager.Shutdown(context.WithoutCancel(ctx)); err != nil {
 			t.Error(err)
@@ -391,6 +392,14 @@ func failedDelegationAttentionFixture(t *testing.T, childState string) (handlerF
 		fixture.Handlers.ListSessionSubagents,
 	)
 	return fixture, db
+}
+
+type emptyAttentionMCPAuthority struct{}
+
+func (emptyAttentionMCPAuthority) EffectiveMCPAuthority(
+	context.Context, string,
+) (store.SessionPermissionPolicy, error) {
+	return store.SessionPermissionPolicy{}, nil
 }
 
 func TestBaseHandlersSessionWait(t *testing.T) {
