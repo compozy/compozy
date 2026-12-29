@@ -1,4 +1,4 @@
-/** Everything an island draws, as paths and points. Built once for a plan. */
+/** Everything an island draws, as paths and points. */
 import type { FamilyPlan, FleetComputer, PlacePlan } from "../contract";
 import {
   CLIFF,
@@ -13,10 +13,10 @@ import {
   type Point,
 } from "./geometry";
 import { HOME_REACH } from "./home-reach";
+import { Kept } from "./kept";
 import { closedPath, Land, spot } from "./outline";
 import { chance } from "./random";
 import { relief, type Relief } from "./relief";
-import { LABEL_REACH, type Prop } from "./room";
 import {
   capesOf,
   isBehindHome,
@@ -55,7 +55,6 @@ export interface Island {
   shallow: string;
   meadows: readonly Meadow[];
   hills: readonly Hill[];
-  standing: readonly Prop[];
   /** Where the grass is short because someone stands there. */
   trodden: string;
   tufts: string;
@@ -239,8 +238,22 @@ function wavesOf(land: Land, seed: string): string {
   return path;
 }
 
+interface Ground {
+  land: Land;
+  site: Site;
+}
+
+const grounds = new Kept<Ground>();
+
+/** The coast and the site of the building. They follow the size of the place and its homes. */
+function landOf(plan: PlacePlan): Ground {
+  const { computerId, width, depth, seats } = plan;
+  const homes = seats.flatMap(({ home, at }) => (home ? [[at.u, at.v]] : []));
+  return grounds.of(computerId, JSON.stringify([width, depth, homes]), () => makeLand(plan));
+}
+
 /** The building takes its other side only when a home stands in front of the first one. */
-function landOf(plan: PlacePlan): { land: Land; site: Site } {
+function makeLand(plan: PlacePlan): Ground {
   const { computerId, width, depth } = plan;
   const area: Area = { u: 0, v: 0, width, depth };
   const [first, other] = sitesOf(computerId);
@@ -252,16 +265,48 @@ function landOf(plan: PlacePlan): { land: Land; site: Site } {
   return isBehindHome(plan, second, other) ? { land, site: first } : { land: second, site: other };
 }
 
-/** Pixels of art above the top corner of the floor. The status label stands above it. */
+/** Pixels of art above the top corner of the floor. The label of the computer stands above it. */
 export function artRise(plan: PlacePlan): number {
-  const homes = plan.seats.flatMap(({ home, at }) => {
-    if (!home) return [];
-    const { x, y } = onGround(at.u, at.v);
-    const underLabel = x < LABEL_REACH && x + HOME_REACH.right > -LABEL_REACH;
-    return underLabel ? [HOME_REACH.top - y] : [];
-  });
+  const homes = plan.seats.flatMap(({ home, at }) =>
+    home ? [HOME_REACH.top - onGround(at.u, at.v).y] : []
+  );
   const { land, site } = landOf(plan);
   return Math.max(riseOf(land, site), ...homes);
+}
+
+const islands = new Kept<Island>();
+
+/** The part of the data that the drawing shows. Titles, states and counts are not in it. */
+function nameOf({ width, depth, families, seats }: PlacePlan, computer: FleetComputer): string {
+  return JSON.stringify([
+    computer.device,
+    computer.link === "offline",
+    width,
+    depth,
+    families.map(({ id, leaderSeatId, seatIds, area }) => [
+      id,
+      leaderSeatId,
+      seatIds.length,
+      area.u,
+      area.v,
+      area.width,
+      area.depth,
+    ]),
+    seats.map(({ id, kind, at, home, parentSeatId }) => [
+      id,
+      kind,
+      at.u,
+      at.v,
+      at.level,
+      home === true,
+      parentSeatId,
+    ]),
+  ]);
+}
+
+/** The same object until something in the drawing changes, so the land does not render again. */
+export function islandOf(plan: PlacePlan, computer: FleetComputer): Island {
+  return islands.of(plan.computerId, nameOf(plan, computer), () => buildIsland(plan, computer));
 }
 
 export function buildIsland(plan: PlacePlan, computer: FleetComputer): Island {
@@ -282,13 +327,10 @@ export function buildIsland(plan: PlacePlan, computer: FleetComputer): Island {
       lip: 8,
     }),
     shallow: closedPath(land.trace(WATER_DROP - 2)),
-    meadows: meadows.toSorted((a, b) => a.y - b.y),
-    hills: plan.seats
-      .flatMap(({ id, at, home }) =>
-        at.level > 0 && !home ? [hillOf(id, at.u, at.v, at.level, `${seed}:${id}`)] : []
-      )
-      .toSorted((a, b) => a.y - b.y),
-    standing: scenery.props.toSorted((a, b) => a.at.y - b.at.y),
+    meadows: [...meadows].sort((a, b) => a.y - b.y),
+    hills: plan.seats.flatMap(({ id, at, home }) =>
+      at.level > 0 && !home ? [hillOf(id, at.u, at.v, at.level, `${seed}:${id}`)] : []
+    ),
     trodden: plan.seats
       .flatMap(({ at, home }) =>
         at.level === 0 && !home ? [ellipse(onGround(at.u, at.v), 40, 19)] : []

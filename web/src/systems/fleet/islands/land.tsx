@@ -1,7 +1,8 @@
 /** Draws one island: water around it, beach, shore, meadows, hills and what stands on them. */
-import type { Detail, FleetComputer, PlacePlan } from "../contract";
+import type { ReactNode } from "react";
+
 import type { Field, Pond, Stream } from "./clearings";
-import { buildIsland, type Island } from "./island";
+import type { Island } from "./island";
 import { PropArt } from "./props";
 import type { Relief } from "./relief";
 import type { Cloud, Scenery } from "./scenery";
@@ -158,12 +159,13 @@ function Shore({ island, far }: { island: Island; far: boolean }) {
 interface Layer {
   key: string;
   y: number;
-  node: React.ReactNode;
+  node: ReactNode;
 }
 
+/** What stands on the land and the hills, from the back to the front. */
 function Standing({ island, far, winter }: { island: Island; far: boolean; winter: boolean }) {
   const layers: Layer[] = [
-    ...island.standing.flatMap(prop =>
+    ...island.scenery.props.flatMap(prop =>
       far && prop.small
         ? []
         : [
@@ -190,28 +192,24 @@ function Standing({ island, far, winter }: { island: Island; far: boolean; winte
       ),
     })),
   ];
-  return layers.toSorted((a, b) => a.y - b.y).map(({ key, node }) => <g key={key}>{node}</g>);
+  return layers.sort((a, b) => a.y - b.y).map(({ key, node }) => <g key={key}>{node}</g>);
 }
 
 export interface IslandArtProps {
-  plan: PlacePlan;
-  computer: FleetComputer;
-  detail: Detail;
+  island: Island;
+  /** Only the large things. */
+  far: boolean;
+  /** The computer does not answer. */
+  quiet: boolean;
 }
 
 /** The content of an SVG with its origin on the grid origin of the island. */
-export function IslandArt({ plan, computer, detail }: IslandArtProps) {
-  const island = buildIsland(plan, computer);
-  const far = detail === "far";
+export function IslandArt({ island, far, quiet }: IslandArtProps) {
   const { scenery } = island;
   const { biome, clouds, sand, pier, islets, floating } = scenery;
   const winter = biome === "winter";
   return (
-    <g
-      className="is-island"
-      data-biome={biome}
-      data-quiet={computer.link !== "online" || undefined}
-    >
+    <g className="is-island" data-biome={biome} data-quiet={quiet || undefined}>
       <Water far={far} scenery={scenery} shallow={island.shallow} waves={island.waves} />
       <g className="is-land">
         {islets.map(({ relief }) => (
@@ -219,7 +217,7 @@ export function IslandArt({ plan, computer, detail }: IslandArtProps) {
         ))}
         {floating
           .filter(prop => !far || !prop.small)
-          .toSorted((a, b) => a.at.y - b.at.y)
+          .sort((a, b) => a.at.y - b.at.y)
           .map(prop => (
             <PropArt key={`${prop.at.x}:${prop.at.y}`} prop={prop} still={far} winter={winter} />
           ))}

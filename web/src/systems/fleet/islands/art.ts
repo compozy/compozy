@@ -1,8 +1,11 @@
-/** The cut art of the islands. Sizes are world pixels; the files have at least twice as many. */
+/**
+ * The cut art of the islands. Sizes are world pixels, and the files have at least twice as many.
+ * The list has addresses only, so an image loads when a place that shows it is on the map.
+ */
 const FILES = import.meta.glob<string>("./art/*.webp", {
   eager: true,
   import: "default",
-  query: "?url",
+  query: "?url&no-inline",
 });
 
 export type SpriteName =
@@ -23,9 +26,7 @@ export type SpriteName =
   | "bare-tree"
   | "beehive"
   | "bench"
-  | "bird"
   | "bones"
-  | "bridge"
   | "buoy"
   | "cactus-round"
   | "cactus"
@@ -106,9 +107,7 @@ export const SPRITES: Readonly<Record<SpriteName, Sprite>> = {
   "bare-tree": { width: 78, height: 100, foot: { x: 0.487, y: 0.9 }, shade: 16 },
   beehive: { width: 36, height: 56, foot: { x: 0.5, y: 0.75 }, shade: 0 },
   bench: { width: 54, height: 54, foot: { x: 0.481, y: 0.741 }, shade: 0 },
-  bird: { width: 44, height: 18, foot: { x: 0.5, y: 0.556 }, shade: 0 },
   bones: { width: 48, height: 46, foot: { x: 0.542, y: 0.826 }, shade: 0 },
-  bridge: { width: 90, height: 76, foot: { x: 0.511, y: 0.474 }, shade: 0 },
   buoy: { width: 32, height: 42, foot: { x: 0.5, y: 0.81 }, shade: 0 },
   "cactus-round": { width: 46, height: 36, foot: { x: 0.478, y: 0.778 }, shade: 0 },
   cactus: { width: 58, height: 80, foot: { x: 0.483, y: 0.825 }, shade: 0 },
@@ -163,6 +162,9 @@ export const SPRITES: Readonly<Record<SpriteName, Sprite>> = {
   windmill: { width: 64, height: 142, foot: { x: 0.5, y: 0.873 }, shade: 0 },
 };
 
+/** Pixels from the foot of the windmill to the middle of its sails. */
+export const SAILS_HUB = 100;
+
 export type HomeName = "home-chimney" | "home-pot" | "home-flag" | "home-flowers";
 
 function urlOf(file: string): string {
@@ -171,7 +173,7 @@ function urlOf(file: string): string {
   return url;
 }
 
-/** The art that stands on cold islands only has one file. */
+/** Only a thing that stands on cold islands and on warm ones has a second file. */
 export const spriteUrl = (name: SpriteName, winter: boolean) =>
   (winter ? FILES[`./art/${name}-winter.webp`] : undefined) ?? urlOf(name);
 

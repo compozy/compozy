@@ -8,9 +8,10 @@ import { SPRITES, type SpriteName } from "./art";
 import { clearingsOf, onLand, type Clearings } from "./clearings";
 import { greensOf, HALF_HEIGHT, HALF_WIDTH, onGround, WATER_DROP, type Point } from "./geometry";
 import { HOME_REACH } from "./home-reach";
+import { LABEL_RISE } from "./label-zone";
 import { spot, type Cape, type Land } from "./outline";
 import { chance, pick } from "./random";
-import { LABEL_REACH, LABEL_RISE, rectOf, Room, type Prop, type Spot } from "./room";
+import { ISLET_BOX, rectOf, Room, type Prop, type Spot } from "./room";
 import { biomeOf, BUILDINGS, THEMES, type Biome, type Group, type Theme } from "./themes";
 import {
   beachOf,
@@ -82,6 +83,9 @@ const FENCE_EDGE = 0.95;
 const ISLET_ROOM = 1.05;
 const ISLET_REACH = 0.95;
 const SIZE_PER_ISLET = 17;
+/** Each next tree in the water is this much smaller, down to the least one. */
+const ISLET_STEP = 0.2;
+const ISLET_LEAST = 0.6;
 const FISH = 3;
 const PETALS = 0.2;
 const PEBBLES = 0.5;
@@ -126,8 +130,7 @@ export function isBehindHome(plan: PlacePlan, land: Land, site: Site): boolean {
 /** Pixels of art above the top corner of the floor, for every kind of computer. */
 export function riseOf(land: Land, site: Site): number {
   const { u, v } = buildingAt(land, site);
-  const { x, y } = onLand(u, v);
-  if (Math.abs(x) > LABEL_REACH) return LABEL_RISE;
+  const { y } = onLand(u, v);
   const tops = Object.values(BUILDINGS).map(name => SPRITES[name].height * SPRITES[name].foot.y);
   return Math.max(LABEL_RISE, Math.max(...tops) - y);
 }
@@ -136,7 +139,7 @@ export function riseOf(land: Land, site: Site): number {
 function shuffled<T>(items: readonly T[], id: string, name: string): T[] {
   return items
     .map((item, index) => ({ item, order: chance(id, name, index) }))
-    .toSorted((a, b) => a.order - b.order)
+    .sort((a, b) => a.order - b.order)
     .map(({ item }) => item);
 }
 
@@ -195,7 +198,7 @@ function pathOf(plan: PlacePlan, stops: readonly { u: number; v: number }[]): st
     v: area.v + area.depth / 2,
   }));
   const link = (from: { u: number; v: number }, others: readonly { u: number; v: number }[]) => {
-    const [to] = others.toSorted(
+    const [to] = [...others].sort(
       (a, b) => Math.hypot(a.u - from.u, a.v - from.v) - Math.hypot(b.u - from.u, b.v - from.v)
     );
     if (!to) return "";
@@ -226,20 +229,25 @@ function placeWater(room: Room, plan: PlacePlan, theme: Theme, id: string) {
   const start = room.props.length;
   const size = plan.width + plan.depth;
   const islets: Islet[] = [];
-  const far = ({ edge }: Spot) => (edge < -ISLET_ROOM ? 1 : -9);
+  const far = ({ edge }: Spot) => (edge < -ISLET_ROOM ? 0 : -Infinity);
   for (let index = 0; index < 1 + Math.floor(size / SIZE_PER_ISLET); index += 1) {
-    const rock = room.place(theme.islet, {
+    const full = Math.max(ISLET_LEAST, 1 - index * ISLET_STEP);
+    const wish = {
       zones: ["sea"],
       key: `islet:${index}`,
       score: far,
-      size: 1 - index * 0.2,
       apart: 0.6,
-    });
+      onIslet: true,
+    } as const;
+    const rock =
+      room.place(theme.islet, { ...wish, size: full }) ??
+      room.place(theme.islet, { ...wish, size: full * YOUNG });
     if (!rock) continue;
     const { x, y } = rock.at;
     islets.push(isletOf(rock.at, `${id}:${index}`));
     room.take(rock.u, rock.v, ISLET_REACH);
-    room.block({ x: x - 58, y: y - 24, width: 116, height: 56 }, y);
+    const { half, top, bottom } = ISLET_BOX;
+    room.block({ x: x - half, y: y - top, width: half * 2, height: top + bottom }, y);
   }
   const things = shuffled(theme.sea, id, "sea");
   const most = Math.max(3, Math.round(size * SEA_THINGS));

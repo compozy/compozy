@@ -1,10 +1,11 @@
 /**
  * The free room of an island. Every object asks it for a spot. It keeps the names, the heads, the
- * family lines and the homes clear, and it keeps two objects apart.
+ * family lines, the homes and the labels of the computers clear, and it keeps two objects apart.
  */
 import type { PlacePlan } from "../contract";
+import { holds, type Shape } from "../layout/convex";
 import type { Rect } from "../stage/camera";
-import { SPRITES, type SpriteName } from "./art";
+import { SAILS_HUB, SPRITES, type SpriteName } from "./art";
 import {
   greensOf,
   HALF_HEIGHT,
@@ -18,6 +19,7 @@ import {
   type Point,
 } from "./geometry";
 import { HOME_REACH } from "./home-reach";
+import { isTreeOrRock, looseGround } from "./label-zone";
 import type { Land } from "./outline";
 import { chance } from "./random";
 
@@ -58,6 +60,8 @@ export interface Wish {
   beside?: { u: number; v: number };
   /** Free grid cells around it, in addition to its own size. */
   apart?: number;
+  /** Stands in the water on a rock of its own. */
+  onIslet?: boolean;
 }
 
 interface Block {
@@ -90,7 +94,7 @@ const NAME = { half: 66, top: 8, height: 34 };
 const LINE_PARTS = 7;
 const LINE_HALF = 9;
 const LINE_END = 52;
-/** The part of a drawing around its middle that has paint in it. */
+/** The part of a drawing around its middle that counts when it covers another one. */
 const PAINT = 0.8;
 /** How much of a thing another one can hide. */
 const HIDDEN = 0.3;
@@ -109,23 +113,37 @@ const LOW_REACH = 0.34;
 const BESIDE = 1.05;
 const BESIDE_WEIGHT = 1.6;
 const BESIDE_MOST = 2;
-/** The status label stands above the top corner. Tall things keep it near. Pixels. */
-export const LABEL_REACH = 190;
-export const LABEL_RISE = 60;
+/** Pixels around the foot of a tree that its rock in the water uses. */
+export const ISLET_BOX = { half: 58, top: 24, bottom: 32 };
 
 const overlap = (a: Rect, b: Rect) =>
   Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
-export function rectOf(sprite: SpriteName, at: Point, size = 1): Rect {
+export function rectOf(sprite: SpriteName, at: Point, size = 1, paint = PAINT): Rect {
   const { width, height, foot } = SPRITES[sprite];
-  const cut = (1 - PAINT) / 2;
+  const cut = (1 - paint) / 2;
   return {
     x: at.x - width * (foot.x - cut) * size,
     y: at.y - height * (foot.y - cut) * size,
-    width: width * PAINT * size,
-    height: height * PAINT * size,
+    width: width * paint * size,
+    height: height * paint * size,
   };
+}
+
+/** Every pixel of a drawing. The sails turn over the mill, and `onIslet` adds the rock. */
+function wholeOf(sprite: SpriteName, at: Point, size: number, onIslet: boolean): Rect {
+  const whole = rectOf(sprite, at, size, 1);
+  if (sprite === "windmill") {
+    const top = at.y - SAILS_HUB - SPRITES.sails.height / 2;
+    return { ...whole, y: top, height: whole.y + whole.height - top };
+  }
+  if (!onIslet) return whole;
+  const x = Math.min(whole.x, at.x - ISLET_BOX.half);
+  const right = Math.max(whole.x + whole.width, at.x + ISLET_BOX.half);
+  const y = Math.min(whole.y, at.y - ISLET_BOX.top);
+  const bottom = Math.max(whole.y + whole.height, at.y + ISLET_BOX.bottom);
+  return { x, y, width: right - x, height: bottom - y };
 }
 
 /** A tree has a thin foot under a wide crown, and a gate stands on the ends of its width. */
@@ -168,6 +186,7 @@ export class Room {
   private readonly hopeless = new Set<string>();
   private readonly taken: { u: number; v: number; reach: number }[] = [];
   private readonly bounds: Rect;
+  private readonly loose: Shape;
   private readonly greens: readonly Area[];
 
   constructor(
@@ -175,6 +194,7 @@ export class Room {
     private readonly land: Land
   ) {
     this.bounds = boundsOf(plan);
+    this.loose = looseGround(plan, this.bounds);
     this.greens = greensOf(plan);
     this.blockSeats();
     this.findLand();
@@ -245,7 +265,7 @@ export class Room {
 
   /** Puts an object on the best free spot, or nowhere. */
   place(sprite: SpriteName, wish: Wish): Spot | null {
-    const { zones, key, score, beside, apart = 0, size = 1 } = wish;
+    const { zones, key, score, beside, apart = 0, size = 1, onIslet = false } = wish;
     const ask = `${sprite}:${size}:${apart}:${zones.join()}`;
     if (this.hopeless.has(ask)) return null;
     const turn = 1 + chance(this.plan.computerId, sprite, key) * 997;
@@ -258,7 +278,7 @@ export class Room {
         if (away > BESIDE_MOST) continue;
         value -= Math.abs(away - BESIDE) * BESIDE_WEIGHT;
       }
-      if (value > bestScore && this.fits(sprite, spot, apart, size))
+      if (value > bestScore && this.fits(sprite, spot, apart, size, onIslet))
         [best, bestScore] = [spot, value];
     }
     if (!best) {
@@ -276,14 +296,33 @@ export class Room {
     this.block(rectOf(prop.sprite, prop.at, prop.size), prop.at.y, hides);
   }
 
-  fits(sprite: SpriteName, { u, v, at, zone, edge }: Spot, apart = 0, size = 1): boolean {
+  fits(
+    sprite: SpriteName,
+    { u, v, at, zone, edge }: Spot,
+    apart = 0,
+    size = 1,
+    onIslet = false
+  ): boolean {
     const reach = reachOf(sprite, size);
     if (zone === "shore" && edge < COAST_ROOM + reach * (reach > LOW_REACH ? 0.6 : 0.25))
       return false;
     for (const other of this.taken) {
       if (Math.hypot(u - other.u, v - other.v) < reach + other.reach + apart) return false;
     }
-    return this.isClear(rectOf(sprite, at, size), at.y, zone === "sea");
+    return (
+      this.isClear(rectOf(sprite, at, size), at.y, zone === "sea") &&
+      this.isOffLabels(sprite, wholeOf(sprite, at, size, onIslet), onIslet)
+    );
+  }
+
+  /** The label of this island stands above it, and the label of another one can stand below it. */
+  private isOffLabels(sprite: SpriteName, whole: Rect, onIslet: boolean): boolean {
+    if (whole.y < this.bounds.y) return false;
+    if (!onIslet && !isTreeOrRock(sprite)) return true;
+    const { x, y, width, height } = whole;
+    return [x, x + width].every(
+      side => holds(this.loose, { x: side, y }) && holds(this.loose, { x: side, y: y + height })
+    );
   }
 
   private isClear(rect: Rect, y: number, afloat: boolean): boolean {
@@ -295,8 +334,6 @@ export class Room {
     ) {
       return false;
     }
-    const isUnderLabel = rect.x < LABEL_REACH && rect.x + rect.width > -LABEL_REACH;
-    if (rect.y < (isUnderLabel ? -LABEL_RISE : bounds.y)) return false;
     return this.near(rect).every(block => {
       const common = overlap(rect, block.rect);
       if (common === 0) return true;

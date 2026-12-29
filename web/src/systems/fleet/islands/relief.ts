@@ -108,7 +108,7 @@ export function relief(
         return { x, y: y + (edge ? 0 : down) };
       });
       const upper = indexes.map(index => at(top, index));
-      const shape = line([...upper, ...lower.toReversed()]);
+      const shape = line([...upper, ...[...lower].reverse()]);
       const [a, b] = [upper[0]!, upper.at(-1)!];
       // The light comes from the upper left.
       const toLeft = (b.y - a.y) / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
@@ -120,7 +120,7 @@ export function relief(
         const cut = FOOT_SHARE + chance(seed, "cut", id) * 0.25;
         foot += line([
           ...upper.map((point, i) => mix(point, lower[i]!, cut)),
-          ...lower.toReversed(),
+          ...[...lower].reverse(),
         ]);
       }
     }
@@ -140,7 +140,7 @@ export function relief(
       const ends = Math.min(1, index / 4, (edge.length - 1 - index) / 4);
       return { x: point.x, y: point.y + lip * ends * (1 - LIP_WAVE + LIP_WAVE * wave) };
     });
-    grass += line([...edge, ...under.toReversed()]);
+    grass += line([...edge, ...under.reverse()]);
   }
   const face = closedPath(top);
   return { ...tones, foot, cracks, lip: grass, top: face, silhouette: whole + face };

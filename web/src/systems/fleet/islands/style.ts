@@ -1,4 +1,7 @@
-/** The Islands style: each computer is an island in quiet water. */
+/**
+ * The Islands style: each computer is an island in quiet water. Import this file with `import()`
+ * only, so the code and the art addresses of the style are a chunk of their own.
+ */
 import type { StagedPlaceStyle } from "../stage/stage-options";
 import { metrics } from "./geometry";
 import { IslandGround, Sea } from "./ground";
@@ -20,3 +23,5 @@ export const placeStyle: StagedPlaceStyle = {
   Thumbnail: IslandThumbnail,
   stage: { artRise },
 };
+
+export default placeStyle;

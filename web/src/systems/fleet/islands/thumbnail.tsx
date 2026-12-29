@@ -3,6 +3,7 @@ import { Character } from "../characters/character";
 import { CHILD_SIZE, FOOT, LEADER_SIZE, type CharacterPose } from "../characters/poses";
 import type { FleetComputer, PlacePlan, Seat, Species } from "../contract";
 import { metrics, project, SEAT_PITCH } from "./geometry";
+import { buildIsland } from "./island";
 import { IslandArt } from "./land";
 
 const COMPUTER: FleetComputer = {
@@ -64,7 +65,7 @@ export function IslandThumbnail() {
         className="absolute inset-0 size-full"
         viewBox={`${-VIEW.width / 2} ${VIEW.top} ${VIEW.width} ${VIEW.height}`}
       >
-        <IslandArt computer={COMPUTER} detail="far" plan={PLAN} />
+        <IslandArt far island={buildIsland(PLAN, COMPUTER)} quiet={false} />
       </svg>
       {SEATS.map(({ id, at, kind, species, pose }) => {
         const size = kind === "leader" ? LEADER_SIZE : CHILD_SIZE;

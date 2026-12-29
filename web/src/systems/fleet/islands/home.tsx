@@ -2,10 +2,10 @@
 import type { FleetSession, SeatArtProps } from "../contract";
 import { homeUrl, type HomeName } from "./art";
 import type { Point } from "./geometry";
+import { BOX, FEET, SCALE } from "./home-reach";
 import { pick } from "./random";
 import "./palette.css";
 import "./art.css";
-import { BOX, SCALE, FEET } from "./home-reach";
 
 const SMOKE: Partial<Record<HomeName, Point>> = {
   "home-chimney": { x: 73, y: 7 },

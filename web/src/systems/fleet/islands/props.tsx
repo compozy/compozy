@@ -1,10 +1,8 @@
 /** The cut art on an island, and its few quiet movements. */
-import { SPRITES, spriteUrl, type SpriteName } from "./art";
+import { SAILS_HUB, SPRITES, spriteUrl, type SpriteName } from "./art";
 import type { Point } from "./geometry";
 import type { Prop } from "./room";
 
-/** Pixels from the foot of the windmill to the middle of its sails. */
-const HUB = 100;
 /** Pixels from the middle of a campfire to its smoke. */
 const FLAME = 30;
 
@@ -43,7 +41,7 @@ export function PropArt({ prop, winter, still }: { prop: Prop; winter: boolean; 
       <>
         {art}
         <g className={still ? undefined : "is-turn"}>
-          <Sprite at={{ x: at.x, y: at.y - HUB }} name="sails" winter={winter} />
+          <Sprite at={{ x: at.x, y: at.y - SAILS_HUB }} name="sails" winter={winter} />
         </g>
       </>
     );
