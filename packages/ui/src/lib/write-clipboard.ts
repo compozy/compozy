@@ -12,8 +12,12 @@ export async function writeClipboard(value: string | Promise<string>): Promise<b
       void blob.catch(() => undefined);
       await clipboard.write([new ClipboardItem({ "text/plain": blob })]);
     } else {
+      if (typeof clipboard?.writeText !== "function") {
+        // A pending read can still reject after the browser refused the copy.
+        if (typeof value !== "string") void value.catch(() => undefined);
+        return false;
+      }
       const text = typeof value === "string" ? value : await value;
-      if (!clipboard?.writeText) return false;
       await clipboard.writeText(text);
     }
     return true;

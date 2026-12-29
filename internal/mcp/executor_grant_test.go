@@ -228,6 +228,25 @@ func testRemoteGrantLifetime(t *testing.T) {
 	if initial.session == "" || initial.header != "Bearer first-token" {
 		t.Fatal("initial request did not carry the session and token")
 	}
+	prepared, err := g.CredentialEpoch(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier := &mcpToolCall{
+		limit:  time.Second * 5,
+		header: "Bearer first-token",
+		resolved: &ResolvedServer{
+			Server:          authEnabledServer("fixture", "http", server.URL),
+			Target:          target,
+			credentialEpoch: prepared,
+		},
+		request: tools.MCPToolCallRequest{
+			ToolID:      "mcp__fixture__echo",
+			RawToolName: "echo",
+			Input:       json.RawMessage(`{"message":"old"}`),
+			SessionID:   "same",
+		},
+	}
 	setToken("refreshed-token")
 	revision, err := g.Advance(target)
 	if err != nil {
@@ -244,6 +263,12 @@ func testRemoteGrantLifetime(t *testing.T) {
 		if got := <-sent; got.session != initial.session || got.header != "Bearer refreshed-token" {
 			t.Fatal("token refresh changed the session or kept the old header")
 		}
+	}
+	if _, err := e.sendToolCall(ctx, earlier); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-sent; got.session != initial.session || got.header != "Bearer refreshed-token" {
+		t.Fatal("an older call replaced the current header")
 	}
 	pause.Store(true)
 	go func() { replies <- call("opening") }()

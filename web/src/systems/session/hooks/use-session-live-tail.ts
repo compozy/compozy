@@ -5,7 +5,7 @@ import { useSelector, useStore } from "@xstate/store-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { runtimeIdentityOptions } from "@/systems/status";
-import { isRemoteComputerId } from "@/lib/computer-scope";
+import { type ComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { SessionTranscriptThreadStatus } from "../lib/session-transcript-thread-context-value";
 import {
@@ -44,21 +44,18 @@ interface UseSessionLiveTailOptions {
   skipDetailQuery?: boolean;
 }
 
-export function useSessionLiveTail({
-  workspaceId,
-  sessionId,
-  enabled = true,
-  eventSourceFactory,
-  resetGeneration = 0,
-  sessionState: providedSessionState,
-  skipDetailQuery = false,
-}: UseSessionLiveTailOptions) {
-  const locale = useLocale();
-
-  const computerId = useCurrentComputerId();
-  const queryClient = useQueryClient();
-  const store = useStore(sessionLiveTailLogic);
-  const catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS;
+/** A session can show history even when its stream cannot open. */
+function useSessionStreamAvailability(
+  {
+    workspaceId,
+    sessionId,
+    enabled = true,
+    eventSourceFactory,
+    sessionState: providedSessionState,
+    skipDetailQuery = false,
+  }: UseSessionLiveTailOptions,
+  computerId: ComputerId
+) {
   const queryEnabled = sessionId.trim() !== "";
   const projectLiveEnabled = enabled && workspaceId.trim() !== "";
   const fallbackSessionState = useQuery({
@@ -67,6 +64,29 @@ export function useSessionLiveTail({
       !skipDetailQuery && providedSessionState === undefined && queryEnabled && projectLiveEnabled,
   }).data?.state;
   const sessionState = providedSessionState ?? fallbackSessionState;
+  const streamShouldOpen =
+    projectLiveEnabled &&
+    queryEnabled &&
+    (sessionState == null || isLiveSessionState(sessionState));
+  const canOpenStream =
+    streamShouldOpen &&
+    typeof window !== "undefined" &&
+    (eventSourceFactory !== undefined || typeof EventSource !== "undefined");
+
+  return { queryEnabled, sessionState, canOpenStream };
+}
+
+export function useSessionLiveTail(options: UseSessionLiveTailOptions) {
+  const { workspaceId, sessionId, eventSourceFactory, resetGeneration = 0 } = options;
+  const locale = useLocale();
+  const computerId = useCurrentComputerId();
+  const queryClient = useQueryClient();
+  const store = useStore(sessionLiveTailLogic);
+  const catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS;
+  const { queryEnabled, sessionState, canOpenStream } = useSessionStreamAvailability(
+    options,
+    computerId
+  );
   // The shell observes the local identity. A remote session needs its own computer's capability.
   const identity = useQuery({
     ...runtimeIdentityOptions(queryEnabled && isRemoteComputerId(computerId), computerId),
@@ -81,14 +101,6 @@ export function useSessionLiveTail({
     () => retainSessionToolDetails(queryClient, computerId, workspaceId, sessionId),
     [queryClient, computerId, workspaceId, sessionId]
   );
-  const streamShouldOpen =
-    projectLiveEnabled &&
-    queryEnabled &&
-    (sessionState == null || isLiveSessionState(sessionState));
-  const canOpenStream =
-    streamShouldOpen &&
-    typeof window !== "undefined" &&
-    (eventSourceFactory !== undefined || typeof EventSource !== "undefined");
 
   useEffect(() => {
     const runtime = createSessionLiveTailRuntime({

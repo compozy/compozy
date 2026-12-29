@@ -321,7 +321,8 @@ func TestRegistryEventSummaries(t *testing.T) {
 			if err := json.Unmarshal(last.ContentValue(), &payload); err != nil {
 				t.Fatal(err)
 			}
-			if last.Type != eventspkg.SkillScanLinkSkipped || last.ProfileID != profile || last.WorkspaceID != workspace ||
+			if last.Type != eventspkg.SkillScanLinkSkipped || last.ProfileID != profile ||
+				last.WorkspaceID != workspace ||
 				payload.Path != link ||
 				payload.Reason != reason ||
 				payload.RootID != cfg.GlobalSkillRoots[0].RootID() {

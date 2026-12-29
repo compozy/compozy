@@ -75,6 +75,13 @@ The daemon validates the full input schema. Discovery still activates a callable
 After a clean restart, a list can use saved MCP descriptors. The first call checks the live definition before approval.
 Operator and session HTTP/UDS search share these bounds; CLI uses `tool search --limit --offset`.
 
+## Listed schemas
+
+`[tools.hosted_mcp].schema_max_bytes` defaults to `5000`. Set `0` to disable shortening or use `1000` through `1000000` bytes.
+The next list uses the new limit on existing stdio and HTTP connections. Remove this key before a downgrade.
+Only external MCP and extension tools can have short input schemas. The daemon can exceed the limit to keep required constraints.
+Use `compozy__tool_info` to inspect the full schema.
+
 ## Discovering both contracts
 
 ```json

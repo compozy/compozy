@@ -103,6 +103,43 @@ func TestIntern(t *testing.T) {
 		}
 	})
 
+	t.Run("Should collect a short schema without dropping its replacement", func(t *testing.T) {
+		t.Parallel()
+		type schemaKey struct {
+			digest [sha256.Size]byte
+			limit  int
+		}
+		var variants Interner[schemaKey, json.RawMessage]
+		key := schemaKey{sha256.Sum256([]byte(`{"type":"object","title":"full"}`)), 1000}
+		intern := func() *json.RawMessage {
+			t.Helper()
+			value, err := variants.Intern(key, func() (*json.RawMessage, error) {
+				raw := json.RawMessage(`{"type":"object"}`)
+				return &raw, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return value
+		}
+		first := intern()
+		dead := registration[schemaKey, json.RawMessage]{key: key, ptr: weak.Make(first)}
+		variants.drop(dead)
+		replacement := intern()
+		variants.drop(dead)
+		if first == replacement || intern() != replacement {
+			t.Fatal("schema cleanup retained the old value or lost the replacement")
+		}
+		variants.drop(registration[schemaKey, json.RawMessage]{key: key, ptr: weak.Make(replacement)})
+		variants.mu.Lock()
+		defer variants.mu.Unlock()
+		if len(variants.entries) != 0 {
+			t.Fatal("dead schema key retained")
+		}
+		runtime.KeepAlive(first)
+		runtime.KeepAlive(replacement)
+	})
+
 	t.Run("Should leave no entry after a builder fails", func(t *testing.T) {
 		t.Parallel()
 		var store Store

@@ -99,6 +99,7 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			home, tmp := t.TempDir(), t.TempDir()
 			runtimeEnv := slices.Clone(env)
 			runtimeEnv[0], runtimeEnv[1] = "HOME="+home, "TMPDIR="+tmp
+			runtimeEnv = adapterProbeEnvironment(t, id, runtimeEnv)
 			opts, err := normalizeAuthStartOpts(SessionInspectionRequest{
 				AgentName: id, Command: shellquote.Join(node, lease.Entry), Cwd: t.TempDir(), Env: runtimeEnv,
 			})
@@ -125,7 +126,7 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			caps := capturedAdapterMCP(t, output.String())
 			t.Logf("%s@%s mcpCapabilities acp=%t http=%t sse=%t", id, lease.Version, caps.Acp, caps.Http, caps.Sse)
 			if id != "pi-acp" && caps.Acp {
-				probeAdapterMCPOverACP(t, shellquote.Join(node, lease.Entry), runtimeEnv)
+				probeAdapterMCPOverACP(t, id, shellquote.Join(node, lease.Entry), env)
 			}
 			if id != "pi-acp" && caps.Http {
 				ctx, stopProbe := context.WithTimeout(t.Context(), 30*time.Second)
@@ -226,6 +227,20 @@ func probeAdapterBearer(
 		func(*http.Request) *sdkmcp.Server { return server },
 		&sdkmcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true},
 	)}
+	server.AddTool(adapterProbeTool(), func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		return &sdkmcp.CallToolResult{}, nil
+	})
+	listed := make(chan struct{})
+	var lists atomic.Int32
+	server.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+			result, err := next(ctx, method, req)
+			if method == "tools/list" && err == nil && lists.Add(1) == 1 {
+				close(listed)
+			}
+			return result, err
+		}
+	})
 	endpoint, err := mcpbridge.StartDirect(ctx, toolmeta.HostedServerName, probe, process.logger)
 	if err != nil {
 		t.Fatal("cannot start the isolated HTTP probe")
@@ -249,6 +264,13 @@ func probeAdapterBearer(
 		wireNewSessionRequest{Cwd: process.Cwd, McpServers: process.sessionMCPServers()},
 	)
 	elapsed := time.Since(started)
+	if err == nil {
+		select {
+		case <-listed:
+		case <-ctx.Done():
+		}
+	}
+	ready := time.Since(started)
 	close(done)
 	monitor.Wait()
 	outcome := "accepted"
@@ -272,10 +294,19 @@ func probeAdapterBearer(
 				t.Error("adapter exposed the hosted bearer in its output")
 			}
 		}
-		t.Logf("accountless session/new=%s duration=%s authenticated_posts=%d argv_samples=%d processes=%d files=%d",
-			outcome, elapsed, probe.posts.Load(), observed.samples, len(observed.pids), files)
-		if probe.posts.Load() == 0 {
-			t.Log("The accountless adapter did not contact the endpoint. Confinement after login remains unverified.")
+		t.Logf(
+			"HTTP session/new=%s duration=%s ready=%s tool_lists=%d authenticated_posts=%d argv_samples=%d processes=%d files=%d",
+			outcome,
+			elapsed,
+			ready,
+			lists.Load(),
+			probe.posts.Load(),
+			observed.samples,
+			len(observed.pids),
+			files,
+		)
+		if probe.posts.Load() == 0 || lists.Load() == 0 {
+			t.Error("the adapter did not discover the hosted canary tool")
 		}
 	})
 }

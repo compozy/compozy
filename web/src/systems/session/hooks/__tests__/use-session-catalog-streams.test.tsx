@@ -1760,7 +1760,7 @@ describe("useSessionCatalogStreams", () => {
         await settle(1);
         expect(fetchSessionRows).toHaveBeenCalledOnce();
         if (scope === "profile") {
-          act(() => setProfileView({ kind: "profile", profile: "marketing" }));
+          await act(() => setProfileView({ kind: "profile", profile: "marketing" }));
         } else {
           const queryKey =
             scope === "computer"

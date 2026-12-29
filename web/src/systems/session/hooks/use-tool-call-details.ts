@@ -17,8 +17,7 @@ const LOADING_DELAY_MS = 150;
 export function useToolCallDetails(
   message: UIMessage,
   revision: ToolEntryRevision,
-  expanded: boolean,
-  waitForView: boolean
+  expanded: boolean
 ) {
   const locale = useLocale();
   const client = useQueryClient();
@@ -44,19 +43,7 @@ export function useToolCallDetails(
     };
   }, [key]);
 
-  const placeholder = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const observe = waitForView && !visible && typeof IntersectionObserver !== "undefined";
-  useEffect(() => {
-    if (!observe || !expanded || !placeholder.current) return;
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) setVisible(true);
-    });
-    observer.observe(placeholder.current);
-    return () => observer.disconnect();
-  }, [expanded, observe]);
-
-  const enabled = Boolean(runtime) && expanded && !observe;
+  const enabled = Boolean(runtime) && expanded;
   const query = useQuery({
     ...options,
     enabled,
@@ -84,7 +71,6 @@ export function useToolCallDetails(
   };
 
   return {
-    placeholder,
     message: query.data ? completeToolMessage(message, query.data, locale) : undefined,
     read,
     loading: loading && spinnerKey === key,

@@ -223,6 +223,9 @@ func testSavedCatalogCredentialRace(t *testing.T) {
 	home := t.TempDir()
 	c := openTestSavedCatalogs(t, home, &logs)
 	c.save(binding, "v1", savedTestTools("first account"))
+	if !savedTestRead(c, binding) {
+		t.Fatalf("cannot prepare account listing: %s", logs.String())
+	}
 	generations := mcpauth.NewMutationGeneration()
 	generations.SetCredentialHooks(c.deleteTarget, nil)
 	epoch, err := generations.CredentialEpoch(binding.identity.Target)
@@ -238,7 +241,11 @@ func testSavedCatalogCredentialRace(t *testing.T) {
 	}
 	result := make(chan bool, 1)
 	go func() { result <- c.load(binding, epoch, func(*savedCatalog) bool { return true }) }()
-	<-decoded
+	select {
+	case <-decoded:
+	case <-result:
+		t.Fatal("the catalog read did not reach credential verification")
+	}
 	changed, err := generations.CommitAndAdvanceIfCurrent(binding.identity.Target, 0, func() error {
 		if _, err := os.Stat(c.path(binding.identity)); !errors.Is(err, os.ErrNotExist) {
 			return errors.New("credential committed before file removal")
@@ -307,7 +314,6 @@ func testSavedCatalogStdioRestart(t *testing.T) {
 		}
 	})
 	_, provider = open(pool)
-	list(provider)
 	inputs := tools.DefaultPolicyInputs()
 	inputs.ExternalDefault = tools.ExternalDefaultEnabled
 	inputs.SystemPermissionMode = tools.PermissionModeApproveAll
@@ -318,7 +324,17 @@ func testSavedCatalogStdioRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = registry.Call(t.Context(), tools.Scope{SessionID: "sess-1"}, tools.CallRequest{
+	scope := tools.Scope{SessionID: "sess-1"}
+	if !registry.RestoreHostedCatalog(t.Context(), scope) {
+		t.Fatalf("boot did not restore the listing: %s", logs.String())
+	}
+	hosted, _ := registry.HostedProjectionContext(t.Context())
+	views, err := registry.BootstrapSessionProjection(hosted, scope)
+	if err != nil || len(views) != 1 || views[0].Descriptor.ID != "mcp__pooled__echo" || f.launches() != 1 {
+		t.Fatalf("bootstrap = %v, err = %v, starts = %d", views, err, f.launches())
+	}
+	list(provider)
+	_, err = registry.Call(t.Context(), scope, tools.CallRequest{
 		ToolID: "mcp__pooled__echo", Input: json.RawMessage(`{"message":"hello"}`),
 	})
 	if err != nil || f.launches() != 2 {

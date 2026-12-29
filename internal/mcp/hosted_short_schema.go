@@ -61,7 +61,19 @@ func (s *HostedService) listedProjectionForBind(
 	memo.mu.Lock()
 	defer memo.mu.Unlock()
 	if memo.listed.fullDigest != response.Digest || memo.listed.limit != limit {
-		memo.listed = listedSchemaProjection{response.Digest, limit, listedProjection(response, limit)}
+		// The bind flight can supply a detached copy. Keep the immutable snapshot in the memo.
+		input := response
+		if memo.previous.Digest == response.Digest {
+			input = memo.previous
+		}
+		listing := listedProjection(input, limit)
+		memo.listed = listedSchemaProjection{fullDigest: response.Digest, limit: limit}
+		if len(listing.shortSchemas) > 0 {
+			memo.listed.response = listing
+		}
+	}
+	if len(memo.listed.response.shortSchemas) == 0 {
+		return response
 	}
 	return memo.listed.response
 }

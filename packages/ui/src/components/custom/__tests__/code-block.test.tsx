@@ -510,6 +510,20 @@ describe("CodeBlock", () => {
     expect(button).toBeEnabled();
   });
 
+  it("Should report an unavailable clipboard before the deferred read settles", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    let reject!: (error: Error) => void;
+    const pending = new Promise<string>((_, fail) => {
+      reject = fail;
+    });
+    const { getByRole } = render(<CopyIconButton value={() => pending} />);
+    const button = getByRole("button");
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("data-copy-state", "failed"));
+    expect(button).toBeEnabled();
+    reject(new Error("The session closed"));
+  });
+
   it("Should report a rejected deferred value without writing partial text", async () => {
     const { getByRole } = render(
       <CopyIconButton value={() => Promise.reject(new Error("Unavailable"))} />

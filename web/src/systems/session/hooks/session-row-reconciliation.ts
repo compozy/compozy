@@ -123,6 +123,7 @@ export function createSessionRowReconciler(
       );
       if (signal.aborted) return;
       const fresh = new Map(response.sessions.map(row => [row.id, row]));
+      for (const id of response.missing) fresh.delete(id);
       let missing = false;
       for (const target of targets) {
         if (!stillVisible(client, target)) continue;
@@ -132,7 +133,6 @@ export function createSessionRowReconciler(
           const next = fresh.get(id);
           if (
             !next ||
-            response.missing.includes(id) ||
             next.profile_id !== previous.profile_id ||
             (next.workspace_id ?? "") !== (previous.workspace_id ?? "")
           ) {

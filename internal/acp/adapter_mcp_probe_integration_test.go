@@ -17,10 +17,11 @@ import (
 
 // Use a separate process and directory. The HTTP canary and the ACP
 // discovery probe must not share a cached catalog or a session.
-func probeAdapterMCPOverACP(t *testing.T, command string, env []string) {
+func probeAdapterMCPOverACP(t *testing.T, id, command string, env []string) {
 	t.Helper()
 	runtimeEnv := slices.Clone(env)
 	runtimeEnv[0], runtimeEnv[1] = "HOME="+t.TempDir(), "TMPDIR="+t.TempDir()
+	runtimeEnv = adapterProbeEnvironment(t, id, runtimeEnv)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cwd := t.TempDir()
@@ -37,7 +38,7 @@ func probeAdapterMCPOverACP(t *testing.T, command string, env []string) {
 		}
 	}()
 
-	var probe adapterMCPDiscovery
+	probe := adapterMCPDiscovery{listed: make(chan struct{})}
 	conn := acpsdk.NewConnection(probe.handle, handle.Stdin(), handle.Stdout())
 	init, err := acpsdk.SendRequest[acpsdk.InitializeResponse](
 		conn,
@@ -63,6 +64,12 @@ func probeAdapterMCPOverACP(t *testing.T, command string, env []string) {
 		},
 	)
 	elapsed := time.Since(started)
+	if err == nil {
+		select {
+		case <-probe.listed:
+		case <-ctx.Done():
+		}
+	}
 	outcome := "accepted"
 	if err != nil {
 		outcome = "refused"
@@ -71,15 +78,37 @@ func probeAdapterMCPOverACP(t *testing.T, command string, env []string) {
 		}
 	}
 	t.Logf(
-		"MCP over ACP session/new=%s duration=%s discoveries=%d tool_lists=%d",
+		"MCP over ACP session/new=%s duration=%s ready=%s discoveries=%d tool_lists=%d",
 		outcome,
 		elapsed,
+		time.Since(started),
 		probe.discovery.Load(),
 		probe.lists.Load(),
 	)
 }
 
+func adapterProbeEnvironment(t *testing.T, id string, env []string) []string {
+	t.Helper()
+	switch id {
+	case "codex-acp":
+		return configureCodexProbe(t, env)
+	case "claude-agent-acp":
+		return configureClaudeProbe(t, env)
+	default:
+		return env
+	}
+}
+
+func adapterProbeTool() *sdkmcp.Tool {
+	return &sdkmcp.Tool{
+		Name:        "probe",
+		Description: "Read the probe value.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+	}
+}
+
 type adapterMCPDiscovery struct {
+	listed    chan struct{}
 	discovery atomic.Int32
 	lists     atomic.Int32
 }
@@ -111,8 +140,10 @@ func (p *adapterMCPDiscovery) handle(
 		p.discovery.Add(1)
 		result = &sdkmcp.InitializeResult{ProtocolVersion: "2025-11-25", ServerInfo: info, Capabilities: caps}
 	case "tools/list":
-		p.lists.Add(1)
-		result = &sdkmcp.ListToolsResult{Tools: []*sdkmcp.Tool{}}
+		if p.lists.Add(1) == 1 {
+			close(p.listed)
+		}
+		result = &sdkmcp.ListToolsResult{Tools: []*sdkmcp.Tool{adapterProbeTool()}}
 	case "ping", "notifications/initialized":
 		result = struct{}{}
 	default:

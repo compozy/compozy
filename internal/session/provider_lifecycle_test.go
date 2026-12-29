@@ -1236,8 +1236,10 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			t.Fatal("missing retry hook")
 		}
 		renewed, err := hooks.Renew(t.Context())
-		if err != nil || len(renewed) != 3 || renewed[0].Command != "local" || !slices.Equal(renewed[0].Args, opts.MCPServers[0].Args) ||
-			renewed[2].URL != opts.MCPServers[2].URL || !maps.Equal(renewed[2].Headers, opts.MCPServers[2].Headers) ||
+		if err != nil || len(renewed) != 3 || renewed[0].Command != "local" ||
+			!slices.Equal(renewed[0].Args, opts.MCPServers[0].Args) ||
+			renewed[2].URL != opts.MCPServers[2].URL ||
+			!maps.Equal(renewed[2].Headers, opts.MCPServers[2].Headers) ||
 			renewed[1].Name != toolmeta.HostedServerName ||
 			len(renewed[1].Args) != 7 ||
 			renewed[1].Args[6] != toolmeta.HostedCatalogFlag ||

@@ -1,5 +1,5 @@
 import type { ToolEntryRevision, ToolFileDiffStat } from "@compozy/client-core";
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useToolCallDetails } from "../hooks/use-tool-call-details";
 import {
   diffStatLabel,
@@ -163,10 +163,24 @@ function ReferencedToolCallRow({
   waitForView: boolean;
 }) {
   const locale = useLocale();
-  const details = useToolCallDetails(props.message, revision, props.expanded, waitForView);
+  const [visible, setVisible] = useState(false);
+  const observe = waitForView && !visible && typeof IntersectionObserver !== "undefined";
+  // Observe the actual body mount. A terminal row may render after its lazy import completes.
+  const observeBody = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !observe) return;
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) setVisible(true);
+      });
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [observe]
+  );
+  const details = useToolCallDetails(props.message, revision, props.expanded && !observe);
   const pendingBody = details.message ? undefined : (
     <div
-      ref={details.placeholder}
+      ref={observeBody}
       className="flex min-h-[2lh] items-center gap-2 text-small-body text-muted-foreground"
     >
       {details.failed ? (
@@ -193,7 +207,30 @@ function ReferencedToolCallRow({
   );
 }
 
-function ToolCallView({
+function ToolCallView(props: ToolCallViewProps) {
+  const { message } = props;
+  if (
+    isDeliberateTerminalTool(toolIdentity(message)) &&
+    (message.details?.terminal_id ?? readSupervisedTerminalId(message.toolResult?.rawOutput))
+  ) {
+    return (
+      <DeferredSessionTerminalToolRow
+        message={message}
+        permissions={props.permissions}
+        controlledExpanded={props.expanded}
+        onExpandedChange={props.onExpandedChange}
+        pendingBody={props.pendingBody}
+        revealField={props.revealField}
+        partIndex={props.partIndex}
+        revealOpen={props.revealOpen}
+        onRail={props.onRail}
+      />
+    );
+  }
+  return <ToolCallInspectorRow {...props} />;
+}
+
+function ToolCallInspectorRow({
   message,
   permissions,
   expanded,
@@ -206,29 +243,8 @@ function ToolCallView({
   turnSettled = false,
   interrupted = false,
   turnFailed = false,
-  onRail = false,
 }: ToolCallViewProps) {
   const locale = useLocale();
-
-  if (
-    isDeliberateTerminalTool(toolIdentity(message)) &&
-    (message.details?.terminal_id ?? readSupervisedTerminalId(message.toolResult?.rawOutput))
-  ) {
-    return (
-      <DeferredSessionTerminalToolRow
-        message={message}
-        permissions={permissions}
-        controlledExpanded={expanded}
-        onExpandedChange={onExpandedChange}
-        pendingBody={pendingBody}
-        revealField={revealField}
-        partIndex={partIndex}
-        revealOpen={revealOpen}
-        onRail={onRail}
-      />
-    );
-  }
-
   const presentation = toolCallPresentation({
     locale,
     message,
