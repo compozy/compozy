@@ -17,7 +17,11 @@ import (
 )
 
 // Keep independent diagnostic outcomes while reusing one session inventory.
-func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions, operator bool) (contract.DoctorPayload, error) {
+func (h *BaseHandlers) doctorPayload(
+	ctx context.Context,
+	opts doctor.RunOptions,
+	operator bool,
+) (contract.DoctorPayload, error) {
 	start := h.nowUTC()
 	registry := doctor.NewRegistry()
 	if err := h.registerInstanceDoctorProbes(registry, operator); err != nil {

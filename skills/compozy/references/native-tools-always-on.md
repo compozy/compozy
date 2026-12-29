@@ -7,18 +7,18 @@ Read `references/native-tools.md` first. It has the safety rules and the list of
 An always-on session can receive this result before a tool runs.
 
 ```json
-{"state":"awaiting_approval","approval_id":"apr_7c1e","expires_at":"2027-01-04T09:12:00Z"}
+{ "state": "awaiting_approval", "approval_id": "apr_7c1e", "expires_at": "2027-01-04T09:12:00Z" }
 ```
 
 Keep the ID. Continue independent work. Do not request the same decision in chat.
 Report the pending action once. Report it again when its state changes.
 The default hold lasts 72 hours.
 
-| Tool | Example input | Use |
-| --- | --- | --- |
-| `compozy__approval_list` | `{}` | Read `approvals` for this session and direct children it started in this profile. |
-| `compozy__approval_cancel` | `{"approval_id":"apr_7c1e"}` | Withdraw an obsolete request in the same scope. |
-| `compozy__session_approve` | `{"approval_id":"apr_child","decision":"allow-once"}` | Decide once for an eligible child. Use `reject-once` to refuse. |
+| Tool                       | Example input                                         | Use                                                                               |
+| -------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `compozy__approval_list`   | `{}`                                                  | Read `approvals` for this session and direct children it started in this profile. |
+| `compozy__approval_cancel` | `{"approval_id":"apr_7c1e"}`                          | Withdraw an obsolete request in the same scope.                                   |
+| `compozy__session_approve` | `{"approval_id":"apr_child","decision":"allow-once"}` | Decide once for an eligible child. Use `reject-once` to refuse.                   |
 
 Use these controls locally. Never approve, reject or edit your own held action.
 Only the current main session of an unarchived instance can decide for a direct child it started.
@@ -61,11 +61,11 @@ Use the local instance for resolution. Resolution closes the linked approval wit
 
 Use an instance `id` or the `agent` and `workspace` pair.
 
-| Tool | Example input | Result |
-| --- | --- | --- |
-| `compozy__agent_instance_decisions` | `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` | Redacted decisions with verdict, source, risk, summary and reason. |
-| `compozy__agent_instance_always_ask` | `{"id":"ins_41"}` | Operator rules in `subjects`, such as `command:git push`. |
-| `compozy__agent_instance_proposal_kinds` | `{"id":"ins_41"}` | Proposal kinds with pick rates and `held_until`. |
+| Tool                                     | Example input                                               | Result                                                             |
+| ---------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| `compozy__agent_instance_decisions`      | `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` | Redacted decisions with verdict, source, risk, summary and reason. |
+| `compozy__agent_instance_always_ask`     | `{"id":"ins_41"}`                                           | Operator rules in `subjects`, such as `command:git push`.          |
+| `compozy__agent_instance_proposal_kinds` | `{"id":"ins_41"}`                                           | Proposal kinds with pick rates and `held_until`.                   |
 
 For decisions, pass `next_cursor` as `cursor` with the same filters.
 Use RFC 3339 for `since`. The default page contains 50 entries. Set `limit` from 1 to 100.
@@ -104,7 +104,12 @@ Use `instance_id` or the `agent` and `workspace` pair in one profile.
 Call `compozy__follow_up_update` with evidence to mark an item complete.
 
 ```json
-{"instance_id":"ins_41","follow_up_id":"fup_12","state":"done","evidence":"Ana replied in message 42."}
+{
+  "instance_id": "ins_41",
+  "follow_up_id": "fup_12",
+  "state": "done",
+  "evidence": "Ana replied in message 42."
+}
 ```
 
 For `snoozed`, supply a future `snoozed_until`. Use `clear_due:true` separately from `due_at`.
@@ -124,7 +129,7 @@ Use `compozy__automation_jobs_create` with an explicit mode.
   "agent_name": "assistant",
   "name": "Weekly report",
   "prompt": "Prepare the weekly report.",
-  "schedule": {"mode":"cron","expr":"0 9 * * 1","timezone":"UTC"},
+  "schedule": { "mode": "cron", "expr": "0 9 * * 1", "timezone": "UTC" },
   "delivery_mode": "act"
 }
 ```

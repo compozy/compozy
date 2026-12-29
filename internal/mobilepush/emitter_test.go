@@ -274,9 +274,15 @@ func newPushFixture() *pushFixture {
 
 func (f *pushFixture) emitter() *mobilepush.Emitter {
 	return mobilepush.NewEmitter(mobilepush.Options{
-		Reminders: f.reminders,
-		Source:    f.state.source(), Credentials: f.credentials, Eligibility: f.phones, Relay: f.relay, Config: f.settings,
-		Observe: f.observed.add, Now: time.Now, Watched: f.watched,
+		Reminders:   f.reminders,
+		Source:      f.state.source(),
+		Credentials: f.credentials,
+		Eligibility: f.phones,
+		Relay:       f.relay,
+		Config:      f.settings,
+		Observe:     f.observed.add,
+		Now:         time.Now,
+		Watched:     f.watched,
 	})
 }
 
@@ -986,7 +992,10 @@ func (r *credentialRows) CredentialPushes(
 
 func (r *credentialRows) PruneReminderHistory(context.Context, time.Time) error { return nil }
 
-func (r *credentialRows) ReminderCandidates(ctx context.Context, w store.ReminderWindow) ([]store.RequestReminder, error) {
+func (r *credentialRows) ReminderCandidates(
+	ctx context.Context,
+	w store.ReminderWindow,
+) ([]store.RequestReminder, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failRead {

@@ -107,7 +107,14 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			`{"job":{"name":"Report","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
 		)
 		p := autonomyParity{t, h}
-		p.both("POST", path, string(body), map[string]string{agentidentity.HeaderSessionID: "caller"}, 403, "person_only")
+		p.both(
+			"POST",
+			path,
+			string(body),
+			map[string]string{agentidentity.HeaderSessionID: "caller"},
+			403,
+			"person_only",
+		)
 		const unscheduled = `{"job":{"name":"Report","target_kind":"agent_instance","agent_name":"coder","delivery_mode":"act","prompt":"Prepare the report"}}`
 		p.both("POST", path, unscheduled, nil, 400, "act_mode_requires_schedule")
 		client, target := clients.HTTPClient, h.HTTPURL(path)
@@ -645,7 +652,14 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 			"approval_edit_not_allowed",
 		)
 		// The editable field exists, but the harness has no mail tool to dispatch.
-		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/subject":"Final report"}}`, nil, 409, `"error":"approval_no_longer_valid"`)
+		parity(
+			http.MethodPost,
+			resolve,
+			`{"decision":"approved","edits":{"/subject":"Final report"}}`,
+			nil,
+			409,
+			`"error":"approval_no_longer_valid"`,
+		)
 		parity(http.MethodGet, "/"+id, "", nil, 200, `"approval_status":"pending"`, `"subject":"Report"`)
 		canceled := mustHTTPRequest(
 			t,
@@ -679,10 +693,21 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 			if _, err := db.CreateApproval(ctx, denyID, request, now); err != nil {
 				t.Fatal(err)
 			}
-			raw := p.call(transport, "POST", base+"/"+denyID+"/resolve", `{"decision":"denied","note":"Check the address"}`, nil, 200)
+			raw := p.call(
+				transport,
+				"POST",
+				base+"/"+denyID+"/resolve",
+				`{"decision":"denied","note":"Check the address"}`,
+				nil,
+				200,
+			)
 			var status compozycontract.ToolApprovalStatusResponse
-			if err := json.Unmarshal(raw, &status); err != nil || status.ApprovalID != denyID || status.ApprovalStatus != tools.ApprovalDenied ||
-				status.Note != "Check the address" || status.DecidedBy != "human" {
+			if err := json.Unmarshal(
+				raw,
+				&status,
+			); err != nil || status.ApprovalID != denyID || status.ApprovalStatus != tools.ApprovalDenied ||
+				status.Note != "Check the address" ||
+				status.DecidedBy != "human" {
 				t.Fatalf("denial: %s %v", raw, err)
 			}
 			parity("GET", "/"+denyID, "", nil, 200, `"approval_status":"denied"`, `"note":"Check the address"`)
@@ -1987,7 +2012,12 @@ func (p autonomyParity) call(transport, method, path, body string, headers map[s
 	return data
 }
 
-func (p autonomyParity) both(method, path, body string, headers map[string]string, want int, fragments ...string) []byte {
+func (p autonomyParity) both(
+	method, path, body string,
+	headers map[string]string,
+	want int,
+	fragments ...string,
+) []byte {
 	p.t.Helper()
 	left := p.call("http", method, path, body, headers, want)
 	right := p.call("uds", method, path, body, headers, want)
@@ -2012,7 +2042,10 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			FixtureAgent: "approver", AgentName: transportApprovalAgentName,
 		}},
 	})
-	active, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{AgentName: transportApprovalAgentName, WorkspacePath: h.WorkspaceRoot})
+	active, err := h.CreateSession(
+		ctx,
+		compozycontract.CreateSessionRequest{AgentName: transportApprovalAgentName, WorkspacePath: h.WorkspaceRoot},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2034,7 +2067,10 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := "/api/agent-instances/" + instance.ID
-	agent := map[string]string{agentidentity.HeaderSessionID: active.ID, agentidentity.HeaderAgent: transportApprovalAgentName}
+	agent := map[string]string{
+		agentidentity.HeaderSessionID: active.ID,
+		agentidentity.HeaderAgent:     transportApprovalAgentName,
+	}
 	shell := map[string]string{agentidentity.HeaderShellSession: active.ID}
 
 	t.Run("Should protect operator settings before a write", func(t *testing.T) {
@@ -2075,7 +2111,11 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 	t.Run("Should omit held text from the agent response", func(t *testing.T) {
 		p := autonomyParity{t, h}
 		item, created, err := db.Instances().HoldContent(ctx, contentscan.Item{
-			InstanceID: instance.ID, Source: "mail", SourceRef: "parity", Rule: "override", ContentRedacted: "private preview",
+			InstanceID:      instance.ID,
+			Source:          "mail",
+			SourceRef:       "parity",
+			Rule:            "override",
+			ContentRedacted: "private preview",
 		})
 		if err != nil || !created {
 			t.Fatalf("hold: %t %v", created, err)
@@ -2097,8 +2137,12 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 		for _, transport := range []string{"http", "uds"} {
 			raw := p.call(transport, "POST", path, `{"title":"Confirm delivery","owner":"agent"}`, agent, 201)
 			var created compozycontract.FollowUpResponse
-			if err := json.Unmarshal(raw, &created); err != nil || created.FollowUp.ID == "" || created.FollowUp.InstanceID != instance.ID ||
-				created.FollowUp.State != "open" || created.FollowUp.Title != "Confirm delivery" {
+			if err := json.Unmarshal(
+				raw,
+				&created,
+			); err != nil || created.FollowUp.ID == "" || created.FollowUp.InstanceID != instance.ID ||
+				created.FollowUp.State != "open" ||
+				created.FollowUp.Title != "Confirm delivery" {
 				t.Fatalf("create: %s %v", raw, err)
 			}
 			id := created.FollowUp.ID
@@ -2118,7 +2162,14 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 				t.Fatalf("date: %s", raw)
 			}
 			p.both("GET", path, "", nil, 200, id, "2099-02-01")
-			raw = p.call(transport, "PATCH", item, `{"state":"snoozed","snoozed_until":"2099-02-02T09:00:00Z"}`, agent, 200)
+			raw = p.call(
+				transport,
+				"PATCH",
+				item,
+				`{"state":"snoozed","snoozed_until":"2099-02-02T09:00:00Z"}`,
+				agent,
+				200,
+			)
 			if !strings.Contains(string(raw), `"state":"snoozed"`) {
 				t.Fatalf("snooze: %s", raw)
 			}
@@ -2134,7 +2185,14 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			if err := json.Unmarshal(raw, &receipt); err != nil || receipt.FollowUp.ID == "" {
 				t.Fatalf("receipt: %s %v", raw, err)
 			}
-			raw = p.call(transport, "PATCH", path+"/"+receipt.FollowUp.ID, `{"state":"done","evidence":"Sent receipt 42"}`, agent, 200)
+			raw = p.call(
+				transport,
+				"PATCH",
+				path+"/"+receipt.FollowUp.ID,
+				`{"state":"done","evidence":"Sent receipt 42"}`,
+				agent,
+				200,
+			)
 			if !strings.Contains(string(raw), `"state":"done"`) {
 				t.Fatalf("complete: %s", raw)
 			}
@@ -2148,8 +2206,11 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 		p.both("POST", path+"/missing/release", "", nil, 404, "report_not_found")
 		for _, transport := range []string{"http", "uds"} {
 			report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
-				Kind: "proposal", SourceKey: "occ:" + transport,
-				Payload: []byte(`{"proposals":[{"title":"Review","body":"Inspect","kind":"` + transport + `","item_keys":["` + transport + `"]}]}`),
+				Kind:      "proposal",
+				SourceKey: "occ:" + transport,
+				Payload: []byte(
+					`{"proposals":[{"title":"Review","body":"Inspect","kind":"` + transport + `","item_keys":["` + transport + `"]}]}`,
+				),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -2166,9 +2227,13 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`)
 			raw := p.call(transport, "POST", path+"/"+transport+"/release", "", nil, 200)
 			var response compozycontract.AgentInstanceProposalKindsResponse
-			if err := json.Unmarshal(raw, &response); err != nil || !slices.ContainsFunc(response.Kinds, func(kind agentinstance.ProposalKind) bool {
-				return kind.Kind == transport && kind.Seen == 1 && kind.ReleasedAt != nil && kind.HeldUntil == nil
-			}) {
+			if err := json.Unmarshal(
+				raw,
+				&response,
+			); err != nil ||
+				!slices.ContainsFunc(response.Kinds, func(kind agentinstance.ProposalKind) bool {
+					return kind.Kind == transport && kind.Seen == 1 && kind.ReleasedAt != nil && kind.HeldUntil == nil
+				}) {
 				t.Fatalf("release: %s %v", raw, err)
 			}
 			p.both("GET", path, "", nil, 200, "released_at")
@@ -2183,7 +2248,11 @@ func TestAlwaysOnMemoryTransportParity(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "AGENT.md"), []byte("---\nname: parity-memory\nkind: always_on\n---\nReview deliveries.\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "AGENT.md"),
+		[]byte("---\nname: parity-memory\nkind: always_on\n---\nReview deliveries.\n"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{HomePaths: home})
@@ -2235,11 +2304,22 @@ func TestAlwaysOnMemoryTransportParity(t *testing.T) {
 	memory.BindLedger(db.Instances())
 	key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "parity-memory"}
 	now := time.Now().UTC()
-	learning := agentmemory.Learning{Action: "add", Text: "Use the preview environment", Quote: "Use the preview environment", TurnID: "turn-parity", Until: now.AddDate(0, 0, 1).Format(time.DateOnly)}
+	learning := agentmemory.Learning{
+		Action: "add",
+		Text:   "Use the preview environment",
+		Quote:  "Use the preview environment",
+		TurnID: "turn-parity",
+		Until:  now.AddDate(0, 0, 1).Format(time.DateOnly),
+	}
 	if err := memory.Learn(key, now, "session-parity", learning.Quote, learning, true); err != nil {
 		t.Fatal(err)
 	}
-	source := []string{"Use the preview environment", `"learned":true`, `"session_id":"session-parity"`, `"turn_id":"turn-parity"`}
+	source := []string{
+		"Use the preview environment",
+		`"learned":true`,
+		`"session_id":"session-parity"`,
+		`"turn_id":"turn-parity"`,
+	}
 	p.both("GET", path, "", nil, 200, source...)
 	if err := memory.ArchiveExpired(key, now.AddDate(0, 0, 3)); err != nil {
 		t.Fatal(err)
@@ -2258,7 +2338,11 @@ func TestAlwaysOnRoleUpdateTransportParity(t *testing.T) {
 		t.Helper()
 		raw := p.both("GET", path, "", nil, 200, "action_review", "background")
 		var roles compozycontract.SettingsRolesResponse
-		if err := json.Unmarshal(raw, &roles); err != nil || roles.Revision == "" || roles.Config.ActionReview == nil || roles.Config.Background == nil {
+		if err := json.Unmarshal(
+			raw,
+			&roles,
+		); err != nil || roles.Revision == "" || roles.Config.ActionReview == nil ||
+			roles.Config.Background == nil {
 			t.Fatalf("read roles: %s %v", raw, err)
 		}
 		return roles
@@ -2267,13 +2351,19 @@ func TestAlwaysOnRoleUpdateTransportParity(t *testing.T) {
 	for _, transport := range []string{"http", "uds"} {
 		roles.Config.ActionReview.Enabled = !roles.Config.ActionReview.Enabled
 		roles.Config.Background.Enabled = !roles.Config.Background.Enabled
-		body, err := json.Marshal(compozycontract.UpdateSettingsRolesRequest{ExpectedRevision: roles.Revision, Config: roles.Config})
+		body, err := json.Marshal(
+			compozycontract.UpdateSettingsRolesRequest{ExpectedRevision: roles.Revision, Config: roles.Config},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		raw := p.call(transport, "PATCH", path, string(body), nil, 200)
 		var applied compozycontract.SettingsApplyResponse
-		if err := json.Unmarshal(raw, &applied); err != nil || applied.Revision == "" || applied.Revision == roles.Revision {
+		if err := json.Unmarshal(
+			raw,
+			&applied,
+		); err != nil || applied.Revision == "" ||
+			applied.Revision == roles.Revision {
 			t.Fatalf("%s roles: %s %v", transport, raw, err)
 		}
 		current := read()

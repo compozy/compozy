@@ -15,13 +15,13 @@ Quando a interceptação de ferramentas nativas do provider está ativa, o Compo
 
 O CompozyOS oferece cinco níveis de permissão em ordem crescente.
 
-| Nível | Comportamento | Acesso a outro workspace |
-| --- | --- | --- |
-| `deny-all` | Recusa a ação. | Bloqueia. |
-| `approve-reads` | Permite leituras e a coordenação do próprio trabalho. | Pergunta antes de acessar um novo destino. |
-| `approve-edits` | Também permite edições no workspace, inspeções reconhecidas e leituras na web. | Mesma restrição de `approve-reads`. |
-| `auto` | Acrescenta a revisão automática das ações elegíveis. | Mesma restrição de `approve-reads`. |
-| `approve-all` | Executa sem perguntar dentro dos limites de acesso. | Permite sem perguntar. |
+| Nível           | Comportamento                                                                  | Acesso a outro workspace                   |
+| --------------- | ------------------------------------------------------------------------------ | ------------------------------------------ |
+| `deny-all`      | Recusa a ação.                                                                 | Bloqueia.                                  |
+| `approve-reads` | Permite leituras e a coordenação do próprio trabalho.                          | Pergunta antes de acessar um novo destino. |
+| `approve-edits` | Também permite edições no workspace, inspeções reconhecidas e leituras na web. | Mesma restrição de `approve-reads`.        |
+| `auto`          | Acrescenta a revisão automática das ações elegíveis.                           | Mesma restrição de `approve-reads`.        |
+| `approve-all`   | Executa sem perguntar dentro dos limites de acesso.                            | Permite sem perguntar.                     |
 
 Apenas a configuração global confiável pode declarar `reviewer_mode` para o provider.
 O campo `permission_mode_degraded` indica que o adaptador ACP usa `approve-edits` como nível efetivo.
@@ -31,13 +31,13 @@ O CompozyOS tem um revisor próprio para as ferramentas que hospeda.
 
 O app Web usa os mesmos nomes para os cinco níveis em todos os locais. O modo global fica em **Configurações → Geral → Permissões**. Para um agente, abra-o e selecione **Permissões** em **Configuração**. A seção Avançado de **Novo agente** também oferece os níveis.
 
-| Valor | Nome |
-| --- | --- |
-| `deny-all` | Perguntar antes de cada ação |
+| Valor           | Nome                          |
+| --------------- | ----------------------------- |
+| `deny-all`      | Perguntar antes de cada ação  |
 | `approve-reads` | Perguntar antes de alterações |
-| `approve-edits` | Aceitar edições |
-| `auto` | Revisão automática |
-| `approve-all` | Acesso total |
+| `approve-edits` | Aceitar edições               |
+| `auto`          | Revisão automática            |
+| `approve-all`   | Acesso total                  |
 
 Os nomes mudaram na v0.5.1. **Aceitar edições** se chamava “Editar por conta própria”, **Revisão automática** era “Deixar um revisor decidir” e **Acesso total** era “Nunca perguntar”. Os valores continuam iguais. Arquivos, configurações e scripts dispensam ajustes.
 

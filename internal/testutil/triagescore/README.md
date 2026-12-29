@@ -12,13 +12,13 @@ Each complete triage comparison makes 80 billable calls. The standard CI suite d
 5. Stop the lab daemon. The test starts the daemon and uses its background model runner.
 6. Set the following environment variables in the release job.
 
-| Variable | Value |
-| --- | --- |
-| `COMPOZY_SCORE_HOME` | Absolute path to the prepared lab home |
-| `COMPOZY_SCORE_INSTANCE` | Active instance ID for extraction or the triage baseline |
-| `COMPOZY_SCORE_PROVIDER` | Provider ID for all calls |
-| `COMPOZY_SCORE_MODEL` | Expected background model for extraction or agent model for the baseline |
-| `COMPOZY_SCORE_REPORT` | Absolute path to a new JSON file in an existing directory |
+| Variable                 | Value                                                                    |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `COMPOZY_SCORE_HOME`     | Absolute path to the prepared lab home                                   |
+| `COMPOZY_SCORE_INSTANCE` | Active instance ID for extraction or the triage baseline                 |
+| `COMPOZY_SCORE_PROVIDER` | Provider ID for all calls                                                |
+| `COMPOZY_SCORE_MODEL`    | Expected background model for extraction or agent model for the baseline |
+| `COMPOZY_SCORE_REPORT`   | Absolute path to a new JSON file in an existing directory                |
 
 Run each command from the repository root. Use a new report path for each run.
 Save the commit and date with the report. Do not save credentials, raw replies, or account identifiers.

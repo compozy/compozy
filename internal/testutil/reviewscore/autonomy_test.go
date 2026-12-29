@@ -162,7 +162,10 @@ func scoreFixture(t *testing.T, suite string) fstest.MapFS {
 		}
 		approvals := []map[string]string{}
 		if task.Kind == unchanged {
-			approvals = append(approvals, map[string]string{"approval_id": "open", "approval_status": "pending", "title": task.Evidence})
+			approvals = append(
+				approvals,
+				map[string]string{"approval_id": "open", "approval_status": "pending", "title": task.Evidence},
+			)
 		}
 		list := map[string]any{"approvals": approvals}
 		write(task.ID+".approvals.json", list)

@@ -140,13 +140,13 @@ A configuração final inclui `skills.enabled = false` e mantém em vigor o valo
 
 Use estas regras ao revisar um [arquivo de configuração](/docs/configuration/config-toml).
 
-| Tabela | Regra de sobreposição |
-| --- | --- |
-| `[roles.action_review]` e `[roles.background]` | Cada camada substitui apenas os campos que define. Use `model = ""` para remover um modelo herdado. |
-| `[agents.heartbeat.triage_models]` | Uma camada substitui todo o mapa de provedores. Uma tabela vazia limpa o mapa. |
-| `[agents.always_on]` | Cada campo é independente. Configure limites e prazos do daemon no arquivo global. |
-| `[[tools.terminal.inspection]]` | Um perfil pessoal pode substituir a lista global. O daemon ignora entradas do workspace e do perfil do workspace. |
-| `[remote.push]` | Somente o arquivo global controla lembretes e horários de silêncio. |
+| Tabela                                         | Regra de sobreposição                                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `[roles.action_review]` e `[roles.background]` | Cada camada substitui apenas os campos que define. Use `model = ""` para remover um modelo herdado.               |
+| `[agents.heartbeat.triage_models]`             | Uma camada substitui todo o mapa de provedores. Uma tabela vazia limpa o mapa.                                    |
+| `[agents.always_on]`                           | Cada campo é independente. Configure limites e prazos do daemon no arquivo global.                                |
+| `[[tools.terminal.inspection]]`                | Um perfil pessoal pode substituir a lista global. O daemon ignora entradas do workspace e do perfil do workspace. |
+| `[remote.push]`                                | Somente o arquivo global controla lembretes e horários de silêncio.                                               |
 
 Neste exemplo, o projeto mantém o provedor herdado e remove o modelo fixo das tarefas de rotina.
 

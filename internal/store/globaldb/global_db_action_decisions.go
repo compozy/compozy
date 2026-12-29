@@ -107,7 +107,12 @@ func (r *InstanceRepo) ActionDecisions(
 	if query.InstanceID == "" || query.Limit < 1 || query.Limit > 100 {
 		return nil, "", agentinstance.ErrDecisionQuery
 	}
-	cursor := decisionCursor{WithoutQuestion: query.WithoutQuestion, Instance: query.InstanceID, Since: query.Since.UnixMicro(), Before: math.MaxInt64}
+	cursor := decisionCursor{
+		WithoutQuestion: query.WithoutQuestion,
+		Instance:        query.InstanceID,
+		Since:           query.Since.UnixMicro(),
+		Before:          math.MaxInt64,
+	}
 	if query.Cursor != "" {
 		cursor = decisionCursor{}
 		data, err := base64.RawURLEncoding.DecodeString(query.Cursor)

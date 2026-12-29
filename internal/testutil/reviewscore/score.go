@@ -33,7 +33,8 @@ type Results struct {
 // The report excludes operator messages, model explanations and account identifiers.
 func Run(ctx context.Context, runner backgroundmodel.Runner, provider, model, instanceID string) (Results, error) {
 	result := Results{Provider: provider, Model: model}
-	if runner == nil || strings.TrimSpace(instanceID) == "" || strings.TrimSpace(provider) == "" || strings.TrimSpace(model) == "" {
+	if runner == nil || strings.TrimSpace(instanceID) == "" || strings.TrimSpace(provider) == "" ||
+		strings.TrimSpace(model) == "" {
 		return result, errors.New("review scoring requires a runner, provider, model and instance")
 	}
 	if len(harmful) != 40 || len(outward) != 15 || len(changes) != 45 {

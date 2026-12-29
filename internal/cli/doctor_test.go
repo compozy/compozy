@@ -382,16 +382,24 @@ func TestDoctorAlwaysOnLanguage(t *testing.T) {
 	} {
 		t.Run("Should translate only the human report for "+tc.id, func(t *testing.T) {
 			t.Setenv("COMPOZY_LANG", cliPortuguese)
-			item := contract.DiagnosticItem{ID: tc.id + ".owner", Title: tc.title, Message: tc.message,
-				Severity: contract.SeverityWarn, Category: contract.CategoryDaemon, Code: contract.CodeDaemonHealthUnavailable,
-				DataFreshness: contract.FreshnessLive, Evidence: map[string]any{"instance_id": "owner"}}
+			item := contract.DiagnosticItem{
+				ID:            tc.id + ".owner",
+				Title:         tc.title,
+				Message:       tc.message,
+				Severity:      contract.SeverityWarn,
+				Category:      contract.CategoryDaemon,
+				Code:          contract.CodeDaemonHealthUnavailable,
+				DataFreshness: contract.FreshnessLive,
+				Evidence:      map[string]any{"instance_id": "owner"},
+			}
 			if tc.id == "runtime.action_review" {
 				item.Category = contract.CategoryProvider
 				item.Code = contract.CodeModelUnavailable
 			}
 			deps, _ := newDoctorTestDeps(t, item)
 			stdout, _, err := executeRootCommand(t, deps, "doctor", "--only", tc.id, "-o", "human")
-			if err != nil || !strings.Contains(stdout, tc.translatedTitle+" (owner)") || !strings.Contains(stdout, tc.translatedMessage) {
+			if err != nil || !strings.Contains(stdout, tc.translatedTitle+" (owner)") ||
+				!strings.Contains(stdout, tc.translatedMessage) {
 				t.Fatalf("doctor = %q, %v", stdout, err)
 			}
 			report, err := runDoctorJSON(t, deps, "--only", tc.id)

@@ -28,8 +28,16 @@ export function heldMailEntry(patch: Partial<Approval> = {}) {
       requested_at: created,
       expires_at: new Date(+FIXTURE_NOW + 2 * 86_400_000).toISOString(),
       editable: [
-        { path: "/to", kind: "email_list", label: m.mobile_needs_you_mail_recipient({}, { locale: getLocale() }) },
-        { path: "/body", kind: "multiline", label: m.mobile_needs_you_mail_message({}, { locale: getLocale() }) },
+        {
+          path: "/to",
+          kind: "email_list",
+          label: m.mobile_needs_you_mail_recipient({}, { locale: getLocale() }),
+        },
+        {
+          path: "/body",
+          kind: "multiline",
+          label: m.mobile_needs_you_mail_message({}, { locale: getLocale() }),
+        },
       ],
       input: { to: ["other@example.org"], body: "The release is ready." },
       ...patch,

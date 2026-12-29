@@ -205,7 +205,7 @@ Esses payloads contêm IDs, digests e dados do autor sem conteúdo sensível. El
 | `agent.instance.archived`          | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é arquivado.                                            |
 | `agent.instance.proposal.picked`   | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma pessoa escolhe uma proposta de um relatório de check-in.                |
 | `agent.instance.follow_up.changed` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando um acompanhamento muda de estado.                                               |
-| `agent.instance.content.held` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando o daemon separa conteúdo suspeito de um agente sempre ativo. |
+| `agent.instance.content.held`      | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando o daemon separa conteúdo suspeito de um agente sempre ativo.                    |
 
 Use `follow_up_id` para identificar o acompanhamento. Para conteúdo suspeito, use `content_id` e `reason`. O evento omite o texto suspeito.
 

@@ -145,13 +145,13 @@ remains in effect.
 
 Use these rules when you review a [configuration file](/docs/configuration/config-toml).
 
-| Table | Overlay rule |
-| --- | --- |
-| `[roles.action_review]` and `[roles.background]` | Each layer replaces only the fields it sets. Set `model = ""` to clear an inherited model. |
-| `[agents.heartbeat.triage_models]` | A layer replaces the entire provider map. An empty table clears it. |
-| `[agents.always_on]` | Fields merge individually. Configure daemon-wide limits and timeouts in the global file. |
-| `[[tools.terminal.inspection]]` | A personal profile can replace the global list. The daemon ignores workspace and workspace-profile entries. |
-| `[remote.push]` | Only the global file controls reminders and quiet hours. |
+| Table                                            | Overlay rule                                                                                                |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `[roles.action_review]` and `[roles.background]` | Each layer replaces only the fields it sets. Set `model = ""` to clear an inherited model.                  |
+| `[agents.heartbeat.triage_models]`               | A layer replaces the entire provider map. An empty table clears it.                                         |
+| `[agents.always_on]`                             | Fields merge individually. Configure daemon-wide limits and timeouts in the global file.                    |
+| `[[tools.terminal.inspection]]`                  | A personal profile can replace the global list. The daemon ignores workspace and workspace-profile entries. |
+| `[remote.push]`                                  | Only the global file controls reminders and quiet hours.                                                    |
 
 For example, keep the inherited provider and clear a fixed background model in the project.
 

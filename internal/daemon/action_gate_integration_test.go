@@ -150,7 +150,8 @@ func TestActionGateIntegration(t *testing.T) {
 				t.Fatalf("hosted record = %+v", hosted)
 			}
 			if tc.mail {
-				if !strings.Contains(hosted.Summary, "jo@example.org") || strings.Contains(hosted.Summary, "test-private-value") {
+				if !strings.Contains(hosted.Summary, "jo@example.org") ||
+					strings.Contains(hosted.Summary, "test-private-value") {
 					t.Fatalf("decision summary = %q", hosted.Summary)
 				}
 				return

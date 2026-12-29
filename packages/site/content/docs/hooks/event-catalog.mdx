@@ -249,7 +249,7 @@ These payloads carry ids, digests, and redacted actor data. They never contain t
 | `agent.instance.archived`          | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
 | `agent.instance.proposal.picked`   | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
 | `agent.instance.follow_up.changed` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When a follow-up changes state.                                           |
-| `agent.instance.content.held` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When the daemon holds suspicious content for an always-on agent. |
+| `agent.instance.content.held`      | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When the daemon holds suspicious content for an always-on agent.          |
 
 Use `follow_up_id` to identify the follow-up. For held content, use `content_id` and `reason`. The event excludes the suspicious text.
 

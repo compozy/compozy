@@ -10,9 +10,9 @@ import (
 
 // ExtensionToolApproval declares optional held-action fields for one extension tool.
 type ExtensionToolApproval struct {
-	Editable       []EditableField `toml:"editable,omitempty" json:"editable,omitempty"`
+	Editable       []EditableField `toml:"editable,omitempty"        json:"editable,omitempty"`
 	IdempotencyKey string          `toml:"idempotency_key,omitempty" json:"idempotency_key,omitempty"`
-	Payment        bool            `toml:"payment,omitempty" json:"payment,omitempty"`
+	Payment        bool            `toml:"payment,omitempty"         json:"payment,omitempty"`
 }
 
 // ExtensionToolRuntimeDescriptor is the runtime reconciliation proof for an extension tool.

@@ -10876,7 +10876,11 @@ type doctorOperationStore struct {
 	instances *doctorInstanceStore
 }
 
-func (s doctorOperationStore) List(_ context.Context, id string, state operations.State) ([]operations.Operation, error) {
+func (s doctorOperationStore) List(
+	_ context.Context,
+	id string,
+	state operations.State,
+) ([]operations.Operation, error) {
 	if id != s.instances.owner.ID || state != operations.Uncertain {
 		return nil, errors.New("unexpected operation scope")
 	}
@@ -10893,8 +10897,15 @@ func (s doctorOperationStore) List(_ context.Context, id string, state operation
 func TestDoctorAlwaysOn(t *testing.T) {
 	t.Parallel()
 	t.Run("Should report live scoped warnings without exposing records or repairing the index", func(t *testing.T) {
-		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, okStatusObserver(), testutil.StubWorkspaceService{})
-		stores := &doctorInstanceStore{owner: agentinstance.Instance{ID: "live", ProfileID: "profile", WorkspaceID: "work", AgentName: "coder"}}
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			okStatusObserver(),
+			testutil.StubWorkspaceService{},
+		)
+		stores := &doctorInstanceStore{
+			owner: agentinstance.Instance{ID: "live", ProfileID: "profile", WorkspaceID: "work", AgentName: "coder"},
+		}
 		key := agentmemory.Key{ProfileID: "profile", Origin: "workspace-work", Agent: "coder"}
 		memory := agentmemory.NewStore(t.TempDir())
 		if _, err := memory.Add(key, time.Now(), "Global", "private note", ""); err != nil {
@@ -10918,7 +10929,12 @@ func TestDoctorAlwaysOn(t *testing.T) {
 				MemoryKey:     func(context.Context, agentinstance.Instance) (agentmemory.Key, error) { return key, nil },
 			},
 		}
-		probes := []string{"runtime.action_review", "runtime.uncertain_operations", "runtime.follow_up_sources", "runtime.memory_index"}
+		probes := []string{
+			"runtime.action_review",
+			"runtime.uncertain_operations",
+			"runtime.follow_up_sources",
+			"runtime.memory_index",
+		}
 		report := func(shell bool) contract.DoctorPayload {
 			t.Helper()
 			req := httptest.NewRequest(http.MethodGet, "/doctor?only="+strings.Join(probes, ",")+"&quiet=true", nil)
@@ -10943,8 +10959,11 @@ func TestDoctorAlwaysOn(t *testing.T) {
 		}
 		for _, probe := range probes {
 			if !slices.ContainsFunc(got.Items, func(item contract.DiagnosticItem) bool {
-				return item.ID == probe+".live" && item.Severity == contract.SeverityWarn && item.Evidence["instance_id"] == "live" &&
-					item.Evidence["profile_id"] == "profile" && item.Evidence["workspace_id"] == "work" && fmt.Sprint(item.Evidence["count"]) == "1"
+				return item.ID == probe+".live" && item.Severity == contract.SeverityWarn &&
+					item.Evidence["instance_id"] == "live" &&
+					item.Evidence["profile_id"] == "profile" &&
+					item.Evidence["workspace_id"] == "work" &&
+					fmt.Sprint(item.Evidence["count"]) == "1"
 			}) {
 				t.Fatalf("missing %s in %+v", probe, got)
 			}

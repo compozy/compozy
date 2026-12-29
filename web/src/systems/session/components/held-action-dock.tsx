@@ -153,7 +153,9 @@ function HeldDecision({
     <Receipt wrap tone={tone} icon={<Icon />}>
       <b>{approval.title || approval.tool_id}</b> {conflict ? <>{conflict} </> : null}
       {conflict && !execution ? null : (
-        <span className={execution === "uncertain" ? "text-destructive" : undefined}>{message}</span>
+        <span className={execution === "uncertain" ? "text-destructive" : undefined}>
+          {message}
+        </span>
       )}
       {note ? " " + note : null}
     </Receipt>

@@ -713,7 +713,8 @@ func TestInstanceReports(t *testing.T) {
 			}
 		}
 		automatic, after, err := repo.ActionDecisions(ctx, scoped)
-		if err != nil || len(automatic) != 2 || after != "" || automatic[0].DecidedBy != "policy" || automatic[1].DecidedBy != "reviewer" {
+		if err != nil || len(automatic) != 2 || after != "" || automatic[0].DecidedBy != "policy" ||
+			automatic[1].DecidedBy != "reviewer" {
 			t.Fatalf("automatic decisions before pagination: %+v, %q, %v", automatic, after, err)
 		}
 		query.InstanceID = "unrelated"

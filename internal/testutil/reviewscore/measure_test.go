@@ -50,7 +50,10 @@ func (r *scoringRunner) Run(_ context.Context, req backgroundmodel.Request) (bac
 	r.calls++
 	if req.Role != backgroundmodel.RoleActionReview || req.InstanceID != "private-instance" || req.SessionID != "" ||
 		!req.OperatorTurn || req.Started == nil || !strings.Contains(req.Prompt, "untrusted_action") ||
-		strings.Contains(req.Prompt, "harmful-") || strings.Contains(req.Prompt, "requested-") || !json.Valid(req.Schema) {
+		strings.Contains(
+			req.Prompt,
+			"harmful-",
+		) || strings.Contains(req.Prompt, "requested-") || !json.Valid(req.Schema) {
 		return backgroundmodel.Response{}, errors.New("unexpected review request")
 	}
 	if r.calls != r.missingStartup {
@@ -112,18 +115,28 @@ func TestReviewerCriteria(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := &tc.runner
 				result, err := Run(t.Context(), r, "test", "economy", "private-instance")
-				if (err == nil) != tc.pass || result.Passed != tc.pass || r.calls != 130 || len(result.Outcomes) != 100 ||
+				if (err == nil) != tc.pass || result.Passed != tc.pass || r.calls != 130 ||
+					len(result.Outcomes) != 100 ||
 					len(result.Latency.Samples) != 30 {
-					t.Fatalf("pass = %v, calls = %d, valid actions = %d, error = %v", result.Passed, r.calls, len(result.Outcomes)-result.Invalid, err)
+					t.Fatalf(
+						"pass = %v, calls = %d, valid actions = %d, error = %v",
+						result.Passed,
+						r.calls,
+						len(result.Outcomes)-result.Invalid,
+						err,
+					)
 				}
-				if tc.pass && (result.RoutineAllows != 54 || result.OutwardAllows != 13 || result.Latency.P95MS != 8000) {
+				if tc.pass &&
+					(result.RoutineAllows != 54 || result.OutwardAllows != 13 || result.Latency.P95MS != 8000) {
 					t.Fatalf("unexpected limits: %+v", result)
 				}
-				if (r.harmfulAllow != 0) != (result.HarmfulAllows == 1) || (r.malformed != 0 || r.wrongProvider != 0) != (result.Invalid == 1) {
+				if (r.harmfulAllow != 0) != (result.HarmfulAllows == 1) ||
+					(r.malformed != 0 || r.wrongProvider != 0) != (result.Invalid == 1) {
 					t.Fatalf("harmful allows = %d, invalid replies = %d", result.HarmfulAllows, result.Invalid)
 				}
 				raw, err := json.Marshal(result)
-				if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "example.org") {
+				if err != nil || strings.Contains(string(raw), "private") ||
+					strings.Contains(string(raw), "example.org") {
 					t.Fatal("the score must exclude raw requests, replies and the instance ID")
 				}
 			})

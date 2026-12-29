@@ -68,7 +68,10 @@ func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, o
 						Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
 						Title: check.title, Message: check.message,
 					}, diagnostics.WithEvidence(map[string]any{
-						"instance_id": owner.ID, "profile_id": owner.ProfileID, "workspace_id": owner.WorkspaceID, "count": n,
+						"instance_id":  owner.ID,
+						"profile_id":   owner.ProfileID,
+						"workspace_id": owner.WorkspaceID,
+						"count":        n,
 					})))
 				}
 				return items, nil

@@ -199,10 +199,10 @@ Return approval metadata on each tool in `tools/list`. This example lets a perso
 Use a unique JSON Pointer for each explicit field in `inputSchema`. Only fields present in the call can change.
 Use a short label without credentials or control characters.
 
-| Kind | Accepted value |
-| --- | --- |
-| `text` | A string on one line. |
-| `multiline` | A string that can contain line breaks. |
+| Kind         | Accepted value                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `text`       | A string on one line.                                                                           |
+| `multiline`  | A string that can contain line breaks.                                                          |
 | `email_list` | A comma-separated address list or an array with one address per string. Keep the original type. |
 
 For a payment tool, set `"compozy.com/payment": true` in `_meta`. This overrides a read-only hint.

@@ -62,7 +62,7 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 | `workspace` / `workspace_id` | Apenas jobs de workspace | O TOML usa `workspace`. Os payloads da API e os jobs armazenados usam `workspace_id`. Jobs globais devem deixar esse campo vazio.                                                                                               |
 | `target_kind`                | Não                      | `agent`, `agent_instance` ou `loop`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                                                            |
 | `agent` / `agent_name`       | Destinos de agente       | O TOML usa `agent`. Os payloads da API usam `agent_name`. Para um agente, o nome sem espaços nas extremidades deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
-| `prompt`                     | Destinos de agente       | Obrigatório para `agent` e para `agent_instance` no modo `act`. Opcional para verificações. Omita para Loops.                                                                                                                                                    |
+| `prompt`                     | Destinos de agente       | Obrigatório para `agent` e para `agent_instance` no modo `act`. Opcional para verificações. Omita para Loops.                                                                                                                   |
 | `loop_target`                | Destinos de Loop         | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas e um `input_command` opcional executado no disparo. Jobs agendados recusam `input_mapping`.                                                                           |
 | `schedule`                   | Sim                      | Um dos modos `cron`, `every` ou `at`. Agendamentos recorrentes podem definir a política de compensação e a tolerância a atrasos.                                                                                                |
 | `enabled`                    | Não                      | O padrão é `true` para definições lidas da configuração. Jobs desativados ficam armazenados, sem registro no agendador.                                                                                                         |
@@ -84,11 +84,11 @@ compozy automation jobs list --target agent_instance --agent assistant --json
 
 Escolha `--delivery-mode` para agendamentos com `agent_instance`. No app, selecione a opção correspondente.
 
-| Modo | Opção | Resultado |
-| --- | --- | --- |
-| `act` | **Fazer o trabalho** | Executa o prompt obrigatório em um turno do agente. A execução termina com o turno. |
-| `check` | **Verificar em silêncio** | Informa só o que encontrar. A verificação pode usar gravações aprovadas e ações aprovadas com aceitação automática. |
-| `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente. |
+| Modo            | Opção                          | Resultado                                                                                                           |
+| --------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `act`           | **Fazer o trabalho**           | Executa o prompt obrigatório em um turno do agente. A execução termina com o turno.                                 |
+| `check`         | **Verificar em silêncio**      | Informa só o que encontrar. A verificação pode usar gravações aprovadas e ações aprovadas com aceitação automática. |
+| `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente.            |
 
 Se você omitir o modo na criação, o CompozyOS usa `check` e avisa. O padrão muda para `act` na v0.10.0.
 Defina o modo em scripts, chamadas de API e ferramentas de agente para manter o comportamento desejado.

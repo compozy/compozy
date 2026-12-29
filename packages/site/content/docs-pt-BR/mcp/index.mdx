@@ -140,10 +140,10 @@ Retorne os metadados de aprovação em cada ferramenta de `tools/list`. Neste ex
 Use um JSON Pointer único para cada campo explícito de `inputSchema`. A pessoa só pode editar campos presentes na chamada.
 Use um rótulo curto sem credenciais ou caracteres de controle.
 
-| Tipo | Valor aceito |
-| --- | --- |
-| `text` | Uma string em uma linha. |
-| `multiline` | Uma string que pode conter quebras de linha. |
+| Tipo         | Valor aceito                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------- |
+| `text`       | Uma string em uma linha.                                                                                        |
+| `multiline`  | Uma string que pode conter quebras de linha.                                                                    |
 | `email_list` | Uma lista de endereços separados por vírgulas ou um array com um endereço por string. Mantenha o tipo original. |
 
 Para uma ferramenta de pagamento, defina `"compozy.com/payment": true` em `_meta`. Esse campo prevalece sobre a indicação de somente leitura.

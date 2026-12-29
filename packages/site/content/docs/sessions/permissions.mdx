@@ -41,13 +41,13 @@ CompozyOS never raises the level on your behalf.
 
 CompozyOS supports five ordered permission levels:
 
-| Level | Behavior | Cross-workspace requests |
-| --- | --- | --- |
-| `deny-all` | Refuses the action. | Blocks access. |
-| `approve-reads` | Permits reads and coordination of the agent's own work. | Asks before access to each new place. |
-| `approve-edits` | Also permits workspace edits, recognized inspection commands and web reads. | Same boundary as `approve-reads`. |
-| `auto` | Adds automatic review for eligible actions. | Same boundary as `approve-reads`. |
-| `approve-all` | Runs actions within existing access limits without asking. | Allows access without asking. |
+| Level           | Behavior                                                                    | Cross-workspace requests              |
+| --------------- | --------------------------------------------------------------------------- | ------------------------------------- |
+| `deny-all`      | Refuses the action.                                                         | Blocks access.                        |
+| `approve-reads` | Permits reads and coordination of the agent's own work.                     | Asks before access to each new place. |
+| `approve-edits` | Also permits workspace edits, recognized inspection commands and web reads. | Same boundary as `approve-reads`.     |
+| `auto`          | Adds automatic review for eligible actions.                                 | Same boundary as `approve-reads`.     |
+| `approve-all`   | Runs actions within existing access limits without asking.                  | Allows access without asking.         |
 
 Only trusted global configuration can declare `reviewer_mode` for a provider.
 The `permission_mode_degraded` flag indicates that the ACP adapter uses effective `approve-edits`.
@@ -59,13 +59,13 @@ The Web app names the five levels the same way in every place it shows them: **S
 Permissions** for the global mode, the **Permissions** page of an agent (open the agent, then
 **Permissions** under **Setup**), and the Advanced section of **New agent**.
 
-| Value | Label |
-| --- | --- |
-| `deny-all` | Ask before every action |
-| `approve-reads` | Ask before changes |
-| `approve-edits` | Accept edits |
-| `auto` | Auto-review |
-| `approve-all` | Full access |
+| Value           | Label                   |
+| --------------- | ----------------------- |
+| `deny-all`      | Ask before every action |
+| `approve-reads` | Ask before changes      |
+| `approve-edits` | Accept edits            |
+| `auto`          | Auto-review             |
+| `approve-all`   | Full access             |
 
 The labels changed in v0.5.1: **Accept edits** was "Edit on its own", **Auto-review** was "Let a
 reviewer decide", and **Full access** was "Never ask". The values are unchanged, so files, config,

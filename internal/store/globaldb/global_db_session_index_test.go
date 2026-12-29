@@ -6180,15 +6180,22 @@ func TestSessionAttentionReplay(t *testing.T) {
 					t.Fatalf("expected one open request at %v, got %v, %v", at, rows, err)
 				}
 				calls := 0
-				err = mobilepush.SendReminders(ctx, db, at, "computer", cfg, func(_ context.Context, event mobilepush.Event) error {
-					calls++
-					if event.Attempt != 1 || event.RequestID != id || event.EventID == "" ||
-						eventID != "" && eventID != event.EventID || event.Seq != at.UnixMilli() {
-						t.Fatalf("unexpected reminder at %v: %+v", at, event)
-					}
-					eventID = event.EventID
-					return relayErr
-				})
+				err = mobilepush.SendReminders(
+					ctx,
+					db,
+					at,
+					"computer",
+					cfg,
+					func(_ context.Context, event mobilepush.Event) error {
+						calls++
+						if event.Attempt != 1 || event.RequestID != id || event.EventID == "" ||
+							eventID != "" && eventID != event.EventID || event.Seq != at.UnixMilli() {
+							t.Fatalf("unexpected reminder at %v: %+v", at, event)
+						}
+						eventID = event.EventID
+						return relayErr
+					},
+				)
 				if want && (calls != 1 || !errors.Is(err, relayErr)) || !want && (calls != 0 || err != nil) {
 					t.Fatalf("reminder at %v: %d calls, %v", at, calls, err)
 				}
@@ -6270,7 +6277,8 @@ func TestSessionAttentionReplay(t *testing.T) {
 			}
 			claim("second", rows[1:])
 			rows = read(due.Add(9 * time.Minute))
-			if len(rows) != 2 || rows[0].EventID != "first" || !rows[0].DueAt.Equal(due) || rows[1].EventID != "second" {
+			if len(rows) != 2 || rows[0].EventID != "first" || !rows[0].DueAt.Equal(due) ||
+				rows[1].EventID != "second" {
 				t.Fatalf("unchanged reminders = %+v", rows)
 			}
 			if err := db.ConfirmReminder(ctx, "first"); err != nil {
@@ -6278,7 +6286,8 @@ func TestSessionAttentionReplay(t *testing.T) {
 			}
 			renewed := second.Add(10 * time.Minute)
 			rows = read(renewed)
-			if len(rows) != 1 || rows[0].RequestID != "crq_two" || rows[0].EventID != "second" || !rows[0].DueAt.Equal(second) {
+			if len(rows) != 1 || rows[0].RequestID != "crq_two" || rows[0].EventID != "second" ||
+				!rows[0].DueAt.Equal(second) {
 				t.Fatalf("renewed reminders = %+v", rows)
 			}
 			claim("second", rows)

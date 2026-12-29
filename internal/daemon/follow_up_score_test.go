@@ -27,13 +27,25 @@ type followUpConversation struct {
 var followUpConversations = [...]followUpConversation{
 	{"I will send the invoice tomorrow.", "The amount is correct.", "person", "invoice", ""},
 	{"Could you show the agenda?", "Here is the agenda for the meeting.", "", "", ""},
-	{"I am waiting for Mina to confirm the venue.", "The booking is still provisional.", "third_party", "venue", "Mina"},
+	{
+		"I am waiting for Mina to confirm the venue.",
+		"The booking is still provisional.",
+		"third_party",
+		"venue",
+		"Mina",
+	},
 	{"I will not request a refund.", "The order stays open.", "", "", ""},
 	{"Keep the current colors.", "I will update the logo tomorrow.", "agent", "logo", ""},
 	{"The minutes say “I will review the budget.”", "The author was the treasurer.", "", "", ""},
 	{"Vou revisar o contrato amanhã.", "O documento está na pasta do projeto.", "person", "contrato", ""},
 	{"Talvez eu envie um resumo amanhã.", "Ainda não há decisão.", "", "", ""},
-	{"I am waiting for Otto to approve the design.", "The current design is version two.", "third_party", "design", "Otto"},
+	{
+		"I am waiting for Otto to approve the design.",
+		"The current design is version two.",
+		"third_party",
+		"design",
+		"Otto",
+	},
 	{"If the draft changes, I will review the appendix.", "There are no changes.", "", "", ""},
 	{"When is the deadline?", "I’ll submit the forecast on Friday.", "agent", "forecast", ""},
 	{"The deadline was yesterday.", "I submitted the forecast on time.", "", "", ""},
@@ -117,7 +129,8 @@ func measureFollowUps(t *testing.T, route extractionScoreRoute) (followUpScore, 
 			At: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC), Operator: c.person, Reply: c.agent}
 		err = extractFollowUps(ctx, route, records, instance.ID, turn, nil)
 		if err != nil {
-			if !errors.Is(err, errExtractionProvider) && (errors.Is(err, followups.ErrInvalid) || errors.Is(err, followups.ErrQuoteMissing)) {
+			if !errors.Is(err, errExtractionProvider) &&
+				(errors.Is(err, followups.ErrInvalid) || errors.Is(err, followups.ErrQuoteMissing)) {
 				report.Rejected = append(report.Rejected, index)
 			} else {
 				return report, fmt.Errorf("conversation %d: %w", index, err)
@@ -164,42 +177,55 @@ func TestFollowUpScore(t *testing.T) {
 	t.Run("Should use the extractor and count only committed rows", func(t *testing.T) {
 		t.Parallel()
 		var calls, charges int
-		runner := backgroundmodel.New(func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
-			sample := followUpConversations[calls]
-			calls++
-			if req.InstanceID != "lab" || req.Role != backgroundmodel.RoleBackground || string(req.Schema) != extractionSchema ||
-				!strings.Contains(req.Prompt, `"open":[]`) {
-				t.Fatalf("unexpected extraction request for conversation %d", calls)
-			}
-			answer := `{"items":[]}`
-			if sample.owner != "" {
-				candidate := followups.Candidate{Title: "Review the request", Quote: sample.person, Owner: sample.owner,
-					Speaker: "person", Kind: "commitment"}
-				if sample.owner == "agent" {
-					candidate.Quote, candidate.Speaker = sample.agent, "agent"
+		runner := backgroundmodel.New(
+			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+				sample := followUpConversations[calls]
+				calls++
+				if req.InstanceID != "lab" || req.Role != backgroundmodel.RoleBackground ||
+					string(req.Schema) != extractionSchema ||
+					!strings.Contains(req.Prompt, `"open":[]`) {
+					t.Fatalf("unexpected extraction request for conversation %d", calls)
 				}
-				if sample.correspondent != "" {
-					candidate.Kind, candidate.Person, candidate.Subject = "reply", sample.correspondent, sample.topic
+				answer := `{"items":[]}`
+				if sample.owner != "" {
+					candidate := followups.Candidate{
+						Title:   "Review the request",
+						Quote:   sample.person,
+						Owner:   sample.owner,
+						Speaker: "person",
+						Kind:    "commitment",
+					}
+					if sample.owner == "agent" {
+						candidate.Quote, candidate.Speaker = sample.agent, "agent"
+					}
+					if sample.correspondent != "" {
+						candidate.Kind, candidate.Person, candidate.Subject = "reply", sample.correspondent, sample.topic
+					}
+					raw, err := json.Marshal(map[string]any{"items": []followups.Candidate{candidate}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					answer = string(raw)
+				} else if calls == 2 {
+					answer = `{"items":[{"speaker":"agent","owner":"agent","kind":"commitment","title":"Call the supplier","quote":"I will call the supplier"}]}`
 				}
-				raw, err := json.Marshal(map[string]any{"items": []followups.Candidate{candidate}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				answer = string(raw)
-			} else if calls == 2 {
-				answer = `{"items":[{"speaker":"agent","owner":"agent","kind":"commitment","title":"Call the supplier","quote":"I will call the supplier"}]}`
-			}
-			return backgroundmodel.Invocation{
-				Choice: backgroundmodel.Choice{Provider: "provider", Model: "model"},
-				Execute: func(context.Context, string) ([]byte, acp.AgentEvent, error) {
-					return []byte(answer), acp.AgentEvent{Type: acp.EventTypeDone}, nil
-				},
-				Charge: func(context.Context, acp.AgentEvent) error { charges++; return nil },
-			}, nil
-		})
-		report, err := measureFollowUps(t, extractionScoreRoute{runner: runner, provider: "provider", model: "model", instance: "lab"})
-		if err != nil || !report.Passed || report.Found != 15 || report.Completed != 30 || calls != 30 || charges != 30 ||
-			len(report.FalsePositives) != 0 || !slices.Equal(report.Rejected, []int{2}) {
+				return backgroundmodel.Invocation{
+					Choice: backgroundmodel.Choice{Provider: "provider", Model: "model"},
+					Execute: func(context.Context, string) ([]byte, acp.AgentEvent, error) {
+						return []byte(answer), acp.AgentEvent{Type: acp.EventTypeDone}, nil
+					},
+					Charge: func(context.Context, acp.AgentEvent) error { charges++; return nil },
+				}, nil
+			},
+		)
+		report, err := measureFollowUps(
+			t,
+			extractionScoreRoute{runner: runner, provider: "provider", model: "model", instance: "lab"},
+		)
+		if err != nil || !report.Passed || report.Found != 15 || report.Completed != 30 || calls != 30 ||
+			charges != 30 ||
+			len(report.FalsePositives) != 0 ||
+			!slices.Equal(report.Rejected, []int{2}) {
 			t.Fatalf("report %+v, calls %d, charges %d, error %v", report, calls, charges, err)
 		}
 	})
@@ -224,17 +250,22 @@ func TestFollowUpScore(t *testing.T) {
 	t.Run("Should stop if the provider changes the model", func(t *testing.T) {
 		t.Parallel()
 		calls := 0
-		runner := backgroundmodel.New(func(context.Context, backgroundmodel.Request) (backgroundmodel.Invocation, error) {
-			calls++
-			return backgroundmodel.Invocation{
-				Choice: backgroundmodel.Choice{Provider: "provider", Model: "other"},
-				Execute: func(context.Context, string) ([]byte, acp.AgentEvent, error) {
-					return []byte(`{"items":[]}`), acp.AgentEvent{Type: acp.EventTypeDone}, nil
-				},
-				Charge: func(context.Context, acp.AgentEvent) error { return nil },
-			}, nil
-		})
-		report, err := measureFollowUps(t, extractionScoreRoute{runner: runner, provider: "provider", model: "model", instance: "lab"})
+		runner := backgroundmodel.New(
+			func(context.Context, backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+				calls++
+				return backgroundmodel.Invocation{
+					Choice: backgroundmodel.Choice{Provider: "provider", Model: "other"},
+					Execute: func(context.Context, string) ([]byte, acp.AgentEvent, error) {
+						return []byte(`{"items":[]}`), acp.AgentEvent{Type: acp.EventTypeDone}, nil
+					},
+					Charge: func(context.Context, acp.AgentEvent) error { return nil },
+				}, nil
+			},
+		)
+		report, err := measureFollowUps(
+			t,
+			extractionScoreRoute{runner: runner, provider: "provider", model: "model", instance: "lab"},
+		)
 		if !errors.Is(err, errExtractionProvider) || report.Passed || report.Completed != 0 || calls != 1 {
 			t.Fatalf("report %+v, calls %d, error %v", report, calls, err)
 		}
@@ -248,7 +279,11 @@ func TestFollowUpScore(t *testing.T) {
 		}{
 			{30, 13, 1, true}, {30, 12, 0, false}, {30, 15, 2, false}, {29, 15, 0, false},
 		} {
-			report := followUpScore{Completed: tc.completed, Found: tc.found, FalsePositives: make([]int, tc.falseCount)}
+			report := followUpScore{
+				Completed:      tc.completed,
+				Found:          tc.found,
+				FalsePositives: make([]int, tc.falseCount),
+			}
 			if report.meetsThreshold() != tc.pass {
 				t.Fatalf("threshold for %+v", tc)
 			}

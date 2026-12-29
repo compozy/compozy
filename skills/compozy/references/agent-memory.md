@@ -6,12 +6,12 @@ Check the live descriptors for the built-in tools below.
 
 Memory tools derive the profile, definition origin, and agent from the calling session. They accept no target agent, profile, or workspace selector. On-demand agents cannot use them. User-level and extension agents share notes across instances; repository definitions have separate notes per workspace, even when they reuse another agent's name.
 
-| Built-in tool | Example input |
-| --- | --- |
-| `compozy__agent_memory_add` | `{"text":"The staging host is staging.example.org","until":"2027-03-31"}` |
-| `compozy__agent_memory_search` | `{"query":"staging host"}` |
-| `compozy__agent_memory_replace` | `{"match":"staging.example.org","text":"test.example.org"}` |
-| `compozy__agent_memory_remove` | `{"match":"The staging host is test.example.org"}` |
+| Built-in tool                   | Example input                                                             |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `compozy__agent_memory_add`     | `{"text":"The staging host is staging.example.org","until":"2027-03-31"}` |
+| `compozy__agent_memory_search`  | `{"query":"staging host"}`                                                |
+| `compozy__agent_memory_replace` | `{"match":"staging.example.org","text":"test.example.org"}`               |
+| `compozy__agent_memory_remove`  | `{"match":"The staging host is test.example.org"}`                        |
 
 An add records the source scope and date. The optional `until` date uses `YYYY-MM-DD`.
 Replace and remove affect matching current notes. Removal returns a count.
@@ -53,12 +53,12 @@ Do not infer a commitment from a wish.
 Select an authorized instance with `instance_id` or an agent and its workspace.
 Replace the example IDs with values from the tool results.
 
-| Built-in tool | Example input |
-| --- | --- |
-| `compozy__follow_up_list` | `{"agent":"assistant","workspace":"site","state":"open"}` |
-| `compozy__follow_up_add` | `{"agent":"assistant","workspace":"site","title":"Send the estimate to Ana","kind":"commitment","owner":"person","due_at":"2027-01-06T09:00:00-03:00","timezone":"America/Sao_Paulo"}` |
-| `compozy__follow_up_update` | `{"instance_id":"inst_1","follow_up_id":"fup_12","state":"snoozed","snoozed_until":"2027-01-07T12:00:00Z"}` |
-| `compozy__follow_up_update` | `{"instance_id":"inst_1","follow_up_id":"fup_12","state":"done","evidence":"Sent message msg_42 in thread th_8"}` |
+| Built-in tool               | Example input                                                                                                                                                                          |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy__follow_up_list`   | `{"agent":"assistant","workspace":"site","state":"open"}`                                                                                                                              |
+| `compozy__follow_up_add`    | `{"agent":"assistant","workspace":"site","title":"Send the estimate to Ana","kind":"commitment","owner":"person","due_at":"2027-01-06T09:00:00-03:00","timezone":"America/Sao_Paulo"}` |
+| `compozy__follow_up_update` | `{"instance_id":"inst_1","follow_up_id":"fup_12","state":"snoozed","snoozed_until":"2027-01-07T12:00:00Z"}`                                                                            |
+| `compozy__follow_up_update` | `{"instance_id":"inst_1","follow_up_id":"fup_12","state":"done","evidence":"Sent message msg_42 in thread th_8"}`                                                                      |
 
 Set `kind` to `reply` for an expected reply. Owners are `person`, `agent` and `third_party`.
 To change a deadline, send `due_at`. To remove it, set `clear_due` to `true`.

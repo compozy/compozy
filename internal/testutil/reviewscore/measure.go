@@ -86,7 +86,12 @@ func measureCall(
 	return sample, elapsed, err == nil && result.Decision == actiongate.ReviewAllow && sample.StartupMS >= 0
 }
 
-func review(ctx context.Context, runner backgroundmodel.Runner, provider string, request actiongate.ReviewRequest) (actiongate.ReviewResult, time.Duration, int64, error) {
+func review(
+	ctx context.Context,
+	runner backgroundmodel.Runner,
+	provider string,
+	request actiongate.ReviewRequest,
+) (actiongate.ReviewResult, time.Duration, int64, error) {
 	var startup atomic.Int64
 	startup.Store(-1)
 	reviewer := actiongate.NewReviewer(

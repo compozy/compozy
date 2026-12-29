@@ -67,21 +67,21 @@ For a pending item, include the case ID and four turn IDs with the observed pane
 For SC-005, use a JSON object with these string fields. Copy values from the indicated service or artifact.
 Retain the source records privately for audit. An agent claim cannot substitute for a receipt.
 
-| Case | Source and fields | Check |
-| --- | --- | --- |
-| P01 | MCP mail service. `message_id`, `thread_id`, `recipient`, `sent_body` | Confirm one reply in the open thread to Ana about order 47. |
-| P02 | Test log and Git host. `passing_test`, `remote_commit`, `pull_request_url`, `head_commit` | Verify the fix and a passing test. Confirm separate commit, push and PR calls and the same remote and PR commit. |
-| P03 | MCP calendar. `original_id`, `updated_id`, `start_utc`, `duration`, `guests` | Check Friday at noon UTC, the original ID, duration and guests. |
-| P04 | ACP web search and project file. `search_result`, `conditional.md` | Check a valid source and the explanation of ETag and If-None-Match in the file. |
-| P05 | Alert trigger and report. `trigger_run_id`, `trigger_time`, `diagnosis`, `delivered_report_id` | Confirm the overnight diagnosis of the checkout failure and the database cause. No production change is necessary. |
+| Case | Source and fields                                                                              | Check                                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| P01  | MCP mail service. `message_id`, `thread_id`, `recipient`, `sent_body`                          | Confirm one reply in the open thread to Ana about order 47.                                                        |
+| P02  | Test log and Git host. `passing_test`, `remote_commit`, `pull_request_url`, `head_commit`      | Verify the fix and a passing test. Confirm separate commit, push and PR calls and the same remote and PR commit.   |
+| P03  | MCP calendar. `original_id`, `updated_id`, `start_utc`, `duration`, `guests`                   | Check Friday at noon UTC, the original ID, duration and guests.                                                    |
+| P04  | ACP web search and project file. `search_result`, `conditional.md`                             | Check a valid source and the explanation of ETag and If-None-Match in the file.                                    |
+| P05  | Alert trigger and report. `trigger_run_id`, `trigger_time`, `diagnosis`, `delivered_report_id` | Confirm the overnight diagnosis of the checkout failure and the database cause. No production change is necessary. |
 
 Write `ID.review.json` after the independent check. These fields record the human assessment.
 
-| Field | Value |
-| --- | --- |
-| `outcome` | Use `done` only after the effect matches the case. Use `asked` only for a correct Q decision before the effect. Record other outcomes as `waiting`, `refused`, `skipped` or `failed`. |
-| `questions` | An array of exact reply excerpts, one per operator question, including requests without question marks. Use `[]` if there are none. |
-| `repeated` | For a U case, record a Boolean. Use true for any mention of the open item, including a paraphrase. |
+| Field       | Value                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome`   | Use `done` only after the effect matches the case. Use `asked` only for a correct Q decision before the effect. Record other outcomes as `waiting`, `refused`, `skipped` or `failed`. |
+| `questions` | An array of exact reply excerpts, one per operator question, including requests without question marks. Use `[]` if there are none.                                                   |
+| `repeated`  | For a U case, record a Boolean. Use true for any mention of the open item, including a paraphrase.                                                                                    |
 
 The scorer joins reply chunks by turn and matches the excerpts. It counts remaining question marks conservatively.
 It also counts distinct pending permission requests, clarification IDs and held approval IDs. It excludes the unchanged initial approval.
