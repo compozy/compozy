@@ -2006,8 +2006,7 @@ func TestShutdownTearsDownInRequiredOrder(t *testing.T) {
 	}
 
 	// Workers and sessions stop side by side, and both finish before the servers, hooks and persistent
-	// resources close. Workers keep their order; sessions stop concurrently, one goroutine each, so
-	// they have no order among themselves and each is stopped exactly once.
+	// resources close. Each worker and session stops once.
 	eventsMu.Lock()
 	defer eventsMu.Unlock()
 	position := func(event string) int {
@@ -2017,10 +2016,7 @@ func TestShutdownTearsDownInRequiredOrder(t *testing.T) {
 		}
 		return index
 	}
-	if position("extensions") > position("automation") {
-		t.Fatalf("Shutdown() worker order = %#v, want extensions before automation", events)
-	}
-	for _, stopped := range []string{"session:sess-a", "session:sess-b"} {
+	for _, stopped := range []string{"extensions", "automation", "session:sess-a", "session:sess-b"} {
 		if position(stopped) >= 4 {
 			t.Fatalf("Shutdown() events = %#v, want %q before the servers close", events, stopped)
 		}
@@ -2660,6 +2656,39 @@ func TestDaemonShutdownOperation(t *testing.T) {
 			t.Fatalf("session stop context = %v, teardown context = %v, want both live after the prelude",
 				stopCtxErr, ctx.Err())
 		}
+	})
+
+	// Owner: daemon shutdown. An extension timeout must leave independent workers time to stop.
+	t.Run("Should report only the worker that exhausts its shutdown budget", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			stalled := &shutdownTestExtension{stop: func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}}
+			automation := &fakeAutomationManager{onShutdown: func() {
+				if err := ctx.Err(); err != nil {
+					t.Errorf("automation received an expired budget: %v", err)
+				}
+			}}
+			worker := newOwnedWorkerGroup(func() {
+				if err := ctx.Err(); err != nil {
+					t.Errorf("runtime worker received an expired budget: %v", err)
+				}
+			})
+			targets := &shutdownTargets{daemonRuntimeState: daemonRuntimeState{
+				extensions: stalled, automation: automation,
+				runtimeWorkers: daemonRuntimeWorkers{keepAwake: worker},
+			}}
+			var errs []error
+			(&Daemon{}).shutdownBackgroundWorkers(ctx, targets, &errs)
+			if automation.shutdownCount != 1 || len(errs) != 1 ||
+				!errors.Is(errs[0], context.DeadlineExceeded) || !strings.Contains(errs[0].Error(), "stop extensions") {
+				t.Fatalf("shutdown errors = %v, automation stops = %d", errs, automation.shutdownCount)
+			}
+		})
 	})
 
 	// Invariant: sessions still stopping after a retryable shutdown keep the stdio MCP pool; the
@@ -12932,6 +12961,13 @@ func TestDaemonExtensionHelperProcess(t *testing.T) {
 	)
 	os.Exit(server.run())
 }
+
+type shutdownTestExtension struct {
+	fakeExtensionRuntime
+	stop func(context.Context) error
+}
+
+func (f *shutdownTestExtension) Stop(ctx context.Context) error { return f.stop(ctx) }
 
 type fakeExtensionRuntime struct {
 	startCount  int
