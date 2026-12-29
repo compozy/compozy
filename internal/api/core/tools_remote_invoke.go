@@ -155,29 +155,13 @@ func (h *BaseHandlers) bindAgentDestination(
 	if !h.bindAgentProfile(c, scope, strings.TrimSpace(input.Profile)) {
 		return false
 	}
-	switch call.ToolID {
-	case toolspkg.ToolIDTerminalRead,
-		toolspkg.ToolIDTerminalWrite,
-		toolspkg.ToolIDTerminalWait,
-		toolspkg.ToolIDTerminalSignal,
-		toolspkg.ToolIDTerminalClose,
-		toolspkg.ToolIDTerminalRequestInput:
-		resolver, ok := h.Terminal.(interface {
-			TerminalWorkspace(string, terminal.ID) (string, bool)
-		})
-		if !ok || input.TerminalID == "" {
-			abortMissingAgentDestination(c)
-			return false
-		}
-		workspace, found := resolver.TerminalWorkspace(scope.ProfileID, terminal.ID(input.TerminalID))
-		if !found {
-			abortMissingAgentDestination(c)
-			return false
-		}
-		scope.WorkspaceID = workspace
-		return true
+	destination, ok := h.agentDestination(c.Request.Context(), scope, call.ToolID, &input)
+	if !ok {
+		abortMissingAgentDestination(c)
+		return false
 	}
-	return h.bindAgentResource(c, scope, call.ToolID, input)
+	scope.WorkspaceID, scope.ProfileID = destination.WorkspaceID, destination.ProfileID
+	return true
 }
 
 func (h *BaseHandlers) respondToolInvokeDecodeError(c *gin.Context, id toolspkg.ToolID, err error) {
@@ -251,11 +235,12 @@ func remoteCallerFromVerified(verified *remotehost.VerifiedCaller) *toolspkg.Rem
 }
 
 type agentDestinationInput struct {
-	Workspace  string `json:"workspace"`
-	SessionID  string `json:"session_id"`
-	TerminalID string `json:"terminal_id"`
-	ID         string `json:"id"`
-	Profile    string `json:"profile"`
+	IdempotencyKey string `json:"idempotency_key"`
+	Workspace      string `json:"workspace"`
+	SessionID      string `json:"session_id"`
+	TerminalID     string `json:"terminal_id"`
+	ID             string `json:"id"`
+	Profile        string `json:"profile"`
 }
 
 func abortMissingAgentDestination(c *gin.Context) {
@@ -292,61 +277,94 @@ func (h *BaseHandlers) bindAgentProfile(c *gin.Context, scope *toolspkg.Scope, s
 	return true
 }
 
-func (h *BaseHandlers) bindAgentResource(
-	c *gin.Context, scope *toolspkg.Scope, toolID toolspkg.ToolID, input agentDestinationInput,
-) bool {
-	ctx := c.Request.Context()
-	ref, id := strings.TrimSpace(input.Workspace), strings.TrimSpace(input.SessionID)
-	switch {
-	case ref != "":
-		if ref != workspaceaccess.UserSelector {
-			if h.Workspaces == nil {
-				abortMissingAgentDestination(c)
-				return false
-			}
-			ws, err := h.Workspaces.Get(ctx, ref)
-			if err != nil || ws.ID == "" {
-				abortMissingAgentDestination(c)
-				return false
-			}
-			scope.WorkspaceID = ws.ID
-		}
-	case id != "":
-		if h.Sessions == nil {
-			abortMissingAgentDestination(c)
-			return false
-		}
-		info, err := h.Sessions.Status(ctx, id)
-		if err != nil || info == nil || info.ID != id || info.Type == session.SessionTypeTriage {
-			abortMissingAgentDestination(c)
-			return false
-		}
-		if strings.TrimSpace(input.Profile) != "" && scope.ProfileID != info.ProfileID {
-			abortMissingAgentDestination(c)
-			return false
-		}
-		scope.WorkspaceID, scope.ProfileID = info.WorkspaceID, info.ProfileID
-	case input.ID != "" && strings.HasPrefix(toolID.String(), "compozy__agent_instance_"):
-		return h.bindAgentInstance(c, scope, input)
-	}
-
-	return true
+type terminalDestinationResolver interface {
+	TerminalDestination(terminal.ID) (terminal.Destination, bool)
 }
 
-func (h *BaseHandlers) bindAgentInstance(c *gin.Context, scope *toolspkg.Scope, input agentDestinationInput) bool {
-	if h.AgentInstances == nil || h.AgentInstances.Store == nil {
-		abortMissingAgentDestination(c)
-		return false
+type remoteDeriveOwnerReader interface {
+	RemoteDeriveOwner(context.Context, string, string, store.LineageKind) (string, string, error)
+}
+
+func (h *BaseHandlers) agentDestination(
+	ctx context.Context, scope *toolspkg.Scope, id toolspkg.ToolID, input *agentDestinationInput,
+) (workspaceaccess.TargetRef, bool) {
+	ref := strings.TrimSpace(input.Workspace)
+	workspaceID, ok := h.agentWorkspaceID(ctx, ref)
+	if !ok {
+		return workspaceaccess.TargetRef{}, false
 	}
-	instance, err := h.AgentInstances.Store.Get(c.Request.Context(), input.ID)
-	if err != nil {
-		abortMissingAgentDestination(c)
-		return false
+	matches := func(workspace, profile string) (workspaceaccess.TargetRef, bool) {
+		if profile == "" || (ref != "" && workspaceID != workspace) ||
+			(strings.TrimSpace(input.Profile) != "" && scope.ProfileID != profile) {
+			return workspaceaccess.TargetRef{}, false
+		}
+		return workspaceaccess.ScopeTarget(workspace, profile), true
 	}
-	if strings.TrimSpace(input.Profile) != "" && scope.ProfileID != instance.ProfileID {
-		abortMissingAgentDestination(c)
-		return false
+	switch id {
+	case toolspkg.ToolIDTerminalRead, toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalWait,
+		toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose, toolspkg.ToolIDTerminalRequestInput:
+		resolver, ok := h.Terminal.(terminalDestinationResolver)
+		if !ok || input.TerminalID == "" {
+			return workspaceaccess.TargetRef{}, false
+		}
+		owner, found := resolver.TerminalDestination(terminal.ID(input.TerminalID))
+		if !found {
+			return workspaceaccess.TargetRef{}, false
+		}
+		return matches(owner.WorkspaceID, owner.ProfileID)
 	}
-	scope.WorkspaceID, scope.ProfileID = instance.WorkspaceID, instance.ProfileID
-	return true
+	if input.ID != "" && strings.HasPrefix(id.String(), "compozy__agent_instance_") {
+		if h.AgentInstances == nil || h.AgentInstances.Store == nil {
+			return workspaceaccess.TargetRef{}, false
+		}
+		instance, err := h.AgentInstances.Store.Get(ctx, input.ID)
+		if err != nil || instance.ID != input.ID {
+			return workspaceaccess.TargetRef{}, false
+		}
+		return matches(instance.WorkspaceID, instance.ProfileID)
+	}
+	if sessionID := strings.TrimSpace(input.SessionID); sessionID != "" {
+		workspace, profile, ok := h.agentSessionOwner(ctx, scope, id, sessionID, input.IdempotencyKey)
+		if !ok {
+			return workspaceaccess.TargetRef{}, false
+		}
+		return matches(workspace, profile)
+	}
+	return workspaceaccess.ScopeTarget(workspaceID, scope.ProfileID), true
+}
+
+func (h *BaseHandlers) agentSessionOwner(
+	ctx context.Context, scope *toolspkg.Scope, id toolspkg.ToolID, sessionID, key string,
+) (string, string, bool) {
+	if h.Sessions == nil {
+		return "", "", false
+	}
+	if id == toolspkg.ToolIDSessionContinue || id == toolspkg.ToolIDSessionFork {
+		reader, ok := h.Sessions.(remoteDeriveOwnerReader)
+		if !ok {
+			return "", "", false
+		}
+		kind := store.LineageKindContinue
+		if id == toolspkg.ToolIDSessionFork {
+			kind = store.LineageKindFork
+		}
+		workspace, profile, err := reader.RemoteDeriveOwner(session.WithToolActor(ctx, *scope), sessionID, key, kind)
+		return workspace, profile, err == nil
+	}
+	info, err := h.Sessions.Status(ctx, sessionID)
+	if err != nil || info == nil || info.ID != sessionID || info.Type == session.SessionTypeTriage {
+		return "", "", false
+	}
+	return info.WorkspaceID, info.ProfileID, true
+}
+
+func (h *BaseHandlers) agentWorkspaceID(ctx context.Context, ref string) (string, bool) {
+	if ref == "" || ref == workspaceaccess.UserSelector {
+		return "", true
+	}
+	if h.Workspaces == nil {
+		return "", false
+	}
+	ws, err := h.Workspaces.Get(ctx, ref)
+	return ws.ID, err == nil && ws.ID != ""
 }

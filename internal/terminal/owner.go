@@ -86,20 +86,25 @@ func (m *Service) agentOwner(ctx context.Context, workspaceID string, actor Acto
 	return owner
 }
 
-// TerminalWorkspace resolves only the destination for authorization. A handle still requires the full scope.
-func (m *Service) TerminalWorkspace(profileID string, id ID) (string, bool) {
+type Destination struct {
+	WorkspaceID string
+	ProfileID   string
+}
+
+// TerminalDestination rejects ambiguous IDs before any caller selects a handle.
+func (m *Service) TerminalDestination(id ID) (Destination, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	var workspaceID string
+	var owner Destination
 	found := false
 	for key := range m.terminals {
-		if key.id != id || key.profileID != profileID {
+		if key.id != id {
 			continue
 		}
 		if found {
-			return "", false
+			return Destination{}, false
 		}
-		workspaceID, found = key.workspaceID, true
+		owner, found = Destination{WorkspaceID: key.workspaceID, ProfileID: key.profileID}, true
 	}
-	return workspaceID, found
+	return owner, found
 }

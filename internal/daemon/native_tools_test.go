@@ -303,7 +303,7 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 	t.Run("Should authorize a terminal ID in its workspace before reading output", func(t *testing.T) {
 		t.Parallel()
 		h := &terminalNativeHandleStub{
-			info: terminalpkg.Info{ID: "term-aaaaaaaaaaaa", WS: "workspace-b", ProfileID: scope.ProfileID},
+			info: terminalpkg.Info{ID: "term-aaaaaaaaaaaa", WS: "workspace-b", ProfileID: "other-profile"},
 			read: &terminalpkg.ReadResult{Content: "remote bytes", Untrusted: true},
 		}
 		m := &terminalNativeManagerStub{handle: h}
@@ -342,8 +342,16 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		_, err := local.terminalRead(t.Context(), scope, req)
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
 		if h.screenCalls != 0 || policy.last.Target.WorkspaceID != "workspace-b" ||
+			policy.last.Target.ProfileID != h.info.ProfileID ||
 			policy.last.Actor.WorkspaceID != scope.WorkspaceID {
 			t.Fatalf("read before authorization or wrong target: %+v", policy.last)
+		}
+		h.info.WS = scope.WorkspaceID
+		_, err = local.terminalRead(t.Context(), scope, req)
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		if h.screenCalls != 0 || policy.last.Target.WorkspaceID != scope.WorkspaceID ||
+			policy.last.Target.ProfileID != h.info.ProfileID {
+			t.Fatalf("same workspace, foreign profile = %+v", policy.last)
 		}
 		policy.decision.Allowed = true
 		result, err := local.terminalRead(t.Context(), scope, req)
@@ -420,11 +428,17 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		_, err = remote.terminalExec(t.Context(), target, req)
 		requireToolCode(t, err, toolspkg.ErrorCodeDenied)
 		req.Input = json.RawMessage(`{"workspace":"workspace-b","command":"pwd"}`)
+		req.ApprovalLabel = terminalpkg.ApprovalOnSource
+		_, err = remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, toolspkg.ErrorCodeApprovalRequired)
+		caller.VerifiedAt = time.Unix(1, 0)
 		if _, err = remote.terminalExec(t.Context(), target, req); err != nil {
 			t.Fatal(err)
 		}
 		a := dest.execRequest.Actor
-		if dest.execCalls != 1 || a.Kind != terminalpkg.ActorKindRemoteAgent || a.ID != caller.AgentName ||
+		if dest.execCalls != 1 || dest.execRequest.Approval != terminalpkg.ApprovalOnSource ||
+			a.Kind != terminalpkg.ActorKindRemoteAgent ||
+			a.ID != caller.AgentName ||
 			a.SenderKey != caller.SenderKey() ||
 			a.SessionID != "" ||
 			a.Remote.ComputerID != caller.ComputerID ||
@@ -716,8 +730,8 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 	approver := &terminalExecApproverStub{label: "approved_always"}
 	adapter.deps.TerminalExecApprover = approver
 	_, err = adapter.terminalExec(t.Context(), scope, normalizedRequest(toolspkg.CallRequest{
-		ToolID: toolspkg.ToolIDTerminalExec,
-		Input:  json.RawMessage(`{"command":"bun","args":["test"]}`),
+		ToolID: toolspkg.ToolIDTerminalExec, ApprovalGranted: true, ApprovalLabel: terminalpkg.ApprovalOnSource,
+		Input: json.RawMessage(`{"command":"bun","args":["test"]}`),
 	}))
 	if err != nil || manager.execCalls != 2 || manager.execRequest.Approval != "approved_always" ||
 		approver.calls != 1 {
@@ -1123,12 +1137,12 @@ type terminalNativeManagerStub struct {
 	execCalls   int
 }
 
-func (m *terminalNativeManagerStub) TerminalWorkspace(profileID string, id terminalpkg.ID) (string, bool) {
+func (m *terminalNativeManagerStub) TerminalDestination(id terminalpkg.ID) (terminalpkg.Destination, bool) {
 	if m.handle == nil {
-		return "", false
+		return terminalpkg.Destination{}, false
 	}
 	info := m.handle.Info()
-	return info.WS, info.ProfileID == profileID && info.ID == id
+	return terminalpkg.Destination{WorkspaceID: info.WS, ProfileID: info.ProfileID}, info.ID == id
 }
 
 func (m *terminalNativeManagerStub) Open(

@@ -113,7 +113,11 @@ func (b *nativeWorkspaceInputBinder) bindNativeSessionTargetWorkspace(
 	payload map[string]json.RawMessage,
 ) error {
 	if scope.RemoteCaller != nil {
-		return b.bindRemoteUserSessionWorkspace(ctx, scope, id, schema, payload)
+		requested, valid := nativeWorkspaceInputValue(payload[nativeWorkspaceInputKey])
+		if valid && requested == "" && scope.WorkspaceID == "" && nativeSessionTargetID(id, schema, payload) != "" {
+			return setNativeWorkspaceInput(payload, workspaceaccess.UserSelector)
+		}
+		return nil
 	}
 	if nativeWorkspaceScopeHasOperatorAuthority(scope) || strings.TrimSpace(scope.SessionID) == "" {
 		return nil
@@ -134,30 +138,6 @@ func (b *nativeWorkspaceInputBinder) bindNativeSessionTargetWorkspace(
 		return setNativeWorkspaceInput(payload, target.workspaceSelector())
 	}
 	return nil
-}
-
-// bindRemoteUserSessionWorkspace names the User scope for a remote call that gives only a session.
-// The API already sets the project of a project session, so an empty scope needs this lookup.
-func (b *nativeWorkspaceInputBinder) bindRemoteUserSessionWorkspace(
-	ctx context.Context,
-	scope toolspkg.Scope,
-	id toolspkg.ToolID,
-	schema map[string]json.RawMessage,
-	payload map[string]json.RawMessage,
-) error {
-	requested, valid := nativeWorkspaceInputValue(payload[nativeWorkspaceInputKey])
-	sessionID := nativeSessionTargetID(id, schema, payload)
-	if !valid || requested != "" || sessionID == "" || strings.TrimSpace(scope.WorkspaceID) != "" {
-		return nil
-	}
-	target, err := b.resolveNativeSessionTargetForTool(ctx, id, sessionID)
-	if err != nil {
-		return err
-	}
-	if target.info == nil || strings.TrimSpace(target.info.WorkspaceID) != "" {
-		return nil
-	}
-	return setNativeWorkspaceInput(payload, target.workspaceSelector())
 }
 
 // nativeSessionOwnerBindable reports whether the owner workspace of a named session binds

@@ -277,6 +277,15 @@ func encodeMonitorTargets(mon monitor.Monitor) (targetSessionIDs, states, target
 }
 
 func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
+	if mon.Kind == monitor.KindTerminal && mon.ComputerID != "" {
+		if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
+			return fmt.Errorf("store: parse terminal monitor %s target_scopes: %w", row.ID, err)
+		}
+		if len(mon.TargetScopes) == 0 {
+			mon.TargetScopes = nil
+		}
+		return nil
+	}
 	if row.Kind != string(monitor.KindSession) {
 		return nil
 	}

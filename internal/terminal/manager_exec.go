@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	ApprovalOnSource = "approved_on_source"
 	defaultExecYield = 10 * time.Second
 	minimumExecYield = 250 * time.Millisecond
 	maximumExecYield = 30 * time.Second
@@ -196,6 +197,11 @@ func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv [
 	switch strings.TrimSpace(request.Approval) {
 	case "approved_once", "approved_always", "allowlisted":
 		return request, nil
+	case ApprovalOnSource:
+		if request.Actor.Kind == ActorKindRemoteAgent && request.Actor.SenderKey != "" {
+			return request, nil
+		}
+		request.Approval = ""
 	}
 	if m.execApprovals == nil {
 		return ExecRequest{}, fmt.Errorf("agent terminal execution requires approval: %w", ErrApprovalRequired)
@@ -459,7 +465,7 @@ func (m *Service) recordExecRow(
 
 func terminalApprovalLabel(value string) string {
 	switch strings.TrimSpace(value) {
-	case "approved_once", "approved_always", "allowlisted":
+	case "approved_once", "approved_always", "allowlisted", ApprovalOnSource:
 		return strings.TrimSpace(value)
 	default:
 		return "none"

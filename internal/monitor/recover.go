@@ -81,11 +81,12 @@ func (s *Service) Recover(ctx context.Context) error {
 func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	mon := record.Monitor
 	key := terminalKey(Spec{
-		ComputerID:  mon.ComputerID,
-		Kind:        mon.Kind,
-		WorkspaceID: record.WorkspaceID,
-		ProfileID:   record.ProfileID,
-		TerminalID:  mon.TerminalID,
+		ComputerID:   mon.ComputerID,
+		Kind:         mon.Kind,
+		WorkspaceID:  record.WorkspaceID,
+		ProfileID:    record.ProfileID,
+		TerminalID:   mon.TerminalID,
+		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,

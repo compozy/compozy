@@ -80,6 +80,7 @@ func (n *daemonNativeTools) sessionContinue(
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,
 		ProfileID:       scope.ProfileID,
+		SourceProfileID: remoteDeriveProfile(&scope),
 		AgentName:       agent,
 		Runtime:         nativeDeriveRuntime(input.Runtime),
 		Route:           input.Route,
@@ -142,6 +143,7 @@ func (n *daemonNativeTools) sessionFork(
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,
 		ProfileID:       scope.ProfileID,
+		SourceProfileID: remoteDeriveProfile(&scope),
 		MessageID:       strings.TrimSpace(input.MessageID),
 		Name:            strings.TrimSpace(input.Name),
 		IdempotencyKey:  idempotencyKey,
@@ -263,4 +265,11 @@ func (n *daemonNativeTools) sessionContinueAvailability() *toolspkg.NativeAvaila
 		_, ok := n.deps.Sessions.(core.SessionDeriveManager)
 		return ok
 	})
+}
+
+func remoteDeriveProfile(scope *toolspkg.Scope) string {
+	if scope.RemoteCaller != nil {
+		return scope.ProfileID
+	}
+	return ""
 }

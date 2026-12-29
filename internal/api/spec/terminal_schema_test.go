@@ -220,6 +220,7 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 			propertySchema(t, entry, "approval"),
 			"approved_once",
 			"approved_always",
+			"approved_on_source",
 			"allowlisted",
 			"human",
 			"none",

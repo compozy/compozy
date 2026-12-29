@@ -108,6 +108,32 @@ func (q *Queries) GetSessionDerivation(ctx context.Context, arg GetSessionDeriva
 	return i, err
 }
 
+const getSessionDerivationOwner = `-- name: GetSessionDerivationOwner :one
+SELECT workspace_id, profile_id
+FROM session_derivations
+WHERE source_session_id = ?1
+  AND idempotency_key = ?2
+  AND kind = ?3
+`
+
+type GetSessionDerivationOwnerParams struct {
+	SourceSessionID string `json:"source_session_id"`
+	IdempotencyKey  string `json:"idempotency_key"`
+	Kind            string `json:"kind"`
+}
+
+type GetSessionDerivationOwnerRow struct {
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+}
+
+func (q *Queries) GetSessionDerivationOwner(ctx context.Context, arg GetSessionDerivationOwnerParams) (GetSessionDerivationOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getSessionDerivationOwner, arg.SourceSessionID, arg.IdempotencyKey, arg.Kind)
+	var i GetSessionDerivationOwnerRow
+	err := row.Scan(&i.WorkspaceID, &i.ProfileID)
+	return i, err
+}
+
 const getSessionReplacement = `-- name: GetSessionReplacement :one
 SELECT child_session_id FROM session_replacements WHERE source_session_id = ?
 `

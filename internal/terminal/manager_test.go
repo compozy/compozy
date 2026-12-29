@@ -1567,6 +1567,17 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject a terminal ID shared by two profiles", func(t *testing.T) {
+		t.Parallel()
+		const id ID = "term-aaaaaaaaaaaa"
+		m := &Service{terminals: map[terminalKey]*session{
+			{workspaceID: "workspace-a", profileID: "a", id: id}: {},
+			{workspaceID: "workspace-a", profileID: "b", id: id}: {},
+		}}
+		if _, ok := m.TerminalDestination(id); ok {
+			t.Fatal("ambiguous owner")
+		}
+	})
 	t.Run("Should isolate the remote sender and let a local person close the terminal", func(t *testing.T) {
 		t.Parallel()
 		m, _, _ := newTestManager(t, DefaultSettings())
@@ -1585,11 +1596,21 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		if h.Info().Owner.Remote.Title != actor.Remote.Title {
 			t.Fatal("reader changed the terminal owner")
 		}
-		if ws, ok := m.TerminalWorkspace(actor.ProfileID, info.ID); !ok || ws != info.WS {
-			t.Fatalf("workspace = %q, %v", ws, ok)
+		owner, ok := m.TerminalDestination(info.ID)
+		if !ok || owner.WorkspaceID != info.WS || owner.ProfileID != actor.ProfileID {
+			t.Fatalf("destination = %+v, %v", owner, ok)
 		}
-		if _, ok := m.TerminalWorkspace("profile-b", info.ID); ok {
-			t.Fatal("another profile resolved the terminal")
+		if _, err := m.Handle(t.Context(), info.WS, "profile-b", info.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("foreign handle = %v", err)
+		}
+		if state, err := m.PollMonitor(
+			t.Context(),
+			owner,
+			info.ID,
+			"",
+		); err != nil ||
+			state.Reason != terminalWaitStillRunning {
+			t.Fatalf("monitor = %+v, %v", state, err)
 		}
 		other := actor
 		other.SenderKey = "cmp:other/session-child"
@@ -4053,14 +4074,15 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 
 	t.Run("Should return a catalog ID for a short remote pipe and keep the command policy", func(t *testing.T) {
 		t.Parallel()
-		manager, starter, _ := newTestManager(t, DefaultSettings())
+		journal := &fakeRecordingJournal{}
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithJournal(journal))
 		remote := testRemoteActor()
 		request := ExecRequest{
 			WS:       "workspace-a",
 			Actor:    remote,
 			Command:  "rm",
 			Args:     []string{"-rf", "/"},
-			Approval: "approved_once",
+			Approval: ApprovalOnSource,
 		}
 		if _, err := manager.Exec(
 			t.Context(),
@@ -4095,6 +4117,21 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		info, err := manager.Get(t.Context(), request.WS, remote.ProfileID, *result.TerminalID)
 		if err != nil || info.Mode != ModePipe || !info.Owner.BelongsTo(remote) {
 			t.Fatalf("remote pipe = %+v, %v", info, err)
+		}
+		journal.mu.Lock()
+		defer journal.mu.Unlock()
+		if len(journal.rows) != 1 || journal.rows[0].Approval != ApprovalOnSource {
+			t.Fatalf("remote approval = %+v", journal.rows)
+		}
+	})
+	t.Run("Should require local approval despite a source label", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		_, err := manager.Exec(t.Context(), ExecRequest{
+			WS: "workspace-a", Actor: testAgentActor(), Command: "pwd", Approval: ApprovalOnSource,
+		})
+		if !errors.Is(err, ErrApprovalRequired) || starter.starts.Load() != 0 {
+			t.Fatalf("local approval = %v, starts = %d", err, starter.starts.Load())
 		}
 	})
 	t.Run("Should preserve an irreversible policy denial instead of requesting approval", func(t *testing.T) {

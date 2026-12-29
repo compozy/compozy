@@ -57627,6 +57627,7 @@
             "enum": [
               "approved_once",
               "approved_always",
+              "approved_on_source",
               "allowlisted",
               "human",
               "none"

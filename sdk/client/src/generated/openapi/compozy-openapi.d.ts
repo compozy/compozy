@@ -27230,7 +27230,13 @@ export interface components {
     TerminalCommandRowPayload: {
       actor: components["schemas"]["TerminalCommandActorPayload"];
       /** @enum {string} */
-      approval: "approved_once" | "approved_always" | "allowlisted" | "human" | "none";
+      approval:
+        | "approved_once"
+        | "approved_always"
+        | "approved_on_source"
+        | "allowlisted"
+        | "human"
+        | "none";
       argv_digest?: string | null;
       command: string;
       command_id: string;

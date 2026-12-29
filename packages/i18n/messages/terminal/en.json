@@ -22,6 +22,7 @@
     "terminal_answered_byyou": "Answered{byYou}",
     "terminal_any_agent": "any agent",
     "terminal_approved_by_you": "approved by you",
+    "terminal_approved_on_source": "approved on the source computer",
     "terminal_approved_once": "approved once",
     "terminal_back_to_terminal": "Back to terminal",
     "terminal_by_you": " by you",

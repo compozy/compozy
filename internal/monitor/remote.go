@@ -28,14 +28,18 @@ type SessionState struct {
 }
 
 type TerminalCondition struct {
-	ID      string `json:"id"`
-	Pattern string `json:"pattern,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	ProfileID   string `json:"profile_id,omitempty"`
+	ID          string `json:"id"`
+	Pattern     string `json:"pattern,omitempty"`
 }
 
 type TerminalState struct {
-	Reason   string `json:"reason"`
-	ExitCode *int   `json:"exit_code,omitempty"`
-	Output   string `json:"output,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	ProfileID   string `json:"profile_id,omitempty"`
+	Reason      string `json:"reason"`
+	ExitCode    *int   `json:"exit_code,omitempty"`
+	Output      string `json:"output,omitempty"`
 }
 
 type remoteSnapshot struct {
@@ -61,7 +65,12 @@ func WithRemoteReader(reader RemoteReader) Option {
 }
 
 func (spec Spec) condition() TerminalCondition {
-	return TerminalCondition{ID: spec.TerminalID, Pattern: spec.Pattern}
+	target := TerminalCondition{ID: spec.TerminalID, Pattern: spec.Pattern}
+	if len(spec.TargetScopes) == 1 {
+		target.WorkspaceID = spec.TargetScopes[0].WorkspaceID
+		target.ProfileID = spec.TargetScopes[0].ProfileID
+	}
+	return target
 }
 
 func (s *Service) prepareRemote(ctx context.Context, spec *Spec) (Watch, error) {
@@ -73,6 +82,7 @@ func (s *Service) prepareRemote(ctx context.Context, spec *Spec) (Watch, error) 
 	var first remoteSnapshot
 	var err error
 	if spec.Kind == KindTerminal {
+		spec.TargetScopes = nil
 		first.terminals, err = s.remote.read.TerminalStates(
 			readCtx,
 			spec.ComputerID,
@@ -82,12 +92,15 @@ func (s *Service) prepareRemote(ctx context.Context, spec *Spec) (Watch, error) 
 		if err != nil {
 			return nil, err
 		}
-		switch first.terminals[spec.condition()].Reason {
-		case ReasonTerminalFailed:
+		state := first.terminals[spec.condition()]
+		if state.Reason == ReasonTerminalFailed {
 			return nil, ErrNotFound
-		case "", TargetStateUnknown:
+		}
+		if state.Reason == "" || state.Reason == TargetStateUnknown || state.ProfileID == "" {
 			return nil, errors.New("monitor: cannot read the terminal")
 		}
+		spec.TargetScopes = []TargetScope{{WorkspaceID: state.WorkspaceID, ProfileID: state.ProfileID}}
+		first.terminals = map[TerminalCondition]TerminalState{spec.condition(): state}
 	} else {
 		first.sessions, err = s.remote.read.SessionStates(readCtx, spec.ComputerID, spec.Targets, true)
 		if err != nil {

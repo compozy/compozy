@@ -4697,6 +4697,7 @@ func TestServiceSessionMonitorsAcrossRestart(t *testing.T) {
 
 // The test clock advances only after synctest.Wait has synchronized all readers.
 type remoteWatchFixture struct {
+	conditions                  []TerminalCondition
 	session                     SessionState
 	terminal                    TerminalState
 	failure                     error
@@ -4729,6 +4730,7 @@ func (f *remoteWatchFixture) TerminalStates(
 ) (map[TerminalCondition]TerminalState, error) {
 	if !initial {
 		f.terminalReads++
+		f.conditions = slices.Clone(targets)
 	}
 	states := make(map[TerminalCondition]TerminalState, len(targets))
 	for _, target := range targets {
@@ -4759,12 +4761,35 @@ func newRemoteWatchService(t *testing.T, reader RemoteReader, store Store, waker
 }
 
 func TestServiceRemoteMonitors(t *testing.T) {
+	t.Run("Should reuse a terminal watch only in the original remote profile [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			reader := &remoteWatchFixture{terminal: TerminalState{Reason: "running", ProfileID: "first"}}
+			service := newRemoteWatchService(t, reader, nil, &recordingWaker{})
+			spec := terminalSpec("owner")
+			spec.ComputerID = "studio"
+			first, err := service.Create(t.Context(), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			reader.terminal.ProfileID = "second"
+			second, err := service.Create(t.Context(), spec)
+			if err != nil || second.Reused || first.ID == second.ID {
+				t.Fatalf("second profile = %+v, %v", second, err)
+			}
+		})
+	})
 	t.Run("Should wake on a remote match and a deleted session after reconnect [UT-012]", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			reader := &remoteWatchFixture{
-				session:  SessionState{State: "running"},
-				terminal: TerminalState{Reason: "still_running"},
+				session: SessionState{State: "running"},
+				terminal: TerminalState{
+					ProfileID:   "remote-profile",
+					WorkspaceID: "remote-project",
+					Reason:      "still_running",
+				},
 			}
 			waker := &recordingWaker{}
 			service := newRemoteWatchService(t, reader, nil, waker)
@@ -4816,7 +4841,7 @@ func TestServiceRemoteMonitors(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			reader := &remoteWatchFixture{
 				session:  SessionState{State: "running"},
-				terminal: TerminalState{Reason: "running"},
+				terminal: TerminalState{ProfileID: "remote-profile", WorkspaceID: "remote-project", Reason: "running"},
 			}
 			waker := &recordingWaker{}
 			service := newRemoteWatchService(t, reader, nil, waker)
@@ -4861,8 +4886,12 @@ func TestServiceRemoteMonitors(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				reader := &remoteWatchFixture{
-					session:  SessionState{State: "running"},
-					terminal: TerminalState{Reason: "running"},
+					session: SessionState{State: "running"},
+					terminal: TerminalState{
+						ProfileID:   "remote-profile",
+						WorkspaceID: "remote-project",
+						Reason:      "running",
+					},
 				}
 				service := newRemoteWatchService(t, reader, nil, &recordingWaker{})
 				for _, spec := range []Spec{sessionSpec("owner", "owner"), terminalSpec("owner")} {
@@ -4902,8 +4931,12 @@ func TestServiceRemoteMonitors(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				reader := &remoteWatchFixture{
-					session:  SessionState{State: TargetStateIdle, SettledRevision: 7},
-					terminal: TerminalState{Reason: "running"},
+					session: SessionState{State: TargetStateIdle, SettledRevision: 7},
+					terminal: TerminalState{
+						ProfileID:   "remote-profile",
+						WorkspaceID: "remote-project",
+						Reason:      "running",
+					},
 				}
 				store, waker := newMemoryStore(), &recordingWaker{}
 				before := newRemoteWatchService(t, reader, store, waker)
@@ -4930,6 +4963,15 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				synctest.Wait()
 				if len(waker.notifications()) != 0 || len(after.List("owner")) != 2 {
 					t.Fatalf("recovery=%+v", after.List("owner"))
+				}
+				if len(reader.conditions) != 1 || reader.conditions[0].ProfileID != "remote-profile" ||
+					reader.conditions[0].WorkspaceID != "remote-project" {
+					t.Fatalf("recovered terminal condition = %+v", reader.conditions)
+				}
+				spec := terminalSpec("owner")
+				spec.ComputerID = "studio"
+				if duplicate, err := after.Create(t.Context(), spec); err != nil || !duplicate.Reused {
+					t.Fatalf("recovered duplicate = %+v, %v", duplicate, err)
 				}
 				reader.terminal.Reason = ReasonTerminalFailed
 				reader.session.SettledRevision++

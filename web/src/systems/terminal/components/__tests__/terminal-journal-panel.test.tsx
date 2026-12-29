@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -378,12 +379,14 @@ describe("TerminalJournalPanel", () => {
     const entry = {
       ...JOURNAL_FIXTURES[0]!,
       command_id: "cmd-remote",
+      approval: "approved_on_source" as const,
       terminal_id: REMOTE_AGENT_TERMINAL.id,
       actor: { kind: "remote_agent" as const, id: "release-lead" },
     };
     const typed = {
       ...entry,
       command_id: "cmd-typed",
+      approval: "human" as const,
       actor: { kind: "human" as const, id: "marina" },
     };
     renderPanel({ entries: [entry, typed], terminals: [REMOTE_AGENT_TERMINAL] });
@@ -393,6 +396,15 @@ describe("TerminalJournalPanel", () => {
       within(screen.getByTestId("terminal-journal-row-cmd-typed")).getByText("marina")
     ).toBeInTheDocument();
     await userEvent.click(row);
+    const detail = screen.getByTestId("terminal-journal-detail");
+    const previous = getLocalePreference();
+    try {
+      expect(detail).toHaveTextContent("approved on the source computer");
+      act(() => setLocalePreference("pt-BR"));
+      expect(detail).toHaveTextContent("aprovado no computador de origem");
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
     expect(screen.getByTestId("terminal-journal-opened-by")).toHaveTextContent(
       "release-lead on Mac Studio"
     );

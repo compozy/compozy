@@ -48,6 +48,7 @@ type TerminalCommandApproval string
 const (
 	TerminalCommandApprovalOnce        TerminalCommandApproval = "approved_once"
 	TerminalCommandApprovalAlways      TerminalCommandApproval = "approved_always"
+	TerminalCommandApprovalSource      TerminalCommandApproval = "approved_on_source"
 	TerminalCommandApprovalAllowlisted TerminalCommandApproval = "allowlisted"
 	TerminalCommandApprovalHuman       TerminalCommandApproval = "human"
 	TerminalCommandApprovalNone        TerminalCommandApproval = "none"
@@ -57,6 +58,7 @@ func TerminalCommandApprovalValues() []string {
 	return []string{
 		string(TerminalCommandApprovalOnce),
 		string(TerminalCommandApprovalAlways),
+		string(TerminalCommandApprovalSource),
 		string(TerminalCommandApprovalAllowlisted),
 		string(TerminalCommandApprovalHuman),
 		string(TerminalCommandApprovalNone),

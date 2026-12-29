@@ -363,7 +363,11 @@ func terminalKey(spec Spec) string {
 		return ""
 	}
 	if spec.ComputerID != "" {
-		return "remote\x00" + spec.ComputerID + "\x00" + spec.TerminalID
+		target := spec.condition()
+		return strings.Join(
+			[]string{"remote", spec.ComputerID, target.WorkspaceID, target.ProfileID, target.ID},
+			"\x00",
+		)
 	}
 	return "local\x00" + spec.WorkspaceID + "\x00" + spec.ProfileID + "\x00" + spec.TerminalID
 }

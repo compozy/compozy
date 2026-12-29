@@ -46,10 +46,11 @@ func (n *daemonNativeTools) nativeTerminalContext(
 	if err != nil {
 		return nil, terminalpkg.Actor{}, "", err
 	}
-	workspaceID, err := n.terminalDestination(ctx, manager, scope, req, target)
+	destination, err := n.terminalDestination(ctx, manager, scope, req, target)
 	if err != nil {
 		return nil, terminalpkg.Actor{}, "", err
 	}
+	workspaceID, profileID := destination.WorkspaceID, destination.ProfileID
 	if workspaceID == "" {
 		return nil, terminalpkg.Actor{}, "", &terminalpkg.Error{
 			Code:    terminalpkg.ErrorCodeRequiresWorkspace,
@@ -206,24 +207,26 @@ type nativeTerminalTarget struct {
 	id        terminalpkg.ID
 }
 
-type terminalWorkspaceResolver interface {
-	TerminalWorkspace(string, terminalpkg.ID) (string, bool)
+type terminalDestinationResolver interface {
+	TerminalDestination(terminalpkg.ID) (terminalpkg.Destination, bool)
 }
 
-// The input binder authorizes explicit selectors. Calls by ID have no workspace field.
+// The API binds remote calls. Only local ID calls still need an owner lookup.
 func (n *daemonNativeTools) terminalDestination(
 	ctx context.Context,
 	manager terminalpkg.Manager,
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 	target nativeTerminalTarget,
-) (string, error) {
-	current := strings.TrimSpace(scope.WorkspaceID)
+) (terminalpkg.Destination, error) {
+	current := terminalpkg.Destination{
+		WorkspaceID: strings.TrimSpace(scope.WorkspaceID),
+		ProfileID:   strings.TrimSpace(scope.ProfileID),
+	}
 	if target.id == "" {
 		if workspaceID := strings.TrimSpace(target.workspace); workspaceID != "" {
-			return workspaceID, nil
-		}
-		if scope.RemoteCaller != nil {
+			current.WorkspaceID = workspaceID
+		} else if scope.RemoteCaller != nil {
 			err := toolspkg.NewToolError(
 				toolspkg.ErrorCodeInvalidInput,
 				req.ToolID,
@@ -232,24 +235,33 @@ func (n *daemonNativeTools) terminalDestination(
 				toolspkg.ReasonSchemaInvalid,
 			)
 			err.PublicMessage = err.Message
-			return "", err
+			return current, err
 		}
 		return current, nil
 	}
-	// The dispatcher binds a verified remote call to its authorized destination.
 	if scope.RemoteCaller != nil {
+		if current.WorkspaceID == "" {
+			current.WorkspaceID = workspaceaccess.UserSelector
+		}
 		return current, nil
 	}
-	resolver, ok := manager.(terminalWorkspaceResolver)
+	resolver, ok := manager.(terminalDestinationResolver)
 	if !ok {
 		return current, nil
 	}
-	destination, found := resolver.TerminalWorkspace(scope.ProfileID, target.id)
-	if !found || destination == current {
-		return current, nil
+	owner, found := resolver.TerminalDestination(target.id)
+	if !found {
+		return current, &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeNotFound,
+			Message: terminalpkg.ErrNotFound.Error(),
+			Err:     terminalpkg.ErrNotFound,
+		}
 	}
-	if destination == "" {
-		destination = workspaceaccess.UserSelector
+	if owner.WorkspaceID == "" {
+		owner.WorkspaceID = workspaceaccess.UserSelector
+	}
+	if owner == current {
+		return owner, nil
 	}
 	binder := newNativeWorkspaceInputBinder(
 		n.deps.Workspaces,
@@ -259,17 +271,18 @@ func (n *daemonNativeTools) terminalDestination(
 	)
 	actor, _, err := binder.nativeWorkspaceAccessActor(ctx, scope)
 	if err != nil {
-		return "", errors.Join(nativeWorkspaceAccessDeniedError(req.ToolID), err)
+		return current, errors.Join(nativeWorkspaceAccessDeniedError(req.ToolID), err)
 	}
-	if err := binder.authorizeWorkspaceTarget(
+	_, err = binder.authorizeAccessTarget(
 		ctx,
 		scope,
 		terminalToolDescriptor(req.ToolID),
 		req,
 		actor,
-		destination,
-	); err != nil {
-		return "", err
-	}
-	return destination, nil
+		nativeAccessTarget{
+			ref:   workspaceaccess.ScopeTarget(owner.WorkspaceID, owner.ProfileID),
+			label: owner.WorkspaceID,
+		},
+	)
+	return owner, err
 }

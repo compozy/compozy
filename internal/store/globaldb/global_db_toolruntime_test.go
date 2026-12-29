@@ -404,6 +404,20 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, OwnerBinding: `{"turn_id":""}`, Version: 1,
 		OwnerCheckFailedAt: new(at.Add(time.Minute)),
 	}
+	t.Run("Should keep the remote terminal scope separate from the monitor owner", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		watch := active
+		watch.Monitor.ComputerID = "studio"
+		watch.Monitor.TargetScopes = []monitor.TargetScope{{WorkspaceID: "remote-project", ProfileID: "other-profile"}}
+		if err := db.SaveMonitor(t.Context(), watch); err != nil {
+			t.Fatal(err)
+		}
+		records, err := db.LoadMonitors(t.Context())
+		if err != nil || len(records) != 1 || !reflect.DeepEqual(records[0], watch) {
+			t.Fatalf("recovered monitor = %+v, %v", records, err)
+		}
+	})
 	t.Run("Should require a next-idle reader only until settlement", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

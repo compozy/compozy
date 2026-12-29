@@ -231,6 +231,58 @@ func TestDeriveSourceProfileFence(t *testing.T) {
 	}
 }
 
+func TestRemoteDeriveReceiptOwner(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []store.LineageKind{store.LineageKindContinue, store.LineageKindFork} {
+		t.Run("Should replay "+string(kind)+" only for the original sender after source deletion", func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			const key = "remote-retry"
+			caller := func(computer string) context.Context {
+				return WithToolActor(t.Context(), toolspkg.Scope{RemoteCaller: &toolspkg.RemoteCaller{
+					ComputerID: computer, SessionID: "sender", AgentName: "builder",
+				}})
+			}
+			derive := func(ctx context.Context) (DeriveResult, error) {
+				workspace, profile, err := h.manager.RemoteDeriveOwner(ctx, source.ID, key, kind)
+				if err != nil {
+					return DeriveResult{}, err
+				}
+				if workspace != h.workspaceID || profile != store.DefaultProfileID {
+					t.Fatalf("destination = %q, %q", workspace, profile)
+				}
+				if kind == store.LineageKindContinue {
+					opts := h.continueOpts(source, key)
+					opts.ProfileID, opts.SourceProfileID = profile, profile
+					return h.manager.ContinueSession(ctx, opts)
+				}
+				return h.manager.ForkSession(ctx, ForkSessionOpts{
+					SourceSessionID: source.ID, WorkspaceID: workspace, IdempotencyKey: key,
+					ProfileID: profile, SourceProfileID: profile,
+				})
+			}
+			first, err := derive(caller("studio"))
+			if err != nil || first.ChildSessionID == "" {
+				t.Fatalf("first derive = %+v, %v", first, err)
+			}
+			if err := h.manager.Stop(t.Context(), source.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Delete(t.Context(), source.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := derive(caller("other")); !errors.Is(err, ErrSessionNotFound) {
+				t.Fatalf("foreign sender = %v", err)
+			}
+			replay, err := derive(caller("studio"))
+			if err != nil || !replay.Replayed || replay.ChildSessionID != first.ChildSessionID {
+				t.Fatalf("replay = %+v, %v", replay, err)
+			}
+		})
+	}
+}
+
 type workerResumeCatalog struct {
 	*globaldb.GlobalDB
 	fail atomic.Bool

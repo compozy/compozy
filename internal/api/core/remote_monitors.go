@@ -11,7 +11,6 @@ import (
 
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/remotehost"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/terminal"
 )
 
@@ -67,7 +66,8 @@ func (h *BaseHandlers) RemoteMonitorSessions(c *gin.Context) {
 }
 
 type monitorTerminals interface {
-	PollMonitor(context.Context, string, terminal.ID, string) (*terminal.WaitResult, error)
+	terminalDestinationResolver
+	PollMonitor(context.Context, terminal.Destination, terminal.ID, string) (*terminal.WaitResult, error)
 }
 
 func (h *BaseHandlers) RemoteMonitorTerminals(c *gin.Context) {
@@ -100,7 +100,13 @@ func readTerminalState(
 	manager monitorTerminals,
 	target monitor.TerminalCondition,
 ) monitor.TerminalState {
-	result, err := manager.PollMonitor(ctx, store.DefaultProfileID, terminal.ID(target.ID), target.Pattern)
+	id := terminal.ID(target.ID)
+	owner, found := manager.TerminalDestination(id)
+	if !found ||
+		(target.ProfileID != "" && (target.ProfileID != owner.ProfileID || target.WorkspaceID != owner.WorkspaceID)) {
+		return monitor.TerminalState{Reason: monitor.ReasonTerminalFailed}
+	}
+	result, err := manager.PollMonitor(ctx, owner, id, target.Pattern)
 	if errors.Is(err, terminal.ErrNotFound) || errors.Is(err, terminal.ErrExpired) {
 		return monitor.TerminalState{Reason: monitor.ReasonTerminalFailed}
 	}
@@ -110,6 +116,7 @@ func readTerminalState(
 	const tailBytes = 4 << 10
 	output := result.Screen[max(0, len(result.Screen)-tailBytes):]
 	return monitor.TerminalState{
+		WorkspaceID: owner.WorkspaceID, ProfileID: owner.ProfileID,
 		Reason:   result.Reason,
 		ExitCode: result.ExitCode,
 		Output:   strings.ToValidUTF8(output, "�"),

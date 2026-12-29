@@ -54,7 +54,7 @@ const terminalDetectedBySchema = closedGeneratedEnum<
 >()(["exact", "marker", "idle"]);
 const terminalApprovalSchema = closedGeneratedEnum<
   TerminalJournalResponse["entries"][number]["approval"]
->()(["approved_once", "approved_always", "allowlisted", "human", "none"]);
+>()(["approved_once", "approved_always", "approved_on_source", "allowlisted", "human", "none"]);
 const terminalRecordingStateSchema = closedGeneratedEnum<
   TerminalRecordingResponse["recording"]["state"]
 >()(["recording", "saved"]);

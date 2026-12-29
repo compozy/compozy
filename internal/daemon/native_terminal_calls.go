@@ -119,6 +119,11 @@ func (n *daemonNativeTools) authorizeNativeTerminalExec(
 	if classification.Verdict == terminalpkg.CommandVerdictAllowlisted {
 		return "allowlisted", nil
 	}
+	if strings.TrimSpace(req.ApprovalLabel) == terminalpkg.ApprovalOnSource &&
+		(scope.RemoteCaller == nil || scope.RemoteCaller.VerifiedAt.IsZero()) {
+		req.ApprovalGranted = false
+		req.ApprovalLabel = ""
+	}
 	if req.ApprovalGranted {
 		if label := strings.TrimSpace(req.ApprovalLabel); label != "" {
 			return label, nil

@@ -75,6 +75,32 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		),
 		ReadOnly: true,
 	}
+	t.Run("Should bind the remote User destination without reading a deleted source [UT-021]", func(t *testing.T) {
+		t.Parallel()
+		binder := newNativeWorkspaceInputBinder(nil, nil, nil, nil)
+		scope := toolspkg.Scope{
+			Operator:     true,
+			ProfileID:    "p-y",
+			RemoteCaller: &toolspkg.RemoteCaller{SessionID: "sender"},
+		}
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork} {
+			descriptor := statusDescriptor
+			descriptor.ID = id
+			bound, err := binder.BindCallInput(
+				t.Context(),
+				scope,
+				descriptor,
+				json.RawMessage(`{"session_id":"sess-user"}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var input map[string]string
+			if err := json.Unmarshal(bound, &input); err != nil || input["workspace"] != workspaceaccess.UserSelector {
+				t.Fatalf("bound %s = %s, %v", id, bound, err)
+			}
+		}
+	})
 	actorScope := toolspkg.Scope{SessionID: "sess-actor", WorkspaceID: homeWorkspace, AgentName: "coder"}
 	sessionsFor := func(mode workspaceaccess.Mode) *apitest.StubSessionManager {
 		return &apitest.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {

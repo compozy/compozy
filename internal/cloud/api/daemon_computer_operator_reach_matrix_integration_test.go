@@ -170,7 +170,8 @@ func TestDaemonComputerAgentTerminal(t *testing.T) {
 			journal.expect(t, http.StatusOK, "entries")
 			for _, row := range authJSON[contract.TerminalJournalResponse](t, journal).Entries {
 				if row.ID == result.CommandID && row.TerminalID != nil && *row.TerminalID == *result.TerminalID {
-					return row.Actor.Kind == "remote_agent" && row.Actor.ID == agent &&
+					return row.Approval == contract.TerminalCommandApprovalSource &&
+						row.Actor.Kind == "remote_agent" && row.Actor.ID == agent &&
 						row.Actor.ComputerID == string(b.sourceID)
 				}
 			}

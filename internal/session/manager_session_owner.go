@@ -3,7 +3,9 @@ package session
 import (
 	"context"
 	"errors"
+	"strings"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -50,4 +52,36 @@ func (m *Manager) resolveStoredSessionOwner(
 		return store.SessionDBOwner{}, err
 	}
 	return catalogOwner.DatabaseOwner, nil
+}
+
+// RemoteDeriveOwner never repairs an inactive source or replays the receipt before authorization.
+func (m *Manager) RemoteDeriveOwner(
+	ctx context.Context, sourceID, key string, kind store.LineageKind,
+) (string, string, error) {
+	sender := remoteSenderKey(ctx)
+	if sender == "" || !kind.Derived() {
+		return "", "", ErrSessionNotFound
+	}
+	meta, err := m.readSessionMetaReadOnly(ctx, sourceID)
+	if err == nil {
+		if meta.ID != sourceID || normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser {
+			return "", "", ErrSessionNotFound
+		}
+		return meta.WorkspaceID, meta.ProfileID, nil
+	}
+	if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, store.ErrSessionNotFound) {
+		return "", "", err
+	}
+	reader, ok := m.creationStore.(interface {
+		SessionDerivationOwner(context.Context, string, string, store.LineageKind) (string, string, error)
+	})
+	key = strings.TrimSpace(key)
+	if !ok || key == "" {
+		return "", "", ErrSessionNotFound
+	}
+	workspaceID, profileID, err := reader.SessionDerivationOwner(ctx, sourceID, remoteproto.RemoteID(sender, key), kind)
+	if errors.Is(err, store.ErrSessionNotFound) {
+		return "", "", ErrSessionNotFound
+	}
+	return workspaceID, profileID, err
 }
