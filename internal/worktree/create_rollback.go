@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/procutil"
 )
 
 // logErrorKey names the structured log attribute carrying the primary cause.
@@ -109,7 +110,26 @@ func (s *Service) rollbackCheckout(ctx context.Context, root, commonDir string, 
 	if item.State == StatePending {
 		forces = 2
 	}
-	return s.removeCreatedCheckout(ctx, root, commonDir, item.Path, forces)
+	removeErr := s.removeCreatedCheckout(ctx, root, commonDir, item.Path, forces)
+	if removeErr == nil || item.PendingPhase != PhaseCheckout || errors.Is(removeErr, procutil.ErrCommandNotReaped) {
+		return removeErr
+	}
+	if _, err := os.Lstat(item.Path); err != nil {
+		return removeErr
+	}
+	entries, err := s.readWorktreeList(ctx, root, commonDir)
+	if err != nil {
+		return errors.Join(removeErr, err)
+	}
+	for _, entry := range entries {
+		if canonicalComparablePath(entry.Path) == item.Path || (item.CreatedBranch && entry.Branch == item.Branch) {
+			return removeErr
+		}
+	}
+	if err := s.removePartialCheckout(ctx, root, commonDir, item); err != nil {
+		return errors.Join(err, removeErr)
+	}
+	return nil
 }
 
 // removeCreatedCheckout runs `git worktree remove` with the given number of
@@ -186,8 +206,12 @@ func dropCheckoutAdminEntries(commonDir, path string) error {
 }
 
 func adminEntryNamedFor(name, base string) bool {
+	return adminEntryWithSuffix(name, base) || adminEntryWithSuffix(name, gitAdminBasename(base))
+}
+
+func adminEntryWithSuffix(name, base string) bool {
 	suffix, ok := strings.CutPrefix(name, base)
-	if !ok {
+	if !ok || base == "" {
 		return false
 	}
 	for _, r := range suffix {
@@ -196,6 +220,30 @@ func adminEntryNamedFor(name, base string) bool {
 		}
 	}
 	return true
+}
+
+// New Git versions sanitize the basename as a ref component before adding a numeric suffix.
+func gitAdminBasename(base string) string {
+	name := make([]byte, 0, len(base))
+	for i := range len(base) {
+		ch := base[i]
+		switch {
+		case ch <= ' ' || ch == 0x7f || strings.ContainsRune(":?[\\^~*", rune(ch)):
+			ch = '-'
+		case ch == '.' && i == 0:
+			ch = '-'
+		case ch == '.' && i > 0 && base[i-1] == '.':
+			continue
+		case ch == '{' && i > 0 && base[i-1] == '@':
+			name[len(name)-1] = '-'
+		}
+		name = append(name, ch)
+	}
+	sanitized := string(name)
+	for strings.HasSuffix(sanitized, ".lock") {
+		sanitized = strings.TrimSuffix(sanitized, ".lock")
+	}
+	return sanitized
 }
 
 // recordCreateFailure keeps a failed creation visible as a failed row with its
