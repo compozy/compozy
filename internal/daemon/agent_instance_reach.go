@@ -25,7 +25,7 @@ func (r instanceWorkspaceReach) AuthorizeInstanceWorkspace(
 	if actor.Kind == workspaceaccess.ActorRemoteAgent && actor.InstanceControl {
 		actor.Operator = true
 	}
-	decision, err := r.policy.Authorize(ctx, workspaceaccess.Request{
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, r.policy, &workspaceaccess.Request{
 		Actor:  actor,
 		Target: workspaceaccess.ScopeTarget(workspaceID, profileID),
 		Seam:   workspaceaccess.SeamSpawn,

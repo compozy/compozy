@@ -15,6 +15,8 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
@@ -1059,6 +1061,203 @@ func TestReachWaiters(t *testing.T) {
 					t.Fatal("answer crossed places")
 				}
 			})
+		})
+	}
+}
+
+func newAllowOnceRegistry(
+	t *testing.T,
+	deps *daemonNativeToolsDeps,
+) (*toolspkg.RuntimeRegistry, *recordingPermissionRequester) {
+	t.Helper()
+	requester := selectedPermissionRequester(workspaceAccessAllowOnceID)
+	ask := func() sessionPermissionRequester { return requester }
+	deps.Workspaces = nativeTestWorkspaceService(t)
+	deps.WorkspaceAccessPrompter = newWorkspaceAccessPromptBridge(
+		ask,
+		time.Minute,
+		newWorkspaceAccessConsentCache(),
+		nil,
+		nil,
+	)
+	inputs := nativeApproveAllPolicyInputs()
+	inputs.SystemPermissionMode = toolspkg.PermissionModeApproveReads
+	return newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+		t,
+		deps,
+		toolspkg.NewStaticPolicyInputResolver(inputs),
+		deps.WorkspaceAccess,
+		toolspkg.WithApprovalBridge(newToolApprovalBridge(ask, time.Minute, nil, nil, nil)),
+	), requester
+}
+
+func TestDispatchPlaceIsolation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should check other places, other sessions and direct calls against policy", func(t *testing.T) {
+		t.Parallel()
+		ctx := workspaceaccess.WithDispatch(t.Context())
+		target := workspaceaccess.ScopeTarget("project", "profile")
+		actor := workspaceaccess.ActorRef{SessionID: "actor", Kind: workspaceaccess.ActorAgentSession}
+		policy := &recordingNativeWorkspaceAccessPolicy{}
+		reach := instanceWorkspaceReach{policy: policy}
+		workspaceaccess.RecordDispatchDecision(
+			ctx,
+			actor.SessionID,
+			target,
+			workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceToolConsent},
+		)
+		if err := reach.AuthorizeInstanceWorkspace(ctx, actor, target.WorkspaceID, target.ProfileID); err != nil {
+			t.Fatal(err)
+		}
+		if policy.calls != 0 {
+			t.Fatalf("policy calls = %d", policy.calls)
+		}
+		for _, tc := range []struct {
+			ctx                         context.Context
+			session, workspace, profile string
+		}{
+			{ctx, actor.SessionID, "other", target.ProfileID},
+			{ctx, actor.SessionID, target.WorkspaceID, "other"},
+			{ctx, "other", target.WorkspaceID, target.ProfileID},
+			{workspaceaccess.WithDispatch(ctx), actor.SessionID, target.WorkspaceID, target.ProfileID},
+			{t.Context(), actor.SessionID, target.WorkspaceID, target.ProfileID},
+		} {
+			actor.SessionID = tc.session
+			err := reach.AuthorizeInstanceWorkspace(tc.ctx, actor, tc.workspace, tc.profile)
+			if !errors.Is(err, agentinstance.ErrWorkspaceAccessDenied) {
+				t.Fatalf("unexpected decision for %s in %s/%s: %v", tc.session, tc.workspace, tc.profile, err)
+			}
+		}
+		if policy.calls != 5 {
+			t.Fatalf("policy calls = %d", policy.calls)
+		}
+	})
+}
+
+func TestAllowOnceInstanceDispatch(t *testing.T) {
+	t.Parallel()
+	const home = "ws_0000000000000001"
+	scope := toolspkg.Scope{
+		SessionID:   "caller",
+		AgentName:   "coder",
+		WorkspaceID: home,
+		ProfileID:   store.DefaultProfileID,
+	}
+	t.Run("Should pause the approved instance and ask again on the next call", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		repo := openDaemonTestGlobalDB(t).Instances()
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         scope.ProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			10,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := agentinstance.NewService(
+			agentinstance.WithStore(repo),
+			agentinstance.WithAdmission(&instanceAdmission{}),
+			agentinstance.WithActiveLimit(10),
+			agentinstance.WithMainSessions(instanceMainSessions{}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions := nativeTestSessionManager(home)
+		status := sessions.StatusFn
+		sessions.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+			info, err := status(ctx, id)
+			if info != nil {
+				info.EffectivePermissions = string(workspaceaccess.ModeApproveReads)
+			}
+			return info, err
+		}
+		policy := testReachPolicy(t, sessions)
+		api := &core.AgentInstanceAPI{Store: repo, Service: service, Authority: agentinstance.Authority{Access: policy}}
+		registry, requester := newAllowOnceRegistry(t, &daemonNativeToolsDeps{
+			Sessions: sessions, WorkspaceAccess: policy, AgentInstances: func() *core.AgentInstanceAPI { return api },
+		})
+		call := toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentInstancePause,
+			Input:  json.RawMessage(`{"workspace":"@user","agent":"coder"}`),
+		}
+		for i := range 2 {
+			if _, err := registry.Call(ctx, scope, call); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.Get(ctx, instance.ID)
+			if err != nil || got.PauseReason != "agent" || len(requester.requests) != i+1 {
+				t.Fatalf("pause=%+v prompts=%d error=%v", got, len(requester.requests), err)
+			}
+		}
+	})
+}
+
+func TestAllowOnceMessageDispatch(t *testing.T) {
+	t.Parallel()
+	const home = "ws_0000000000000001"
+	const other = "ws_0000000000000002"
+	scope := toolspkg.Scope{
+		SessionID:   "caller",
+		AgentName:   "coder",
+		WorkspaceID: home,
+		ProfileID:   store.DefaultProfileID,
+	}
+	for _, tc := range []struct {
+		name, input string
+		all         bool
+	}{
+		{"Should show the approved workspace receipts once", `{"workspace":"` + other + `","limit":1}`, false},
+		{"Should show the approved profile receipts once", `{"scope":"all","limit":1}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &messageCatalogManager{
+				StubSessionManager: nativeTestSessionManager(home),
+				receipt: store.SessionMessageReceipt{
+					Seq:                 1,
+					ItemID:              store.SessionMessageReceiptID("msg:target:question"),
+					Kind:                "message",
+					CreatedAt:           time.Now().UTC(),
+					ReceiverSessionID:   "target",
+					ReceiverWorkspaceID: other,
+					SenderKind:          acp.PromptOriginKindSession,
+					SenderSessionID:     "hidden",
+					SenderWorkspaceID:   "ws_0000000000000003",
+				},
+			}
+			if !tc.all {
+				manager.workspace = other
+			}
+			policy := &recordingNativeWorkspaceAccessPolicy{
+				decision: workspaceaccess.Decision{PromptEligible: true, Denial: workspaceaccess.DenialConsentRequired},
+			}
+			registry, requester := newAllowOnceRegistry(
+				t,
+				&daemonNativeToolsDeps{Sessions: manager, WorkspaceAccess: policy},
+			)
+			call := toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionMessages, Input: json.RawMessage(tc.input)}
+			for i := range 2 {
+				result, err := registry.Call(t.Context(), scope, call)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got contract.SessionMessagesResponse
+				if err := json.Unmarshal(result.Structured, &got); err != nil {
+					t.Fatal(err)
+				}
+				if len(requester.requests) != i+1 || len(got.Messages) != 1 ||
+					got.Messages[0].ID != manager.receipt.ItemID ||
+					!got.Messages[0].From.Hidden {
+					t.Fatalf("prompts=%d receipts=%s", len(requester.requests), result.Structured)
+				}
+			}
 		})
 	}
 }

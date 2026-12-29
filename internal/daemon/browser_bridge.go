@@ -230,7 +230,7 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 	if s.accessPolicy == nil {
 		return denied
 	}
-	decision, err := s.accessPolicy.Authorize(ctx, workspaceaccess.Request{
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, s.accessPolicy, &workspaceaccess.Request{
 		Actor: workspaceaccess.ActorRef{
 			Kind:        workspaceaccess.ActorAgentSession,
 			SessionID:   a.ID,

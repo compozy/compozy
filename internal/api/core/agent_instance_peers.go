@@ -147,7 +147,7 @@ func (api *AgentInstanceAPI) mayReadInstance(
 		if access == nil {
 			return false, agentinstance.ErrForbidden
 		}
-		decision, err := access.Authorize(ctx, workspaceaccess.Request{
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, access, &workspaceaccess.Request{
 			Actor: actor, Target: workspaceaccess.ScopeTarget(row.WorkspaceID, row.ProfileID),
 			ReadOnly: true, Seam: seam,
 		})

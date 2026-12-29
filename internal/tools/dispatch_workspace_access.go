@@ -67,14 +67,17 @@ func (r *RuntimeRegistry) normalizeDispatchCallRequest(
 	if r == nil || r.workspaceAccess == nil {
 		return CallRequest{}, workspaceAccessDeniedError(req.ToolID)
 	}
+	actor := workspaceAccessActorFromScope(scope)
+	target := workspaceaccess.ScopeTarget(requestedWorkspaceID, scope.ProfileID)
 	decision, err := r.workspaceAccess.Authorize(ctx, workspaceaccess.Request{
-		Actor:  workspaceAccessActorFromScope(scope),
-		Target: workspaceaccess.ScopeTarget(requestedWorkspaceID, scope.ProfileID),
+		Actor:  actor,
+		Target: target,
 		Seam:   workspaceaccess.SeamTool,
 	})
 	if err != nil || !decision.Allowed {
 		return CallRequest{}, workspaceAccessDeniedError(req.ToolID)
 	}
+	workspaceaccess.RecordDispatchDecision(ctx, actor.SessionID, target, decision)
 	if !scope.Operator {
 		// The handler now runs against another workspace's data, so its result is redacted.
 		MarkOutsideCallerScope(ctx)

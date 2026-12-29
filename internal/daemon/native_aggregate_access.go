@@ -16,6 +16,12 @@ func nativeAggregateTool(id toolspkg.ToolID, input json.RawMessage) bool {
 		toolspkg.ToolIDWorkspaceFolderDelete, toolspkg.ToolIDWorkspaceFolderReorder, toolspkg.ToolIDWorkspaceMove,
 		toolspkg.ToolIDWorkspaceReorder, toolspkg.ToolIDSessionLabelManage:
 		return true
+	case toolspkg.ToolIDAgentInstanceList:
+		var selection struct {
+			AllWorkspaces bool `json:"all_workspaces"`
+			Peers         bool `json:"peers"`
+		}
+		return json.Unmarshal(input, &selection) == nil && selection.AllWorkspaces && !selection.Peers
 	case toolspkg.ToolIDSessionArchiveStopped, toolspkg.ToolIDSessionCleanup, toolspkg.ToolIDSessionMarkSeenBatch:
 		var selection struct {
 			AllWorkspaces bool `json:"all_workspaces"`
@@ -87,13 +93,7 @@ func (n *daemonNativeTools) aggregateDecision(
 		profile = info.ProfileID
 	}
 	target := aggregateTarget(id, profile, scope.AllProfiles)
-	if toolspkg.PlaceAuthorized(ctx, target.PlaceKey()) {
-		return workspaceaccess.Decision{Allowed: true}, nil
-	}
-	if n.deps.WorkspaceAccess == nil {
-		return workspaceaccess.Decision{}, nativeWorkspaceAccessDeniedError(id)
-	}
-	return n.deps.WorkspaceAccess.Authorize(ctx, workspaceaccess.Request{
+	return workspaceaccess.AuthorizeForCall(ctx, n.deps.WorkspaceAccess, &workspaceaccess.Request{
 		Actor: workspaceaccess.ActorRef{
 			Kind:        workspaceaccess.ActorAgentSession,
 			SessionID:   scope.SessionID,
@@ -102,7 +102,7 @@ func (n *daemonNativeTools) aggregateDecision(
 		},
 		Target:   target,
 		Seam:     workspaceaccess.SeamTool,
-		ReadOnly: id == toolspkg.ToolIDWorkspaceFolderList,
+		ReadOnly: id == toolspkg.ToolIDWorkspaceFolderList || id == toolspkg.ToolIDSessionMessages,
 	})
 }
 

@@ -45,7 +45,7 @@ func VisibleMonitorTargets(
 		}
 		allowed := false
 		if policy != nil {
-			decision, err := policy.Authorize(ctx, workspaceaccess.Request{
+			decision, err := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 				Actor: actor, Target: ref, ReadOnly: true, Seam: seam,
 			})
 			if err == nil {

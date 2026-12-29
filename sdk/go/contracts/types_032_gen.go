@@ -2,6 +2,12 @@
 
 package contracts
 
+type WorktreesGetParams struct {
+	LandingInvocationID string `json:"landing_invocation_id,omitempty"`
+	WorkspaceID         string `json:"workspace_id"`
+	WorktreeID          string `json:"worktree_id"`
+}
+
 type WorktreesGetResult struct {
 	ID             string `json:"id"`
 	Path           string `json:"path"`

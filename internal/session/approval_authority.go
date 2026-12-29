@@ -175,7 +175,7 @@ func authorizeWorkspaceApproval(ctx context.Context, actor, target *Info, access
 		}
 		return ErrApprovalOutsideLineage
 	}
-	decision, err := access.Authorize(ctx, workspaceaccess.Request{
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, access, &workspaceaccess.Request{
 		Actor: workspaceaccess.ActorRef{
 			Kind:        workspaceaccess.ActorAgentSession,
 			SessionID:   actor.ID,

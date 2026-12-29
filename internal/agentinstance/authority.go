@@ -291,10 +291,7 @@ func (a Authority) catalogActor(
 ) (workspaceaccess.ActorRef, error) {
 	if actor.Kind == workspaceaccess.ActorAgentSession && actor.ProfileID != "" &&
 		(actor.WorkspaceID != instance.WorkspaceID || actor.ProfileID != instance.ProfileID) {
-		if a.Access == nil {
-			return actor, ErrForbidden
-		}
-		decision, err := a.Access.Authorize(ctx, workspaceaccess.Request{
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, a.Access, &workspaceaccess.Request{
 			Actor:    actor,
 			Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
 			ReadOnly: true,

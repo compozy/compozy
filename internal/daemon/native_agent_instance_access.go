@@ -149,9 +149,8 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 		workspaceID = resolved.ID
 	}
 	if input.AllWorkspaces && !input.Peers && !scope.Operator {
-		decision, err := n.deps.WorkspaceAccess.Authorize(
-			ctx,
-			workspaceaccess.Request{
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, n.deps.WorkspaceAccess,
+			&workspaceaccess.Request{
 				Actor: actor,
 				Target: workspaceaccess.TargetRef{
 					Kind: workspaceaccess.TargetAggregate, Surface: "agent instances",
@@ -220,9 +219,8 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 		if n.deps.WorkspaceAccess == nil {
 			return agentinstance.ErrForbidden
 		}
-		decision, accessErr := n.deps.WorkspaceAccess.Authorize(
-			ctx,
-			workspaceaccess.Request{
+		decision, accessErr := workspaceaccess.AuthorizeForCall(ctx, n.deps.WorkspaceAccess,
+			&workspaceaccess.Request{
 				Actor:    actor,
 				Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
 				ReadOnly: nativeInstanceReadOnly(verb, action),

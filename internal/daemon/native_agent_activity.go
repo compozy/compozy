@@ -44,9 +44,8 @@ func (n *daemonNativeTools) nativeAgentActivity(
 		if n.deps.WorkspaceAccess == nil {
 			return toolspkg.ToolResult{}, agentinstance.ErrForbidden
 		}
-		decision, err := n.deps.WorkspaceAccess.Authorize(
-			ctx,
-			workspaceaccess.Request{
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, n.deps.WorkspaceAccess,
+			&workspaceaccess.Request{
 				Actor:    actor,
 				Target:   workspaceaccess.ScopeTarget(workspaceID, scope.ProfileID),
 				ReadOnly: true,

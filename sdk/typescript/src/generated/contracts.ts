@@ -7020,7 +7020,19 @@ export interface ToolCallPatch {
   tool_input?: JSONValue;
 }
 
+export interface ToolRemoteCaller {
+  kind: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  workspace_id?: string;
+  profile_id?: string;
+  agent_name?: string;
+  title?: string;
+}
+
 export interface ToolCallRef {
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7049,6 +7061,7 @@ export interface ToolPostCallPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7089,6 +7102,7 @@ export interface ToolPostErrorPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7120,6 +7134,7 @@ export interface ToolPreCallPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;

@@ -17,9 +17,10 @@ const senderComputer = "computer"
 // SessionMessageViewer shares the attribution rules for messages and session creators.
 // Only a single page can reuse decisions. Each stream event checks access again.
 type SessionMessageViewer struct {
-	Actor  workspaceaccess.ActorRef
-	Policy workspaceaccess.Policy
-	access map[workspaceaccess.TargetRef]bool
+	Actor              workspaceaccess.ActorRef
+	Policy             workspaceaccess.Policy
+	access             map[workspaceaccess.TargetRef]bool
+	aggregateReceivers bool
 }
 
 func (v SessionMessageViewer) readable(ctx context.Context, workspace, profile string) bool {
@@ -83,7 +84,9 @@ func (v SessionMessageViewer) project(
 	r *store.SessionMessageReceipt,
 	profile string,
 ) (contract.SessionMessagePayload, bool) {
-	if !v.readable(ctx, r.ReceiverWorkspaceID, profile) {
+	receiver := workspaceaccess.ScopeTarget(r.ReceiverWorkspaceID, profile)
+	if !v.aggregateReceivers && !workspaceaccess.DispatchDecision(ctx, v.Actor.SessionID, receiver).Allowed &&
+		!v.readable(ctx, r.ReceiverWorkspaceID, profile) {
 		return contract.SessionMessagePayload{}, false
 	}
 	item := contract.SessionMessagePayload{

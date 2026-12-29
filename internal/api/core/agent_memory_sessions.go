@@ -128,7 +128,7 @@ func authorizeMemoryTranscript(
 	if workspaceID == "" {
 		workspaceID = workspaceaccess.UserSelector
 	}
-	decision, err := policy.Authorize(ctx, workspaceaccess.Request{
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 		Actor:    actor,
 		Target:   workspaceaccess.ScopeTarget(workspaceID, profileID),
 		ReadOnly: true,

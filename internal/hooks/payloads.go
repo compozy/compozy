@@ -91,14 +91,27 @@ type ContextBlock struct {
 	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
+// ToolRemoteCaller contains only the public origin of a verified remote call.
+type ToolRemoteCaller struct {
+	Kind         string `json:"kind"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
 // ToolCallRef identifies a tool invocation in hook payloads.
 type ToolCallRef struct {
-	ComputerID       string `json:"computer_id,omitempty"`
-	ToolCallID       string `json:"tool_call_id,omitempty"`
-	ToolID           string `json:"tool_id,omitempty"`
-	ReadOnly         bool   `json:"read_only,omitempty"`
-	HasResultViews   bool   `json:"has_result_views,omitempty"`
-	PinnedResultView string `json:"pinned_result_view,omitempty"`
+	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
+	ComputerID       string            `json:"computer_id,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+	ToolID           string            `json:"tool_id,omitempty"`
+	ReadOnly         bool              `json:"read_only,omitempty"`
+	HasResultViews   bool              `json:"has_result_views,omitempty"`
+	PinnedResultView string            `json:"pinned_result_view,omitempty"`
 }
 
 // ToolLocation captures one path-scoped tool location.

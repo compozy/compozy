@@ -104,6 +104,11 @@ func SessionMessages(
 		q.Since = cutoff
 	}
 	viewer.access = make(map[workspaceaccess.TargetRef]bool)
+	// The query limits the receivers to the approved aggregate. Senders still need independent access.
+	viewer.aggregateReceivers = q.AllWorkspaces &&
+		workspaceaccess.DispatchDecision(ctx, viewer.Actor.SessionID, workspaceaccess.TargetRef{
+			Kind: workspaceaccess.TargetAggregate, ProfileID: q.Scope.ProfileID, AllProfiles: q.Scope.AllProfiles,
+		}).Allowed
 	result.Messages = make([]contract.SessionMessagePayload, 0)
 	var last int64
 	for {

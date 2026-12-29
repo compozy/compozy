@@ -178,7 +178,7 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 	target nativeAccessTarget,
 ) (bool, error) {
 	place := target.ref.PlaceKey()
-	if toolspkg.PlaceAuthorized(ctx, place) {
+	if workspaceaccess.DispatchDecision(ctx, actor.SessionID, target.ref).Allowed {
 		return true, nil
 	}
 	if b == nil || b.workspaceAccess == nil {
@@ -197,7 +197,7 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 		)
 	}
 	if decision.Allowed {
-		toolspkg.MarkPlaceAuthorized(ctx, place)
+		workspaceaccess.RecordDispatchDecision(ctx, actor.SessionID, target.ref, decision)
 		if decision.Source != workspaceaccess.SourceSameWorkspace {
 			toolspkg.MarkOutsideCallerScope(ctx)
 		}
@@ -237,7 +237,8 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 			),
 		)
 	}
-	toolspkg.MarkPlaceAuthorized(ctx, place)
+	decision = workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceToolConsent}
+	workspaceaccess.RecordDispatchDecision(ctx, actor.SessionID, target.ref, decision)
 	recordWorkspaceReadConsent(ctx, b.workspaceAccess, workspaceaccess.Request{
 		Actor: actor, Target: target.ref, ReadOnly: descriptor.ReadOnly, Seam: workspaceaccess.SeamTool,
 	})

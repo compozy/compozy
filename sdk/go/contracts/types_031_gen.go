@@ -4,6 +4,8 @@ package contracts
 
 import "time"
 
+type Weekday string
+
 // WindowManagerActor identifies the command initiator.
 type WindowManagerActor struct {
 	Kind string `json:"kind,omitempty"`
@@ -226,10 +228,4 @@ type WorktreeRisk struct {
 	Deletions       int  `json:"deletions"`
 	UnpushedCommits int  `json:"unpushed_commits"`
 	ExistsOnRemote  bool `json:"exists_on_remote"`
-}
-
-type WorktreesGetParams struct {
-	LandingInvocationID string `json:"landing_invocation_id,omitempty"`
-	WorkspaceID         string `json:"workspace_id"`
-	WorktreeID          string `json:"worktree_id"`
 }

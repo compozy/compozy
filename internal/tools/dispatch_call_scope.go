@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	redactpkg "github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 // callScopeAccess records, for one dispatched call, what the workspace-access boundary
@@ -14,7 +15,6 @@ type callScopeAccess struct {
 	mu                     sync.Mutex
 	outside                bool
 	sessions               map[string]struct{}
-	places                 map[string]struct{}
 	approvedAction         ToolID
 	profileName, profileID string
 }
@@ -25,7 +25,7 @@ type callScopeAccessKey struct{}
 // handler can trust what it reads back.
 func withCallScopeAccess(ctx context.Context) (context.Context, *callScopeAccess) {
 	access := &callScopeAccess{}
-	return context.WithValue(ctx, callScopeAccessKey{}, access), access
+	return context.WithValue(workspaceaccess.WithDispatch(ctx), callScopeAccessKey{}, access), access
 }
 
 func callScopeAccessFrom(ctx context.Context) *callScopeAccess {
@@ -114,30 +114,6 @@ func crossScopeRawMap[M ~map[string]V, V ~[]byte](values M) {
 	for key, value := range values {
 		values[key] = V(crossScopeRawJSON(value))
 	}
-}
-
-// MarkPlaceAuthorized binds the handler to the place approved for this dispatch.
-func MarkPlaceAuthorized(ctx context.Context, place string) {
-	if a := callScopeAccessFrom(ctx); a != nil && place != "" {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.places == nil {
-			a.places = make(map[string]struct{})
-		}
-		a.places[place] = struct{}{}
-	}
-}
-
-// PlaceAuthorized reports whether this dispatch admitted this exact place.
-func PlaceAuthorized(ctx context.Context, place string) bool {
-	a := callScopeAccessFrom(ctx)
-	if a == nil {
-		return false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	_, ok := a.places[place]
-	return ok
 }
 
 // MarkReachActionApproved records the displayed action only on its own dispatch.

@@ -24,5 +24,7 @@ overlaps: RT-computers-operator; ET-workspace-access-mode-matrix; RT-remote-repl
 6. Repeat a write from a check-in and from a session with explicit folder limits. Confirm both fail.
 7. Try an older B without `agent_reach/1`. Verify a supported read works and a write returns `computer_update_required`.
 8. Stop the creator on A. Confirm the session on B continues with its original limits.
+9. Inspect the tool hooks on B. Confirm `remote_caller` identifies A without a sender key or device ID.
+10. Attempt a patch to `remote_caller`. Verify the hook rejects the patch. Verify local calls omit the field.
 
-No manual walk for this change. CI coverage: Go integration `TestDaemonComputerAgentCreator`, `TestDaemonComputerAgentTerminal`, `TestDaemonComputerAgentToolFamilies` and `TestDaemonComputerAgentCompatibility`.
+No manual walk for this change. CI coverage: Verify `TestNativeToolHookRemoteCaller`, `TestDispatchToolPreCallRemoteCaller` and `TestToolRemoteCallerPatches`. Go integration `TestDaemonComputerAgentCreator`, `TestDaemonComputerAgentTerminal`, `TestDaemonComputerAgentToolFamilies` and `TestDaemonComputerAgentCompatibility`.

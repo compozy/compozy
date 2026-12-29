@@ -19140,6 +19140,78 @@ func TestToolHookDeniesExternalBackends(t *testing.T) {
 	}
 }
 
+func TestNativeToolHookRemoteCaller(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report only the display name and kind for a device", func(t *testing.T) {
+		t.Parallel()
+		ref := nativeHookToolRef(&toolspkg.Descriptor{}, &toolspkg.CallRequest{}, &toolspkg.RemoteCaller{
+			Kind:        "device",
+			DisplayName: "Phone",
+			SessionID:   "private-session",
+			DeviceID:    "private-device",
+			AgentName:   "coder",
+		})
+		if ref.RemoteCaller == nil ||
+			*ref.RemoteCaller != (hookspkg.ToolRemoteCaller{Kind: "device", ComputerName: "Phone"}) {
+			t.Fatalf("device caller = %+v", ref.RemoteCaller)
+		}
+	})
+	t.Run("Should expose only the verified public origin to target hooks", func(t *testing.T) {
+		t.Parallel()
+		scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+			Kind: "computer", ComputerID: "cmp_source", DeviceID: "private-device", DisplayName: "Laptop",
+			SessionID: "source", WorkspaceID: "ws", ProfileID: "profile", AgentName: "coder", Title: "Review",
+			ReplyRequestID: "private-request", Ceiling: toolspkg.CallerCeiling{Level: "approve-all"},
+		}}
+		want := map[string]string{
+			"kind": "computer", "computer_id": "cmp_source", "computer_name": "Laptop", "session_id": "source",
+			"workspace_id": "ws", "profile_id": "profile", "agent_name": "coder", "title": "Review",
+		}
+		var events []string
+		observe := func(event string, payload any) error {
+			events = append(events, event)
+			data, err := json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+			var got struct {
+				Caller map[string]string `json:"remote_caller"`
+			}
+			if err := json.Unmarshal(data, &got); err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(got.Caller, want) {
+				t.Errorf("%s origin = %s", event, data)
+			}
+			return nil
+		}
+		hooks := &fakeHookRuntime{
+			onToolPreCall:   func(_ context.Context, p hookspkg.ToolPreCallPayload) error { return observe("pre", p) },
+			onToolPostCall:  func(_ context.Context, p hookspkg.ToolPostCallPayload) error { return observe("post", p) },
+			onToolPostError: func(_ context.Context, p hookspkg.ToolPostErrorPayload) error { return observe("error", p) },
+		}
+		runner := nativeToolHookRunner{hooks: hooks, binder: &nativeWorkspaceInputBinder{}}
+		d := toolspkg.Descriptor{
+			ID:       toolspkg.ToolIDSessionMessages,
+			Backend:  toolspkg.BackendRef{Kind: toolspkg.BackendNativeGo},
+			ReadOnly: true,
+		}
+		req := toolspkg.CallRequest{ToolID: d.ID, Input: json.RawMessage(`{}`)}
+		if _, _, err := runner.PreCall(t.Context(), scope, d, req); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runner.PostCall(t.Context(), scope, d, req, toolspkg.ToolResult{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runner.PostError(t.Context(), scope, d, req, errors.New("failed")); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(events, []string{"pre", "post", "error"}) {
+			t.Fatalf("events = %v", events)
+		}
+	})
+}
+
 func TestNativeToolHookResultViews(t *testing.T) {
 	t.Parallel()
 	for _, view := range []toolspkg.ResultView{"", toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
@@ -21708,14 +21780,19 @@ func TestInstanceReachBeforeOwnership(t *testing.T) {
 
 type messageCatalogManager struct {
 	*apitest.StubSessionManager
-	receipt store.SessionMessageReceipt
+	receipt   store.SessionMessageReceipt
+	workspace string
 }
 
 func (m *messageCatalogManager) ListSessionMessageReceipts(
 	_ context.Context,
 	q store.SessionMessageReceiptQuery,
 ) ([]store.SessionMessageReceipt, error) {
-	if !q.AllWorkspaces || q.Scope.ProfileID != store.DefaultProfileID || q.Limit != 2 || q.Since.IsZero() {
+	validScope := q.AllWorkspaces && m.workspace == ""
+	if m.workspace != "" {
+		validScope = !q.AllWorkspaces && slices.Equal(q.WorkspaceIDs, []string{m.workspace})
+	}
+	if !validScope || q.Scope.ProfileID != store.DefaultProfileID || q.Limit != 2 || q.Since.IsZero() {
 		return nil, fmt.Errorf("unexpected message query %+v", q)
 	}
 	return []store.SessionMessageReceipt{m.receipt}, nil

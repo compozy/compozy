@@ -107,6 +107,7 @@ const (
 	sdkTaskStatusChangedPayloadValue            = "TaskStatusChangedPayload"
 	sdkTaskUnblockedPayloadValue                = "TaskUnblockedPayload"
 	sdkToolCallPatchValue                       = "ToolCallPatch"
+	sdkToolRemoteCallerValue                    = "ToolRemoteCaller"
 	sdkToolCallRefValue                         = "ToolCallRef"
 	sdkToolLocationValue                        = "ToolLocation"
 	sdkToolPostCallPayloadValue                 = "ToolPostCallPayload"
@@ -226,6 +227,7 @@ var sdkRootTypes = []NamedType{
 	{Name: sdkSessionContextValue, Value: hooks.SessionContext{}},
 	{Name: sdkTurnContextValue, Value: hooks.TurnContext{}},
 	{Name: sdkContextBlockValue, Value: hooks.ContextBlock{}},
+	{Name: sdkToolRemoteCallerValue, Value: hooks.ToolRemoteCaller{}},
 	{Name: sdkToolCallRefValue, Value: hooks.ToolCallRef{}},
 	{Name: sdkToolLocationValue, Value: hooks.ToolLocation{}},
 	{Name: sdkPermissionOptionValue, Value: hooks.PermissionOption{}},

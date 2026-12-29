@@ -75,7 +75,7 @@ func (n *daemonNativeTools) addressableWorkspaces(
 		if candidate.ID == own.ID {
 			continue
 		}
-		decision, err := policy.Authorize(ctx, workspaceaccess.Request{
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 			Actor: workspaceaccess.ActorRef{
 				Kind:        workspaceaccess.ActorAgentSession,
 				SessionID:   strings.TrimSpace(scope.SessionID),

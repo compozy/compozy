@@ -45,23 +45,9 @@ func (n *daemonNativeTools) sessionMessages(
 			)
 		}
 		if !actor.Operator {
-			if n.deps.WorkspaceAccess == nil {
-				return toolspkg.ToolResult{}, nativeWorkspaceAccessDeniedError(req.ToolID)
-			}
-			decision, accessErr := n.deps.WorkspaceAccess.Authorize(
-				ctx,
-				workspaceaccess.Request{
-					Actor:    actor,
-					ReadOnly: true,
-					Seam:     workspaceaccess.SeamCatalog,
-					Target: workspaceaccess.TargetRef{
-						Kind:        workspaceaccess.TargetAggregate,
-						Surface:     "session catalog",
-						ProfileID:   profiles.ProfileID,
-						AllProfiles: profiles.AllProfiles,
-					},
-				},
-			)
+			scope.Operator, scope.SessionID = actor.Operator, actor.SessionID
+			scope.ProfileID, scope.AllProfiles = profiles.ProfileID, profiles.AllProfiles
+			decision, accessErr := n.aggregateDecision(ctx, req.ToolID, scope)
 			if accessErr != nil || !decision.Allowed {
 				return toolspkg.ToolResult{}, nativeWorkspaceAccessDeniedError(req.ToolID)
 			}

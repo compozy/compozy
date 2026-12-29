@@ -28,8 +28,11 @@ overlaps: ET-workspace-access-mode-matrix; ET-native-tool-approval-grants
 8. Select Always allow for an eligible local read. Check the agent, tool and destination in Settings → Tool approvals.
 9. Repeat after restart, then revoke the approval. Expect a new question. Remote calls and writes never offer Always allow.
 10. Repeat through CLI and HTTP with the offered decisions. Compare the access audit with the actual calls.
+11. Select Allow once for an instance pause in another workspace. Verify the pause and repeat the call.
+12. Repeat with `session_messages` for one workspace and for `scope: "all"`. Check receipts and hidden senders.
+13. Confirm each repeat requires a new decision.
 
-No manual walk for this change. CI coverage: Verify `TestReachWaiters`, `TestCombinedReachApproval`, `TestWorkspaceAccessPromptBridgeSessionConsent` and Go integration `TestDaemonComputerAgentLevels`.
+No manual walk for this change. CI coverage: Verify `TestAllowOnceInstanceDispatch`, `TestAllowOnceMessageDispatch`, `TestDispatchPlaceIsolation`, `TestReachWaiters`, `TestCombinedReachApproval`, `TestWorkspaceAccessPromptBridgeSessionConsent` and Go integration `TestDaemonComputerAgentLevels`.
 
 ## Earlier coverage
 

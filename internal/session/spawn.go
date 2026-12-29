@@ -389,7 +389,7 @@ func (m *Manager) authorizeSpawnWorkspace(ctx context.Context, parent *Info, tar
 		if policy == nil {
 			return spawnWorkspaceAccessDenied(targetWorkspaceID, parentWorkspaceID)
 		}
-		decision, authorizeErr := policy.Authorize(ctx, workspaceaccess.Request{
+		decision, authorizeErr := workspaceaccess.AuthorizeForCall(ctx, policy, &workspaceaccess.Request{
 			Actor: workspaceaccess.ActorRef{
 				Kind:        workspaceaccess.ActorAgentSession,
 				SessionID:   strings.TrimSpace(parent.ID),

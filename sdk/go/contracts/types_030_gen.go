@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+type TranscriptOrigin string
+
+const (
+	TranscriptOriginTool    TranscriptOrigin = "tool"
+	TranscriptOriginAgent   TranscriptOrigin = "agent"
+	TranscriptOriginPreview TranscriptOrigin = "preview"
+)
+
 // Trigger is the shared automation trigger response payload.
 type Trigger struct {
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
@@ -274,5 +282,3 @@ type Viewport struct {
 
 // Visibility identifies which surfaces may display a descriptor.
 type Visibility string
-
-type Weekday string
