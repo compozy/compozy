@@ -25,14 +25,20 @@ SELECT EXISTS (
 SELECT * FROM turn_checks WHERE origin_session_id=? AND request_id=?;
 
 -- name: PendingDeliveryChecks :many
-SELECT * FROM turn_checks WHERE state IN ('due','queued','checking') ORDER BY updated_at;
+SELECT * FROM turn_checks WHERE published_at=0 AND state!='superseded' ORDER BY updated_at;
+
+-- name: MarkDeliveryPublished :exec
+UPDATE turn_checks SET published_at=sqlc.arg(published_at)
+WHERE origin_session_id=sqlc.arg(origin_session_id) AND request_id=sqlc.arg(request_id)
+ AND checked_turn_id=sqlc.arg(checked_turn_id) AND state=sqlc.arg(state)
+ AND updated_at=sqlc.arg(updated_at) AND published_at=0;
 
 -- name: SaveDeliveryCheck :exec
 INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,correction_session_id,correction_message_id,updated_at)
 VALUES(?,?,?,?,?,?,?)
 ON CONFLICT(origin_session_id,request_id) DO UPDATE SET state=excluded.state,
 checked_turn_id=excluded.checked_turn_id, correction_session_id=excluded.correction_session_id,
-correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at;
+correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at, published_at=0;
 
 -- name: RecordActDelivery :exec
 UPDATE automation_runs SET metadata_json=json_set(metadata_json,'$.delivery_state',CAST(sqlc.arg(delivery_state) AS TEXT))

@@ -7,7 +7,7 @@ type DeliveryCheck struct {
 	OriginSessionID, RequestID               string
 	State, CheckedTurnID                     string
 	CorrectionSessionID, CorrectionMessageID string
-	UpdatedAt                                int64
+	UpdatedAt, PublishedAt                   int64
 }
 
 func (c DeliveryCheck) CorrectionID() string { return "check:" + c.OriginSessionID + ":" + c.RequestID }

@@ -23,6 +23,7 @@ type deliveryStore interface {
 	DeliveryCheck(context.Context, string, string) (store.DeliveryCheck, error)
 	DeliveryInput(context.Context, store.DeliveryCheck) (store.SessionInputQueueEntry, error)
 	PendingDeliveryChecks(context.Context, time.Time) ([]store.DeliveryCheck, error)
+	MarkDeliveryPublished(context.Context, store.DeliveryCheck, time.Time) error
 	TransitionDelivery(context.Context, store.DeliveryTransition) (bool, error)
 }
 
@@ -35,9 +36,10 @@ type DeliveryCheckOptions struct {
 
 type deliveryChecks struct {
 	DeliveryCheckOptions
-	manager *Manager
-	repo    deliveryStore
-	running sync.Map
+	manager    *Manager
+	repo       deliveryStore
+	running    sync.Map
+	publishing sync.Map
 }
 
 func (m *Manager) EnableDeliveryChecks(opts DeliveryCheckOptions) {
@@ -149,6 +151,7 @@ func (c *deliveryChecks) evaluate(
 	if old.State != deliveryChecking {
 		current.OriginSessionID, current.RequestID, current.CheckedTurnID = r.origin, r.id, id.TurnID
 		current.State = deliveryChecking
+		current.PublishedAt = 0
 		current.UpdatedAt = m.now().UnixMilli()
 		if id.SessionID != r.origin {
 			current.CorrectionSessionID = id.SessionID
@@ -175,7 +178,7 @@ func (c *deliveryChecks) evaluate(
 	if state == receiptDue {
 		return c.reconcile(ctx, next)
 	}
-	return c.Publish(ctx, main, id, next)
+	return c.publishVerdict(ctx, main, id, next)
 }
 
 func (c *deliveryChecks) outcome(
@@ -240,6 +243,9 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		c.launch(id, false, true)
 		return nil
 	}
+	if row.State != receiptDue && row.State != receiptQueued {
+		return c.publishVerdict(ctx, main, id, row)
+	}
 	entry, err := c.repo.DeliveryInput(ctx, row)
 	if err != nil {
 		return err
@@ -272,4 +278,25 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		return errors.New("session: delivery correction requires the input queue")
 	}
 	return c.enqueue(ctx, main, row, &entry)
+}
+
+// A recovery can race with the initial publication or another recovery.
+func (c *deliveryChecks) publishVerdict(
+	ctx context.Context,
+	main store.DeliveryMain,
+	id PromptRunIdentity,
+	row store.DeliveryCheck,
+) error {
+	if _, busy := c.publishing.LoadOrStore(row, true); busy {
+		return nil
+	}
+	defer c.publishing.Delete(row)
+	current, err := c.repo.DeliveryCheck(ctx, row.OriginSessionID, row.RequestID)
+	if err != nil || current != row || current.PublishedAt != 0 {
+		return err
+	}
+	if err := c.Publish(ctx, main, id, row); err != nil {
+		return err
+	}
+	return c.repo.MarkDeliveryPublished(ctx, row, c.manager.now())
 }

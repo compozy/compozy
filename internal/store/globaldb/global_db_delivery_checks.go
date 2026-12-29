@@ -34,6 +34,7 @@ func deliveryRow(row sqlcgen.TurnCheck) store.DeliveryCheck {
 		CorrectionSessionID: row.CorrectionSessionID.String,
 		CorrectionMessageID: row.CorrectionMessageID,
 		UpdatedAt:           row.UpdatedAt,
+		PublishedAt:         row.PublishedAt,
 	}
 }
 
@@ -210,4 +211,13 @@ func recordActDelivery(ctx context.Context, q *sqlcgen.Queries, next store.Deliv
 		)
 	}
 	return nil
+}
+
+func (g *SessionRepo) MarkDeliveryPublished(ctx context.Context, row store.DeliveryCheck, at time.Time) error {
+	return g.withImmediateTransaction(ctx, "mark delivery published", func(exec globalSQLExecutor) error {
+		return sqlcgen.New(exec).MarkDeliveryPublished(ctx, sqlcgen.MarkDeliveryPublishedParams{
+			OriginSessionID: row.OriginSessionID, RequestID: row.RequestID, CheckedTurnID: row.CheckedTurnID,
+			State: row.State, UpdatedAt: row.UpdatedAt, PublishedAt: at.UnixMilli(),
+		})
+	})
 }

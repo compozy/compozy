@@ -140,6 +140,7 @@ CREATE TABLE turn_checks (
     correction_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
     correction_message_id TEXT NOT NULL DEFAULT '',
     checked_turn_id TEXT NOT NULL,
+    published_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (origin_session_id, request_id)
 );

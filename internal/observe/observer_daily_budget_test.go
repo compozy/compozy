@@ -402,12 +402,18 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 		instance.MainSessionID = sess.ID
+		registry := &failFirstCanonicalReceiptRegistry{GlobalDB: h.registry}
+		registry.fail.Store(true)
+		h.observer.registry = registry
 		agent := &compozyconfig.ResolvedAgent{Provider: "codex", Model: "gpt-5-mini"}
 		event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "background-turn", Timestamp: clock,
 			Usage: &acp.TokenUsage{TotalTokens: new(int64(12)), CostAmount: new(0.1), CostCurrency: new("USD")}}
 		for range 2 {
 			if err := h.observer.ChargeBackgroundModel(ctx, &instance, agent, "background", event); err != nil {
 				t.Fatal(err)
+			}
+			if registry.fail.Load() || len(metrics.usageSnapshot()) != 1 {
+				t.Fatal("the charge did not recover the first receipt write")
 			}
 		}
 		points := metrics.usageSnapshot()

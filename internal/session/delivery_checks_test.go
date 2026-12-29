@@ -186,6 +186,40 @@ func TestDeliveryChecks(t *testing.T) {
 			t.Fatalf("calls=%d extra reports=%d", calls.Load(), len(reports))
 		}
 	})
+	t.Run("Should recover an unpublished verdict without a second model call", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		h, s, db, reports := newDeliveryHarness(
+			t,
+			func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+				calls.Add(1)
+				return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
+			},
+		)
+		checks := h.manager.deliveryChecks
+		publish := checks.Publish
+		var failed atomic.Bool
+		checks.Publish = func(ctx context.Context, main store.DeliveryMain, id PromptRunIdentity, row store.DeliveryCheck) error {
+			if !failed.Swap(true) {
+				return errors.New("report unavailable")
+			}
+			return publish(ctx, main, id, row)
+		}
+		sendDeliveryRequest(t, h.manager, s.ID, "request", "Change the file")
+		drainDelivery(t, h.manager)
+		row, err := db.DeliveryCheck(t.Context(), s.ID, "request")
+		if err != nil || row.State != "done" || row.PublishedAt != 0 || !failed.Load() {
+			t.Fatalf("unpublished verdict=%+v error=%v", row, err)
+		}
+		for range 2 {
+			h.manager.RecoverDeliveryChecks()
+			drainDelivery(t, h.manager)
+		}
+		row, err = db.DeliveryCheck(t.Context(), s.ID, "request")
+		if err != nil || row.PublishedAt == 0 || len(reports) != 1 || calls.Load() != 1 {
+			t.Fatalf("verdict=%+v error=%v reports=%d calls=%d", row, err, len(reports), calls.Load())
+		}
+	})
 	t.Run("Should preserve the original reply when the model fails", func(t *testing.T) {
 		t.Parallel()
 		h, s, _, reports := newDeliveryHarness(
