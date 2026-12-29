@@ -1535,3 +1535,37 @@ func TestCheckInHostedPermission(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderActionGate(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply the bound decision before a read can return", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)
+		proc.compozySessionID = "bound-session"
+		active, err := proc.beginPrompt(t.Context(), "bound-turn", 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		proc.actionGate = func(_ context.Context, action ProviderAction) (ProviderActionResult, error) {
+			if action.SessionID != "bound-session" || action.Kind != "read" || action.Escalated {
+				t.Fatalf("unexpected action: %+v", action)
+			}
+			return ProviderActionResult{Decision: PermissionDecisionRejectOnce, Reason: "remembered_reject", Source: "policy"}, nil
+		}
+		if proc.permissionModeDegraded(Caps{}) {
+			t.Fatal("the daemon reviewer must keep Auto-review available")
+		}
+		response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
+			SessionId: "sess-direct",
+			Options: []acpsdk.PermissionOption{
+				{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+				{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
+			},
+			ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "read", Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
+		})
+		if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "reject" {
+			t.Fatalf("read returned %+v, %v", response, err)
+		}
+	})
+}

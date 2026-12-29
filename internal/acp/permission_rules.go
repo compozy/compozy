@@ -152,6 +152,10 @@ func (p *AgentProcess) automaticPermissionOutcome(requestID string, request acps
 }
 
 func (p *AgentProcess) permissionModeDegraded(caps Caps) bool {
+	return !p.hasProviderGate() && p.providerReviewerMissing(caps)
+}
+
+func (p *AgentProcess) providerReviewerMissing(caps Caps) bool {
 	if p.permissions.mode != compozyconfig.PermissionModeAuto {
 		return false
 	}

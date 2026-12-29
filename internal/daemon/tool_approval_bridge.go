@@ -41,6 +41,8 @@ type sessionPermissionRequester interface {
 }
 
 type toolApprovalBridge struct {
+	actions                *daemonActionGate
+	execScope              func(context.Context, terminalpkg.ExecRequest) (string, []string)
 	inspectExec            func(context.Context, terminalpkg.ExecRequest) bool
 	registry               toolspkg.Registry
 	permissionWaitResolver acp.PermissionWaitResolver
@@ -97,6 +99,9 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	call = *request
 	descriptor := toolApprovalDescriptor(call, view)
+	if b.actions != nil && !scope.Operator && scope.RemoteCaller == nil && (call.SessionID != "" || scope.SessionID != "") {
+		return b.decideHosted(ctx, scope, request, view, promptPolicy, providerToolCallID)
+	}
 	if !promptPolicy.force {
 		if handled, err := b.approveInspection(ctx, scope, request, view); handled {
 			return err

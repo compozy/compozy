@@ -160,3 +160,8 @@ func BoundCallProfile(ctx context.Context, name string) string {
 	}
 	return ""
 }
+
+// OutsideCallerScope reports whether the workspace policy admitted a cross-scope target.
+func OutsideCallerScope(ctx context.Context) bool {
+	return callScopeAccessFrom(ctx).outsideCallerScope()
+}

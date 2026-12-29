@@ -82,6 +82,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			session.WithDriver(session.NewACPDriverAdapter(acp.New(
 				acp.WithLogger(deps.Logger),
 				acp.WithPermissionWaitResolver(deps.PermissionWaitResolver),
+				acp.WithProviderActionGate(deps.ActionGate),
 				acp.WithProcessRegistry(deps.ProcessRegistry),
 				acp.WithTerminalManager(deps.Terminals),
 				acp.WithProviderPreStarter(d.providerPreStarter),

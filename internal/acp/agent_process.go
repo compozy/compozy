@@ -102,6 +102,7 @@ type AgentProcess struct {
 	pendingPermissions     map[string]*pendingPermission
 	permissionRequestSeq   uint64
 	permissionTimeout      time.Duration
+	actionGate             ProviderActionGate
 	permissionWaitResolver PermissionWaitResolver
 	permissionEventHandler func(AgentEvent, bool)
 	sessionStateHandler    atomic.Pointer[func(*AgentProcess)]

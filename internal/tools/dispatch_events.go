@@ -182,3 +182,9 @@ func LogBackendFailure(ctx context.Context, id ToolID, phase string, err error) 
 	slog.WarnContext(ctx, "native tool backend operation failed", "tool_id", id,
 		"phase", phase, "failure_kind", kind)
 }
+
+// ReviewInput removes sensitive fields without changing the arguments bound to execution.
+func (r CallRequest) ReviewInput() (json.RawMessage, error) {
+	input, _, err := redactRawJSON(normalizeCallInput(r.Input), "$.input", normalizeSensitiveFields(r.SensitiveInputFields), nil)
+	return input, err
+}

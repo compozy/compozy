@@ -291,7 +291,20 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return acpsdk.RequestPermissionResponse{}, err
 	}
 	decision, interactive, resolvedBy := resolveHostPermissionDecision(ctx, host, request, cancellationActor)
-	if resolvedBy == permissionSourceInspection && p.permissionDenials.Contains(permissionRequestDigest(request)) {
+	var result ProviderActionResult
+	if cancellationActor == permissionActorProvider && p.hasProviderGate() && !p.defersHostedTool(request) {
+		result, err = p.providerAction(ctx, request, turnID, decision, resolvedBy)
+		if err != nil {
+			return acpsdk.RequestPermissionResponse{}, err
+		}
+		decision, interactive, resolvedBy = result.Decision, result.Decision == decisionPending, result.Source
+		if result.OnceOnly || !interactive {
+			display.Options = onceOptions(display.Options)
+		}
+	} else if cancellationActor == permissionActorSystem && ctx.Value(hostedQuestionKey{}) == true &&
+		decision != decisionRejectOnce && decision != decisionRejectAlways {
+		decision, interactive, resolvedBy = decisionPending, true, "action_gate"
+	} else if resolvedBy == permissionSourceInspection && p.permissionDenials.Contains(permissionRequestDigest(request)) {
 		decision, interactive, resolvedBy = decisionRejectOnce, false, "repeat_denied"
 	}
 	if interactive && p.answeredByHostedToolGate(request, cancellationActor, resolvedBy) {
@@ -314,10 +327,14 @@ func (p *AgentProcess) resolvePermissionRequest(
 			resolvedBy,
 			permissionReceipt(raw, providerID, ""),
 		)
-		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+		response := acpsdk.RequestPermissionResponse{Outcome: outcome}
+		if result.Reason != "" && decision == decisionRejectOnce {
+			response.Meta, err = acpsdk.NewMeta(map[string]any{"compozy_reason": result.Reason})
+		}
+		return response, err
 	}
 
-	return p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
+	response, err := p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
 		hosted:            approvedCall,
 		turnID:            turnID,
 		turnSpan:          turnSpan,
@@ -328,6 +345,10 @@ func (p *AgentProcess) resolvePermissionRequest(
 		providerID:        providerID,
 		cancellationActor: cancellationActor,
 	})
+	if err == nil && result.Answered != nil && response.Outcome.Selected != nil {
+		err = result.Answered(ctx, permissionAnswerAllowed(response, display.Options))
+	}
+	return response, err
 }
 
 // awaitPendingPermission waits for an answer to one registered permission

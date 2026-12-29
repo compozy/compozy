@@ -99,6 +99,7 @@ func newBootToolApprovalBridge(
 		approvalGrants,
 		state.logger,
 	)
+	bridge.actions = state.actions
 	bridge.permissionWaitResolver = instancePermissionWaitResolver(state)
 	return bridge
 }

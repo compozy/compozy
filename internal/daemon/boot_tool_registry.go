@@ -69,6 +69,7 @@ func (d *Daemon) bootToolRegistry(
 	}
 	approvalBridge.registry = registry
 	approvalBridge.inspectExec = state.terminals.InspectExec
+	approvalBridge.execScope = state.terminals.ExecScope
 	if state.terminalPermissions != nil {
 		state.terminalPermissions.bind(approvalBridge)
 	}

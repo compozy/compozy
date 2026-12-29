@@ -69,13 +69,7 @@ func (b *toolApprovalBridge) inspectionInput(
 			len(input.Env) != 0 || len(input.Credentials) != 0 {
 			return false
 		}
-		request := terminalpkg.ExecRequest{
-			WS: scope.WorkspaceID, Worktree: input.Worktree, Command: input.Command, Args: input.Args, Cwd: input.Cwd,
-			Actor: terminalpkg.Actor{
-				Kind: terminalpkg.ActorKindAgent, ID: call.AgentName, ProfileID: scope.ProfileID,
-				SessionID: call.SessionID, RunID: call.RunID, Generation: call.Generation,
-			},
-		}
+		request := terminalInspectionRequest(scope, call, input)
 		return b.inspectExec(ctx, request)
 	case toolspkg.ToolIDBrowserOpen, toolspkg.ToolIDBrowserNavigate:
 		var input struct {
@@ -88,5 +82,15 @@ func (b *toolApprovalBridge) inspectionInput(
 			len(input.Body) == 0 && outboundpolicy.PublicWebRead(ctx, input.URL)
 	default:
 		return false
+	}
+}
+
+func terminalInspectionRequest(scope toolspkg.Scope, call *toolspkg.CallRequest, input terminalExecInput) terminalpkg.ExecRequest {
+	return terminalpkg.ExecRequest{
+		WS: scope.WorkspaceID, Worktree: input.Worktree, Command: input.Command, Args: input.Args, Cwd: input.Cwd,
+		Actor: terminalpkg.Actor{
+			Kind: terminalpkg.ActorKindAgent, ID: call.AgentName, ProfileID: scope.ProfileID,
+			SessionID: call.SessionID, RunID: call.RunID, Generation: call.Generation,
+		},
 	}
 }

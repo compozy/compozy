@@ -54,3 +54,16 @@ func terminalApprovalLabel(value string) string {
 		return "none"
 	}
 }
+
+// ExecScope returns the active directories for policy checks. Exec resolves them again before launch.
+func (m *Service) ExecScope(ctx context.Context, request ExecRequest) (string, []string) {
+	if m == nil || m.workspaces == nil || request.Actor.Kind != ActorKindAgent {
+		return "", nil
+	}
+	cwd, _, roots, release, err := m.resolveOpenWorkspace(ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor)
+	if err != nil {
+		return "", nil
+	}
+	releaseWorktreeNow(release)
+	return cwd, roots
+}

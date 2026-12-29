@@ -15,6 +15,7 @@ import (
 
 // SessionManagerDeps captures the composition-root dependencies needed to create a session manager.
 type SessionManagerDeps struct {
+	ActionGate              acp.ProviderActionGate
 	Checkpoints             session.CheckpointDependencies
 	PermissionWaitResolver  acp.PermissionWaitResolver
 	HomePaths               compozyconfig.HomePaths
@@ -71,7 +72,11 @@ type SessionManagerDeps struct {
 }
 
 func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
+	if state.actions == nil {
+		state.actions = newDaemonActionGate(state)
+	}
 	return SessionManagerDeps{
+		ActionGate:             state.actions.provider,
 		Checkpoints:            sessionCheckpointDependencies(state),
 		HomePaths:              d.homePaths,
 		ComponentLifetimeID:    state.componentLifetimeID,

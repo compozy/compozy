@@ -77,6 +77,7 @@ type Driver struct {
 	promptBufferCap        int
 	promptDrainWait        time.Duration
 	permissionWait         time.Duration
+	actionGate             ProviderActionGate
 	permissionWaitResolver PermissionWaitResolver
 	processRecordTimeout   time.Duration
 	configSettleBudget     time.Duration

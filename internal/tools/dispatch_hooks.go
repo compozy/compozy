@@ -58,7 +58,13 @@ func (r *RuntimeRegistry) requestApproval(
 		req.ApprovalLabel = "approved_on_source"
 		return nil
 	}
-	if target == nil || !target.view.Decision.ApprovalRequired {
+	if target == nil {
+		return nil
+	}
+	gate, applies := r.approvalBridge.(interface{ ChecksBoundActions() bool })
+	everyAction := applies && gate.ChecksBoundActions() && !scope.Operator && scope.SessionID != "" &&
+		(target.evaluator == nil || target.evaluator.inputs.CheckIn == nil)
+	if !target.view.Decision.ApprovalRequired && !everyAction {
 		return nil
 	}
 	if req == nil {
@@ -88,6 +94,9 @@ func (r *RuntimeRegistry) requestApproval(
 	}
 	if err := r.approvalBridge.RequestToolApproval(ctx, scope, &approval, &view); err != nil {
 		return normalizeApprovalBridgeError(target.descriptor.ID, err)
+	}
+	if !target.view.Decision.ApprovalRequired && !approval.ApprovalGranted {
+		return nil
 	}
 	approval.Input = req.Input
 	*req = approval
