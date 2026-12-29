@@ -207,7 +207,7 @@ func hopLimitTargetEventKey(target string) string {
 
 func hopLimitNoticeMessage(target string) string {
 	return fmt.Sprintf(
-		"Wake to %s: %s (8-hop chain limit reached). If action is still needed, ask the operator "+
+		"Wake to %s: %s (message chain limit reached). If action is still needed, ask the operator "+
 			"to send a prompt or steer to reset the hop budget.",
 		target, wakeRefusalHopLimit,
 	)

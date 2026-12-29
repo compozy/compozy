@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 )
 
 func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
@@ -35,10 +36,6 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 		defer cancel()
 		driver := acpmock.RequireDriver(t)
 		home := testHomePaths(t)
-		cfg := testConfig(t, home)
-		realUDS := dailyBudgetUnixSocketAvailable(t, cfg.Daemon.Socket)
-		cfg.Defaults.Provider = acpmock.ProviderName
-		cfg.Providers[acpmock.ProviderName] = acpmock.ProviderConfig(driver)
 		const globalCap = 20_000_000
 		fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 			Name: "budget", Provider: acpmock.ProviderName, Permissions: "approve-all",
@@ -81,7 +78,17 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 		if err := os.WriteFile(registered.AgentDefPath, definition, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		writeDaemonIntegrationProviderConfig(t, home, acpmock.ProviderName, driver, compozyconfig.ProviderAuthModeNone)
+		cfg := e2etest.SeedConfig(t, home, e2etest.ConfigSeedOptions{
+			SocketPath:      home.DaemonSocket,
+			DefaultProvider: acpmock.ProviderName,
+			Mutate: func(cfg *compozyconfig.Config) {
+				cfg.Providers[acpmock.ProviderName] = acpmock.ProviderConfig(driver)
+				cfg.Automation.Enabled = false
+				// A title prompt includes the first request and would match the same 85-token fixture.
+				cfg.Roles.AutoTitle.Enabled = false
+			},
+		})
+		realUDS := dailyBudgetUnixSocketAvailable(t, cfg.Daemon.Socket)
 		var clock atomic.Int64
 		clock.Store(time.Now().UTC().Truncate(time.Second).Unix())
 		start := func() *Daemon {

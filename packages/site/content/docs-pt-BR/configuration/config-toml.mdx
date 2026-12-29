@@ -322,6 +322,8 @@ max_text_bytes = 65536
 steer_boundary_timeout = "45s"
 
 [session.messaging]
+# Profundidade máxima de encaminhamento. Zero seleciona o padrão.
+max_hops = 8
 # Agent-to-agent messages (compozy__session_prompt) one sender session may send to one target per window.
 # -1 disables the budget.
 rate_limit_messages = 30
@@ -2662,6 +2664,16 @@ Confira o resultado com `compozy remote status --json` (`push.enabled` e `push.p
 Para provedores sem suporte nativo a orientações durante o turno, `steer_boundary_timeout` aguarda até `45s` pela conclusão de todas as ferramentas ativas antes de cancelar e reenviar o prompt. Defina `"0s"` para cancelar imediatamente. O sistema rejeita durações negativas. Sem observar eventos de ferramentas do runtime, o sistema mantém as orientações na fila até o fim do turno. Uma interrupção explícita sempre cancela de imediato. Alterações em `steer_boundary_timeout` entram em vigor após reiniciar o daemon.
 
 ## Limites de mensagens de agentes e monitoramento de respostas
+
+`session.messaging.max_hops` limita a profundidade do encaminhamento a 1–64 saltos. O padrão é 8. Zero seleciona o padrão.
+Somente a configuração do usuário aceita esse limite.
+Por exemplo, execute `compozy config set --scope user session.messaging.max_hops 16`.
+Reinicie o daemon para aplicar a alteração. Recarregar a configuração mantém o limite ativo.
+Um limite maior permite que um loop dure mais. O limite de frequência continua em vigor.
+Um limite menor preserva as mensagens e os avisos de resposta já registrados com mais saltos.
+
+Cada computador verifica o próximo salto com seu próprio limite. Uma recusa retorna `message_hop_limit` (HTTP 409).
+Destinos com versões antigas ainda podem recusar o salto 9. O remetente mantém a contagem e não repete o envio com um valor menor.
 
 `session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores e para resultados de sessões filhas. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
 

@@ -1,130 +1,136 @@
-## 0.8.20 - 2026-12-27
+## 0.8.21 - 2026-12-29
 
 ### Bug Fixes
 
-- Preserve installer settings and make release and cloud checks reliable (#2572)
-- Recover Loop events, bind project approvals and drain extension requests (#2571)
-- Preserve process results, transcript updates and checkpoint history (#2574)
-- Defer idle migrations, bound activity storage and retire expired API aliases (#2576)
-- Keep session drafts, remote controls and navigation consistent across clients (#2573)
-- Preserve catalog releases and reconcile extension, Git and operator workflows (#2575)
-- Close the gaps of the case tracking view (#2569)
-- Compile the case ledger tests and refresh generated clients (#2584)
-- List Dia profiles in the order that Dia shows (#2583)
-- Send side chat questions at once and keep the ones the agent did not get (#2586)
-- Keep the session list filters of the phone app between visits and restarts (#2597)
-- Continue a session from the phone after its worktree was removed (#2596)
-- Approve project changes in Settings and ask only for sensitive home edits (#2587)
-- Reuse Browser windows and reduce delays when opening and closing pages (#2585)
-- Inherit effective native tools in spawned sessions (#2603)
-- Register the v0.9.0 compatibility removals
-- Reuse the session attention summary for desktop tray activity
+- Keep daemon logs current in the local observability stack (#2605)
+- Stop child sessions with their parent and clear alerts from every surface (#2608)
+- Enforce daily budgets for Global always-on instances (#2614)
+- Require repository formatting in preflight (#2619)
+- Bind stopped subagent settlement and audit cached web shards (#2624)
+- Publish project hooks before approval returns (#2628)
+- Send sign-in clicks to the prompt above a desktop page (#2629)
+- Preserve the session runtime when its save fails (#2631)
+- Keep the confirmed worktree binding after mobile recovery (#2633)
+- Keep a running turn when Escape is pressed in the composer (#2641)
+- Mark failed delegations as seen (#2635)
+- Classify canceled credential requests and log store errors (#2646)
+- Isolate CompozyOS daemon shutdown failures (#2649)
+- Keep issued account grants polling during unrelated backoff (#2650)
+- Recover session cleanup when the local store is slow (#2648)
+- Preserve hosted tools during Codex proxy replacement (#2636)
+- Release the database writer between case recovery rows (#2647)
 
 ### Features
 
-- Hide a terminal window without stopping its command (#2590)
-- Open an empty session from the phone and choose the runtime before the first message (#2598)
-- Expose performance data across the daemon, Web and desktop (#2589)
-- Approve 1Password credentials from any confirmed device (#2600)
-- Bridge macOS updates between Apple teams (#2602)
-- Preview CompozyOS mobile routes in Proto with Expo fixtures (#2604)
+- Restart a Swarm member with a fresh context (#2609)
+- Deliver specs through Swarm and preserve stopped turn outcomes (#2623)
+- Show agents on a map and let them work on any computer (#2637)
+- Make the session message forwarding limit configurable (#2651)
+
+### Performance Improvements
+
+- Reduce session catalog, transcript and panel overhead (#2606)
+- Bound concurrent agent starts and reduce ACP session overhead
+
+### Refactoring
+
+- Remove expired v0.8.21 compatibility shims
+
+### Testing
+
+- Measure the page area again in E2E-005 and cover 1 px picture bounds (#2626)
+- Take the transcript position again before each diagram scroll in E2E (#2630)
+- Measure agent input on a hidden page of the desktop app (#2627)
+- Return an empty patch from the SDK describe hook fixture
 
 ### Release Notes
 
 #### Breaking Changes
 
-##### Update scripts that still use retired inputs
+##### Update notification relays, window clients and extensions
 
-- Send `wait: true` for a verified stop or `wait: false` for immediate acceptance on HTTP, UDS, and `compozy__session_stop`.
-  HTTP and UDS reject a missing body, an omitted `wait`, or `wait: null` with status 400.
-- Use `--expected-turn` with `session prompt` and `session input steer`. The rewind command still uses `--expected-turn-id`.
-- A tool that requires a caller session returns `tool_denied` with reason `session_required`. Pass `--session` when you invoke it.
-- Use the current project name or ID after a reserved name migration. Old project names no longer resolve.
-- In new extension manifests, replace each resource path string with a declaration such as `{ "path": "skills" }`.
-  Existing installations keep their files and checksums. The daemon converts saved paths when it loads the extension.
-- Request a new first page for subagents in urgency order. Cursors from the previous urgency order no longer work.
-- Remove `/workspaces/{workspace_id}` from Browser profile, vault policy, and recent visit URLs. Keep the `/api` prefix.
-- Omit `--workspace` for Browser profiles and vault policies. Omit `workspace_id` from `browser/profiles/list` in extensions.
-- Browser stream clients must handle `page_info` for page metadata. A new document still sends `navigation`.
-- Replace `window float`, `window zoom`, and `window group` with `window move --placement tab`. Add `--target` to choose the previous tab.
-- Replace `compozy__window_float`, `compozy__window_zoom`, and `compozy__window_group` with `compozy__window_move` and `placement: "tab"`.
-- Replace `window resize` and `layout frame-resize` with `layout resize`. Use `compozy__layout_resize` for `compozy__window_resize` and `compozy__layout_frame_resize`.
-- Use `window.tab.reorder` and `window.tab.activate` for `window.stack.reorder` and `window.stack.set_active`. Replace `window.stack.group` with `window.move`.
-- Update `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, and `window_manager.stack.activated` hooks to `window_manager.tab.split`, `window_manager.tab.unsplit`, and `window_manager.tab.activated`.
-- Use `automations` for `jobs` and `triggers`. Update palette IDs to `app.open.automations` and `palette.view.automations`.
-- Change `/jobs/<id>` and `/triggers/<id>` links to `/automations/jobs/<id>` and `/automations/triggers/<id>`.
-- Jobs and Triggers shortcuts now open Automations. Each command keeps one global shortcut.
-  Additional shortcuts work inside the app if their keys are free. An explicit empty Automations binding stays empty.
-  The daemon warns when a global shortcut has no free slot. The saved keys stay in the original settings file.
-- Saved layouts and config files still load. The loader maps the old floating policy to `tab` and keeps retired shortcuts inactive.
-
-##### Check the telemetry limit before you upgrade
-
-`observability.max_global_bytes` now limits new activity summaries. The default remains 1 GiB.
-If occupied telemetry pages already reach the limit, recording of these summaries stops immediately.
-The daemon preserves existing records. It does not recreate skipped summaries.
-
-Raise `max_global_bytes` in the user `config.toml` and restart the daemon to retain all history.
-With `retention_days = 0`, automatic cleanup stays off. A positive value allows cleanup to delete older rows.
-See the [migration guide](https://compozy.com/docs/migration/#activity-recording-after-the-upgrade).
+- Use a notification relay that accepts `expires_at`. The daemon no longer retries a rejected notification without its deadline.
+- Remove `deprecations` from parsers for window command previews and results. HTTP and UDS now omit this field.
+- Register each SDK hook with `extension.Hook` in Go or `extension.hook` in TypeScript.
+  The build rejects declarations without a handler.
+- By default, `sessions/events` returns the latest 200 matching events.
+  For the full history, start with `forward: true`, `limit: 200` and `offset: 0`.
+  Use the last sequence on each page as the next `offset`.
 
 #### Features
 
-##### Approve 1Password passwords from any device
+##### See your agents on a map and send work to another computer
 
-An agent on your home Mac needs a password, and you have only your phone.
-The phone now shows the item and the exact command. You approve with Face ID, and the agent continues.
+**Full access now includes every project, profile and connected computer.**
+An agent at this level can send messages, run commands and manage other always-on agents without asking you first.
+Explicit folder limits, tool restrictions and device permissions still apply.
 
-- Approve on an iPhone, an Android phone, a PC with Windows Hello, or a supported browser on a Mac or PC.
-  The Mac app cannot approve in this release.
-- Allow one use, or allow the session to use the fields for up to 8 hours. You can revoke this access before it ends.
-- Give a password or a one-time code to a command or to a hidden prompt in Terminal. Terminal masks the exact value in its output.
-- Review each use of the last 90 days in **Vault → 1Password**.
+To require a question for each new destination, choose **Approve reads**, **Accept edits** or **Auto-review**.
+**Allow for this session** covers that destination. A later action can still need approval.
+**Deny all** keeps the agent in its starting project or User scope.
+If you previously granted wider access, remove it too. That grant permits access even at **Deny all**.
 
-To start, open **Vault → 1Password** and connect a read-only service account for one vault.
-Then set up each device. The phone needs the Compozy Pro plan and the hosted route.
-Update the phone app to open password requests from notifications.
-The daemon checks the deadline and eligible phones again before it retries a notification with the v0.8.19 relay.
-That relay limits offline delivery to 10 minutes. Version v0.8.21 removes this retry.
-The daemon stops reminder retries 23 hours after the first reminder was due. The request stays open until its own deadline.
-An approved program can still disclose the value. Put only the items that your agents need in that vault.
+Open **Sessions → Map** and choose **Offices**, **City** or **Islands**.
+Follow a line to see who started a session or sent a recent message. Select a character to open its session.
+Choose a head in the agent editor. For an always-on agent, you can also choose the body that the map shows.
 
-The upgrade changes the global database, and an older release cannot open it.
+**Migration notes.** [Make a backup](https://compozy.com/docs/operations/backup-and-restore/) before the upgrade.
+Older versions cannot open the upgraded databases. Review your agents after the upgrade.
+Update both computers for sender attribution. A new sender blocks writes to an older computer.
+An older sender can still appear as the operator.
+Use `compozy__session_link` and `compozy__session_unlink` only on the local computer.
+
+##### Follow spec delivery in Swarm
+
+The spec conductor now leads one Swarm for implementation and review. Enable Swarm before you start delivery.
+Open **Swarm** in the conductor session to follow assignments, questions and results.
+
+This replaces the experimental Spec Cycle panel and removes its attach and panel read tools.
+Spec authoring and the approval page remain available without Swarm.
+
+Back up the complete CompozyOS home before the upgrade. The first write upgrades each Swarm store to schema 26.
+A schema 24 binary cannot open that store after migration 25 commits.
+Use a schema 26 binary to recover the current store. An earlier backup lacks later worktree selections and pending stops.
+
+##### Restart a Swarm member without losing its work
+
+A Swarm member can now start again with a fresh context. It keeps its name, working copy, branch, commits
+and uncommitted files. The lead writes a new brief, and `ext__swarm__restart` opens a new session for the member.
+
+- The lead restarts a member for an unrelated task, or when the member repeats small variants without a result.
+  Swarm never restarts a member without a call.
+- The earlier session stays archived and readable. Open the member in the panel to see **Earlier sessions**.
+- The token totals and the spend limit include all sessions of the member.
+- If CompozyOS stops during a restart, Swarm completes or cancels it after the next start. The files stay.
+- An extension can pass `worktree_id` to `sessions/children/create` to start a child on a checkout that it created.
+
+The upgrade changes the Swarm database, and an older release cannot open it.
 Make a [backup](https://compozy.com/docs/operations/backup-and-restore/) before you upgrade.
-See the [setup guide](https://compozy.com/docs/guides/approve-1password-passwords/).
+See the [Swarm guide](https://compozy.com/docs/extensions/swarm/#restart-a-member).
 
 #### Fixes
 
-##### Find the correct Dia profile in a login import
+##### A new session accepts its first prompt after a crash
 
-- The Dia profiles now follow the order that Dia saves. Dia can show a different name for a profile, and the list now tells you so.
+If CompozyOS ended without a clean stop, a session that had no prompt yet refused its first prompt with
+`session_not_active`. The next prompt now starts it. An agent, an extension or an automation can also stop it.
 
-#### Highlights
+##### The HTTP sign-in form of a desktop page accepts the first click
 
-##### Review project changes in Settings
+On **This computer**, a click on **Sign in** sometimes went to the page below the form. The form stayed open,
+and the site got no credentials. While a page shows a sign-in form, a dialog or a file chooser, the page below
+it now gets no input. The click goes to the form.
 
-Open **Settings → General → Project approvals** to inspect each change and its source.
-Allow or revoke it without a restart. **Settings → Hooks** also shows which commands need approval.
+##### Identify the session that sends a prompt to another computer
 
-Existing projects keep working. The first upgrade approves their current declarations once.
-New clones need review. Saving a declaration in CompozyOS approves the change you made.
-CompozyOS records each approval only for the current profile and requests it again in profiles you create later.
+With `--computer`, `compozy session prompt` now identifies the managed session that runs the command.
+Previously, the receiver could see the operator as the sender.
+The CLI rejects `--from-session none` and other session IDs in this case.
+The native tool resolves attachment paths on the selected computer.
+A person at a terminal still sends as the operator.
 
-Waiting hooks cannot run. Other waiting values for agents, permissions, providers and roles stay active for this release.
-**From v0.9.0, those values also need approval before they take effect.**
-
-In User scope, Accept edits and Auto-review allow routine home folder edits.
-CompozyOS asks before changes to sensitive locations unless an explicit rule applies. It blocks direct ACP writes there.
-
-##### Read compact terminal lists and continue large history pages
-
-By default, `compozy__terminal_list` returns running terminals in the caller's session.
-For the previous project list, pass `scope: "project"`, `state: "all"`, and `result_view: "full"`.
-The `omitted` object counts rows that each filter excluded.
-
-`compozy__session_history` also limits the encoded size of each page.
-If a turn spans pages, pass `page.partial_turn.turn_id` and `page.partial_turn.after_sequence` to `compozy__session_events`.
-Keep the same filters, including when the sequence is zero.
-
-The daemon now enforces `terminal.recording_retention_days` for saved command output and recordings.
-Save a separate copy of any files you need before they expire. Maintenance removes expired files after startup and every hour.
+**Migration notes.** Without `--computer`, a managed session still sends as the operator by default.
+The CLI prints a warning on standard error.
+Use `--from-session auto` now to send as the current session.
+In v0.8.22, the CLI removes the local operator default for managed sessions.
+Use `--from-session none` to request local operator input explicitly.

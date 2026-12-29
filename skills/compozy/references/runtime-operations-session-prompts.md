@@ -172,9 +172,11 @@ coalesced monitor wakes and child results promote the same way. The operator can
 A long-turn promotion whose injection fails returns to ordinary after-turn queue delivery; it is never
 dropped and never interrupts. Promotion applies `input.pre_submit` and only injects a message whose
 runtime matches the live turn.
-A hop counts forwarding depth: answering the session that drives your current turn, or sending with
-`in_reply_to`, keeps the hop; a reply wake restores the hop you sent with; forwarding to another
-session adds one, and the ninth hop returns `message_hop_limit`. Operator input (a new prompt or a
+A hop measures forwarding depth. A reply to the session that drives your turn or a verified `in_reply_to` keeps the hop.
+A reply wake restores the hop you sent with. Forwarding to another session adds one.
+`session.messaging.max_hops` defaults to 8. Each computer enforces its own limit. Older receivers can refuse hop 9.
+If either computer returns `message_hop_limit`, stop forwarding and ask the operator to continue.
+Operator input (a new prompt or a
 steer into the active turn) resets the turn's hop budget to 0 for messages sent afterwards. Inside
 an extension-owned coordinated group (such as Swarm), downward dispatches from a lead or parent to
 its members exclude hops contributed by those subordinates while still counting external hops and

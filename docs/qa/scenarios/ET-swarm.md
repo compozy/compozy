@@ -307,7 +307,7 @@ that Swarm withdraws the original queued notice without sending it again.
     mention leaves it stopped. Run more than 8 lead-and-member exchange rounds
     and verify lead → member wakes continue without hitting `message_hop_limit`.
     When a `message_hop_limit` refusal does occur (for example from a peer chain
-    or an external hop-8 input), verify the lead receives one actionable notice
+    or an external input at the configured limit), verify the lead receives one actionable notice
     instead of repeated per-minute notices while the refusal persists.
 28. Open a session-owned terminal from a member, record its process and
     retire the member after landing its work. Verify the process stops

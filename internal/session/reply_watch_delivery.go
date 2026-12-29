@@ -172,7 +172,7 @@ func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.Repl
 // replyWakeHop is the hop a reply wake carries into the sender: the sender's own hop when it sent the
 // message (the message hop minus one). A completion wake hands control back to the sender, so a sequential
 // orchestration (stage done → dispatch next child) restarts from the sender's depth instead of adding one
-// per stage; forwarding A→B→C still adds one per send and stays bounded by MaxSessionMessageHops.
+// per stage; forwarding A→B→C still adds one per send and uses the configured hop limit.
 func replyWakeHop(w store.ReplyWatch) int {
 	return max(w.Hop-1, 0)
 }

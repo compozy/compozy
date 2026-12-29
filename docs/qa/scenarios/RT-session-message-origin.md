@@ -4,7 +4,7 @@ area: RT
 title: Attribute session messages across delivery and restart
 persona: Ada
 journey: J-15-operate-session-via-cli-api
-expected: Native agent messages retain daemon-stamped origin through direct delivery, queue, steer and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
+expected: Native agent messages retain daemon-stamped origin through direct delivery, queue, steer and restart; provider text has the sender header while stored text does not; replay is actor-scoped, the daemon rejects self-targeting and forwarding above the configured limit, and agent-authored queue entries can be canceled or promoted but not replaced.
 entry_points: compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
 qa_status: untested
 bug_ids: none
@@ -65,12 +65,22 @@ the trailing QA pair. Do not infer a real-provider pass from fixture evidence.
    another agent, from the operator, or with a changed notification flag: identity conflict.
 6. Replace an agent-authored queue entry: 409 `input_agent_authored` and unchanged text. Promote it
    to steer successfully (step 13). Cancel the same entry successfully. Reply-watch effects are owned by the reply scenario.
-7. Send to A from A: `invalid_request`, no admission. Build a chain to hop 8, including steers during
+7. Send to A from A: `invalid_request`, no admission. With the default limit, build a chain to hop 8, including steers during
    a turn: the next send returns `message_hop_limit`. Operator input — either a new prompt or an
    operator steer injected into the active turn — resets the hop budget to 0 for messages sent
    afterwards.
 8. Upgrade a database containing v4 receipts and queue rows. Values survive and `origin_json` starts
    NULL. Replaying the original request returns the original result without fabricated attribution.
+
+### Configured forwarding limit
+
+1. In an isolated lab, run `compozy config set --scope user session.messaging.max_hops 10`.
+2. Reload the configuration. Verify that hop 9 still fails until the daemon restarts.
+3. Restart the lab daemon. Forward through hop 10 with a reply watch. Verify that hop 11 returns `message_hop_limit`.
+4. Restore the default and restart. Read the hop-10 origin and watch. Verify that a new chain stops at 8.
+5. Set the source limit to 10 and the receiver limit to 8. Restart both lab daemons.
+6. Send hop 9. Verify that the sender receives `message_hop_limit` and the receiver admits no message.
+7. Try `-1` and `65`. Verify that both writes fail and the previous value remains.
 
 Review regression: while a hop-7 or hop-8 steer has reached the provider but its input receipt is
 blocked, send from the receiving turn. The outgoing message has hop 8 for the hop-7 input; the

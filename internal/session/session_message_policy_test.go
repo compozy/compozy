@@ -137,9 +137,44 @@ func (f sessionMessageFixture) send(
 // Invariant: hop measures forwarding depth, so answering the session that drives the current turn (by its
 // message, its reply wake, or an explicit in_reply_to) keeps the hop, a reply wake restores the sender's own
 // hop so sequential orchestration never accumulates, while forwarding to a third session adds one and stays
-// bounded by MaxSessionMessageHops. Owner: session message policy (issue #760 item 4).
+// bounded by the configured limit. Owner: session message policy (issue #760 item 4).
 func TestSessionMessageOriginHop(t *testing.T) {
 	t.Parallel()
+	t.Run("Should admit the configured hop and refuse the next forward", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.DefaultSessionMessagingConfig()
+		cfg.MaxHops = 12
+		f := newSessionMessageFixture(t, WithSessionMessagingConfig(cfg))
+		f.runTurn(t, "before-limit", acp.PromptMeta{Origin: f.origin(f.peer, 11)}, func() {
+			got, err := f.send(t, f.cc, "")
+			if err != nil || got.Hop != 12 {
+				t.Fatalf("last allowed forward = %+v, %v", got, err)
+			}
+		})
+		f.driveTurn(t, acp.PromptMeta{Origin: f.origin(f.peer, 12)})
+		if _, err := f.send(t, f.cc, ""); !errors.Is(err, ErrSessionMessageHopLimit) ||
+			err.Error() != "Message chain limit reached (12 hops). Ask the operator to continue." {
+			t.Fatalf("forward over the limit = %v", err)
+		}
+		if got, err := f.send(t, f.peer, ""); err != nil || got.Hop != 12 {
+			t.Fatalf("answer at the limit = %+v, %v", got, err)
+		}
+	})
+	t.Run("Should preserve a stored hop above the active limit without allowing another forward", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		f.admit(t, f.sender, "deep", f.origin(f.peer, 16), time.Now().UTC())
+		found, origin, err := f.h.manager.PromptAdmissionReplayOrigin(
+			t.Context(), f.h.workspaceID, f.sender.ID, "deep", "key-deep",
+		)
+		if err != nil || !found || origin == nil || origin.Hop != 16 {
+			t.Fatalf("stored origin = %+v, found = %t, error = %v", origin, found, err)
+		}
+		f.driveTurn(t, acp.PromptMeta{Origin: origin})
+		if _, err := f.send(t, f.cc, ""); !errors.Is(err, ErrSessionMessageHopLimit) {
+			t.Fatalf("forward after a lower limit = %v", err)
+		}
+	})
 	t.Run("Should keep the hop when answering the session that started the turn", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionMessageFixture(t)
@@ -203,7 +238,7 @@ func TestSessionMessageOriginHop(t *testing.T) {
 			f.runTurn(t, fmt.Sprintf("forward-%d", hop), acp.PromptMeta{Origin: inbound}, func() {
 				forwarded, err = f.send(t, f.cc, "")
 			})
-			if hop > acp.MaxSessionMessageHops {
+			if hop > compozyconfig.DefaultSessionMessageHops {
 				if !errors.Is(err, ErrSessionMessageHopLimit) {
 					t.Fatalf("forward %d error = %v, want ErrSessionMessageHopLimit", hop, err)
 				}
@@ -234,8 +269,8 @@ func TestSessionMessageOriginHop(t *testing.T) {
 	t.Run("Should bound forwarding depth but still allow the answer at the limit", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionMessageFixture(t)
-		f.driveTurn(t, acp.PromptMeta{Origin: f.origin(f.cc, acp.MaxSessionMessageHops)})
-		if answer, err := f.send(t, f.cc, ""); err != nil || answer.Hop != acp.MaxSessionMessageHops {
+		f.driveTurn(t, acp.PromptMeta{Origin: f.origin(f.cc, compozyconfig.DefaultSessionMessageHops)})
+		if answer, err := f.send(t, f.cc, ""); err != nil || answer.Hop != compozyconfig.DefaultSessionMessageHops {
 			t.Fatalf("answer at limit = %+v, %v", answer, err)
 		}
 		if _, err := f.send(t, f.peer, ""); !errors.Is(err, ErrSessionMessageHopLimit) {
@@ -324,7 +359,7 @@ func TestSessionMessageOriginHop(t *testing.T) {
 				promptRequest{
 					turnID:     "member-hop8",
 					turnSource: TurnSourceUser,
-					meta:       acp.PromptMeta{Origin: f.origin(verifier, acp.MaxSessionMessageHops)},
+					meta:       acp.PromptMeta{Origin: f.origin(verifier, compozyconfig.DefaultSessionMessageHops)},
 				},
 				cancelMember,
 			); err != nil {
@@ -342,14 +377,19 @@ func TestSessionMessageOriginHop(t *testing.T) {
 			}
 
 			// An external hop-8 chain entering the lead cannot reset through a swarm wake.
-			f.runTurn(t, "external-hop8", acp.PromptMeta{Origin: f.origin(f.peer, acp.MaxSessionMessageHops)}, func() {
-				if _, err := f.h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
-					SenderSessionID: f.sender.ID, AgentName: "coder", TargetSessionID: api.ID,
-					CoordinatedNamespace: "swarm",
-				}); !errors.Is(err, ErrSessionMessageHopLimit) {
-					t.Fatalf("external hop 8 -> lead -> member error = %v, want ErrSessionMessageHopLimit", err)
-				}
-			})
+			f.runTurn(
+				t,
+				"external-hop8",
+				acp.PromptMeta{Origin: f.origin(f.peer, compozyconfig.DefaultSessionMessageHops)},
+				func() {
+					if _, err := f.h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+						SenderSessionID: f.sender.ID, AgentName: "coder", TargetSessionID: api.ID,
+						CoordinatedNamespace: "swarm",
+					}); !errors.Is(err, ErrSessionMessageHopLimit) {
+						t.Fatalf("external hop 8 -> lead -> member error = %v, want ErrSessionMessageHopLimit", err)
+					}
+				},
+			)
 		},
 	)
 }
@@ -415,6 +455,31 @@ func TestSessionMessageReplyAuthority(t *testing.T) {
 // UT-008. The session ledger and queue must isolate identical session IDs on different computers.
 func TestRemoteSessionMessagePolicy(t *testing.T) {
 	t.Parallel()
+	t.Run("Should enforce the forwarding limit independently on each computer", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.DefaultSessionMessagingConfig()
+		cfg.MaxHops = 16
+		source := newSessionMessageFixture(t, WithSessionMessagingConfig(cfg))
+		source.driveTurn(t, acp.PromptMeta{Origin: source.origin(source.peer, 8)})
+		hop, _, err := source.h.manager.RemoteMessageHop(t.Context(), source.sender.ID, &toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionPrompt, ForwardComputer: "target",
+			Input: []byte(`{"session_id":"worker","message":"forward"}`),
+		})
+		if err != nil || hop != 8 {
+			t.Fatalf("source hop = %d, %v", hop, err)
+		}
+		caller := remoteMessageCaller("source")
+		caller.Hop = hop
+		target := newSessionMessageFixture(t)
+		_, err = target.tryRemoteSend(t, caller, "deep", BusyInputModeQueue, false)
+		if !errors.Is(err, ErrSessionMessageHopLimit) {
+			t.Fatalf("receiver refusal = %v", err)
+		}
+		origin, err := source.h.manager.RemoteMessageOrigin(&caller, "", false)
+		if err != nil || origin.Hop != 9 {
+			t.Fatalf("receiver with higher limit = %+v, %v", origin, err)
+		}
+	})
 	t.Run("Should preserve the wake hop only for the remote child address", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionMessageFixture(t)
@@ -549,7 +614,7 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		c.ReplyRequestID = "private-request"
 		c.Hop = 3
 		ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
-		origin, err := RemoteMessageOrigin(&c, "", true)
+		origin, err := f.h.manager.RemoteMessageOrigin(&c, "", true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -603,7 +668,7 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		c := remoteMessageCaller("a")
 		c.Hop = 7
 		c.SessionID = f.peer.ID
-		origin, err := RemoteMessageOrigin(&c, "", false)
+		origin, err := f.h.manager.RemoteMessageOrigin(&c, "", false)
 		if err != nil || origin.Hop != 8 {
 			t.Fatalf("origin = %+v, %v", origin, err)
 		}
@@ -632,7 +697,7 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 			t.Fatalf("other computer = %v", err)
 		}
 		c.Hop = 8
-		if _, err := RemoteMessageOrigin(&c, "", false); !errors.Is(err, ErrSessionMessageHopLimit) {
+		if _, err := f.h.manager.RemoteMessageOrigin(&c, "", false); !errors.Is(err, ErrSessionMessageHopLimit) {
 			t.Fatalf("hop nine = %v", err)
 		}
 	})
@@ -642,7 +707,7 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		for _, computer := range []string{"a", ""} {
 			c := remoteMessageCaller(computer)
 			ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
-			origin, err := RemoteMessageOrigin(&c, "", false)
+			origin, err := f.h.manager.RemoteMessageOrigin(&c, "", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -689,7 +754,7 @@ func (f sessionMessageFixture) tryRemoteSend(
 ) (SendPromptResult, error) {
 	t.Helper()
 	ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
-	origin, err := RemoteMessageOrigin(&c, "", false)
+	origin, err := f.h.manager.RemoteMessageOrigin(&c, "", false)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
@@ -736,7 +801,7 @@ func TestRemoteSessionQueueOwnership(t *testing.T) {
 		for _, c := range []toolspkg.RemoteCaller{a, b} {
 			// Stop at reservation. A provider without injection converts a delivered steer to a queue entry.
 			ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
-			origin, err := RemoteMessageOrigin(&c, "", false)
+			origin, err := f.h.manager.RemoteMessageOrigin(&c, "", false)
 			if err != nil {
 				t.Fatal(err)
 			}

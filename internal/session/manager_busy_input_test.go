@@ -6048,7 +6048,7 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 				IdempotencyKey: "key-hop8",
 				Origin: &acp.PromptOriginMeta{
 					Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
-					Hop: acp.MaxSessionMessageHops,
+					Hop: compozyconfig.DefaultSessionMessageHops,
 				},
 			})
 			if err != nil {
@@ -6063,8 +6063,8 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 			}()
 			t.Cleanup(func() { release(); <-drained })
 			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil ||
-				hop != acp.MaxSessionMessageHops {
-				t.Fatalf("initial hop = %d, %v; want %d", hop, err, acp.MaxSessionMessageHops)
+				hop != compozyconfig.DefaultSessionMessageHops {
+				t.Fatalf("initial hop = %d, %v; want %d", hop, err, compozyconfig.DefaultSessionMessageHops)
 			}
 			if _, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
 				SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: other.ID,
@@ -6181,7 +6181,7 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 				IdempotencyKey: "key-hop8-fallback",
 				Origin: &acp.PromptOriginMeta{
 					Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
-					Hop: acp.MaxSessionMessageHops,
+					Hop: compozyconfig.DefaultSessionMessageHops,
 				},
 			})
 			if err != nil {
@@ -6218,15 +6218,15 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 				failPending()
 				testutil.Eventually(t, "reverted active turn hop", 5*time.Second, func() bool {
 					hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
-					return err == nil && hop == acp.MaxSessionMessageHops
+					return err == nil && hop == compozyconfig.DefaultSessionMessageHops
 				})
 			} else if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil ||
-				hop != acp.MaxSessionMessageHops {
+				hop != compozyconfig.DefaultSessionMessageHops {
 				t.Fatalf(
 					"active turn hop after failed injection = %d, %v; want %d",
 					hop,
 					err,
-					acp.MaxSessionMessageHops,
+					compozyconfig.DefaultSessionMessageHops,
 				)
 			}
 			releaseFirst()
@@ -6321,14 +6321,14 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 				Mode: BusyInputModeSteer,
 				Origin: &acp.PromptOriginMeta{
 					Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
-					Hop: acp.MaxSessionMessageHops,
+					Hop: compozyconfig.DefaultSessionMessageHops,
 				},
 			}); err != nil {
 				t.Fatal(err)
 			}
 			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil ||
-				hop != acp.MaxSessionMessageHops {
-				t.Fatalf("memory-only hop floor = %d, %v; want %d", hop, err, acp.MaxSessionMessageHops)
+				hop != compozyconfig.DefaultSessionMessageHops {
+				t.Fatalf("memory-only hop floor = %d, %v; want %d", hop, err, compozyconfig.DefaultSessionMessageHops)
 			}
 			opRes1, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
 				Message: "operator pending 1", MessageID: "msg-op-p1", IdempotencyKey: "key-op-p1",
@@ -6359,7 +6359,7 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 			if !confirm {
 				testutil.Eventually(t, "restored memory-only hop floor", 5*time.Second, func() bool {
 					hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
-					return err == nil && hop == acp.MaxSessionMessageHops
+					return err == nil && hop == compozyconfig.DefaultSessionMessageHops
 				})
 				if _, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
 					SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: third.ID,
@@ -6439,7 +6439,7 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 			Message: "incoming hop 8", MessageID: "msg-hop8-sup", IdempotencyKey: "key-hop8-sup",
 			Origin: &acp.PromptOriginMeta{
 				Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
-				Hop: acp.MaxSessionMessageHops,
+				Hop: compozyconfig.DefaultSessionMessageHops,
 			},
 		})
 		if err != nil {
@@ -6475,7 +6475,7 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 		failPending()
 		testutil.Eventually(t, "restored hop after superseded steer failed", 5*time.Second, func() bool {
 			hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
-			return err == nil && hop == acp.MaxSessionMessageHops
+			return err == nil && hop == compozyconfig.DefaultSessionMessageHops
 		})
 		if _, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
 			SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: other.ID,

@@ -1571,7 +1571,7 @@ func testLegacyHopLimitEpisodeFolding(t *testing.T) {
 		strings.Count(body, "Wake to api: "+wakeRefusalHopLimit) != 1 ||
 		strings.Count(body, "Wake to ui: "+wakeRefusalHopLimit) != 1 ||
 		strings.Contains(body, "Wake to docs:") ||
-		strings.Count(body, "8-hop chain limit reached") != 2 {
+		strings.Count(body, "message chain limit reached") != 2 {
 		t.Fatalf("folded legacy notices = %q (batches=%d), want single upgraded api+ui notices",
 			body, countHopNotices(host.prompts))
 	}

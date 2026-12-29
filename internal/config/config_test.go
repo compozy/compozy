@@ -1669,11 +1669,55 @@ func TestSessionDeriveConfigDefaultsAndValidation(t *testing.T) {
 func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should reject a forwarding limit outside the user configuration", func(t *testing.T) {
+		t.Parallel()
+		path := []string{"session", "messaging", "max_hops"}
+		for _, scope := range []WriteScope{WriteScopeWorkspace, WriteScopeProfile} {
+			if err := ValidateConfigWriteScope(
+				scope,
+				path,
+			); err == nil ||
+				!strings.Contains(err.Error(), "--scope user") {
+				t.Fatalf("scope %s error = %v, want user scope guidance", scope, err)
+			}
+		}
+		body := []byte("session = { messaging = { max_hops = 16 } }")
+		if _, err := loadWorkspaceConfigOverlayBytes(body, "workspace.toml"); err == nil ||
+			!strings.Contains(err.Error(), "session.messaging.max_hops is global-only") {
+			t.Fatalf("workspace overlay error = %v", err)
+		}
+		if _, err := loadProfileConfigOverlayBytes(body, "profile.toml"); err == nil ||
+			!strings.Contains(err.Error(), "session.messaging.max_hops") {
+			t.Fatalf("profile overlay error = %v", err)
+		}
+	})
+
+	t.Run("Should expose an integer setting and apply its overlay", func(t *testing.T) {
+		t.Parallel()
+		path := []string{"session", "messaging", "max_hops"}
+		policy, err := ClassifyToolConfigPath(path)
+		if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
+			t.Fatalf("ClassifyToolConfigPath() = %#v, %v; want a writable int key", policy, err)
+		}
+		cfg := DefaultWithHome(HomePaths{})
+		file := filepath.Join(t.TempDir(), ConfigName)
+		for _, tc := range []struct{ input, want int }{{16, 16}, {0, 8}} {
+			writeFile(t, file, fmt.Sprintf("[session.messaging]\nmax_hops = %d\n", tc.input))
+			if err := ApplyConfigOverlayFile(file, &cfg); err != nil {
+				t.Fatal(err)
+			}
+			got := cfg.Session.Messaging.Normalize()
+			if got.MaxHops != tc.want || got.RateLimitMessages != 30 {
+				t.Fatalf("max_hops = %d gave %#v, want %d hops and the default rate", tc.input, got, tc.want)
+			}
+		}
+	})
+
 	t.Run("Should default to a 24h watch TTL, a 30/10m budget, and 2m promotion", func(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{}).Session.Messaging
 		if cfg.ReplyWatchTTL != 24*time.Hour || cfg.RateLimitMessages != 30 || cfg.RateLimitWindow != 10*time.Minute ||
-			cfg.QueuePromoteAfter != 2*time.Minute {
+			cfg.QueuePromoteAfter != 2*time.Minute || cfg.MaxHops != 8 {
 			t.Fatalf("default Session.Messaging = %#v", cfg)
 		}
 		cfg.ReplyWatchTTL = 0
@@ -1690,6 +1734,16 @@ func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 		cfg     SessionMessagingConfig
 		wantErr string
 	}{
+		{name: "Should accept one hop", cfg: SessionMessagingConfig{MaxHops: 1}},
+		{name: "Should accept the maximum depth", cfg: SessionMessagingConfig{MaxHops: 64}},
+		{
+			name: "Should reject unlimited forwarding", cfg: SessionMessagingConfig{MaxHops: -1},
+			wantErr: "session.messaging.max_hops must be 0 (default) or between 1 and 64: -1",
+		},
+		{
+			name: "Should reject a depth above the storage limit", cfg: SessionMessagingConfig{MaxHops: 65},
+			wantErr: "session.messaging.max_hops must be 0 (default) or between 1 and 64: 65",
+		},
 		{name: "Should accept a disabled rate budget", cfg: SessionMessagingConfig{RateLimitMessages: -1}},
 		{name: "Should accept a custom reply watch TTL", cfg: SessionMessagingConfig{ReplyWatchTTL: time.Hour}},
 		{

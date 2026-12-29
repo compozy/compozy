@@ -118,8 +118,10 @@ that dispatches the next child after each completion stays at hop 1 however many
 plain conversation between two sessions therefore stays at hop 1. Operator input (a new prompt or a
 steer into the active turn) resets the hop budget to 0 for messages sent afterwards, and coordinated
 extension dispatches (such as a Swarm lead waking members) do not accumulate subordinate hops across
-rounds while external hops and the per sender→target rate budget still apply. A ninth forwarding
-hop returns `message_hop_limit`: ask the operator to continue or steer the session.
+rounds while external hops and the per sender→target rate budget still apply. The default limit is 8 hops.
+Set `session.messaging.max_hops` to 1–64 and restart the daemon to change it.
+If either computer refuses the next hop, the sender receives `message_hop_limit`.
+Ask the operator to continue or steer the session.
 
 Each sender→target pair has a rate budget, `session.messaging.rate_limit_messages` per
 `session.messaging.rate_limit_window` (30 per 10 minutes by default), counted from durable admissions.

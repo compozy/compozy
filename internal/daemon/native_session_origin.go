@@ -11,6 +11,10 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+type nativeRemoteMessageOriginBuilder interface {
+	RemoteMessageOrigin(*toolspkg.RemoteCaller, string, bool) (*acp.PromptOriginMeta, error)
+}
+
 type nativeSessionMessageOriginBuilder interface {
 	SessionMessageOrigin(context.Context, session.MessageOriginRequest) (*acp.PromptOriginMeta, error)
 }
@@ -23,7 +27,11 @@ func (n *daemonNativeTools) sessionPromptOrigin(
 	input sessionPromptInput,
 ) (*acp.PromptOriginMeta, error) {
 	if remote := scope.RemoteCaller; remote != nil {
-		origin, err := session.RemoteMessageOrigin(remote, input.InReplyTo, input.NotifyOnComplete)
+		builder, ok := n.deps.Sessions.(nativeRemoteMessageOriginBuilder)
+		if !ok {
+			return nil, errors.New("remote message origin builder is unavailable")
+		}
+		origin, err := builder.RemoteMessageOrigin(remote, input.InReplyTo, input.NotifyOnComplete)
 		if err != nil {
 			return nil, nativeSessionMessageError(toolID, err)
 		}
@@ -78,9 +86,13 @@ func nativeSessionMessageError(toolID toolspkg.ToolID, err error) error {
 			toolspkg.ErrorCodeInvalidRequest, toolID, err.Error(), toolspkg.ErrToolInvalidInput,
 		)
 	case errors.Is(err, session.ErrSessionMessageHopLimit):
-		return toolspkg.NewToolError(
-			toolspkg.ErrorCodeSessionMessageHopLimit, toolID, session.ErrSessionMessageHopLimit.Error(), err,
-		)
+		message := "Message chain limit reached. Ask the operator to continue."
+		if refusal, ok := errors.AsType[*session.MessageHopLimitError](err); ok {
+			message = refusal.Error()
+		}
+		result := toolspkg.NewToolError(toolspkg.ErrorCodeSessionMessageHopLimit, toolID, message, err)
+		result.PublicMessage = message
+		return result
 	case errors.Is(err, session.ErrSessionMessageRateLimited):
 		return toolspkg.NewToolError(toolspkg.ErrorCodeSessionMessageRateLimited, toolID, err.Error(), err)
 	case errors.Is(err, acp.ErrInvalidPromptMetadata):

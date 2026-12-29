@@ -2186,7 +2186,8 @@ func TestPromptOriginContract(t *testing.T) {
 		{"Should reject an empty sender", PromptOriginMeta{Kind: "session", WorkspaceID: "w", Hop: 1}, false},
 		{"Should accept a User-scope sender without a workspace", PromptOriginMeta{Kind: "session", SessionID: "a", Hop: 1}, true},
 		{"Should reject hop zero", PromptOriginMeta{Kind: "session", SessionID: "a", WorkspaceID: "w"}, false},
-		{"Should reject hop nine", PromptOriginMeta{Kind: "session", SessionID: "a", WorkspaceID: "w", Hop: 9}, false},
+		{"Should accept the storage limit", PromptOriginMeta{Kind: "session", SessionID: "a", Hop: 64}, true},
+		{"Should reject hops above the storage limit", PromptOriginMeta{Kind: "session", SessionID: "a", Hop: 65}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -164,7 +164,7 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 			"and are injected into a turn that runs past session.messaging.queue_promote_after when the "+
 			"target supports steering. Set supersede to replace your own older queued message to the same "+
 			"target. Agent calls carry an immutable sender origin; "+
-			"self-targeting is rejected. Forwarding depth is limited to 8 hops, but answering the session "+
+			"self-targeting is rejected. session.messaging.max_hops limits forwarding (default 8). Answering the session "+
 			"that started your current turn, or replying with in_reply_to, keeps the hop. Each sender→target "+
 			"pair has a rate budget (message_rate_limited when exceeded). Set notify_on_complete to wake when "+
 			"the turn that consumes your message settles. If the wake says it is interim, the reply watch "+

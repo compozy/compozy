@@ -95,9 +95,9 @@ func (m *Manager) SessionMessageOrigin(
 	if answer {
 		hop = max(baseHop, 1)
 	}
-	if hop > acp.MaxSessionMessageHops {
+	if limit := m.messagingConfig().MaxHops; hop > limit {
 		m.logger.WarnContext(ctx, "session.message.rejected", "reason", "hop_limit", "sender_session_id", sender)
-		return nil, ErrSessionMessageHopLimit
+		return nil, &MessageHopLimitError{Limit: limit}
 	}
 	if err := m.checkSessionMessageBudgetForTarget(ctx, sender, target, targetInfo); err != nil {
 		return nil, err
