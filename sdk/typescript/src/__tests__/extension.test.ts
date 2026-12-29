@@ -618,9 +618,7 @@ describe("Extension", () => {
       },
       { describeProcess: harness.captureDescribeProcess() }
     );
-    extension.hook("prompt.post_assemble", { profile: "finance" }, payload => ({
-      prompt: payload.prompt,
-    }));
+    extension.hook("prompt.post_assemble", { profile: "finance" }, () => ({}));
     extension.tool<{ query: string }>(
       "search",
       {
