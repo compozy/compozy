@@ -565,6 +565,49 @@ func TestSubagentDelegate(t *testing.T) {
 	})
 
 	t.Parallel()
+	t.Run("Should complete a wait after a failed sibling closes the roster stream", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			svc, db, runtime := newSubagentTestService(t)
+			child := requireSubagent(t, svc, subagentTestRequest())
+			sibling := store.SessionSubagent{
+				ID: "failed-sibling", WorkspaceID: child.WorkspaceID, ParentSessionID: child.ParentSessionID,
+				Origin: store.SubagentOriginDelegated, Status: store.SubagentStatusFailed,
+			}
+			db.rows[sibling.ID] = sibling
+			svc.store = failingSubagentRosterRead{SubagentStore: db, id: sibling.ID}
+			roster, stopRoster, err := svc.SubscribeSubagentRosterUpdates(ctx, child.ParentSessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stopRoster()
+
+			type waitResult struct {
+				subagent Subagent
+				err      error
+			}
+			done := make(chan waitResult, 1)
+			go func() {
+				value, err := svc.wait(ctx, &child.SessionSubagent, time.Minute)
+				done <- waitResult{subagent: value, err: err}
+			}()
+			synctest.Wait()
+
+			svc.publish(ctx, &sibling)
+			synctest.Wait()
+			if update, open := <-roster; open {
+				t.Fatalf("roster sent an update after a failed reload: %+v", update)
+			}
+			settleTestChild(t, svc, runtime, &child)
+			result := <-done
+			if result.err != nil || result.subagent.Status != store.SubagentStatusCompleted ||
+				result.subagent.WaitTimedOut {
+				t.Fatalf("wait after sibling reload failure = %+v, %v", result.subagent, result.err)
+			}
+		})
+	})
+
 	t.Run("Should keep ACP mode selections consistent with narrowed delegation permissions", func(t *testing.T) {
 		t.Parallel()
 
@@ -984,6 +1027,21 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	})
 }
 
+type failingSubagentRosterRead struct {
+	store.SubagentStore
+	id string
+}
+
+func (s failingSubagentRosterRead) GetSubagent(
+	ctx context.Context,
+	workspace, id string,
+) (store.SessionSubagent, error) {
+	if id == s.id {
+		return store.SessionSubagent{}, errors.New("read failed delegation")
+	}
+	return s.SubagentStore.GetSubagent(ctx, workspace, id)
+}
+
 type failingSubagentChildInfo struct {
 	*subagentTestRuntime
 	err error
@@ -1246,7 +1304,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			t.Fatalf("finalize delegation = %t, %v", changed, err)
 		}
 
-		updates, cancel, err := svc.SubscribeSubagentUpdates(ctx, parent.ID)
+		updates, cancel, err := svc.SubscribeSubagentRosterUpdates(ctx, parent.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1263,7 +1321,7 @@ func TestSubagentLifecycle(t *testing.T) {
 					!update.Subagent.UpdatedAt.Equal(settled.UpdatedAt) {
 					t.Fatalf("mark as seen changed the delegation result: %+v", update)
 				}
-			case <-time.After(3 * time.Second):
+			case <-time.After(testutil.Scaled(t, 3*time.Second)):
 				t.Fatal("roster did not publish the failed delegation")
 			}
 		}
@@ -1295,7 +1353,7 @@ func TestSubagentLifecycle(t *testing.T) {
 		if _, err := svc.Get(ctx, row.WorkspaceID, row.ID); !errors.Is(err, failure) {
 			t.Fatalf("read failure = %v", err)
 		}
-		updates, cancel, err := svc.SubscribeSubagentUpdates(ctx, row.ParentSessionID)
+		updates, cancel, err := svc.SubscribeSubagentRosterUpdates(ctx, row.ParentSessionID)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
@@ -18,6 +19,22 @@ type subagentSubscription struct {
 func (s *subagentService) SubscribeSubagentUpdates(
 	ctx context.Context,
 	parent string,
+) (<-chan SubagentUpdate, func(), error) {
+	return s.subscribeSubagentUpdates(ctx, parent, false)
+}
+
+// SubscribeSubagentRosterUpdates includes the current child fields for the session stream.
+func (s *subagentService) SubscribeSubagentRosterUpdates(
+	ctx context.Context,
+	parent string,
+) (<-chan SubagentUpdate, func(), error) {
+	return s.subscribeSubagentUpdates(ctx, parent, true)
+}
+
+func (s *subagentService) subscribeSubagentUpdates(
+	ctx context.Context,
+	parent string,
+	enrichRoster bool,
 ) (<-chan SubagentUpdate, func(), error) {
 	sub := &subagentSubscription{
 		channel: make(chan SubagentUpdate),
@@ -67,10 +84,12 @@ func (s *subagentService) SubscribeSubagentUpdates(
 				if !found {
 					break
 				}
-				if err := s.enrichSubagentUpdate(ctx, &update); err != nil {
-					s.logError(ctx, "read_child_fields", err)
-					// Reconnect reads a fresh roster snapshot before it sends any updates.
-					return
+				if enrichRoster {
+					if err := s.enrichSubagentUpdate(ctx, &update); err != nil {
+						s.logError(ctx, "enrich_roster_update", err)
+						// Reconnect reads a fresh roster snapshot before it sends any updates.
+						return
+					}
 				}
 				select {
 				case <-ctx.Done():
@@ -100,13 +119,16 @@ func (s *subagentService) enrichSubagentUpdate(ctx context.Context, update *Suba
 			return nil
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("session: reload failed delegation for roster update: %w", err)
 		}
 		update.Subagent = presentSubagent(&current)
 	}
 	fields, err := s.readSubagentChildFields(ctx, &update.Subagent.SessionSubagent)
+	if err != nil {
+		return fmt.Errorf("session: read child fields for roster update: %w", err)
+	}
 	update.Subagent.SubagentChildFields = fields
-	return err
+	return nil
 }
 
 // SubagentSubscriberCount reports the active update subscribers watching parent.
