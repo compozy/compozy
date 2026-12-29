@@ -59,7 +59,7 @@ As interfaces de criação por HTTP, UDS e ferramentas nativas aceitam `target_k
 
 Um evento ou webhook pode solicitar uma verificação. Só um agendamento pode iniciar um turno `act`.
 O daemon recusa `act` em um gatilho com o erro `act_mode_requires_schedule`.
-Para repetir uma resposta, [aprove uma ação de verificação](/docs/agents/heartbeat) com `auto_accept`.
+Para repetir uma resposta, [aprove uma ação de verificação](/docs/agents/heartbeat#actions-and-proposal-picks) com `auto_accept`.
 
 A entrega registra o evento e conclui a execução da automação. A verificação trata os valores do evento como dados não confiáveis.
 As propostas identificam o evento, o gatilho e a execução. Para iniciar outra sessão imediatamente, use o destino comum `agent`.
