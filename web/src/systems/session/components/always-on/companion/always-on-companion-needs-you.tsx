@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Eye, Sparkles } from "@compozy/ui/icons";
@@ -113,21 +114,7 @@ function CompanionIncompleteReadBlock({
   );
 }
 
-export function CompanionNeedsYouSection({
-  needs,
-  uncertain,
-  followUps,
-  reportsState,
-  onRetryReports,
-  proposals,
-  skillReviews,
-  skillReviewSlots,
-  unsatisfiedReads,
-  readOnly,
-  now,
-  handlers,
-  onPreviewRead,
-}: {
+interface CompanionNeedsYouProps extends NeedsSources {
   onRetryReports?: () => void;
   proposals: readonly CompanionProposalItem[];
   skillReviews: readonly CompanionSkillReviewSummary[];
@@ -138,41 +125,76 @@ export function CompanionNeedsYouSection({
   now?: Date;
   handlers: CompanionProposalHandlers;
   onPreviewRead?: () => void;
-} & NeedsSources) {
-  const locale = useLocale();
+}
 
-  const pendingProposals = proposals.filter(item => item.state === "pending");
-  const snoozedProposals = proposals.filter(item => item.picksTracked && item.state === "snoozed");
-  const needsYouCount = companionPendingCount({
-    proposals,
-    skillReviews,
-    unsatisfiedReads,
-    needs,
-    uncertain,
-    followUps,
-  });
-  const loading = Boolean(
+function needsLoading({ needs, uncertain, followUps, reportsState }: NeedsSources) {
+  return Boolean(
     needs?.loading || uncertain?.loading || followUps?.loading || reportsState === "loading"
   );
+}
+
+function needsError({ needs, uncertain, followUps, reportsState }: NeedsSources, locale: Locale) {
   const failed = reportsState === "error" || followUps?.loadFailed;
-  const error =
+  return (
     needs?.error ||
     uncertain?.error ||
-    (failed ? m.session_background_needs_partial({}, { locale }) : undefined);
-  const retry = () => {
+    (failed ? m.session_background_needs_partial({}, { locale }) : undefined)
+  );
+}
+
+function needsRetry({
+  needs,
+  uncertain,
+  followUps,
+  reportsState,
+  onRetryReports,
+}: CompanionNeedsYouProps) {
+  if (!needs?.error && !uncertain?.error && !followUps?.loadFailed && !onRetryReports) {
+    return undefined;
+  }
+  return () => {
     if (needs?.error) needs.onRetry();
     if (uncertain?.error) uncertain.onRetry();
     if (followUps?.loadFailed) followUps.onRetry();
     if (reportsState === "error") onRetryReports?.();
   };
+}
+
+function needsSummary(props: CompanionNeedsYouProps, locale: Locale) {
+  const pendingProposals = props.proposals.filter(item => item.state === "pending");
+  const snoozedProposals = props.proposals.filter(
+    item => item.picksTracked && item.state === "snoozed"
+  );
+  const needsYouCount = companionPendingCount(props);
+  const loading = needsLoading(props);
+  const error = needsError(props, locale);
   const allClear =
     !loading &&
     !error &&
-    !handlers.errorMessage &&
+    !props.handlers.errorMessage &&
     !pendingProposals.length &&
     !needsYouCount &&
-    !skillReviewSlots?.length &&
-    !needs?.heldKinds.length;
+    !props.skillReviewSlots?.length &&
+    !props.needs?.heldKinds.length;
+  return { pendingProposals, snoozedProposals, needsYouCount, loading, error, allClear };
+}
+
+export function CompanionNeedsYouSection(props: CompanionNeedsYouProps) {
+  const locale = useLocale();
+  const {
+    needs,
+    uncertain,
+    followUps,
+    skillReviews,
+    skillReviewSlots,
+    unsatisfiedReads,
+    readOnly,
+    now,
+    handlers,
+    onPreviewRead,
+  } = props;
+  const { pendingProposals, snoozedProposals, needsYouCount, loading, error, allClear } =
+    needsSummary(props, locale);
   return (
     <section
       aria-label={m.session_background_needs_you({}, { locale })}
@@ -185,15 +207,7 @@ export function CompanionNeedsYouSection({
         </Pill>
       </div>
 
-      <NeedsStatus
-        loading={loading}
-        error={error}
-        retry={
-          needs?.error || uncertain?.error || followUps?.loadFailed || onRetryReports
-            ? retry
-            : undefined
-        }
-      />
+      <NeedsStatus loading={loading} error={error} retry={needsRetry(props)} />
       <CompanionPriorityRows
         needs={needs}
         uncertain={uncertain}
