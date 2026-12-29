@@ -294,6 +294,7 @@ fields on post events stop the hook chain but do not undo an already completed t
 | Event                 | Sync       | Payload                     | Patch                     | Fires when                             |
 | --------------------- | ---------- | --------------------------- | ------------------------- | -------------------------------------- |
 | `permission.request`  | yes        | `PermissionRequestPayload`  | `PermissionRequestPatch`  | Before a permission decision resolves. |
+| `permission.reviewed` | async only | `PermissionReviewedPayload` | `PermissionReviewedPatch` | After the daemon records the review. The event omits tool arguments. |
 | `permission.resolved` | async only | `PermissionResolvedPayload` | `PermissionResolvedPatch` | After a permission decision resolves.  |
 | `permission.denied`   | async only | `PermissionDeniedPayload`   | `PermissionDeniedPatch`   | After a permission denial resolves.    |
 

@@ -9,6 +9,7 @@ import (
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
+	operations = append(operations, agentInstanceDecisionOperations()...)
 	operations = append(operations, OperationSpec{
 		Method:      httpMethodGet,
 		Path:        "/api/agent-instances/{id}/proposal-kinds",

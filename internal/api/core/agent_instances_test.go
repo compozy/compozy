@@ -33,6 +33,20 @@ import (
 )
 
 func TestAgentInstanceReports(t *testing.T) {
+	t.Run("Should refuse agent changes to always-ask rules before target lookup", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		for _, method := range []string{http.MethodPut, http.MethodDelete} {
+			fixture.Engine.Handle(method, "/instances/:id/always-ask", fixture.Handlers.AgentInstanceAlwaysAsk)
+			req := httptest.NewRequestWithContext(t.Context(), method, "/instances/missing/always-ask", strings.NewReader(`{"subject":"command:git push"}`))
+			req.Header.Set(agentidentity.HeaderSessionID, "sess-agent")
+			resp := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(resp, req)
+			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "person_only") {
+				t.Fatalf("%s: %d %s", method, resp.Code, resp.Body)
+			}
+		}
+	})
 	t.Run("Should page durable reports and reject a cursor from another instance", func(t *testing.T) {
 		t.Parallel()
 		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "compozy.db"))

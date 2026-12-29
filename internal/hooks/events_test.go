@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const expectedHookEventCount = 108
+const expectedHookEventCount = 109
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
@@ -59,6 +59,7 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookCredentialRequested:             {},
 			HookCredentialDecided:               {},
 			HookCredentialUsed:                  {},
+			HookPermissionReviewed:              {},
 			HookPermissionResolved:              {},
 			HookPermissionDenied:                {},
 			HookAgentSoulSnapshotResolved:       {},

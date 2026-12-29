@@ -261,6 +261,9 @@ func (r *InstanceReportRepo) SweepTerminalReports(
 		r.repoBase,
 		"globaldb.SweepTerminalInstanceReports",
 		func(ctx context.Context, queries *sqlcgen.Queries) (int64, error) {
+			if err := queries.PruneActionDecisions(ctx, now.Add(-decisionRetention).UnixMicro()); err != nil {
+				return 0, err
+			}
 			return queries.SweepTerminalInstanceReports(
 				ctx,
 				sqlcgen.SweepTerminalInstanceReportsParams{

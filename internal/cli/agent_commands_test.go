@@ -1403,6 +1403,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 	}{
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
+		{"decisions", []string{"decisions", "ainst-test", "--since", "24h"}, "No action decisions.\n"},
+		{"add rule", []string{"always-ask", "add", "ainst-test", "command:git push"}, "command:git push\n"},
+		{"remove rule", []string{"always-ask", "remove", "ainst-test", "command:git push", "--json"}, "{\"subjects\":[]}\n"},
 		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\n"},
 		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"kinds\":[]}\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
@@ -1491,6 +1494,23 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/decisions":
+					if r.Method != http.MethodGet || r.URL.Query().Get("since") == "" {
+						t.Errorf("missing since on %s", r.URL)
+					}
+					body = `{"decisions":[],"next_cursor":""}`
+				case "/api/agent-instances/ainst-test/always-ask":
+					var rule contract.AgentInstanceAlwaysAskRequest
+					if err := json.NewDecoder(r.Body).Decode(&rule); err != nil || rule.Subject != "command:git push" {
+						t.Errorf("rule: %+v, %v", rule, err)
+					}
+					if tc.name == "add rule" && r.Method == http.MethodPut {
+						body = `{"subjects":["command:git push"]}`
+					} else if tc.name == "remove rule" && r.Method == http.MethodDelete {
+						body = `{"subjects":[]}`
+					} else {
+						t.Errorf("unexpected rule change: %s", r.Method)
+					}
 				case "/api/agent-instances/ainst-test/proposal-kinds":
 					if r.Method != http.MethodGet {
 						t.Errorf("proposal kinds method = %s", r.Method)

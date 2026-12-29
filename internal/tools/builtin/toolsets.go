@@ -168,6 +168,8 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstanceEnsureMain.String(),
 			toolspkg.ToolIDAgentInstanceClearMain.String(),
 			toolspkg.ToolIDAgentInstanceProposalDismiss.String(),
+			toolspkg.ToolIDAgentInstanceDecisions.String(),
+			toolspkg.ToolIDAgentInstanceAlwaysAsk.String(),
 			toolspkg.ToolIDAgentInstanceProposalKinds.String(),
 			toolspkg.ToolIDAgentInstanceProposalPick.String(),
 			toolspkg.ToolIDAgentInstanceProposalSnooze.String(),

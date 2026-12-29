@@ -229,6 +229,8 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 		Name:  sdkPermissionResolutionPayloadValue,
 		Value: hooks.PermissionResolutionPayload{},
 	},
+	"PermissionReviewedPayload":      {Name: "PermissionReviewedPayload", Value: hooks.PermissionReviewedPayload{}},
+	"PermissionReviewedPatch":        {Name: "PermissionReviewedPatch", Value: hooks.PermissionReviewedPatch{}},
 	"PermissionResolvedPayload":      {Name: "PermissionResolvedPayload", Value: hooks.PermissionResolvedPayload{}},
 	"PermissionDeniedPayload":        {Name: "PermissionDeniedPayload", Value: hooks.PermissionDeniedPayload{}},
 	sdkPermissionRequestPatchValue:   {Name: sdkPermissionRequestPatchValue, Value: hooks.PermissionRequestPatch{}},

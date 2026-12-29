@@ -13,6 +13,8 @@ var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDAgentInstanceSeen:             SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceOccurrence:       SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalDismiss:  SingleResultMinimal,
+	toolspkg.ToolIDAgentInstanceDecisions:        SingleResultCallerBounded,
+	toolspkg.ToolIDAgentInstanceAlwaysAsk:        SingleResultContent,
 	toolspkg.ToolIDAgentInstanceProposalKinds:    SingleResultContent,
 	toolspkg.ToolIDAgentInstanceProposalPick:     SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalSnooze:   SingleResultMinimal,

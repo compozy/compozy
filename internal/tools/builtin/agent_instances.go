@@ -26,6 +26,8 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentInstanceEnsureMain, "ensure_main", false},
 		{toolspkg.ToolIDAgentInstanceClearMain, agentInstanceClearMainOperation, false},
 		{toolspkg.ToolIDAgentInstanceProposalDismiss, "proposal_dismiss", false},
+		{toolspkg.ToolIDAgentInstanceDecisions, "decisions", true},
+		{toolspkg.ToolIDAgentInstanceAlwaysAsk, "always_ask", true},
 		{toolspkg.ToolIDAgentInstanceProposalKinds, "proposal_kinds", true},
 		{toolspkg.ToolIDAgentInstanceProposalPick, "proposal_pick", false},
 		{toolspkg.ToolIDAgentInstanceProposalSnooze, "proposal_snooze", false},
@@ -85,7 +87,9 @@ func instanceOperationSchema(id toolspkg.ToolID) string {
 	schema := agentInstanceInputSchema
 	required := ""
 	switch id {
-	case toolspkg.ToolIDAgentInstanceProposalKinds:
+	case toolspkg.ToolIDAgentInstanceDecisions:
+		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},"since":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"cursor":{"type":"string"}},"additionalProperties":false}`
+	case toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds:
 		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"}},"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceProposalDismiss,
 		toolspkg.ToolIDAgentInstanceProposalPick,
@@ -118,6 +122,10 @@ func agentInstanceDescription(name string) string {
 	case "occurrence":
 		return "Read a check or preview by occurrence_id. " +
 			"Inspect read_status, read_evidence, unsatisfied_reads, preview_proposals, preview_summary and tool_calls."
+	case "decisions":
+		return "Read redacted action decisions for this instance. Use an RFC3339 timestamp for since and next_cursor for the next page."
+	case "always_ask":
+		return "List tools and commands that require an operator decision for this instance."
 	case "proposal_kinds":
 		return "Read the pick rate and hold dates for each proposal kind in this instance."
 	case "proposal_pick":

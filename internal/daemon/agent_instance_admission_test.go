@@ -308,6 +308,39 @@ func (s nativeInstanceTargetStore) List(
 }
 
 func TestNativeInstanceAuthority(t *testing.T) {
+	t.Run("Should read decision history and independent rules through instance authority", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{registry: db}
+		d := agentinstance.ActionDecision{SessionID: "sess-review", InstanceID: instance.ID, ToolID: "compozy__terminal_exec", Subject: "command:git push",
+			Verdict: "ask", DecidedBy: "reviewer", Reason: "token=cause-secret", Summary: "git push password=example-secret", InputDigest: "hidden-hash"}
+		if err := recordActionDecision(ctx, state, d); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SetAlwaysAsk(ctx, instance.ID, d.Subject, true); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := alwaysAsk(ctx, state, instance.ID, d.Subject); err != nil || !got {
+			t.Fatalf("rule=%t %v", got, err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			AgentInstances: func() *core.AgentInstanceAPI { return &core.AgentInstanceAPI{Store: repo} },
+		}, nativeApproveAllPolicyInputs())
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk} {
+			result, err := registry.Call(ctx, toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true}, toolspkg.CallRequest{
+				ToolID: id, Input: []byte(`{"agent":"coder","workspace":"@user"}`),
+			})
+			if err != nil || !bytes.Contains(result.Structured, []byte(d.Subject)) || bytes.Contains(result.Structured, []byte("secret")) || bytes.Contains(result.Structured, []byte("hidden-hash")) {
+				t.Fatalf("decision projection for %s: %s, %v", id, result.Structured, err)
+			}
+		}
+	})
 	t.Run("Should read proposal kinds through instance report authority", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -487,7 +520,7 @@ func TestNativeInstanceAuthority(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
 		t.Run("Should deny another instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			api := &core.AgentInstanceAPI{
@@ -681,7 +714,7 @@ func TestNativeInstanceAggregateQuery(t *testing.T) {
 }
 
 func TestNativeInstanceWorkspaceAuthority(t *testing.T) {
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
 		t.Run("Should deny an unreachable owned instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			// This suite owns the workspace boundary. Use an agent-resumable

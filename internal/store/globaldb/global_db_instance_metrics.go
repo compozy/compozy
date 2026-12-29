@@ -31,6 +31,19 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 	if err != nil {
 		return result, err
 	}
+	decisions, err := r.readQueries.CountScopedActionDecisions(ctx, sqlcgen.CountScopedActionDecisionsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return result, err
+	}
+	result.ActionDecisions = map[string]map[string]int64{}
+	for _, row := range decisions {
+		if result.ActionDecisions[row.Verdict] == nil {
+			result.ActionDecisions[row.Verdict] = map[string]int64{}
+		}
+		result.ActionDecisions[row.Verdict][row.DecidedBy] = row.Count
+	}
 	result.CheckInToolCalls = map[string]map[string]int64{}
 	calls, err := r.readQueries.CountScopedCheckInCalls(
 		ctx,

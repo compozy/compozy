@@ -662,6 +662,54 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 }
 
 func TestInstanceReports(t *testing.T) {
+	t.Run("Should isolate command rules and page decisions with identical timestamps", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		d := agentinstance.ActionDecision{InstanceID: main.ID, SessionID: main.MainSessionID, ToolID: "compozy__terminal_exec",
+			Subject: "command:git push", InputDigest: "private-hash", Verdict: "ask", DecidedBy: "reviewer", Risk: "medium", Reason: "Confirm the destination", Summary: "git push"}
+		for range 3 {
+			if _, err := repo.RecordActionDecision(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := agentinstance.DecisionQuery{InstanceID: main.ID, Limit: 2}
+		page, next, err := repo.ActionDecisions(ctx, query)
+		if err != nil || len(page) != 2 || next == "" || page[0].Subject != d.Subject || page[0].InputDigest != "" {
+			t.Fatalf("page %+v %q %v", page, next, err)
+		}
+		query.Cursor = next
+		tail, cursor, err := repo.ActionDecisions(ctx, query)
+		if err != nil || len(tail) != 1 || cursor != "" || tail[0].ID >= page[1].ID {
+			t.Fatalf("tail %+v %q %v", tail, cursor, err)
+		}
+		query.InstanceID = "unrelated"
+		if _, _, err := repo.ActionDecisions(ctx, query); !errors.Is(err, agentinstance.ErrDecisionQuery) {
+			t.Fatalf("different scope: %v", err)
+		}
+		for _, enabled := range []bool{true, true, false} {
+			if err := repo.SetAlwaysAsk(ctx, main.ID, d.Subject, enabled); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := repo.AlwaysAsk(ctx, main.ID, d.Subject); err != nil || got != enabled {
+				t.Fatalf("rule = %t, %v", got, err)
+			}
+			if got, err := repo.AlwaysAsk(ctx, main.ID, "command:git status"); err != nil || got {
+				t.Fatalf("status = %t, %v", got, err)
+			}
+		}
+		if _, err := db.InstanceReports().SweepTerminalReports(ctx, now.Add(31*24*time.Hour), 0, 10); err != nil {
+			t.Fatal(err)
+		}
+		query.InstanceID = main.ID
+		query.Cursor = ""
+		if rows, _, err := repo.ActionDecisions(ctx, query); err != nil || len(rows) != 0 {
+			t.Fatalf("retained decisions %v %v", rows, err)
+		}
+	})
 	for _, retention := range []time.Duration{time.Hour, 72 * time.Hour} {
 		t.Run(
 			fmt.Sprintf("Should retain active reports and honor terminal cutoff for %s", retention),

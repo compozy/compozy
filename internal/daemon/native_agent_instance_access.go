@@ -242,13 +242,15 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 func nativeInstanceReadOnly(verb, action string) bool {
 	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
 		action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
+		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
 		action == nativeInstanceActionCheckIns
 }
 
 // nativeInstanceAuthorityVerb maps a native instance action to the authority verb it must hold.
 func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (string, error) {
 	switch {
-	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds || action == nativeInstanceActionCheckIns:
+	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
+		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk || action == nativeInstanceActionCheckIns:
 		return nativeInstanceActionReports, nil
 	case action == "checks":
 		if input.Enabled == nil {

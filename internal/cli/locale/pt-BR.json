@@ -1,4 +1,9 @@
 {
+    "Show action decisions and their reasons": "Mostrar decisões sobre ações e seus motivos",
+    "Start time or duration for action decisions": "Horário inicial ou duração para decisões sobre ações",
+    "List always-ask rules": "Listar regras para sempre perguntar",
+    "Add an always-ask rule": "Adicionar uma regra para sempre perguntar",
+    "Remove an always-ask rule": "Remover uma regra para sempre perguntar",
     "List messages received by sessions without message text": "Listar mensagens recebidas pelas sessões sem mostrar o texto",
     "List messages across all workspaces": "Listar mensagens de todos os workspaces",
     "Start time or duration up to 7 days (default 1h)": "Horário inicial ou duração de até 7 dias (padrão 1h)",

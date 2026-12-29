@@ -241,6 +241,8 @@ export type {
   PermissionOption,
   PermissionRequestPatch,
   PermissionRequestPayload,
+  PermissionReviewedPatch,
+  PermissionReviewedPayload,
   PermissionResolvedPatch,
   PermissionResolvedPayload,
   PermissionResolutionPayload,

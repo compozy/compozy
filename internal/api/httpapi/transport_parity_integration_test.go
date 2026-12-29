@@ -18,12 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -45,6 +47,10 @@ func TestProposalKindTransportParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []struct{ method, path string }{
+		{http.MethodGet, "/api/agent-instances/ainst-missing/decisions"},
+		{http.MethodGet, "/api/agent-instances/ainst-missing/always-ask"},
+		{http.MethodPut, "/api/agent-instances/ainst-missing/always-ask"},
+		{http.MethodDelete, "/api/agent-instances/ainst-missing/always-ask"},
 		{http.MethodGet, "/api/agent-instances/ainst-missing/proposal-kinds"},
 		{http.MethodPost, "/api/agent-instances/ainst-missing/proposal-kinds/source%2Fcalendar/release"},
 	} {
@@ -55,6 +61,56 @@ func TestProposalKindTransportParity(t *testing.T) {
 			t.Fatalf("%s: HTTP %d %s, UDS %d %s", r.path, a.StatusCode, left, b.StatusCode, right)
 		}
 	}
+}
+
+func TestInstanceDecisionTransportParity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read decisions and change one command rule through both transports", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+		clients, err := harness.TransportClients()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := globaldb.OpenGlobalDB(ctx, harness.HomePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.RecordActionDecision(ctx, agentinstance.ActionDecision{InstanceID: instance.ID, SessionID: "session", ToolID: "compozy__terminal_exec", Summary: "git push", Subject: "command:git push", Reason: "Operator decision", Verdict: "ask", DecidedBy: "reviewer"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			method, path, body string
+			status             int
+			fragment           string
+		}{
+			{http.MethodGet, "decisions", "", 200, "git push"},
+			{http.MethodGet, "decisions?limit=101", "", 422, "invalid action decision query"},
+			{http.MethodPut, "always-ask", `{"subject":"command:git push --force"}`, 422, "command subject"},
+			{http.MethodPut, "always-ask", `{"subject":"command:git push"}`, 200, "command:git push"},
+			{http.MethodGet, "always-ask", "", 200, "command:git push"},
+			{http.MethodDelete, "always-ask", `{"subject":"command:git push"}`, 200, `"subjects":[]`},
+		} {
+			path := "/api/agent-instances/" + instance.ID + "/" + tc.path
+			a := mustHTTPRequest(t, clients.HTTPClient, tc.method, harness.HTTPURL(path), []byte(tc.body), nil)
+			b := mustHTTPRequest(t, clients.UDSClient, tc.method, harness.UDSURL(path), []byte(tc.body), nil)
+			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+			if a.StatusCode != tc.status || b.StatusCode != tc.status || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), tc.fragment) {
+				t.Fatalf("%s %s: HTTP %d %s, UDS %d %s", tc.method, path, a.StatusCode, left, b.StatusCode, right)
+			}
+		}
+	})
 }
 
 func TestBackgroundRoleTransportParity(t *testing.T) {

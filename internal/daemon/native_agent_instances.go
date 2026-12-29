@@ -54,6 +54,8 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		toolspkg.ToolIDAgentInstanceEnsureMain,
 		toolspkg.ToolIDAgentInstanceClearMain,
 		toolspkg.ToolIDAgentInstanceProposalDismiss,
+		toolspkg.ToolIDAgentInstanceDecisions,
+		toolspkg.ToolIDAgentInstanceAlwaysAsk,
 		toolspkg.ToolIDAgentInstanceProposalKinds,
 		toolspkg.ToolIDAgentInstanceProposalPick,
 		toolspkg.ToolIDAgentInstanceProposalSnooze,
@@ -218,6 +220,18 @@ func executeNativeInstanceAction(
 		err = api.Service.Archive(ctx, instance.ID)
 	case "ensure_main":
 		instance, err = api.Service.EnsureMain(ctx, instance.ID)
+	case nativeInstanceActionDecisions:
+		result, readErr := api.Decisions(ctx, instance.ID, input.Since, input.Cursor, input.Limit)
+		if readErr != nil {
+			return toolspkg.ToolResult{}, readErr
+		}
+		return structuredResult(result, "Action decisions")
+	case nativeInstanceActionAlwaysAsk:
+		result, readErr := api.AlwaysAsk(ctx, instance.ID)
+		if readErr != nil {
+			return toolspkg.ToolResult{}, readErr
+		}
+		return structuredResult(result, "Always-ask rules")
 	case nativeInstanceActionProposalKinds:
 		result, readErr := api.ProposalKinds(ctx, instance.ID)
 		if readErr != nil {
@@ -344,6 +358,8 @@ const (
 	nativeInstanceActionCheck         = "check"
 	nativeInstanceActionGet           = "get"
 	nativeInstanceActionCheckIns      = "check_ins"
+	nativeInstanceActionDecisions     = "decisions"
+	nativeInstanceActionAlwaysAsk     = "always_ask"
 	nativeInstanceActionProposalKinds = "proposal_kinds"
 	nativeInstanceActionReports       = "reports"
 	// nativeInstanceActionSkillAutoApprove is compozy__agent_instance_skill_auto_approve.

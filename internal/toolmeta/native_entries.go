@@ -29,6 +29,8 @@ var nativeEntries = map[string]Entry{
 	"compozy__agent_instance_mark_seen":          nativeEntry("Updating", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_occurrence":         nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_proposal_dismiss":   nativeEntry("Dismissing", " ", false, "🤖", "auto"),
+	"compozy__agent_instance_decisions":          nativeEntry("Reading", " ", false, "🤖", "auto"),
+	"compozy__agent_instance_always_ask":         nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_proposal_kinds":     nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_proposal_pick":      nativeEntry("Picking", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_proposal_snooze":    nativeEntry("Snoozing", " ", false, "🤖", "auto"),

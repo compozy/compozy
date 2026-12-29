@@ -244,6 +244,7 @@ Os payloads de ferramentas incluem `tool_call_id`, o `tool_id` canônico, `read_
 | Evento                | Síncrono      | Payload                     | Patch                     | Quando dispara                                  |
 | --------------------- | ------------- | --------------------------- | ------------------------- | ----------------------------------------------- |
 | `permission.request`  | Sim           | `PermissionRequestPayload`  | `PermissionRequestPatch`  | Antes da resolução de uma decisão de permissão. |
+| `permission.reviewed` | Só assíncrono | `PermissionReviewedPayload` | `PermissionReviewedPatch` | Após o daemon registrar a revisão. O evento omite os argumentos da ferramenta. |
 | `permission.resolved` | Só assíncrono | `PermissionResolvedPayload` | `PermissionResolvedPatch` | Após a resolução de uma decisão de permissão.   |
 | `permission.denied`   | Só assíncrono | `PermissionDeniedPayload`   | `PermissionDeniedPatch`   | Após a resolução de uma recusa de permissão.    |
 

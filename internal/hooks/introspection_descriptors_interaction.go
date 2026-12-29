@@ -80,6 +80,12 @@ func permissionFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		PayloadSchema: "PermissionRequestPayload",
 		PatchSchema:   "PermissionRequestPatch",
 	},
+		HookPermissionReviewed: {
+			Event:         HookPermissionReviewed,
+			Family:        HookEventFamilyPermission,
+			PayloadSchema: "PermissionReviewedPayload",
+			PatchSchema:   "PermissionReviewedPatch",
+		},
 		HookPermissionResolved: {
 			Event:         HookPermissionResolved,
 			Family:        HookEventFamilyPermission,
