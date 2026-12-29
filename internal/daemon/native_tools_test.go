@@ -5945,12 +5945,17 @@ func TestDaemonNativeTools(t *testing.T) {
 
 		binder := newNativeWorkspaceInputBinder(nil, nil, nil, nil)
 		descriptor.ID = toolspkg.ToolIDWorkspaceDescribe
-		_, err = binder.BindCallInput(
-			t.Context(),
-			toolspkg.Scope{},
-			descriptor,
-			json.RawMessage(`{"scope":"global"}`),
-		)
+		// Binding keeps an aggregate selector. The access policy decides it before the handler runs.
+		authorize := func(scope toolspkg.Scope, input json.RawMessage) error {
+			bound, err := binder.BindCallInput(t.Context(), scope, descriptor, input)
+			if err != nil {
+				return err
+			}
+			return binder.AuthorizeCallInput(t.Context(), scope, descriptor, toolspkg.CallRequest{
+				ToolID: descriptor.ID, SessionID: scope.SessionID, Input: bound,
+			})
+		}
+		err = authorize(toolspkg.Scope{}, json.RawMessage(`{"scope":"global"}`))
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
 
 		for _, test := range []struct {
@@ -5969,10 +5974,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				t.Parallel()
-				_, err := binder.BindCallInput(
-					t.Context(),
+				err := authorize(
 					toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "coder"},
-					descriptor,
 					test.input,
 				)
 				requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
