@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/managedsidecar"
@@ -70,10 +71,16 @@ func resolveInstanceCheckPolicy(
 	// Runtime validation belongs to triage startup, not policy or report-action reads.
 	triageProvider := compozyconfig.CanonicalProviderName(workspace.Config.Agents.Heartbeat.TriageProvider)
 	if runtime, runtimeErr := workspace.Config.ResolveSessionAgent(agent, triageProvider); runtimeErr == nil {
-		target.TriageProvider, target.TriageModel = runtime.Provider, runtime.Model
-		if model := workspace.Config.Agents.Heartbeat.TriageModels[runtime.Provider]; model != "" {
-			target.TriageModel = model
-		}
+		// Recovery runs inside the catalog refresh. Only session creation can query the live catalog.
+		choice := backgroundmodel.SelectTriage(backgroundmodel.Selection{
+			Role: workspace.Config.Roles.Background, Provider: runtime.Provider, Model: runtime.Model,
+			TriageModel: workspace.Config.Agents.Heartbeat.TriageModels[runtime.Provider],
+		})
+		target.TriageProvider, target.TriageModel = choice.Provider, choice.Model
+	}
+	if runtime, runtimeErr := workspace.Config.ResolveSessionAgent(agent, ""); runtimeErr == nil {
+		target.AgentProvider, target.AgentModel = runtime.Provider, runtime.Model
+		target.AgentReasoningEffort = runtime.ReasoningEffort
 	}
 	target.ReadOnlyTools = heartbeat.AuthorityOverrides(agent.MCPServers)
 	target.DefinitionDir = filepath.Dir(agent.SourcePath)

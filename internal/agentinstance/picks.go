@@ -46,6 +46,11 @@ type ActionSnapshot struct {
 	AutoAccept   bool   `json:"auto_accept"`
 }
 type ProposalPayload struct {
+	ActionText       string          `json:"action_text,omitempty"`
+	Kind             string          `json:"kind,omitempty"`
+	Fact             string          `json:"fact,omitempty"`
+	Confidence       string          `json:"confidence,omitempty"`
+	NextStep         string          `json:"next_step,omitempty"`
 	Title            string          `json:"title"`
 	Body             string          `json:"body"`
 	ItemKeys         []string        `json:"item_keys"`

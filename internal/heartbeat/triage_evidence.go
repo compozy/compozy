@@ -64,3 +64,21 @@ func extractReadEvidence(reply string) (string, []ReadEvidence, error) {
 	data, err := json.Marshal(obj)
 	return string(data), evidence, err
 }
+
+// TriageEscalation accepts only a separate escalation result. Proposals never trigger another turn.
+func TriageEscalation(reply string) ([]ReadEvidence, bool) {
+	if !strings.Contains(reply, `"escalate"`) {
+		return nil, false
+	}
+	base, evidence, err := extractReadEvidence(reply)
+	if err != nil {
+		return nil, false
+	}
+	var request struct {
+		Escalate bool `json:"escalate"`
+	}
+	if err := json.Unmarshal([]byte(base), &request, json.RejectUnknownMembers(true)); err != nil {
+		return nil, false
+	}
+	return evidence, request.Escalate
+}

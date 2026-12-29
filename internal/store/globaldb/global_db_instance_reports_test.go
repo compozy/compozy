@@ -1658,7 +1658,7 @@ func TestCheckInActivityReports(t *testing.T) {
 }
 
 func TestInstanceProposalPicks(t *testing.T) {
-	for _, mode := range []string{"auto", "check", "report_always", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
+	for _, mode := range []string{"auto", "check", "report_always", "unknown_source", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
 		t.Run("Should enforce pick transaction and lifecycle for "+mode+" [IT-003 IT-004]", func(t *testing.T) {
 			db := openTestGlobalDB(t)
 			workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "picks", "sess-picks")
@@ -1778,11 +1778,12 @@ func TestInstanceProposalPicks(t *testing.T) {
 				}
 			}
 			outcome := heartbeat.TriageReplyOutcome(
-				`{"proposals":[{"title":"Report this","body":"Evidence","item_keys":[],"action":"report"}]}`,
-				heartbeat.CheckDigest{},
+				`{"proposals":[{"title":"Report this","body":"Evidence","item_keys":["task:1"],"action":"report"}]}`,
+				heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}},
 				2,
 				actions...)
 			req := heartbeat.FinishRequest{
+				DigestItemKeys:      map[string]bool{"task:1": true},
 				InstanceID:          instance.ID,
 				OccurrenceID:        "pick-occ",
 				Source:              "timer",
@@ -1797,6 +1798,9 @@ func TestInstanceProposalPicks(t *testing.T) {
 				AutoAcceptPerDay:    limit,
 				QueueCap:            queueCap,
 				UnattendedTurnLimit: unattended,
+			}
+			if mode == "unknown_source" {
+				req.DigestItemKeys = map[string]bool{"task:other": true}
 			}
 			result, err := repo.Finish(t.Context(), &req)
 			if err != nil {

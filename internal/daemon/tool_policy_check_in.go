@@ -192,6 +192,9 @@ func (r *nativeToolPolicyResolver) bindMainCheckInCeiling(
 	}
 	policy.Ceiling = func(d toolspkg.Descriptor, input json.RawMessage) bool { return evaluate(ctx, d, input, true) }
 	policy.RunsUnattended = func(callCtx context.Context, d toolspkg.Descriptor, input json.RawMessage) bool {
+		if sessions, ok := r.sessions.(interface{ TriageRepair(string) bool }); ok && sessions.TriageRepair(scope.SessionID) {
+			return false
+		}
 		return evaluate(callCtx, d, input, false)
 	}
 	return nil

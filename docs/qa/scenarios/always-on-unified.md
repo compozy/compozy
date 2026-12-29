@@ -61,6 +61,11 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
+   - Return three proposals in one check-in. Omit the source on the first and request verification on the second.
+   - Give the third proposal a fact, a valid item key and an action.
+   - Verify one read-only repair turn. Return `verify` again for the second proposal.
+   - Verify that Needs you shows only the third proposal. Check the history for both rejected proposals and their reasons.
+   - Verify that an invalid source consumes no automatic picks. Confirm that an expired login generates a failure report.
    - Surface a tracked proposal (`picks_tracked=true`) alongside a pending Skill Review; verify Action Proposals and Pending Skill Reviews stay strictly separated in the Companion Panel.
    - Verify `Snooze` hides `Later today` at/after `17:00` local time, persists across report retention sweeps, wakes `Needs you` on expiry via `agent_instance.updated`, and supports `Unsnooze` and `Dismiss` with parity across Web, CLI, HTTP/UDS, and operator-only native tools.
    - Verify legacy untracked reports (`picks_tracked=false`) keep transcript pick inference without offering broken disposition buttons.

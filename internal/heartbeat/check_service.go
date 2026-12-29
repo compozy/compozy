@@ -18,6 +18,8 @@ type CheckTarget struct {
 	RequiredReads               []RequiredReadSpec
 	Scheduled                   *ScheduledEvent
 	TriageProvider, TriageModel string
+	AgentProvider, AgentModel   string
+	AgentReasoningEffort        string
 	ReadOnlyTools               map[string][]string
 	DefinitionDir, RootDir      string
 	UntrustedScripts            bool

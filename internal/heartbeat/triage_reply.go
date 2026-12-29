@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -23,11 +24,19 @@ const (
 )
 
 type TriageProposal struct {
-	Action   string                  `json:"action,omitempty"`
-	Sources  []AutomationEventSource `json:"sources,omitempty"`
-	Title    string                  `json:"title"`
-	Body     string                  `json:"body"`
-	ItemKeys []string                `json:"item_keys"`
+	Kind          string `json:"kind,omitempty"`
+	ActionText    string `json:"action_text,omitempty"`
+	Fact          string `json:"fact,omitempty"`
+	Confidence    string `json:"confidence,omitempty"`
+	NextStep      string `json:"next_step,omitempty"`
+	unknownKey    bool
+	unknownAction bool
+	legacy        bool
+	Action        string                  `json:"action,omitempty"`
+	Sources       []AutomationEventSource `json:"sources,omitempty"`
+	Title         string                  `json:"title"`
+	Body          string                  `json:"body"`
+	ItemKeys      []string                `json:"item_keys"`
 }
 
 // ParseTriageReply consumes only the final assistant message selected by the dispatcher.
@@ -53,10 +62,7 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 	if envelope.Proposals == nil || len(*envelope.Proposals) == 0 {
 		return nil, ErrTriageOutputInvalid
 	}
-	allowed := make(map[string]bool, len(digest.Items))
-	for _, item := range digest.Items {
-		allowed[item.Key] = true
-	}
+	allowed := digest.itemKeys()
 	proposals := make([]TriageProposal, 0, min(limit, len(*envelope.Proposals)))
 	values := *envelope.Proposals
 	hasSources := slices.ContainsFunc(
@@ -72,20 +78,27 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 			return nil, err
 		}
 		if raw.Action != "" && !slices.ContainsFunc(actions, func(a ActionDecl) bool { return a.ID == raw.Action }) {
+			if raw.legacy {
+				raw.NextStep = "verify"
+				raw.unknownAction = true
+			} else {
+				raw.ActionText = raw.Action
+			}
 			raw.Action = ""
 		}
 		keys := []string{}
 		for _, key := range raw.ItemKeys {
 			if allowed[key] {
 				keys = append(keys, key)
+			} else {
+				raw.unknownKey = true
 			}
 		}
 		slices.Sort(keys)
-		proposals = append(
-			proposals,
-			TriageProposal{Action: raw.Action, Title: raw.Title, Body: raw.Body, ItemKeys: slices.Compact(keys),
-				Sources: triageProposalSources(digest, keys)},
-		)
+		raw.ItemKeys = slices.Compact(keys)
+		raw.Sources = triageProposalSources(digest, raw.ItemKeys)
+		raw.Kind = ProposalKind(raw, actions)
+		proposals = append(proposals, raw)
 	}
 	if hasSources && len(proposals) > limit {
 		proposals = foldSourceProposals(proposals, limit, digest)
@@ -95,10 +108,14 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 
 func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 	var raw struct {
-		Action   string    `json:"action,omitempty"`
-		Title    *string   `json:"title"`
-		Body     *string   `json:"body"`
-		ItemKeys *[]string `json:"item_keys"`
+		Action     string    `json:"action,omitempty"`
+		Kind       *string   `json:"kind"`
+		Fact       *string   `json:"fact"`
+		Confidence string    `json:"confidence"`
+		NextStep   *string   `json:"next_step"`
+		Title      *string   `json:"title"`
+		Body       *string   `json:"body"`
+		ItemKeys   *[]string `json:"item_keys"`
 	}
 	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
 		return TriageProposal{}, ErrTriageOutputInvalid
@@ -111,51 +128,39 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 		utf8.RuneCountInString(*raw.Body) > TriageBodyMaxRunes {
 		return TriageProposal{}, ErrTriageOutputInvalid
 	}
-	return TriageProposal{Action: raw.Action, Title: *raw.Title, Body: *raw.Body, ItemKeys: *raw.ItemKeys}, nil
+	p := TriageProposal{Action: strings.TrimSpace(raw.Action), Title: *raw.Title, Body: *raw.Body, ItemKeys: *raw.ItemKeys, Confidence: raw.Confidence}
+	if utf8.RuneCountInString(p.Action) > TriageBodyMaxRunes || len(p.Confidence) > 32 {
+		return TriageProposal{}, ErrTriageOutputInvalid
+	}
+	if raw.Kind == nil && raw.Fact == nil && raw.NextStep == nil {
+		slog.Warn("Legacy triage proposal. Supply kind, fact and next_step before v0.10.0.")
+		p.legacy = true
+		p.Fact = strings.TrimSpace(p.Body)
+		if end := strings.IndexAny(p.Fact, ".!?。！？\n"); end >= 0 {
+			_, size := utf8.DecodeRuneInString(p.Fact[end:])
+			p.Fact = strings.TrimSpace(p.Fact[:end+size])
+		}
+		p.NextStep = "verify"
+		if p.Action != "" {
+			p.NextStep = "act"
+		}
+	} else {
+		if raw.Fact != nil {
+			p.Fact = strings.TrimSpace(*raw.Fact)
+		}
+		if raw.NextStep != nil {
+			p.NextStep = *raw.NextStep
+		}
+	}
+	return p, nil
 }
 
 // TriageReplyOutcome converts provider output to a finalization that satisfies the report contract.
 func TriageReplyOutcome(reply string, digest CheckDigest, limit int, actions ...ActionDecl) TriageOutcome {
-	base, evidence, err := extractReadEvidence(reply)
-	if err != nil {
-		return invalidTriageReply(reply, err)
-	}
-	outcome := triageReply(base, digest, limit, actions...)
-	outcome.ReadEvidence = evidence
-	return outcome
+	return ReviewTriageReply(reply, digest, limit, actions, nil)
 }
 
-func triageReply(reply string, digest CheckDigest, limit int, actions ...ActionDecl) TriageOutcome {
-	if digest.DeliveryMode == "report_always" || digest.ReadPreview && reply != triageQuietReply {
-		if outcome, handled := briefingReply(reply, digest); handled {
-			return outcome
-		}
-	}
-	proposals, err := ParseTriageReply(reply, digest, limit, actions...)
-	if err != nil {
-		return invalidTriageReply(reply, err)
-	}
-	if len(proposals) == 0 {
-		return TriageOutcome{Result: string(WakeResultQuiet), Reason: string(WakeReasonQuiet)}
-	}
-	var diagnostics []string
-	unwrapped, err := unwrapTriageFence(strings.TrimSpace(reply))
-	if err != nil {
-		return invalidTriageReply(reply, err)
-	}
-	var raw struct {
-		Proposals []struct {
-			Action string `json:"action"`
-		} `json:"proposals"`
-	}
-	if err := json.Unmarshal([]byte(unwrapped), &raw); err == nil {
-		for _, p := range raw.Proposals {
-			if p.Action != "" && !slices.ContainsFunc(actions, func(a ActionDecl) bool { return a.ID == p.Action }) {
-				diagnostics = []string{"check_in_action_unknown"}
-				break
-			}
-		}
-	}
+func proposalReport(proposals []TriageProposal, digest CheckDigest, diagnostics []string) TriageOutcome {
 	var source *AutomationEventSource
 	for _, item := range digest.Items {
 		if item.Source != nil {
@@ -211,8 +216,9 @@ func triageProposalSources(digest CheckDigest, keys []string) []AutomationEventS
 func foldSourceProposals(proposals []TriageProposal, limit int, digest CheckDigest) []TriageProposal {
 	last := &proposals[limit-1]
 	for _, p := range proposals[limit:] {
-		if last.Action != p.Action {
+		if last.Action != p.Action || last.ActionText != p.ActionText {
 			last.Action = ""
+			last.ActionText = boundedTriageText(last.Title+" / "+p.Title, TriageBodyMaxRunes)
 		}
 		last.ItemKeys = append(last.ItemKeys, p.ItemKeys...)
 	}

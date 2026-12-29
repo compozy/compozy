@@ -1223,7 +1223,7 @@ func TestCollectDigest(t *testing.T) {
 }
 
 func TestParseTriageReply(t *testing.T) {
-	const validReply = `{"proposals":[{"title":"Review","body":"Inspect task","item_keys":[]}]}`
+	const validReply = `{"proposals":[{"title":"Review","body":"Inspect task","item_keys":["task:1"],"next_step":"act","fact":"Task blocked","action":"Repair the task"}]}`
 	t.Run("Should accept a single fence around proposals or the quiet sentinel", func(t *testing.T) {
 		t.Parallel()
 		for _, opener := range []string{"```json", "```JSON", "```"} {
@@ -1287,7 +1287,7 @@ func TestParseTriageReply(t *testing.T) {
 					if err != nil || len(proposals) != 1 || proposals[0].Title != "Review" {
 						t.Fatalf("proposals=%+v error=%v", proposals, err)
 					}
-					outcome := TriageReplyOutcome(reply, CheckDigest{}, 2)
+					outcome := TriageReplyOutcome(reply, CheckDigest{Items: []DigestItem{{Key: "task:1"}}}, 2)
 					if outcome.Result != "reported" {
 						t.Fatalf("outcome=%+v", outcome)
 					}
@@ -1488,9 +1488,9 @@ func TestTriageReplyOutcome(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ name, reply, result, reason string }{
-		{"Should accept one JSON fence containing proposals", "```json\n{\"proposals\":[{\"title\":\"Review\",\"body\":\"Inspect task\",\"item_keys\":[]}]}\n```", "reported", "reported"},
+		{"Should accept one JSON fence containing proposals", "```json\n{\"proposals\":[{\"title\":\"Review\",\"body\":\"Inspect task\",\"item_keys\":[\"task:1\"],\"fact\":\"Task blocked\",\"action\":\"Repair it\",\"next_step\":\"act\"}]}\n```", "reported", "reported"},
 		{"Should finish silence without a report", "NOTHING_TO_REPORT", "quiet", "quiet"},
-		{"Should publish valid proposals", `{"proposals":[{"title":"Investigate","body":"A task is blocked.","item_keys":[]}]}`, "reported", "reported"},
+		{"Should publish valid proposals", `{"proposals":[{"title":"Investigate","body":"A task is blocked.","item_keys":["task:1"],"fact":"Task blocked","action":"Repair it","next_step":"act"}]}`, "reported", "reported"},
 		{"Should reject an empty proposal array as silence", `{"proposals":[]}`, "failed", "triage_output_invalid"},
 		{"Should report malformed output as failure", "not json", "failed", "triage_output_invalid"},
 		{"Should reject oversized report payloads", `{"proposals":[{"title":"Title","body":"` + strings.Repeat("x", 65536) + `","item_keys":[]}]}`, "failed", "triage_output_invalid"},
@@ -1498,7 +1498,7 @@ func TestTriageReplyOutcome(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			outcome := TriageReplyOutcome(tc.reply, CheckDigest{}, 2)
+			outcome := TriageReplyOutcome(tc.reply, CheckDigest{Items: []DigestItem{{Key: "task:1"}}}, 2)
 			if outcome.Result != tc.result || outcome.Reason != tc.reason {
 				t.Fatalf("outcome=%+v", outcome)
 			}
@@ -1542,7 +1542,7 @@ func TestTriageReportEventSource(t *testing.T) {
 				t.Fatalf("the check digest must stay the fenced full event: %+v", digest.Items[0])
 			}
 			outcome := TriageReplyOutcome(
-				`{"proposals":[{"title":"Inspect","body":"Deploy failed.","item_keys":[]}]}`,
+				`{"proposals":[{"title":"Inspect","body":"Deploy failed.","item_keys":["automation_event:event-1"],"fact":"Deploy failed","action":"Prepare a fix","next_step":"act"}]}`,
 				digest,
 				2,
 			)
@@ -1857,7 +1857,7 @@ func TestSourceDigestGateAndFolding(t *testing.T) {
 			{Key: "source:s:2", Source: &AutomationEventSource{Kind: itemSourceKind, SourceID: "s", ItemKey: "2"}},
 		}}
 		reply := `{"proposals":[{"title":"First","body":"` + strings.Repeat("界", 500) +
-			`","item_keys":["source:s:1"]},{"title":"Database","body":"Production database failed ` +
+			`","item_keys":["source:s:1"],"fact":"First failure","action":"Prepare a fix","next_step":"act"},{"title":"Database","fact":"Database failed","action":"Prepare a fix","next_step":"act","body":"Production database failed ` +
 			strings.Repeat("界", 450) + `","item_keys":["source:s:2"]}]}`
 		outcome := TriageReplyOutcome(reply, digest, 1)
 		if outcome.Report == nil {
@@ -2199,8 +2199,9 @@ func TestCheckInActions(t *testing.T) {
 		if err != nil || got[0].Action != "" {
 			t.Fatalf("got=%+v err=%v", got, err)
 		}
-		outcome := TriageReplyOutcome(reply, CheckDigest{}, 2)
-		if outcome.Report == nil || !strings.Contains(string(outcome.Report.Payload), "check_in_action_unknown") {
+		mixed := `{"proposals":[{"title":"Title","body":"Body","item_keys":["task:1"],"action":"report"},{"title":"Draft","body":"Task blocked","item_keys":["task:2"],"action":"draft"}]}`
+		outcome := TriageReplyOutcome(mixed, CheckDigest{Items: []DigestItem{{Key: "task:1"}, {Key: "task:2"}}}, 2, ActionDecl{ID: "draft"})
+		if outcome.Report == nil || !strings.Contains(string(outcome.Report.Payload), "check_in_action_unknown") || !strings.Contains(outcome.Detail, "verification_required") {
 			t.Fatalf("unknown action outcome=%+v", outcome)
 		}
 		for _, id := range []string{"report", "other", ""} {
@@ -2477,7 +2478,7 @@ func TestRequiredReadAudit(t *testing.T) {
 	})
 	t.Run("Should replace unverified absence claims and require explicit opt out [UT-008]", func(t *testing.T) {
 		t.Parallel()
-		for _, reply := range []string{triageQuietReply, `{"summary":{"title":"Inbox","body":"No reply"}}`, `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":["a"]}]}`} {
+		for _, reply := range []string{triageQuietReply, `{"summary":{"title":"Inbox","body":"No reply"}}`, `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":["a"],"fact":"No reply","next_step":"act","action":"Draft a reminder"}]}`} {
 			out := TriageReplyOutcome(reply, CheckDigest{ReadPreview: true, Items: []DigestItem{{Key: "a"}}}, 1)
 			if out.Result == "failed" {
 				t.Fatalf("invalid fixture %s", reply)
@@ -2729,6 +2730,84 @@ func TestCheckServiceAgentLimit(t *testing.T) {
 		}
 		if asked != 1 || storage.settled != 0 {
 			t.Fatalf("slot requests = %d, settled checks = %d, want 1 and 0", asked, storage.settled)
+		}
+	})
+}
+
+func TestTriageProposalEvidence(t *testing.T) {
+	t.Parallel()
+	digest := CheckDigest{Items: []DigestItem{{Key: "source:mail:1"}, {Key: "source:mail:2"}}}
+	actions := []ActionDecl{{ID: "draft", AutoAccept: true}}
+	const valid = `{"proposals":[{"title":"Draft a reply","body":"Ana wants a quote.","fact":"Ana asked.","kind":"invented","action":"draft","next_step":"act","confidence":"high","item_keys":["source:mail:1"]}]}`
+	const verify = `{"proposals":[{"title":"Check this session","body":"Read the reply.","fact":"Ana asked.","action":"draft","next_step":"verify","item_keys":["source:mail:1"]}]}`
+	const legacy = `{"proposals":[{"title":"Check this session","body":"Read the reply.","item_keys":["source:mail:1"]}]}`
+	for _, tc := range []struct {
+		name, initial, repair, reason, kind, fact string
+	}{
+		{"Should derive the kind from the declared action", valid, "", "", "draft", "Ana asked."},
+		{"Should derive the kind from the source for a manual action", strings.Replace(valid, `"draft"`, `"Prepare a quote"`, 1), "", "", "source/mail", "Ana asked."},
+		{"Should preserve an old action and use the first sentence", `{"proposals":[{"title":"Draft a reply","body":"Ana asked. Send the quote.","item_keys":["source:mail:1"],"action":"draft"}]}`, "", "", "draft", "Ana asked."},
+		{"Should accept one corrected verification", verify, valid, "", "draft", "Ana asked."},
+		{"Should repair a legacy request for a check", legacy, valid, "", "draft", "Ana asked."},
+		{"Should keep an unresolved legacy proposal in history", legacy, legacy, "verification_required", "", ""},
+		{"Should stop after the second verify", verify, verify, "verification_required", "", ""},
+		{"Should reject an unrelated repair", verify, strings.Replace(valid, "mail:1", "mail:2", 1), "unrequested_repair", "", ""},
+		{"Should reject an empty fact", strings.Replace(valid, "Ana asked.", " ", 1), "", "invalid_fact", "", ""},
+		{"Should reject an unknown source", strings.Replace(valid, "mail:1", "mail:3", 1), "", "invalid_source", "", ""},
+		{"Should reject a mix of admitted and unknown sources", strings.Replace(valid, `"source:mail:1"`, `"source:mail:1","foreign"`, 1), "", "invalid_source", "", ""},
+		{"Should reject an empty action", strings.Replace(valid, `"draft"`, `""`, 1), "", "missing_action", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			out := ReviewTriageReply(tc.initial, digest, 1, actions, func(keys []string) (string, error) {
+				calls++
+				if !slices.Equal(keys, []string{"source:mail:1"}) {
+					t.Fatalf("repair keys=%v", keys)
+				}
+				return tc.repair, nil
+			})
+			if calls > 1 || (calls == 1) != (tc.repair != "") {
+				t.Fatalf("repair attempts=%d", calls)
+			}
+			if tc.reason != "" {
+				if out.Report != nil || !strings.Contains(out.Detail, tc.reason) {
+					t.Fatalf("outcome=%+v", out)
+				}
+				return
+			}
+			if out.Report == nil || out.Report.Kind != "proposal" {
+				t.Fatalf("outcome=%+v", out)
+			}
+			var payload struct {
+				Proposals []TriageProposal `json:"proposals"`
+			}
+			if err := json.Unmarshal(out.Report.Payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if len(payload.Proposals) != 1 || payload.Proposals[0].Fact != tc.fact || payload.Proposals[0].Kind != tc.kind || payload.Proposals[0].NextStep != "act" {
+				t.Fatalf("published proposals=%+v", payload.Proposals)
+			}
+		})
+	}
+	t.Run("Should retain a failed login without a model proposal", func(t *testing.T) {
+		t.Parallel()
+		var d CheckDigest
+		batch := PollBatch{Sources: []PolledSource{{Ref: SourceDecl{ID: "mail"}, Err: source.Failure("source_login_expired", "Expired"), FailureStreak: 1}}}
+		if err := AppendSourceDigest(&d, batch, 3); err != nil {
+			t.Fatal(err)
+		}
+		report := d.sourceFailureReport()
+		if len(d.Items) != 1 || report == nil || report.Kind != "failure" || !strings.Contains(string(report.Payload), "source_login_expired") {
+			t.Fatalf("digest=%+v failure=%+v", d, report)
+		}
+	})
+	t.Run("Should record the reason when the required read has no proof", func(t *testing.T) {
+		t.Parallel()
+		out := ReviewTriageReply(valid, digest, 1, actions, nil)
+		out = VerifyRequiredReads([]RequiredReadSpec{{ID: "mail", Tool: "mcp__mail__get"}}, nil, out)
+		if out.Report == nil || out.Report.Kind != "failure" || !strings.Contains(out.Detail, "Draft a reply") || !strings.Contains(out.Detail, ReasonIncompleteRead) {
+			t.Fatalf("read audit=%+v", out)
 		}
 	})
 }

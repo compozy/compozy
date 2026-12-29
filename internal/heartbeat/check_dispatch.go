@@ -51,6 +51,8 @@ func (s *CheckService) dispatch(
 	defer settleCancel()
 	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
 	req := &FinishRequest{
+		DigestItemKeys:      digest.itemKeys(),
+		SourceFailure:       digest.sourceFailureReport(),
 		Preview:             target.Preview,
 		Duration:            now.Sub(started),
 		ReadAudit:           outcome.ReadAudit,
@@ -86,6 +88,17 @@ func (s *CheckService) dispatch(
 	if err := s.finish(settleCtx, req); err != nil {
 		s.retainFinish(req)
 	}
+}
+
+func (d CheckDigest) sourceFailureReport() *agentinstance.ReportInput {
+	if len(d.failedSources) == 0 {
+		return nil
+	}
+	payload, err := json.Marshal(map[string]string{"reason": "source_failed", "detail": "Could not read " + strings.Join(d.failedSources, ", ") + "."})
+	if err != nil {
+		return failedTriage("triage_failed").Report
+	}
+	return &agentinstance.ReportInput{Kind: reportKindFailure, Payload: payload}
 }
 
 func dispatchFailure(ctx context.Context, err error, outcome TriageOutcome) TriageOutcome {

@@ -56,6 +56,7 @@ type DigestItem struct {
 	Summary     string                 `json:"summary,omitempty"`
 }
 type CheckDigest struct {
+	failedSources    []string
 	ReadPreview      bool         `json:"-"`
 	DeliveryMode     string       `json:"-"`
 	SourceMore       bool         `json:"-"`

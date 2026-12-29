@@ -34,6 +34,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
@@ -122,13 +123,27 @@ func newHeartbeatSourceRuntime(
 					Steps: []acpmock.Step{
 						{
 							Kind: acpmock.StepKindAssistant,
-							Text: `{"proposals":[{"title":"Review source","body":"Inspect the new items.","item_keys":["source:s:1"]}]}`,
+							Text: `{"proposals":[{"title":"Review source","body":"Inspect the new items.","item_keys":["source:s:1"],"action":"Prepare a response","fact":"The source has new items.","next_step":"act"}]}`,
 						},
 					},
 				},
 			},
 		},
 	}}
+	fixture.Agents[0].Turns = append([]acpmock.TurnFixture{
+		{
+			Name: "proposal-evidence", Match: acpmock.TurnMatch{RawUserTextContains: "source:s:proposal-evidence"},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: `{"proposals":[
+				{"title":"Unverified item","body":"No citation.","item_keys":[],"next_step":"act","fact":"An item changed.","action":"Write a report"},
+				{"title":"Check this session","body":"Check the session.","item_keys":["source:s:1"]},
+				{"title":"Draft reply","body":"Ana requested a quote.","item_keys":["source:s:2"],"next_step":"act","fact":"Ana requested a quote.","action":"Draft a quote","kind":"invented","confidence":"high"}
+			]}`}},
+		},
+		{
+			Name: "verify-proposals", Match: acpmock.TurnMatch{RawUserTextContains: "do this check now with your read tools"},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: `{"proposals":[{"title":"Check this session","body":"Check again.","item_keys":["source:s:1"],"next_step":"verify","fact":"The task is pending."}]}`}},
+		},
+	}, fixture.Agents[0].Turns...)
 	fixture.Agents[0].Turns = append(fixture.Agents[0].Turns,
 		acpmock.TurnFixture{
 			Name:  "read-preview",
@@ -143,7 +158,7 @@ func newHeartbeatSourceRuntime(
 			Steps: []acpmock.Step{
 				{
 					Kind: acpmock.StepKindAssistant,
-					Text: `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":[]}],"read_evidence":` + fixtureEvidence + `}`,
+					Text: `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":["{{automation_event_key}}"],"fact":"No reply","action":"Draft a reminder","next_step":"act"}],"read_evidence":` + fixtureEvidence + `}`,
 				},
 			},
 		})
@@ -152,7 +167,7 @@ func newHeartbeatSourceRuntime(
 		Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Reviewed the child final report."}},
 	})
 	if blocked {
-		fixture.Agents[0].Turns[1].Steps = []acpmock.Step{
+		fixture.Agents[0].Turns[3].Steps = []acpmock.Step{
 			{
 				Kind:          acpmock.StepKindDriverControl,
 				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
@@ -301,11 +316,10 @@ func newHeartbeatSourceRuntime(
 		h.approve(t)
 	}
 	h.env = &instanceCheckEnvironment{
-		sourceConfig:      cfg.Agents.Heartbeat.Sources,
-		sourceNow:         h.now,
-		sourceMaxInterval: cfg.Agents.Heartbeat.MaxInterval,
-		instances:         h.db.Instances(),
-		sessions:          h.manager,
+		sourceConfig:            cfg.Agents.Heartbeat.Sources,
+		sourceNow:               h.now,
+		sourceMaxInterval:       cfg.Agents.Heartbeat.MaxInterval,
+		instanceDigestCollector: instanceDigestCollector{instances: h.db.Instances(), sessions: h.manager},
 		definitions: instanceDefinitions{
 			sourceDeclarations: &instanceSourceDeclarations{},
 			workspaces:         resolver,
@@ -939,6 +953,43 @@ func TestHeartbeatSourceRuntime(t *testing.T) {
 		}
 		if empty != 3 || triage != 0 || len(h.inputs(t)) != 3 {
 			t.Fatalf("empty=%d triage=%d inputs=%d", empty, triage, len(h.inputs(t)))
+		}
+	})
+	t.Run("Should keep rejected proposals only in check-in history [IT-010]", func(t *testing.T) {
+		h := newHeartbeatSourceRuntime(t, true, false)
+		h.writeReply(t, source.Result{Items: []source.Item{
+			{Key: "1", Title: "Task pending"}, {Key: "2", Title: "Ana requested a quote"}, {Key: "proposal-evidence", Title: "New requests"},
+		}, State: []byte(`{"cursor":1}`)})
+		h.tick(t, 1)
+		reports, err := h.db.InstanceReports().RecentReports(t.Context(), h.instance.ID, 10)
+		if err != nil || len(reports) != 1 || reports[0].Kind != "proposal" {
+			t.Fatalf("reports=%+v err=%v", reports, err)
+		}
+		var payload struct {
+			Proposals []heartbeat.TriageProposal `json:"proposals"`
+		}
+		if err := json.Unmarshal(reports[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.Proposals) != 1 || payload.Proposals[0].Title != "Draft reply" || payload.Proposals[0].Kind != "source/s" {
+			t.Fatalf("published proposals=%+v", payload.Proposals)
+		}
+		checks, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
+		if err != nil || len(checks) != 1 {
+			t.Fatalf("checks=%+v err=%v", checks, err)
+		}
+		for _, want := range []string{"invalid_source", "Unverified item", "verification_required", "Check this session"} {
+			if !strings.Contains(checks[0].Detail, want) {
+				t.Fatalf("history lacks %q: %+v", want, checks[0])
+			}
+		}
+		records, err := acpmock.ReadDiagnostics(h.diagnostics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts := acpmock.PromptDiagnostics(records)
+		if len(prompts) != 2 || prompts[0].SessionID != prompts[1].SessionID || prompts[1].TurnName != "verify-proposals" {
+			t.Fatalf("unexpected repair turns: %+v", prompts)
 		}
 	})
 	t.Run("Should fence both items and persist proposal provenance [IT-002]", func(t *testing.T) {
@@ -2538,11 +2589,12 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 					t.Fatalf("admit=%v err=%v", admitted, err)
 				}
 				outcome := heartbeat.TriageReplyOutcome(
-					`{"proposals":[{"title":"Report","body":"Evidence","item_keys":[],"action":"report"}]}`,
-					heartbeat.CheckDigest{},
+					`{"proposals":[{"title":"Report","body":"Evidence","item_keys":["task:1"],"action":"report"}]}`,
+					heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}},
 					2,
 					actions...)
 				req := heartbeat.FinishRequest{
+					DigestItemKeys:      map[string]bool{"task:1": true},
 					InstanceID:          h.instance.ID,
 					OccurrenceID:        "auto-pick",
 					Source:              "timer",
@@ -3158,7 +3210,7 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 		repo := h.db.Instances()
 		digest := heartbeat.CheckDigest{ReadPreview: true, Items: []heartbeat.DigestItem{{Key: "preview"}}}
 		for _, tc := range []struct{ result, reply string }{
-			{"proposal", `{"proposals":[{"title":"Reply","body":"Ana replied.","item_keys":["preview"]}]}`},
+			{"proposal", `{"proposals":[{"title":"Reply","body":"Ana replied.","item_keys":["preview"],"fact":"Ana replied.","action":"Draft a reply","next_step":"act"}]}`},
 			{"activity", `{"summary":{"title":"Inbox","body":"No new messages.","item_keys":["preview"]}}`},
 		} {
 			preview := heartbeat.CheckPreviewRecord{
@@ -3263,6 +3315,164 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 		)
 		if err != nil || result.Gate != "no_slot" {
 			t.Fatalf("busy preview %+v: %v", result, err)
+		}
+	})
+}
+
+// IT-011 exercises both models through the dispatcher, the occurrence audit and canonical Done receipts.
+func TestTriageEconomyIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should charge five checks and continue only the check without a write", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		home := testHomePaths(t)
+		ws := newHarnessIntegrationWorkspace(t, home, compozyconfig.DefaultWithHome(home), t.TempDir())
+		const agentModel, cheap = "claude-sonnet-4-5", "claude-haiku-4-5"
+		ws.Agents[0].Model = agentModel
+		ws.Agents[0].Kind = compozyconfig.AgentKindAlwaysOn
+		ws.CreatedAt, ws.UpdatedAt = time.Now().UTC(), time.Now().UTC()
+		if err := db.InsertWorkspace(ctx, ws.Workspace); err != nil {
+			t.Fatal(err)
+		}
+		model := func(id string, price float64) modelcatalog.Model {
+			return modelcatalog.Model{
+				ProviderID: "claude", ModelID: id, Available: new(true),
+				AvailabilityState: modelcatalog.AvailabilityStateAvailableLive, CostInputPerMillion: &price,
+				Sources:           []modelcatalog.SourceRef{{SourceID: modelcatalog.SourceKindProviderLiveID("claude"), SourceKind: modelcatalog.SourceKindProviderLive}},
+				TransportBindings: []modelcatalog.ModelTransportBinding{{TransportModelID: id}},
+			}
+		}
+		catalog := &recordingModelCatalogService{models: []modelcatalog.Model{model(agentModel, 3), model(cheap, 1)}}
+		observer, err := observe.New(ctx, observe.WithRegistry(db), observe.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		driver := newHarnessIntegrationDriver()
+		manager := newHarnessIntegrationManager(t, home, SessionManagerDeps{PromptAssembler: NewComposedAssembler()}, ws, driver,
+			session.WithNotifier(observer), session.WithModelCatalog(catalog), session.WithSessionCatalog(db),
+			session.WithEventLedger(db), session.WithSessionPromptAdmissionStore(db),
+			session.WithProfileNameResolver(nativeProfileReaderStub{}))
+		t.Cleanup(func() {
+			if err := manager.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+			if err := observer.ShutdownEventSummaries(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		main, err := manager.Create(ctx, &session.CreateOpts{AgentName: ws.Agents[0].Name, Workspace: ws.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(context.Background(), main.ID); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		instance, err := repo.Adopt(ctx, agentinstance.Instance{
+			AgentName: main.AgentName, WorkspaceID: ws.ID, ProfileID: main.ProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+		}, main.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatcher := session.TriageDispatcher{Manager: manager, Reports: db.InstanceReports(), Audit: repo,
+			MaxProposals: 2, StopTimeout: time.Second}
+		target := heartbeat.CheckTarget{Instance: instance, AgentProvider: "claude", AgentModel: agentModel}
+		for index := range 5 {
+			now := time.Now().UTC()
+			occurrence := fmt.Sprintf("instance_check-economy-%d", index)
+			ok, err := repo.Admit(ctx, heartbeat.AdmitRequest{InstanceID: instance.ID, OccurrenceID: occurrence,
+				ManualCheck: true, Now: now, NextWakeAt: now.Add(time.Hour), MaxConcurrent: 1})
+			if err != nil || !ok {
+				t.Fatalf("admit %s = %t, %v", occurrence, ok, err)
+			}
+			var turns atomic.Int32
+			driver.promptHook = func(ctx context.Context, proc *session.AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				turn := turns.Add(1)
+				driver.mu.Lock()
+				start := driver.startCalls[len(driver.startCalls)-1]
+				driver.mu.Unlock()
+				wantModel := cheap
+				if turn == 1 && !strings.Contains(req.Message, `"escalate":true`) {
+					return nil, errors.New("triage did not offer escalation")
+				}
+				if turn == 2 {
+					wantModel = agentModel
+					if !strings.Contains(req.Message, "mailbox-alert") {
+						return nil, errors.New("the second model did not receive mailbox evidence")
+					}
+				}
+				if start.ProviderName != "claude" || start.PreferredModel != wantModel {
+					return nil, fmt.Errorf("triage provider %q, model %q, want claude and %q", start.ProviderName, start.PreferredModel, wantModel)
+				}
+				reply := "NOTHING_TO_REPORT"
+				if turn == 1 && index < 2 {
+					attempt := tools.CheckInAttempt{ToolID: "mcp__fixture__mailbox", Access: tools.AccessRead}
+					if index == 1 {
+						attempt.ToolID, attempt.Access = tools.ToolIDNotify, tools.AccessWrite
+					}
+					decision, err := repo.Begin(ctx, attempt, tools.CheckInPolicy{InstanceID: instance.ID, OccurrenceID: occurrence,
+						AuthorityApproved: true, AllowWrites: []string{string(tools.ToolIDNotify)}, MaxToolCalls: 3, MaxWriteCalls: 1})
+					if err != nil || !decision.Allowed {
+						return nil, fmt.Errorf("tool decision %+v, error %v", decision, err)
+					}
+					if err := repo.FinishToolCall(ctx, occurrence, decision.Seq, "ok", "", time.Millisecond); err != nil {
+						return nil, err
+					}
+					reply = `{"escalate":true}`
+					if index == 0 {
+						reply = `{"escalate":true,"read_evidence":[{"read_id":"mail","tool_id":"mcp__fixture__mailbox","call_seq":1,"resource_ref":"inbox","summary":"mailbox-alert","complete":true}]}`
+					}
+				}
+				stamp := time.Now().UTC()
+				events := make(chan acp.AgentEvent, 2)
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: stamp, Text: reply}
+				events <- acp.AgentEvent{Type: acp.EventTypeDone, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: stamp,
+					StopReason: string(acp.PromptStopReasonEndTurn), PromptStopReason: acp.PromptStopReasonEndTurn,
+					Usage: &acp.TokenUsage{TurnID: req.TurnID, Timestamp: stamp, TotalTokens: new(int64(7)), CostAmount: new(0.125 * float64(turn)), CostCurrency: new("USD")}}
+				close(events)
+				return events, nil
+			}
+			out, err := dispatcher.Dispatch(ctx, &target, heartbeat.CheckDigest{}, func(id string) error {
+				bound, err := repo.BindTriage(ctx, instance.ID, occurrence, id)
+				if err != nil || !bound {
+					return fmt.Errorf("bind triage %t, %v", bound, err)
+				}
+				return nil
+			})
+			want := int32(1)
+			if index == 0 {
+				want = 2
+			}
+			if err != nil || out.Result != "quiet" || turns.Load() != want {
+				t.Fatalf("%s turns=%d outcome=%+v err=%v", occurrence, turns.Load(), out, err)
+			}
+			if _, err := repo.Finish(ctx, &heartbeat.FinishRequest{InstanceID: instance.ID, OccurrenceID: occurrence,
+				Source: "instance_check", Result: out.Result, Reason: out.Reason, Now: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			if index == 1 {
+				calls, err := repo.CheckInToolCalls(ctx, instance.ID, occurrence)
+				if err != nil || len(calls) != 1 || calls[0].Effect != "done" {
+					t.Fatalf("write receipts = %+v, %v", calls, err)
+				}
+			}
+		}
+		reports, err := db.InstanceReports().RecentReports(ctx, instance.ID, 5)
+		if err != nil || len(reports) != 1 || reports[0].Kind != "activity" {
+			t.Fatalf("expected one activity receipt after the write, got %+v, %v", reports, err)
+		}
+		var receipts, tokens int
+		var cost float64
+		if err := db.DB().QueryRowContext(ctx,
+			"SELECT count(*), sum(total_tokens), sum(usd_amount) FROM token_usage_receipts WHERE instance_id=?", instance.ID,
+		).Scan(&receipts, &tokens, &cost); err != nil {
+			t.Fatal(err)
+		}
+		if receipts != 6 || tokens != 42 || cost != 0.75 {
+			t.Fatalf("usage receipts=%d tokens=%d cost=%f", receipts, tokens, cost)
 		}
 	})
 }

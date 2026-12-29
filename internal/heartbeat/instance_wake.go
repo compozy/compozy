@@ -37,7 +37,9 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
-	Duration time.Duration
+	DigestItemKeys map[string]bool
+	SourceFailure  *agentinstance.ReportInput
+	Duration       time.Duration
 	agentinstance.ReadAudit
 	Preview                                                  bool
 	Preferences                                              Preferences

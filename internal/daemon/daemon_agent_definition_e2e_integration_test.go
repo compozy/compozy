@@ -1227,7 +1227,7 @@ func TestDaemonE2ECheckInProposalPickCLI(t *testing.T) {
 				Steps: []acpmock.Step{
 					{
 						Kind: acpmock.StepKindAssistant,
-						Text: `{"proposals":[{"title":"Write report","body":"Review evidence","item_keys":["source:incoming:1"],"action":"report"},{"title":"Review manually","body":"Review this separately","item_keys":["source:incoming:2"]}]}`,
+						Text: `{"proposals":[{"title":"Write report","body":"Review evidence","item_keys":["source:incoming:1"],"action":"report"},{"title":"Review manually","body":"Review this separately","item_keys":["source:incoming:2"],"next_step":"act","action":"Prepare a separate response","fact":"Separate evidence"}]}`,
 					},
 				},
 			},

@@ -107,7 +107,7 @@ func (b PollBatch) DigestItems(threshold int) []DigestItem {
 	for _, p := range b.Sources {
 		prefix := "source:" + p.Ref.ID + ":"
 		if p.Err != nil {
-			if SourceResultStatus(p.Err) == "failing" && p.FailureStreak >= int64(threshold) {
+			if SourceResultStatus(p.Err) == "failing" && (p.FailureStreak >= int64(threshold) || accessFailure(p.Err.Code)) {
 				out = append(
 					out,
 					DigestItem{
@@ -160,8 +160,21 @@ func (b PollBatch) DigestItems(threshold int) []DigestItem {
 	}
 	return out
 }
+func accessFailure(code source.ErrorCode) bool {
+	switch strings.TrimPrefix(string(code), "source_") {
+	case "login_expired", "auth_expired", "auth_required", "access_denied", "unauthorized", "forbidden", "credential_expired":
+		return true
+	}
+	return false
+}
+
 func AppendSourceDigest(digest *CheckDigest, batch PollBatch, threshold int) error {
 	digest.SourceMore = batch.HasMore()
+	for _, poll := range batch.Sources {
+		if poll.Err != nil && SourceResultStatus(poll.Err) == "failing" {
+			digest.failedSources = append(digest.failedSources, poll.Ref.ID+" ("+source.SanitizeText(string(poll.Err.Code), 200)+")")
+		}
+	}
 	digest.Items = append(digest.Items, batch.DigestItems(threshold)...)
 	slices.SortFunc(digest.Items, func(a, b DigestItem) int { return strings.Compare(a.Key, b.Key) })
 	data, err := json.Marshal(struct {

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -34,7 +35,10 @@ func pickProposals(data []byte, actions []agentinstance.ActionSnapshot) ([]agent
 	}
 	out := make([]agentinstance.ProposalPayload, 0, len(payload.Proposals))
 	for _, raw := range payload.Proposals {
-		p := agentinstance.ProposalPayload{Title: raw.Title, Body: raw.Body, ItemKeys: raw.ItemKeys}
+		p := agentinstance.ProposalPayload{
+			Title: raw.Title, Body: raw.Body, ItemKeys: raw.ItemKeys,
+			Kind: raw.Kind, Fact: raw.Fact, Confidence: raw.Confidence, NextStep: raw.NextStep, ActionText: raw.ActionText,
+		}
 		for _, action := range actions {
 			if action.ID == raw.Action {
 				p.Action = new(action)
@@ -106,7 +110,8 @@ func autoPickFinishedReport(
 	}
 	picks := []agentinstance.Pick{}
 	for index, p := range proposals {
-		if p.Action == nil || !p.Action.AutoAccept {
+		if p.Action == nil || !p.Action.AutoAccept || len(p.ItemKeys) == 0 ||
+			slices.ContainsFunc(p.ItemKeys, func(key string) bool { return !req.DigestItemKeys[key] }) {
 			continue
 		}
 		skip := autoPickSkip(req, approvedDigest, instance, count)

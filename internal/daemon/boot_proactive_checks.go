@@ -101,6 +101,7 @@ func newInstanceTriageDispatcher(
 	return &session.TriageDispatcher{
 		Manager:      manager,
 		Authority:    provider.Instances(),
+		Audit:        provider.Instances(),
 		Reports:      provider.InstanceReports(),
 		Dispositions: provider.Instances().TriageDispositions,
 		MaxProposals: state.cfg.Agents.AlwaysOn.MaxProposals,

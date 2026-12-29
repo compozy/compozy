@@ -57,6 +57,18 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 			if err := deduplicateInstanceProposals(ctx, q, &req); err != nil {
 				return err
 			}
+			if req.SourceFailure != nil && req.Result != instanceWakeCanceledResult {
+				if req.Result == instanceWakeQuietResult {
+					req.Result, req.Reason, req.Report = instanceWakeReportedResult, instanceWakeReportedResult, req.SourceFailure
+				} else {
+					failure := req
+					failure.OccurrenceID += ":source_failure"
+					failure.Report = req.SourceFailure
+					if err := insertInstanceWakeReport(ctx, q, &failure); err != nil {
+						return err
+					}
+				}
+			}
 			completed, quiet, failures, err := instanceWakeStreaks(&req, row.QuietStreak, row.FailureStreak)
 			if err != nil {
 				return err

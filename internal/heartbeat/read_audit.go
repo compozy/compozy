@@ -105,12 +105,25 @@ func VerifyRequiredReads(
 		return out
 	}
 	out.Result, out.Reason, out.ReadStatus = string(WakeResultFailed), ReasonIncompleteRead, ReasonIncompleteRead
-	out.Detail = "The check did not verify all required reads."
+	detail := "The check did not verify all required reads."
+	if out.Report != nil && out.Report.Kind == agentinstance.ReportKindProposal {
+		var report struct {
+			Proposals []TriageProposal `json:"proposals"`
+		}
+		if err := json.Unmarshal(out.Report.Payload, &report); err == nil {
+			review := proposalReview{}
+			for _, p := range report.Proposals {
+				review.drop(p, ReasonIncompleteRead)
+			}
+			out.Detail = strings.TrimSpace(out.Detail + "\n" + strings.Join(review.history, "\n"))
+		}
+	}
+	out.Detail = strings.TrimSpace(detail + "\n" + out.Detail)
 	payload, err := json.Marshal(struct {
 		Reason      string                  `json:"reason"`
 		Detail      string                  `json:"detail"`
 		Unsatisfied []model.UnsatisfiedRead `json:"unsatisfied_reads"`
-	}{out.Reason, out.Detail, out.UnsatisfiedReads})
+	}{out.Reason, detail, out.UnsatisfiedReads})
 	if err != nil {
 		return auditFailure(out)
 	}

@@ -935,7 +935,7 @@ func TestInstanceWebhookCheckIntegration(t *testing.T) {
 										},
 										{
 											Kind: acpmock.StepKindAssistant,
-											Text: `{"proposals":[{"title":"Inspect failed deploy","body":"The deploy needs investigation.","item_keys":[]}]}`,
+											Text: `{"proposals":[{"title":"Inspect failed deploy","body":"The deploy needs investigation.","item_keys":["{{automation_event_key}}"],"fact":"The deploy failed.","action":"Prepare a fix","next_step":"act"}]}`,
 										},
 									},
 								},

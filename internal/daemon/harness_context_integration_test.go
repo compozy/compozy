@@ -1095,10 +1095,8 @@ func newHarnessIntegrationWorkspace(
 	}
 
 	return workspacepkg.ResolvedWorkspace{
-		ID:      "ws-harness",
-		RootDir: root,
-		Name:    "workspace",
-		Config:  cfg,
+		Workspace: workspacepkg.Workspace{ID: "ws-harness", RootDir: root, Name: "workspace"},
+		Config:    cfg,
 		Agents: []compozyconfig.AgentDef{
 			{
 				Name:     "coder",

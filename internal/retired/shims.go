@@ -71,6 +71,8 @@ func publicShims() []Shim {
 
 func publicShimsForV010() []Shim {
 	return []Shim{
+		public("triage-proposal-envelope", "v0.10.0", "Supply kind, fact and next_step for each proposal.",
+			"internal/heartbeat/triage_reply.go"),
 		public("swarm-progress", "v0.10.0", "Use Overview or the member view.",
 			"extensions/swarm/panel_progress.go", "extensions/swarm/tools.go"),
 		public("extension-environment", "v0.10.0", "Bind required variables before enabling the extension.",
