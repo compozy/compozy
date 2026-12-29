@@ -175,7 +175,7 @@ func (r *proposalReview) consider(p TriageProposal, repaired bool) {
 		}
 		return
 	}
-	if p.NextStep != "act" || p.Action == "" && p.ActionText == "" {
+	if p.NextStep != nextStepAct || p.Action == "" && p.ActionText == "" {
 		r.drop(p, "missing_action")
 		return
 	}

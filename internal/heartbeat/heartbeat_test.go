@@ -2325,6 +2325,15 @@ func (finishedCheckStore) Finish(context.Context, *FinishRequest) (FinishResult,
 	}, nil
 }
 
+type scheduledCheckProbe struct {
+	TriageDispatcher
+	finished *FinishRequest
+	InstanceWakeStore
+	calls    []agentinstance.CheckInToolCall
+	skipped  SkipRequest
+	override bool
+}
+
 func (p *scheduledCheckProbe) Finish(_ context.Context, req *FinishRequest) (FinishResult, error) {
 	p.finished = req
 	return FinishResult{}, nil
@@ -2337,15 +2346,6 @@ func (*scheduledCheckProbe) Dispatch(
 	func(string) error,
 ) (TriageOutcome, error) {
 	return TriageOutcome{Result: string(WakeResultQuiet)}, nil
-}
-
-type scheduledCheckProbe struct {
-	TriageDispatcher
-	finished *FinishRequest
-	InstanceWakeStore
-	calls    []agentinstance.CheckInToolCall
-	skipped  SkipRequest
-	override bool
 }
 
 func (p *scheduledCheckProbe) CheckInToolCalls(

@@ -55,11 +55,12 @@ func (r *FollowUpReads) bind(ctx context.Context, catalog FollowUpToolCatalog, i
 	r.unavailable = make(map[string]string)
 	compatible := r.Rules[:0]
 	for _, rule := range r.Rules {
-		if err != nil {
+		switch {
+		case err != nil:
 			r.unavailable[rule.ID] = "tool_error"
-		} else if supportsFollowUpRead(views, rule) {
+		case supportsFollowUpRead(views, rule):
 			compatible = append(compatible, rule)
-		} else {
+		default:
 			r.unavailable[rule.ID] = followups.UnverifiedRead
 		}
 	}

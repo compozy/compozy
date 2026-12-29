@@ -81,15 +81,7 @@ func runAutomationJobsCreate(
 		Schedule:    schedule,
 		LoopTarget:  target.LoopTarget,
 	}
-	if cmd.Flags().Changed("ignore-quiet-window") {
-		request.RespectQuietWindow = new(!input.IgnoreQuietWindow)
-	}
-	if cmd.Flags().Changed(failureLimitFlag) {
-		request.FailureLimit = new(input.FailureLimit)
-	}
-	if cmd.Flags().Changed(automationEnabledKey) {
-		request.Enabled = new(input.Enabled)
-	}
+	input.applyOptionalFlags(cmd, &request)
 	if retry != nil {
 		request.Retry = retry
 	}
@@ -102,6 +94,18 @@ func runAutomationJobsCreate(
 		cmd.PrintErrln(commandLabel(cmd, automationpkg.DeliveryModeWarning))
 	}
 	return writeCommandOutput(cmd, automationJobBundle(created))
+}
+
+func (input *automationJobCreateInput) applyOptionalFlags(cmd *cobra.Command, request *AutomationJobCreateRequest) {
+	if cmd.Flags().Changed("ignore-quiet-window") {
+		request.RespectQuietWindow = new(!input.IgnoreQuietWindow)
+	}
+	if cmd.Flags().Changed(failureLimitFlag) {
+		request.FailureLimit = new(input.FailureLimit)
+	}
+	if cmd.Flags().Changed(automationEnabledKey) {
+		request.Enabled = new(input.Enabled)
+	}
 }
 
 func (input *automationJobCreateInput) schedule(cmd *cobra.Command) (automationpkg.ScheduleSpec, error) {

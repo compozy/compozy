@@ -17,6 +17,7 @@ var ErrTriageOutputInvalid = errors.New("triage_output_invalid")
 
 const (
 	nextStepVerify   = "verify"
+	nextStepAct      = "act"
 	triageQuietReply = "NOTHING_TO_REPORT"
 	// TriageTitleMaxRunes bounds a proposal title.
 	TriageTitleMaxRunes = 120
@@ -80,22 +81,7 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 		if err != nil {
 			return nil, err
 		}
-		if raw.Action != "" && !slices.ContainsFunc(actions, func(a ActionDecl) bool { return a.ID == raw.Action }) {
-			if raw.legacy {
-				raw.NextStep = nextStepVerify
-				raw.unknownAction = true
-			} else {
-				raw.ActionText = raw.Action
-			}
-			raw.Action = ""
-		}
-		if raw.missingStep {
-			if raw.Action != "" {
-				raw.NextStep = "act"
-			} else {
-				raw.incomplete = true
-			}
-		}
+		resolveTriageAction(&raw, actions)
 		keys := []string{}
 		for _, key := range raw.ItemKeys {
 			if allowed[key] {
@@ -114,6 +100,25 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 		proposals = foldSourceProposals(proposals, limit, digest)
 	}
 	return proposals, nil
+}
+
+func resolveTriageAction(raw *TriageProposal, actions []ActionDecl) {
+	if raw.Action != "" && !slices.ContainsFunc(actions, func(a ActionDecl) bool { return a.ID == raw.Action }) {
+		if raw.legacy {
+			raw.NextStep = nextStepVerify
+			raw.unknownAction = true
+		} else {
+			raw.ActionText = raw.Action
+		}
+		raw.Action = ""
+	}
+	if raw.missingStep {
+		if raw.Action != "" {
+			raw.NextStep = nextStepAct
+		} else {
+			raw.incomplete = true
+		}
+	}
 }
 
 func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
@@ -160,7 +165,7 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 		}
 		p.NextStep = nextStepVerify
 		if p.Action != "" {
-			p.NextStep = "act"
+			p.NextStep = nextStepAct
 		}
 	} else {
 		p.incomplete = raw.Fact == nil || raw.Action == nil

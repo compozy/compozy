@@ -15,10 +15,12 @@ type storedJob struct {
 	Words          string `json:"author_words_json,omitempty"`
 }
 
-type jobResourceCodec struct{ resources.KindCodec[storedJob] }
+type jobResourceCodec struct {
+	resources.KindCodec[*storedJob]
+}
 
 func (c jobResourceCodec) Encode(job Job) ([]byte, error) {
-	return c.KindCodec.Encode(storedJob{Job: job, AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON})
+	return c.KindCodec.Encode(&storedJob{Job: job, AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON})
 }
 
 func (c jobResourceCodec) DecodeAndValidate(
@@ -27,24 +29,31 @@ func (c jobResourceCodec) DecodeAndValidate(
 	raw []byte,
 ) (Job, error) {
 	record, err := c.KindCodec.DecodeAndValidate(ctx, scope, raw)
-	return record.Job, err
+	if err != nil {
+		return Job{}, err
+	}
+	return record.Job, nil
 }
 
-func validateStoredJob(ctx context.Context, scope resources.ResourceScope, record storedJob) (storedJob, error) {
+func validateStoredJob(ctx context.Context, scope resources.ResourceScope, record *storedJob) (*storedJob, error) {
+	// JSON null previously decoded to a zero value. Apply the same validation to it.
+	if record == nil {
+		record = &storedJob{}
+	}
 	if record.DeliveryMode == DeliveryModeAct {
 		switch record.Source {
 		case JobSourcePackage, JobSourceConfig:
 			record.AuthoredBy, record.AuthorLevel, record.Words = string(record.Source), "", "[]"
 		case JobSourceDynamic, "":
 			if record.AuthoredBy == "" || record.Words == "" {
-				return storedJob{}, fmt.Errorf("%w: Act mode requires an author", resources.ErrValidation)
+				return nil, fmt.Errorf("%w: Act mode requires an author", resources.ErrValidation)
 			}
 		}
 	}
 	record.AuthorInstanceID = record.AuthorInstance
 	record.AuthorWordsJSON = record.Words
 	job, err := validateJobResourceSpec(ctx, scope, record.Job)
-	return storedJob{Job: job, AuthorInstance: record.AuthorInstance, Words: record.Words}, err
+	return &storedJob{Job: job, AuthorInstance: record.AuthorInstance, Words: record.Words}, err
 }
 
 // ValidatePublicResource keeps raw writes from supplying their own Act authority.

@@ -30,8 +30,8 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstructio
 	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON, job.Warning = "", "", "", ""
 	job.AuthorInstanceID = ""
 	origin := workspaceaccess.OriginFromContext(ctx)
-	if job.DeliveryMode != DeliveryModeAct && !(operatorInstruction && origin.Kind == workspaceaccess.ActorHuman &&
-		job.TargetKind.Normalize() == TargetKindAgentInstance && job.Source == JobSourceDynamic) {
+	if job.DeliveryMode != DeliveryModeAct && (!operatorInstruction || origin.Kind != workspaceaccess.ActorHuman ||
+		job.TargetKind.Normalize() != TargetKindAgentInstance || job.Source != JobSourceDynamic) {
 		return nil
 	}
 	words := []string{}
