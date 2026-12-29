@@ -64,6 +64,7 @@ const (
 
 type bootState struct {
 	actions              *daemonActionGate
+	actionAuthors        actionAuthors
 	backgroundModel      backgroundmodel.Runner
 	checkoutReservations session.CheckoutReservationRegistry
 	approvalProjection   mcpProjectionGrantReader

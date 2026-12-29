@@ -104,7 +104,11 @@ func staticWord(word *syntax.Word) string {
 }
 
 func classifyStage(c Call, result Classification, argv []string, depth int) Classification {
+	original := len(argv)
 	argv, ok := terminal.UnwrapCommandArgv(argv)
+	if len(argv) != original {
+		c.Cwd = ""
+	}
 	if !ok || len(argv) == 0 {
 		return result
 	}
@@ -122,6 +126,10 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	}
 	if exe == "git" {
 		args = gitSubcommand(args)
+		if len(args) != len(argv)-1 {
+			c.Cwd = ""
+			c.TaskBranch = ""
+		}
 	}
 	verb := ""
 	if len(args) > 0 {
@@ -133,6 +141,9 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	}
 	if ValidSubject(subject) {
 		result.Subject = subject
+	}
+	if c.OwnsPath != nil && (exe == "rm" || exe == "unlink" || exe == "rmdir") {
+		c.Owned = ownedRemoval(c, args)
 	}
 	classification := terminal.ClassifyArgv(argv, nil)
 	if classification.Verdict == terminal.CommandVerdictDenied {
@@ -155,8 +166,16 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	case exe == "git" && verb == "push":
 		result.External = true
 		result.Class, result.Target = pushClass(c, args[1:])
-	case (exe == "git" && verb == "merge" || exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "merge") && !c.MergeAllowed:
-		result.Class = ClassPersonOnly
+	case exe == "git" && verb == "merge" || exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "merge":
+		if !c.MergeAllowed {
+			result.Class = ClassPersonOnly
+		} else if exe == "gh" {
+			result.Class = ClassOutward
+		}
+		if exe == "gh" {
+			result.External = true
+			result.Target = repositoryArgument(args[2:])
+		}
 	case exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "create":
 		result.Class = ClassOutward
 		result.Target = repositoryArgument(args[2:])
@@ -197,7 +216,7 @@ func pushClass(c Call, args []string) (Class, string) {
 			switch {
 			case arg == "--mirror" || arg == "--delete" || arg == "--prune" || strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "d"):
 				return ClassPersonOnly, ""
-			case arg == "--force" || arg == "--force-with-lease" || strings.HasPrefix(arg, "--force-with-lease=") || !strings.HasPrefix(arg, "--") && strings.Contains(arg, "f"):
+			case strings.HasPrefix(arg, "--for") && arg != "--force-if-includes" || !strings.HasPrefix(arg, "--") && strings.Contains(arg, "f"):
 				forced = true
 			case arg == "-o" || arg == "--push-option" || arg == "--receive-pack" || arg == "--exec":
 				i++
@@ -218,28 +237,35 @@ func pushClass(c Call, args []string) (Class, string) {
 			arg = strings.TrimPrefix(arg, "+")
 		}
 		src, dest, refspec := strings.Cut(arg, ":")
-		if src == "" {
-			return ClassPersonOnly, normalizeTarget(remote)
+		if src == "" || refspec && dest == "" {
+			return ClassPersonOnly, ""
 		}
 		if !refspec {
 			dest = src
 			if dest == "HEAD" {
-				dest = c.TaskBranch
+				dest = ""
 			}
 		}
 		branches = append(branches, strings.TrimPrefix(dest, "refs/heads/"))
 	}
+	target := ""
+	if c.Repository != nil && c.Cwd != "" && remote != "" {
+		target, c.TaskBranch, c.DefaultBranch = c.Repository(remote)
+	}
 	if forced {
 		if c.TaskBranch == "" || len(branches) == 0 {
-			return ClassPersonOnly, normalizeTarget(remote)
+			return ClassPersonOnly, ""
 		}
 		for _, branch := range branches {
+			if branch == "" {
+				branch = c.TaskBranch
+			}
 			if branch != c.TaskBranch || branch == c.DefaultBranch || c.DefaultBranch == "" && (branch == "main" || branch == "master") {
-				return ClassPersonOnly, normalizeTarget(remote)
+				return ClassPersonOnly, ""
 			}
 		}
 	}
-	return ClassOutward, normalizeTarget(remote)
+	return ClassOutward, target
 }
 
 func repositoryArgument(args []string) string {
@@ -261,4 +287,34 @@ func curlWrites(args []string) bool {
 		}
 	}
 	return false
+}
+
+func ownedRemoval(c Call, args []string) bool {
+	if !filepath.IsAbs(c.Cwd) {
+		return false
+	}
+	count, options := 0, true
+	for _, arg := range args {
+		if options && arg == "--" {
+			options = false
+			continue
+		}
+		if options && strings.HasPrefix(arg, "-") {
+			if strings.Trim(arg[1:], "rRf") != "" && arg != "--recursive" && arg != "--force" {
+				return false
+			}
+			continue
+		}
+		if arg == "" || strings.ContainsAny(arg, "*?[]{}$\\") || slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
+			return false
+		}
+		if !filepath.IsAbs(arg) {
+			arg = filepath.Join(c.Cwd, arg)
+		}
+		if !c.OwnsPath(arg) {
+			return false
+		}
+		count++
+	}
+	return count > 0
 }

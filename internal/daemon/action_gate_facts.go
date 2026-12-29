@@ -1,0 +1,260 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/compozy/compozy/internal/actiongate"
+	"github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+// The persisted author class has no session identity. After a restart a deletion
+// needs a person until the daemon has proof of creation for the specific job.
+type actionAuthors struct {
+	mu    sync.RWMutex
+	jobs  map[string]actionJobAuthor
+	sides map[string]string
+}
+
+type actionJobAuthor struct {
+	session string
+	created string
+}
+
+func (a *actionAuthors) recordSide(ctx context.Context, id string) {
+	origin := workspaceaccess.OriginFromContext(ctx)
+	if a == nil || origin.Kind != workspaceaccess.ActorAgentSession || origin.ID == "" || id == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sides == nil {
+		a.sides = make(map[string]string)
+	}
+	a.sides[id] = origin.ID
+}
+
+func (a *actionAuthors) forgetSide(id string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.sides, id)
+}
+
+func (a *actionAuthors) record(ctx context.Context, job automation.Job) {
+	origin := workspaceaccess.OriginFromContext(ctx)
+	if a == nil || origin.Kind != workspaceaccess.ActorAgentSession || origin.ID == "" || job.ID == "" || job.CreatedAt.IsZero() {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.jobs == nil {
+		a.jobs = make(map[string]actionJobAuthor)
+	}
+	a.jobs[job.ID] = actionJobAuthor{origin.ID, store.FormatTimestamp(job.CreatedAt)}
+}
+
+func (a *actionAuthors) forget(id string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.jobs, id)
+}
+
+func (a *actionAuthors) owns(sessionID string, job automation.Job) bool {
+	if a == nil || sessionID == "" || job.Source != automation.JobSourceDynamic {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.jobs[job.ID] == (actionJobAuthor{sessionID, store.FormatTimestamp(job.CreatedAt)})
+}
+
+func collectActionFacts(ctx context.Context, state *bootState, info *session.Info, c *actiongate.Call) {
+	if c.RemoteTool || info == nil || state == nil {
+		return
+	}
+	switch {
+	case strings.HasPrefix(c.Tool, "compozy__automation_jobs_") && !c.ReadOnly:
+		collectJobFacts(ctx, state, info, c)
+	case c.Outside:
+		return
+	case c.Tool == string(tools.ToolIDSessionSideDelete):
+		var input struct {
+			SessionID string `json:"session_id"`
+		}
+		if state.sessions == nil || json.Unmarshal(c.Input, &input) != nil || input.SessionID == "" {
+			return
+		}
+		target, err := state.sessions.Status(ctx, input.SessionID)
+		c.Owned = err == nil && target != nil && target.ID == input.SessionID && state.actionAuthors.ownsSession(info, target)
+	case c.Kind == "execute" || c.Tool == string(tools.ToolIDTerminalExec):
+		c.MergeAllowed = c.Tool == "acp__execute" && actionMergeRule(info.PermissionRules)
+		var input struct {
+			Env         map[string]string `json:"env"`
+			Credentials json.RawMessage   `json:"credentials"`
+		}
+		if len(c.Input) > 0 && (json.Unmarshal(c.Input, &input) != nil || len(input.Env) != 0 || len(input.Credentials) > 0) {
+			c.Cwd = ""
+			return
+		}
+		c.OwnsPath = actionTemporaryPath(state.deps.HomePaths.SessionsDir, info.ID)
+		cwd := c.Cwd
+		c.Repository = func(remote string) (string, string, string) {
+			return actionRepository(ctx, state, info, cwd, remote)
+		}
+	case c.Kind == "delete":
+		var input map[string]json.RawMessage
+		if json.Unmarshal(c.Input, &input) != nil || len(input) != 1 {
+			return
+		}
+		for _, key := range []string{"path", "file_path"} {
+			var path string
+			if json.Unmarshal(input[key], &path) == nil {
+				c.Owned = actionTemporaryPath(state.deps.HomePaths.SessionsDir, info.ID)(path)
+			}
+		}
+	}
+}
+
+func (a *actionAuthors) ownsSession(info, target *session.Info) bool {
+	if info.ID == "" || info.ID == target.ID || target.ProfileID != info.ProfileID || target.WorkspaceID != info.WorkspaceID {
+		return false
+	}
+	by := target.StartedBy
+	if by.SessionID != "" {
+		return by.SessionID == info.ID && by.ComputerID == "" && (by.ProfileID == "" || by.ProfileID == info.ProfileID) && (by.WorkspaceID == "" || by.WorkspaceID == info.WorkspaceID)
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return target.Lineage != nil && target.Lineage.Kind == store.LineageKindSide && a.sides[target.ID] == info.ID
+}
+
+func actionTemporaryPath(sessionsDir, id string) func(string) bool {
+	return func(path string) bool {
+		if !filepath.IsAbs(sessionsDir) || !filepath.IsAbs(path) || path != filepath.Clean(path) || path != strings.TrimSpace(path) || !filepath.IsLocal(id) || id == "." || filepath.Base(id) != id {
+			return false
+		}
+		base, err := fileutil.CanonicalExistingDirectoryExact(sessionsDir)
+		if err != nil {
+			return false
+		}
+		tmp := filepath.Join(base, id, "tmp")
+		root, target, err := fileutil.ResolveExistingPathWithinRoot(tmp, path)
+		return err == nil && root == tmp && root != target && target == path
+	}
+}
+
+func actionMergeRule(rules []store.SessionPermissionRule) bool {
+	allow := false
+	for _, rule := range rules {
+		if rule.Kind != "" && rule.Kind != "execute" {
+			continue
+		}
+		if rule.Path != "" {
+			continue
+		}
+		if rule.Decision == "deny" {
+			return false
+		}
+		allow = allow || rule.Decision == "allow"
+	}
+	return allow
+}
+
+func collectJobFacts(ctx context.Context, state *bootState, info *session.Info, c *actiongate.Call) {
+	c.MorePower = true
+	var input struct {
+		JobID         string           `json:"job_id"`
+		Agent         string           `json:"agent_name"`
+		Workspace     string           `json:"workspace"`
+		Scope         automation.Scope `json:"scope"`
+		InstanceScope string           `json:"target_instance_scope"`
+	}
+	if c.Outside || json.Unmarshal(c.Input, &input) != nil {
+		return
+	}
+	if input.Workspace != "" && input.Workspace != info.WorkspaceID && input.Workspace != info.Workspace {
+		return
+	}
+	if input.InstanceScope != "" && input.InstanceScope != info.WorkspaceID && !(input.InstanceScope == "global" && info.WorkspaceID == "") {
+		return
+	}
+	if c.Tool == string(tools.ToolIDAutomationJobsCreate) {
+		c.MorePower = info.AgentName == "" || info.AgentName != input.Agent || input.Scope == automation.AutomationScopeGlobal && info.WorkspaceID != ""
+		return
+	}
+	if state.automation == nil || input.JobID == "" {
+		return
+	}
+	job, err := state.automation.GetJob(ctx, input.JobID)
+	if err != nil || job.ID != input.JobID || job.ProfileID != info.ProfileID || job.WorkspaceID != info.WorkspaceID || job.AgentName != info.AgentName {
+		return
+	}
+	c.Owned = state.actionAuthors.owns(info.ID, job)
+	level := config.PermissionMode(job.AuthorLevel)
+	c.MorePower = job.AuthorLevel != "" && (level.Rank() < 0 || level.Rank() > config.PermissionMode(info.EffectivePermissions).Rank()) ||
+		workspaceaccess.NarrowGrant(job.GrantCeiling, info.EffectiveWorkspaceAccess) != job.GrantCeiling
+}
+
+func actionRepository(ctx context.Context, state *bootState, info *session.Info, cwd, remote string) (string, string, string) {
+	if !filepath.IsAbs(cwd) || remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, "$*?[]{}\\") {
+		return "", "", ""
+	}
+	if key, err := worktree.NormalizeRepoKey(remote); err == nil {
+		return key, "", ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	read := worktree.ReadGitWith(worktree.NewDeferredGitRunner(2*time.Second), cwd)
+	var item *worktree.Worktree
+	if state.worktrees != nil && info.WorktreeID != "" {
+		row, err := state.worktrees.Get(ctx, info.WorkspaceID, info.WorktreeID)
+		if err == nil && row != nil && row.ID == info.WorktreeID && row.WorkspaceID == info.WorkspaceID && row.ProfileID == info.ProfileID {
+			item = row
+		}
+	}
+	return actionPushFacts(ctx, read, item, remote)
+}
+
+func actionPushFacts(ctx context.Context, read worktree.GitReadFunc, item *worktree.Worktree, remote string) (string, string, string) {
+	raw, err := read(ctx, "remote", "get-url", "--push", "--all", remote)
+	if err != nil || len(strings.Fields(string(raw))) != 1 {
+		return "", "", ""
+	}
+	key, err := worktree.NormalizeRepoKey(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return "", "", ""
+	}
+	if item == nil || !item.CreatedBranch || item.State != worktree.StateReady || item.Branch == "" {
+		return key, "", ""
+	}
+	top, err := read(ctx, "rev-parse", "--show-toplevel")
+	if err != nil || filepath.Clean(strings.TrimSpace(string(top))) != filepath.Clean(item.Path) {
+		return key, "", ""
+	}
+	branch, err := read(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil || strings.TrimSpace(string(branch)) != item.Branch {
+		return key, "", ""
+	}
+	head, ok, err := worktree.RemoteDefaultBranch(ctx, read)
+	if err != nil || !ok || head.Remote != remote {
+		return key, "", ""
+	}
+	return key, item.Branch, head.Branch
+}

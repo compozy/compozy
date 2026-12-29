@@ -64,6 +64,7 @@ type nativeProfileReader interface {
 }
 
 type daemonNativeToolsDeps struct {
+	actionAuthors    *actionAuthors
 	SchemaMaxBytes   func() int
 	ComponentActions *components.Service
 	AgentInstances   func() *core.AgentInstanceAPI
