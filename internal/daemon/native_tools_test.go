@@ -21923,7 +21923,10 @@ func (f *replyDispatchFixture) BindRemoteReply(_ context.Context, request, watch
 	f.sequence = append(f.sequence, "bind "+request+" "+watch+" "+target)
 	return nil
 }
-func (f *replyDispatchFixture) FailRemoteReply(_ context.Context, request string) error {
+func (f *replyDispatchFixture) FailRemoteReply(_ context.Context, request string, hop int) error {
+	if hop != 4 {
+		return errors.New("unexpected refused hop")
+	}
 	f.sequence = append(f.sequence, "fail "+request)
 	return nil
 }

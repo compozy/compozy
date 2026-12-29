@@ -404,6 +404,32 @@ func TestSessionMessageReplyAuthority(t *testing.T) {
 // UT-008. The session ledger and queue must isolate identical session IDs on different computers.
 func TestRemoteSessionMessagePolicy(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the wake hop only for the remote child address", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		meta := acp.PromptMeta{Synthetic: &acp.PromptSyntheticMeta{
+			Kind: acp.PromptSyntheticKindSessionReply, Reason: store.ReplyOutcomeCompleted,
+			ChildSessionID: f.peer.ID, ChildComputerID: "remote", Hop: 2,
+		}}
+		f.driveTurn(t, meta)
+		for computer, want := range map[string]int{"remote": 1, "other": 2} {
+			base, err := f.h.manager.RemoteMessageBaseHop(t.Context(), f.sender.ID, computer, f.peer.ID, "")
+			if err != nil || base != want {
+				t.Fatalf("base hop for %s = %d, %v", computer, base, err)
+			}
+		}
+		local, err := f.send(t, f.peer, "")
+		if err != nil || local.Hop != 3 {
+			t.Fatalf("local forward = %+v, %v", local, err)
+		}
+		var live turnHopState
+		live.recordMeta(meta)
+		var turn turnMessageContext
+		live.applyTo(&turn)
+		if turn.senderHops[remoteAddress("remote", f.peer.ID)] != 2 || turn.senderHops[f.peer.ID] != 0 {
+			t.Fatalf("live hop floors = %v", turn.senderHops)
+		}
+	})
 	t.Run("Should commit a direct device receipt without a public computer address", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionMessageFixture(t)

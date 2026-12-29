@@ -25,14 +25,22 @@ func (q *Queries) AckRemoteReplyOutbox(ctx context.Context, arg AckRemoteReplyOu
 }
 
 const advanceRemoteReplyCollector = `-- name: AdvanceRemoteReplyCollector :execrows
-UPDATE remote_reply_collectors SET last_revision = ?1, state = ?2
-WHERE id = ?3 AND state = 'waiting' AND remote_watch_id = ?4
+UPDATE remote_reply_collectors SET last_revision = ?1, state = ?2,
+ hop = ?3, expires_at = ?4
+WHERE id = ?5 AND state = 'waiting' AND remote_watch_id = ?6
  AND last_revision + 1 = ?1
+ AND (last_revision = 0 OR hop = ?3)
+ AND EXISTS (
+    SELECT 1 FROM remote_reply_attempts a WHERE a.collector_id = remote_reply_collectors.id
+    AND a.hop = ?3 AND a.attempts > 0
+ )
 `
 
 type AdvanceRemoteReplyCollectorParams struct {
 	Revision  int64  `json:"revision"`
 	NextState string `json:"next_state"`
+	Hop       int64  `json:"hop"`
+	ExpiresAt string `json:"expires_at"`
 	ID        string `json:"id"`
 	WatchID   string `json:"watch_id"`
 }
@@ -41,6 +49,8 @@ func (q *Queries) AdvanceRemoteReplyCollector(ctx context.Context, arg AdvanceRe
 	result, err := q.db.ExecContext(ctx, advanceRemoteReplyCollector,
 		arg.Revision,
 		arg.NextState,
+		arg.Hop,
+		arg.ExpiresAt,
 		arg.ID,
 		arg.WatchID,
 	)
@@ -272,7 +282,7 @@ func (q *Queries) IncrementRemoteReplyRevision(ctx context.Context, arg Incremen
 	return last_revision, err
 }
 
-const insertRemoteReplyCollector = `-- name: InsertRemoteReplyCollector :exec
+const insertRemoteReplyCollector = `-- name: InsertRemoteReplyCollector :execrows
 INSERT INTO remote_reply_collectors (id, sender_session_id, target_computer_id, target_address, message_id, hop, sent_as, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(sender_session_id, sent_as, target_computer_id, target_address, message_id) DO NOTHING
@@ -290,8 +300,8 @@ type InsertRemoteReplyCollectorParams struct {
 	ExpiresAt        string `json:"expires_at"`
 }
 
-func (q *Queries) InsertRemoteReplyCollector(ctx context.Context, arg InsertRemoteReplyCollectorParams) error {
-	_, err := q.db.ExecContext(ctx, insertRemoteReplyCollector,
+func (q *Queries) InsertRemoteReplyCollector(ctx context.Context, arg InsertRemoteReplyCollectorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertRemoteReplyCollector,
 		arg.ID,
 		arg.SenderSessionID,
 		arg.TargetComputerID,
@@ -302,7 +312,10 @@ func (q *Queries) InsertRemoteReplyCollector(ctx context.Context, arg InsertRemo
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertRemoteReplyOutbox = `-- name: InsertRemoteReplyOutbox :exec

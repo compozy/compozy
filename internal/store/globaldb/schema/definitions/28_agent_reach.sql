@@ -35,6 +35,14 @@ CREATE TABLE remote_reply_collectors (
 );
 CREATE INDEX idx_remote_reply_collectors_route ON remote_reply_collectors(target_computer_id, sent_as, state, id);
 
+CREATE TABLE remote_reply_attempts (
+    collector_id TEXT NOT NULL REFERENCES remote_reply_collectors(id) ON DELETE CASCADE,
+    hop INTEGER NOT NULL,
+    attempts INTEGER NOT NULL CHECK (attempts >= 0),
+    last_attempt_at TEXT NOT NULL,
+    PRIMARY KEY (collector_id, hop)
+);
+
 CREATE TABLE session_message_receipts (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id TEXT NOT NULL UNIQUE,

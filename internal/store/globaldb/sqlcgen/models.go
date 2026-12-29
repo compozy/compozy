@@ -2572,6 +2572,13 @@ type RemoteIdentity struct {
 	Name             string `json:"name"`
 }
 
+type RemoteReplyAttempt struct {
+	CollectorID   string `json:"collector_id"`
+	Hop           int64  `json:"hop"`
+	Attempts      int64  `json:"attempts"`
+	LastAttemptAt string `json:"last_attempt_at"`
+}
+
 type RemoteReplyCollector struct {
 	ID               string `json:"id"`
 	SenderSessionID  string `json:"sender_session_id"`

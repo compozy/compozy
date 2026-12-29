@@ -41,7 +41,7 @@ func (g *SessionRepo) InsertRemoteReplyCollectorTx(
 		return store.RemoteReplyCollector{}, errors.New("store: invalid initial reply collector")
 	}
 	q := sqlcgen.New(tx)
-	if err := q.InsertRemoteReplyCollector(ctx, sqlcgen.InsertRemoteReplyCollectorParams{
+	inserted, err := q.InsertRemoteReplyCollector(ctx, sqlcgen.InsertRemoteReplyCollectorParams{
 		ID:               c.ID,
 		SenderSessionID:  c.SenderSessionID,
 		TargetComputerID: c.TargetComputerID,
@@ -51,13 +51,39 @@ func (g *SessionRepo) InsertRemoteReplyCollectorTx(
 		SentAs:           c.SentAs,
 		ExpiresAt:        store.FormatTimestamp(c.ExpiresAt),
 		CreatedAt:        store.FormatTimestamp(c.CreatedAt),
-	}); err != nil {
+	})
+	if err != nil {
 		return store.RemoteReplyCollector{}, err
 	}
-	return collectorFromSQL(q.FindRemoteReplyCollector(ctx, sqlcgen.FindRemoteReplyCollectorParams{
-		SenderSessionID: c.SenderSessionID, SentAs: c.SentAs, TargetComputerID: c.TargetComputerID,
-		TargetAddress: c.TargetAddress, MessageID: c.MessageID,
-	}))
+	row := c
+	row.State = store.RemoteReplySending
+	if inserted == 0 {
+		row, err = collectorFromSQL(q.FindRemoteReplyCollector(ctx, sqlcgen.FindRemoteReplyCollectorParams{
+			SenderSessionID: c.SenderSessionID, SentAs: c.SentAs, TargetComputerID: c.TargetComputerID,
+			TargetAddress: c.TargetAddress, MessageID: c.MessageID,
+		}))
+	}
+	if err != nil || row.State != store.RemoteReplySending {
+		return row, err
+	}
+	// Reuse the durable request ID. Count each possible admission before the send.
+	err = q.RecordRemoteReplyAttempt(ctx, sqlcgen.RecordRemoteReplyAttemptParams{
+		CollectorID: row.ID, Hop: int64(c.Hop), LastAttemptAt: store.FormatTimestamp(c.CreatedAt),
+	})
+	return row, err
+}
+
+func (g *SessionRepo) RefuseRemoteReplyAttempt(ctx context.Context, id string, hop int) error {
+	return g.withImmediateTransaction(ctx, "refuse remote reply attempt", func(tx globalSQLExecutor) error {
+		q := sqlcgen.New(tx)
+		if err := q.RefuseRemoteReplyAttempt(
+			ctx,
+			sqlcgen.RefuseRemoteReplyAttemptParams{CollectorID: id, Hop: int64(hop)},
+		); err != nil {
+			return err
+		}
+		return q.DeleteRefusedRemoteReplyCollector(ctx, id)
+	})
 }
 
 func (g *SessionRepo) GetRemoteReplyCollector(ctx context.Context, id string) (store.RemoteReplyCollector, error) {

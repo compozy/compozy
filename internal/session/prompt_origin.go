@@ -396,8 +396,9 @@ func (c *turnMessageContext) addPromptMeta(meta acp.PromptMeta) {
 	}
 	c.addOrigin(meta.Origin)
 	if meta.Synthetic != nil && meta.Synthetic.Kind == acp.PromptSyntheticKindSessionReply {
-		c.addSenderHop(meta.Synthetic.ChildSessionID, meta.Synthetic.Hop)
-		if id := strings.TrimSpace(meta.Synthetic.ChildSessionID); id != "" {
+		id := replyChildAddress(meta.Synthetic)
+		c.addSenderHop(id, meta.Synthetic.Hop)
+		if id != "" {
 			c.senders[id] = struct{}{}
 		}
 	}

@@ -23,7 +23,7 @@ import (
 type remoteReplyManager interface {
 	BeginRemoteReply(context.Context, remoteproto.ReplyRoute, string, string, string, int) (string, error)
 	BindRemoteReply(context.Context, string, string, string) error
-	FailRemoteReply(context.Context, string) error
+	FailRemoteReply(context.Context, string, int) error
 	LostRemoteReply()
 }
 
@@ -34,6 +34,7 @@ type outgoingRemoteReply struct {
 	sentAs    remoteproto.ReplyIdentity
 	id        string
 	sessionID string
+	hop       int
 	uncertain bool
 }
 
@@ -77,19 +78,26 @@ func (c *nativeComputerCall) beginReply(ctx context.Context, req *toolspkg.CallR
 			name,
 		)
 	}
+	hop := c.caller.Hop + 1
 	id, err := manager.BeginRemoteReply(
 		ctx,
 		route,
 		c.caller.SessionID,
 		address,
 		strings.TrimSpace(input.MessageID),
-		c.caller.Hop+1,
+		hop,
 	)
 	if err != nil {
 		return err
 	}
 	c.caller.ReplyRequestID = id
-	c.reply = &outgoingRemoteReply{manager: manager, sentAs: route.SentAs, id: id, sessionID: sessionID}
+	c.reply = &outgoingRemoteReply{
+		manager:   manager,
+		sentAs:    route.SentAs,
+		id:        id,
+		sessionID: sessionID,
+		hop:       hop,
+	}
 	return nil
 }
 
@@ -153,7 +161,7 @@ func (r *outgoingRemoteReply) finish(ctx context.Context, result toolspkg.ToolRe
 	defer cancel()
 	if callErr != nil {
 		if !r.uncertain {
-			return r.manager.FailRemoteReply(ctx, r.id)
+			return r.manager.FailRemoteReply(ctx, r.id, r.hop)
 		}
 		r.manager.LostRemoteReply()
 		return nil

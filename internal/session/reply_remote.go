@@ -30,19 +30,17 @@ type remoteReplyStore interface {
 	DeleteOldRemoteReplyOutbox(context.Context, time.Time) (int64, error)
 	InsertRemoteReplyCollector(context.Context, store.RemoteReplyCollector) (store.RemoteReplyCollector, error)
 	ListRemoteReplyCollectors(context.Context, store.RemoteReplyCollectorQuery) ([]store.RemoteReplyCollector, error)
+	RefuseRemoteReplyAttempt(context.Context, string, int) error
 	BindRemoteReplyCollector(context.Context, string, string, string) (bool, error)
 	CollectRemoteReply(
-		context.Context,
-		string,
-		string,
-		int64,
-		bool,
+		context.Context, string, *remoteproto.RemoteReply, time.Time,
 		store.SessionInputQueueInsert,
 		store.SessionMessageReceipt,
 	) (bool, error)
 	EndRemoteReplyCollector(
 		context.Context,
 		store.RemoteReplyCollector,
+		time.Time,
 		store.SessionInputQueueInsert,
 		store.SessionMessageReceipt,
 	) (bool, error)

@@ -19,7 +19,7 @@ DELETE FROM remote_reply_outbox WHERE watch_id = sqlc.arg(watch_id) AND revision
 -- name: DeleteOldRemoteReplyOutbox :execrows
 DELETE FROM remote_reply_outbox WHERE created_at < ?;
 
--- name: InsertRemoteReplyCollector :exec
+-- name: InsertRemoteReplyCollector :execrows
 INSERT INTO remote_reply_collectors (id, sender_session_id, target_computer_id, target_address, message_id, hop, sent_as, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(sender_session_id, sent_as, target_computer_id, target_address, message_id) DO NOTHING;
@@ -50,9 +50,15 @@ ORDER BY id LIMIT sqlc.arg(page_size);
 UPDATE remote_reply_collectors SET remote_watch_id = ?, target_session_id = ?, state = 'waiting' WHERE id = ? AND state = 'sending';
 
 -- name: AdvanceRemoteReplyCollector :execrows
-UPDATE remote_reply_collectors SET last_revision = sqlc.arg(revision), state = sqlc.arg(next_state)
+UPDATE remote_reply_collectors SET last_revision = sqlc.arg(revision), state = sqlc.arg(next_state),
+ hop = sqlc.arg(hop), expires_at = sqlc.arg(expires_at)
 WHERE id = sqlc.arg(id) AND state = 'waiting' AND remote_watch_id = sqlc.arg(watch_id)
- AND last_revision + 1 = sqlc.arg(revision);
+ AND last_revision + 1 = sqlc.arg(revision)
+ AND (last_revision = 0 OR hop = sqlc.arg(hop))
+ AND EXISTS (
+    SELECT 1 FROM remote_reply_attempts a WHERE a.collector_id = remote_reply_collectors.id
+    AND a.hop = sqlc.arg(hop) AND a.attempts > 0
+ );
 
 -- name: DeleteRemoteReplyCollector :execrows
 DELETE FROM remote_reply_collectors WHERE id = ?;

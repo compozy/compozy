@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
@@ -100,9 +101,15 @@ func (g *SessionRepo) DeliverRemoteReplyWatch(
 }
 
 // CollectRemoteReply commits a contiguous revision, the sender wake and its receipt together.
-// A missing sender keeps the collector in closing until the target confirms the acknowledgement.
-func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, revision int64, final bool,
-	entry store.SessionInputQueueInsert, receipt store.SessionMessageReceipt) (bool, error) {
+// A missing sender leaves only the acknowledgement until its deadline.
+func (g *SessionRepo) CollectRemoteReply(
+	ctx context.Context,
+	id string,
+	r *remoteproto.RemoteReply,
+	ackDeadline time.Time,
+	entry store.SessionInputQueueInsert,
+	receipt store.SessionMessageReceipt,
+) (bool, error) {
 	var changed bool
 	err := g.withImmediateTransaction(ctx, "collect remote reply", func(tx globalSQLExecutor) error {
 		q := sqlcgen.New(tx)
@@ -113,6 +120,7 @@ func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, 
 		if err != nil {
 			return err
 		}
+		watch, revision := r.WatchID, r.Revision
 		if c.State != store.RemoteReplyWaiting || c.RemoteWatchID != watch || c.LastRevision+1 != revision {
 			return nil
 		}
@@ -122,12 +130,20 @@ func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, 
 			return err
 		}
 		state := store.RemoteReplyWaiting
-		if final || gone {
+		if r.Final || gone {
+			c.ExpiresAt = store.FormatTimestamp(ackDeadline)
 			state = store.RemoteReplyClosing
 		}
 		n, err := q.AdvanceRemoteReplyCollector(
 			ctx,
-			sqlcgen.AdvanceRemoteReplyCollectorParams{ID: id, WatchID: watch, Revision: revision, NextState: state},
+			sqlcgen.AdvanceRemoteReplyCollectorParams{
+				ID:        id,
+				WatchID:   watch,
+				Hop:       int64(r.Hop),
+				ExpiresAt: c.ExpiresAt,
+				Revision:  revision,
+				NextState: state,
+			},
 		)
 		if err != nil || n == 0 {
 			return err
@@ -136,9 +152,10 @@ func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, 
 		if gone {
 			return nil
 		}
-		receipt.ItemID = store.SessionAnswerReceiptID(watch, revision)
+		receipt.ItemID = store.SessionAnswerReceiptID(store.RemoteReplyWatchID(c.TargetComputerID, watch), revision)
+		wakeID := store.RemoteReplyWakeID(c.TargetComputerID, watch, revision)
 		receipt.Kind = answerReceiptKind
-		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, watch, entry, receipt)
+		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, wakeID, entry, receipt)
 	})
 	return changed && err == nil, err
 }
@@ -167,14 +184,19 @@ func (g *SessionRepo) insertCollectedWake(ctx context.Context, tx store.DBTX, se
 
 // EndRemoteReplyCollector fences failure, closure and local timeout against a concurrent bind or delivery.
 // A local timeout has a wake but no revision to acknowledge on the target.
-func (g *SessionRepo) EndRemoteReplyCollector(ctx context.Context, c store.RemoteReplyCollector,
+func (g *SessionRepo) EndRemoteReplyCollector(ctx context.Context, c store.RemoteReplyCollector, absentBefore time.Time,
 	entry store.SessionInputQueueInsert, receipt store.SessionMessageReceipt) (bool, error) {
 	var changed bool
 	err := g.withImmediateTransaction(ctx, "end remote reply collector", func(tx globalSQLExecutor) error {
 		q := sqlcgen.New(tx)
 		n, err := q.RemoveRemoteReplyCollector(
 			ctx,
-			sqlcgen.RemoveRemoteReplyCollectorParams{ID: c.ID, State: c.State, LastRevision: c.LastRevision},
+			sqlcgen.RemoveRemoteReplyCollectorParams{
+				ID:           c.ID,
+				State:        c.State,
+				LastRevision: c.LastRevision,
+				AbsentBefore: store.FormatNullableTimestamp(absentBefore),
+			},
 		)
 		if err != nil || n == 0 {
 			return err
@@ -190,7 +212,8 @@ func (g *SessionRepo) EndRemoteReplyCollector(ctx context.Context, c store.Remot
 		if err != nil {
 			return err
 		}
-		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, cmp.Or(c.RemoteWatchID, c.ID), entry, receipt)
+		wakeID := store.RemoteReplyWakeID(c.TargetComputerID, cmp.Or(c.RemoteWatchID, c.ID), c.LastRevision+1)
+		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, wakeID, entry, receipt)
 	})
 	return changed && err == nil, err
 }
@@ -202,7 +225,12 @@ func (g *SessionRepo) CloseRemoteReplyCollector(ctx context.Context, c store.Rem
 		func(ctx context.Context, q *sqlcgen.Queries) error {
 			_, err := q.CloseRemoteReplyCollector(
 				ctx,
-				sqlcgen.CloseRemoteReplyCollectorParams{ID: c.ID, State: c.State, LastRevision: c.LastRevision},
+				sqlcgen.CloseRemoteReplyCollectorParams{
+					ID:           c.ID,
+					ExpiresAt:    store.FormatTimestamp(c.ExpiresAt),
+					State:        c.State,
+					LastRevision: c.LastRevision,
+				},
 			)
 			return err
 		},

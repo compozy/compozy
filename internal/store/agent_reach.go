@@ -106,6 +106,16 @@ type SessionMessageReceiptQuery struct {
 	Limit         int
 }
 
+// RemoteReplyWatchID scopes a target watch to the computer that issued it.
+func RemoteReplyWatchID(computer, watch string) string {
+	digest := sha256.Sum256([]byte(computer + "\x00" + watch))
+	return "remote-" + hex.EncodeToString(digest[:16])
+}
+
+func RemoteReplyWakeID(computer, watch string, revision int64) string {
+	return RemoteReplyWatchID(computer, watch) + ":" + strconv.FormatInt(revision, 10)
+}
+
 // SessionAnswerReceiptID identifies one wake, including an interim answer.
 func SessionAnswerReceiptID(watch string, revision int64) string {
 	return SessionMessageReceiptID("ans:" + watch + ":" + strconv.FormatInt(revision, 10))

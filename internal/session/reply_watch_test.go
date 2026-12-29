@@ -4046,6 +4046,170 @@ func TestReplyWatchArchivedConsumedAnswer(t *testing.T) {
 func TestRemoteReplyWatch(t *testing.T) {
 	t.Parallel()
 	route := remoteproto.ReplyRoute{Computer: "target", SentAs: remoteproto.ReplyIdentityComputer}
+	t.Run("Should recover an accepted send after a refused retry and an overlapping refusal", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db, service, sender, target := newReplyWatchHarness(t)
+		s := service.(*replyWatchService)
+		s.remote.transport = &replyTestTransport{target: s}
+		h.manager.SetReplyWatchService(service)
+		begin := func(hop int) string {
+			t.Helper()
+			id, err := h.manager.BeginRemoteReply(ctx, route, sender.ID, "session:"+target.ID, "shared", hop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		first := begin(1)
+		other := begin(3)
+		if first != other {
+			t.Fatal("overlapping sends used different request IDs")
+		}
+		if err := h.manager.FailRemoteReply(ctx, first, 1); err != nil {
+			t.Fatal(err)
+		}
+		w := admitRemoteReplyTest(t, h, db, target, other)
+		h.manager.LostRemoteReply()
+		retry := begin(3)
+		if retry != other {
+			t.Fatal("the first refusal removed the shared collector")
+		}
+		if err := h.manager.FailRemoteReply(ctx, retry, 3); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.findCollector(ctx, readReplyCollector(t, db, other)); err != nil {
+			t.Fatal(err)
+		}
+		if got := readReplyCollector(t, db, other); got.RemoteWatchID != w.ID || got.State != store.RemoteReplyWaiting {
+			t.Fatalf("recovered collector = %+v", got)
+		}
+	})
+	t.Run("Should use the admitted retry hop after restart and reject an unattempted hop", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db, service, sender, target := newReplyWatchHarness(t)
+		if err := h.manager.Stop(ctx, sender.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetReplyWatchService(service)
+		begin := func(hop int) string {
+			t.Helper()
+			id, err := h.manager.BeginRemoteReply(ctx, route, sender.ID, "session:"+target.ID, "retry", hop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		req := begin(1)
+		h.manager.LostRemoteReply()
+		if begin(3) != req {
+			t.Fatal("retry lost the first request ID")
+		}
+		w := admitRemoteReplyTest(t, h, db, target, req)
+		if err := h.manager.BindRemoteReply(ctx, req, w.ID, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.FailRemoteReply(ctx, begin(3), 3); err != nil {
+			t.Fatal(err)
+		}
+		restart, err := NewReplyWatchService(db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := restart.(*replyWatchService)
+		s.remote.transport = &replyTestTransport{target: s}
+		fireRemoteReplyTest(t, db, s, w, true)
+		page, err := s.replyPage(ctx, "cmp:source", []remoteproto.ReplyCursor{{WatchID: w.ID}})
+		if err != nil || len(page.Replies) != 1 || page.Replies[0].Hop != 3 {
+			t.Fatalf("page = %+v, %v", page, err)
+		}
+		apply := func() bool {
+			t.Helper()
+			c := readReplyCollector(t, db, req)
+			return s.applyReplyPage(ctx, map[string]store.RemoteReplyCollector{w.ID: c}, page, map[string]int64{})
+		}
+		page.Replies[0].Hop = 2
+		if apply() {
+			t.Fatal("accepted an unattempted hop")
+		}
+		page.Replies[0].Hop = 3
+		if !apply() || readReplyCollector(t, db, req).Hop != 3 {
+			t.Fatal("failed to retain the admitted hop")
+		}
+		page.Replies[0].Revision = 2
+		page.Replies[0].Hop = 1
+		if apply() {
+			t.Fatal("changed hop after the first revision")
+		}
+		entries, err := db.ListPendingSessionInputs(ctx, sender.ID)
+		if err != nil || len(entries) != 1 || entries[0].SyntheticPrompt == nil {
+			t.Fatalf("entries = %+v, %v", entries, err)
+		}
+		var meta acp.PromptSyntheticMeta
+		if err := json.Unmarshal(entries[0].SyntheticPrompt.Metadata, &meta); err != nil || meta.Hop != 2 {
+			t.Fatalf("wake = %+v, %v", meta, err)
+		}
+	})
+	t.Run("Should collect one wake per computer for identical watch IDs and revisions", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db, service, sender, _ := newReplyWatchHarness(t)
+		if err := h.manager.Stop(ctx, sender.ID); err != nil {
+			t.Fatal(err)
+		}
+		s := service.(*replyWatchService)
+		link := &reconnectingReplyLink{acked: make(chan string, 4)}
+		s.remote.transport = link
+		h.manager.SetReplyWatchService(service)
+		const watch = "shared-watch"
+		page := remoteproto.ReplyPage{Replies: []remoteproto.RemoteReply{{
+			WatchID: watch, Revision: 1, Hop: 1, Final: true, Text: "answer", Outcome: store.ReplyOutcomeCompleted,
+			From: remoteproto.ReplySource{SessionID: "receiver"},
+		}}}
+		for _, computer := range []remoteproto.ComputerID{"target-b", "target-c"} {
+			peer := remoteproto.ReplyRoute{Computer: computer, SentAs: remoteproto.ReplyIdentityDevice}
+			id, err := h.manager.BeginRemoteReply(ctx, peer, sender.ID, "session:receiver", "same", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.BindRemoteReply(ctx, id, watch, "receiver"); err != nil {
+				t.Fatal(err)
+			}
+			c := readReplyCollector(t, db, id)
+			apply := func() bool {
+				return s.applyReplyPage(ctx, map[string]store.RemoteReplyCollector{watch: c}, page, map[string]int64{})
+			}
+			if !apply() || apply() {
+				t.Fatal("missing or duplicate delivery")
+			}
+			if len(link.acked) != 1 || <-link.acked != watch {
+				t.Fatal("acknowledgement changed the protocol ID")
+			}
+			receipt, err := db.GetSessionMessageReceipt(
+				ctx,
+				store.SessionAnswerReceiptID(store.RemoteReplyWatchID(string(computer), watch), 1),
+			)
+			if err != nil || receipt.SenderComputerID != string(computer) {
+				t.Fatalf("receipt = %+v, %v", receipt, err)
+			}
+		}
+		entries, err := db.ListPendingSessionInputs(ctx, sender.ID)
+		if err != nil || len(entries) != 2 || entries[0].MessageID == entries[1].MessageID {
+			t.Fatalf("wakes = %+v, %v", entries, err)
+		}
+		seen := map[string]bool{}
+		for _, e := range entries {
+			var meta acp.PromptSyntheticMeta
+			if e.SyntheticPrompt == nil || json.Unmarshal(e.SyntheticPrompt.Metadata, &meta) != nil ||
+				seen[meta.WakeEventID] ||
+				meta.WakeEventID != store.RemoteReplyWakeID(meta.ChildComputerID, watch, 1) ||
+				e.SyntheticPrompt.RunID != e.MessageID {
+				t.Fatalf("wake identity = %+v", e)
+			}
+			seen[meta.WakeEventID] = true
+		}
+	})
 	t.Run(
 		"Should recover an admission by request ID and deliver both revisions across a lost final acknowledgement",
 		func(t *testing.T) {
@@ -4147,7 +4311,8 @@ func TestRemoteReplyWatch(t *testing.T) {
 			}
 			for revision := int64(1); revision <= 2; revision++ {
 				r := <-committed
-				if r.Kind != "answer" || r.ItemID != store.SessionAnswerReceiptID(w.ID, revision) ||
+				if r.Kind != "answer" ||
+					r.ItemID != store.SessionAnswerReceiptID(store.RemoteReplyWatchID("target", w.ID), revision) ||
 					r.SenderComputerID != "target" ||
 					r.SenderTitle != "Reviewer" {
 					t.Fatalf("receipt: %+v", r)
@@ -4263,7 +4428,7 @@ func TestRemoteReplyWatch(t *testing.T) {
 			if id == req {
 				t.Fatal("different collectors share an ID")
 			}
-			if err := h.manager.FailRemoteReply(ctx, id); err != nil {
+			if err := h.manager.FailRemoteReply(ctx, id, 3); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -4613,6 +4778,98 @@ func TestRemoteReplyRecovery(t *testing.T) {
 			t.Fatalf("marker: %+v", marker)
 		}
 	})
+	t.Run("Should keep a newer attempt when a stale Find reports absence", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		clock, advance := replyTestClock()
+		h, db, service, sender, _ := newReplyWatchHarness(t, WithNow(clock))
+		h.manager.SetReplyWatchService(service)
+		s := service.(*replyWatchService)
+		s.remote.transport = &replyTestTransport{target: s}
+		route := remoteproto.ReplyRoute{Computer: "peer", SentAs: remoteproto.ReplyIdentityDevice}
+		begin := func() string {
+			t.Helper()
+			id, err := h.manager.BeginRemoteReply(ctx, route, sender.ID, "session:peer", "request", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		id := begin()
+		stale := readReplyCollector(t, db, id)
+		advance(5 * time.Minute)
+		if begin() != id {
+			t.Fatal("retry changed request ID")
+		}
+		if err := s.findCollector(ctx, stale); err != nil {
+			t.Fatal(err)
+		}
+		if got := readReplyCollector(t, db, id); got.State != store.RemoteReplySending {
+			t.Fatalf("after Find = %+v", got)
+		}
+		for range 2 {
+			if err := h.manager.FailRemoteReply(ctx, id, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.GetRemoteReplyCollector(ctx, id); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("after both refusals = %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		ttl  time.Duration
+	}{
+		{name: "Should release offline closing collectors at the configured deadline", ttl: time.Hour},
+		{name: "Should bound ACK retries after an unlimited watch closes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			clock, advance := replyTestClock()
+			cfg := compozyconfig.DefaultSessionMessagingConfig()
+			cfg.ReplyWatchTTL = tc.ttl
+			h, db, service, sender, _ := newReplyWatchHarness(t, WithNow(clock), WithSessionMessagingConfig(cfg))
+			h.manager.SetReplyWatchService(service)
+			s := service.(*replyWatchService)
+			route := remoteproto.ReplyRoute{Computer: "offline", SentAs: remoteproto.ReplyIdentityDevice}
+			begin := func(message string) string {
+				t.Helper()
+				id, err := h.manager.BeginRemoteReply(ctx, route, sender.ID, "session:peer", message, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			unbound, bound := begin("unbound"), begin("bound")
+			if err := h.manager.BindRemoteReply(ctx, bound, "remote-watch", "peer"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.closeSenderCollectors(ctx, sender.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.GetRemoteReplyCollector(ctx, unbound); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("unbound = %v", err)
+			}
+			ttl := tc.ttl
+			if ttl == 0 {
+				ttl = compozyconfig.DefaultSessionMessagingConfig().ReplyWatchTTL
+			}
+			advance(ttl - time.Second)
+			s.sweepRemoteReplies(ctx)
+			if c := readReplyCollector(t, db, bound); c.State != store.RemoteReplyClosing {
+				t.Fatalf("before deadline = %+v", c)
+			}
+			advance(time.Second)
+			s.sweepRemoteReplies(ctx)
+			if _, err := db.GetRemoteReplyCollector(ctx, bound); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("expired closing = %v", err)
+			}
+			if entries, err := db.ListPendingSessionInputs(ctx, sender.ID); err != nil || len(entries) != 0 {
+				t.Fatalf("closing wakes = %+v, %v", entries, err)
+			}
+		})
+	}
 	t.Run("Should expire an offline collector once without a remote acknowledgement", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

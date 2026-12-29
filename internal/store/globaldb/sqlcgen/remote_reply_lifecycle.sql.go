@@ -11,22 +11,74 @@ import (
 )
 
 const closeRemoteReplyCollector = `-- name: CloseRemoteReplyCollector :execrows
-UPDATE remote_reply_collectors SET state = 'closing'
+UPDATE remote_reply_collectors SET state = 'closing', expires_at = ?
 WHERE id = ? AND state = ? AND last_revision = ?
 `
 
 type CloseRemoteReplyCollectorParams struct {
+	ExpiresAt    string `json:"expires_at"`
 	ID           string `json:"id"`
 	State        string `json:"state"`
 	LastRevision int64  `json:"last_revision"`
 }
 
 func (q *Queries) CloseRemoteReplyCollector(ctx context.Context, arg CloseRemoteReplyCollectorParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, closeRemoteReplyCollector, arg.ID, arg.State, arg.LastRevision)
+	result, err := q.db.ExecContext(ctx, closeRemoteReplyCollector,
+		arg.ExpiresAt,
+		arg.ID,
+		arg.State,
+		arg.LastRevision,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteRefusedRemoteReplyCollector = `-- name: DeleteRefusedRemoteReplyCollector :exec
+DELETE FROM remote_reply_collectors WHERE id = ? AND state = 'sending'
+ AND NOT EXISTS (
+    SELECT 1 FROM remote_reply_attempts a WHERE a.collector_id = remote_reply_collectors.id AND a.attempts > 0
+ )
+`
+
+func (q *Queries) DeleteRefusedRemoteReplyCollector(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteRefusedRemoteReplyCollector, id)
+	return err
+}
+
+const recordRemoteReplyAttempt = `-- name: RecordRemoteReplyAttempt :exec
+INSERT INTO remote_reply_attempts (collector_id, hop, attempts, last_attempt_at)
+VALUES (?, ?, 1, ?)
+ON CONFLICT(collector_id, hop) DO UPDATE SET attempts = attempts + 1,
+ last_attempt_at = max(last_attempt_at, excluded.last_attempt_at)
+`
+
+type RecordRemoteReplyAttemptParams struct {
+	CollectorID   string `json:"collector_id"`
+	Hop           int64  `json:"hop"`
+	LastAttemptAt string `json:"last_attempt_at"`
+}
+
+func (q *Queries) RecordRemoteReplyAttempt(ctx context.Context, arg RecordRemoteReplyAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, recordRemoteReplyAttempt, arg.CollectorID, arg.Hop, arg.LastAttemptAt)
+	return err
+}
+
+const refuseRemoteReplyAttempt = `-- name: RefuseRemoteReplyAttempt :exec
+UPDATE remote_reply_attempts SET attempts = attempts - 1
+WHERE remote_reply_attempts.collector_id = ? AND remote_reply_attempts.hop = ? AND attempts > 0
+ AND EXISTS (SELECT 1 FROM remote_reply_collectors c WHERE c.id = remote_reply_attempts.collector_id AND c.state = 'sending')
+`
+
+type RefuseRemoteReplyAttemptParams struct {
+	CollectorID string `json:"collector_id"`
+	Hop         int64  `json:"hop"`
+}
+
+func (q *Queries) RefuseRemoteReplyAttempt(ctx context.Context, arg RefuseRemoteReplyAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, refuseRemoteReplyAttempt, arg.CollectorID, arg.Hop)
+	return err
 }
 
 const remoteReplySender = `-- name: RemoteReplySender :one
@@ -70,16 +122,26 @@ func (q *Queries) RemoteReplySource(ctx context.Context, id string) (RemoteReply
 
 const removeRemoteReplyCollector = `-- name: RemoveRemoteReplyCollector :execrows
 DELETE FROM remote_reply_collectors WHERE id = ? AND state = ? AND last_revision = ?
+ AND NOT EXISTS (
+    SELECT 1 FROM remote_reply_attempts a WHERE a.collector_id = remote_reply_collectors.id
+    AND a.attempts > 0 AND ?4 <> '' AND a.last_attempt_at > ?4
+ )
 `
 
 type RemoveRemoteReplyCollectorParams struct {
 	ID           string `json:"id"`
 	State        string `json:"state"`
 	LastRevision int64  `json:"last_revision"`
+	AbsentBefore any    `json:"absent_before"`
 }
 
 func (q *Queries) RemoveRemoteReplyCollector(ctx context.Context, arg RemoveRemoteReplyCollectorParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, removeRemoteReplyCollector, arg.ID, arg.State, arg.LastRevision)
+	result, err := q.db.ExecContext(ctx, removeRemoteReplyCollector,
+		arg.ID,
+		arg.State,
+		arg.LastRevision,
+		arg.AbsentBefore,
+	)
 	if err != nil {
 		return 0, err
 	}

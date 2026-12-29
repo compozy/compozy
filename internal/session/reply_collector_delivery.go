@@ -101,14 +101,15 @@ func (s *replyWatchService) findCollector(ctx context.Context, c store.RemoteRep
 		_, err = s.remote.db.BindRemoteReplyCollector(ctx, c.ID, found.WatchID, found.SessionID)
 		return err
 	}
-	if started.Sub(c.CreatedAt) < 5*time.Minute {
+	absentBefore := started.Add(-5 * time.Minute)
+	if c.CreatedAt.After(absentBefore) {
 		return nil
 	}
-	return s.finishCollector(ctx, c, store.ReplyOutcomeUnknown, "The message may not have arrived.")
+	return s.finishCollector(ctx, c, store.ReplyOutcomeUnknown, "The message may not have arrived.", absentBefore)
 }
 
 func (s *replyWatchService) ackCollector(ctx context.Context, c store.RemoteReplyCollector) error {
-	if c.RemoteWatchID != "" {
+	if c.RemoteWatchID != "" && s.manager.now().Before(c.ExpiresAt) {
 		if err := s.remote.transport.Ack(ctx, collectorRoute(c), c.RemoteWatchID, c.LastRevision); err != nil {
 			return err
 		}
@@ -145,11 +146,11 @@ func (s *replyWatchService) applyReplyPage(
 			continue
 		}
 		if r.Revision != c.LastRevision+1 || r.Final == r.Interim || r.From.SessionID != c.TargetSessionID ||
-			r.Hop != c.Hop {
+			(c.LastRevision > 0 && r.Hop != c.Hop) {
 			delete(watches, r.WatchID)
 			continue
 		}
-		changed, err := s.collectReply(ctx, c, r, false)
+		changed, err := s.collectReply(ctx, c, r, false, time.Time{})
 		if err != nil || !changed {
 			if !errors.Is(err, store.ErrSessionInputQueueFull) {
 				s.logError(ctx, err)
@@ -158,6 +159,7 @@ func (s *replyWatchService) applyReplyPage(
 			continue
 		}
 		progress = true
+		c.Hop = r.Hop
 		c.LastRevision = r.Revision
 		if r.Final {
 			c.State = store.RemoteReplyClosing
@@ -183,6 +185,7 @@ func (s *replyWatchService) finishCollector(
 	ctx context.Context,
 	c store.RemoteReplyCollector,
 	outcome, text string,
+	absentBefore time.Time,
 ) error {
 	target := c.TargetSessionID
 	if target == "" {
@@ -199,7 +202,7 @@ func (s *replyWatchService) finishCollector(
 		Text:     text,
 		Hop:      c.Hop,
 		From:     remoteproto.ReplySource{SessionID: target, Title: c.TargetAddress},
-	}, true)
+	}, true, absentBefore)
 	return err
 }
 
@@ -208,6 +211,7 @@ func (s *replyWatchService) collectReply(
 	c store.RemoteReplyCollector,
 	r remoteproto.RemoteReply,
 	local bool,
+	absentBefore time.Time,
 ) (bool, error) {
 	name := ""
 	if s.remote.links != nil {
@@ -218,7 +222,10 @@ func (s *replyWatchService) collectReply(
 		return false, err
 	}
 	receipt := store.SessionMessageReceipt{
-		ItemID:             store.SessionAnswerReceiptID(r.WatchID, r.Revision),
+		ItemID: store.SessionAnswerReceiptID(
+			store.RemoteReplyWatchID(c.TargetComputerID, r.WatchID),
+			r.Revision,
+		),
 		Kind:               "answer",
 		CreatedAt:          entry.Now,
 		ReceiverSessionID:  c.SenderSessionID,
@@ -233,9 +240,16 @@ func (s *replyWatchService) collectReply(
 	}
 	var changed bool
 	if local {
-		changed, err = s.remote.db.EndRemoteReplyCollector(ctx, c, entry, receipt)
+		changed, err = s.remote.db.EndRemoteReplyCollector(ctx, c, absentBefore, entry, receipt)
 	} else {
-		changed, err = s.remote.db.CollectRemoteReply(ctx, c.ID, r.WatchID, r.Revision, r.Final, entry, receipt)
+		changed, err = s.remote.db.CollectRemoteReply(
+			ctx,
+			c.ID,
+			&r,
+			replyAckDeadline(entry.Now, c.ExpiresAt),
+			entry,
+			receipt,
+		)
 	}
 	if err != nil || !changed {
 		return false, err
@@ -281,8 +295,15 @@ func (s *replyWatchService) remoteWake(
 	if err != nil {
 		return store.SessionInputQueueInsert{}, err
 	}
-	w := store.ReplyWatch{ID: r.WatchID, MessageID: c.MessageID, TargetSessionID: r.From.SessionID,
-		Hop: r.Hop, Outcome: r.Outcome, ReplyText: r.Text, ReplyTruncated: r.Truncated}
+	w := store.ReplyWatch{
+		ID:              store.RemoteReplyWakeID(c.TargetComputerID, r.WatchID, r.Revision),
+		MessageID:       c.MessageID,
+		TargetSessionID: r.From.SessionID,
+		Hop:             r.Hop,
+		Outcome:         r.Outcome,
+		ReplyText:       r.Text,
+		ReplyTruncated:  r.Truncated,
+	}
 	if r.Interim {
 		w.InterimWait = "other work"
 	}

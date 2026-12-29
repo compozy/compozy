@@ -8,9 +8,12 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
+
+var unlimitedReplyExpiry = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 
 // ReplyLinks reports link changes and the current live connections. The service owns all poll workers.
 type ReplyLinks interface {
@@ -49,7 +52,7 @@ func (m *Manager) BeginRemoteReply(
 		return "", errors.New("session: invalid remote reply address or hop")
 	}
 	now := m.now()
-	expires := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	expires := unlimitedReplyExpiry
 	if ttl := s.replyWatchTTL(); ttl > 0 {
 		expires = now.Add(ttl)
 	}
@@ -86,13 +89,14 @@ func (m *Manager) BindRemoteReply(ctx context.Context, requestID, watchID, sessi
 	return err
 }
 
-// FailRemoteReply removes only an unbound request after a definite refusal.
-func (m *Manager) FailRemoteReply(ctx context.Context, requestID string) error {
+// A refusal releases only this attempt. Another send can still require recovery.
+func (m *Manager) FailRemoteReply(ctx context.Context, requestID string, hop int) error {
 	s, err := m.replyCollector()
 	if err != nil {
 		return err
 	}
-	return s.removeCollector(ctx, store.RemoteReplyCollector{ID: requestID, State: store.RemoteReplySending})
+	defer s.refreshCollectors()
+	return s.remote.db.RefuseRemoteReplyAttempt(ctx, requestID, hop)
 }
 
 // LostRemoteReply leaves the request in sending. Only Find can resolve a lost response.
@@ -106,6 +110,7 @@ func (s *replyWatchService) removeCollector(ctx context.Context, c store.RemoteR
 	_, err := s.remote.db.EndRemoteReplyCollector(
 		ctx,
 		c,
+		time.Time{},
 		store.SessionInputQueueInsert{},
 		store.SessionMessageReceipt{},
 	)
@@ -173,11 +178,27 @@ func (s *replyWatchService) closeSenderCollectors(ctx context.Context, sender st
 	}
 	defer s.refreshCollectors()
 	return s.eachCollector(ctx, sender, func(c store.RemoteReplyCollector) error {
-		if c.State == store.RemoteReplyClosing {
-			return nil
-		}
-		return s.remote.db.CloseRemoteReplyCollector(ctx, c)
+		return s.closeCollector(ctx, &c, s.manager.now())
 	})
+}
+
+// Unlimited watches still need a finite retry window after settlement.
+func replyAckDeadline(now, expires time.Time) time.Time {
+	if expires.Equal(unlimitedReplyExpiry) {
+		return now.Add(compozyconfig.DefaultSessionMessagingConfig().ReplyWatchTTL)
+	}
+	return expires
+}
+
+func (s *replyWatchService) closeCollector(ctx context.Context, c *store.RemoteReplyCollector, now time.Time) error {
+	if c.RemoteWatchID == "" || !now.Before(c.ExpiresAt) {
+		return s.removeCollector(ctx, *c)
+	}
+	if c.State == store.RemoteReplyClosing {
+		return nil
+	}
+	c.ExpiresAt = replyAckDeadline(now, c.ExpiresAt)
+	return s.remote.db.CloseRemoteReplyCollector(ctx, *c)
 }
 
 func (s *replyWatchService) sweepRemoteReplies(ctx context.Context) {
@@ -191,15 +212,19 @@ func (s *replyWatchService) sweepRemoteReplies(ctx context.Context) {
 	}
 	err := s.eachCollector(ctx, "", func(c store.RemoteReplyCollector) error {
 		if c.State == store.RemoteReplyClosing {
+			s.logError(ctx, s.closeCollector(ctx, &c, now))
 			return nil
 		}
 		if !now.Before(c.ExpiresAt) {
-			s.logError(ctx, s.finishCollector(ctx, c, store.ReplyOutcomeExpired, "The remote reply watch expired."))
+			s.logError(
+				ctx,
+				s.finishCollector(ctx, c, store.ReplyOutcomeExpired, "The remote reply watch expired.", time.Time{}),
+			)
 			return nil
 		}
 		sender, err := s.manager.StoredStatus(ctx, c.SenderSessionID)
 		if errors.Is(err, ErrSessionNotFound) || (err == nil && sender.ArchivedAt != nil) {
-			s.logError(ctx, s.remote.db.CloseRemoteReplyCollector(ctx, c))
+			s.logError(ctx, s.closeCollector(ctx, &c, now))
 		}
 		return nil
 	})
