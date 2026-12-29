@@ -30,14 +30,21 @@ func (m *Manager) writeMeta(session *Session) error {
 		return errors.New("session: session is required")
 	}
 	meta := session.meta()
-	if err := store.WriteSessionMeta(session.MetaPath(), &meta); err != nil {
-		return fmt.Errorf("session: write meta for %q: %w", session.ID, err)
+	if err := writeSessionMetaSnapshot(session.MetaPath(), &meta); err != nil {
+		return err
 	}
 	session.mu.Lock()
 	if session.earlyStopRetryDirty && reflect.DeepEqual(session.earlyStopRetry, meta.EarlyStopRetry) {
 		session.earlyStopRetryDirty = false
 	}
 	session.mu.Unlock()
+	return nil
+}
+
+func writeSessionMetaSnapshot(path string, meta *store.SessionMeta) error {
+	if err := store.WriteSessionMeta(path, meta); err != nil {
+		return fmt.Errorf("session: write meta for %q: %w", meta.ID, err)
+	}
 	return nil
 }
 

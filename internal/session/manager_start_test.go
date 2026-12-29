@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -130,6 +131,159 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			t.Fatalf("driver ACP options = %#v, want no unrestricted mode", got)
 		}
 	})
+}
+
+func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		change       func(*Manager, context.Context, string, RuntimeSelection, int64) (*Info, error)
+		clear        bool
+		agentDefault bool
+	}{
+		{
+			name:         "Should use the agent default after a failed first selection",
+			change:       (*Manager).SetRestrictedRuntimeSelection,
+			agentDefault: true,
+		},
+		{
+			name:   "Should preserve the saved runtime after a failed phone selection",
+			change: (*Manager).SetRestrictedRuntimeSelection,
+		},
+		{
+			name:   "Should preserve the saved runtime after a failed shared selection",
+			change: (*Manager).SetRuntimeSelection,
+		},
+		{
+			name: "Should preserve the saved runtime after a failed clear",
+			change: func(m *Manager, ctx context.Context, id string, _ RuntimeSelection, revision int64) (*Info, error) {
+				return m.ClearRuntimeSelection(ctx, id, revision)
+			},
+			clear: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t).harness
+			ctx := t.Context()
+			active := createUnboundSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+
+			initial := active.Info()
+			requested := RuntimeSelection{
+				Provider:        "codex",
+				Model:           "gpt-6-astra",
+				ReasoningEffort: "high",
+				Speed:           "fast",
+			}
+			if !tc.agentDefault {
+				if _, err := h.manager.SetRuntimeSelection(
+					ctx,
+					active.ID,
+					requested,
+					initial.RuntimeSelectionRevision,
+				); err != nil {
+					t.Fatal(err)
+				}
+				active.mu.Lock()
+				active.RuntimeFailure = "provider refused the saved runtime"
+				active.runtimeFailureFromLiveApply = true
+				active.mu.Unlock()
+				if err := h.manager.persistSessionLifecycleState(ctx, active, false); err != nil {
+					t.Fatal(err)
+				}
+				requested = RuntimeSelection{Provider: initial.Provider, Model: initial.Model}
+			}
+			before := active.Info()
+			revision := before.RuntimeSelectionRevision
+
+			err := withUnwritableRuntimeMeta(active, func() error {
+				_, err := tc.change(h.manager, ctx, active.ID, requested, revision)
+				return err
+			})
+			pathErr, ok := errors.AsType[*os.PathError](err)
+			if !ok || pathErr.Path != active.MetaPath() {
+				t.Fatalf("selection error = %v, want a file error before metadata publication", err)
+			}
+			after := active.Info()
+			active.mu.RLock()
+			failureFromLiveApply := active.runtimeFailureFromLiveApply
+			active.mu.RUnlock()
+			if !reflect.DeepEqual(after.SelectedRuntime, before.SelectedRuntime) ||
+				after.RuntimeSelectionRevision != revision || after.RuntimeFailure != before.RuntimeFailure ||
+				failureFromLiveApply == tc.agentDefault ||
+				!after.UpdatedAt.Equal(before.UpdatedAt) {
+				t.Fatalf(
+					"active state after failed write = %+v, want the previous runtime, revision and failure",
+					after,
+				)
+			}
+			meta := readMeta(t, active.MetaPath())
+			selected, durableRevision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+			if !reflect.DeepEqual(runtimeSelectionFromSessionStore(selected), before.SelectedRuntime) ||
+				durableRevision != revision || meta.RuntimeFailureValue() != before.RuntimeFailure {
+				t.Fatalf("metadata after failed write = %+v, want the previous runtime, revision and failure", meta)
+			}
+
+			result, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{
+				Message: "Review the report", MessageID: "first", IdempotencyKey: "first-send",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, result.Events)
+			h.driver.mu.Lock()
+			starts := slices.Clone(h.driver.startCalls)
+			h.driver.mu.Unlock()
+			wantProvider, wantModel := before.Provider, before.Model
+			if before.SelectedRuntime != nil {
+				wantProvider, wantModel = before.SelectedRuntime.Provider, before.SelectedRuntime.Model
+			}
+			if len(starts) != 1 {
+				t.Fatalf("driver start count = %d, want 1", len(starts))
+			}
+			start := starts[0]
+			wantPreferredModel := wantModel
+			if tc.agentDefault {
+				// Claude uses an ACP alias for the configured default model.
+				wantPreferredModel = "default"
+			}
+			model := envValue(start.Env, "COMPOZY_MODEL")
+			if start.ProviderName != wantProvider || start.PreferredModel != wantPreferredModel || model != wantModel {
+				t.Fatalf("driver start provider/model/ACP model = %q/%q/%q, want %q/%q/%q",
+					start.ProviderName, model, start.PreferredModel, wantProvider, wantModel, wantPreferredModel)
+			}
+
+			retry, err := tc.change(h.manager, ctx, active.ID, requested, revision)
+			if err != nil {
+				t.Fatalf("retry at revision %d: %v", revision, err)
+			}
+			if retry.RuntimeSelectionRevision != revision+1 {
+				t.Fatalf("retry revision = %d, want %d", retry.RuntimeSelectionRevision, revision+1)
+			}
+			if tc.clear {
+				if retry.SelectedRuntime != nil {
+					t.Fatalf("retry selection = %+v, want no selection", retry.SelectedRuntime)
+				}
+			} else if retry.SelectedRuntime == nil || retry.SelectedRuntime.Model != requested.Model {
+				t.Fatalf("retry selection = %+v, want model %s", retry.SelectedRuntime, requested.Model)
+			}
+		})
+	}
+}
+
+func withUnwritableRuntimeMeta(active *Session, update func() error) error {
+	active.mu.Lock()
+	metaPath := active.metaPath
+	active.metaPath = filepath.Join(metaPath, "blocked-meta.json")
+	active.mu.Unlock()
+	defer func() {
+		active.mu.Lock()
+		active.metaPath = metaPath
+		active.mu.Unlock()
+	}()
+	return update()
 }
 
 func createUnboundSession(t *testing.T, h *harness) *Session {

@@ -62,6 +62,11 @@ func (m *Manager) persistSessionProjection(ctx context.Context, session *Session
 	if err := m.writeMeta(session); err != nil {
 		return err
 	}
+	return m.projectSessionLifecycleState(ctx, session, register, annotation, intent, grant, raised)
+}
+
+func (m *Manager) projectSessionLifecycleState(ctx context.Context, session *Session, register bool,
+	annotation *store.SessionAnnotation, intent string, grant *store.ChildToolGrant, raised bool) error {
 	if m.sessionCatalog == nil {
 		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
 		return nil
