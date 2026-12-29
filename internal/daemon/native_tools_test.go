@@ -437,7 +437,7 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 				WS:        "workspace-b",
 				ProfileID: "profile-a",
 				State:     "running",
-				Owner:     &terminalpkg.Owner{OpenedBy: a.Kind, Remote: &a.Remote},
+				Owner:     &terminalpkg.Owner{OpenedBy: a.Kind, Remote: a.Remote},
 			},
 		}
 		for _, view := range []toolspkg.ResultView{toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
@@ -470,7 +470,8 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		); err != nil {
 			t.Fatal(err)
 		}
-		if got := dest.openRequest.Actor.Remote; got != (terminalpkg.RemoteOwner{ComputerName: "Phone"}) {
+		if got := dest.openRequest.Actor.Remote; got == nil ||
+			*got != (terminalpkg.RemoteOwner{ComputerName: "Phone"}) {
 			t.Fatalf("device identity = %+v", got)
 		}
 	})
