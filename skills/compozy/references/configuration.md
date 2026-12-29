@@ -671,23 +671,19 @@ waits for tools and `after_turn` queues; native injection keeps its existing del
 
 ## Session Messaging
 
-`[session.messaging]` bounds agent-to-agent messages sent with `compozy__session_prompt` (or
-`compozy session prompt --from-session`). Values apply when the daemon starts.
+`[session.messaging]` controls `compozy__session_prompt` and `compozy session prompt --from-session`.
+Restart the daemon to apply changes. Defaults appear first.
 
-- `max_hops` limits forwarding to 1–64 hops. Only the user configuration accepts this key.
-  The default is 8. Zero selects the default.
-  Run `compozy config set --scope user session.messaging.max_hops 16` to select 16 hops.
-  The change requires a daemon restart. A lower limit preserves stored origins and reply watches.
-- `rate_limit_messages` (default `30`, 1–10000, `-1` disables) and `rate_limit_window` (default `10m`,
-  1s–24h): the per sender→target budget, counted from durable admissions. A send past it returns
-  `message_rate_limited` (HTTP 429) with `limit`, `window`, and `retry_after_seconds`; only that send
-  is refused.
-- `reply_watch_ttl` (default `24h`, 1m–720h; `0s` never expires): an outstanding `notify_on_complete`
-  watch, including one awaiting a follow-up, wakes its sender with the `expired` outcome at the
-  original deadline and stops counting as work.
-- `queue_promote_after` (default `2m`, 10s–24h; `0s` disables): a queued agent message or coalesced
-  monitor wake waiting on a target in one turn this long is injected as steer when the provider supports injection and no
-  operator input waits. A failed injection returns to after-turn queue delivery; it never interrupts.
+- `max_hops` (8, 1–64, 0 restores 8) limits forwarding. Use only the user scope.
+  Either computer can refuse a send with `message_hop_limit` (409). Stored hops stay readable.
+- `rate_limit_messages` (30, 1–10000, -1 disables) per `rate_limit_window` (10m, 1s–24h)
+  counts durable admissions per sender and target. Excess sends return `message_rate_limited`
+  (429) with `limit`, `window` and `retry_after_seconds`.
+- `reply_watch_ttl` (24h, 1m–720h, 0s never expires) ends a `notify_on_complete` watch at
+  its original deadline, even during follow-up. The sender wakes with `expired`.
+- `queue_promote_after` (2m, 10s–24h, 0s disables) injects queued agent messages or coalesced
+  monitor wakes as steers after this wait in one turn. This requires provider support and no
+  pending operator input. Failed injections stay queued and never interrupt the turn.
 
 ## Agent Overrides
 
