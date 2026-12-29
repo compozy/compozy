@@ -14,6 +14,7 @@ import (
 // StartupPromptContext carries the durable session metadata available during
 // startup prompt assembly and overlay selection.
 type StartupPromptContext struct {
+	StartedBy          store.SessionStartedBy `json:"-"`
 	InstanceID         string
 	AncestorInstanceID string
 	SessionID          string

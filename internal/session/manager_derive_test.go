@@ -32,6 +32,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const (
@@ -282,6 +283,87 @@ func assertCarriedWorkerHistory(ctx context.Context, t *testing.T, h *deriveHarn
 	}
 	if !bytes.Contains(encoded, []byte(carriedWorkerMessage)) {
 		t.Fatalf("worker transcript has lost its original message: %s", encoded)
+	}
+}
+
+// UT-011. A derived session cannot exceed the source or the initiating agent.
+func TestDerivedCreatorLimits(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"continue", "fork"} {
+		for _, origin := range []string{"session", "computer"} {
+			t.Run("Should intersect the "+origin+" creator and source for "+kind, func(t *testing.T) {
+				t.Parallel()
+				h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option {
+					return WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec})
+				})
+				setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
+				grantCreatorTestTargets(t, h.harness)
+				source := h.newDeriveSource(t)
+				authority := h.manager.mcpAuthorityResolver()
+				h.manager.SetMCPAuthorityResolver(
+					lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+						policy, err := authority.EffectiveMCPAuthority(ctx, id)
+						if id == source.ID {
+							policy.ToolsMode = store.PermissionList
+							policy.Tools = []string{toolspkg.ToolIDSkillView.String()}
+						}
+						return policy, err
+					}),
+				)
+				tools := []string{toolspkg.ToolIDTerminalExec.String()}
+				creator := Creator{
+					Origin: workspaceaccess.Origin{
+						Kind:    workspaceaccess.ActorAgentSession,
+						Ceiling: workspaceaccess.Unrestricted,
+					},
+					StartedBy: store.SessionStartedBy{
+						Kind:        origin,
+						SessionID:   "caller",
+						Title:       "Review",
+						WorkspaceID: "other",
+					},
+					Limits: &store.CreatorLimits{
+						Level:           "approve-reads",
+						WorkspaceAccess: "unrestricted",
+						Tools:           &tools,
+						PathsMode:       store.PermissionInherit,
+					},
+				}
+				if origin == "computer" {
+					creator.StartedBy.ComputerID = "laptop"
+					creator.Origin.Kind = workspaceaccess.ActorRemoteAgent
+				}
+				var result DeriveResult
+				var err error
+				if kind == "continue" {
+					opts := h.continueOpts(source, "creator")
+					opts.Creator = creator
+					result, err = h.manager.ContinueSession(t.Context(), opts)
+				} else {
+					opts := h.forkOpts(source, "creator")
+					opts.Creator = creator
+					result, err = h.manager.ForkSession(t.Context(), opts)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				meta := h.childMeta(t, result.ChildSessionID)
+				if meta.StartedBy != creator.StartedBy || meta.EffectivePermissionsValue() != "approve-reads" ||
+					meta.EffectiveWorkspaceAccess != "" ||
+					meta.CreatorLimits == nil || meta.CreatorLimits.Tools == nil || len(*meta.CreatorLimits.Tools) != 0 ||
+					meta.Lineage.PermissionPolicy.ToolsMode != store.PermissionList ||
+					len(meta.Lineage.PermissionPolicy.Tools) != 0 ||
+					meta.Lineage.ParentSessionID != source.ID {
+					t.Fatalf(
+						"derived level=%s grant=%q creator=%+v lineage=%+v",
+						meta.EffectivePermissionsValue(),
+						meta.EffectiveWorkspaceAccess,
+						meta.StartedBy,
+						meta.Lineage,
+					)
+				}
+			})
+		}
 	}
 }
 

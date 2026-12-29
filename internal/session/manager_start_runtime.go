@@ -89,6 +89,9 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	if err := m.applyInstanceCeiling(ctx, spec, &resolved); err != nil {
 		return sessionStartRuntime{}, err
 	}
+	if err := m.applyCreatorLimits(spec, &resolved); err != nil {
+		return sessionStartRuntime{}, err
+	}
 	// An instance ceiling can lower the level after the agent layer was merged.
 	spec.excludeInheritedUnrestrictedOptions(
 		resolved.Provider,
@@ -110,10 +113,13 @@ func applyTriageSessionPolicy(
 	spec *sessionStartSpec,
 	agentDef compozyconfig.AgentDef,
 ) compozyconfig.AgentDef {
-	runtimeConfig.Permissions.Mode = compozyconfig.PermissionModeApproveReads
 	spec.permissions = compozyconfig.PermissionModeApproveReads
+	if agentDef.Permissions == string(compozyconfig.PermissionModeDenyAll) {
+		spec.permissions = compozyconfig.PermissionModeDenyAll
+	}
+	runtimeConfig.Permissions.Mode = spec.permissions
 	agentDef = compozyconfig.CloneAgentDef(agentDef)
-	agentDef.Permissions = string(compozyconfig.PermissionModeApproveReads)
+	agentDef.Permissions = string(spec.permissions)
 	if strings.TrimSpace(spec.provider) == "" {
 		triageProvider := compozyconfig.CanonicalProviderName(runtimeConfig.Agents.Heartbeat.TriageProvider)
 		if triageProvider != "" {

@@ -50,7 +50,11 @@ func constrainTriageStart(opts StartOpts) (StartOpts, error) {
 	if len(opts.ACPOptions) != 0 {
 		return StartOpts{}, ErrTriageUnsupported
 	}
-	opts.Permissions = compozyconfig.PermissionModeApproveReads
+	if opts.Permissions == compozyconfig.PermissionModeDenyAll {
+		opts.CheckInTools = false
+	} else {
+		opts.Permissions = compozyconfig.PermissionModeApproveReads
+	}
 	if opts.CheckInTools {
 		opts.MCPServers = slices.DeleteFunc(slices.Clone(opts.MCPServers), func(server compozyconfig.MCPServer) bool {
 			return server.Name != toolmeta.HostedServerName ||
@@ -68,9 +72,10 @@ func (p *AgentProcess) triagePermission(
 	request acpsdk.RequestPermissionRequest,
 ) (acpsdk.RequestPermissionResponse, error) {
 	decision := decisionRejectOnce
-	if _, hosted := p.hostedToolCall(request); hosted {
+	allowReads := p.permissions.mode != compozyconfig.PermissionModeDenyAll
+	if _, hosted := p.hostedToolCall(request); allowReads && hosted {
 		decision = decisionAllowOnce
-	} else if request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindRead {
+	} else if allowReads && request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindRead {
 		if _, err := p.permissions.resolvePathList(request.ToolCall.Locations); err == nil {
 			if _, err := p.interceptProviderNativePermissionRequest(ctx, request); err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

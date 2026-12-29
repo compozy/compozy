@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	StartedBy                store.SessionStartedBy        `json:"-"`
 	OwnedSubagentCount       int                           `json:"-"`
 	DeleteFamilyRevision     string                        `json:"-"`
 	SideSubagentSummary      store.SubagentSummary         `json:"-"`
@@ -163,6 +164,7 @@ type Info struct {
 
 // Session is the in-memory runtime representation of one active or stopping session.
 type Session struct {
+	creator            Creator
 	currentCheckpoint  *turnCheckpoint
 	consumedQueueIDs   []string // Immutable IDs delivered to the latest turn, even before its sent receipts commit.
 	creatorSteerTurnID string

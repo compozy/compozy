@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -83,6 +82,10 @@ func (n *daemonNativeTools) sessionCreate(
 	if resolved.Scope == workspacepkg.ScopeUser && (input.Worktree != "" || input.NewWorktree != nil) {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, workspacepkg.ErrUserScopeWorktreeUnsupported)
 	}
+	creator, err := n.sessionCreator(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	worktreeTarget, err := n.resolveNativeSessionWorktree(ctx, workspaceID, scope.ProfileID, input)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -99,25 +102,9 @@ func (n *daemonNativeTools) sessionCreate(
 		Worktree:  worktreeTarget.ID,
 		Type:      session.SessionTypeUser,
 	}
-	// The bound caller session is server-minted and not overridable through tool
-	// input. Cross-workspace creates stay unlinked: provenance never crosses the
-	// workspace isolation boundary.
-	callerSessionID := strings.TrimSpace(scope.SessionID)
-	callerWorkspaceID := strings.TrimSpace(scope.WorkspaceID)
-	if callerSessionID != "" && callerWorkspaceID == workspaceID {
-		opts.Lineage = &store.SessionLineage{ParentSessionID: callerSessionID}
-	}
-	opts.Origin = workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman}
-	if callerSessionID != "" {
-		creator, err := n.deps.Sessions.Status(ctx, callerSessionID)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		opts.Origin = workspaceaccess.Origin{
-			Kind:    workspaceaccess.ActorAgentSession,
-			ID:      creator.ID,
-			Ceiling: creator.EffectiveWorkspaceAccess,
-		}
+	opts.Creator, opts.Origin = creator, creator.Origin
+	if scope.RemoteCaller == nil && scope.SessionID != "" && scope.WorkspaceID == workspaceID {
+		opts.Lineage = &store.SessionLineage{ParentSessionID: strings.TrimSpace(scope.SessionID)}
 	}
 	info, err := acceptance.CreateAccepted(ctx, new(session.CreateAcceptedOpts{Session: opts}))
 	if err != nil {
@@ -128,6 +115,7 @@ func (n *daemonNativeTools) sessionCreate(
 		return toolspkg.ToolResult{}, failure
 	}
 	payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
+	payload.StartedBy = n.creatorViewer(scope).StartedBy(ctx, info.StartedBy)
 	return sessionRecordViews.result(req.View, payload)
 }
 
@@ -296,7 +284,7 @@ func (n *daemonNativeTools) sendSessionPrompt(
 			scope,
 			req.ToolID,
 		),
-		AllowCommands: target == nil && nativeHumanOperator(scope),
+		AllowCommands: target == nil && scope.HumanOperator(),
 		Runtime:       core.PromptRuntimeSelectionFromPayload(input.Runtime),
 		Attachments:   attachments,
 	})

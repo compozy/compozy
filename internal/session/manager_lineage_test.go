@@ -12,11 +12,161 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+func grantCreatorTestTargets(t *testing.T, h *harness) {
+	t.Helper()
+	workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range workspace.Agents {
+		workspace.Agents[i].WorkspaceAccess = workspaceaccess.Unrestricted
+	}
+	h.resolver.upsert(&workspace)
+}
+
+// UT-011. Admission persists creator limits independently of family links.
+func TestSessionCreator(t *testing.T) {
+	t.Parallel()
+	t.Run("Should recover a remote creator and its ceiling before the first prompt", func(t *testing.T) {
+		t.Parallel()
+		withTools := func(*globaldb.GlobalDB) Option {
+			return WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec})
+		}
+		h := newDeriveHarness(t, withTools)
+		setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
+		grantCreatorTestTargets(t, h.harness)
+		list := []string{toolspkg.ToolIDSkillView.String()}
+		creator := RemoteCreator(
+			&toolspkg.RemoteCaller{
+				ComputerID:  "computer",
+				DisplayName: "Laptop",
+				SessionID:   "foreign",
+				Title:       "Review",
+				WorkspaceID: "other",
+				ProfileID:   "owner",
+				Ceiling:     toolspkg.CallerCeiling{Level: "approve-reads", Tools: &list},
+			},
+		)
+		info, err := h.manager.CreateAccepted(
+			t.Context(),
+			&CreateAcceptedOpts{
+				Session: CreateOpts{
+					Workspace: h.workspaceID,
+					AgentName: "coder",
+					Creator:   creator,
+					Origin:    creator.Origin,
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Lineage.ParentSessionID != "" || info.StartedBy != creator.StartedBy ||
+			info.EffectivePermissions != "approve-reads" {
+			t.Fatalf("unexpected admission: %+v", info)
+		}
+		meta := h.childMeta(t, info.ID)
+		if meta.CreatorLimits == nil || meta.CreatorLimits.PathsMode != store.PermissionInherit ||
+			meta.CreatorLimits.Tools == nil ||
+			!slices.Equal(*meta.CreatorLimits.Tools, list) {
+			t.Fatalf("creator limits = %+v", meta.CreatorLimits)
+		}
+		h.restartManager(t, withTools)
+		recovered, err := h.manager.StoredStatus(t.Context(), info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recovered.StartedBy != creator.StartedBy || recovered.EffectivePermissions != "approve-reads" ||
+			recovered.InitiatorKind != string(
+				workspaceaccess.ActorRemoteAgent,
+			) || recovered.EffectiveWorkspaceAccess != "" ||
+			recovered.Lineage.PermissionPolicy.ToolsMode != store.PermissionList ||
+			!slices.Equal(recovered.Lineage.PermissionPolicy.Tools, list) {
+			t.Fatalf("recovered session = %+v, policy = %+v", recovered, recovered.Lineage.PermissionPolicy)
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		mode   store.PermissionIntent
+		allow  bool
+		reject bool
+	}{
+		{"Should keep inherited tools and folders", store.PermissionInherit, false, false},
+		{"Should retain a narrow folder list", store.PermissionList, true, false},
+		{"Should reject an empty folder list", store.PermissionList, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedMCPHarness(t)
+			setHarnessAgentLevel(h, compozyconfig.PermissionModeApproveAll)
+			caller, err := h.manager.CreateAccepted(t.Context(), &CreateAcceptedOpts{
+				Session: CreateOpts{
+					Workspace:   h.workspaceID,
+					AgentName:   "coder",
+					Permissions: compozyconfig.PermissionModeApproveReads,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, caller.ID)
+			authority := h.manager.mcpAuthorityResolver()
+			h.manager.SetMCPAuthorityResolver(
+				lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+					policy, err := authority.EffectiveMCPAuthority(ctx, id)
+					if id == caller.ID {
+						policy.ToolsMode = store.PermissionInherit
+						policy.MaterializedTools = true
+						policy.Tools = []string{toolspkg.ToolIDSkillView.String()}
+						policy.WorkspacePathsMode = tc.mode
+						policy.WorkspacePaths = nil
+						if tc.allow {
+							policy.WorkspacePaths = []string{h.workspace}
+						}
+					}
+					return policy, err
+				}),
+			)
+			creator, err := LocalCreator(t.Context(), h.manager, caller.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if creator.Limits.Tools != nil || creator.StartedBy.SessionID != caller.ID ||
+				creator.Limits.Level != "approve-reads" {
+				t.Fatalf("local creator = %+v limits = %+v", creator.StartedBy, creator.Limits)
+			}
+			child, err := h.manager.CreateAccepted(
+				t.Context(),
+				&CreateAcceptedOpts{
+					Session: CreateOpts{Workspace: h.workspaceID, AgentName: "coder", Creator: creator},
+				},
+			)
+			if tc.reject {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("create error = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			p := child.Lineage.PermissionPolicy
+			if p.ToolsMode != store.PermissionInherit || p.WorkspacePathsMode != tc.mode ||
+				tc.allow && !slices.Equal(p.WorkspacePaths, []string{h.workspace}) ||
+				child.EffectivePermissions != "approve-reads" || child.StartedBy != creator.StartedBy {
+				t.Fatalf("policy = %+v, attribution = %+v", p, child.StartedBy)
+			}
+		})
+	}
+}
 
 func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 	t.Parallel()

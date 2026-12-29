@@ -71,7 +71,12 @@ func (n *daemonNativeTools) sessionContinue(
 			return toolspkg.ToolResult{}, nativeSelfTargetError(req.ToolID)
 		}
 	}
+	creator, err := n.sessionCreator(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	result, err := deriver.ContinueSession(session.WithToolActor(ctx, scope), session.ContinueSessionOpts{
+		Creator:         creator,
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,
 		ProfileID:       scope.ProfileID,
@@ -87,7 +92,7 @@ func (n *daemonNativeTools) sessionContinue(
 			ExpectedMaxSequence: input.ExpectedMaxSequence,
 		},
 	})
-	return n.nativeDeriveResult(req, result, err)
+	return n.nativeDeriveResult(ctx, req, result, err, n.creatorViewer(scope))
 }
 
 type sessionForkInput struct {
@@ -128,7 +133,12 @@ func (n *daemonNativeTools) sessionFork(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	creator, err := n.sessionCreator(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	result, err := deriver.ForkSession(session.WithToolActor(ctx, scope), session.ForkSessionOpts{
+		Creator:         creator,
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,
 		ProfileID:       scope.ProfileID,
@@ -140,7 +150,7 @@ func (n *daemonNativeTools) sessionFork(
 			ExpectedMaxSequence: input.ExpectedMaxSequence,
 		},
 	})
-	return n.nativeDeriveResult(req, result, err)
+	return n.nativeDeriveResult(ctx, req, result, err, n.creatorViewer(scope))
 }
 
 // nativeDeriveTarget resolves the derive manager and the caller-visible workspace. It
@@ -172,9 +182,11 @@ func (n *daemonNativeTools) nativeDeriveTarget(
 // payload (code and, after the child was committed, child_session_id) as the tool
 // error's partial result, so the calling agent can still reach the committed child.
 func (n *daemonNativeTools) nativeDeriveResult(
+	ctx context.Context,
 	req toolspkg.CallRequest,
 	result session.DeriveResult,
 	err error,
+	view core.SessionMessageViewer,
 ) (toolspkg.ToolResult, error) {
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeDeriveToolError(req.ToolID, core.DeriveFailure(err, result))
@@ -182,6 +194,7 @@ func (n *daemonNativeTools) nativeDeriveResult(
 	payload := contract.SessionDeriveResponse{Derived: core.SessionDerivedPayloadFromResult(result)}
 	if result.Child != nil {
 		child := core.SessionPayloadFromInfo(result.Child, n.deps.Config.Session.Spawn.MaxChildren)
+		child.StartedBy = view.StartedBy(ctx, result.Child.StartedBy)
 		payload.Session = &child
 	}
 	return sessionDeriveViews.result(req.View, payload)

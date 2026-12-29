@@ -16,6 +16,8 @@ import (
 )
 
 type sessionStartSpec struct {
+	instanceCreatorBound      bool
+	creator                   Creator
 	resumeRecorder            *resumeRecorder
 	resumeMeta                *store.SessionMeta
 	checkInToolsStatus        string

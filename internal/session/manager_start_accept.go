@@ -218,6 +218,19 @@ func (m *Manager) refreshAcceptedStartAuthority(
 	if err := m.applyInstanceCeiling(acceptCtx, spec, &runtime.agent); err != nil {
 		return err
 	}
+	if err := m.applyCreatorLimits(spec, &runtime.agent); err != nil {
+		return err
+	}
+	if spec.creator.Limits != nil {
+		if err := validateCreatorLaunch(
+			spec,
+			spec.permissions,
+			spec.cwd,
+			spec.executionAdditionalDirs(acceptCtx),
+		); err != nil {
+			return err
+		}
+	}
 	// The launch checks the paths again after the hooks. This check refuses a create before it leaves
 	// a failed session behind.
 	if spec.instancePermissionCeiling != nil && spec.startAction == sessionStartActionCreate {

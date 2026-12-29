@@ -50,6 +50,11 @@ func (h *BaseHandlers) AgentMe(c *gin.Context) {
 		return
 	}
 	payload := agentMePayloadFromCaller(caller, h.Config.Session.Spawn.MaxChildren)
+	payload.Session.StartedBy = AgentSessionCreator(
+		c.Request.Context(),
+		sessionInfoFromAgentCaller(caller),
+		h.WorkspaceAccess,
+	)
 	h.enrichAgentMePayload(c.Request.Context(), caller, &payload)
 	c.JSON(http.StatusOK, contract.AgentMeResponse{Me: contract.NormalizeAgentMePayload(payload)})
 }

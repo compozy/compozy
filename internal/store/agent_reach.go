@@ -13,15 +13,24 @@ func SessionMessageReceiptID(key string) string {
 	return "rcpt_" + hex.EncodeToString(digest[:16])
 }
 
+// CreatorLimits preserves the maximum authority at admission across a restart.
+type CreatorLimits struct {
+	Level           string           `json:"level"`
+	WorkspaceAccess string           `json:"workspace_access"`
+	Tools           *[]string        `json:"tools,omitzero"`
+	PathsMode       PermissionIntent `json:"paths_mode,omitempty"`
+	Paths           []string         `json:"paths,omitempty"`
+}
+
 // SessionStartedBy records attribution independently of lineage.
 type SessionStartedBy struct {
-	Kind         string
-	ComputerID   string
-	ComputerName string
-	SessionID    string
-	WorkspaceID  string
-	ProfileID    string
-	Title        string
+	Kind         string `json:"kind,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
+	Title        string `json:"title,omitempty"`
 }
 
 const (

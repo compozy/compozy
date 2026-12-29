@@ -103,6 +103,18 @@ func (a *instanceAdmission) ResolveCreate(
 			return agentinstance.Instance{}, err
 		}
 	}
+	if result.Depth > 0 {
+		limits := store.CreatorLimits{Level: req.Actor.Level, WorkspaceAccess: req.Actor.WorkspaceAccess}
+		if limits.Level == "" {
+			limits.Level = string(compozyconfig.PermissionModeDenyAll)
+		}
+		raw, err := json.Marshal(limits)
+		if err != nil {
+			return agentinstance.Instance{}, err
+		}
+		result.CreatorLimits = string(raw)
+		result.GrantCeiling = workspaceaccess.NarrowGrant(definition.Grant, limits.WorkspaceAccess)
+	}
 	policy.MaterializedTools, policy.MaterializedMCPServers = false, false
 	encoded, err := json.Marshal(policy)
 	if err != nil {

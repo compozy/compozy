@@ -424,6 +424,10 @@ func applySessionToolPolicy(inputs *toolspkg.PolicyInputs, info *session.Info) e
 		inputs.CheckIn = &toolspkg.CheckInPolicy{}
 		inputs.ApprovalAvailable = false
 		inputs.SystemPermissionMode = toolspkg.PermissionModeApproveReads
+		if info.EffectivePermissions == string(compozyconfig.PermissionModeDenyAll) {
+			inputs.SystemPermissionMode = toolspkg.PermissionModeDenyAll
+			inputs.ToolsDisabled = true
+		}
 		return nil
 	}
 	switch info.Type {

@@ -3,11 +3,17 @@ package daemon
 import (
 	"context"
 
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/situation"
 )
 
 func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 	return situation.NewService(situation.Deps{
+		Creator: func(ctx context.Context, info *session.Info) *contract.SessionStartedBy {
+			return core.AgentSessionCreator(ctx, info, state.accessPolicy)
+		},
 		ContextUsage: instanceContextObservation(state),
 		CompactionBoundary: func(ctx context.Context, id string) (*int64, error) {
 			reader, ok := state.sessions.(interface {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 const (
@@ -226,7 +227,8 @@ func (p *AgentProcess) interceptProviderNativeTool(
 	ctx context.Context,
 	request ToolExecutionRequest,
 ) (ToolExecutionRequest, error) {
-	if p != nil && p.executionPolicy == ExecutionPolicyTriage && (!request.ReadOnly || request.Execute) {
+	if p != nil && p.executionPolicy == ExecutionPolicyTriage &&
+		(p.permissions.mode == compozyconfig.PermissionModeDenyAll || !request.ReadOnly || request.Execute) {
 		p.emitTriageDenial("")
 		return ToolExecutionRequest{}, ErrPermissionDenied
 	}

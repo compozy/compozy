@@ -50,7 +50,12 @@ func (h *BaseHandlers) ContinueSession(c *gin.Context) {
 	if !ok {
 		return
 	}
+	creator, ok := h.requestSessionCreator(c)
+	if !ok {
+		return
+	}
 	result, err := deriver.ContinueSession(c.Request.Context(), session.ContinueSessionOpts{
+		Creator:         creator,
 		SourceSessionID: sessionID,
 		WorkspaceID:     scope.SessionWorkspaceID(),
 		ProfileID:       scope.Resolved.ProfileID,
@@ -87,7 +92,12 @@ func (h *BaseHandlers) ForkSession(c *gin.Context) {
 	if !ok {
 		return
 	}
+	creator, ok := h.requestSessionCreator(c)
+	if !ok {
+		return
+	}
 	result, err := deriver.ForkSession(c.Request.Context(), session.ForkSessionOpts{
+		Creator:         creator,
 		SourceSessionID: sessionID,
 		WorkspaceID:     scope.SessionWorkspaceID(),
 		ProfileID:       scope.Resolved.ProfileID,
@@ -117,6 +127,9 @@ func (h *BaseHandlers) respondDerive(c *gin.Context, result session.DeriveResult
 		err = deriveFailure(err, committedDeriveChildID(result))
 		h.respondDeriveError(c, StatusForSessionError(err), err)
 		return
+	}
+	if response.Session != nil && result.Child != nil {
+		response.Session.StartedBy = h.creatorViewer(c).StartedBy(c.Request.Context(), result.Child.StartedBy)
 	}
 	status := http.StatusCreated
 	if result.Replayed {

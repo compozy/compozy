@@ -82,7 +82,7 @@ func (m *Manager) sessionStartOpts(
 	if s.sessionType == SessionTypeTriage {
 		session.checkInToolsStatus = s.checkInToolsStatus
 		opts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
-		opts.Permissions = compozyconfig.PermissionModeApproveReads
+		opts.Permissions = lowerLevel(opts.Permissions, compozyconfig.PermissionModeApproveReads)
 		opts.CheckInTools = len(mcpServers) > 0
 		opts.ShellWaitGuard = false
 	}

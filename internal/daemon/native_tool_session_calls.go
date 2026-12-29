@@ -45,6 +45,7 @@ func (n *daemonNativeTools) sessionStatus(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	payload.StartedBy = n.creatorViewer(scope).StartedBy(ctx, info.StartedBy)
 	if resolved.RootMissing {
 		payload.Diagnostics = core.MissingWorkspaceDiagnostics(resolved.ID)
 	}
@@ -392,6 +393,7 @@ func (n *daemonNativeTools) sessionDescribe(
 	if resolved.RootMissing {
 		payload.Diagnostics = core.MissingWorkspaceDiagnostics(resolved.ID)
 	}
+	payload.StartedBy = n.creatorViewer(scope).StartedBy(ctx, info.StartedBy)
 	grants, err := activeDescribedSessionToolGrants(ctx, n.deps.Sessions, info.ID)
 	if err != nil {
 		return toolspkg.ToolResult{}, err

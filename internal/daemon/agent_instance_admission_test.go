@@ -132,6 +132,60 @@ func (i *instanceAdmissionInputs) AuthorizeInstanceWorkspace(
 }
 
 func TestInstanceCreateAdmission(t *testing.T) {
+	t.Run(
+		"Should persist a remote creator level and grant independently of the definition [UT-011]",
+		func(t *testing.T) {
+			t.Parallel()
+			inputs := &instanceAdmissionInputs{
+				definition: instanceDefinition{Kind: "always_on", Grant: workspaceaccess.Unrestricted},
+			}
+			admission := instanceAdmission{definitions: inputs, reach: inputs}
+			scope := toolspkg.Scope{
+				Operator: true,
+				RemoteCaller: &toolspkg.RemoteCaller{
+					ComputerID: "laptop",
+					SessionID:  "creator",
+					Ceiling: toolspkg.CallerCeiling{
+						Level:           "approve-reads",
+						WorkspaceAccess: workspaceaccess.Unrestricted,
+					},
+				},
+			}
+			actor, err := (&daemonNativeTools{}).nativeInstanceActor(t.Context(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			instance, err := admission.ResolveCreate(
+				session.WithToolActor(t.Context(), scope),
+				agentinstance.CreateRequest{Actor: actor, Agent: "coder", Profile: store.DefaultProfileID},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db := openDaemonTestGlobalDB(t)
+			instance, created, err := db.Instances().AdmitCreate(t.Context(), instance, 10)
+			if err != nil || !created {
+				t.Fatalf("create instance: created=%v err=%v", created, err)
+			}
+			ceiling, err := instanceCeilingReader(db.Instances())(t.Context(), "main", instance.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ceiling == nil || ceiling.CreatorLevel != compozyconfig.PermissionModeApproveReads ||
+				ceiling.Grant != workspaceaccess.Unrestricted {
+				t.Fatalf("instance ceiling = %+v", ceiling)
+			}
+			var limits store.CreatorLimits
+			if err := json.Unmarshal([]byte(instance.CreatorLimits), &limits); err != nil {
+				t.Fatal(err)
+			}
+			if limits.Level != "approve-reads" || limits.WorkspaceAccess != workspaceaccess.Unrestricted ||
+				instance.GrantCeiling != workspaceaccess.Unrestricted ||
+				instance.CreatedByID != "cmp:laptop/creator" {
+				t.Fatalf("unexpected instance authority: %+v", instance)
+			}
+		},
+	)
 	for _, tc := range []struct {
 		name, workspace, wantGrant string
 		operator                   bool

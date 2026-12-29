@@ -108,6 +108,15 @@ func (m *Manager) prepareDerive(
 		ImportedContext: imported,
 		deriveReceipt:   &receipt,
 	}
+	opts.Creator = spec.creator
+	if opts.Creator.Limits != nil {
+		source, err := creatorPolicy(ctx, m, sessionInfoFromMeta(meta))
+		if err != nil {
+			return preparedDerive{}, err
+		}
+		opts.Creator.Limits = derivedCreatorLimits(opts.Creator.Limits, meta, source)
+		opts.Origin = opts.Creator.Origin
+	}
 	placeDeriveChild(&opts, spec, workspace.Scope)
 	applyDeriveRuntime(&opts, runtime, routeSelection, agentDef.SpeedValue())
 	applyDerivedSideLineage(&opts, meta, spec)

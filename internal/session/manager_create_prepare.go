@@ -51,11 +51,15 @@ func (m *Manager) resolveCreateStartSpec(ctx context.Context, opts *CreateOpts) 
 	if err != nil {
 		return sessionStartSpec{}, err
 	}
+	if opts.Creator.Limits != nil && opts.Creator.Origin.Kind != "" {
+		opts.Origin = opts.Creator.Origin
+	}
 	initiatorKind, initiatorID, err := m.resolveCreateInitiator(ctx, opts.Origin, sessionID, lineage)
 	if err != nil {
 		return sessionStartSpec{}, err
 	}
 	return sessionStartSpec{
+		creator:       opts.Creator,
 		initiatorKind: initiatorKind, initiatorID: initiatorID,
 		instanceID:               opts.InstanceID,
 		sessionID:                sessionID,

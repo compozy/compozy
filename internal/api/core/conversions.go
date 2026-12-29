@@ -98,6 +98,9 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 	}
 	payload.Derivation = sessionDerivationPayload(info)
 	payload.ParentTitle = info.ParentTitle
+	if info.StartedBy.Kind != "" {
+		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
+	}
 	payload.TreeParentSessionID = info.TreeParentSessionID
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn

@@ -22,6 +22,7 @@ const deriveFingerprintVersion = "session-derive/v1"
 
 // deriveSpec is the normalized input shared by continue and fork.
 type deriveSpec struct {
+	creator          Creator
 	kind             store.LineageKind
 	workspaceID      string
 	profileID        string
@@ -70,6 +71,7 @@ func (m *Manager) ContinueSession(ctx context.Context, opts ContinueSessionOpts)
 		return DeriveResult{}, errors.New("session: continue context is required")
 	}
 	spec := deriveSpec{
+		creator:         opts.Creator,
 		kind:            store.LineageKindContinue,
 		workspaceID:     strings.TrimSpace(opts.WorkspaceID),
 		profileID:       strings.TrimSpace(opts.ProfileID),
@@ -108,6 +110,7 @@ func (m *Manager) ForkSession(ctx context.Context, opts ForkSessionOpts) (Derive
 		return DeriveResult{}, errors.New("session: fork context is required")
 	}
 	return m.deriveSession(ctx, deriveSpec{
+		creator:         opts.Creator,
 		kind:            store.LineageKindFork,
 		workspaceID:     strings.TrimSpace(opts.WorkspaceID),
 		profileID:       strings.TrimSpace(opts.ProfileID),

@@ -18,9 +18,10 @@ import (
 
 // InstanceCeiling is the authority an instance lineage imposes on one session.
 type InstanceCeiling struct {
-	Policy store.SessionPermissionPolicy
-	Grant  string
-	// Main marks the instance's own session, which always runs at its configured level.
+	CreatorLevel compozyconfig.PermissionMode
+	Policy       store.SessionPermissionPolicy
+	Grant        string
+	// Main resolves its configured level before the creator limit applies.
 	Main bool
 	// ActiveMain requires a published binding to a running, unarchived instance.
 	ActiveMain bool
@@ -73,6 +74,10 @@ func (m *Manager) applyInstanceCeiling(
 	)
 	spec.instancePermissionCeiling = &policy
 	spec.permissions = m.instanceLevel(spec, *resolved, ceiling.Main)
+	if ceiling.CreatorLevel != "" {
+		spec.permissions = lowerLevel(spec.permissions, ceiling.CreatorLevel)
+		spec.instanceCreatorBound = true
+	}
 	spec.workspace.Skills = slices.DeleteFunc(
 		slices.Clone(spec.workspace.Skills),
 		func(skill workspacepkg.SkillPath) bool {

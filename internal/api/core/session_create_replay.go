@@ -170,6 +170,7 @@ func (h *BaseHandlers) respondCreatedSession(
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
+	payload.StartedBy = h.creatorViewer(c).StartedBy(c.Request.Context(), info.StartedBy)
 	payload.FolderID = folderID
 	c.JSON(http.StatusCreated, contract.SessionResponse{Session: payload, ComputerID: computerID})
 }

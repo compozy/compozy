@@ -4,6 +4,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func storedPermissionRules(rules []compozyconfig.PermissionRule) []store.SessionPermissionRule {
@@ -29,10 +30,17 @@ func configuredPermissionRules(rules []store.SessionPermissionRule) []compozycon
 }
 
 func (s *sessionStartSpec) resolveDefinitionPermissionPolicy(agent compozyconfig.AgentDef) {
+	if s.startAction == sessionStartActionCreate {
+		s.effectiveWorkspaceAccess = s.origin.Effective(agent.WorkspaceAccess)
+	} else if s.instanceCreatorBound || s.creator.Limits != nil {
+		s.effectiveWorkspaceAccess = workspaceaccess.NarrowGrant(s.effectiveWorkspaceAccess, agent.WorkspaceAccess)
+	}
+	if limits := s.creator.Limits; limits != nil {
+		s.effectiveWorkspaceAccess = workspaceaccess.NarrowGrant(s.effectiveWorkspaceAccess, limits.WorkspaceAccess)
+	}
 	if s.startAction != sessionStartActionCreate {
 		return
 	}
-	s.effectiveWorkspaceAccess = s.origin.Effective(agent.WorkspaceAccess)
 	s.effectiveSessionApproval = agent.SessionApproval
 	if s.effectiveSessionApproval == "" {
 		s.effectiveSessionApproval = "children"

@@ -334,6 +334,69 @@ func TestInstanceFolderIntent(t *testing.T) {
 	})
 }
 
+// UT-011. Every main and triage launch uses the stored level of the instance creator.
+func TestInstanceCreatorLevel(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []Type{SessionTypeUser, SessionTypeTriage} {
+		t.Run("Should limit "+string(kind)+" on initial launch, recovery, resume and rotation", func(t *testing.T) {
+			t.Parallel()
+			dh := newDeriveHarness(t)
+			h := dh.harness
+			setHarnessAgentLevel(h, compozyconfig.PermissionModeApproveAll)
+			reader := func(context.Context, string, string) (*InstanceCeiling, error) {
+				return &InstanceCeiling{
+					Main:         true,
+					CreatorLevel: compozyconfig.PermissionModeDenyAll,
+					Policy:       store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+				}, nil
+			}
+			h.manager.SetInstanceCeilingReader(reader)
+			check := func(created *Session) {
+				t.Helper()
+				if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(created.ID)); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.mu.Lock()
+				got := h.driver.startCalls[len(h.driver.startCalls)-1].Permissions
+				h.driver.mu.Unlock()
+				meta := readMeta(t, created.MetaPath())
+				if got != compozyconfig.PermissionModeDenyAll || created.Info().EffectivePermissions != "deny-all" ||
+					meta.EffectivePermissionsValue() != "deny-all" {
+					t.Fatalf("launch level=%s, session level=%s", got, created.Info().EffectivePermissions)
+				}
+				if err := h.manager.Stop(t.Context(), created.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start := func() *Session {
+				t.Helper()
+				created, err := h.manager.Create(
+					t.Context(),
+					&CreateOpts{AgentName: "coder", Workspace: h.workspaceID, Type: kind},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return created
+			}
+			first := start()
+			check(first)
+			dh.restartManager(t)
+			h.manager.SetInstanceCeilingReader(reader)
+			resumed, err := h.manager.Resume(t.Context(), first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(resumed)
+			successor := start()
+			if successor.ID == first.ID {
+				t.Fatal("the successor reused the first session ID")
+			}
+			check(successor)
+		})
+	}
+}
+
 func TestInstancePermissionMode(t *testing.T) {
 	parentCeiling := func(parentID string, policy store.SessionPermissionPolicy) InstanceCeilingReader {
 		return func(_ context.Context, id, _ string) (*InstanceCeiling, error) {
