@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 )
 
@@ -1845,6 +1846,35 @@ func TestSourceDigestGateAndFolding(t *testing.T) {
 		); got != "digest_unchanged" {
 			t.Fatal(got)
 		}
+		last := now.Add(-time.Hour)
+		item := followups.Item{SourceTool: "mail", SourceAccount: "work", SourceRef: "thread", LastCheckAt: &last}
+		digest.FollowUps = []followups.Item{item}
+		state := InstanceWakeState{LastDigest: "same"}
+		if got := service.checkDigestGate(&target, &digest, state, false, now); got != "digest_unchanged" {
+			t.Fatal(got)
+		}
+		if got := service.checkDigestGate(
+			&target,
+			&digest,
+			state,
+			false,
+			last.Add(service.config.MaxInterval),
+		); got != "" {
+			t.Fatal(got)
+		}
+		digest.FollowUps[0].DueAt = &now
+		digest.FollowUps[0].DeadlineGeneration = 1
+		if got := service.checkDigestGate(&target, &digest, state, false, now); got != "" {
+			t.Fatal(got)
+		}
+		digest.FollowUps[0].NudgedGeneration = 1
+		if got := service.checkDigestGate(&target, &digest, state, false, now); got != "digest_unchanged" {
+			t.Fatal(got)
+		}
+		digest.FollowUps[0].LastCheckError = "tool_error"
+		if got := service.checkDigestGate(&target, &digest, state, false, now); got != "" {
+			t.Fatal(got)
+		}
 		target.Policy.Preferences.Context.Sources = nil
 		if got := service.checkDigestGate(&target, &CheckDigest{}, InstanceWakeState{}, false, now); got != "" {
 			t.Fatal(got)
@@ -2163,6 +2193,25 @@ func TestCheckInAuthorityPolicy(t *testing.T) {
 }
 
 func TestCheckInActions(t *testing.T) {
+	t.Run("Should pass the scheduled mode to the auto-pick decision", func(t *testing.T) {
+		t.Parallel()
+		for _, mode := range []string{CheckModeScheduled, CheckModeReportAlways} {
+			probe := &scheduledCheckProbe{}
+			service := CheckService{
+				ctx:        t.Context(),
+				config:     CheckConfig{Timeout: time.Minute},
+				now:        time.Now,
+				store:      probe,
+				dispatcher: probe,
+			}
+			target := CheckTarget{Scheduled: &ScheduledEvent{DeliveryMode: mode}}
+			service.dispatch(t.Context(), &target, CheckDigest{DeliveryMode: mode}, "occurrence", "timer")
+			if probe.finished == nil || !probe.finished.Scheduled || probe.finished.DeliveryMode != mode ||
+				probe.finished.Result != string(WakeResultQuiet) {
+				t.Fatalf("finish=%+v", probe.finished)
+			}
+		}
+	})
 	t.Run("Should run pause effects even when pick effects fail after commit", func(t *testing.T) {
 		t.Parallel()
 		paused := false
@@ -2276,7 +2325,23 @@ func (finishedCheckStore) Finish(context.Context, *FinishRequest) (FinishResult,
 	}, nil
 }
 
+func (p *scheduledCheckProbe) Finish(_ context.Context, req *FinishRequest) (FinishResult, error) {
+	p.finished = req
+	return FinishResult{}, nil
+}
+
+func (*scheduledCheckProbe) Dispatch(
+	context.Context,
+	*CheckTarget,
+	CheckDigest,
+	func(string) error,
+) (TriageOutcome, error) {
+	return TriageOutcome{Result: string(WakeResultQuiet)}, nil
+}
+
 type scheduledCheckProbe struct {
+	TriageDispatcher
+	finished *FinishRequest
 	InstanceWakeStore
 	calls    []agentinstance.CheckInToolCall
 	skipped  SkipRequest
@@ -2780,6 +2845,22 @@ func TestTriageProposalEvidence(t *testing.T) {
 	digest := CheckDigest{Items: []DigestItem{{Key: "source:mail:1"}, {Key: "source:mail:2"}}}
 	actions := []ActionDecl{{ID: "draft", AutoAccept: true}}
 	const valid = `{"proposals":[{"title":"Draft a reply","body":"Ana wants a quote.","fact":"Ana asked.","kind":"invented","action":"draft","next_step":"act","confidence":"high","item_keys":["source:mail:1"]}]}`
+	t.Run("Should explain overflow and keep distinct proposal kinds separate", func(t *testing.T) {
+		t.Parallel()
+		other := strings.NewReplacer("Draft a reply", "Review estimate", `"draft"`, `"Review"`, "mail:1", "mail:2").
+			Replace(valid)
+		reply := strings.TrimSuffix(valid, "]}") + "," + strings.TrimPrefix(other, `{"proposals":[`)
+		for _, source := range []*AutomationEventSource{nil, {Kind: itemSourceKind, SourceID: "mail", ItemKey: "1"}} {
+			d := CheckDigest{Items: slices.Clone(digest.Items)}
+			d.Items[0].Source = source
+			out := ReviewTriageReply(reply, d, 1, actions, nil)
+			if out.Report == nil || !strings.Contains(out.Detail, "proposal_limit") ||
+				!strings.Contains(out.Detail, "Review estimate") ||
+				strings.Contains(string(out.Report.Payload), "mail:2") {
+				t.Fatalf("result=%+v", out)
+			}
+		}
+	})
 	const verify = `{"proposals":[{"title":"Check this session","body":"Read the reply.","fact":"Ana asked.","action":"draft","next_step":"verify","item_keys":["source:mail:1"]}]}`
 	const legacy = `{"proposals":[{"title":"Check this session","body":"Read the reply.","item_keys":["source:mail:1"]}]}`
 	for _, tc := range []struct {
@@ -2788,6 +2869,9 @@ func TestTriageProposalEvidence(t *testing.T) {
 		{"Should derive the kind from the declared action", valid, "", "", "draft", "Ana asked."},
 		{"Should derive the kind from the source for a manual action", strings.Replace(valid, `"draft"`, `"Prepare a quote"`, 1), "", "", "source/mail", "Ana asked."},
 		{"Should preserve an old action and use the first sentence", `{"proposals":[{"title":"Draft a reply","body":"Ana asked. Send the quote.","item_keys":["source:mail:1"],"action":"draft"}]}`, "", "", "draft", "Ana asked."},
+		{"Should default a declared action to act", strings.Replace(valid, `"next_step":"act",`, "", 1), "", "", "draft", "Ana asked."},
+		{"Should repair a missing fact", strings.Replace(valid, `"fact":"Ana asked.",`, "", 1), valid, "", "draft", "Ana asked."},
+		{"Should repair a missing action", strings.Replace(valid, `"action":"draft",`, "", 1), valid, "", "draft", "Ana asked."},
 		{"Should accept one corrected verification", verify, valid, "", "draft", "Ana asked."},
 		{"Should repair a legacy request for a check", legacy, valid, "", "draft", "Ana asked."},
 		{"Should keep an unresolved legacy proposal in history", legacy, legacy, "verification_required", "", ""},

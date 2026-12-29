@@ -381,6 +381,17 @@ func (s *CheckService) rescheduleCheckFailure(
 	return errors.Join(cause, err)
 }
 
+func (s *CheckService) needsFollowUpRead(items []followups.Item, now time.Time) bool {
+	for _, item := range items {
+		if item.LastCheckAt == nil || item.LastCheckError != "" || item.SnoozedUntil != nil ||
+			(item.DueAt != nil && item.NudgedGeneration < item.DeadlineGeneration) ||
+			now.Sub(*item.LastCheckAt) >= s.config.MaxInterval {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *CheckService) checkDigestGate(
 	target *CheckTarget,
 	digest *CheckDigest,
@@ -392,7 +403,7 @@ func (s *CheckService) checkDigestGate(
 	if len(digest.Items) == 0 && (hasSources || strings.TrimSpace(target.Policy.GuidanceMarkdown) == "") {
 		return "digest_empty"
 	}
-	if digest.releaseID == "" && len(digest.FollowUps) == 0 && (hasSources || !manual) &&
+	if digest.releaseID == "" && !s.needsFollowUpRead(digest.FollowUps, now) && (hasSources || !manual) &&
 		digest.Fingerprint == state.LastDigest &&
 		(hasSources || now.Sub(target.Scope.LastCompletedAt) < s.config.MaxInterval) {
 		return "digest_unchanged"

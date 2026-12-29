@@ -32,6 +32,8 @@ type TriageProposal struct {
 	NextStep      string `json:"next_step,omitempty"`
 	unknownKey    bool
 	unknownAction bool
+	incomplete    bool
+	missingStep   bool
 	legacy        bool
 	Action        string                  `json:"action,omitempty"`
 	Sources       []AutomationEventSource `json:"sources,omitempty"`
@@ -87,6 +89,13 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 			}
 			raw.Action = ""
 		}
+		if raw.missingStep {
+			if raw.Action != "" {
+				raw.NextStep = "act"
+			} else {
+				raw.incomplete = true
+			}
+		}
 		keys := []string{}
 		for _, key := range raw.ItemKeys {
 			if allowed[key] {
@@ -109,7 +118,7 @@ func ParseTriageReply(reply string, digest CheckDigest, limit int, actions ...Ac
 
 func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 	var raw struct {
-		Action     string    `json:"action,omitempty"`
+		Action     *string   `json:"action,omitempty"`
 		Kind       *string   `json:"kind"`
 		Fact       *string   `json:"fact"`
 		Confidence string    `json:"confidence"`
@@ -130,11 +139,13 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 		return TriageProposal{}, ErrTriageOutputInvalid
 	}
 	p := TriageProposal{
-		Action:     strings.TrimSpace(raw.Action),
 		Title:      *raw.Title,
 		Body:       *raw.Body,
 		ItemKeys:   *raw.ItemKeys,
 		Confidence: raw.Confidence,
+	}
+	if raw.Action != nil {
+		p.Action = strings.TrimSpace(*raw.Action)
 	}
 	if utf8.RuneCountInString(p.Action) > TriageBodyMaxRunes || len(p.Confidence) > 32 {
 		return TriageProposal{}, ErrTriageOutputInvalid
@@ -152,6 +163,8 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 			p.NextStep = "act"
 		}
 	} else {
+		p.incomplete = raw.Fact == nil || raw.Action == nil
+		p.missingStep = raw.NextStep == nil
 		if raw.Fact != nil {
 			p.Fact = strings.TrimSpace(*raw.Fact)
 		}

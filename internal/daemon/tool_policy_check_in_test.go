@@ -14,7 +14,35 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+type checkInReadSession struct{ nativeToolPolicySessionReader }
+
+func (checkInReadSession) FollowUpReads(string) *heartbeat.FollowUpReads {
+	return &heartbeat.FollowUpReads{Rules: []heartbeat.RequiredReadSpec{{ID: "reply"}}}
+}
+
 func TestCheckInSessionPolicy(t *testing.T) {
+	t.Run("Should preserve approved writes when a follow-up adds a read", func(t *testing.T) {
+		t.Parallel()
+		resolver := nativeToolPolicyResolver{sessions: checkInReadSession{}}
+		for _, mode := range []string{heartbeat.CheckModeRun, heartbeat.CheckModeScheduled} {
+			policy := tools.CheckInPolicy{
+				Mode:              mode,
+				AuthorityApproved: true,
+				AllowWrites:       []string{"issue"},
+				MaxWriteCalls:     1,
+				RequiredReads:     []heartbeat.RequiredReadSpec{{ID: "existing"}},
+			}
+			resolver.applyFollowUpReads(&policy, "child")
+			if !policy.AuthorityApproved || policy.MaxWriteCalls != 1 || len(policy.AllowWrites) != 1 ||
+				policy.AllowWrites[0] != "issue" ||
+				policy.ObserveRead == nil ||
+				len(policy.RequiredReads) != 2 ||
+				policy.RequiredReads[0].ID != "existing" ||
+				policy.RequiredReads[1].ID != "reply" {
+				t.Fatalf("check-in policy = %+v", policy)
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should project the router for a non-core triage read [UT-085]", func(t *testing.T) {
 		t.Parallel()

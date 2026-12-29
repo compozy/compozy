@@ -1328,6 +1328,32 @@ func TestAgentInstanceAway(t *testing.T) {
 			updates != 0 {
 			t.Fatalf("agent mark seen: %d %s, updates=%d", denied.Code, denied.Body, updates)
 		}
+		visible, err := db.InstanceReports().AppendReport(t.Context(), other.ID, agentinstance.ReportInput{
+			SourceKey: "occ:visible",
+			Kind:      "proposal",
+			Payload:   []byte(`{"proposals":[{"title":"Review","body":"Evidence","item_keys":["source:mail:1"]}]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		impression := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(
+			impression,
+			httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/instances/"+other.ID+"/away",
+				strings.NewReader(`{"items":[{"report_id":"`+visible.ID+`","proposal_index":0}]}`),
+			),
+		)
+		seen, err := db.Instances().LastSeen(t.Context(), other.ID, agentinstance.LocalOperator)
+		if err != nil || seen != nil || updates != 0 || impression.Code != http.StatusOK {
+			t.Fatalf("impression=%s seen=%v updates=%d error=%v", impression.Body, seen, updates, err)
+		}
+		kinds, err := db.Instances().ProposalKinds(t.Context(), other.ID)
+		if err != nil || len(kinds) != 1 || kinds[0].Seen != 1 {
+			t.Fatalf("proposal impressions=%+v error=%v", kinds, err)
+		}
 		for _, method := range []string{"GET", "POST", "GET"} {
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(

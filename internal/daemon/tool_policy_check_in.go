@@ -101,9 +101,6 @@ func (r *nativeToolPolicyResolver) applyFollowUpReads(policy *toolspkg.CheckInPo
 		if reads := owner.FollowUpReads(sessionID); reads != nil {
 			policy.RequiredReads = append(policy.RequiredReads, reads.Rules...)
 			policy.ObserveRead = reads.Observe
-			policy.AuthorityApproved = false
-			policy.AllowWrites = nil
-			policy.MaxWriteCalls = 0
 		}
 	}
 }

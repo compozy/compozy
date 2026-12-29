@@ -74,18 +74,7 @@ func ReviewTriageReply(reply string, digest CheckDigest, limit int, actions []Ac
 	}
 	out := TriageOutcome{Result: string(WakeResultQuiet), Reason: string(WakeReasonQuiet)}
 	if len(review.valid) > 0 {
-		if len(review.valid) > limit {
-			if slices.ContainsFunc(
-				digest.Items,
-				func(i DigestItem) bool { return i.Source != nil && i.Source.Kind == itemSourceKind },
-			) {
-				review.valid = foldSourceProposals(review.valid, limit, digest)
-				last := &review.valid[limit-1]
-				last.Kind = ProposalKind(*last, actions)
-			} else {
-				review.valid = review.valid[:limit]
-			}
-		}
+		review.limit(digest, limit)
 		var codes []string
 		if slices.ContainsFunc(proposals, func(p TriageProposal) bool { return p.unknownAction }) {
 			codes = []string{"check_in_action_unknown"}
@@ -100,6 +89,31 @@ func ReviewTriageReply(reply string, digest CheckDigest, limit int, actions []Ac
 type proposalReview struct {
 	valid, pending []TriageProposal
 	history        []string
+}
+
+func (r *proposalReview) limit(digest CheckDigest, limit int) {
+	if len(r.valid) <= limit {
+		return
+	}
+	hasSources := slices.ContainsFunc(
+		digest.Items,
+		func(i DigestItem) bool { return i.Source != nil && i.Source.Kind == itemSourceKind },
+	)
+	admitted := r.valid[:limit]
+	groups := make(map[int][]TriageProposal)
+	for _, extra := range r.valid[limit:] {
+		index := slices.IndexFunc(admitted, func(p TriageProposal) bool { return p.Kind == extra.Kind })
+		if !hasSources || index < 0 {
+			r.drop(extra, "proposal_limit")
+			continue
+		}
+		groups[index] = append(groups[index], extra)
+	}
+	for index, extras := range groups {
+		group := append([]TriageProposal{admitted[index]}, extras...)
+		admitted[index] = foldSourceProposals(group, 1, digest)[0]
+	}
+	r.valid = admitted
 }
 
 func (r *proposalReview) repair(digest CheckDigest, actions []ActionDecl, evidence []ReadEvidence,
@@ -143,6 +157,12 @@ func (r *proposalReview) consider(p TriageProposal, repaired bool) {
 	}
 	if p.unknownKey || len(p.ItemKeys) == 0 {
 		r.drop(p, "invalid_source")
+		return
+	}
+	if p.incomplete {
+		if !repaired {
+			r.pending = append(r.pending, p)
+		}
 		return
 	}
 	if p.Fact == "" || utf8.RuneCountInString(p.Fact) > TriageBodyMaxRunes {

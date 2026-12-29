@@ -47,6 +47,7 @@ func (s *CheckService) dispatch(
 		ReadAudit:           outcome.ReadAudit,
 		Preferences:         target.Policy.Preferences,
 		Scheduled:           target.Scheduled != nil,
+		DeliveryMode:        digest.DeliveryMode,
 		Actions:             target.Policy.Frontmatter.Actions,
 		AuthorityDigest:     authorityDigest,
 		DefinitionDir:       target.DefinitionDir,

@@ -102,7 +102,8 @@ func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, ok := h.AgentInstances.Store.(agentinstance.SeenStore); !ok {
+	reader, ok := h.AgentInstances.Store.(agentinstance.SeenStore)
+	if !ok {
 		h.respondError(c, 503, errors.New("instance seen storage unavailable"))
 		return
 	}
@@ -126,6 +127,17 @@ func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
 				h.proposalMutationError(c, err)
 				return
 			}
+			seen, err := reader.LastSeen(c.Request.Context(), instance.ID, agentinstance.LocalOperator)
+			if err != nil {
+				h.instanceError(c, err)
+				return
+			}
+			var response contract.AgentInstanceSeenResponse
+			if seen != nil {
+				response.LastSeenAt = *seen
+			}
+			c.JSON(http.StatusOK, response)
+			return
 		}
 	}
 	at, err := h.AgentInstances.MarkSeen(c.Request.Context(), instance.ID, now)
