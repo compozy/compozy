@@ -204,6 +204,7 @@ function SessionsWindowControls({
       <SessionViewToggle
         value={s.screen === "kanban" ? "kanban" : "list"}
         onValueChange={screen =>
+          screen !== "map" &&
           patch({ screen, selected: [], picks: [], shelf: "active", focusSession: false })
         }
       />
