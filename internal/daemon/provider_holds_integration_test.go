@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/tools"
@@ -226,26 +227,40 @@ func TestProviderHoldIntegration(t *testing.T) {
 			if err != nil || wake.Target != child.ID || wake.Grant != "waiting" || wake.TurnID != "source" {
 				t.Fatalf("wake = %+v, %v", wake, err)
 			}
-			_, err = db.QueueApprovalWake(ctx, wake, &previous, store.SessionInputQueueInsert{
-				ID:        "queue",
+			queue, err := inputqueue.New(db, inputqueue.Config{QueueCap: 8}, inputqueue.WithClock(func() time.Time {
+				return now
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			insert, err := queue.PrepareQueue(inputqueue.InputRequest{
 				SessionID: child.ID,
 				MessageID: wake.MessageID(),
-				TurnID:    "wake",
-				EventID:   "event",
-				Mode:      store.SessionInputQueueModeQueue,
 				Text:      "Repeat the approved call.",
-				OwnerKind: store.SessionInputOwnerSynthetic,
-				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
-					RunID:    "run",
-					Metadata: []byte(`{"reason":"approval_resolved","kind":"approval_result"}`),
-				},
-				QueueCap: 8,
-				Now:      now,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
+			metadata, err := json.Marshal(acp.PromptSyntheticMeta{
+				Kind: "approval_result", Reason: "approval_resolved", WakeEventID: wake.ID,
+				OriginSessionID: wake.SessionID, RequestID: wake.MessageID(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			insert.TurnID = "wake"
+			insert.OwnerKind = store.SessionInputOwnerSynthetic
+			insert.SyntheticPrompt = &store.SessionInputSyntheticPrompt{RunID: "run", Metadata: metadata}
+			entry, err := db.QueueApprovalWake(ctx, wake, &previous, insert)
+			if err != nil {
+				t.Fatal(err)
+			}
 			now = now.Add(time.Hour)
+			claimed, ok, err := db.ClaimSelectedSessionInput(ctx, child.ID, entry.ID, now)
+			if err != nil || !ok || claimed.Status != store.SessionInputQueueStatusDispatching ||
+				claimed.MessageID != wake.MessageID() || claimed.TurnID != insert.TurnID {
+				t.Fatalf("claimed wake = %+v, %v", claimed, err)
+			}
 			if err := db.ReadyProviderGrant(ctx, id, child.ID, now); err != nil {
 				t.Fatal(err)
 			}
