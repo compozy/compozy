@@ -93,6 +93,97 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not seed starters for a project with a trigger", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		m := h.newManager(t, defaultAutomationTestConfig())
+		trigger := testTrigger(AutomationScopeWorkspace, "existing", h.workspace.ID)
+		if _, err := h.db.CreateTrigger(h.ctx, trigger); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := m.ListSuggestions(h.ctx, store.ReadScope{ProfileID: store.DefaultProfileID}, h.workspace.ID, "")
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("unexpected starters: %+v, %v", rows, err)
+		}
+	})
+	t.Run("Should replace only hidden pending starters under the configured cap", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		cfg := defaultAutomationTestConfig()
+		cfg.Suggestions.PendingCap = 2
+		m := h.newResourceManager(t, WithConfig(cfg))
+		ws := h.workspace.ID
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		list := func() []Suggestion {
+			t.Helper()
+			rows, err := m.ListSuggestions(h.ctx, scope, ws, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		starters := list()
+		if len(starters) != 2 {
+			t.Fatalf("starter count = %d", len(starters))
+		}
+		first, second := starters[0].ID, starters[1].ID
+		visible, err := RoutineHistory(h.ctx, m, scope, ws, starters)
+		if err != nil || len(visible) != 2 {
+			t.Fatalf("visible catalog: %v, %v", visible, err)
+		}
+		routine := suggestionForManagerTest(ws, "proposal", "usage:v1:report")
+		routine.Source = SuggestionSourceUsage
+		if _, err := h.db.CreateSuggestion(h.ctx, &routine, 2); !errors.Is(err, ErrSuggestionPendingCap) {
+			t.Fatalf("visible catalog: %v", err)
+		}
+		if _, err := m.DismissSuggestion(h.ctx, scope.ProfileID, ws, first); err != nil {
+			t.Fatal(err)
+		}
+		job := testJob(AutomationScopeWorkspace, "existing", ws)
+		job.ID = ""
+		created, err := m.CreateJob(h.ctx, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := list()
+		if len(rows) != 2 {
+			t.Fatalf("unexpected reseed: %v", rows)
+		}
+		history, err := RoutineHistory(h.ctx, m, scope, ws, rows)
+		if err != nil || len(history) != 1 || history[0].ID != first || history[0].Status != SuggestionStatusDismissed {
+			t.Fatalf("routine history: %+v, %v", history, err)
+		}
+		if _, err := h.db.CreateSuggestion(h.ctx, &routine, 2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, second); err != nil {
+			t.Fatalf("a free slot must keep the starter: %v", err)
+		}
+		another := suggestionForManagerTest(ws, "another", "usage:v1:another")
+		another.Source = SuggestionSourceUsage
+		another.Payload.Prompt = "Send invoices"
+		if _, err := h.db.CreateSuggestion(h.ctx, &another, 2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, second); !errors.Is(err, ErrSuggestionNotFound) {
+			t.Fatalf("hidden starter: %v", err)
+		}
+		saved, err := h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, first)
+		if err != nil || saved.Status != SuggestionStatusDismissed {
+			t.Fatalf("lost decision: %+v, %v", saved, err)
+		}
+		if err := m.DeleteJob(h.ctx, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.DismissSuggestion(h.ctx, scope.ProfileID, ws, another.ID); err != nil {
+			t.Fatal(err)
+		}
+		list()
+		saved, err = h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, second)
+		if err != nil || !saved.PendingStarter() {
+			t.Fatalf("missing restored starter: %+v, %v", saved, err)
+		}
+	})
 	t.Run("Should seed the deterministic workspace catalog on first touch", func(t *testing.T) {
 		t.Parallel()
 

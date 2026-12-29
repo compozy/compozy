@@ -463,8 +463,11 @@ func checkSuggestionCapacity(
 	if countErr != nil {
 		return fmt.Errorf("store: count pending automation suggestions: %w", countErr)
 	}
-	if pending >= int64(pendingCap) {
+	if pending < int64(pendingCap) {
+		return nil
+	}
+	if normalized.Source != automation.SuggestionSourceUsage {
 		return automation.ErrSuggestionPendingCap
 	}
-	return nil
+	return replaceHiddenStarters(ctx, queries, normalized, pending-int64(pendingCap)+1)
 }

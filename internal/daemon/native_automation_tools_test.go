@@ -1015,7 +1015,9 @@ func TestDaemonNativeAutomationTools(t *testing.T) {
 						t.Fatal("missing operator identity")
 					}
 					if options.Job != nil {
-						if options.Job.WorkspaceID != workspaceID || options.Job.Schedule.Expr != "0 9 * * 3" {
+						if options.Job.Scope != automationpkg.AutomationScopeWorkspace ||
+							options.Job.WorkspaceID != workspaceID ||
+							options.Job.Schedule.Expr != "0 9 * * 3" {
 							t.Fatalf("edit = %+v", options.Job)
 						}
 						return automationpkg.SuggestionAcceptance{Suggestion: suggestion, Job: *options.Job}, nil
@@ -1097,6 +1099,14 @@ func TestDaemonNativeAutomationTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireNativeStructuredContains(t, edited, []byte("0 9 * * 3"))
+		edit.Input = json.RawMessage(
+			`{"workspace":"workspace-1","suggestion_id":"suggestion-1","job":{"name":"Report","agent_name":"coder","prompt":"Prepare report","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
+		)
+		withoutScope, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, edit)
+		if err != nil {
+			t.Fatalf("edited suggestion without scope: %v", err)
+		}
+		requireNativeStructuredContains(t, withoutScope, []byte("0 9 * * 3"))
 		native := daemonNativeTools{}
 		_, err = native.automationSuggestionsAccept(t.Context(), toolspkg.Scope{Operator: true, AgentShell: true}, edit)
 		if denied, ok := errors.AsType[*toolspkg.ToolError](

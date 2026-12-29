@@ -19,7 +19,7 @@ type SuggestionAcceptance struct {
 }
 
 // ListSuggestions lists exact-workspace suggestions after idempotently seeding
-// the first-party starter catalog on first touch. The starters need the default agent
+// the first-party starter catalog in an empty project. The starters need the default agent
 // of the workspace folder, so a workspace without its folder lists only the stored ones.
 func (m *Manager) ListSuggestions(
 	ctx context.Context,
@@ -46,7 +46,15 @@ func (m *Manager) ListSuggestions(
 	if err != nil {
 		return nil, err
 	}
-	if starterCatalogPresent(stored) {
+	seed := !starterCatalogPresent(stored)
+	if seed {
+		hasAutomations, err := workspaceHasAutomations(ctx, m, readScope, ws.ID)
+		if err != nil {
+			return nil, err
+		}
+		seed = !hasAutomations
+	}
+	if !seed {
 		return slices.DeleteFunc(stored, func(s Suggestion) bool { return status != "" && s.Status != status }), nil
 	}
 	// Only initial seeding needs the configured default agent. Use the registration ID

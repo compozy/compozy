@@ -74,6 +74,9 @@ func (n *daemonNativeTools) automationSuggestionsAccept(
 	if input.Job != nil {
 		job := contract.AutomationJobFromCreateRequest(input.Job.request())
 		job.ProfileID = readScope.ProfileID
+		if job.Scope == "" {
+			job.Scope = automationpkg.AutomationScopeWorkspace
+		}
 		if job.WorkspaceID == "" {
 			job.WorkspaceID = input.WorkspaceID
 		}

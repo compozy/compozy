@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 const starterSuggestionCatalogVersion = "v1"
@@ -43,6 +45,56 @@ var starterSuggestionCatalog = []suggestionCatalogEntry{
 			"failing checks, and recommended cleanup.",
 		cronExpr: "0 10 * * 1",
 	},
+}
+
+type suggestionCatalogReader interface {
+	ListJobs(context.Context, JobListQuery) (JobListPage, error)
+	ListTriggers(context.Context, TriggerListQuery) (TriggerListPage, error)
+}
+
+// RoutineHistory keeps every decision. Only a hidden starter can yield a slot to a new routine.
+func RoutineHistory(
+	ctx context.Context,
+	manager suggestionCatalogReader,
+	scope store.ReadScope,
+	workspaceID string,
+	stored []Suggestion,
+) ([]Suggestion, error) {
+	for i := range stored {
+		if !stored[i].PendingStarter() {
+			continue
+		}
+		hidden, err := workspaceHasAutomations(ctx, manager, scope, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		if !hidden {
+			break
+		}
+		retained := make([]Suggestion, 0, len(stored))
+		for j := range stored {
+			if !stored[j].PendingStarter() {
+				retained = append(retained, stored[j])
+			}
+		}
+		return retained, nil
+	}
+	return stored, nil
+}
+
+func workspaceHasAutomations(
+	ctx context.Context, manager suggestionCatalogReader, scope store.ReadScope, workspaceID string,
+) (bool, error) {
+	jobs, err := manager.ListJobs(ctx, JobListQuery{
+		ReadScope: scope, WorkspaceID: workspaceID, Scope: AutomationScopeWorkspace, Limit: 1,
+	})
+	if err != nil || len(jobs.Jobs) > 0 {
+		return len(jobs.Jobs) > 0, err
+	}
+	triggers, err := manager.ListTriggers(ctx, TriggerListQuery{
+		ReadScope: scope, WorkspaceID: workspaceID, Scope: AutomationScopeWorkspace, Limit: 1,
+	})
+	return len(triggers.Triggers) > 0, err
 }
 
 func (m *Manager) ensureStarterSuggestions(

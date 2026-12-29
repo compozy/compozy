@@ -68,7 +68,12 @@ var automationSuggestionAcceptInputSchema = `{
 	"properties":{
 		"workspace":{"type":"string"},
 		"suggestion_id":{"type":"string"},
- "job":` + automationJobCreateInputSchema + `
+ "job":{
+   "type":"object",
+   "required":["name","agent_name","schedule"],
+   "properties":` + automationJobProperties + `,
+   "additionalProperties":false
+ }
 	},
 	"additionalProperties":false
 }`

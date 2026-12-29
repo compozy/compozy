@@ -93,3 +93,22 @@ WHERE kind = 'automation.job' AND json_extract(spec_json, '$.profile_id') = sqlc
 UPDATE automation_suggestions SET payload = sqlc.arg(payload)
 WHERE profile_id = sqlc.arg(profile_id) AND workspace_id IS sqlc.narg(workspace_id)
   AND id = sqlc.arg(id) AND created_at = sqlc.arg(created_at) AND status = 'accepted';
+
+-- name: DeleteHiddenAutomationStarter :execrows
+DELETE FROM automation_suggestions
+WHERE automation_suggestions.profile_id = sqlc.arg(profile_id) AND automation_suggestions.workspace_id IS sqlc.narg(workspace_id)
+  AND automation_suggestions.id = sqlc.arg(id) AND dedup_key = sqlc.arg(dedup_key)
+  AND source = 'catalog' AND status = 'pending' AND resolved_at IS NULL
+  AND json_array_length(evidence_json) = 0
+  AND EXISTS (
+    SELECT 1 FROM automation_jobs
+      WHERE automation_jobs.profile_id = sqlc.arg(profile_id) AND automation_jobs.workspace_id IS sqlc.narg(workspace_id)
+    UNION ALL
+    SELECT 1 FROM automation_triggers
+      WHERE automation_triggers.profile_id = sqlc.arg(profile_id) AND automation_triggers.workspace_id IS sqlc.narg(workspace_id)
+    UNION ALL
+    SELECT 1 FROM resource_records
+      WHERE kind IN ('automation.job', 'automation.trigger')
+        AND json_extract(spec_json, '$.profile_id') = sqlc.arg(profile_id)
+        AND json_extract(spec_json, '$.workspace_id') IS sqlc.narg(workspace_id)
+  );

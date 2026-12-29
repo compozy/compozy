@@ -168,6 +168,10 @@ func suggestFromCatalog(
 	if err != nil {
 		return err
 	}
+	existing, err = automation.RoutineHistory(ctx, state.automation, scope, instance.WorkspaceID, existing)
+	if err != nil {
+		return err
+	}
 	pending := 0
 	for i := range existing {
 		if existing[i].Status == automation.SuggestionStatusPending {

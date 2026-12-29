@@ -118,3 +118,39 @@ func (g *AutomationRepo) MarkSuggestionRecovered(ctx context.Context, s *automat
 		})
 	})
 }
+
+// Replace only as many hidden starters as this confirmed routine needs. The
+// transaction also checks current workspace activity and commits the new row.
+func replaceHiddenStarters(ctx context.Context, q *sqlcgen.Queries, s *automation.Suggestion, needed int64) error {
+	rows, err := q.ListAutomationSuggestions(ctx, sqlcgen.ListAutomationSuggestionsParams{
+		ProfileID:   s.ProfileID,
+		WorkspaceID: nullableAutomationString(s.WorkspaceID),
+		Status:      string(automation.SuggestionStatusPending),
+	})
+	if err != nil {
+		return fmt.Errorf("store: list pending starters: %w", err)
+	}
+	for i := range rows {
+		candidate, err := automationSuggestionFromGenerated(rows[i])
+		if err != nil {
+			return err
+		}
+		if !candidate.PendingStarter() {
+			continue
+		}
+		n, err := q.DeleteHiddenAutomationStarter(ctx, sqlcgen.DeleteHiddenAutomationStarterParams{
+			ProfileID:   s.ProfileID,
+			WorkspaceID: nullableAutomationString(s.WorkspaceID),
+			ID:          candidate.ID,
+			DedupKey:    candidate.DedupKey,
+		})
+		if err != nil {
+			return fmt.Errorf("store: replace pending starter: %w", err)
+		}
+		needed -= n
+		if needed == 0 {
+			return nil
+		}
+	}
+	return automation.ErrSuggestionPendingCap
+}

@@ -2,8 +2,6 @@ package automation
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -56,15 +54,7 @@ func configWebhookID(scope Scope, workspaceID string, name string) string {
 }
 
 func stableConfigID(prefix string, parts ...string) string {
-	normalized := make([]string, 0, len(parts))
-	for _, part := range parts {
-		normalized = append(normalized, strings.TrimSpace(part))
-	}
-	sum := sha256.Sum256([]byte(strings.Join(normalized, "\n")))
-	if prefix == "wbh" {
-		return "wbh_" + hex.EncodeToString(sum[:8])
-	}
-	return prefix + "_" + hex.EncodeToString(sum[:8])
+	return prefix + "_" + modelpkg.ConfigIDDigest(parts...)
 }
 
 func isPathLikeWorkspaceRef(ref string) bool {

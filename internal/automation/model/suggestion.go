@@ -1,6 +1,8 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -85,6 +87,26 @@ type Suggestion struct {
 	Payload     Job                  `json:"payload"`
 	CreatedAt   time.Time            `json:"created_at"`
 	ResolvedAt  *time.Time           `json:"resolved_at,omitempty"`
+}
+
+// ConfigIDDigest binds generated automation identifiers to their original scope and key.
+func ConfigIDDigest(parts ...string) string {
+	normalized := make([]string, 0, len(parts))
+	for _, part := range parts {
+		normalized = append(normalized, strings.TrimSpace(part))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(normalized, "\n")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// PendingStarter identifies a reproducible catalog row with no recorded decision.
+func (s *Suggestion) PendingStarter() bool {
+	if s.Source != SuggestionSourceCatalog || s.Status != SuggestionStatusPending || s.ResolvedAt != nil ||
+		len(s.Evidence) > 0 || !strings.HasPrefix(s.DedupKey, "catalog:v1:") {
+		return false
+	}
+	digest := ConfigIDDigest(s.ProfileID, s.WorkspaceID, s.DedupKey)
+	return s.ID == "sugcat_"+digest && s.Payload.ID == "jobsug_"+digest
 }
 
 // Validate ensures persisted suggestion metadata and resolution state are coherent.
