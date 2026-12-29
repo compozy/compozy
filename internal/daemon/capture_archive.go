@@ -28,14 +28,11 @@ func (b *captureBuffer) Write(p []byte) (int, error) {
 
 func (p *capturePolicy) capture(ctx context.Context, reason string) error {
 	at := time.Now()
-	var snapshot bytes.Buffer
-	if err := profiling.Snapshot(ctx, p.recorder, &snapshot); err != nil {
-		return fmt.Errorf("daemon: read the flight recorder: %w", err)
-	}
+	snapshot := p.recorder.Snapshot()
 	// Start CPU sampling before compressing the trace. Compression must not distort the profile.
 	buf := captureBuffer{limit: p.cfg.MaxBytes}
 	archive := zip.NewWriter(&buf)
-	err := p.writeProfiles(ctx, archive, &snapshot)
+	err := p.writeProfiles(ctx, archive, snapshot)
 	if err := errors.Join(err, archive.Close(), ctx.Err()); err != nil {
 		return fmt.Errorf("daemon: build the capture archive: %w", err)
 	}
@@ -45,7 +42,7 @@ func (p *capturePolicy) capture(ctx context.Context, reason string) error {
 	return nil
 }
 
-func (p *capturePolicy) writeProfiles(ctx context.Context, archive *zip.Writer, snapshot io.Reader) error {
+func (p *capturePolicy) writeProfiles(ctx context.Context, archive *zip.Writer, snapshot []byte) error {
 	for _, kind := range []string{"cpu", "heap"} {
 		if kind == "heap" && !p.cfg.Heap {
 			continue
@@ -58,11 +55,14 @@ func (p *capturePolicy) writeProfiles(ctx context.Context, archive *zip.Writer, 
 			return fmt.Errorf("%s profile: %w", kind, err)
 		}
 	}
+	if len(snapshot) == 0 {
+		return nil
+	}
 	dst, err := captureEntry(archive, "execution.trace", zip.Deflate)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(dst, snapshot); err != nil {
+	if _, err := dst.Write(snapshot); err != nil {
 		return fmt.Errorf("execution trace: %w", err)
 	}
 	return nil

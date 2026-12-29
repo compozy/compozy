@@ -134,7 +134,7 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 	slot.publish(runtime)
 	slot.startPyroscope(ctx, cfg.Observability, state.logger)
 	startSlowDiagnostics(cfg.Observability.Slow, runtime.Status(), state.logger, state.runtimeWorkers.runtimeMemory)
-	slot.captures = startCapturePolicy(ctx, cfg.Observability, d.homePaths.HomeDir, state.logger)
+	slot.captures = startCapturePolicy(ctx, cfg.Observability, d.homePaths.HomeDir, state.logger, automaticTraceBytes)
 	// Writes record into the global providers Init just installed; like them, the observer is process-wide. Only a
 	// started export gets one, so a daemon that exports nothing adds no work to the write path.
 	if runtime.Status().State == telemetry.StateOK {

@@ -5,38 +5,44 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"runtime/pprof"
 	"runtime/trace"
 	"testing"
+	"time"
 
 	"github.com/google/pprof/profile"
 	exptrace "golang.org/x/exp/trace"
 )
 
-// The Go runtime owns one trace writer and one flight recorder per process.
+// The Go runtime owns one trace writer per process.
 func TestExecutionTrace(t *testing.T) {
 	t.Run("Should preserve readable flight and manual traces with source data", func(t *testing.T) {
-		fr := trace.NewFlightRecorder(trace.FlightRecorderConfig{})
-		if err := fr.Start(); err != nil {
+		fr, err := StartFlightRecorder(t.Context(), time.Hour, maxTraceBytes, slog.New(slog.DiscardHandler))
+		if err != nil {
 			t.Fatal(err)
 		}
 		defer fr.Stop()
 		const canary = "local-trace-annotation"
 		trace.Log(t.Context(), "message", canary)
-		var snapshot, manual bytes.Buffer
-		if err := Snapshot(t.Context(), fr, &snapshot); err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Contains(snapshot.Bytes(), []byte(canary)) {
+		snapshot := fr.Snapshot()
+		if !bytes.Contains(snapshot, []byte(canary)) {
 			t.Fatal("local trace lost its annotation")
 		}
 		if !Windowed("trace") {
 			t.Fatal("trace must accept a duration")
 		}
+		var manual bytes.Buffer
 		if err := Capture(t.Context(), &manual, "trace", 1); err != nil {
 			t.Fatal(err)
 		}
-		for _, data := range []*bytes.Buffer{&snapshot, &manual} {
+		const resumed = "trace-resumed-after-manual-capture"
+		trace.Log(t.Context(), "message", resumed)
+		recovered := fr.Snapshot()
+		if !bytes.Contains(recovered, []byte(resumed)) {
+			t.Fatal("flight recorder did not resume after manual capture")
+		}
+		for _, data := range []*bytes.Buffer{bytes.NewBuffer(snapshot), &manual, bytes.NewBuffer(recovered)} {
 			reader, err := exptrace.NewReader(data)
 			if err != nil {
 				t.Fatal(err)
@@ -55,6 +61,21 @@ func TestExecutionTrace(t *testing.T) {
 			if events == 0 {
 				t.Fatal("empty execution trace")
 			}
+		}
+	})
+	t.Run("Should discard writes beyond the flight window limit", func(t *testing.T) {
+		t.Parallel()
+		w := flightWindow{limit: 5}
+		for _, data := range []string{"abc", "de", "f", "ghi"} {
+			if n, err := w.Write([]byte(data)); n != len(data) || err != nil {
+				t.Fatalf("write = %d, %v", n, err)
+			}
+			if cap(w.data) > w.limit {
+				t.Fatalf("capacity = %d, limit = %d", cap(w.data), w.limit)
+			}
+		}
+		if len(w.data) != 0 || w.rejected != 6 {
+			t.Fatalf("retained %d bytes, rejected at %d bytes", len(w.data), w.rejected)
 		}
 	})
 	t.Run("Should limit trace bytes without interpreting the runtime format", func(t *testing.T) {

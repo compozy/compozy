@@ -411,9 +411,11 @@ Slow requests and slow writes use the thresholds in `[observability.slow]`.
 Capture works without OTLP. With metrics on, `compozy.profile.captures` counts attempts by `compozy.outcome`.
 
 The daemon saves a ZIP file with mode 0600 under `$COMPOZY_HOME/captures`.
-It includes the recent execution trace and a CPU profile for the next `seconds` (1–120).
+It includes a CPU profile for the next `seconds` (1–120) and a recent execution trace if available.
 Set `heap = true` to include a heap snapshot.
-The recorder targets the `sustained` window with a 32 MiB memory target. High activity can shorten the window.
+The recorder rotates trace windows every `sustained` interval and limits each window to 32 MiB.
+It discards a window if it exceeds the limit and logs a warning with `limit_bytes` and `observed_bytes`.
+If no recent complete trace is available, the ZIP contains only the profiles.
 The daemon ignores new triggers during capture and for `cooldown` after each attempt.
 It removes the oldest archives to meet both limits and rejects a single archive larger than `max_bytes`.
 
@@ -425,7 +427,8 @@ compozy daemon profile trace --seconds 5 --file execution.trace
 go tool trace execution.trace
 ```
 
-Manual traces work with automatic capture off. A trace larger than 64 MiB fails. Use a shorter duration.
+Manual traces pause the flight recorder for the duration of the manual trace.
+A trace larger than 64 MiB fails. Use a shorter duration.
 Local profiles and traces retain source positions. Builds without `-trimpath` can include local source paths.
 Local profiles can contain session IDs. Review the files before you share them.
 
