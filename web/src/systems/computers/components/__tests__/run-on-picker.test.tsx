@@ -96,6 +96,27 @@ describe("RunOnPicker (UT-081, UT-083, UT-084)", () => {
     vi.restoreAllMocks();
   });
 
+  it("shows the machine of each computer in the menu and in the trigger", () => {
+    render(
+      <RunOnPicker
+        computers={[
+          { ...DEVBOX_CONNECTED, iconKind: "cloud", deviceKind: "cloud" },
+          { ...DEVBOX_CONNECTED, id: "cmp_older", name: "older", iconKind: "linux" },
+        ]}
+        defaultOpen
+        localComputer={{ ...LOCAL_COMPUTER, iconKind: "macbook", deviceKind: "macbook" }}
+        onChange={vi.fn()}
+        value={DEVBOX_CONNECTED.id}
+      />
+    );
+    const deviceIn = (testId: string) =>
+      screen.getByTestId(testId).querySelector("[data-device]")?.getAttribute("data-device");
+    expect(deviceIn("run-on-picker")).toBe("cloud");
+    expect(deviceIn("run-on-picker-item-local")).toBe("macbook");
+    expect(deviceIn(`run-on-picker-item-${DEVBOX_CONNECTED.id}`)).toBe("cloud");
+    expect(deviceIn("run-on-picker-item-cmp_older")).toBeUndefined();
+  });
+
   it("UT-081: Should re-query projects with key ['computer', 'cmp_7f3k2q9x', 'workspaces'] when choosing devbox", async () => {
     const user = userEvent.setup();
     const fetchWorkspacesSpy = vi.spyOn(workspaceApi, "fetchWorkspaces").mockResolvedValue([]);

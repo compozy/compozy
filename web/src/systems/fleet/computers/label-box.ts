@@ -2,7 +2,11 @@
  * The size of the name label of a place, in screen pixels. The layout keeps ground free for it, the
  * lines go around it and the stage draws it, so all of them read the size here.
  */
-import type { Detail, FleetComputer, FleetComputerLink, FleetSessionState } from "../contract";
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+
+import { troubleOf } from "../chrome/computer-trouble";
+import type { Detail, FleetComputer, FleetSessionState } from "../contract";
 import { modelLine } from "../lib/model-line";
 import type { StateCounts } from "../lib/selectors";
 
@@ -20,24 +24,6 @@ export const COUNTED: readonly FleetSessionState[] = [
   "waiting",
   "done",
 ];
-
-/** What the label says about a computer that does not answer. */
-export const LINK_WORDS: Readonly<Record<Exclude<FleetComputerLink, "online">, string>> = {
-  connecting: "Connecting",
-  reconnecting: "Connecting",
-  offline: "Offline",
-  failed: "Needs attention",
-  incompatible: "Incompatible",
-  needs_pro: "Needs Pro",
-};
-
-/** What the owner can do about it. */
-export const LINK_ACTION: Readonly<Partial<Record<FleetComputerLink, string>>> = {
-  offline: "Reconnect",
-  failed: "Retry",
-  incompatible: "Update",
-  needs_pro: "Upgrade",
-};
 
 interface LabelScale {
   icon: number;
@@ -70,12 +56,25 @@ export type MeasureText = (text: string, size: number) => number;
 /** For the layout, which runs before the interface font is here. Most letters are narrower. */
 export const roughWidth: MeasureText = (text, size) => text.length * size * 0.56;
 
+/** What stands in place of the counts when no session has one of the counted states. */
+export function restWords(counts: StateCounts, locale: Locale = getLocale()): string {
+  return counts.total > 0
+    ? m.computers_label_at_rest({}, { locale })
+    : m.computers_label_no_sessions({}, { locale });
+}
+
 /** The words under the name, or null. */
-export function secondWords(computer: FleetComputer, form: PlaceLabelForm): string | null {
+export function secondWords(
+  computer: FleetComputer,
+  form: PlaceLabelForm,
+  locale: Locale = getLocale()
+): string | null {
   if (form === "name") return null;
   const model = modelLine(computer);
   if (computer.link === "online") return model;
-  const seen = computer.lastSeen ? `Last seen ${computer.lastSeen}` : null;
+  const seen = computer.lastSeen
+    ? m.computers_last_seen_when({ when: computer.lastSeen }, { locale })
+    : null;
   const words = form === "full" ? [model, seen] : [seen];
   return words.filter(Boolean).join(" · ") || null;
 }
@@ -90,26 +89,24 @@ export function labelBox(
   counts: StateCounts,
   form: PlaceLabelForm,
   detail: Detail,
-  measure: MeasureText
+  measure: MeasureText,
+  locale: Locale = getLocale()
 ): LabelBox {
   const { icon, name, height } = labelScale(detail);
-  const online = computer.link === "online";
+  const trouble = form === "name" ? null : troubleOf(computer, locale);
   let first = Math.min(NAME_MAX, measure(computer.name, name) * 1.04);
-  if (online && form === "full") {
+  if (trouble) {
+    first += GAP + STATUS_MARK + measure(trouble.status, TEXT);
+  } else if (form === "full") {
     const shown = COUNTED.filter(state => counts[state] > 0);
-    const rest = counts.total > 0 ? "At rest" : "No sessions";
     const numbers = shown.reduce(
       (sum, state) => sum + COUNT.glyph + measure(String(counts[state]), TEXT) + COUNT.gap,
       0
     );
-    first += GAP + (shown.length > 0 ? numbers : measure(rest, TEXT));
+    first += GAP + (shown.length > 0 ? numbers : measure(restWords(counts, locale), TEXT));
   }
-  if (computer.link !== "online" && form !== "name") {
-    first += GAP + STATUS_MARK + measure(LINK_WORDS[computer.link], TEXT);
-  }
-  const second = secondWords(computer, form);
+  const second = secondWords(computer, form, locale);
   const words = Math.max(first, second ? measure(second, TEXT) : 0);
-  const action = form === "name" ? undefined : LINK_ACTION[computer.link];
-  const button = action ? GAP + BUTTON + measure(action, TEXT) : 0;
+  const button = trouble?.action ? GAP + BUTTON + measure(trouble.action, TEXT) : 0;
   return { width: Math.ceil(SIDES + icon + GAP + words + button + SLACK), height };
 }

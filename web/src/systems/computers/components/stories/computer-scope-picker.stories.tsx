@@ -6,11 +6,19 @@ import { CenteredSurface } from "@/storybook/story-layout";
 import { LOCAL_COMPUTER, makeComputerFixture } from "../../mocks/remote-computers-fixtures";
 import { ComputerScopePicker, type ComputerScopeCount } from "../computer-scope-picker";
 
-const DEVBOX = makeComputerFixture({ id: "cmp_devbox", name: "devbox", status: "connected" });
+const DEVBOX = makeComputerFixture({
+  id: "cmp_devbox",
+  name: "devbox",
+  iconKind: "pc-tower",
+  deviceKind: "pc-tower",
+  status: "connected",
+});
 const STUDIO = makeComputerFixture({
   id: "cmp_studio",
   name: "studio",
   platform: "darwin_arm64",
+  iconKind: "mac-studio",
+  deviceKind: "mac-studio",
   status: "connected",
 });
 const WORKSTATION = makeComputerFixture({

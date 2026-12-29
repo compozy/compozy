@@ -24,6 +24,7 @@ import type {
   LocalComputerPayload,
   RemoteStatusPayload,
 } from "../types";
+import { normalizeComputerDevice } from "./computer-device";
 import { buildDiagnosisView } from "./computer-diagnosis-view";
 import {
   normalizeLoadBalancingWeight,
@@ -68,11 +69,28 @@ export function normalizeComputerPlatform(platform?: string | null): ComputerPla
   return "linux_x86_64";
 }
 
-export function iconKindForPlatform(platform?: string | null): ComputerIconKind {
-  const normalized = normalizeComputerPlatform(platform);
-  if (normalized.startsWith("darwin")) return "desktop";
-  if (normalized.startsWith("windows")) return "windows";
-  return "server";
+function iconKindForPlatform(platform: ComputerPlatform): ComputerIconKind {
+  if (platform.startsWith("darwin")) return "desktop";
+  if (platform.startsWith("windows")) return "windows";
+  return "linux";
+}
+
+/** The icon of a computer: its machine, or its platform when the machine is unknown. */
+export function computerIconKind(
+  computer: Pick<ComputerPayload, "platform" | "device_kind">
+): ComputerIconKind {
+  return (
+    normalizeComputerDevice(computer.device_kind) ??
+    iconKindForPlatform(normalizeComputerPlatform(computer.platform))
+  );
+}
+
+function machineView(
+  computer: Pick<ComputerPayload, "device_kind" | "model"> | undefined
+): Pick<ComputerFixture, "deviceKind" | "model"> {
+  const deviceKind = normalizeComputerDevice(computer?.device_kind);
+  const model = computer?.model?.trim();
+  return { ...(deviceKind ? { deviceKind } : {}), ...(model ? { model } : {}) };
 }
 
 export function normalizeComputerStatus(status?: string | null): ComputerStatus {
@@ -187,7 +205,8 @@ export function toComputerView(
     id: computer.id,
     name: computer.name,
     platform,
-    iconKind: iconKindForPlatform(platform),
+    iconKind: computerIconKind(computer),
+    ...machineView(computer),
     version: computer.version,
     protocol: computer.protocol ?? { min: 1, max: 1 },
     status: normalizeComputerStatus(computer.status),
@@ -242,6 +261,7 @@ export function toLocalComputerView(
   locale: Locale = getLocale()
 ): LocalComputerFixture {
   const platform = options.platform ?? "darwin_arm64";
+  const machine = machineView(local);
   const remote = options.remote;
   const hostedEnabled = Boolean(remote?.cloud_route?.enabled);
   const hostedDiagnosis = remoteDiagnosisText(
@@ -268,7 +288,10 @@ export function toLocalComputerView(
       m.computers_this_computer({}, { locale: options.locale ?? getLocale() }),
     linked: Boolean(remote?.computer_id),
     platform,
-    iconKind: platform.startsWith("darwin") ? "laptop" : iconKindForPlatform(platform),
+    iconKind:
+      machine.deviceKind ??
+      (platform.startsWith("darwin") ? "laptop" : iconKindForPlatform(platform)),
+    ...machine,
     version: "",
     localRunAgents: local?.run_agents ?? true,
     activeLocalSessions: options.activeLocalSessions ?? 0,
@@ -292,7 +315,7 @@ export function toAvailableComputerView(
     id: computer.id,
     name: computer.name,
     platform: "linux_x86_64",
-    iconKind: "server",
+    iconKind: "linux",
     online: computer.online,
     hostedOnly: false,
     linkedVia: "device",

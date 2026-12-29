@@ -177,6 +177,9 @@ export function ComputerDetailsStatusTab({
       <section className="border-t border-line-soft pt-3">
         <Disclosure label={m.computers_about({}, { locale })} variant="inline">
           <div className="flex flex-col divide-y divide-line-soft">
+            {computer.model ? (
+              <PropertyRow label={m.computers_model({}, { locale })}>{computer.model}</PropertyRow>
+            ) : null}
             <PropertyRow label={m.computers_version({}, { locale })}>
               CompozyOS {computer.version}
             </PropertyRow>

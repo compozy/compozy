@@ -1,7 +1,8 @@
 // Suite: ComputerDetailsPanel live tabs and placement (S8 / U7)
 // Invariant: renders right-docked at top-0 in pane mode, shows 4-hop diagnosis + Retry + Copy,
 // routes with mismatch removal, admin vs read-only permissions, and conditional Update tab only
-// when incompatible. The Status tab reports passed checks only while the connection is open.
+// when incompatible. The header shows the machine and its model. The Status tab reports passed
+// checks only while the connection is open.
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -53,6 +54,42 @@ describe("ComputerDetailsPanel", () => {
     expect(screen.getByRole("tab", { name: "Permissions" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Providers" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /Update/i })).not.toBeInTheDocument();
+  });
+
+  it("shows the machine and its model in each language", async () => {
+    const studio: ComputerFixture = {
+      ...DETAILS_DEVBOX,
+      name: "studio",
+      iconKind: "mac-studio",
+      deviceKind: "mac-studio",
+      model: "Mac Studio",
+    };
+    const details = (computer: ComputerFixture, locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <ComputerDetailsPanel {...panelDefaults} computer={computer} open placement="pane" />
+      </LocaleProvider>
+    );
+    const view = render(details(studio, "en"));
+    expect(view.container.querySelector('[data-device="mac-studio"]')).toBeInTheDocument();
+    expect(screen.getByText(/^Mac Studio · CompozyOS/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About" }));
+    expect(await screen.findByText("Model")).toBeInTheDocument();
+    view.rerender(details(studio, "pt-BR"));
+    expect(screen.getByText("Modelo")).toBeInTheDocument();
+
+    // The name says the model, so the header does not repeat it.
+    view.rerender(details({ ...studio, name: "mac-studio-2" }, "en"));
+    expect(screen.queryByText(/^Mac Studio · /)).not.toBeInTheDocument();
+
+    const older: ComputerFixture = {
+      ...studio,
+      iconKind: "linux",
+      deviceKind: undefined,
+      model: undefined,
+    };
+    view.rerender(details(older, "en"));
+    expect(view.container.querySelector("[data-device]")).not.toBeInTheDocument();
+    expect(screen.queryByText("Model")).not.toBeInTheDocument();
   });
 
   it("renders 4-hop diagnosis and removes mismatched learned routes via live callback", () => {

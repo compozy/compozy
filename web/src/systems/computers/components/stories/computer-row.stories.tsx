@@ -8,6 +8,7 @@ import {
   makeComputerFixture,
   type ComputerRouteFixture,
 } from "../../mocks/remote-computers-fixtures";
+import { COMPUTER_DEVICES, type ComputerDevice } from "../../lib/computer-device";
 import { ComputerRow } from "../computer-row";
 
 const route: ComputerRouteFixture = {
@@ -18,6 +19,17 @@ const route: ComputerRouteFixture = {
   inUse: true,
   learned: false,
   lastError: null,
+};
+
+const MODELS: Readonly<Record<ComputerDevice, string>> = {
+  macbook: "MacBook Pro",
+  "mac-studio": "Mac Studio",
+  "mac-mini": "Mac mini",
+  imac: "iMac",
+  "pc-laptop": "Windows laptop",
+  "pc-tower": "Linux PC",
+  server: "Linux server",
+  cloud: "Cloud server",
 };
 
 const meta = {
@@ -62,5 +74,27 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Each machine with its model line, then an older computer with the sign of its platform. */
+export const Machines: Story = {
+  render: args => (
+    <>
+      {COMPUTER_DEVICES.map(device => (
+        <ComputerRow
+          {...args}
+          computer={{
+            ...args.computer,
+            id: `cmp_${device}`,
+            name: `build-${COMPUTER_DEVICES.indexOf(device) + 1}`,
+            iconKind: device,
+            deviceKind: device,
+            model: MODELS[device],
+          }}
+          key={device}
+        />
+      ))}
+      <ComputerRow {...args} computer={{ ...args.computer, id: "cmp_older", name: "build-9" }} />
+    </>
+  ),
+};
 export const Permissions: Story = { args: { defaultDisclosure: "permissions" } };
 export const Routes: Story = { args: { defaultDisclosure: "routes" } };

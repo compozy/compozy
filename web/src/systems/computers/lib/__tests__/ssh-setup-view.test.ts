@@ -1,10 +1,12 @@
 // Suite: SSH setup and computer view mappers (S8)
 // Invariant: live daemon DTOs map deterministically to the 7-step SSH flow, host-key recovery
-// commands, Rule 19 post-link commit detection, 4-hop diagnosis, linger notices, and mismatch flags.
+// commands, Rule 19 post-link commit detection, 4-hop diagnosis, linger notices, mismatch flags,
+// and the machine with its platform fallback.
 import { describe, expect, it } from "vitest";
 
 import { normalizeHostedScopes } from "../hosted-browser-view";
 import { toComputerView, toLocalComputerView, toSSHHostSuggestionView } from "../computer-view";
+import { modelLine } from "../model-line";
 import {
   buildHostKeyRecoveryCommand,
   buildLiveSshSetupSteps,
@@ -275,6 +277,43 @@ describe("computer-view enrichments", () => {
     );
     expect(linger.attentionReason?.kind).toBe("linger_off");
     expect(linger.attentionReason?.command).toContain("loginctl enable-linger pedro");
+  });
+
+  it("shows the machine that a computer reports and falls back to its platform", () => {
+    const studio = { platform: "darwin_arm64", device_kind: "mac-studio", model: " Mac Studio " };
+    expect(toComputerView(makeComputer(studio))).toMatchObject({
+      iconKind: "mac-studio",
+      deviceKind: "mac-studio",
+      model: "Mac Studio",
+    });
+    // The daemon keeps the last known machine of an offline computer.
+    expect(toComputerView(makeComputer({ ...studio, status: "offline" })).iconKind).toBe(
+      "mac-studio"
+    );
+
+    for (const device_kind of [undefined, "", "toaster"]) {
+      const iconOf = (platform: string) => {
+        const view = toComputerView(makeComputer({ platform, device_kind }));
+        expect(view.deviceKind).toBeUndefined();
+        expect(view.model).toBeUndefined();
+        return view.iconKind;
+      };
+      expect(iconOf("darwin_arm64")).toBe("desktop");
+      expect(iconOf("windows_x86_64")).toBe("windows");
+      expect(iconOf("linux_x86_64")).toBe("linux");
+    }
+
+    const local = { run_agents: true, load_balancing: false, load_balancing_weight: 50 };
+    expect(toLocalComputerView(local).iconKind).toBe("laptop");
+    expect(
+      toLocalComputerView({ ...local, device_kind: "mac-mini", model: "Mac mini" })
+    ).toMatchObject({ iconKind: "mac-mini", deviceKind: "mac-mini", model: "Mac mini" });
+  });
+
+  it("names the model only when the computer name does not say it", () => {
+    expect(modelLine({ name: "studio", model: "Mac Studio" })).toBe("Mac Studio");
+    expect(modelLine({ name: "mac-mini-02", model: "Mac mini" })).toBeNull();
+    expect(modelLine({ name: "devbox" })).toBeNull();
   });
 
   it("tells how to reconnect a computer that needs an SSH password in the language of the viewer", () => {
