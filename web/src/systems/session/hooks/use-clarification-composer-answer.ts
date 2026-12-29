@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import { SessionApiError } from "@/systems/session/adapters/session-api";
 import {
   clarificationClosure,
@@ -34,6 +35,8 @@ export interface UseClarificationComposerAnswerOptions {
   sessionId: string;
   /** Absent for hosts without a workspace: nothing is read and sends pass through. */
   workspaceId?: string;
+  /** Computer of the session. Absent: the computer of the window. */
+  computerId?: ComputerId;
 }
 
 /**
@@ -99,14 +102,16 @@ export function useClarificationComposerAnswer({
   stopPhase = "idle",
   sessionId,
   workspaceId = "",
+  computerId,
 }: UseClarificationComposerAnswerOptions) {
   const locale = useLocale();
 
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: enabled && !readOnly,
+    computerId,
   });
-  const isSending = useClarificationSendGuard(workspaceId, sessionId);
-  const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
+  const isSending = useClarificationSendGuard(workspaceId, sessionId, computerId);
+  const answerMutation = useAnswerSessionClarification(workspaceId, sessionId, computerId);
   const routable = enabled && !readOnly && allowBusyInput && stopPhase !== "stopping";
   // Answers whose acknowledgment was lost, by request id. A later send of the same text replays
   // that answer: when the question settled meanwhile, it was that answer landing, never a prompt.

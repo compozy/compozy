@@ -1,6 +1,14 @@
 import { deriveDecidedPermissionRequestIds, derivePendingPermissions } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../../lib/session-pending-interactions";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ThreadMessage } from "@assistant-ui/react";
@@ -26,6 +34,7 @@ import {
   answerSessionClarification,
   fetchSessionClarifications,
 } from "../../adapters/session-clarification-api";
+import { usePermissionDock } from "../../hooks/use-permission-dock";
 import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
@@ -454,6 +463,39 @@ describe("SessionDecisionDock", () => {
       expect(screen.queryByTestId("permission-dock-count")).not.toBeInTheDocument();
     }
   );
+
+  // Invariant (UT-019, safety invariant 13): the decision goes to the computer of the session,
+  // never to the computer of the window. The window here is local.
+  it("Should send a decision to the computer that the caller names", async () => {
+    const [permission] = derivePendingPermissions([permissionMessage("req-1")]);
+    if (!permission) throw new Error("the fixture has no pending permission");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(
+      () =>
+        usePermissionDock({
+          permission,
+          sessionId: SESSION_ID,
+          workspaceId: WORKSPACE_ID,
+          computerId: "cmp_studio",
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    act(() => result.current.decide("allow-once"));
+
+    await waitFor(() => expect(result.current.isResolved).toBe(true));
+    expect(approveSession).toHaveBeenCalledExactlyOnceWith(
+      WORKSPACE_ID,
+      SESSION_ID,
+      { request_id: "req-1", turn_id: "turn-001", decision: "allow-once" },
+      undefined,
+      "cmp_studio"
+    );
+  });
 
   it("Should decide on digit keys 1–4, with key 4 firing while the menu is closed", async () => {
     renderDock({ messages: [permissionMessage("req-1")] });

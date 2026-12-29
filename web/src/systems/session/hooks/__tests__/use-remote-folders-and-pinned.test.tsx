@@ -51,6 +51,7 @@ import {
 } from "../../lib/session-row-ref";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
+import { useAllComputersSessionAsks } from "../use-all-computers-session-asks";
 import { useArchiveSession } from "../use-session-actions";
 import { useSessionPinActions } from "../use-session-pin-actions";
 import { useMultiComputerPinned } from "../use-multi-computer-pinned";
@@ -150,6 +151,71 @@ describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and c
       client.clear();
     }
   );
+
+  // UT-019: the map reads the asks of each computer, and each ask names the computer that takes its
+  // answer. A computer without a link keeps its last asks, without an answer control (EC-2).
+  it("Should read the asks of every computer and drop the choices of an offline one", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const studio = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Mac Studio",
+      enabled: true,
+      status: "connected",
+      scopes: ["sessions:operate"],
+      diagnosis: null,
+    });
+    const setStudio = (computer: object) =>
+      client.setQueryData(computerRegistryKeys.list(), {
+        ...DEFAULT_COMPUTERS_LIST,
+        computers: [computer],
+      });
+    setStudio(studio);
+    const read = vi
+      .mocked(fetchSessionCatalogPage)
+      .mockImplementation(async (_filters, _signal, computerId) => ({
+        sessions: [
+          {
+            ...primarySessionFixture,
+            id: "shared",
+            pending_interactions: [
+              {
+                interaction_id: "int-1",
+                session_id: "shared",
+                kind: "permission",
+                provider_request_id: "req-1",
+                title: `Ask of ${computerId ?? "local"}`,
+                decisions: ["allow-once", "reject-once"],
+                status: "pending",
+                created_at: "2026-11-18T22:00:00Z",
+              },
+            ],
+          },
+        ],
+        page: { has_more: false, limit: 100, total: 1 },
+      }));
+    const { result, unmount } = renderHook(() => useAllComputersSessionAsks(), {
+      wrapper: wrap(client),
+    });
+
+    await waitFor(() => expect(result.current.asks).toHaveLength(2));
+    expect(result.current.asks.map(ask => [ask.computerId, ask.title])).toEqual([
+      ["local", "Ask of local"],
+      ["cmp_studio", "Ask of cmp_studio"],
+    ]);
+    expect(result.current.asks.every(ask => ask.choices?.length === 2)).toBe(true);
+    expect(result.current.capped).toBe(false);
+    const remoteFilters = read.mock.calls.find(([, , id]) => id === "cmp_studio")?.[0];
+    expect(remoteFilters).toMatchObject({ all_profiles: true, board_column: ["needs_you"] });
+
+    act(() => {
+      setStudio({ ...studio, status: "offline" });
+    });
+    await waitFor(() => expect(result.current.asks[1]?.choices).toBeUndefined());
+    expect(result.current.asks[1]?.computerId).toBe("cmp_studio");
+    expect(result.current.asks[0]?.choices).toHaveLength(2);
+    unmount();
+    client.clear();
+  });
 
   it("Should return cached folders without issuing network requests when readOnly is true (F10/F11)", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -6,6 +6,8 @@ import {
 } from "@compozy/client-core";
 import { useEffect, useEffectEvent } from "react";
 
+import type { ComputerId } from "@/lib/computer-scope";
+
 import type { PermissionDecision } from "../adapters/session-api";
 import { isEditableTarget } from "../lib/editable-target";
 import { useSessionPermissionDecision } from "./use-session-permission-decision";
@@ -24,6 +26,8 @@ export interface UsePermissionDockOptions {
   permission: PermissionRequest;
   sessionId: string;
   workspaceId: string;
+  /** Computer of the session. Absent: the computer of the window. */
+  computerId?: ComputerId;
   onResolved?: (decision: PermissionDecision) => void;
   blockedDecisions?: readonly PermissionDecision[];
 }
@@ -38,6 +42,7 @@ export function usePermissionDock({
   permission,
   sessionId,
   workspaceId,
+  computerId,
   onResolved,
   blockedDecisions = [],
 }: UsePermissionDockOptions) {
@@ -45,6 +50,7 @@ export function usePermissionDock({
     workspaceId,
     sessionId,
     permission,
+    computerId,
     onResolved,
   });
   const blockedDecisionSet = new Set(blockedDecisions);

@@ -21,11 +21,19 @@ import {
 import { SessionApiError } from "@/systems/session/adapters/session-api";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
-import type { ClarificationPending, SessionBusyInputDraft } from "@/systems/session/types";
+import { answerSessionAsk } from "@/systems/session/lib/session-ask-answer";
+import { sessionAsks } from "@/systems/session/lib/session-asks";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import type {
+  ClarificationPending,
+  SessionBusyInputDraft,
+  SessionPendingInteraction,
+} from "@/systems/session/types";
 import { useClarificationComposerAnswer } from "@/systems/session/hooks/use-clarification-composer-answer";
 import {
   useAnswerSessionClarification,
   useClarificationSubmission,
+  useSessionClarifications,
 } from "@/systems/session/hooks/use-session-clarifications";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -33,6 +41,7 @@ const WS = "ws_alpha";
 const OTHER_WS = "ws_other";
 const ID = "sess-001";
 const OTHER_ID = "sess-002";
+const STUDIO = "cmp_studio";
 
 function createWrapper(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
@@ -44,11 +53,12 @@ function setup() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-  return { invalidate, wrapper: createWrapper(queryClient) };
+  return { invalidate, queryClient, wrapper: createWrapper(queryClient) };
 }
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("useAnswerSessionClarification", () => {
@@ -546,5 +556,305 @@ describe("useClarificationComposerAnswer", () => {
       "local"
     );
     expect(steer).not.toHaveBeenCalled();
+  });
+});
+
+// Invariant (UT-019, safety invariant 13): an answer goes to the computer of its session, never to
+// the computer of the window. Each window below is local.
+describe("answers for a session on another computer", () => {
+  const remoteKeys = sessionKeys.forComputer(STUDIO);
+
+  it("Should read, answer and reread a remote question on its computer from a local window", async () => {
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([PENDING]);
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "answered",
+      request_id: "req-1",
+      choice: 0,
+      choice_indices: [],
+      fallback: false,
+      text: "",
+    });
+    const { invalidate, queryClient, wrapper } = setup();
+    const { result } = renderHook(
+      () => ({
+        read: useSessionClarifications(WS, ID, { computerId: STUDIO }),
+        answer: useAnswerSessionClarification(WS, ID, STUDIO),
+        submission: useClarificationSubmission(WS, ID, "req-1", STUDIO),
+        localSubmission: useClarificationSubmission(WS, ID, "req-1"),
+      }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.read.data).toEqual([PENDING]));
+
+    await result.current.answer.mutateAsync({ requestId: "req-1", body: { choice_index: 0 } });
+
+    expect(answerSessionClarification).toHaveBeenCalledExactlyOnceWith(
+      WS,
+      ID,
+      "req-1",
+      { choice_index: 0 },
+      undefined,
+      STUDIO
+    );
+    await waitFor(() => expect(result.current.submission.kind).toBe("answer"));
+    expect(result.current.localSubmission.kind).toBeNull();
+    expect(invalidate).toHaveBeenCalledWith({
+      exact: true,
+      queryKey: remoteKeys.clarifications(WS, ID),
+    });
+    expect(invalidate).toHaveBeenCalledWith({
+      exact: true,
+      queryKey: remoteKeys.transcript(WS, ID),
+    });
+    expect(invalidate).not.toHaveBeenCalledWith({
+      exact: true,
+      queryKey: sessionKeys.clarifications(WS, ID),
+    });
+    expect(queryClient.getQueryData(sessionKeys.clarifications(WS, ID))).toBeUndefined();
+    expect(vi.mocked(fetchSessionClarifications).mock.calls.map(call => call[3])).not.toContain(
+      "local"
+    );
+  });
+
+  it("Should send a composer answer to the computer of the session", async () => {
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([PENDING]);
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "answered",
+      request_id: "req-1",
+      choice: null,
+      choice_indices: [],
+      fallback: false,
+      text: "Hold",
+    });
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => useClarificationComposerAnswer({ sessionId: ID, workspaceId: WS, computerId: STUDIO }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.pending?.request_id).toBe("req-1"));
+
+    await result.current.answering(vi.fn())?.(draft("Hold"));
+
+    expect(answerSessionClarification).toHaveBeenCalledExactlyOnceWith(
+      WS,
+      ID,
+      "req-1",
+      { text: "Hold" },
+      undefined,
+      STUDIO
+    );
+  });
+
+  const question: SessionPendingInteraction = {
+    interaction_id: "int-1",
+    session_id: ID,
+    kind: "clarify",
+    provider_request_id: "req-1",
+    turn_id: "turn-1",
+    title: "Ship the release?",
+    choices: ["Ship it", "Hold"],
+    status: "pending",
+    created_at: "2026-11-18T22:00:00Z",
+  };
+  const sessionPath = `/c/${STUDIO}/api/sessions/${ID}`;
+  const outcomePath = `/c/${STUDIO}/api/workspaces/${WS}/sessions/${ID}/interactions/int-1`;
+
+  /** Answers each request by its path, so a request to another computer gets a 500. */
+  function stubDaemons(routes: Record<string, { status?: number; body: unknown }>) {
+    const paths: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        paths.push(path);
+        const route = routes[path] ?? { status: 500, body: { error: `unexpected ${path}` } };
+        return new Response(JSON.stringify(route.body), {
+          status: route.status ?? 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+    return paths;
+  }
+
+  function sessionWith(...asks: SessionPendingInteraction[]) {
+    return {
+      body: {
+        session: {
+          ...primarySessionFixture,
+          id: ID,
+          workspace_id: WS,
+          pending_interactions: asks,
+        },
+      },
+    };
+  }
+
+  const answer = (choiceId: string, queryClient = setup().queryClient) =>
+    answerSessionAsk(queryClient, {
+      computerId: STUDIO,
+      sessionId: ID,
+      interactionId: "int-1",
+      choiceId,
+    });
+
+  it("Should answer one ask of the map on its computer and reread only that computer", async () => {
+    const paths = stubDaemons({ [sessionPath]: sessionWith(question) });
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "answered",
+      request_id: "req-1",
+      choice: 1,
+      choice_indices: [],
+      fallback: false,
+      text: "",
+    });
+    const { queryClient } = setup();
+    queryClient.setQueryData(remoteKeys.clarifications(WS, ID), [PENDING]);
+    queryClient.setQueryData(sessionKeys.clarifications(WS, ID), [PENDING]);
+
+    await expect(answer("1", queryClient)).resolves.toEqual({ outcome: "answered" });
+
+    expect(answerSessionClarification).toHaveBeenCalledExactlyOnceWith(
+      WS,
+      ID,
+      "req-1",
+      { choice_index: 1 },
+      undefined,
+      STUDIO
+    );
+    expect(paths).toEqual([sessionPath]);
+    await waitFor(() =>
+      expect(queryClient.getQueryState(remoteKeys.clarifications(WS, ID))?.isInvalidated).toBe(true)
+    );
+    expect(queryClient.getQueryState(sessionKeys.clarifications(WS, ID))?.isInvalidated).toBe(
+      false
+    );
+  });
+
+  it("Should report the winner when another client answered during the send", async () => {
+    stubDaemons({ [sessionPath]: sessionWith(question) });
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "already-resolved",
+      request_id: "req-1",
+      choice: 0,
+      choice_indices: [],
+      fallback: false,
+      text: "",
+      resolved_answer: "Ship it",
+      resolved_by: "device:phone",
+    });
+
+    await expect(answer("1")).resolves.toEqual({
+      outcome: "answered_elsewhere",
+      answer: "Ship it",
+    });
+  });
+
+  it.each([
+    {
+      name: "another client answered before the read",
+      stored: {
+        status: 200,
+        body: { status: "resolved", answer: "Hold", resolved_by: "operator" },
+      },
+      expected: { outcome: "answered_elsewhere", answer: "Hold" },
+    },
+    {
+      name: "the question timed out",
+      stored: { status: 200, body: { status: "timed_out", resolved_by: "timeout" } },
+      expected: { outcome: "failed", reason: "closed" },
+    },
+    {
+      name: "the computer no longer knows the question",
+      stored: { status: 404, body: { error: "gone", code: "interaction_not_found" } },
+      expected: { outcome: "failed", reason: "closed" },
+    },
+  ])("Should read the stored outcome when $name", async ({ stored, expected }) => {
+    const paths = stubDaemons({ [sessionPath]: sessionWith(), [outcomePath]: stored });
+
+    await expect(answer("0")).resolves.toMatchObject(expected);
+
+    expect(paths).toEqual([sessionPath, outcomePath]);
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should read the stored outcome when the computer refuses a late answer", async () => {
+    stubDaemons({
+      [sessionPath]: sessionWith(question),
+      [outcomePath]: { body: { status: "resolved", answer: "Hold", resolved_by: "operator" } },
+    });
+    vi.mocked(answerSessionClarification).mockRejectedValue(
+      new ClarificationNotAnswerableError(ID, "req-1")
+    );
+
+    await expect(answer("0")).resolves.toEqual({ outcome: "answered_elsewhere", answer: "Hold" });
+  });
+
+  it("Should fail with the reason and never fall back to this computer", async () => {
+    const paths = stubDaemons({ [sessionPath]: sessionWith(question) });
+    vi.mocked(answerSessionClarification).mockRejectedValue(
+      new SessionApiError("Mac Studio is offline.", 503, ID)
+    );
+
+    await expect(answer("0")).resolves.toEqual({
+      outcome: "failed",
+      reason: "not_sent",
+      message: "Mac Studio is offline.",
+    });
+    expect(paths.every(path => path.startsWith(`/c/${STUDIO}/`))).toBe(true);
+  });
+
+  it("Should send no choice that the question does not offer", async () => {
+    stubDaemons({ [sessionPath]: sessionWith(question) });
+
+    await expect(answer("2")).resolves.toMatchObject({
+      outcome: "failed",
+      reason: "needs_session",
+    });
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  // Invariant (EC-1): a compact surface offers only what one tap can answer. The rest opens the
+  // session, so its choices are absent.
+  it.each<{ name: string; ask: Partial<SessionPendingInteraction>; ids: string[] | undefined }>([
+    { name: "a question with two choices", ask: {}, ids: ["0", "1"] },
+    {
+      name: "a form of one question",
+      ask: { choices: [], questions: [{ question: "Ship?", choices: ["Yes", "No", "Later"] }] },
+      ids: ["0", "1", "2"],
+    },
+    { name: "four choices", ask: { choices: ["A", "B", "C", "D"] }, ids: undefined },
+    { name: "free text", ask: { choices: [] }, ids: undefined },
+    { name: "a multiple question", ask: { multiple: true }, ids: undefined },
+    {
+      name: "a form of two questions",
+      ask: {
+        questions: [
+          { question: "Ship?", choices: ["Yes", "No"] },
+          { question: "Where?", choices: ["EU", "US"] },
+        ],
+      },
+      ids: undefined,
+    },
+    {
+      name: "a browser sign-in",
+      ask: { tool_id: "compozy__browser_request_login" },
+      ids: undefined,
+    },
+    {
+      name: "an approval with every decision",
+      ask: { kind: "permission", decisions: ["allow-once", "allow-always", "reject-once"] },
+      ids: ["allow-once", "reject-once"],
+    },
+    {
+      name: "an approval that only remembers",
+      ask: { kind: "permission", decisions: ["allow-always", "reject-always"] },
+      ids: undefined,
+    },
+  ])("Should offer the short choices of $name", ({ ask, ids }) => {
+    const [projected] = sessionAsks({ pending_interactions: [{ ...question, ...ask }] }, STUDIO);
+
+    expect(projected).toMatchObject({ id: "int-1", computerId: STUDIO, sessionId: ID });
+    expect(projected?.choices?.map(choice => choice.id)).toEqual(ids);
   });
 });

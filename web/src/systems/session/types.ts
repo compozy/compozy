@@ -232,6 +232,8 @@ export type SessionInteractionRecord = SessionInteractionsResponse["interactions
 export type SessionInteractionStatus = NonNullable<
   NonNullable<OperationQuery<"listSessionInteractions">>["status"]
 >;
+/** The stored state of one interaction, pending or settled. */
+export type SessionInteractionOutcome = OperationResponse<"getSessionInteraction", 200>;
 export type ClarificationsResponse = OperationResponse<"listSessionClarifications", 200>;
 /** Live pending clarification projection — the exact authority for pending truth. */
 export type ClarificationPending = ClarificationsResponse["clarifications"][number];

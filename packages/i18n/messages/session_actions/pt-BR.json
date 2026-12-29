@@ -58,6 +58,8 @@
     "session_actions_another_answer_reached_the_agent_first": "outra resposta chegou primeiro ao agente. Seu texto continua aqui.",
     "session_actions_another_answer_reached_the_agent_first_answer": "outra resposta chegou primeiro ao agente: “{answer}”. Seu texto continua aqui.",
     "session_actions_the_question_closed_before_your_answer_arrived": "a pergunta foi encerrada antes de sua resposta chegar. Seu texto continua aqui.",
+    "session_actions_this_request_closed_before_your_answer": "Esta solicitação foi encerrada antes de sua resposta chegar.",
+    "session_actions_open_the_session_to_answer": "Abra a sessão para responder a esta solicitação.",
     "session_actions_type_here_to_answer_the_agents_question": "Digite aqui para responder à pergunta do agente",
     "session_actions_couldnt_run_title": "Não foi possível executar “{title}”",
     "session_actions_denied_the_action_did_not_run": "Permissão negada. A ação não foi executada.",

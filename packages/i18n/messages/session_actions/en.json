@@ -58,6 +58,8 @@
     "session_actions_another_answer_reached_the_agent_first": "another answer reached the agent first. Your text is still here.",
     "session_actions_another_answer_reached_the_agent_first_answer": "another answer reached the agent first: \"{answer}\". Your text is still here.",
     "session_actions_the_question_closed_before_your_answer_arrived": "the question closed before your answer arrived. Your text is still here.",
+    "session_actions_this_request_closed_before_your_answer": "This request closed before your answer arrived.",
+    "session_actions_open_the_session_to_answer": "Open the session to answer this request.",
     "session_actions_type_here_to_answer_the_agents_question": "Type here to answer the agent's question",
     "session_actions_couldnt_run_title": "Couldn't run \"{title}\"",
     "session_actions_denied_the_action_did_not_run": "Denied. The action did not run.",
