@@ -379,7 +379,11 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 	t.Run("Should charge one background receipt to the instance across replay", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
-		h, metrics := newMetricsHarness(t)
+		// Receipts before the instance creation time belong to the standalone session.
+		clock := time.Date(2026, 4, 3, 18, 0, 0, 0, time.UTC)
+		h := newHarness(t, globaldb.WithClock(func() time.Time { return clock }))
+		metrics := &recordingEventMetrics{}
+		h.observer.eventMetrics = metrics
 		repo := h.registry.Instances()
 		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
 			ProfileID:         store.DefaultProfileID,
@@ -391,7 +395,7 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sess := newSession("background-owner", session.StateActive, h.workspace, h.now)
+		sess := newSession("background-owner", session.StateActive, h.workspace, clock)
 		sess.InstanceID = instance.ID
 		h.observeSessionCreated(t, sess)
 		if _, err := repo.BindMain(ctx, instance.ID, sess.ID); err != nil {
@@ -399,7 +403,7 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		}
 		instance.MainSessionID = sess.ID
 		agent := &compozyconfig.ResolvedAgent{Provider: "codex", Model: "gpt-5-mini"}
-		event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "background-turn", Timestamp: h.now,
+		event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "background-turn", Timestamp: clock,
 			Usage: &acp.TokenUsage{TotalTokens: new(int64(12)), CostAmount: new(0.1), CostCurrency: new("USD")}}
 		for range 2 {
 			if err := h.observer.ChargeBackgroundModel(ctx, &instance, agent, "background", event); err != nil {
@@ -410,9 +414,12 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		if len(points) != 1 || points[0].BackgroundRole != "background" || points[0].TotalTokens != 12 {
 			t.Fatalf("expected one 12-token background metric, got %+v", points)
 		}
-		usage, err := repo.ReadDailyBudgetUsage(ctx, instance.ID, h.now)
+		usage, err := repo.ReadDailyBudgetUsage(ctx, instance.ID, clock)
 		if err != nil || usage.Tokens != 12 {
 			t.Fatalf("usage = %+v, %v, want 12 tokens", usage, err)
+		}
+		if usage.USD == nil || usage.USD.RatString() != "1/10" || usage.HasUnpricedUsage {
+			t.Fatalf("usage = %+v, want one priced USD 0.10 receipt", usage)
 		}
 		if stats := h.singleTokenStat(t, sess.ID); stats.TurnCount != 1 {
 			t.Fatalf("turns = %d, want 1", stats.TurnCount)
