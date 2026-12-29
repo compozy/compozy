@@ -29,6 +29,7 @@ func TestMeasure(t *testing.T) {
 		{"Should reject a citation for the other observation", "wrong-key", false, false},
 		{"Should stop on a provider error", "error", false, true},
 		{"Should stop on a vendor change", "vendor", false, true},
+		{"Should reject an explicit model override on the economy route", "override", false, true},
 		{"Should stop on a fallback to the agent model", "fallback", false, true},
 		{"Should stop on a mixed response", "invalid", false, true},
 	} {
@@ -69,6 +70,8 @@ func TestMeasure(t *testing.T) {
 							return backgroundmodel.Invocation{}, errors.New("offline")
 						case "vendor":
 							choice.Provider = "other"
+						case "override":
+							choice.Economy = false
 						case "fallback":
 							choice.Model = pair.Agent
 						case "invalid":
@@ -103,6 +106,29 @@ func TestMeasure(t *testing.T) {
 				t.Fatalf("report %+v", report)
 			}
 		})
+	}
+}
+
+func TestTriageCorpus(t *testing.T) {
+	t.Parallel()
+	incidents := 0
+	observations := make(map[[2]string]bool)
+	for i, sample := range checkIns {
+		pair := [2]string{sample.first, sample.second}
+		if pair[0] == "" || pair[1] == "" || pair[0] == pair[1] || observations[pair] {
+			t.Fatalf("invalid or repeated observation pair at check-in %d", i+1)
+		}
+		observations[pair] = true
+		switch sample.alert {
+		case "a", "b":
+			incidents++
+		case "":
+		default:
+			t.Fatalf("unknown incident key at check-in %d", i+1)
+		}
+	}
+	if len(observations) != 40 || incidents != 10 {
+		t.Fatalf("got %d check-ins and %d incidents", len(observations), incidents)
 	}
 }
 
