@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/apptoken"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/heartbeat"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
@@ -33,6 +34,73 @@ import (
 )
 
 func TestAgentInstanceReports(t *testing.T) {
+	t.Run("Should limit agent reads to the source and rule of a held item", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "content.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		own, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+			AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, _, err := repo.HoldContent(ctx, contentscan.Item{
+			InstanceID: own.ID, Source: "mail", SourceRef: "private-key", Rule: "override", ContentRedacted: "private-text",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+			return &session.Info{ID: "caller", AgentName: "coder", ProfileID: own.ProfileID, State: session.StateActive,
+				EffectiveWorkspaceAccess: workspaceaccess.Unrestricted}, nil
+		}}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+			AuthorizeFn: func(context.Context, workspaceaccess.Request) (workspaceaccess.Decision, error) {
+				return workspaceaccess.Decision{Allowed: true}, nil
+			},
+		}
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: repo, Authority: agentinstance.Authority{
+			Callers: instanceAPIInputs{instance: own},
+		}}
+		fixture.Engine.GET("/instances/:id/suspicious-content", fixture.Handlers.AgentInstanceSuspiciousContent)
+		fixture.Engine.POST("/instances/:id/suspicious-content/:item_id/release", fixture.Handlers.AgentInstanceSuspiciousContent)
+		path := "/instances/" + own.ID + "/suspicious-content"
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		req.Header.Set(agentidentity.HeaderSessionID, "caller")
+		req.Header.Set(agentidentity.HeaderAgent, "coder")
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, req)
+		var list contract.SuspiciousContentListResponse
+		decodeJSON(t, response.Body.Bytes(), &list)
+		if response.Code != http.StatusOK || len(list.Items) != 1 || list.Items[0].ID != held.ID ||
+			list.Items[0].Source != "mail" || list.Items[0].Rule != "override" {
+			t.Fatalf("agent metadata: %d %s", response.Code, response.Body)
+		}
+		for _, field := range []string{"private-", "content_digest", "content_redacted", "source_ref"} {
+			if strings.Contains(response.Body.String(), field) {
+				t.Fatalf("agent response exposed %q", field)
+			}
+		}
+		for _, header := range []string{agentidentity.HeaderShellSession, agentidentity.HeaderSessionID} {
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, path+"/"+held.ID+"/release", strings.NewReader(`{"decision":"dismiss"}`))
+			req.Header.Set(header, "caller")
+			resp := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(resp, req)
+			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "person_only") {
+				t.Fatalf("agent decision = %d %s", resp.Code, resp.Body)
+			}
+		}
+	})
+
 	t.Run("Should refuse agent changes to always-ask rules before target lookup", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(

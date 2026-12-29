@@ -2306,6 +2306,23 @@ func TestWriteFileAndEnumHelpers(t *testing.T) {
 }
 
 func TestSchemaCustomizerCoversAdditionalEnums(t *testing.T) {
+	t.Run("Should accept only a decision for a held item", func(t *testing.T) {
+		t.Parallel()
+		doc := sharedSpecDocument(t)
+		op := operationFor(t, doc, "/api/agent-instances/{id}/suspicious-content/{item_id}/release", "POST")
+		schema := op.RequestBody.Value.Content.Get("application/json").Schema.Value
+		for _, decision := range []string{"release", "dismiss"} {
+			if err := schema.VisitJSON(map[string]any{"decision": decision}); err != nil {
+				t.Fatalf("%s: %v", decision, err)
+			}
+		}
+		for _, invalid := range []map[string]any{{}, {"decision": "approve"}, {"decision": "release", "text": "replacement"}} {
+			if err := schema.VisitJSON(invalid); err == nil {
+				t.Fatalf("accepted invalid decision: %v", invalid)
+			}
+		}
+	})
+
 	t.Parallel()
 
 	tests := []struct {

@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
@@ -1571,6 +1572,31 @@ func TestInstanceRotationRetry(t *testing.T) {
 }
 
 func TestBootAgentInstances(t *testing.T) {
+	t.Run("Should notify only the instance owner without forwarding external fields", func(t *testing.T) {
+		t.Parallel()
+		manager := &nativeNotificationSessionManager{}
+		owner := agentinstance.Instance{ID: "instance", ProfileID: "profile", WorkspaceID: "workspace", MainSessionID: "main"}
+		state := &bootState{sessions: manager, agentInstances: &core.AgentInstanceAPI{
+			Store: nativeInstanceTargetStore{target: owner},
+		}}
+		held := contentscan.Item{InstanceID: owner.ID, SessionID: "untrusted", Source: "external", SourceRef: "private",
+			Rule: "override", ContentRedacted: "hidden text", State: "held"}
+		notifyHeldContent(t.Context(), state, held)
+		held.State = "released"
+		notifyHeldContent(t.Context(), state, held)
+		if len(manager.requests) != 1 {
+			t.Fatalf("notices = %d", len(manager.requests))
+		}
+		want := session.NotifyRequest{
+			Kind: session.NotifyKindSuspiciousContent, SessionID: owner.MainSessionID, ProfileID: owner.ProfileID,
+			WorkspaceID: owner.WorkspaceID, Title: "Check-in item needs review",
+			Body: "Review the held item in Needs you before you give it to the agent.",
+		}
+		if manager.requests[0] != want {
+			t.Fatalf("unexpected held item notice: %+v", manager.requests[0])
+		}
+	})
+
 	t.Run("Should keep startup available when a paused instance project folder is missing", func(t *testing.T) {
 		t.Parallel()
 		db := openDaemonTestGlobalDB(t)

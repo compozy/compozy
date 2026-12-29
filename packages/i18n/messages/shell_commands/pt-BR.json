@@ -290,6 +290,8 @@
     "shell_commands_hook_count": "Hooks desativados · {count}. Substitua task.run.pre_claim por loop.execution.pre_claim.",
     "shell_commands_authority_title": "Alterações no check-in precisam da sua aprovação",
     "shell_commands_authority_review": "Revise o bloco de autorização do check-in de {agent}.",
+    "shell_commands_held_item_title": "Um item do check-in precisa de revisão",
+    "shell_commands_held_item_review": "Revise o item retido em Precisa de você antes de entregá-lo ao agente.",
     "shell_commands_source_title": "O script de check-in precisa de aprovação",
     "shell_commands_source_review": "Revise e aprove o script de origem {script} de {agent}."
 }

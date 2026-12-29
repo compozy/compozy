@@ -482,3 +482,14 @@ resolved item starts no model turn. See `RT-web-quiet-heartbeats`.
 7. Dismiss the changed version. Verify that the next poll does not create another notice for that version.
 8. Trigger an alert with the same planted text. Verify the trigger name, arrival time, event ID and rule in triage.
 9. Verify that the alert text stays out of the provider request and the report.
+
+## Held check-in items
+
+1. Return a normal item and an instruction override in the same source batch.
+2. Confirm the normal item reaches the agent. The operator notice must contain no source text or reference.
+3. Run `compozy agent instance suspicious-content <instance-id> --json` as the operator and as the agent.
+4. Compare HTTP and UDS responses. Only the operator receives the redacted preview, source reference and digest.
+5. As the agent, attempt both decisions. Expect HTTP 403 and `person_only`.
+6. Change the original source. As the operator, run `compozy agent instance suspicious-content release <instance-id> <item-id>`.
+7. Confirm the next check-in receives the stored preview once as data. A repeated release must return HTTP 409.
+8. Run `compozy agent instance suspicious-content dismiss <instance-id> <item-id>` on another held item. Confirm the agent never receives it.

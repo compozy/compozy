@@ -43,6 +43,11 @@ export function operatorNoticeText(
   switch (item.detail_source) {
     case "later_return":
       return { title: session_status_back_from_later({}, { locale }), reason: item.detail };
+    case "suspicious_content":
+      return {
+        title: m.shell_commands_held_item_title({}, { locale }),
+        reason: m.shell_commands_held_item_review({}, { locale }),
+      };
     case "heartbeat_authority_unapproved": {
       const match = /^Review the check-in authority block for (.+)\.$/u.exec(item.detail);
       if (match?.[1])

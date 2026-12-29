@@ -195,6 +195,10 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance skill-auto-approve on":  singleArgSpec(kindAgent),
 	"agent instance skill-auto-approve off": singleArgSpec(kindAgent),
 
+	"agent instance suspicious-content":         singleArgSpec(kindAgent),
+	"agent instance suspicious-content release": singleArgSpec(kindAgent),
+	"agent instance suspicious-content dismiss": singleArgSpec(kindAgent),
+
 	// Provider and provider models commands
 	"provider inspect":          singleArgSpec(kindProvider),
 	"provider auth status":      singleArgSpec(kindProvider),

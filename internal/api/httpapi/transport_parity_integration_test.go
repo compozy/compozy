@@ -18,12 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -62,6 +64,81 @@ func TestInstanceActivityTransportParity(t *testing.T) {
 		left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
 		if a.StatusCode != http.StatusNotFound || b.StatusCode != a.StatusCode || !reflect.DeepEqual(left, right) {
 			t.Fatalf("%s: HTTP %d %s, UDS %d %s", r.path, a.StatusCode, left, b.StatusCode, right)
+		}
+	}
+}
+
+func TestSuspiciousContentTransportParity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+	clients, err := harness.TransportClients()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := globaldb.OpenGlobalDB(ctx, harness.HomePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	repo := db.Instances()
+	instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+		ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}",
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/agent-instances/" + instance.ID + "/suspicious-content"
+	both := func(method, path, body string, headers map[string]string, status int, fragment string) {
+		t.Helper()
+		a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(path), []byte(body), headers)
+		b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(path), []byte(body), headers)
+		left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+		if a.StatusCode != status || b.StatusCode != status || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), fragment) {
+			t.Fatalf("%s: HTTP %d %s, UDS %d %s", path, a.StatusCode, left, b.StatusCode, right)
+		}
+	}
+	both(http.MethodGet, base, "", nil, 200, `"items":[]`)
+	both(http.MethodPost, base+"/missing/release", `{"decision":"release"}`, nil, 404, "suspicious_content_not_found")
+	for _, decision := range []string{"release", "dismiss"} {
+		var previous compozycontract.SuspiciousContentItem
+		for _, transport := range []string{"http", "uds"} {
+			held, created, err := repo.HoldContent(ctx, contentscan.Item{
+				InstanceID: instance.ID, Source: "mail", SourceRef: transport + decision, Rule: "override", ContentRedacted: "stored preview",
+			})
+			if err != nil || !created {
+				t.Fatalf("hold = %t, %v", created, err)
+			}
+			both(http.MethodGet, base, "", nil, 200, `"content_redacted":"stored preview"`)
+			path := base + "/" + held.ID + "/release"
+			body := `{"decision":"` + decision + `"}`
+			both(http.MethodPost, path, body, map[string]string{agentidentity.HeaderSessionID: "caller"}, 403, "person_only")
+			both(http.MethodPost, path, `{"decision":"release","text":"replacement"}`, nil, 422, "invalid_content_decision")
+			client, target := clients.HTTPClient, harness.HTTPURL(path)
+			if transport == "uds" {
+				client, target = clients.UDSClient, harness.UDSURL(path)
+			}
+			response := mustHTTPRequest(t, client, http.MethodPost, target, []byte(body), nil)
+			data := readAndCloseHTTPBody(t, response)
+			var result compozycontract.SuspiciousContentReleaseResponse
+			if response.StatusCode != http.StatusOK || json.Unmarshal(data, &result) != nil ||
+				result.Item.ID != held.ID || result.Item.ContentRedacted != held.ContentRedacted ||
+				result.Item.ContentDigest != held.ContentDigest || result.Item.SourceRef != held.SourceRef ||
+				(decision == "release" && result.Item.State != "released") || (decision == "dismiss" && result.Item.State != "dismissed") {
+				t.Fatalf("%s decision = %d %s", transport, response.StatusCode, data)
+			}
+			item := result.Item
+			item.ID, item.SourceRef, item.CreatedAt, item.ClearedAt = "", "", time.Time{}, nil
+			if transport == "uds" && item != previous {
+				t.Fatalf("HTTP and UDS results differ: %+v / %+v", previous, item)
+			}
+			previous = item
+			both(http.MethodPost, path, body, nil, 409, "suspicious_content_conflict")
+			both(http.MethodGet, base, "", nil, 200, `"items":[]`)
 		}
 	}
 }

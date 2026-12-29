@@ -722,8 +722,8 @@ describe("useOsAttention", () => {
     };
     notificationResponse = {
       snapshot: "snapshot",
-      total: 11,
-      needs_you: 9,
+      total: 12,
+      needs_you: 10,
       finished: 2,
       items: [
         { ...item, id: "needs", detail: "needs-attention", badge: "needs-attention" },
@@ -741,6 +741,14 @@ describe("useOsAttention", () => {
           title: "Back from Later",
           detail: "Plan — Review draft",
           detail_source: "later_return",
+        },
+        {
+          ...item,
+          id: "held",
+          kind: "operator-notice",
+          title: "Title of the daemon",
+          detail: "Text of the daemon",
+          detail_source: "suspicious_content",
         },
         {
           ...item,
@@ -819,6 +827,10 @@ describe("useOsAttention", () => {
       ),
     });
     expect(result.current.sections.needsYou[0]).toMatchObject({ reason: "Needs attention" });
+    expect(result.current.sections.needsYou[3]).toMatchObject({
+      title: "Check-in item needs review",
+      reason: "Review the held item in Needs you before you give it to the agent.",
+    });
     expect(result.current.sections.finished[0]).toMatchObject({ reason: "Done" });
     locale = "pt-BR";
     rerender();
@@ -826,6 +838,10 @@ describe("useOsAttention", () => {
       { reason: "Requer atenção" },
       { reason: "needs-attention" },
       { title: "De volta de Mais tarde", reason: "Plan — Review draft" },
+      {
+        title: "Um item do check-in precisa de revisão",
+        reason: "Revise o item retido em Precisa de você antes de entregá-lo ao agente.",
+      },
       { title: "Back from Later", reason: "Review draft" },
       { reason: expect.stringContaining("Hooks desativados · 2") },
       { reason: "Falha na execução" },

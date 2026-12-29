@@ -9,6 +9,7 @@ import (
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
+	operations = append(operations, suspiciousContentOperations()...)
 	operations = append(operations, agentInstanceDecisionOperations()...)
 	operations = append(operations, agentInstanceFollowUpOperations()...)
 	operations = append(operations, OperationSpec{
@@ -51,6 +52,18 @@ func agentInstanceOperations() []OperationSpec {
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
 			description := "Request failed"
+			if operations[i].OperationID == "releaseAgentInstanceSuspiciousContent" {
+				switch status {
+				case 403:
+					description = "Only the operator can decide (person_only)."
+				case 404:
+					description = "The instance or item does not exist (suspicious_content_not_found)."
+				case 409:
+					description = "The item is no longer on hold (suspicious_content_conflict)."
+				case 422:
+					description = "Specify release or dismiss (invalid_content_decision)."
+				}
+			}
 			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
 				description = "Another live instance occupies the same profile, agent and workspace " +
 					"(agent_instance_conflict), or activation is blocked."

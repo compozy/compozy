@@ -1334,6 +1334,14 @@ func TestAgentIdentityFlags(t *testing.T) {
 }
 
 func TestAgentInstanceLanguage(t *testing.T) {
+	t.Run("Should translate the held item headings and quote external controls", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text := suspiciousContentText([]contract.SuspiciousContentItem{{ID: "held", Source: "mail", Rule: "override", ContentRedacted: "\x1b[2J\ntext"}})
+		if !strings.Contains(text, "Fonte\tRegra") || !strings.Contains(text, `"\x1b[2J\ntext"`) {
+			t.Fatalf("held item = %q", text)
+		}
+	})
+
 	t.Run("Should localize proposal counts and dates and preserve the source name", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		until := time.Date(2027, 1, 9, 8, 0, 0, 0, time.UTC)
@@ -1451,6 +1459,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"follow-ups", []string{"follow-ups", "list", "triage", "--global"}, "ID\tDue\tType\tTitle\tState\nfup_1\t\treply\tContract\topen, last check failed: login\n"},
 		{"add follow-up", []string{"follow-ups", "add", "ainst-test", "--title", "Call the bank", "--due", "2027-01-05T10:00"}, "ID\tDue\tType\tTitle\tState\nfup_2\t\tcommitment\tCall the bank\topen\n"},
 		{"automatic memory", []string{"auto-memory", "off", "ainst-test"}, "Automatic memory is off for triage.\n"},
+		{"held content", []string{"suspicious-content", "ainst-test"}, "ID\tSource\tRule\tRedacted text\nheld-1\t\"mail\"\t\"override\"\t\"note\\nline\"\n"},
+		{"release content", []string{"suspicious-content", "release", "ainst-test", "held-1"}, "Item released for the next check-in.\n"},
+		{"dismiss content", []string{"suspicious-content", "dismiss", "ainst-test", "held-1"}, "Item discarded.\n"},
 		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\n"},
 		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"kinds\":[]}\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
@@ -1570,6 +1581,20 @@ func TestAgentInstanceCommands(t *testing.T) {
 						body = `{"follow_up":{"id":"fup_2","kind":"commitment","title":"Call the bank","state":"open"}}`
 					default:
 						t.Errorf("unexpected follow-up method %s", r.Method)
+					}
+				case "/api/agent-instances/ainst-test/suspicious-content":
+					if r.Method != http.MethodGet {
+						t.Errorf("list held items: %s", r.Method)
+					}
+					body = `{"items":[{"id":"held-1","source":"mail","rule":"override","content_redacted":"note\nline"}]}`
+				case "/api/agent-instances/ainst-test/suspicious-content/held-1/release":
+					var request contract.SuspiciousContentReleaseRequest
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || r.Method != http.MethodPost || request.Decision != tc.args[1] {
+						t.Errorf("held content decision = %+v, error = %v", request, err)
+					}
+					body = `{"item":{"state":"released"}}`
+					if request.Decision == "dismiss" {
+						body = `{"item":{"state":"dismissed"}}`
 					}
 				case "/api/agent-instances/ainst-test/proposal-kinds":
 					if r.Method != http.MethodGet {
@@ -1754,6 +1779,23 @@ func TestAgentInstanceCommands(t *testing.T) {
 		)
 		if err == nil || !strings.Contains(err.Error(), "proposal_disposition_operator_only") {
 			t.Fatalf("release error = %v", err)
+		}
+	})
+	t.Run("Should refuse held content changes from agent sessions before contacting the daemon", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, nil)
+		deps.getenv = func(key string) string {
+			if key == agentidentity.EnvSessionID {
+				return "caller"
+			}
+			return ""
+		}
+		deps.newClient = func(ClientTarget) (DaemonClient, error) { t.Fatal("unexpected client"); return nil, nil }
+		for _, decision := range []string{"release", "dismiss"} {
+			_, _, err := executeRootCommand(t, deps, "agent", "instance", "suspicious-content", decision, "ainst-test", "held-1")
+			if err == nil || !strings.Contains(err.Error(), "person_only") {
+				t.Fatalf("%s: %v", decision, err)
+			}
 		}
 	})
 	t.Run("Should refuse a pick from an agent session before calling the daemon", func(t *testing.T) {
