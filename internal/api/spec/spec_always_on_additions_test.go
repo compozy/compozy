@@ -22,7 +22,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{
 		"#/components/schemas/ToolApprovalStatusResponse",
 		[]string{
-            "workspace_id",
+			"workspace_id",
 			"approval_id",
 			"instance_id",
 			"session_id",

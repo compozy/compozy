@@ -3498,8 +3498,12 @@ func TestGlobalDBAutomationTargetFilter(t *testing.T) {
 		if _, err := db.CreateTrigger(ctx, loopTrigger); err != nil {
 			t.Fatal(err)
 		}
-		owned, err := db.ListTriggers(ctx, TriggerListQuery{ReadScope: automationAllProfiles, AgentName: trigger.AgentName, Limit: 1})
-		if err != nil || owned.Total != 1 || owned.HasMore || len(owned.Triggers) != 1 || owned.Triggers[0].AgentName != trigger.AgentName {
+		owned, err := db.ListTriggers(
+			ctx,
+			TriggerListQuery{ReadScope: automationAllProfiles, AgentName: trigger.AgentName, Limit: 1},
+		)
+		if err != nil || owned.Total != 1 || owned.HasMore || len(owned.Triggers) != 1 ||
+			owned.Triggers[0].AgentName != trigger.AgentName {
 			t.Fatalf("agent trigger page: %+v, %v", owned, err)
 		}
 		for _, target := range []string{"agent", "task", "loop"} {

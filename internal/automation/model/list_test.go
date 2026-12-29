@@ -297,7 +297,8 @@ func TestAutomationListTarget(t *testing.T) {
 		triggers[0].AgentName = "other"
 		query := TriggerListQuery{AgentName: "reviewer", Limit: 1}
 		page, err := BuildTriggerListPage(triggers, query)
-		if err != nil || page.Total != 2 || len(page.Triggers) != 1 || page.Triggers[0].ID != "second" || !page.HasMore {
+		if err != nil || page.Total != 2 || len(page.Triggers) != 1 || page.Triggers[0].ID != "second" ||
+			!page.HasMore {
 			t.Fatalf("trigger page=%+v err=%v", page, err)
 		}
 		query.AgentName = "other"

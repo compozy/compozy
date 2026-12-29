@@ -12,7 +12,12 @@ const (
 
 // The handler verifies the owner and the held origin before it returns a request or accepts a decision.
 var mobileHeldActions = []MobileOperation{
-	{Method: http.MethodGet, Route: mobileApprovals, Fields: []string{}, Query: []string{"state", "session_id", "instance_id"}},
+	{
+		Method: http.MethodGet,
+		Route:  mobileApprovals,
+		Fields: []string{},
+		Query:  []string{"state", "session_id", "instance_id"},
+	},
 	{Method: http.MethodGet, Route: mobileApprovals + "/:id", Fields: []string{}, Query: []string{}},
 	{Method: http.MethodPost, Route: mobileApprovals + "/:id/resolve", Fields: []string{"decision", "edits", "note"}},
 	{Method: http.MethodGet, Route: mobileOperationsByOwner, Fields: []string{}, Query: []string{"state"}},

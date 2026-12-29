@@ -37,9 +37,14 @@ type mobileOperationStore struct {
 	proof          operations.Proof
 }
 
-func (s *mobileOperationStore) ListMobileUncertain(_ context.Context, profile, id string) ([]operations.Operation, error) {
+func (s *mobileOperationStore) ListMobileUncertain(
+	_ context.Context,
+	profile, id string,
+) ([]operations.Operation, error) {
 	s.profile, s.owner = profile, id
-	return []operations.Operation{{ID: "op", State: operations.Uncertain, InstanceID: "own", WorkspaceID: "ws", SessionID: "parent"}}, nil
+	return []operations.Operation{
+		{ID: "op", State: operations.Uncertain, InstanceID: "own", WorkspaceID: "ws", SessionID: "parent"},
+	}, nil
 }
 
 func (s *mobileOperationStore) Resolve(_ context.Context, id string, p operations.Proof) error {
@@ -61,7 +66,11 @@ func TestPhoneActionAuthorization(t *testing.T) {
 	coordinator := &heldCoordinatorStub{}
 	repo := &mobileOperationStore{}
 	h := newCmdPaletteHandlers(nil, coordinator)
-	h.AgentInstances = &core.AgentInstanceAPI{Operations: repo, Store: mobileActionOwner{instance: owner}, Authority: agentinstance.Authority{Callers: instanceAPIInputs{instance: owner}}}
+	h.AgentInstances = &core.AgentInstanceAPI{
+		Operations: repo,
+		Store:      mobileActionOwner{instance: owner},
+		Authority:  agentinstance.Authority{Callers: instanceAPIInputs{instance: owner}},
+	}
 	router := gin.New()
 	router.GET("/approvals", h.ListPendingToolApprovals)
 	router.GET("/approvals/:id", h.GetPendingToolApproval)
@@ -85,8 +94,16 @@ func TestPhoneActionAuthorization(t *testing.T) {
 		}
 		return response.Body.String()
 	}
-	held := tools.ApprovalStatus{ApprovalID: "approval", ApprovalStatus: tools.ApprovalPending, SessionID: "parent", InstanceID: "own",
-		ProfileID: store.DefaultProfileID, WorkspaceID: "ws", Origin: tools.ApprovalOriginHostedTool, Args: json.RawMessage(`{"subject":"Report"}`)}
+	held := tools.ApprovalStatus{
+		ApprovalID:     "approval",
+		ApprovalStatus: tools.ApprovalPending,
+		SessionID:      "parent",
+		InstanceID:     "own",
+		ProfileID:      store.DefaultProfileID,
+		WorkspaceID:    "ws",
+		Origin:         tools.ApprovalOriginHostedTool,
+		Args:           json.RawMessage(`{"subject":"Report"}`),
+	}
 	for _, change := range []func(*tools.ApprovalStatus){
 		func(s *tools.ApprovalStatus) { s.Origin = tools.ApprovalOriginPalette },
 		func(s *tools.ApprovalStatus) { s.Origin = tools.ApprovalOriginComponent },
@@ -108,7 +125,13 @@ func TestPhoneActionAuthorization(t *testing.T) {
 	}
 	coordinator.status = held
 	request("/approvals/approval/resolve", `{"decision":"approved"}`, "agent", 403)
-	if list := request("/approvals", "", "", 200); !strings.Contains(list, `"workspace_id":"ws"`) || !strings.Contains(list, "Report") {
+	if list := request(
+		"/approvals",
+		"",
+		"",
+		200,
+	); !strings.Contains(list, `"workspace_id":"ws"`) ||
+		!strings.Contains(list, "Report") {
 		t.Fatal(list)
 	}
 	coordinator.status.Origin = tools.ApprovalOriginProviderRequest
@@ -121,7 +144,13 @@ func TestPhoneActionAuthorization(t *testing.T) {
 	request(all, "", "agent", 403)
 	request(all+"&profile=other", "", "", 403)
 	request("/agents/@all/operations?state=confirmed", "", "", 403)
-	if list := request(all, "", "", 200); !strings.Contains(list, `"workspace_id":"ws"`) || repo.profile != store.DefaultProfileID || repo.owner != "" {
+	if list := request(
+		all,
+		"",
+		"",
+		200,
+	); !strings.Contains(list, `"workspace_id":"ws"`) || repo.profile != store.DefaultProfileID ||
+		repo.owner != "" {
 		t.Fatal(list)
 	}
 	request("/agents/own/operations?state=uncertain", "", "", 200)

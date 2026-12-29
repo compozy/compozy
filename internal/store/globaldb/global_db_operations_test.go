@@ -173,7 +173,16 @@ func TestMobileUncertainOperations(t *testing.T) {
 	repo := db.Operations()
 	create := func(key, instanceID, sessionID string) string {
 		t.Helper()
-		op, err := repo.Prepare(ctx, operations.Operation{InstanceID: instanceID, SessionID: sessionID, ToolID: "send", EffectDigest: key, RequestKey: key})
+		op, err := repo.Prepare(
+			ctx,
+			operations.Operation{
+				InstanceID:   instanceID,
+				SessionID:    sessionID,
+				ToolID:       "send",
+				EffectDigest: key,
+				RequestKey:   key,
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +199,8 @@ func TestMobileUncertainOperations(t *testing.T) {
 	mismatch := create("mismatch", second.ID, first.MainSessionID)
 	orphan := create("missing", first.ID, first.MainSessionID)
 	// Simulate an approval that no longer exists after the send.
-	if _, err := db.DB().ExecContext(ctx, "UPDATE external_operations SET approval_id='missing-approval' WHERE id=?", orphan); err != nil {
+	if _, err := db.DB().
+		ExecContext(ctx, "UPDATE external_operations SET approval_id='missing-approval' WHERE id=?", orphan); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := repo.ListMobileUncertain(ctx, first.ProfileID, "")
@@ -208,12 +218,20 @@ func TestMobileUncertainOperations(t *testing.T) {
 	for _, tc := range []struct{ id, instance, profile string }{
 		{own, first.ID, "other-profile"}, {own, second.ID, first.ProfileID}, {mismatch, second.ID, second.ProfileID},
 	} {
-		err := repo.Resolve(ctx, tc.id, operations.Proof{MobileProfileID: tc.profile, InstanceID: tc.instance, Person: true, Sent: true})
+		err := repo.Resolve(
+			ctx,
+			tc.id,
+			operations.Proof{MobileProfileID: tc.profile, InstanceID: tc.instance, Person: true, Sent: true},
+		)
 		if !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("foreign resolution = %v", err)
 		}
 	}
-	if err := repo.Resolve(ctx, own, operations.Proof{MobileProfileID: first.ProfileID, InstanceID: first.ID, Person: true, Sent: false}); err != nil {
+	if err := repo.Resolve(
+		ctx,
+		own,
+		operations.Proof{MobileProfileID: first.ProfileID, InstanceID: first.ID, Person: true, Sent: false},
+	); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = repo.ListMobileUncertain(ctx, first.ProfileID, first.ID)

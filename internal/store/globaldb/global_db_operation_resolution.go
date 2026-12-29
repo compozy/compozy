@@ -171,8 +171,14 @@ func (g *OperationRepo) Resolve(ctx context.Context, id string, p operations.Pro
 }
 
 // ListMobileUncertain returns only unresolved effects with a live owner in the selected profile.
-func (g *OperationRepo) ListMobileUncertain(ctx context.Context, profileID, instanceID string) ([]operations.Operation, error) {
-	rows, err := g.readQueries.ListMobileUncertainOperations(ctx, sqlcgen.ListMobileUncertainOperationsParams{ProfileID: profileID, InstanceID: instanceID})
+func (g *OperationRepo) ListMobileUncertain(
+	ctx context.Context,
+	profileID, instanceID string,
+) ([]operations.Operation, error) {
+	rows, err := g.readQueries.ListMobileUncertainOperations(
+		ctx,
+		sqlcgen.ListMobileUncertainOperationsParams{ProfileID: profileID, InstanceID: instanceID},
+	)
 	if err != nil {
 		return nil, err
 	}

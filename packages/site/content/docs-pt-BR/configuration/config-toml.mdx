@@ -2574,12 +2574,12 @@ enabled = true      # false: o computador não envia notificações a nenhum cel
 preview = "full"    # "full": título da sessão e pedido; "title": só o título da sessão; "none": sem texto
 ```
 
-| Campo     | Tipo   | Padrão   | Validação                 | Ciclo de vida |
-| --------- | ------ | -------- | ------------------------- | ------------- |
-| `enabled` | bool   | `true`   | —                         | Imediato      |
-| `preview` | string | `"full"` | `full`, `title` ou `none` | Imediato      |
-| `reminder_delays` | string[] | `["15m", "4h"]` | Até duas durações positivas em ordem crescente. Use `[]` para desativar os lembretes. | Imediato |
-| `quiet_hours` | string | `"22:00-08:00"` | Horários locais diferentes no formato `HH:MM-HH:MM`. Use `""` para desativar. | Imediato |
+| Campo             | Tipo     | Padrão          | Validação                                                                             | Ciclo de vida |
+| ----------------- | -------- | --------------- | ------------------------------------------------------------------------------------- | ------------- |
+| `enabled`         | bool     | `true`          | —                                                                                     | Imediato      |
+| `preview`         | string   | `"full"`        | `full`, `title` ou `none`                                                             | Imediato      |
+| `reminder_delays` | string[] | `["15m", "4h"]` | Até duas durações positivas em ordem crescente. Use `[]` para desativar os lembretes. | Imediato      |
+| `quiet_hours`     | string   | `"22:00-08:00"` | Horários locais diferentes no formato `HH:MM-HH:MM`. Use `""` para desativar.         | Imediato      |
 
 - `enabled` ativa ou desativa as notificações deste computador para celulares. Com `false`, nenhum
   evento sai do computador e `compozy remote push test` retorna `push_disabled`.
@@ -2650,9 +2650,9 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                                                         |
 | `max_active_instances`     | `10`        | Positivo                                                                          |
 | `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                                                        |
-| `monthly_token_limit` | `0` | Limite mensal de tokens para todos os agentes do perfil. Zero desativa o limite. |
-| `monthly_usd_limit` | `0` | Limite mensal em USD para todos os agentes do perfil. Zero desativa o limite. |
-| `routine_suggestions` | `true` | Sugere agendamentos para pedidos repetidos. O operador cria o agendamento. |
+| `monthly_token_limit`      | `0`         | Limite mensal de tokens para todos os agentes do perfil. Zero desativa o limite.  |
+| `monthly_usd_limit`        | `0`         | Limite mensal em USD para todos os agentes do perfil. Zero desativa o limite.     |
+| `routine_suggestions`      | `true`      | Sugere agendamentos para pedidos repetidos. O operador cria o agendamento.        |
 | `delivery_check`           | `true`      | Verifica a entrega no fim do turno principal                                      |
 | `repeat_limit`             | `4`         | De 2 a 20. Use `0` para desativar                                                 |
 | `hold_timeout`             | `"72h"`     | Somente para novas ações pendentes. Solicitações abertas mantêm o prazo original. |

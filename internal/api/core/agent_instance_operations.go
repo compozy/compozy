@@ -23,9 +23,19 @@ type OperationStore interface {
 var ErrOperationState = errors.New("invalid operation state")
 
 func externalOperation(o operations.Operation) contract.ExternalOperation {
-	payload := contract.ExternalOperation{WorkspaceID: o.WorkspaceID, ID: o.ID, InstanceID: o.InstanceID, SessionID: o.SessionID, ToolID: o.ToolID,
-		ApprovalID: o.ApprovalID, State: string(o.State), ReadTool: o.ReadTool, CreatedAt: o.CreatedAt,
-		Target: diagnostics.RedactAndBound(o.Target, 256), Content: diagnostics.RedactAndBound(o.Content, 160)}
+	payload := contract.ExternalOperation{
+		WorkspaceID: o.WorkspaceID,
+		ID:          o.ID,
+		InstanceID:  o.InstanceID,
+		SessionID:   o.SessionID,
+		ToolID:      o.ToolID,
+		ApprovalID:  o.ApprovalID,
+		State:       string(o.State),
+		ReadTool:    o.ReadTool,
+		CreatedAt:   o.CreatedAt,
+		Target:      diagnostics.RedactAndBound(o.Target, 256),
+		Content:     diagnostics.RedactAndBound(o.Content, 160),
+	}
 	if !o.SentAt.IsZero() {
 		payload.SentAt = &o.SentAt
 	}

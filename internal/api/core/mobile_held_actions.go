@@ -35,8 +35,11 @@ func (h *BaseHandlers) mobileApprovalVisible(ctx context.Context, status tools.A
 	if !MobileRequest(ctx) {
 		return true
 	}
-	if !status.Origin.Held() || status.ProfileID != store.DefaultProfileID || status.SessionID == "" || status.InstanceID == "" ||
-		h.AgentInstances == nil || h.AgentInstances.Store == nil || h.AgentInstances.Authority.Callers == nil {
+	if !status.Origin.Held() || status.ProfileID != store.DefaultProfileID || status.SessionID == "" ||
+		status.InstanceID == "" ||
+		h.AgentInstances == nil ||
+		h.AgentInstances.Store == nil ||
+		h.AgentInstances.Authority.Callers == nil {
 		return false
 	}
 	owner, err := h.AgentInstances.Authority.Callers.InstanceCaller(ctx, status.SessionID)
@@ -44,7 +47,8 @@ func (h *BaseHandlers) mobileApprovalVisible(ctx context.Context, status tools.A
 		return false
 	}
 	instance, err := h.AgentInstances.Store.Get(ctx, status.InstanceID)
-	return err == nil && instance.ID == status.InstanceID && instance.ProfileID == status.ProfileID && instance.ArchivedAt == nil
+	return err == nil && instance.ID == status.InstanceID && instance.ProfileID == status.ProfileID &&
+		instance.ArchivedAt == nil
 }
 
 type mobileOperationReader interface {
