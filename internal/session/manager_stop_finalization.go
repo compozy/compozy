@@ -26,6 +26,7 @@ func (m *Manager) finalizeObservedStop(
 	waitErr error,
 ) error {
 	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		m.abandonUnclaimedFinalization(observed, err)
 		return err
 	}
 	owned, err := m.claimOrWaitObservedFinalization(ctx, session, observed)

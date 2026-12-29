@@ -1220,22 +1220,24 @@ func restartPromptUntilProcessExit(t *testing.T) func(*fakeProcess, acp.PromptRe
 	t.Helper()
 	return func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 		stream := make(chan acp.AgentEvent)
-		closeStream := sync.OnceFunc(func() { close(stream) })
-		t.Cleanup(closeStream)
-		closeRestartPromptWhenProcessExits(t, proc, closeStream)
+		closeRestartPromptWhenProcessExits(t, proc, func() { close(stream) })
 		return stream, nil
 	}
 }
 
 func closeRestartPromptWhenProcessExits(t *testing.T, proc *fakeProcess, closeStream func()) {
 	t.Helper()
+	done := make(chan struct{})
+	testDone := t.Context().Done()
 	go func() {
+		defer close(done)
 		select {
 		case <-proc.done:
-			closeStream()
-		case <-t.Context().Done():
+		case <-testDone:
 		}
+		closeStream()
 	}()
+	t.Cleanup(func() { <-done })
 }
 
 func (d *fakeDriver) Prompt(

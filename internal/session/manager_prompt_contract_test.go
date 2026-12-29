@@ -1313,8 +1313,9 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		}
 	})
 
-	// Owner: session stop finalization. A prompt inside a pre-record hook owns its recorder.
-	t.Run("Should retain an interrupted turn when the recorder drain expires", func(t *testing.T) {
+	// Invariant: a stop that began before shutdown releases its observation if prompt drain expires.
+	// Owner: session stop finalization. The prompt owns its recorder until it drains.
+	t.Run("Should retain an interrupted turn and release stop waiters when the drain expires", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
 		entered, hold := make(chan struct{}), make(chan struct{})
@@ -1348,16 +1349,27 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		h.manager.BeginDaemonShutdown(true)
-		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
-			t.Fatal(err)
+		h.driver.mu.Lock()
+		h.driver.stopHook = func(proc *fakeProcess) error {
+			// The stop has registered its observation by the time it signals the provider.
+			h.manager.BeginDaemonShutdown(true)
+			proc.exit()
+			return nil
 		}
+		h.driver.mu.Unlock()
 		cause, detail := DaemonShutdownStopCause(true)
 		if err := h.manager.StopWithCause(ctx, sess.ID, cause, detail); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("stop while the recorder is in use = %v, want deadline", err)
 		}
 		if sess.recorderHandle() == nil {
 			t.Fatal("stop released the recorder with a prompt write pending")
+		}
+		waited, err := h.manager.waitForSessionFinalization(ctx, sess.ID)
+		if waited || err != nil {
+			t.Fatalf("wait for abandoned stop observation = %t, %v, want no wait", waited, err)
+		}
+		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+			t.Fatal(err)
 		}
 		source <- acp.AgentEvent{
 			Type: acp.EventTypeError, Error: "ACP connection closed",

@@ -424,7 +424,6 @@ func TestResumeInterruptedSession(t *testing.T) {
 			}
 			source := make(chan acp.AgentEvent)
 			closeSource := sync.OnceFunc(func() { close(source) })
-			t.Cleanup(closeSource)
 			h.driver.promptHook = func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				closeRestartPromptWhenProcessExits(t, proc, closeSource)
 				return source, nil
