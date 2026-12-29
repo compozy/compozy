@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -868,6 +869,7 @@ func TestTriagePromptApprovedAction(t *testing.T) {
 }
 
 func TestTriageDispatcher(t *testing.T) {
+	// The dispatcher preserves the triage result while the sweep completes cleanup.
 	for _, tc := range []struct{ primaryFailure, stopFailure bool }{
 		{}, {primaryFailure: true}, {stopFailure: true},
 	} {
@@ -880,17 +882,23 @@ func TestTriageDispatcher(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cleanupFailure := errors.New("archive unavailable")
+			var cleanupFailure error = context.DeadlineExceeded
+			if tc.stopFailure || tc.primaryFailure {
+				cleanupFailure = errors.New("archive unavailable")
+			}
 			if tc.primaryFailure {
 				cleanupFailure = errors.Join(cleanupFailure, context.DeadlineExceeded)
 			}
 			fault := &triageArchiveFault{failure: cleanupFailure}
 			fault.fail.Store(!tc.stopFailure)
+			logs := &mentionLogSink{}
 			dh := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
 				fault.GlobalDB = db
 				return WithSessionCatalog(fault)
 			}, func(*globaldb.GlobalDB) Option {
 				return WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: 5 * time.Millisecond})
+			}, func(*globaldb.GlobalDB) Option {
+				return WithLogger(slog.New(slog.NewJSONHandler(logs, nil)))
 			})
 			h := dh.harness
 			if tc.stopFailure {
@@ -947,6 +955,14 @@ func TestTriageDispatcher(t *testing.T) {
 			if err != nil || info.ArchivedAt != nil {
 				t.Fatalf("pending cleanup=%+v error=%v", info, err)
 			}
+			message, level := "The triage sweep will retry session cleanup", "WARN"
+			if tc.primaryFailure || tc.stopFailure {
+				message, level = "triage session cleanup failed", "ERROR"
+			}
+			if entry := logs.record(t, message); entry["level"] != level ||
+				!strings.Contains(fmt.Sprint(entry["error"]), cleanupFailure.Error()) {
+				t.Fatalf("cleanup log = %v, want %s with %v", entry, level, cleanupFailure)
+			}
 			if tc.stopFailure {
 				if info.State != StateStopping {
 					t.Fatalf("unverified state=%s", info.State)
@@ -970,7 +986,9 @@ func TestTriageDispatcher(t *testing.T) {
 				t.Fatal("triage provider was not stopped")
 			}
 
-			dh.restartManager(t)
+			if tc.primaryFailure || tc.stopFailure {
+				dh.restartManager(t)
+			}
 			if err := dh.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
 				t.Fatal(err)
 			}
@@ -986,6 +1004,52 @@ func TestTriageDispatcher(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should skip archive until the stop settles in the catalog", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		entered, unblock := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(unblock) })
+		fault := &triageArchiveFault{beforeStoppedUpdate: sync.OnceFunc(func() {
+			close(entered)
+			<-unblock
+		})}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			fault.GlobalDB = db
+			return WithSessionCatalog(fault)
+		}).harness
+		defer release()
+		target, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeTriage,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.RequestStop(ctx, target.ID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		cutoff := target.Info().CreatedAt.Add(-time.Hour)
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if got := fault.archiveAttempts.Load(); got != 0 {
+			t.Fatalf("archive attempts while stop settles = %d, want 0", got)
+		}
+		release()
+		if _, err := h.manager.AwaitStopped(ctx, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := h.manager.Status(ctx, target.ID); err != nil || info.ArchivedAt == nil {
+			t.Fatalf("triage after settlement = %+v, %v, want archived", info, err)
+		}
+	})
 
 	t.Run("Should discard failed triage starts without durable artifacts", func(t *testing.T) {
 		t.Parallel()
@@ -2389,8 +2453,10 @@ func TestDraftInstructionsPolicy(t *testing.T) {
 
 type triageArchiveFault struct {
 	*globaldb.GlobalDB
-	failure error
-	fail    atomic.Bool
+	failure             error
+	fail                atomic.Bool
+	archiveAttempts     atomic.Int32
+	beforeStoppedUpdate func()
 }
 
 var _ store.SessionArchiveStore = (*triageArchiveFault)(nil)
@@ -2400,10 +2466,20 @@ func (f *triageArchiveFault) SetSessionArchived(
 	workspaceID, sessionID string,
 	archived bool,
 ) (store.SessionInfo, error) {
+	if archived {
+		f.archiveAttempts.Add(1)
+	}
 	if archived && f.fail.CompareAndSwap(true, false) {
 		return store.SessionInfo{}, f.failure
 	}
 	return f.GlobalDB.SetSessionArchived(ctx, workspaceID, sessionID, archived)
+}
+
+func (f *triageArchiveFault) UpdateSessionState(ctx context.Context, update store.SessionStateUpdate) error {
+	if f.beforeStoppedUpdate != nil && update.State == string(StateStopped) {
+		f.beforeStoppedUpdate()
+	}
+	return f.GlobalDB.UpdateSessionState(ctx, update)
 }
 
 func TestSessionApprovalAuthority(t *testing.T) {

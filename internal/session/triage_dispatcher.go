@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -80,10 +81,18 @@ func (d *TriageDispatcher) Dispatch(
 	// Cleanup cannot invalidate a completed triage result.
 	defer func() {
 		cleanupErr := d.cleanup(ctx, child.ID, target.Instance.WorkspaceID, err == nil && outcome.Result == "quiet")
-		if cleanupErr != nil {
-			d.Manager.sessionLogger(child).
-				Error("triage session cleanup failed", "instance_id", target.Instance.ID, "error", cleanupErr)
+		if cleanupErr == nil || triageSessionGone(cleanupErr) {
+			return
 		}
+		child.mu.Lock()
+		child.triageCleanupPending = true
+		child.mu.Unlock()
+		logger := d.Manager.sessionLogger(child).With("instance_id", target.Instance.ID, "error", cleanupErr)
+		if retryableLifecycleStoreError(cleanupErr) {
+			logger.Warn("The triage sweep will retry session cleanup")
+			return
+		}
+		logger.Error("triage session cleanup failed")
 	}()
 
 	if err := bind(child.ID); err != nil {
@@ -152,6 +161,10 @@ func (d *TriageDispatcher) cleanup(ctx context.Context, id, workspaceID string, 
 func (m *Manager) SweepTriageSessions(ctx context.Context, cutoff time.Time) error {
 	infos, err := m.listTriageInventory(ctx)
 	if err != nil {
+		if retryableLifecycleStoreError(err) {
+			m.logger.WarnContext(ctx, "The triage sweep will retry the inventory read", "error", err)
+			return nil
+		}
 		return err
 	}
 	var failures []error
@@ -159,34 +172,82 @@ func (m *Manager) SweepTriageSessions(ctx context.Context, cutoff time.Time) err
 		if info.Type != SessionTypeTriage {
 			continue
 		}
-		if info.State == StateStopping {
-			stopErr := m.RequestStop(ctx, info.ID, CauseUserRequested)
-			if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) {
-				failures = append(failures, fmt.Errorf("retry triage stop %s: %w", info.ID, stopErr))
-			}
+		err := m.sweepTriageSession(ctx, info, cutoff)
+		if err == nil || triageSessionGone(err) {
 			continue
 		}
-		if info.State != StateStopped {
+		if retryableLifecycleStoreError(err) {
+			m.logger.WarnContext(
+				ctx,
+				"The triage sweep will retry session cleanup",
+				"session_id",
+				info.ID,
+				"error",
+				err,
+			)
 			continue
 		}
-		if err := m.populateCatalogMetadata(ctx, info); err != nil {
-			failures = append(failures, err)
-			continue
-		}
-		if info.ArchivedAt == nil {
-			if _, err := m.Archive(ctx, info.WorkspaceID, info.ID); err != nil {
-				failures = append(failures, fmt.Errorf("retry triage archive %s: %w", info.ID, err))
-			}
-			continue
-		}
-		if info.ArchivedAt.After(cutoff) {
-			continue
-		}
-		if err := m.Delete(ctx, info.ID); err != nil && !errors.Is(err, ErrSessionNotFound) {
-			failures = append(failures, fmt.Errorf("delete expired triage %s: %w", info.ID, err))
-		}
+		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
+}
+
+func (m *Manager) sweepTriageSession(ctx context.Context, info *Info, cutoff time.Time) error {
+	state, retryStop, stopping := m.triageSweepStopState(info)
+	if stopping {
+		return nil
+	}
+	if retryStop || state == StateStopping {
+		budget := max(defaultLifecycleTimeout, TerminationBudget(m.stopConfig))
+		stopCtx, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		if err := m.Stop(stopCtx, info.ID); err != nil {
+			return fmt.Errorf("retry triage stop %s: %w", info.ID, err)
+		}
+		// The next sweep reads the completed stop and its current archive state.
+		return nil
+	}
+	if state != StateStopped {
+		return nil
+	}
+	if err := m.populateCatalogMetadata(ctx, info); err != nil {
+		return err
+	}
+	if info.ArchivedAt == nil {
+		if _, err := m.Archive(ctx, info.WorkspaceID, info.ID); err != nil {
+			return fmt.Errorf("retry triage archive %s: %w", info.ID, err)
+		}
+		return nil
+	}
+	if !info.ArchivedAt.After(cutoff) {
+		if err := m.Delete(ctx, info.ID); err != nil {
+			return fmt.Errorf("delete expired triage %s: %w", info.ID, err)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) triageSweepStopState(info *Info) (state State, retry, inProgress bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	run := m.stopRuns[info.ID]
+	if m.finalizing[info.ID] != nil || (run != nil && !signalClosed(run.done)) {
+		return info.State, false, true
+	}
+	state = info.State
+	retry = m.hasPendingStopSettlementLocked(info.ID)
+	if active := m.sessions[info.ID]; active != nil {
+		active.mu.RLock()
+		defer active.mu.RUnlock()
+		state = active.State
+		// Stop can fail before it records the stopping state.
+		retry = retry || (state == StateActive && active.triageCleanupPending)
+	}
+	return state, retry, false
+}
+
+func triageSessionGone(err error) bool {
+	return errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound)
 }
 
 func waitTriageEvents(ctx context.Context, events <-chan acp.AgentEvent) (int64, error) {

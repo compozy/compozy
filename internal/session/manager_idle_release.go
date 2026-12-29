@@ -127,7 +127,8 @@ func (s *Session) detachIdleRuntime(progress time.Time, now time.Time) *runtimeR
 func (s *Session) reattachIdleRuntime(release *runtimeRelease) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.State != StateActive || s.runtimeRelease != release || s.process != nil || s.isPromptingLocked() {
+	if s.State != StateActive || s.runtimeRelease != release || s.process != nil || s.isPromptingLocked() ||
+		isProcessDone(release.process) {
 		return false
 	}
 	s.process = release.process
@@ -212,9 +213,9 @@ func (m *Manager) stopReleasedRuntime(session *Session, release *runtimeRelease)
 	if !session.clearReleasedRuntimeIdentity(release) {
 		return nil
 	}
-	ctx, cancel := m.lifecycleCleanupContext()
-	defer cancel()
-	return m.persistSessionLifecycleState(ctx, session, false)
+	return m.retryLifecycleStoreWrite(func(ctx context.Context) error {
+		return m.persistSessionLifecycleState(ctx, session, false)
+	})
 }
 
 // waitRuntimeRelease blocks a rebind until the released process exit is verified. A

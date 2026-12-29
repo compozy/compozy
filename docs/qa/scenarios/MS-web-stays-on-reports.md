@@ -293,6 +293,9 @@ before finalizing its occurrence. After `wake_event_retention`, supervision dele
 archived triage while retaining recent triage and ordinary archived sessions.
 The owning Manager regression cases are in `TestTriageDispatcher`; include restart
 and retention in the trailing live-provider QA walk.
+Delay the catalog write after `session.stopped`. The sweep must skip the session until the stop completes.
+Force a cleanup deadline to expire. Confirm a later sweep archives the session and the retry logs a warning.
+Force a permanent cleanup failure. Confirm the daemon logs the cause at error level.
 
 Provider command delivery: with pending reports, send an advertised provider
 command such as `/compact keep decisions` in queue mode. The provider receives

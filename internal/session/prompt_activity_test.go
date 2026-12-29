@@ -1759,6 +1759,15 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		if stops, _ := driverCounts(h); stops != 0 {
 			t.Fatalf("driver stop calls = %d, want the kept runtime untouched", stops)
 		}
+		proc := target.processHandle()
+		events, err := h.manager.Prompt(t.Context(), target.ID, "next")
+		if err != nil {
+			t.Fatalf("Prompt() after release rollback: %v", err)
+		}
+		drainPromptEvents(t, events)
+		if proc == nil || target.processHandle() != proc {
+			t.Fatal("prompt did not use the retained runtime")
+		}
 	})
 	t.Run("Should block the rebind until a failed release stop verifies the old process exit", func(t *testing.T) {
 		h, target, clock, advance := idleReleaseHarness(t, nil)
