@@ -89,7 +89,8 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 		}
 		for i := range calls {
 			call := &calls[i]
-			if call.Permissions != compozyconfig.PermissionModeDenyAll || !call.InputOnly || len(call.MCPServers) != 0 ||
+			if call.Permissions != compozyconfig.PermissionModeDenyAll || !call.InputOnly ||
+				len(call.MCPServers) != 0 ||
 				call.SystemPrompt != "" ||
 				call.ResumeSessionID != "" ||
 				call.ProfileID != store.DefaultProfileID ||

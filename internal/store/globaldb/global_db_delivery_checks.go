@@ -105,7 +105,8 @@ func enqueueCorrection(
 	if err := validateCallerOwnedQueueIdentity(req); err != nil {
 		return empty, err
 	}
-	if req.OwnerKind != store.SessionInputOwnerSynthetic || req.HumanIngress || req.OriginClass != store.SessionInputOriginClassSynthetic ||
+	if req.OwnerKind != store.SessionInputOwnerSynthetic || req.HumanIngress ||
+		req.OriginClass != store.SessionInputOriginClassSynthetic ||
 		req.MessageID != t.After.CorrectionID() ||
 		req.MessageID != t.After.CorrectionMessageID ||
 		req.SessionID != t.After.CorrectionSessionID ||

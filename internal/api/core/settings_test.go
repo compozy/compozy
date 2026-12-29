@@ -5886,7 +5886,8 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 					}, nil
 				},
 				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
-					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" || req.AlwaysOn == nil ||
+					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" ||
+						req.AlwaysOn == nil ||
 						req.AlwaysOn.Config.AutoAcceptPerDay == nil ||
 						*req.AlwaysOn.Config.AutoAcceptPerDay != 0 ||
 						req.AlwaysOn.Config.MaxProposals != nil ||
