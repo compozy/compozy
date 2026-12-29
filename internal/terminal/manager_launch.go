@@ -85,14 +85,14 @@ func (m *Service) launchTerminal(
 // startTerminalProcess keeps open and exec launches on the same actor-bound priority policy.
 func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec ProcSpec) (Proc, error) {
 	spec.Logger = m.logger
-	if actor.Kind == ActorKindAgent {
+	if actor.IsAgent() {
 		spec.Niceness = m.agentNiceness
 	}
 	proc, err := m.pty.Start(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
-	if actor.Kind == ActorKindAgent {
+	if actor.IsAgent() {
 		subprocess.ApplyLaunchNiceness(m.logger, proc.ProcessGroupID(), m.agentNiceness)
 	}
 	return proc, nil

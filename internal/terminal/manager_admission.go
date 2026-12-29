@@ -61,7 +61,7 @@ func (m *Service) reserveAdmission(ctx context.Context, request OpenRequest, set
 func (m *Service) admitExec(ctx context.Context, request ExecRequest, settings Settings) (func(), error) {
 	admission := OpenRequest{WS: request.WS, Actor: request.Actor}
 	reserve := m.reserveHiddenExec
-	if request.Visible {
+	if request.publishOnStart() {
 		reserve = m.reserveAdmission
 	}
 	release, err := reserve(ctx, admission, settings)

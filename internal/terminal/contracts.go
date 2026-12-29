@@ -41,18 +41,36 @@ const (
 	SignalKILL Signal = "KILL"
 	SignalHUP  Signal = "HUP"
 
-	ActorKindHuman  ActorKind = "human"
-	ActorKindAgent  ActorKind = "agent"
-	ActorKindSystem ActorKind = "system"
+	ActorKindHuman       ActorKind = "human"
+	ActorKindAgent       ActorKind = "agent"
+	ActorKindRemoteAgent ActorKind = "remote_agent"
+	ActorKindSystem      ActorKind = "system"
 )
 
+// ActorSource identifies the local run when its terminal is in another scope.
+type ActorSource struct {
+	WorkspaceID string
+	ProfileID   string
+}
+
+type RemoteOwner struct {
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
 type Actor struct {
-	Kind       ActorKind `json:"kind"`
-	ID         string    `json:"id"`
-	ProfileID  string    `json:"profile_id"`
-	SessionID  string    `json:"session_id,omitempty"`
-	RunID      string    `json:"run_id,omitempty"`
-	Generation int64     `json:"generation,omitzero"`
+	Source     *ActorSource `json:"-"`
+	SenderKey  string       `json:"-"`
+	Remote     RemoteOwner  `json:"-"`
+	Kind       ActorKind    `json:"kind"`
+	ID         string       `json:"id"`
+	ProfileID  string       `json:"profile_id"`
+	SessionID  string       `json:"session_id,omitempty"`
+	RunID      string       `json:"run_id,omitempty"`
+	Generation int64        `json:"generation,omitzero"`
 }
 
 type Capabilities struct {
@@ -126,7 +144,9 @@ type RunRef struct {
 
 // Owner names the session that opened a terminal. It outlives the run.
 type Owner struct {
-	SessionID string `json:"session_id"`
+	senderKey string
+	Remote    *RemoteOwner `json:"remote,omitempty"`
+	SessionID string       `json:"session_id"`
 	// HomeSessionID is the topmost parent session. It equals SessionID when there is no parent.
 	HomeSessionID string    `json:"home_session_id"`
 	OpenedBy      ActorKind `json:"opened_by"`

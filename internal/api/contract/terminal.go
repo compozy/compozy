@@ -101,8 +101,10 @@ func TerminalExitPayloadFromDomain(exit *terminalpkg.Exit) *TerminalExitPayload 
 }
 
 type TerminalCommandActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
+	ComputerID   string            `json:"computer_id,omitempty"`
+	ComputerName string            `json:"computer_name,omitempty"`
+	Kind         TerminalActorKind `json:"kind"`
+	ID           string            `json:"id"`
 }
 
 type TerminalCommandRowPayload struct {
@@ -132,7 +134,8 @@ func TerminalCommandRowPayloadFromDomain(row terminalpkg.CommandRow, profileName
 		TerminalID:  terminalIDFromDomain(row.TerminalID),
 		ProfileID:   row.ProfileID,
 		ProfileName: profileName,
-		Actor:       TerminalCommandActorPayload{Kind: TerminalActorKind(row.Actor.Kind), ID: row.Actor.ID},
+		Actor: TerminalCommandActorPayload{Kind: TerminalActorKind(row.Actor.Kind), ID: row.Actor.ID,
+			ComputerID: row.Actor.Remote.ComputerID, ComputerName: row.Actor.Remote.ComputerName},
 		Command:     row.Command,
 		ArgvDigest:  row.ArgvDigest,
 		Cwd:         row.Cwd,
@@ -157,6 +160,7 @@ func TerminalCommandRowFromPayload(row TerminalCommandRowPayload) terminalpkg.Co
 		ProfileName: row.ProfileName,
 		Actor: terminalpkg.Actor{
 			Kind:      terminalpkg.ActorKind(row.Actor.Kind),
+			Remote:    terminalpkg.RemoteOwner{ComputerID: row.Actor.ComputerID, ComputerName: row.Actor.ComputerName},
 			ID:        row.Actor.ID,
 			ProfileID: row.ProfileID,
 		},

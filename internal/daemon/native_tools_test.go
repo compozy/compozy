@@ -172,7 +172,10 @@ func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
 	}
 	limit := 1
 	input := terminalListInput{Scope: "session", State: "running", Limit: &limit}
-	rows, omitted := input.selectTerminals(items, "mine")
+	rows, omitted := input.selectTerminals(
+		items,
+		terminalpkg.Actor{Kind: terminalpkg.ActorKindAgent, SessionID: "mine"},
+	)
 	if len(rows) != 1 || rows[0].ID != "first" || omitted != (terminalListOmissions{Scope: 2, State: 1, Limit: 1}) {
 		t.Fatalf("rows = %+v, omissions = %+v", rows, omitted)
 	}
@@ -189,7 +192,10 @@ func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
 		bytes.Contains(compact.Structured, []byte("extra")) {
 		t.Fatalf("compact title = %s", compact.Structured)
 	}
-	all, counts := (terminalListInput{Scope: "project", State: "all"}).selectTerminals(items, "mine")
+	all, counts := (terminalListInput{Scope: "project", State: "all"}).selectTerminals(
+		items,
+		terminalpkg.Actor{Kind: terminalpkg.ActorKindAgent, SessionID: "mine"},
+	)
 	if !reflect.DeepEqual(all, items) || counts != (terminalListOmissions{}) {
 		t.Fatalf("full list = %+v, omissions = %+v", all, counts)
 	}
@@ -291,6 +297,180 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		})
 	}
 
+	t.Run("Should authorize a terminal ID in its workspace before reading output", func(t *testing.T) {
+		t.Parallel()
+		h := &terminalNativeHandleStub{
+			info: terminalpkg.Info{ID: "term-aaaaaaaaaaaa", WS: "workspace-b", ProfileID: scope.ProfileID},
+			read: &terminalpkg.ReadResult{Content: "remote bytes", Untrusted: true},
+		}
+		m := &terminalNativeManagerStub{handle: h}
+		policy := &recordingNativeWorkspaceAccessPolicy{}
+		local := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Terminals: func() terminalpkg.Manager { return m }, WorkspaceAccess: policy,
+			Sessions: &apitest.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID:                id,
+						State:             session.StateActive,
+						ProfileID:         scope.ProfileID,
+						WorkspaceID:       scope.WorkspaceID,
+						AgentName:         scope.AgentName,
+						RuntimeGeneration: scope.Generation,
+					}, nil
+				},
+				ActivePromptRunFn: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{
+						SessionID:   id,
+						WorkspaceID: scope.WorkspaceID,
+						ProfileID:   scope.ProfileID,
+						RunID:       scope.RunID,
+						Generation:  scope.Generation,
+					}, nil
+				},
+			},
+		}}
+		req := toolspkg.CallRequest{
+			ToolID:     toolspkg.ToolIDTerminalRead,
+			SessionID:  scope.SessionID,
+			RunID:      scope.RunID,
+			Generation: scope.Generation,
+			Input:      json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","view":"tail"}`),
+		}
+		_, err := local.terminalRead(t.Context(), scope, req)
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		if h.screenCalls != 0 || policy.last.Target.WorkspaceID != "workspace-b" ||
+			policy.last.Actor.WorkspaceID != scope.WorkspaceID {
+			t.Fatalf("read before authorization or wrong target: %+v", policy.last)
+		}
+		policy.decision.Allowed = true
+		result, err := local.terminalRead(t.Context(), scope, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte("remote bytes"))
+	})
+	t.Run("Should keep the live source run when the destination changes", func(t *testing.T) {
+		t.Parallel()
+		dest := &terminalNativeManagerStub{}
+		local := &daemonNativeTools{
+			deps: &daemonNativeToolsDeps{
+				Terminals: func() terminalpkg.Manager { return dest },
+				Sessions:  adapter.deps.Sessions,
+			},
+		}
+		result, err := local.terminalExec(t.Context(), scope, toolspkg.CallRequest{
+			ToolID:          toolspkg.ToolIDTerminalExec,
+			SessionID:       scope.SessionID,
+			RunID:           scope.RunID,
+			Generation:      scope.Generation,
+			ApprovalGranted: true,
+			Input:           json.RawMessage(`{"workspace":"workspace-b","command":"pwd"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"workspace_id":"workspace-b"`))
+		received := dest.execRequest
+		if received.WS != "workspace-b" || received.Actor.RunScope(received.WS).WorkspaceID != scope.WorkspaceID ||
+			received.Actor.SessionID != scope.SessionID {
+			t.Fatalf("incorrect run or destination: %+v", received)
+		}
+	})
+	t.Run("Should use a verified sender without a local run and reject remote credentials", func(t *testing.T) {
+		t.Parallel()
+		dest := &terminalNativeManagerStub{
+			handle: &terminalNativeHandleStub{
+				info: terminalpkg.Info{ID: "term-aaaaaaaaaaaa", WS: "workspace-b", ProfileID: "profile-a"},
+			},
+		}
+		remote := &daemonNativeTools{
+			deps: &daemonNativeToolsDeps{Terminals: func() terminalpkg.Manager { return dest }},
+		}
+		caller := &toolspkg.RemoteCaller{
+			Kind:        "computer",
+			ComputerID:  "cmp-a",
+			DeviceID:    "device-a",
+			DisplayName: "Studio",
+			AgentName:   "builder",
+			SessionID:   "source",
+			Title:       "Build",
+		}
+		target := toolspkg.Scope{
+			Operator:     true,
+			ProfileID:    "profile-a",
+			WorkspaceID:  "workspace-b",
+			RemoteCaller: caller,
+		}
+		req := toolspkg.CallRequest{
+			ToolID:          toolspkg.ToolIDTerminalExec,
+			ApprovalGranted: true,
+			Input:           json.RawMessage(`{"command":"pwd"}`),
+		}
+		_, err := remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, toolspkg.ErrorCodeInvalidInput)
+		req.Input = json.RawMessage(
+			`{"workspace":"workspace-b","command":"pwd","credentials":[{"ref":"op://Agents/Demo/key","env":"KEY"}]}`,
+		)
+		_, err = remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, "credential_remote_unsupported")
+		req.Input = json.RawMessage(`{"workspace":"workspace-b","command":"rm","args":["-rf","/"]}`)
+		_, err = remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, toolspkg.ErrorCodeDenied)
+		req.Input = json.RawMessage(`{"workspace":"workspace-b","command":"pwd"}`)
+		if _, err = remote.terminalExec(t.Context(), target, req); err != nil {
+			t.Fatal(err)
+		}
+		a := dest.execRequest.Actor
+		if dest.execCalls != 1 || a.Kind != terminalpkg.ActorKindRemoteAgent || a.ID != caller.AgentName ||
+			a.SenderKey != caller.SenderKey() ||
+			a.SessionID != "" ||
+			a.Remote.ComputerID != caller.ComputerID ||
+			a.Remote.Title != caller.Title {
+			t.Fatalf("incorrect remote identity: %+v", a)
+		}
+		dest.handle = &terminalNativeHandleStub{
+			info: terminalpkg.Info{
+				ID:        "term-aaaaaaaaaaaa",
+				WS:        "workspace-b",
+				ProfileID: "profile-a",
+				State:     "running",
+				Owner:     &terminalpkg.Owner{OpenedBy: a.Kind, Remote: &a.Remote},
+			},
+		}
+		for _, view := range []toolspkg.ResultView{toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
+			result, err := remote.terminalList(
+				t.Context(),
+				target,
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDTerminalList,
+					View:   view,
+					Input:  json.RawMessage(`{"workspace":"workspace-b","scope":"project"}`),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"computer_name":"Studio"`))
+			if bytes.Contains(result.Structured, []byte(caller.DeviceID)) ||
+				bytes.Contains(result.Structured, []byte(a.SenderKey)) {
+				t.Fatal("terminal list disclosed internal identity")
+			}
+		}
+		caller.Kind, caller.ComputerID, caller.DisplayName = "device", "", "Phone"
+		if _, err := remote.terminalOpen(
+			t.Context(),
+			target,
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDTerminalOpen,
+				Input:  json.RawMessage(`{"workspace":"workspace-b"}`),
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if got := dest.openRequest.Actor.Remote; got != (terminalpkg.RemoteOwner{ComputerName: "Phone"}) {
+			t.Fatalf("device identity = %+v", got)
+		}
+	})
 	t.Run("Should deny terminal lists without an active session even for project scope", func(t *testing.T) {
 		operator := toolspkg.Scope{WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, Operator: true}
 		for _, input := range []string{`{}`, `{"scope":"session"}`, `{"scope":"project","state":"all"}`} {
@@ -363,7 +543,7 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 					AgentName: candidateScope.AgentName,
 				}
 				_, _, _, contextErr := (&daemonNativeTools{deps: &deps}).nativeTerminalContext(
-					t.Context(), candidateScope, request,
+					t.Context(), candidateScope, request, nativeTerminalTarget{},
 				)
 				mapped := terminalToolError(request.ToolID, contextErr)
 				toolErr, ok := errors.AsType[*toolspkg.ToolError](mapped)
@@ -937,6 +1117,14 @@ type terminalNativeManagerStub struct {
 	execRequest terminalpkg.ExecRequest
 	openRequest terminalpkg.OpenRequest
 	execCalls   int
+}
+
+func (m *terminalNativeManagerStub) TerminalWorkspace(profileID string, id terminalpkg.ID) (string, bool) {
+	if m.handle == nil {
+		return "", false
+	}
+	info := m.handle.Info()
+	return info.WS, info.ProfileID == profileID && info.ID == id
 }
 
 func (m *terminalNativeManagerStub) Open(

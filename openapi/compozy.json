@@ -57564,6 +57564,12 @@
       },
       "TerminalCommandActorPayload": {
         "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -152975,7 +152981,9 @@
             "schema": {
               "enum": [
                 "human",
-                "agent"
+                "agent",
+                "remote_agent",
+                "system"
               ],
               "type": "string"
             }

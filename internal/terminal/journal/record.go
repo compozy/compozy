@@ -28,6 +28,7 @@ func (s *Service) Record(ctx context.Context, workspaceID string, row terminalpk
 	err = db.InsertTerminalCommand(ctx, workspacedb.TerminalCommandWrite{
 		ID: row.ID, TerminalID: terminalIDString(row.TerminalID), ProfileID: row.ProfileID,
 		ActorKind: string(row.Actor.Kind), ActorID: row.Actor.ID,
+		ActorComputerID: row.Actor.Remote.ComputerID, ActorComputerName: row.Actor.Remote.ComputerName,
 		SessionID: optionalString(row.Actor.SessionID), RunID: optionalString(row.Actor.RunID),
 		Command: scrubCommand(row.Command), ArgvDigest: row.ArgvDigest, Cwd: row.Cwd,
 		StartedAt: row.StartedAt.UnixMilli(), DurationMs: row.DurationMs,

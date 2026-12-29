@@ -208,6 +208,43 @@ func TestService(t *testing.T) {
 		}
 	})
 
+	t.Run("Should filter remote commands and retain only the public computer identity", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		service, ws := newJournalTestService(ctx, t)
+		scope := store.ReadScope{ProfileID: "profile-a"}
+		remote := terminalpkg.RemoteOwner{ComputerID: "studio", ComputerName: "Studio"}
+		for _, kind := range []terminalpkg.ActorKind{terminalpkg.ActorKindAgent, terminalpkg.ActorKindRemoteAgent} {
+			actor := terminalpkg.Actor{Kind: kind, ID: "agent", ProfileID: scope.ProfileID}
+			if kind == terminalpkg.ActorKindRemoteAgent {
+				actor.Remote = remote
+				actor.SenderKey = "cmp:studio/session"
+			}
+			row := terminalpkg.CommandRow{
+				ID:         string(kind),
+				ProfileID:  scope.ProfileID,
+				Actor:      actor,
+				Command:    "pwd",
+				Cwd:        "/workspace",
+				StartedAt:  time.UnixMilli(100),
+				ExitCause:  "exited",
+				DetectedBy: "exact",
+				Approval:   "allowlisted",
+			}
+			if err := service.Record(ctx, ws, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page, err := service.Query(ctx, ws, scope, terminalpkg.Query{Actor: "remote_agent"})
+		if err != nil || len(page.Entries) != 1 {
+			t.Fatalf("remote commands = %+v, %v", page, err)
+		}
+		if actor := page.Entries[0].Actor; actor.Remote != remote || actor.SenderKey != "" ||
+			actor.Kind != terminalpkg.ActorKindRemoteAgent ||
+			actor.ID != "agent" {
+			t.Fatalf("stored actor = %+v", actor)
+		}
+	})
 	t.Run("Should append exact rows with secret scrubbing and recording linkage", func(t *testing.T) {
 		t.Parallel()
 

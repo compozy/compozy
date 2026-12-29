@@ -196,7 +196,14 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 			t.Fatal("GET terminal journal operation is missing")
 		}
 		entry := propertySchema(t, jsonResponseSchema(t, journal.Get, http.StatusOK), "entries").Items.Value
-		assertEnumValues(t, propertySchema(t, propertySchema(t, entry, "actor"), "kind"), "human", "agent", "system")
+		assertEnumValues(
+			t,
+			propertySchema(t, propertySchema(t, entry, "actor"), "kind"),
+			"human",
+			"agent",
+			"remote_agent",
+			"system",
+		)
 		assertEnumValues(t, propertySchema(t, entry, "exit_cause"), "exited", "signaled", "unknown")
 		assertEnumValues(t, propertySchema(t, entry, "signal"), "INT", "TERM", "KILL", "HUP")
 		assertEnumValues(t, propertySchema(t, entry, "detected_by"), "exact", "marker", "idle")

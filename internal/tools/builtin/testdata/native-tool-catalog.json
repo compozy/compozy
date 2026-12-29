@@ -4747,8 +4747,8 @@
     "read_only": false,
     "destructive": true,
     "open_world": true,
-    "input_schema_digest": "2182d33c16c5e7c10c1c35b64a802b0981187b5eb3291a8984eb881c71c0a6e4",
-    "output_schema_digest": "e294842c37dee12bcf6ace47925aeed7fc3dc6e8f03bec49b8155787d9b1a434",
+    "input_schema_digest": "aaad7491556ecc432f639d433f04c7e3ef47609025f391036b550b64b1e220e6",
+    "output_schema_digest": "d46df312d9cabbf87c32f49c04ea0a926827112ec0259b5728d99866262ab720",
     "result_contract": "single",
     "single_result_reason": "content",
     "required_capabilities": [
@@ -4765,11 +4765,11 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "d568e31996d4360e5021eff9d3484fd7781fc7f5d1a3c5ceed03a43e6f882e90",
-    "output_schema_digest": "f0615469aa627cba3819193d4a70f5ca931a401c9f264e8f4d63057cc08480d0",
+    "input_schema_digest": "6697e9013262296c1022189060787da810ec1552c6252c7f5379aa07534817ce",
+    "output_schema_digest": "a88f6cd55c3b87913fc10ee6293e5fafafbd0fb40aa832fecb60e3ac5cdf94ef",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "f0615469aa627cba3819193d4a70f5ca931a401c9f264e8f4d63057cc08480d0",
-    "full_output_schema_digest": "811062667b4a754fd9591ccb8c5ee2d615d64173ab5bc9a5a3ecf3c78c7e75e8",
+    "compact_output_schema_digest": "a88f6cd55c3b87913fc10ee6293e5fafafbd0fb40aa832fecb60e3ac5cdf94ef",
+    "full_output_schema_digest": "007a2ee52e997c12daeb80c5b67a1e82e47b5dbb95ed625202788811eb1acf18",
     "required_capabilities": [
       "terminal.observe"
     ]
@@ -4784,7 +4784,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": true,
-    "input_schema_digest": "c476f8ce6b31988d9129f3451e1e729adb11069fd21a6354cc8b372a10f1c495",
+    "input_schema_digest": "d024181dd24b570c1a2c9bd9d362de5fb5a646c05a9099069924548be0532c94",
     "output_schema_digest": "8a18967993509b4b659c19c1dc4d9cec5d41d66c96132839ba43b376f0bfc4b5",
     "result_contract": "single",
     "single_result_reason": "minimal",

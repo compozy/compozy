@@ -39,6 +39,9 @@ func terminalContextFromDomain(info terminalpkg.Info) (*TerminalOwnerPayload, *T
 			SessionID: info.Owner.SessionID, HomeSessionID: info.Owner.HomeSessionID,
 			OpenedBy: TerminalActorKind(info.Owner.OpenedBy),
 		}
+		if remote := info.Owner.Remote; remote != nil {
+			owner.Remote = new(TerminalRemoteOwnerPayload(*remote))
+		}
 	}
 	var foreground *TerminalForegroundPayload
 	if info.Foreground != nil {

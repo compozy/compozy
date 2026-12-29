@@ -47,6 +47,8 @@ CREATE TABLE terminal_commands (
 	output_bytes INTEGER NOT NULL,
 	truncated INTEGER NOT NULL,
 	recording_id TEXT,
+	actor_computer_id TEXT NOT NULL DEFAULT '',
+	actor_computer_name TEXT NOT NULL DEFAULT '',
 	FOREIGN KEY (recording_id) REFERENCES terminal_recordings (id)
 );
 

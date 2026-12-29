@@ -27210,6 +27210,8 @@ export interface components {
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
     TerminalCommandActorPayload: {
+      computer_id?: string;
+      computer_name?: string;
       id: string;
       /** @enum {string} */
       kind: "human" | "agent" | "remote_agent" | "system";
@@ -89161,7 +89163,7 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Filter by actor kind */
-        actor?: "human" | "agent";
+        actor?: "human" | "agent" | "remote_agent" | "system";
         /** @description Filter by relative duration */
         since?: string;
         /** @description Only failed commands */

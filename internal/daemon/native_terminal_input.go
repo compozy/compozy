@@ -26,6 +26,7 @@ func (fields *terminalBindings) UnmarshalJSON(data []byte) error {
 }
 
 type terminalExecInput struct {
+	Workspace   string                  `json:"workspace,omitempty"`
 	Credentials terminalBindings        `json:"credentials,omitempty"`
 	Worktree    string                  `json:"worktree,omitempty"`
 	Command     string                  `json:"command"`
@@ -38,12 +39,13 @@ type terminalExecInput struct {
 }
 
 type terminalOpenInput struct {
-	Worktree string `json:"worktree,omitempty"`
-	Cwd      string `json:"cwd,omitempty"`
-	Shell    string `json:"shell,omitempty"`
-	Cols     uint16 `json:"cols,omitzero"`
-	Rows     uint16 `json:"rows,omitzero"`
-	Title    string `json:"title"`
+	Workspace string `json:"workspace,omitempty"`
+	Worktree  string `json:"worktree,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Shell     string `json:"shell,omitempty"`
+	Cols      uint16 `json:"cols,omitzero"`
+	Rows      uint16 `json:"rows,omitzero"`
+	Title     string `json:"title"`
 }
 
 type terminalIDInput struct {

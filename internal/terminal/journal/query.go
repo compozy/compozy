@@ -110,7 +110,7 @@ func (s *Service) queryStatement(
 	cursor pageCursor,
 	limit int,
 ) (string, []any, error) {
-	const selectColumns = `SELECT id, terminal_id, profile_id, actor_kind, actor_id, session_id, run_id,
+	const selectColumns = `SELECT id, terminal_id, profile_id, actor_kind, actor_id, actor_computer_id, actor_computer_name, session_id, run_id,
 command, argv_digest, cwd, started_at, duration_ms, exit_code, exit_signal, exit_cause,
 detected_by, approval, output_bytes, truncated, recording_id FROM terminal_commands`
 	conditions := []string{"1 = 1"}
@@ -164,9 +164,28 @@ func scanCommandRow(scanner rowScanner) (terminalpkg.CommandRow, error) {
 	var actorKind string
 	var truncated int64
 	err := scanner.Scan(
-		&row.ID, &terminalID, &row.ProfileID, &actorKind, &row.Actor.ID, &sessionID, &runID,
-		&row.Command, &argvDigest, &row.Cwd, &startedAt, &duration, &exitCode, &exitSignal,
-		&row.ExitCause, &row.DetectedBy, &row.Approval, &row.OutputBytes, &truncated, &recordingID,
+		&row.ID,
+		&terminalID,
+		&row.ProfileID,
+		&actorKind,
+		&row.Actor.ID,
+		&row.Actor.Remote.ComputerID,
+		&row.Actor.Remote.ComputerName,
+		&sessionID,
+		&runID,
+		&row.Command,
+		&argvDigest,
+		&row.Cwd,
+		&startedAt,
+		&duration,
+		&exitCode,
+		&exitSignal,
+		&row.ExitCause,
+		&row.DetectedBy,
+		&row.Approval,
+		&row.OutputBytes,
+		&truncated,
+		&recordingID,
 	)
 	if err != nil {
 		return terminalpkg.CommandRow{}, fmt.Errorf("terminal journal: scan command: %w", err)

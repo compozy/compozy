@@ -15812,6 +15812,8 @@ export type TerminalCloseRequest = {
 };
 
 export type TerminalCommandActorPayload = {
+  computer_id?: string;
+  computer_name?: string;
   id: string;
   kind: "human" | "agent" | "remote_agent" | "system";
 };
@@ -61479,7 +61481,7 @@ export type QueryTerminalJournalData = {
     /**
      * Filter by actor kind
      */
-    actor?: "human" | "agent";
+    actor?: "human" | "agent" | "remote_agent" | "system";
     /**
      * Filter by relative duration
      */

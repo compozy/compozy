@@ -24,6 +24,11 @@ const (
 	execCaptureReaders = 2
 )
 
+// Remote commands need a catalog entry even when a pipe exits before the first yield.
+func (r ExecRequest) publishOnStart() bool {
+	return r.Visible || r.Actor.Kind == ActorKindRemoteAgent
+}
+
 type execRun struct {
 	item             *session
 	key              terminalKey
@@ -100,7 +105,7 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	run.producer, producer = producer, nil
 	defer run.releaseUnpublishedEnvironment()
-	if request.Visible {
+	if request.publishOnStart() {
 		if err := m.publishExec(ctx, run, request); err != nil {
 			run.producer.Release()
 			run.producer = nil
@@ -133,14 +138,14 @@ func (m *Service) awaitExecResult(
 			return nil, journalErr
 		}
 		result, resultErr := m.execResult(ctx, run, request)
-		if !request.Visible {
+		if !request.publishOnStart() {
 			if closeErr := run.item.proc.Close(); closeErr != nil {
 				resultErr = errors.Join(resultErr, fmt.Errorf("terminal: close completed exec: %w", closeErr))
 			}
 		}
 		return result, resultErr
 	case <-timer.C:
-		if !request.Visible {
+		if !request.publishOnStart() {
 			if err := m.publishExec(ctx, run, request); err != nil {
 				run.settlePublication()
 				return nil, cleanupExecRun(ctx, run, err)
@@ -153,13 +158,17 @@ func (m *Service) awaitExecResult(
 		}, nil
 	case <-ctx.Done():
 		run.settlePublication()
+		// The target owns a published remote terminal even if the sender disconnects before yield.
+		if request.Actor.Kind == ActorKindRemoteAgent {
+			return nil, context.Cause(ctx)
+		}
 		return nil, cleanupExecRun(ctx, run, context.Cause(ctx))
 	}
 }
 
 func (m *Service) startExecLifecycle(run *execRun, request ExecRequest, argv []string) {
 	run.lifecycleStarted = true
-	if request.Visible {
+	if request.publishOnStart() {
 		run.producer.MarkRegistered()
 		run.item.beforeExitPublish = func(ctx context.Context, info Info) error {
 			defer close(run.journalFinished)
@@ -174,7 +183,7 @@ func (m *Service) startExecLifecycle(run *execRun, request ExecRequest, argv []s
 }
 
 func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv []string) (ExecRequest, error) {
-	if request.Actor.Kind != ActorKindAgent {
+	if !request.Actor.IsAgent() {
 		return request, nil
 	}
 	classification := ClassifyArgv(argv, nil)
@@ -394,7 +403,7 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	run.registered.Store(true)
 	m.untrackUnpublishedExec(run)
 	info := run.item.Info()
-	if !request.Visible {
+	if !request.publishOnStart() {
 		m.logExecOverLimit(&info, run.item.settings(ctx))
 	}
 	m.events.Notify(ctx, Event{

@@ -129,8 +129,10 @@ type TerminalCloseRequest struct {
 
 // TerminalCommandActorPayload is a daemon API value.
 type TerminalCommandActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
+	ComputerID   string            `json:"computer_id,omitempty"`
+	ComputerName string            `json:"computer_name,omitempty"`
+	Kind         TerminalActorKind `json:"kind"`
+	ID           string            `json:"id"`
 }
 
 // TerminalCommandApproval is a daemon API value.
@@ -444,6 +446,3 @@ type TerminalSpillPayload struct {
 	ArtifactID string `json:"artifact_id"`
 	Bytes      int64  `json:"bytes"`
 }
-
-// TerminalState is a daemon API value.
-type TerminalState string

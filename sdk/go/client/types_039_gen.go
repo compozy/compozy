@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// TerminalState is a daemon API value.
+type TerminalState string
+
 // TerminalWaitRequest is a daemon API value.
 type TerminalWaitRequest struct {
 	Until     string `json:"until"`

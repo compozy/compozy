@@ -1610,7 +1610,7 @@
     "Managed worktree ID or name in this workspace": "ID ou nome da worktree gerenciada neste workspace",
     "Return control while a longer command continues": "Devolver o controle enquanto um comando demorado continua",
     "Filter by terminal id": "Filtrar por ID do terminal",
-    "Filter by human or agent": "Filtrar por human ou agent",
+    "Filter by human, agent, remote_agent or system": "Filtrar por human, agent, remote_agent ou system",
     "Continue from the previous page": "Continuar a partir da página anterior",
     "Show only failed commands": "Mostrar apenas comandos que falharam",
     "Maximum journal rows": "Máximo de linhas do histórico",
