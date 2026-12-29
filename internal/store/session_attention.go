@@ -90,6 +90,9 @@ type SessionAttention struct {
 	// FailureSeenAt records when the operator marked a stopped session's failure as
 	// seen; the failure then leaves Needs you until the session changes state or fails again.
 	FailureSeenAt *time.Time
+
+	// DelegationFailureUnseen reports a failed delegation that the operator can dismiss.
+	DelegationFailureUnseen bool
 }
 
 // CloneSessionAttention returns an isolated copy of an optional attention projection.
@@ -397,6 +400,9 @@ func (r PendingInteractionTransition) Validate() error {
 	return nil
 }
 
+// SessionAttentionOutcomeUnchanged records a write that left the current occurrence unchanged.
+const SessionAttentionOutcomeUnchanged = "unchanged"
+
 // SessionAttentionCommit reports one committed canonical attention mutation.
 type SessionAttentionCommit struct {
 	Before      SessionAttention
@@ -433,6 +439,8 @@ type SessionAttentionStore interface {
 	HasPermissionOccurrence(ctx context.Context, sessionID, requestID, turnID string, createdAt time.Time) (bool, error)
 	MarkSessionSettled(ctx context.Context, sessionID string, seen bool, at time.Time) (SessionAttentionCommit, error)
 	MarkSessionSeen(ctx context.Context, sessionID string, at time.Time) (SessionAttentionCommit, error)
+	// RaiseDelegationFailure restores the alert after a later turn fails on a delegated child.
+	RaiseDelegationFailure(ctx context.Context, sessionID string) (SessionAttentionCommit, error)
 	// MarkSessionEndedEarly records the early-stopped turn; an empty turn id clears it.
 	MarkSessionEndedEarly(ctx context.Context, sessionID string, turnID string) (SessionAttentionCommit, error)
 	// DismissSessionAttention marks the operator-dismissible Needs you sources as seen
@@ -444,35 +452,6 @@ type SessionAttentionStore interface {
 		fence SessionAttentionFence,
 		at time.Time,
 	) (SessionAttentionCommit, error)
-}
-
-// ErrSessionAttentionChanged rejects a dismissal whose observed occurrence was replaced.
-var ErrSessionAttentionChanged = errors.New("store: session attention changed")
-
-// AttentionTarget captures the ownership and occurrence of a batch member.
-type AttentionTarget struct {
-	ID, WorkspaceID, ProfileID         string
-	AttentionRevision, BlockerRevision int64
-	SupervisionCutoff                  uint64
-}
-
-// SessionAttentionFence identifies the failure, turn and blocker revisions the caller saw.
-type SessionAttentionFence struct {
-	Owner               *AttentionTarget
-	BlockerRevision     int64
-	AcknowledgeBlockers bool
-	FailureIdentity     string
-	AttentionRevision   int64
-	EndedEarlyTurnID    string
-}
-
-// Fence returns the occurrence fence of this attention projection.
-func (a SessionAttention) Fence() SessionAttentionFence {
-	return SessionAttentionFence{BlockerRevision: a.BlockerRevision,
-		FailureIdentity:   a.FailureIdentity,
-		AttentionRevision: a.AttentionRevision,
-		EndedEarlyTurnID:  a.EndedEarlyTurnID,
-	}
 }
 
 // ValidPendingInteractionKind reports whether kind belongs to the durable vocabulary.

@@ -44,6 +44,7 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 		WakeMessageID:      subagentStringPointer(row.WakeMessageID),
 		AcknowledgedTurnID: row.AcknowledgedTurnID,
 	}
+	out.DelegationFailureSeen = row.FailureSeenAt.Valid
 	out.Usage = subagentUsage(row.UsageTotalTokens, row.UsageToolUses)
 	if err := hydrateSubagentMetadata(row, &out); err != nil {
 		return out, err

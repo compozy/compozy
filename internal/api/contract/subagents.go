@@ -41,7 +41,7 @@ type SubagentPayload struct {
 	ParentTurnID         string                   `json:"parent_turn_id"`
 	ArchivedAt           *time.Time               `json:"archived_at"`
 	AttentionDismissible bool                     `json:"attention_dismissible,omitzero"`
-	// FailureSeen reports that the operator marked the child session's failure as seen.
+	// FailureSeen reports that the operator marked the failure as seen.
 	FailureSeen              bool    `json:"failure_seen,omitzero"`
 	AttentionAcknowledgeable bool    `json:"attention_acknowledgeable,omitzero"`
 	AttentionAcknowledged    bool    `json:"attention_acknowledged,omitzero"`

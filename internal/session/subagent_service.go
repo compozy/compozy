@@ -353,15 +353,17 @@ func (s *subagentService) enrichSubagentPageAttention(ctx context.Context, page 
 	}
 	for i := range page.Items {
 		row := &page.Items[i]
+		var child *Info
 		if row.ChildSessionID != nil {
-			snapshot := subagentChildFields(row, infos[*row.ChildSessionID])
-			fields := page.ChildFields[row.ID]
-			fields.AttentionDismissible = snapshot.AttentionDismissible
-			fields.AttentionAcknowledged = snapshot.AttentionAcknowledged
-			fields.AttentionAcknowledgeable = snapshot.AttentionAcknowledgeable
-			fields.FailureSeen = snapshot.FailureSeen
-			page.ChildFields[row.ID] = fields
+			child = infos[*row.ChildSessionID]
 		}
+		snapshot := subagentChildFields(row, child)
+		fields := page.ChildFields[row.ID]
+		fields.AttentionDismissible = snapshot.AttentionDismissible
+		fields.AttentionAcknowledged = snapshot.AttentionAcknowledged
+		fields.AttentionAcknowledgeable = snapshot.AttentionAcknowledgeable
+		fields.FailureSeen = snapshot.FailureSeen
+		page.ChildFields[row.ID] = fields
 	}
 	return nil
 }

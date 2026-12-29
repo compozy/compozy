@@ -63,10 +63,14 @@ func (m *Manager) recordTurnFailed(ctx context.Context, target *Session, turn se
 	}
 	info := target.Info()
 	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
-	// Subagents and daemon-owned sessions report through their own result. A session that stops keeps the
-	// reason of its stop.
-	if info.State != StateActive || info.VerdictOnly || lineage.SpawnRole == store.SubagentSpawnRole ||
-		IsInternalSpawnRole(lineage.SpawnRole) {
+	if lineage.SpawnRole == store.SubagentSpawnRole {
+		if info.State == StateActive && !turn.stopping {
+			m.raiseDelegationFailure(ctx, info)
+		}
+		return
+	}
+	// Daemon-owned sessions report through their result. A stopped session keeps its stop reason.
+	if info.State != StateActive || info.VerdictOnly || IsInternalSpawnRole(lineage.SpawnRole) {
 		return
 	}
 	switch normalizeSessionType(info.Type) {
@@ -78,6 +82,19 @@ func (m *Manager) recordTurnFailed(ctx context.Context, target *Session, turn se
 	m.presenceMu.Unlock()
 	if !watched {
 		m.setEndedEarly(ctx, target, store.FailedTurnMark(turn.id))
+	}
+}
+
+func (m *Manager) raiseDelegationFailure(ctx context.Context, info *Info) {
+	commit, err := m.commitAttention(ctx, info.ID, func() (store.SessionAttentionCommit, error) {
+		return m.attentionStore.RaiseDelegationFailure(ctx, info.ID)
+	})
+	if err != nil {
+		m.logSubagentError(err)
+		return
+	}
+	if commit.Outcome == "delegation-failed" {
+		m.publishSubagentChildFields(ctx, info)
 	}
 }
 

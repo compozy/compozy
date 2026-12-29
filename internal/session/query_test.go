@@ -9155,7 +9155,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		after.AttentionRevision++
 		eventCtx, cancelEvent := context.WithCancel(t.Context())
 		cancelEvent()
-		h.manager.publishAttentionEdge(eventCtx, before, after)
+		h.manager.publishAttentionEdge(eventCtx, before, after, false)
 		// UT-080
 		for _, subscriber := range []<-chan CatalogEvent{first, second} {
 			count := 0

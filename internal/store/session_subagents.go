@@ -161,9 +161,10 @@ type SubagentUsage struct {
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
 	// PriorSubagentID is admission-only provenance; repair cannot reconstruct it.
-	PriorSubagentID string   `json:"-"`
-	SignalKeys      []string `json:"-"`
-	Warnings        []string `json:"-"`
+	PriorSubagentID       string   `json:"-"`
+	SignalKeys            []string `json:"-"`
+	Warnings              []string `json:"-"`
+	DelegationFailureSeen bool     `json:"-"`
 	// NativeResumeSeq starts replay at the latest resume or its subsequent run binding.
 	// Zero means the row has no recorded resume boundary.
 	NativeResumeSeq int64 `json:"-"`

@@ -37,6 +37,15 @@ An acknowledged blocker keeps `attention_acknowledged` true while it remains pen
 6. Repeat the child's turn while its creator has a session monitor that watches for settlement.
    The unseen turn reads Done and the row, card and header offer no **Mark as seen** action.
 
+## Failed delegations with healthy children
+
+1. Let a delegation fail while the child session stays idle. Check the failure mark on the collapsed parent row.
+2. Use **Mark as seen** in the subagent roster. Check that the mark clears and the transcript still shows the failure.
+3. Repeat with a stopped child that has no runtime failure. Call the single HTTP or UDS route with the child ID.
+4. Repeat with a nested subagent. Mark the root and its family. Confirm that the nested alert clears.
+5. Preview an explicit batch of child IDs. Check that the preview counts the alert and leaves it visible.
+6. Apply the batch. Check one mark per unseen failure. Repeat and check that the marked count is zero.
+
 ## Pending requests and blockers
 
 1. Leave two permission requests pending. Check the badge, decision dock, bell and phone.

@@ -35,6 +35,68 @@ import (
 func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: every mark-seen selector clears the roster alert for a healthy child.
+	// Owner: shared HTTP and UDS handlers with the real Manager and global catalog.
+	for _, tc := range []struct {
+		name, state, path, body string
+	}{
+		{"Should mark an idle child through the single route", "active", "/workspaces/ws-1/sessions/child/mark-seen", ""},
+		{"Should mark a stopped child without a runtime failure", "stopped", "/workspaces/ws-1/sessions/child/mark-seen", ""},
+		{"Should mark an idle child through the family route", "active", "/sessions/mark-seen", `{"root_session_id":"parent"}`},
+		{"Should mark a stopped child through the batch route", "stopped", "/sessions/mark-seen", `{"session_ids":["child"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture, db := failedDelegationAttentionFixture(t, tc.state)
+			rosterPath := "/workspaces/ws-1/sessions/parent/subagents"
+			assertRoster := func(wantSeen bool) {
+				t.Helper()
+				response := performRequest(t, fixture.Engine, http.MethodGet, rosterPath, nil)
+				var payload contract.SubagentListPayload
+				testutil.DecodeJSONResponse(t, response, &payload)
+				if response.Code != http.StatusOK || len(payload.Subagents) != 1 {
+					t.Fatalf("roster = %d %s", response.Code, response.Body)
+				}
+				row := payload.Subagents[0]
+				if row.Status != store.SubagentStatusFailed || row.FailureSeen != wantSeen ||
+					row.AttentionDismissible == wantSeen || row.Error == nil || *row.Error != "provider failed" {
+					t.Fatalf("roster with failure_seen=%t: %s", wantSeen, response.Body)
+				}
+				summaries, err := db.VisibleSubagentSummaries(t.Context(), []string{"parent"})
+				summary := summaries["parent"]
+				if err != nil || summary.Failed != 1 || summary.Total != 1 ||
+					(summary.MostUrgent == "failed") == wantSeen {
+					t.Fatalf("parent summary = %+v, %v", summary, err)
+				}
+			}
+			assertRoster(false)
+			if tc.body != "" {
+				preview := strings.TrimSuffix(tc.body, "}") + `,"dry_run":true}`
+				report := performRequest(t, fixture.Engine, http.MethodPost, tc.path, []byte(preview))
+				var result contract.SessionMarkSeenBatchResponse
+				testutil.DecodeJSONResponse(t, report, &result)
+				if report.Code != http.StatusOK || !result.DryRun || result.Marked != 1 || result.Skipped != 0 {
+					t.Fatalf("preview = %d %s", report.Code, report.Body)
+				}
+				assertRoster(false)
+			}
+			for _, wantMarked := range []int{1, 0} {
+				response := performRequest(t, fixture.Engine, http.MethodPost, tc.path, []byte(tc.body))
+				if response.Code != http.StatusOK {
+					t.Fatalf("mark-seen = %d %s", response.Code, response.Body)
+				}
+				if tc.body != "" {
+					var result contract.SessionMarkSeenBatchResponse
+					testutil.DecodeJSONResponse(t, response, &result)
+					if result.Marked != wantMarked || result.Skipped != 0 || result.Acknowledged != 0 {
+						t.Fatalf("batch mark-seen = %s, want %d marks", response.Body, wantMarked)
+					}
+				}
+				assertRoster(true)
+			}
+		})
+	}
+
 	t.Run("Should acquire renew and release the caller presence lease", func(t *testing.T) {
 		t.Parallel()
 
@@ -234,6 +296,110 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 			)
 		}
 	})
+}
+
+func failedDelegationAttentionFixture(t *testing.T, childState string) (handlerFixture, *globaldb.GlobalDB) {
+	t.Helper()
+	ctx := t.Context()
+	home := testutil.NewTestHomePaths(t)
+	db, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	const workspace = "ws-1"
+	if err := db.InsertWorkspace(
+		ctx,
+		workspacepkg.Workspace{ID: workspace, Name: "project", RootDir: t.TempDir()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	register := func(id, state string, lineage *store.SessionLineage) {
+		t.Helper()
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, AgentName: "coder", Provider: "claude",
+			SessionType: "user", State: state, RuntimeStatus: store.SessionRuntimeUnbound, Lineage: lineage,
+			CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(home.SessionsDir, id)), &store.SessionMeta{
+			ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, AgentName: "coder", Provider: "claude",
+			SessionType: "user", State: state, RuntimeStatus: store.SessionRuntimeUnbound, Lineage: lineage,
+			CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register("parent", "stopped", nil)
+	register("child", childState, &store.SessionLineage{
+		Kind: store.LineageKindSpawn, ParentSessionID: "parent", RootSessionID: "parent", SpawnDepth: 1,
+		SpawnRole: store.SubagentSpawnRole,
+	})
+	if _, _, err := db.ReserveSubagent(ctx, &store.SessionSubagent{
+		ID: "delegation", WorkspaceID: workspace, ParentSessionID: "parent", ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: "key", RequestFingerprint: "fingerprint",
+		Title: "delegate", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly, CreatedAt: at, UpdatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.LinkChild(ctx, "delegation", "child", at); err != nil {
+		t.Fatal(err)
+	}
+	activity := store.SubagentChildActivityIdle
+	if childState == "stopped" {
+		activity = store.SubagentChildActivityStopped
+	}
+	if _, changed, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+		ID:            "delegation",
+		Status:        store.SubagentStatusFailed,
+		ChildActivity: activity,
+		Error:         new("provider failed"),
+		SettledAt:     at,
+	}); err != nil || !changed {
+		t.Fatalf("finalize delegation = %t, %v", changed, err)
+	}
+	manager, err := session.NewManager(session.WithHomePaths(home), session.WithSessionCatalog(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetMCPAuthorityResolver(emptyAttentionMCPAuthority{})
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	service, err := session.NewSubagentService(db, manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetSubagentService(service)
+	fixture := newHandlerFixture(
+		t,
+		attentionRouteSessionManager(),
+		testutil.StubObserver{},
+		testutil.StubWorkspaceService{},
+	)
+	fixture.Handlers.Sessions = manager
+	fixture.Handlers.Subagents = service
+	fixture.Engine.GET(
+		"/workspaces/:workspace_id/sessions/:session_id/subagents",
+		fixture.Handlers.ListSessionSubagents,
+	)
+	return fixture, db
+}
+
+type emptyAttentionMCPAuthority struct{}
+
+func (emptyAttentionMCPAuthority) EffectiveMCPAuthority(
+	context.Context, string,
+) (store.SessionPermissionPolicy, error) {
+	return store.SessionPermissionPolicy{}, nil
 }
 
 func TestBaseHandlersSessionWait(t *testing.T) {

@@ -100,7 +100,7 @@ func (m *Manager) emitAttentionCommit(
 	after := *info
 	applyAttentionToInfo(&before, commit.Before)
 	applyAttentionToInfo(&after, commit.After)
-	to, changed := m.publishAttentionEdge(ctx, &before, &after)
+	to, changed := m.publishAttentionEdge(ctx, &before, &after, false)
 	reason, attention := spawnWakeReasonForBadge(to)
 	if changed || (attention && reason == SpawnWakeReasonNeedsAttention &&
 		after.EndedEarlyTurnID == "" && after.AttentionRevision > before.AttentionRevision) {
@@ -111,10 +111,15 @@ func (m *Manager) emitAttentionCommit(
 
 // publishAttentionEdge publishes the catalog row and, when the badge changed, the
 // canonical attention edge with its hooks. Creator wakes stay with the caller.
-func (m *Manager) publishAttentionEdge(ctx context.Context, before *Info, after *Info) (Badge, bool) {
+func (m *Manager) publishAttentionEdge(
+	ctx context.Context,
+	before *Info,
+	after *Info,
+	delegationDismissed bool,
+) (Badge, bool) {
 	m.rememberPublishedAttention(after)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, after))
-	if AttentionDismissible(before) != AttentionDismissible(after) ||
+	if delegationDismissed || AttentionDismissible(before) != AttentionDismissible(after) ||
 		AttentionAcknowledgeable(before) != AttentionAcknowledgeable(after) ||
 		AttentionAcknowledged(before) != AttentionAcknowledged(after) {
 		m.publishSubagentChildFields(ctx, after)
