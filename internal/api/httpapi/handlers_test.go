@@ -31,6 +31,7 @@ import (
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/diagnostics"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/mention"
@@ -4764,6 +4765,93 @@ func TestRequestLoggingContent(t *testing.T) {
 			}
 			if strings.Contains(logs.String(), "private") {
 				t.Fatalf("request log contains request data: %s", logs.String())
+			}
+		})
+	}
+}
+
+type failingCredentialReadStore struct {
+	credential.Store
+	err error
+}
+
+func (s failingCredentialReadStore) CredentialRead(
+	ctx context.Context, _ func() time.Time, _ func(credential.Reader, time.Time) error,
+) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("read credential requests: %w", err)
+	}
+	return s.err
+}
+
+func TestCredentialRequestFailureLogging(t *testing.T) {
+	t.Parallel()
+	const (
+		path       = "/api/credentials/requests"
+		secret     = "synthetic-bearer-value"
+		storeError = "database is locked; Authorization: Bearer " + secret
+		safeCause  = "database is locked; Authorization: [REDACTED]"
+	)
+	for _, tc := range []struct {
+		name      string
+		canceled  bool
+		status    int
+		level     string
+		loggedErr any
+	}{
+		{
+			name:     "Should record a canceled credential read without an error",
+			canceled: true, status: 499, level: "DEBUG",
+		},
+		{
+			name:   "Should record the redacted cause of a credential store failure",
+			status: http.StatusServiceUnavailable, level: "ERROR", loggedErr: safeCause,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			engine := gin.New()
+			engine.Use(requestLoggingMiddleware(logger, engine))
+			core.RegisterCredentialRoutes(engine.Group("/api"), &core.BaseHandlers{
+				Credentials: credential.New(credential.Options{
+					Store: failingCredentialReadStore{err: errors.New(storeError)},
+				}),
+			})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody))
+
+			if strings.Contains(response.Body.String(), secret) || strings.Contains(logs.String(), secret) {
+				t.Fatal("credential value appeared in the response or log")
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != tc.status || payload.Code != "credential_source_unavailable" ||
+				payload.Error != credential.ErrSourceUnavailable.Message() || len(payload.Details) != 0 {
+				t.Fatalf(
+					"response = %d %#v, want %d with the public credential error",
+					response.Code,
+					payload,
+					tc.status,
+				)
+			}
+
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry["path"] != path || entry["status"] != float64(tc.status) ||
+				entry["level"] != tc.level || entry["error"] != tc.loggedErr {
+				t.Fatalf("request log = %s", logs.String())
 			}
 		})
 	}

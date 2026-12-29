@@ -44,6 +44,14 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 11. Change the language to Brazilian Portuguese. Repeat the setup and one approval. Check the text with a screen reader.
 12. Select **4 hours** in an open request. Set `credentials.max_grant` to `1h`. Check that the card changes to **Once** and offers no time above **1 hour**.
 
+## Request list failures
+
+Use `TestCredentialRequestFailureLogging` in the HTTP API suite to check both outcomes.
+
+1. Cancel `GET /api/credentials/requests`. Check for status 499 without an ERROR line.
+2. Inject a store error with a synthetic token. Check for status 503 and error code `credential_source_unavailable`.
+3. Check that the ERROR line contains the store cause. Check that the log and response omit the token.
+
 ## Desktop app
 
 1. Install the signed app on a Mac. Open **Vault → 1Password** and set up the device. Check that the system check names CompozyOS and that the approval works with Touch ID.
