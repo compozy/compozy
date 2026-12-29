@@ -10966,23 +10966,41 @@ func TestAgentCallFences(t *testing.T) {
 			t.Fatalf("update error = %v", err)
 		}
 	})
-	for _, change := range []string{"stop", "level", "link", "turn", "nonce"} {
-		t.Run("Should fence a change in "+change+" [UT-007]", func(t *testing.T) {
+	for _, tc := range []struct {
+		change, direct, ancestor, approval, want string
+		depth                                    int
+	}{
+		{change: "stop"}, {change: "level"}, {change: "link"}, {change: "turn"},
+		{change: "nonce", want: remoteproto.CallerApprovalsAny},
+		{change: "nonce for always-on main", direct: "main", want: remoteproto.CallerApprovalsNone, depth: 1},
+		{change: "nonce for always-on descendant", ancestor: "parent", want: remoteproto.CallerApprovalsNone, depth: 1},
+		{
+			change: "nonce with workspace approval", ancestor: "parent", approval: "workspace",
+			want: remoteproto.CallerApprovalsOnce, depth: 1,
+		},
+	} {
+		t.Run("Should fence a change in "+tc.change+" [UT-007]", func(t *testing.T) {
 			t.Parallel()
 			info := &session.Info{
-				ID:                   "source",
-				State:                session.StateActive,
-				ProfileID:            "profile",
-				AgentName:            "coder",
-				EffectivePermissions: "approve-all",
+				ID: "source", State: session.StateActive, ProfileID: "profile", AgentName: "coder",
+				EffectivePermissions: "approve-all", InstanceID: tc.direct, EffectiveSessionApproval: tc.approval,
 			}
 			link := &agentLinkFixture{current: true}
 			call := newComputerCallFixture(info, link)
+			call.source.callers = &instanceAdmissionInputs{caller: agentinstance.Caller{
+				SessionID: info.ID, InstanceID: tc.ancestor, InstanceDepth: tc.depth,
+				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+			}}
 			var err error
 			call.caller, call.owner, err = call.identity(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tc.want != "" {
+				requireNonceRetry(t, call, link, info, tc.want, tc.depth)
+				return
+			}
+			change := tc.change
 			switch change {
 			case "stop":
 				info.State = session.StateStopped
@@ -10992,28 +11010,6 @@ func TestAgentCallFences(t *testing.T) {
 				link.current = false
 			case "turn":
 				call.owner.TurnID = "previous"
-			case "nonce":
-				checked, checkErr := call.Recheck(t.Context())
-				if checkErr != nil || sourceComputerLink(checked) != link {
-					t.Fatalf("checked link = %v, error = %v", sourceComputerLink(checked), checkErr)
-				}
-				_, err = call.Send(
-					t.Context(),
-					toolspkg.CallRequest{ToolID: call.descriptor.ID, Input: json.RawMessage(`{"session_id":"other"}`)},
-				)
-				if err == nil || len(link.requests) != 2 ||
-					!slices.Equal(link.waits, []computers.WaitClass{computers.WaitLong, computers.WaitLong}) {
-					t.Fatalf("requests=%d waits=%v err=%v", len(link.requests), link.waits, err)
-				}
-				for i, nonce := range []string{"first", "second"} {
-					caller, err := remoteproto.ParseRemoteCaller(link.requests[i].RemoteCaller)
-					if err != nil || caller.Nonce != nonce || caller.SessionID != info.ID ||
-						caller.AgentName != info.AgentName ||
-						caller.Ceiling.Level != "approve-all" {
-						t.Fatalf("caller=%+v err=%v", caller, err)
-					}
-				}
-				return
 			}
 			_, err = call.Recheck(t.Context())
 			failure, ok := errors.AsType[*toolspkg.ToolError](err)
@@ -11022,6 +11018,38 @@ func TestAgentCallFences(t *testing.T) {
 				t.Fatalf("requests=%d err=%v", len(link.requests), err)
 			}
 		})
+	}
+}
+
+func requireNonceRetry(
+	t *testing.T,
+	call *nativeComputerCall,
+	link *agentLinkFixture,
+	info *session.Info,
+	approvals string,
+	depth int,
+) {
+	t.Helper()
+	checked, checkErr := call.Recheck(t.Context())
+	if checkErr != nil || sourceComputerLink(checked) != link {
+		t.Fatalf("checked link = %v, error = %v", sourceComputerLink(checked), checkErr)
+	}
+	_, err := call.Send(
+		t.Context(),
+		toolspkg.CallRequest{ToolID: call.descriptor.ID, Input: json.RawMessage(`{"session_id":"other"}`)},
+	)
+	if err == nil || len(link.requests) != 2 ||
+		!slices.Equal(link.waits, []computers.WaitClass{computers.WaitLong, computers.WaitLong}) {
+		t.Fatalf("requests=%d waits=%v err=%v", len(link.requests), link.waits, err)
+	}
+	for i, nonce := range []string{"first", "second"} {
+		caller, err := remoteproto.ParseRemoteCaller(link.requests[i].RemoteCaller)
+		if err != nil || caller.Nonce != nonce || caller.SessionID != info.ID ||
+			caller.AgentName != info.AgentName ||
+			caller.Ceiling.Level != "approve-all" ||
+			caller.Ceiling.Approvals != approvals || caller.Ceiling.InstanceDepth != depth {
+			t.Fatalf("caller=%+v err=%v", caller, err)
+		}
 	}
 }
 

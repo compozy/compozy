@@ -6,6 +6,8 @@ package api_test
 
 import (
 	"bytes"
+	"crypto/rand"
+	stdjson "encoding/json"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -42,6 +45,7 @@ func (b *reachBridge) forwarded(reply authReply, id toolspkg.ToolID, dst any) {
 
 func TestDaemonComputerAgentReplies(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate replies of two computers on one device (IT-002)", testReplyOwners)
 	for _, tc := range []struct {
 		name      string
 		interrupt func(*reachBridge)
@@ -98,6 +102,129 @@ func TestDaemonComputerAgentReplies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testReplyOwners(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	b := newReachBridge(t, config.PermissionModeApproveAll, config.PermissionModeApproveAll, false)
+	status := b.controller.uds(t, http.MethodGet, contract.AccountPath, nil)
+	status.expect(t, http.StatusOK, "signed_in")
+	device := authJSON[contract.AccountStatusResponse](t, status).Device
+	if device == nil {
+		t.Fatal("missing controller device")
+	}
+	var account string
+	if err := b.cloud.conn.QueryRow(t.Context(), "SELECT account_id FROM computers WHERE id = $1", b.computer).
+		Scan(&account); err != nil {
+		t.Fatal(err)
+	}
+	newSender := func(id remoteproto.ComputerID) replySender {
+		t.Helper()
+		return replySender{
+			bridge: b, account: account, device: remoteproto.DeviceID(device.ID),
+			computer: hostedComputer{id: id, key: b.cloud.db.SeedControlComputer(t, account, id, b.cloud.clock.Now())},
+		}
+	}
+	owner, peer := newSender("cmp_owner"), newSender("cmp_peer")
+	caller := b.reachCaller()
+	caller.ReplyRequestID = "shared-device-request"
+	input := reachMessage(b.target, "shared-device")
+	input["notify_on_complete"] = true
+	input["runtime"] = map[string]string{"provider": acpmock.ProviderName}
+	id := toolspkg.ToolIDSessionPrompt
+	owner.post(computerInvokePath(id), id.String(), &caller, input).expect(t, http.StatusOK, "message_id")
+	reachPrompt(t, b.host, b.target, "ok shared-device")
+	b.waitForAnswer(true)
+
+	find := contract.RemoteReplyFindInput{Nonce: caller.Nonce, RequestID: caller.ReplyRequestID}
+	found := owner.find(find)
+	if !found.Found || found.SessionID != b.target || found.WatchID == "" {
+		t.Fatalf("owner find = %+v", found)
+	}
+	if other := peer.find(find); other != (remoteproto.FoundWatch{}) {
+		t.Fatalf("peer find = %+v", other)
+	}
+	poll := contract.RemoteReplyPollInput{
+		Nonce:   caller.Nonce,
+		Cursors: []remoteproto.ReplyCursor{{WatchID: found.WatchID}},
+	}
+	const notFound = "not_found"
+	page := peer.poll(poll)
+	if len(page.Replies) != 0 || len(page.Closed) != 1 || page.Closed[0].WatchID != found.WatchID ||
+		page.Closed[0].Reason != notFound {
+		t.Fatalf("peer poll = %+v", page)
+	}
+	ack := contract.RemoteReplyAckInput{Nonce: caller.Nonce, WatchID: found.WatchID, Revision: 1}
+	denied := peer.ack(ack)
+	denied.expect(t, http.StatusNotFound, notFound)
+	if authJSON[contract.ErrorPayload](t, denied).Code != notFound {
+		t.Fatalf("peer acknowledgement = %s", denied.body)
+	}
+	page = owner.poll(poll)
+	if len(page.Closed) != 0 || len(page.Replies) != 1 || page.Replies[0].WatchID != found.WatchID ||
+		!page.Replies[0].Final || page.Replies[0].Revision != ack.Revision || page.Replies[0].From.SessionID != b.target {
+		t.Fatalf("owner poll after peer ack = %+v", page)
+	}
+	owner.ack(ack).expect(t, http.StatusNoContent, "")
+	b.waitForAnswer(false)
+}
+
+type replySender struct {
+	bridge   *reachBridge
+	account  string
+	device   remoteproto.DeviceID
+	computer hostedComputer
+}
+
+func (s replySender) post(path, tool string, caller *remoteproto.RemoteCaller, input any) authReply {
+	b := s.bridge
+	t := b.t
+	t.Helper()
+	payload, err := stdjson.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw stdjson.RawMessage
+	body := map[string]any{"request": stdjson.RawMessage(payload)}
+	if caller != nil {
+		raw, err = stdjson.Marshal(caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = map[string]any{"remote_caller": raw, "input": stdjson.RawMessage(payload)}
+	}
+	proof, err := remoteproto.SignAgentCall(s.computer.key, remoteproto.AgentCallProof{
+		Protocol: remoteproto.AgentReachProtocol, AccountID: s.account, SourceComputerID: s.computer.id,
+		TargetComputerID: b.computer, DeviceID: s.device, ID: rand.Text(), IssuedAt: b.cloud.clock.Now().Unix(),
+		CallDigest: remoteproto.AgentCallDigest(tool, raw, payload),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body["computer_proof"] = proof
+	return b.request(http.MethodPost, path, body)
+}
+
+func (s replySender) find(in contract.RemoteReplyFindInput) remoteproto.FoundWatch {
+	t := s.bridge.t
+	t.Helper()
+	reply := s.post(contract.RemoteReplyFindPath, remoteproto.ReplyFindToolID, nil, in)
+	reply.expect(t, http.StatusOK, "found")
+	return authJSON[remoteproto.FoundWatch](t, reply)
+}
+
+func (s replySender) poll(in contract.RemoteReplyPollInput) remoteproto.ReplyPage {
+	t := s.bridge.t
+	t.Helper()
+	reply := s.post(contract.RemoteReplyPollPath, remoteproto.ReplyPollToolID, nil, in)
+	reply.expect(t, http.StatusOK, "replies")
+	return authJSON[remoteproto.ReplyPage](t, reply)
+}
+
+func (s replySender) ack(in contract.RemoteReplyAckInput) authReply {
+	s.bridge.t.Helper()
+	return s.post(contract.RemoteReplyAckPath, remoteproto.ReplyAckToolID, nil, in)
 }
 
 // Only the outbox distinguishes a committed answer from a turn that is still settling.

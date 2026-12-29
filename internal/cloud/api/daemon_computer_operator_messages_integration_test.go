@@ -27,6 +27,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -114,7 +115,7 @@ func TestDaemonComputerAgentLevels(t *testing.T) {
 			release := holdReachTurn(t, b.controller, id)
 			before := b.arrivals.Load()
 			finish := b.beginCall(id, toolspkg.ToolIDSessionList, nil, 12*time.Second)
-			b.allowSession(id, before)
+			b.answerReach(id, before, "allow-session", nil)
 			finish().expect(t, http.StatusOK, b.target)
 			b.call(id, toolspkg.ToolIDSessionList, nil).expect(t, http.StatusOK, b.target)
 			release()
@@ -130,6 +131,27 @@ func TestDaemonComputerAgentLevels(t *testing.T) {
 		if !bytes.Contains(failure.body, []byte("Deny all")) || b.arrivals.Load() != before ||
 			len(reachStatus(t, b.controller, denied).PendingInteractions) != 0 {
 			t.Fatalf("expected a level refusal on A: %s", failure.body)
+		}
+	})
+	t.Run("Should ask again after the link changes during Allow once (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		b := newReachBridge(t, config.PermissionModeApproveReads, config.PermissionModeApproveAll, false)
+		holdReachTurn(t, b.controller, b.source)
+		before := b.arrivals.Load()
+		first := b.beginCall(b.source, toolspkg.ToolIDSessionList, nil, 30*time.Second)
+		b.answerReach(b.source, before, "allow-once", func() {
+			b.setConnected(false)
+			b.setConnected(true)
+		})
+		first().expect(t, http.StatusConflict, "computer_connection_changed")
+		if got := b.arrivals.Load(); got != before {
+			t.Fatalf("sent %d reads on the replaced link", got-before)
+		}
+		retry := b.beginCall(b.source, toolspkg.ToolIDSessionList, nil, 12*time.Second)
+		b.answerReach(b.source, before, "allow-once", nil)
+		retry().expect(t, http.StatusOK, b.target)
+		if got := b.arrivals.Load(); got != before+1 {
+			t.Fatalf("sent %d reads, want one after the second approval", got-before)
 		}
 	})
 	t.Run("Should deliver a message from a Full access always-on main session (IT-005)", func(t *testing.T) {
@@ -165,7 +187,7 @@ func reachStatus(t *testing.T, d daemonAccountFixture, id string) contract.Sessi
 	return authJSON[contract.SessionStatusResponse](t, reply)
 }
 
-func (b *reachBridge) allowSession(id string, before int64) {
+func (b *reachBridge) answerReach(id string, before int64, decision string, beforeAnswer func()) {
 	t := b.t
 	t.Helper()
 	var question contract.PendingInteractionPayload
@@ -181,13 +203,16 @@ func (b *reachBridge) allowSession(id string, before int64) {
 		return true
 	})
 	if b.arrivals.Load() != before || question.SessionID != id || question.Place["computer_id"] != string(b.computer) ||
-		question.ToolID != toolspkg.ToolIDSessionList.String() || !slices.Contains(question.Decisions, "allow-session") {
+		question.ToolID != toolspkg.ToolIDSessionList.String() || !slices.Contains(question.Decisions, decision) {
 		t.Fatalf("unexpected reach question or premature delivery: %+v", question)
 	}
+	if beforeAnswer != nil {
+		beforeAnswer()
+	}
 	b.controller.uds(t, http.MethodPost, "/api/workspaces/@user/sessions/"+id+"/approve", contract.ApproveSessionRequest{
-		RequestID: question.ProviderRequestID, TurnID: question.TurnID, Decision: "allow-session",
+		RequestID: question.ProviderRequestID, TurnID: question.TurnID, Decision: decision,
 	}).
-		expect(t, http.StatusOK, "allow-session")
+		expect(t, http.StatusOK, decision)
 }
 
 func TestDaemonComputerAgentCompatibility(t *testing.T) {
@@ -208,6 +233,26 @@ func TestDaemonComputerAgentCompatibility(t *testing.T) {
 			t.Fatalf("target invokes before and after refusal: %d and %d", before, b.arrivals.Load())
 		}
 	})
+	t.Run("Should refuse outer destinations for a remote caller [UT-021]", func(t *testing.T) {
+		t.Parallel()
+		b := newReachBridge(t, config.PermissionModeApproveAll, config.PermissionModeApproveAll, false)
+		path := computerInvokePath(toolspkg.ToolIDSessionList)
+		body := map[string]any{"remote_caller": b.reachCaller(), "input": map[string]string{"workspace": "@user"}}
+		b.request(http.MethodPost, path, body).expect(t, http.StatusOK, b.target)
+		requireOverride := func(field, location string, reply authReply) {
+			t.Helper()
+			if reply.StatusCode != http.StatusBadRequest ||
+				authJSON[contract.ErrorPayload](t, reply).Code != "remote_caller_override_forbidden" {
+				t.Fatalf("%s in %s: status %d, body %s", field, location, reply.StatusCode, reply.body)
+			}
+		}
+		for _, field := range []string{"workspace", "workspace_id", "profile"} {
+			body[field] = "outer"
+			requireOverride(field, "body", b.request(http.MethodPost, path, body))
+			delete(body, field)
+			requireOverride(field, "query", b.request(http.MethodPost, path+"?"+field+"=outer", body))
+		}
+	})
 	t.Run("Should accept the old envelope as an operator message (IT-006)", func(t *testing.T) {
 		t.Parallel()
 		b := newReachBridge(t, config.PermissionModeApproveAll, config.PermissionModeApproveAll, false)
@@ -219,6 +264,23 @@ func TestDaemonComputerAgentCompatibility(t *testing.T) {
 		}).expect(t, http.StatusOK, "message_id")
 		b.assertOperatorPrompt("ok legacy-envelope")
 	})
+}
+
+func (b *reachBridge) reachCaller() remoteproto.RemoteCaller {
+	t := b.t
+	t.Helper()
+	reply := b.request(http.MethodGet, contract.RemoteAgentReachPath, nil)
+	reply.expect(t, http.StatusOK, "nonce")
+	return remoteproto.RemoteCaller{
+		Nonce:     authJSON[remoteproto.AgentReach](t, reply).Nonce,
+		SessionID: b.source,
+		ProfileID: store.DefaultProfileID,
+		AgentName: reachAgent(config.PermissionModeApproveAll),
+		Ceiling: remoteproto.CallerCeiling{
+			Level:     string(config.PermissionModeApproveAll),
+			Approvals: remoteproto.CallerApprovalsAny,
+		},
+	}
 }
 
 func (b *reachBridge) assertOperatorPrompt(message string) {

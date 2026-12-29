@@ -3152,27 +3152,33 @@ func TestRemoteDispatchOrder(t *testing.T) {
 	}
 }
 
+const irreversibleScenario = "irreversible"
+
 func TestRemoteApprovalBoundary(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"approved", "no caller", "hook changed", "deny tools", "empty ceiling", "missing scope", "irreversible"} {
+	const listed, unlisted = "listed tool", "unlisted tool"
+	for _, scenario := range []string{
+		listed, unlisted, "approved", "no caller", "hook changed",
+		"deny tools", "empty ceiling", "missing scope", irreversibleScenario,
+	} {
 		t.Run("Should enforce the target for "+scenario+" [UT-009]", func(t *testing.T) {
 			t.Parallel()
 			d := validDispatchDescriptor()
 			d.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
-			scope := Scope{
-				Operator: true,
-				RemoteCaller: &RemoteCaller{
-					DeviceID:   "device",
-					ComputerID: "source",
-					SessionID:  "sender",
-					AgentName:  "coder",
-					Ceiling:    CallerCeiling{Level: "approve-all"},
-				},
-			}
+			scope := Scope{Operator: true, RemoteCaller: &RemoteCaller{
+				DeviceID: "device", ComputerID: "source", SessionID: "sender", AgentName: "coder",
+				Ceiling: CallerCeiling{Level: "approve-all"},
+			}}
 			policy := DefaultPolicyInputs()
 			policy.ApprovalAvailable = true
 			policy.SystemPermissionMode = PermissionModeDenyAll
 			switch scenario {
+			case listed, unlisted:
+				scope.RemoteCaller.Ceiling.Tools = new([]string{ToolIDSessionList.String(), d.ID.String()})
+				if scenario == unlisted {
+					other := nativeDenyAllDescriptor()
+					d.ID, d.Backend = other.ID, other.Backend
+				}
 			case "no caller":
 				scope.RemoteCaller = nil
 			case "missing scope":
@@ -3201,25 +3207,7 @@ func TestRemoteApprovalBoundary(t *testing.T) {
 					},
 				},
 			)
-			hooks := &recordingHookRunner{
-				pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
-					if scenario == "hook changed" {
-						req.Input = json.RawMessage(`{"query":"changed"}`)
-					}
-					if scenario == "irreversible" {
-						t.Fatal("hook ran after refusal")
-					}
-					return req, hookAllowedDecision(), nil
-				},
-			}
-			binder := &recordingCallInputBinder{
-				bind: func(_ context.Context, _ Scope, _ Descriptor, input json.RawMessage) (json.RawMessage, error) {
-					if scenario == "irreversible" {
-						return nil, NewToolError(ErrorCodeDenied, d.ID, "irreversible", ErrToolDenied)
-					}
-					return input, nil
-				},
-			}
+			hooks, binder := remoteApprovalHooks(t, scenario)
 			events := &recordingToolEventSink{}
 			r := mustDispatchRegistry(
 				t,
@@ -3229,39 +3217,72 @@ func TestRemoteApprovalBoundary(t *testing.T) {
 				WithHookRunner(hooks),
 				WithCallInputBinder(binder),
 			)
-			_, err := r.Call(
-				t.Context(),
-				scope,
-				CallRequest{ToolID: d.ID, Input: json.RawMessage(`{"query":"approved"}`)},
-			)
-			if (err == nil) != (scenario == "approved") || called != (scenario == "approved") {
+			req := CallRequest{ToolID: d.ID, Input: json.RawMessage(`{"query":"approved"}`)}
+			_, err := r.Call(t.Context(), scope, req)
+			if scenario == unlisted {
+				requireReason(t, err, ReasonSessionDenied)
+			}
+			wantCall := scenario == "approved" || scenario == listed
+			if (err == nil) != wantCall || called != wantCall {
 				t.Fatalf("called=%v err=%v", called, err)
 			}
 			if called {
-				got := events.snapshot()
-				last := got[len(got)-1]
-				if last.RemoteToolCallOrigin == nil || last.RemoteDeviceID != "device" ||
-					last.RemoteComputerID != "source" ||
-					last.RemoteSessionID != "sender" ||
-					last.RemoteAgent != "coder" ||
-					last.SessionID != "" {
-					t.Fatalf("audit=%+v", last)
-				}
-				raw, err := json.Marshal(last)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var event map[string]any
-				if err := json.Unmarshal(raw, &event); err != nil {
-					t.Fatal(err)
-				}
-				if event["remote_computer_id"] != "source" || event["remote_device_id"] != "device" ||
-					event["remote_session_id"] != "sender" || event["remote_agent"] != "coder" {
-					t.Fatalf("remote audit fields at event root = %s", raw)
-				}
+				requireRemoteApprovalAudit(t, events)
 			}
 		})
 	}
+}
+
+func requireRemoteApprovalAudit(t *testing.T, events *recordingToolEventSink) {
+	t.Helper()
+	got := events.snapshot()
+	if len(got) == 0 {
+		t.Fatal("missing remote approval audit")
+	}
+	last := got[len(got)-1]
+	if last.RemoteToolCallOrigin == nil || last.RemoteDeviceID != "device" ||
+		last.RemoteComputerID != "source" ||
+		last.RemoteSessionID != "sender" ||
+		last.RemoteAgent != "coder" ||
+		last.SessionID != "" {
+		t.Fatalf("audit=%+v", last)
+	}
+	raw, err := json.Marshal(last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event["remote_computer_id"] != "source" || event["remote_device_id"] != "device" ||
+		event["remote_session_id"] != "sender" || event["remote_agent"] != "coder" {
+		t.Fatalf("remote audit fields at event root = %s", raw)
+	}
+}
+
+func remoteApprovalHooks(t *testing.T, scenario string) (*recordingHookRunner, *recordingCallInputBinder) {
+	t.Helper()
+	hooks := &recordingHookRunner{
+		pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+			if scenario == "hook changed" {
+				req.Input = json.RawMessage(`{"query":"changed"}`)
+			}
+			if scenario == irreversibleScenario {
+				t.Fatal("hook ran after refusal")
+			}
+			return req, hookAllowedDecision(), nil
+		},
+	}
+	binder := &recordingCallInputBinder{
+		bind: func(_ context.Context, _ Scope, d Descriptor, input json.RawMessage) (json.RawMessage, error) {
+			if scenario == irreversibleScenario {
+				return nil, NewToolError(ErrorCodeDenied, d.ID, irreversibleScenario, ErrToolDenied)
+			}
+			return input, nil
+		},
+	}
+	return hooks, binder
 }
 
 func TestSourceComputerMode(t *testing.T) {
