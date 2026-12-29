@@ -4239,6 +4239,7 @@ func TestSessionMessageOriginSteerChainIntegration(t *testing.T) {
 		return err
 	}
 	t.Run("Should use the configured hop limit for native steers", func(t *testing.T) {
+		t.Parallel()
 		d, m, ws := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
 			cfg.Session.Messaging.MaxHops = 10
 		}, "injected")
@@ -4269,6 +4270,7 @@ func TestSessionMessageOriginSteerChainIntegration(t *testing.T) {
 		}
 	})
 	t.Run("Should refuse the ninth forward around a ring of three active turns", func(t *testing.T) {
+		t.Parallel()
 		d, m, ws := newSubagentDaemonIntegration(t, "injected")
 		peers := startPeers(t, m, ws, 3)
 		turns := []string{peers[0].CurrentTurnID(), peers[1].CurrentTurnID(), peers[2].CurrentTurnID()}
@@ -4375,6 +4377,7 @@ func TestSessionMessageOriginSteerChainIntegration(t *testing.T) {
 	})
 
 	t.Run("Should keep a two-session conversation at hop one", func(t *testing.T) {
+		t.Parallel()
 		d, m, ws := newSubagentDaemonIntegration(t, "injected")
 		peers := startPeers(t, m, ws, 2)
 		for round := 1; round <= 12; round++ {
