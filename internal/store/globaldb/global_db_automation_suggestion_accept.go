@@ -21,8 +21,14 @@ func checkSuggestionSchedule(ctx context.Context, q *sqlcgen.Queries, s *automat
 	}
 	normalize := func(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
 	candidate := normalize(s.Payload.Prompt)
+	var routine automation.RoutineIndex
+	// Suppress paraphrases at discovery. A person may intentionally edit a job
+	// to a similar but distinct request, so acceptance keeps its exact comparison.
+	if s.Status == automation.SuggestionStatusPending {
+		routine.Add(candidate)
+	}
 	for _, prompt := range prompts {
-		if candidate == normalize(prompt) {
+		if candidate == normalize(prompt) || routine.Matches(prompt) {
 			return automation.ErrSuggestionEqualSchedule
 		}
 	}

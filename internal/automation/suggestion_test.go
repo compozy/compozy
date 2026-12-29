@@ -503,6 +503,7 @@ func suggestionForManagerTest(workspaceID string, id string, dedupKey string) Su
 }
 
 type routineFixtureRunner struct {
+	reply   func(string) (string, error)
 	answer  string
 	prompts []string
 }
@@ -513,6 +514,10 @@ func (r *routineFixtureRunner) Run(_ context.Context, req backgroundmodel.Reques
 		return backgroundmodel.Response{}, errors.New("unexpected background request")
 	}
 	r.prompts = append(r.prompts, req.Prompt)
+	if r.reply != nil {
+		answer, err := r.reply(req.Prompt)
+		return backgroundmodel.Response{JSON: json.RawMessage(answer)}, err
+	}
 	return backgroundmodel.Response{JSON: json.RawMessage(r.answer)}, nil
 }
 
@@ -521,12 +526,67 @@ const routineFixtureAnswer = `{"confirmed":true,"name":"Weekly report","cron":"0
 func TestUsageRoutineSuggestions(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	prior := func(in *RoutineInput, status SuggestionStatus, age time.Duration) {
+		item := suggestionForManagerTest(in.WorkspaceID, "prior", routineKey("Prepare weekly project reports."))
+		item.Source = SuggestionSourceUsage
+		item.Status = status
+		item.Payload.Prompt = "Prepare weekly project reports."
+		if status != SuggestionStatusPending {
+			resolved := in.Now.Add(-age)
+			item.ResolvedAt = &resolved
+		}
+		in.Existing = []Suggestion{item}
+	}
 	for _, tc := range []struct {
 		name        string
 		edit        func(*RoutineInput)
 		answer      string
 		calls, want int
 	}{
+		{name: "Should suppress a paraphrase of a pending routine", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusPending, 0)
+		}},
+		{name: "Should suppress a paraphrase after 29 days", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusDismissed, RoutineWindow-24*time.Hour)
+		}},
+		{name: "Should allow a paraphrase after 31 days", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusDismissed, RoutineWindow+24*time.Hour)
+		}},
+		{name: "Should use the original citations of an edited acceptance", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusAccepted, time.Hour)
+			in.Existing[0].Payload.Prompt = "Send a summary to the team."
+			original := in.Messages[0]
+			original.MessageID = "original"
+			original.Text = "Prepare a weekly project report."
+			original.OccurredAt = in.Now.Add(-time.Hour)
+			in.Existing[0].Evidence = []SuggestionEvidence{{SessionID: original.SessionID, MessageID: original.MessageID}}
+			in.Messages = append(in.Messages, original)
+		}},
+		{name: "Should skip a similar schedule before calling the model", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusAccepted, time.Hour)
+			in.Schedules = []Job{in.Existing[0].Payload}
+			in.Existing = nil
+		}},
+		{name: "Should not apply another profile's dismissal", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusDismissed, time.Hour)
+			in.Existing[0].ProfileID = "other"
+		}},
+		{name: "Should use the active agent shared by both sessions", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			in.Agents = map[string]string{"reporter": "instance"}
+			in.InstanceID = "fallback"
+			for i := range in.Messages {
+				in.Messages[i].AgentName = "reporter"
+			}
+		}},
+		{name: "Should prefer the cited agent when the candidate group has another agent", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			in.Agents = map[string]string{"reporter": "report-instance", "coder": "instance"}
+			other := in.Messages[0]
+			other.SessionID, other.AgentName = "c", "coder"
+			for i := range in.Messages {
+				in.Messages[i].AgentName = "reporter"
+			}
+			in.Messages = append(in.Messages, other)
+		}},
 		{name: "Should need two requests", edit: func(in *RoutineInput) { in.Messages = in.Messages[:1] }},
 		{name: "Should require distinct conversations", edit: func(in *RoutineInput) { in.Messages[1].SessionID = "a" }},
 		{name: "Should isolate projects", edit: func(in *RoutineInput) { in.Messages[1].WorkspaceID = "another" }},
@@ -588,6 +648,9 @@ func TestUsageRoutineSuggestions(t *testing.T) {
 				return
 			}
 			got := rows[0]
+			if in.Agents != nil && got.Payload.AgentName != "reporter" {
+				t.Fatalf("routine agent = %q", got.Payload.AgentName)
+			}
 			if got.Source != SuggestionSourceUsage || got.Status != SuggestionStatusPending ||
 				got.Payload.DeliveryMode != DeliveryModeAct ||
 				got.Payload.TargetKind != TargetKindAgentInstance ||
@@ -607,6 +670,73 @@ func TestUsageRoutineSuggestions(t *testing.T) {
 
 func TestRoutineSuggestionLimits(t *testing.T) {
 	t.Parallel()
+	t.Run("Should rotate a bounded confirmation sample across days", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+		groups := make([]routineGroup, maxRoutineAttempts*2)
+		for i := range groups {
+			groups[i].examples = []RoutineMessage{{Text: fmt.Sprintf("request %d", i)}}
+		}
+		seen := make(map[string]bool)
+		for day := range 2 {
+			sample := routineCandidates(groups, &routineExclusions{}, start.AddDate(0, 0, day))
+			if len(sample) != maxRoutineAttempts {
+				t.Fatalf("sample size = %d", len(sample))
+			}
+			for _, group := range sample {
+				seen[group.examples[0].Text] = true
+			}
+		}
+		if len(seen) != len(groups) {
+			t.Fatalf("confirmed %d of %d candidates", len(seen), len(groups))
+		}
+	})
+	t.Run("Should reach a routine after three rejections and a model error on consecutive days", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		failure := errors.New("model unavailable for one request")
+		runner := &routineFixtureRunner{reply: func(prompt string) (string, error) {
+			switch {
+			case strings.Contains(prompt, "Prepare the weekly report"):
+				return routineFixtureAnswer, nil
+			case strings.Contains(prompt, "Refresh the page"):
+				return "", failure
+			default:
+				return `{"confirmed":false,"name":"","cron":"","sessions":[]}`, nil
+			}
+		}}
+		in := RoutineInput{
+			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID, Now: time.Now().UTC(),
+			AgentName: "coder", InstanceID: "instance", Runner: runner, Store: h.db,
+		}
+		for i, text := range []string{"Continue", "Commit this", "Run the tests", "Refresh the page", "Prepare the weekly report"} {
+			for _, id := range []string{"a", "b"} {
+				in.Messages = append(in.Messages, RoutineMessage{
+					ProfileID:   in.ProfileID,
+					WorkspaceID: in.WorkspaceID,
+					SessionID:   id,
+					MessageID: fmt.Sprintf(
+						"%s-%d",
+						id,
+						i,
+					),
+					Text:       text,
+					OccurredAt: in.Now.Add(-time.Duration(i) * time.Hour),
+				})
+			}
+		}
+		for day, want := range []int{1, 0} {
+			count, err := SuggestRoutines(h.ctx, in)
+			if count != want || !errors.Is(err, failure) {
+				t.Fatalf("day %d created %d suggestions: %v", day, count, err)
+			}
+			in.Existing, err = h.db.ListSuggestions(h.ctx, store.ReadScope{ProfileID: in.ProfileID}, in.WorkspaceID, "")
+			if err != nil || len(in.Existing) != 1 || in.Existing[0].Payload.Prompt != "Prepare the weekly report" {
+				t.Fatalf("suggestions = %+v, error = %v", in.Existing, err)
+			}
+			in.Now = in.Now.Add(24 * time.Hour)
+		}
+	})
 	h := newManagerHarness(t)
 	runner := &routineFixtureRunner{answer: routineFixtureAnswer}
 	in := RoutineInput{

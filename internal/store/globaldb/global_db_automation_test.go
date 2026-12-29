@@ -1365,6 +1365,18 @@ func TestGlobalDBAutomationSuggestionsEnforceConsentInvariants(t *testing.T) {
 			if _, err := db.CreateSuggestion(ctx, routine, 5); !errors.Is(err, automation.ErrSuggestionEqualSchedule) {
 				t.Fatalf("equal schedule = %v", err)
 			}
+			paraphrase := *routine
+			paraphrase.Payload.Prompt = "Review the workspace please."
+			if _, err := db.CreateSuggestion(
+				ctx,
+				&paraphrase,
+				5,
+			); !errors.Is(
+				err,
+				automation.ErrSuggestionEqualSchedule,
+			) {
+				t.Fatalf("similar schedule = %v", err)
+			}
 			if err := db.DeleteJob(ctx, job.ID); err != nil {
 				t.Fatal(err)
 			}

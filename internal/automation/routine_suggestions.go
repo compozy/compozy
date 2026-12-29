@@ -12,14 +12,15 @@ import (
 	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/redact"
-	"github.com/compozy/compozy/internal/searchtext"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
-	RoutineWindow      = 30 * 24 * time.Hour
-	maxRoutineGroups   = 3
-	maxRoutineExamples = 12
-	routineSchema      = `{
+	RoutineWindow         = 30 * 24 * time.Hour
+	maxRoutineSuggestions = 3
+	maxRoutineAttempts    = 12
+	maxRoutineExamples    = 12
+	routineSchema         = `{
  "type":"object","additionalProperties":false,"required":["confirmed","name","cron","sessions"],
  "properties":{
  "confirmed":{"type":"boolean"},
@@ -39,6 +40,7 @@ For a rejection, return false, empty strings and an empty list.
 type RoutineMessage struct {
 	ProfileID   string    `json:"-"`
 	WorkspaceID string    `json:"-"`
+	AgentName   string    `json:"-"`
 	SessionID   string    `json:"session_id"`
 	MessageID   string    `json:"-"`
 	Text        string    `json:"text"`
@@ -54,6 +56,8 @@ type RoutineInput struct {
 		CreateSuggestion(context.Context, *Suggestion, int) (Suggestion, error)
 	}
 	Existing   []Suggestion
+	Agents     map[string]string
+	Schedules  []Job
 	PendingCap int
 }
 
@@ -88,18 +92,23 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		return 0, err
 	}
 	available, blocked := routineCapacity(&in)
-	created, attempts := 0, 0
-	for _, group := range groups {
-		if created >= available || attempts >= maxRoutineGroups {
+	if available <= 0 {
+		return 0, nil
+	}
+	var failures error
+	created := 0
+	for _, group := range routineCandidates(groups, blocked, in.Now) {
+		if created >= min(available, maxRoutineSuggestions) {
 			break
 		}
-		if blocked[routineKey(group.examples[0].Text)] {
-			continue
-		}
-		attempts++
 		suggestion, err := confirmRoutine(ctx, &in, &group)
 		if err != nil {
-			return created, err
+			failures = errors.Join(failures, err)
+			if ctx.Err() != nil || errors.Is(err, backgroundmodel.ErrDisabled) ||
+				errors.Is(err, store.ErrDailyBudgetTurnBlocked) {
+				return created, failures
+			}
+			continue
 		}
 		if suggestion == nil {
 			continue
@@ -107,7 +116,7 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		saved, err := in.Store.CreateSuggestion(ctx, suggestion, in.PendingCap)
 		switch {
 		case errors.Is(err, ErrSuggestionPendingCap):
-			return created, nil
+			return created, failures
 		case errors.Is(err, model.ErrSuggestionEqualSchedule):
 			continue
 		case err != nil:
@@ -116,11 +125,23 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 			created++
 		}
 	}
-	return created, nil
+	return created, failures
 }
 
-func routineCapacity(in *RoutineInput) (int, map[string]bool) {
-	blocked := make(map[string]bool)
+type routineExclusions struct {
+	keys     map[string]bool
+	evidence map[[2]string]bool
+	prompts  model.RoutineIndex
+}
+
+func routineCapacity(in *RoutineInput) (int, *routineExclusions) {
+	blocked := &routineExclusions{keys: make(map[string]bool), evidence: make(map[[2]string]bool)}
+	for i := range in.Schedules {
+		job := &in.Schedules[i]
+		if job.ProfileID == in.ProfileID && job.WorkspaceID == in.WorkspaceID && job.Schedule != nil {
+			blocked.prompts.Add(job.Prompt)
+		}
+	}
 	available := min(in.PendingCap, DefaultSuggestionPendingCap)
 	for i := range in.Existing {
 		item := &in.Existing[i]
@@ -134,9 +155,64 @@ func routineCapacity(in *RoutineInput) (int, map[string]bool) {
 			!item.ResolvedAt.Add(RoutineWindow).After(in.Now) {
 			continue
 		}
-		blocked[item.DedupKey] = true
+		blocked.keys[item.DedupKey] = true
+		if item.Source == SuggestionSourceUsage {
+			blocked.prompts.Add(item.Payload.Prompt)
+			for _, citation := range item.Evidence {
+				blocked.evidence[[2]string{citation.SessionID, citation.MessageID}] = true
+			}
+		}
+	}
+	// An edited acceptance keeps the original citations. Match their request text
+	// even if a newer message from the same session became the representative.
+	for i := range in.Messages {
+		msg := &in.Messages[i]
+		if blocked.evidence[[2]string{msg.SessionID, msg.MessageID}] &&
+			in.includesMessage(msg, in.Now.Add(-RoutineWindow)) {
+			blocked.prompts.Add(msg.Text)
+		}
 	}
 	return available, blocked
+}
+
+func routineCandidates(groups []routineGroup, blocked *routineExclusions, now time.Time) []routineGroup {
+	groups = slices.DeleteFunc(groups, func(group routineGroup) bool {
+		for _, msg := range group.examples {
+			if blocked.keys[routineKey(msg.Text)] || blocked.evidence[[2]string{msg.SessionID, msg.MessageID}] ||
+				blocked.prompts.Matches(msg.Text) {
+				return true
+			}
+		}
+		return false
+	})
+	if len(groups) <= maxRoutineAttempts {
+		return groups
+	}
+	// Rotate the bounded sample each day so repeatedly rejected groups cannot starve the rest.
+	day := now.UTC().Unix() / 86400
+	start := int(day * maxRoutineAttempts % int64(len(groups)))
+	if start < 0 {
+		start += len(groups)
+	}
+	sample := make([]routineGroup, maxRoutineAttempts)
+	for i := range sample {
+		sample[i] = groups[(start+i)%len(groups)]
+	}
+	return sample
+}
+
+func (in *RoutineInput) routineAgent(group *routineGroup, sessions []string) (string, string) {
+	agent := ""
+	for _, msg := range group.examples {
+		if sessions != nil && !slices.Contains(sessions, msg.SessionID) {
+			continue
+		}
+		if in.Agents[msg.AgentName] == "" || agent != "" && msg.AgentName != agent {
+			return in.AgentName, in.InstanceID
+		}
+		agent = msg.AgentName
+	}
+	return agent, in.Agents[agent]
 }
 
 func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) (*Suggestion, error) {
@@ -145,8 +221,9 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 	if err != nil {
 		return nil, err
 	}
+	_, instanceID := in.routineAgent(group, nil)
 	reply, err := in.Runner.Run(ctx, backgroundmodel.Request{
-		Role: backgroundmodel.RoleBackground, InstanceID: in.InstanceID, Schema: json.RawMessage(routineSchema),
+		Role: backgroundmodel.RoleBackground, InstanceID: instanceID, Schema: json.RawMessage(routineSchema),
 		Prompt: routineInstruction + string(data), Timeout: 30 * time.Second,
 	})
 	if err != nil {
@@ -174,6 +251,7 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 		return nil, nil
 	}
 	// Only operator text can become the proposed instruction. The model selects a frequency and citations.
+	agent, _ := in.routineAgent(group, answer.Sessions)
 	key := routineKey(prompt)
 	return &Suggestion{
 		ID: stableConfigID(
@@ -196,7 +274,7 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 			Scope:               AutomationScopeWorkspace,
 			TargetKind:          TargetKindAgentInstance,
 			TargetInstanceScope: in.WorkspaceID,
-			AgentName:           in.AgentName,
+			AgentName:           agent,
 			DeliveryMode:        DeliveryModeAct,
 			Prompt:              prompt,
 			Name:                answer.Name,
@@ -215,7 +293,6 @@ func routineKey(prompt string) string {
 }
 
 type routineGroup struct {
-	size     int
 	examples []RoutineMessage
 	repeats  []model.SuggestionEvidence
 }
@@ -257,15 +334,13 @@ func (group *routineGroup) evidence(sessions []string) (string, []model.Suggesti
 	return prompt, evidence
 }
 
-type trigram [3]rune
-
 // Use the newest message as each group's representative. Posting lists count
 // shared trigrams without comparing every pair of messages in a workspace.
 func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error) {
 	since := in.Now.Add(-RoutineWindow)
 	messages := slices.Clone(in.Messages)
 	slices.SortStableFunc(messages, func(a, b RoutineMessage) int { return b.OccurredAt.Compare(a.OccurredAt) })
-	postings := make(map[trigram][]int)
+	var index model.RoutineIndex
 	var groups []routineGroup
 	seen := make(map[[2]string]bool)
 	for i := range messages {
@@ -286,20 +361,12 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 			strings.Contains(msg.Text, redact.Marker) {
 			continue
 		}
-		runes := []rune(strings.Join(strings.Fields(searchtext.MatchKey(msg.Text)), " "))
-		if len(runes) < 3 {
+		best := index.Group(msg.Text)
+		if best < 0 {
 			continue
 		}
-		parts := make(map[trigram]struct{}, len(runes)-2)
-		for n := 0; n+3 <= len(runes); n++ {
-			parts[trigram(runes[n:n+3])] = struct{}{}
-		}
-		best := matchingRoutine(groups, postings, parts)
-		if best < 0 {
-			for part := range parts {
-				postings[part] = append(postings[part], len(groups))
-			}
-			groups = append(groups, routineGroup{size: len(parts), examples: []RoutineMessage{msg}})
+		if best == len(groups) {
+			groups = append(groups, routineGroup{examples: []RoutineMessage{msg}})
 			continue
 		}
 		groups[best].addExample(msg)
@@ -318,24 +385,6 @@ func (in *RoutineInput) includesMessage(msg *RoutineMessage, since time.Time) bo
 	return msg.ProfileID == in.ProfileID && msg.WorkspaceID == in.WorkspaceID &&
 		msg.SessionID != "" && msg.MessageID != "" &&
 		!msg.OccurredAt.Before(since) && !msg.OccurredAt.After(in.Now)
-}
-
-func matchingRoutine(groups []routineGroup, postings map[trigram][]int, parts map[trigram]struct{}) int {
-	counts := make(map[int]int)
-	for part := range parts {
-		for _, index := range postings[part] {
-			counts[index]++
-		}
-	}
-	// A Dice coefficient of 0.70 admits small wording changes for model confirmation.
-	best, score := -1, 0.70
-	for index, shared := range counts {
-		overlap := 2 * float64(shared) / float64(groups[index].size+len(parts))
-		if overlap > score || overlap == score && (best < 0 || index < best) {
-			best, score = index, overlap
-		}
-	}
-	return best
 }
 
 func (group *routineGroup) addExample(msg RoutineMessage) {

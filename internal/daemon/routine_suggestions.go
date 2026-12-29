@@ -65,8 +65,13 @@ func routineSuggestionsEnabled(state *bootState) bool {
 	return cfg.Automation.Enabled && cfg.Agents.AlwaysOn.RoutineSuggestions && cfg.Roles.Background.Enabled
 }
 
-// One active instance owns the background charge and the proposed job per workspace.
-// The instance list has stable ID order. Never share inputs across profiles.
+type routineWorkspace struct {
+	fallback *agentinstance.Instance
+	agents   map[string]string
+}
+
+// Collect all active agents before selecting a recipient. Keep the first instance
+// in stable ID order as a fallback for conversations with different agents.
 func suggestWorkspaceRoutines(
 	ctx context.Context,
 	state *bootState,
@@ -78,7 +83,8 @@ func suggestWorkspaceRoutines(
 	query := agentinstance.ListQuery{
 		AllProfiles: true, AllWorkspaces: true, State: instanceStateActive, Limit: 100,
 	}
-	seen := map[[2]string]bool{}
+	seen := map[[2]string]*routineWorkspace{}
+	var workspaces []*routineWorkspace
 	var failures error
 	for {
 		page, err := provider.Instances().List(ctx, query)
@@ -91,19 +97,29 @@ func suggestWorkspaceRoutines(
 				return errors.Join(failures, ctx.Err())
 			}
 			key := [2]string{instance.ProfileID, instance.WorkspaceID}
-			if instance.WorkspaceID == "" || instance.MainSessionID == "" || seen[key] {
+			if instance.WorkspaceID == "" || instance.MainSessionID == "" {
 				continue
 			}
-			seen[key] = true
-			if err := suggestFromCatalog(ctx, state, repo, sessions, instance, now); err != nil {
-				failures = errors.Join(failures, err)
+			if seen[key] == nil {
+				seen[key] = &routineWorkspace{fallback: instance, agents: make(map[string]string)}
+				workspaces = append(workspaces, seen[key])
 			}
+			seen[key].agents[instance.AgentName] = instance.ID
 		}
 		if len(page) < query.Limit {
-			return failures
+			break
 		}
 		query.AfterID = page[len(page)-1].ID
 	}
+	for _, workspace := range workspaces {
+		if !routineSuggestionsEnabled(state) || ctx.Err() != nil {
+			return errors.Join(failures, ctx.Err())
+		}
+		if err := suggestFromCatalog(ctx, state, repo, sessions, workspace, now); err != nil {
+			failures = errors.Join(failures, err)
+		}
+	}
+	return failures
 }
 
 func suggestFromCatalog(
@@ -111,9 +127,10 @@ func suggestFromCatalog(
 	state *bootState,
 	repo automation.Store,
 	sessions *session.Manager,
-	instance *agentinstance.Instance,
+	workspace *routineWorkspace,
 	now time.Time,
 ) error {
+	instance := workspace.fallback
 	scope := store.ReadScope{ProfileID: instance.ProfileID}
 	existing, err := repo.ListSuggestions(ctx, scope, instance.WorkspaceID, "")
 	if err != nil {
@@ -129,29 +146,20 @@ func suggestFromCatalog(
 	if pending >= pendingCap {
 		return nil
 	}
-	catalog, err := sessions.SearchableSessions(
-		ctx,
-		session.ListQuery{ReadScope: scope, WorkspaceID: instance.WorkspaceID},
-	)
+	messages, err := routineMessages(ctx, state, sessions, instance, now)
 	if err != nil {
 		return err
 	}
-	refs := make([]sessionsearch.SessionRef, 0, len(catalog.Sessions))
-	for i := range catalog.Sessions {
-		row := &catalog.Sessions[i]
-		if row.WorkspaceID == instance.WorkspaceID {
-			refs = append(refs, sessionsearch.SessionRef(*row))
-		}
+	if len(messages) < 2 {
+		return nil
 	}
-	messages, err := state.sessionSearch.OperatorMessages(
-		ctx,
-		refs,
-		searchdb.Period{From: now.Add(-automation.RoutineWindow), Before: now.Add(time.Millisecond)},
-	)
+	schedules, err := routineSchedules(ctx, state.automation, scope, instance.WorkspaceID)
 	if err != nil {
 		return err
 	}
 	input := automation.RoutineInput{
+		Agents:      workspace.agents,
+		Schedules:   schedules,
 		InstanceID:  instance.ID,
 		AgentName:   instance.AgentName,
 		WorkspaceID: instance.WorkspaceID,
@@ -161,22 +169,84 @@ func suggestFromCatalog(
 		Now:         now,
 		PendingCap:  pendingCap,
 		Existing:    existing,
-		Messages:    make([]automation.RoutineMessage, 0, len(messages)),
-	}
-	for i := range messages {
-		row := &messages[i]
-		input.Messages = append(input.Messages, automation.RoutineMessage{
-			ProfileID:   instance.ProfileID,
-			WorkspaceID: instance.WorkspaceID,
-			SessionID:   row.SessionID,
-			MessageID:   row.EntryKey,
-			Text:        row.Content,
-			OccurredAt:  time.UnixMilli(row.OccurredAt).UTC(),
-		})
+		Messages:    messages,
 	}
 	if !routineSuggestionsEnabled(state) {
 		return nil
 	}
 	_, err = automation.SuggestRoutines(ctx, input)
 	return err
+}
+
+func routineMessages(
+	ctx context.Context,
+	state *bootState,
+	sessions *session.Manager,
+	instance *agentinstance.Instance,
+	now time.Time,
+) ([]automation.RoutineMessage, error) {
+	scope := store.ReadScope{ProfileID: instance.ProfileID}
+	catalog, err := sessions.SearchableSessions(
+		ctx,
+		session.ListQuery{ReadScope: scope, WorkspaceID: instance.WorkspaceID},
+	)
+	if err != nil {
+		return nil, err
+	}
+	sessionAgents := make(map[string]string, len(catalog.Sessions))
+	refs := make([]sessionsearch.SessionRef, 0, len(catalog.Sessions))
+	for i := range catalog.Sessions {
+		row := &catalog.Sessions[i]
+		if row.WorkspaceID == instance.WorkspaceID {
+			sessionAgents[row.ID] = row.AgentName
+			refs = append(refs, sessionsearch.SessionRef(*row))
+		}
+	}
+	messages, err := state.sessionSearch.OperatorMessages(
+		ctx,
+		refs,
+		searchdb.Period{From: now.Add(-automation.RoutineWindow), Before: now.Add(time.Millisecond)},
+	)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]automation.RoutineMessage, 0, len(messages))
+	for i := range messages {
+		row := &messages[i]
+		result = append(result, automation.RoutineMessage{
+			ProfileID:   instance.ProfileID,
+			WorkspaceID: instance.WorkspaceID,
+			AgentName:   sessionAgents[row.SessionID],
+			SessionID:   row.SessionID,
+			MessageID:   row.EntryKey,
+			Text:        row.Content,
+			OccurredAt:  time.UnixMilli(row.OccurredAt).UTC(),
+		})
+	}
+	return result, nil
+}
+
+func routineSchedules(
+	ctx context.Context,
+	manager automationRuntime,
+	scope store.ReadScope,
+	workspace string,
+) ([]automation.Job, error) {
+	query := automation.JobListQuery{
+		ReadScope:   scope,
+		Scope:       automation.AutomationScopeWorkspace,
+		WorkspaceID: workspace,
+	}
+	var jobs []automation.Job
+	for {
+		page, err := manager.ListJobs(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, page.Jobs...)
+		if !page.HasMore {
+			return jobs, nil
+		}
+		query.Cursor = page.NextCursor
+	}
 }
