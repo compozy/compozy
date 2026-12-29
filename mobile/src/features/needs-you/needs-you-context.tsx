@@ -34,6 +34,7 @@ import {
 import { isReach } from "./request-entry";
 
 interface NeedsYouContextValue {
+  contentVisible?: boolean;
   store: NeedsYouStore;
   /** Runs the biometric check when the last one is older than 1 minute (US-008.AC-2). */
   confirm: ConfirmAnswer;
@@ -45,9 +46,13 @@ const NeedsYouContext = createContext<NeedsYouContextValue | null>(null);
 export function NeedsYouStoreProvider({
   store,
   confirm,
+  contentVisible = true,
   children,
 }: NeedsYouContextValue & { children: ReactNode }) {
-  const value = useMemo(() => ({ store, confirm }), [store, confirm]);
+  const value = useMemo(
+    () => ({ store, confirm, contentVisible }),
+    [store, confirm, contentVisible]
+  );
   return <NeedsYouContext value={value}>{children}</NeedsYouContext>;
 }
 
@@ -58,7 +63,7 @@ export function NeedsYouStoreProvider({
 export function NeedsYouProvider({ children }: { children: ReactNode }) {
   const { needsYou } = useDataSource();
   const { state } = useSession();
-  const { confirm } = useAppLock();
+  const { confirm, contentVisible } = useAppLock();
   const selfDeviceId = state.status === "signed_in" ? state.session.deviceId : null;
   const store = useMemo(
     () => new NeedsYouStore({ api: needsYou, selfDeviceId }),
@@ -70,10 +75,14 @@ export function NeedsYouProvider({ children }: { children: ReactNode }) {
     [confirm]
   );
   return (
-    <NeedsYouStoreProvider store={store} confirm={confirmAnswer}>
+    <NeedsYouStoreProvider store={store} confirm={confirmAnswer} contentVisible={contentVisible}>
       {children}
     </NeedsYouStoreProvider>
   );
+}
+
+export function useHeldContext() {
+  return use(NeedsYouContext);
 }
 
 function useNeedsYouContext(): NeedsYouContextValue {
@@ -156,6 +165,8 @@ export function useRequestEnded(): (target: RequestTarget) => Promise<boolean> {
       const silent = [...snapshot.offlineComputers, ...snapshot.unreadComputers];
       if (silent.some(({ id }) => id === target.computerId)) return false;
       const lookup = await store.lookUp(target);
+      if (lookup.status === "found" && lookup.entry.held?.approval)
+        return lookup.entry.held.approval.approval_status !== "pending";
       return lookup.status === "outcome" && lookup.state.kind !== "pending";
     },
     [store]

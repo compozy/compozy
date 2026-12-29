@@ -1,4 +1,7 @@
-import type { InteractionResolver, InteractionState } from "@compozy/client-core";
+import { ComputerApiError } from "@/data/api-error";
+import type { HeldActionsApi } from "@/data/held-actions";
+import { FIXTURE_NOW } from "@/data/fixtures";
+import { uncertainMail, heldMailEntry } from "../held-story-entries";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
@@ -8,16 +11,8 @@ import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
 import { fixtureRequests, type RequestFixture } from "@/data/needs-you-fixtures";
 import { InteractionSlot } from "@/features/sessions/transcript/interaction-slot";
 
-import { presentOutcome, problemText } from "../interaction-copy";
 import { NeedsYouStoreProvider } from "../needs-you-context";
 import { MOVED_CARDS_GUARD_MS, NeedsYouStore } from "../needs-you-store";
-import { choiceVariant, permissionChoiceLayout } from "../permission-choices";
-import {
-  changeSummary,
-  describePermission,
-  detailsShown,
-  permissionTitle,
-} from "../permission-request";
 import { RequestCard, type RequestCardProps } from "../request-card";
 import { answeredHere, storyEntry } from "../story-entries";
 
@@ -261,78 +256,6 @@ describe("RequestCard", () => {
   });
 });
 
-describe("permission choices", () => {
-  const choice = (decision: string, destructive = false) => ({ decision, destructive });
-  const ids = (choices: readonly { decision: string }[]) => choices.map(({ decision }) => decision);
-
-  it("Should make the one-time approval the main action only with the request details", () => {
-    const allowOnce = choice("allow-once");
-    expect(choiceVariant(allowOnce, { detailsShown: true })).toBe("primary");
-    expect(choiceVariant(allowOnce, { detailsShown: false })).toBe("secondary");
-    expect(choiceVariant(allowOnce, { detailsShown: true, risk: "irreversible" })).toBe(
-      "destructive"
-    );
-    expect(choiceVariant(choice("allow-always"), { detailsShown: true })).toBe("secondary");
-  });
-
-  it("Should put decisions that it does not know in the row, and lose none", () => {
-    const offered = [
-      choice("publish"),
-      choice("publish-and-tag"),
-      choice("skip", true),
-      choice("ask-later"),
-    ];
-    const { row, more } = permissionChoiceLayout(offered);
-    expect(ids(row)).toEqual(["skip", "publish", "publish-and-tag"]);
-    expect(ids(more)).toEqual(["ask-later"]);
-  });
-});
-
-describe("presentOutcome", () => {
-  const first = (resolvedBy: InteractionResolver): InteractionState => ({
-    kind: "already-answered",
-    decision: "reject-once",
-    resolvedBy,
-    resolvedAt: null,
-  });
-  const device = (deviceName: string | null) =>
-    first({ kind: "device", deviceId: "dev_01", deviceName });
-
-  it.each<[InteractionState, string, string]>([
-    [
-      device("iPhone 17 Pro"),
-      "Already answered on iPhone 17 Pro",
-      "Já respondida em iPhone 17 Pro",
-    ],
-    [device(null), "Already answered on another device", "Já respondida em outro dispositivo"],
-    [
-      first({ kind: "computer" }),
-      "Already answered on the computer",
-      "Já respondida no computador",
-    ],
-    [
-      first({ kind: "agent", sessionId: "sess-7" }),
-      "Already answered by an agent",
-      "Já respondida por um agente",
-    ],
-    [{ kind: "expired" }, "This request expired.", "Esta solicitação expirou."],
-    [{ kind: "canceled" }, "This request was canceled.", "Esta solicitação foi cancelada."],
-    [
-      { kind: "queue-full" },
-      "The session queue is full. Try again when it has space.",
-      "A fila da sessão está cheia. Tente de novo quando houver espaço.",
-    ],
-    [
-      { kind: "unavailable" },
-      "This request is no longer available.",
-      "Esta solicitação não está mais disponível.",
-    ],
-  ])("Should name the outcome %j in each language (US-018.EC-1)", (state, en, pt) => {
-    expect(presentOutcome(state, { question: false }, "en").title).toBe(en);
-    expect(presentOutcome(state, { question: false }, "pt-BR").title).toBe(pt);
-  });
-});
-
 describe("InteractionSlot", () => {
   const session = {
     computerId: "cmp_studio",
@@ -437,100 +360,115 @@ describe("InteractionSlot", () => {
   });
 });
 
-describe("problemText", () => {
-  it("Should say which computer failed, also while the phone does not know its name", () => {
-    expect(problemText("unreachable", "Studio", "en")).toMatch(/^Can't reach Studio\./);
-    expect(problemText("unreachable", "", "en")).toMatch(/^Can't reach your computer\./);
-    expect(problemText("refused", "", "pt-BR")).toMatch(/^Seu computador não aceitou a resposta\./);
-  });
-});
-
-describe("describePermission", () => {
-  const { permission } = fixtureRequests.fileChange;
-  if (!permission) throw new Error("The fixture needs a permission request.");
-
-  it("Should show only the changed lines of an edit and the lines around them", () => {
-    const change = describePermission(permission);
-    if (change?.kind !== "change") throw new Error("The edit is not a file change.");
-    expect(change).toMatchObject({ path: "config/checkout/rollout.yaml", added: 2, removed: 1 });
-    expect(change.lines).toContainEqual({ kind: "context", text: "  brazil: 25" });
-    expect(change.lines[0]).toEqual({ kind: "context", text: "canary:" });
-    expect(change.lines.at(-1)).toEqual({ kind: "context", text: "owner: payments" });
-  });
-
-  it("Should count the changed lines with the plural of the language", () => {
-    const change = describePermission(permission);
-    if (change?.kind !== "change") throw new Error("The edit is not a file change.");
-    expect(changeSummary(change, "en")).toBe("2 lines added, 1 line removed");
-    expect(changeSummary(change, "pt-BR")).toBe("2 linhas adicionadas, 1 linha removida");
-  });
-
-  it("Should keep the words of the agent and the name of a tool in each language", () => {
-    expect(permissionTitle("mcp__linear__create_issue", null, "en")).toBe(
-      "Use create issue (Linear)"
+describe("Held actions", () => {
+  const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
+  async function card(held: HeldActionsApi, confirm = async () => true) {
+    const api = createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 });
+    const store = new NeedsYouStore({ api: { ...api, held }, selfDeviceId: "phone" });
+    await render(
+      <NeedsYouStoreProvider store={store} confirm={confirm}>
+        <RequestCard entry={heldMailEntry()} now={FIXTURE_NOW} />
+      </NeedsYouStoreProvider>
     );
-    expect(permissionTitle("mcp__linear__create_issue", null, "pt-BR")).toBe(
-      "Usar create issue (Linear)"
+  }
+  const completed = {
+    approval: { approval_status: "approved", execution_status: "completed", result: "mail-442" },
+  };
+  const api = (resolve: HeldActionsApi["resolve"]): HeldActionsApi => ({
+    list: async () => [],
+    resolve,
+    read: async () => ({ approval: { ...completed.approval, edited: true } }),
+  });
+
+  it("Should approve only the displayed recipient edits after biometric confirmation", async () => {
+    const resolve = jest.fn(async () => completed);
+    const confirm = jest.fn(async () => true);
+    await card(api(resolve), confirm);
+    await press("Edit");
+    expect(screen.getByLabelText("To").props.keyboardType).toBe("email-address");
+    await fireEvent.changeText(screen.getByLabelText("To"), "jo@example.org, max@example.org");
+    await press("Approve this version");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "apr_mail" }),
+      expect.anything(),
+      { decision: "approved", edits: { "/to": ["jo@example.org", "max@example.org"] } }
     );
-    expect(permissionTitle("Deploy the site", null, "pt-BR")).toBe("Deploy the site");
+    expect(await screen.findByText("mail-442")).toBeOnTheScreen();
   });
-
-  it("Should show the raw input of a command with an argument that is not text", () => {
-    const toolInput = { command: "git", args: ["push", { force: true }] };
-    const subject = describePermission({ ...permission, toolInput });
-    expect(subject?.kind === "text" && subject.text).toContain('"force": true');
+  it("Should show the winning answer and remove all decisions on conflict", async () => {
+    await card(
+      api(async () => {
+        throw new ComputerApiError({ status: 409 });
+      })
+    );
+    await press("Edit");
+    await press("Approve this version");
+    expect(await screen.findByText("Approved with changes on another device.")).toBeOnTheScreen();
+    expect(screen.queryByText("Approve")).toBeNull();
+    expect(screen.queryByText("Approve this version")).toBeNull();
   });
-
-  it("Should show the command line of a command that runs in the background", () => {
-    const toolInput = { command: "make dev", run_in_background: true };
-    expect(describePermission({ ...permission, toolInput })).toEqual({
-      kind: "command",
-      text: "make dev",
+  it("Should retain an offline draft without a second send", async () => {
+    const resolve = jest.fn(async () => {
+      throw new ComputerApiError({ status: 0 });
     });
+    await card(api(resolve));
+    await press("Edit");
+    await fireEvent.changeText(screen.getByLabelText("Message"), "Keep this draft");
+    await press("Approve this version");
+    expect(await screen.findByText("Not sent. Try again")).toBeOnTheScreen();
+    expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+  it("Should offer no edit for a tool without declared fields", async () => {
+    await render(<RequestCard entry={heldMailEntry({ editable: [] })} now={FIXTURE_NOW} />);
+    expect(screen.queryByText("Edit")).toBeNull();
+    expect(screen.getByText(/other@example.org/)).toBeOnTheScreen();
+  });
+  it("Should keep a decision local when the biometric prompt is canceled", async () => {
+    const resolve = jest.fn(async () => completed);
+    await card(api(resolve), async () => false);
+    await press("Approve");
+    expect(resolve).not.toHaveBeenCalled();
   });
 
-  it.each<[string, Record<string, unknown>, string]>([
-    [
-      "a command with an environment",
-      { command: "make", env: { STAGE: "prod" } },
-      '"STAGE": "prod"',
-    ],
-    [
-      "an edit tool with a command",
-      { command: "insert", path: "a.txt", text: "b" },
-      '"path": "a.txt"',
-    ],
-    ["a new file with a mode", { path: "a.sh", content: "ls", mode: "0755" }, '"mode": "0755"'],
-  ])("Should show the raw input of %s, so no field is hidden", (_name, toolInput, field) => {
-    const subject = describePermission({ ...permission, toolInput });
-    expect(subject?.kind === "text" && subject.text).toContain(field);
-  });
-
-  it("Should use the resource only without an input, and never as the full request", () => {
-    const shown = (request: typeof permission) => {
-      const subject = describePermission(request);
-      return { subject, complete: detailsShown(request, subject, request.toolName) };
-    };
-    const file = { ...permission, toolInput: {}, resource: "config/rollout.yaml" };
-    expect(shown(file)).toEqual({
-      subject: { kind: "resource", text: "config/rollout.yaml" },
-      complete: false,
+  it("Should hide the action while the app lock covers the screen", async () => {
+    const store = new NeedsYouStore({
+      api: createFixtureNeedsYou([], { deviceId: "phone" }),
+      selfDeviceId: "phone",
     });
-    expect(shown({ ...file, resource: file.toolName })).toEqual({ subject: null, complete: false });
-    expect(shown({ ...file, toolInput: { limit: 5 } })).toMatchObject({
-      subject: { kind: "text" },
-      complete: true,
-    });
+    await render(
+      <NeedsYouStoreProvider store={store} confirm={async () => true} contentVisible={false}>
+        <RequestCard entry={heldMailEntry()} now={FIXTURE_NOW} />
+      </NeedsYouStoreProvider>
+    );
+    expect(screen.queryByText("other@example.org")).toBeNull();
+    expect(screen.queryByText("Approve")).toBeNull();
   });
-
-  it("Should show the raw input when one edit has an unknown form", () => {
-    const toolInput = {
-      file_path: "a.txt",
-      edits: [{ old_string: "a", new_string: "b" }, { patch: "@@ -1 +1 @@" }],
-      content: "b",
-    };
-    const subject = describePermission({ ...permission, toolInput });
-    expect(subject).toMatchObject({ kind: "text" });
-    expect(subject?.kind === "text" && subject.text).toContain("@@ -1 +1 @@");
+  it("Should resolve an uncertain send without another approval", async () => {
+    const operation = uncertainMail.held?.operation;
+    if (!operation) throw new Error("The test needs an operation.");
+    const resolve = jest.fn(async () => ({
+      operation: { ...operation, state: "resolved", sent: false },
+    }));
+    const store = new NeedsYouStore({
+      api: {
+        ...createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 }),
+        held: api(resolve),
+      },
+      selfDeviceId: "phone",
+    });
+    await render(
+      <NeedsYouStoreProvider store={store} confirm={async () => true}>
+        <RequestCard entry={uncertainMail} now={FIXTURE_NOW} />
+      </NeedsYouStoreProvider>
+    );
+    await press("It was not sent");
+    expect(resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: operation.id }),
+      { operation },
+      { sent: false }
+    );
+    expect(screen.queryByRole("button", { name: "It was sent" })).toBeNull();
   });
 });

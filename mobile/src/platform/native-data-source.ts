@@ -35,6 +35,7 @@ import { createComputerCredentialsApi } from "./credentials/computer-credentials
 import { createE2EClock } from "./e2e-clock";
 import { createE2EPush } from "./e2e-push";
 import { deleteImageFiles } from "./image-files";
+import { computerHeldActions } from "./needs-you/held-actions";
 import { createComputerNeedsYouApi } from "./needs-you/computer-needs-you";
 import { createNativeNotifications } from "./notifications/native-notifications";
 import { openPreferences } from "./preferences-storage";
@@ -170,6 +171,7 @@ export function createNativeDataSource(): CompozyDataSource {
 
   const calls = createComputerCalls(bridgeFetch, computers.reportFailure);
   const needsYou = createComputerNeedsYouApi({
+    held: computerHeldActions(calls),
     canAnswerSet: computers.canAnswerSet,
     computers,
     sessions,

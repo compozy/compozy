@@ -47,6 +47,7 @@ async function refusal(response: Response): Promise<ComputerApiError> {
     code?: string;
     field?: string;
     details?: { field?: string };
+    fields?: Record<string, string>;
     error?: string;
     message?: string;
     provider_error?: string;
@@ -54,8 +55,11 @@ async function refusal(response: Response): Promise<ComputerApiError> {
   }>(await response.text().catch(() => ""));
   return new ComputerApiError({
     status: response.status,
-    field: body?.field ?? body?.details?.field,
-    code: body?.code ?? body?.diagnostic?.code ?? null,
+    field: body?.field ?? body?.details?.field ?? Object.keys(body?.fields ?? {})[0],
+    code:
+      body?.code ??
+      body?.diagnostic?.code ??
+      (body?.error === "approval_no_longer_valid" ? body.error : null),
     message: body?.message ?? body?.error,
     providerError: body?.provider_error ?? null,
   });

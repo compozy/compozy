@@ -1,0 +1,343 @@
+import * as m from "@compozy/i18n/messages/mobile_needs_you";
+import { useLocale } from "@compozy/i18n/react";
+import { useRef, useState, type ReactNode } from "react";
+import { ScrollView, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+
+import { Button, Surface, Text, TextField, useAnnouncement } from "@/components/ui";
+import type { HeldAction } from "@/data/held-actions";
+import { formatShortTime } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
+
+import { AskBody, CardHeader } from "./card-parts";
+import { displayValue, editableFields, editsFor, fixedArguments } from "./held-fields";
+import type { NeedsYouEntry } from "./needs-you-store";
+import { useHeldDecision } from "./use-held-decision";
+
+interface Props {
+  entry: NeedsYouEntry;
+  action: HeldAction;
+  docked?: boolean;
+  now?: Date;
+  screen?: boolean;
+  startEditing?: boolean;
+  onEdit?(): void;
+  onOpenSession?(): void;
+}
+
+export function HeldActionCard(props: Props) {
+  const { entry, action: initial, docked = false, onEdit } = props;
+  const { action, send, busy, issue, other, clear, visible } = useHeldDecision(entry, initial);
+  const { approval, operation } = action;
+  const [mode, setMode] = useState<"view" | "edit" | "deny">(props.startEditing ? "edit" : "view");
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const locale = useLocale();
+  const l = { locale };
+  const current = useNow();
+  const now = props.now ?? current;
+  const expiry = approval?.expires_at ? new Date(approval.expires_at) : null;
+  const expired =
+    approval?.approval_status === "timeout" ||
+    (approval?.approval_status === "pending" && expiry && +expiry <= +now);
+  const fields = approval ? editableFields(approval) : [];
+  const fixed = approval ? fixedArguments(approval) : "";
+  const editing = mode === "edit" && fields.length > 0;
+  const denying = mode === "deny";
+  const phase = approval?.execution_status;
+  const elsewhere =
+    other ||
+    (entry.phase.kind !== "settled" &&
+      initial.approval?.approval_status === "approved" &&
+      approval?.edited);
+  function outcome() {
+    if (
+      issue?.kind === "changed" ||
+      (approval?.error &&
+        typeof approval.error === "object" &&
+        "code" in approval.error &&
+        approval.error.code === "approval_no_longer_valid")
+    )
+      return m.mobile_needs_you_held_changed({}, l);
+    if (expired) return m.mobile_needs_you_held_expired({}, l);
+    if (issue?.kind === "answered" || elsewhere)
+      return approval?.edited
+        ? m.mobile_needs_you_held_edited({}, l)
+        : m.mobile_needs_you_held_other({}, l);
+    if (operation?.state === "resolved")
+      return operation.sent
+        ? m.mobile_needs_you_held_sent({}, l)
+        : m.mobile_needs_you_held_unsent({}, l);
+    if (phase === "dispatching") return m.mobile_needs_you_held_sending({}, l);
+    if (phase === "completed") return m.mobile_needs_you_held_done({}, l);
+    if (phase === "failed") return m.mobile_needs_you_held_failed({}, l);
+    if (phase === "uncertain") return m.mobile_needs_you_held_unknown_result({}, l);
+    switch (approval?.approval_status) {
+      case "approved":
+        return m.mobile_needs_you_held_approved({}, l);
+      case "denied":
+        return m.mobile_needs_you_held_denied({}, l);
+      case "canceled":
+        return m.mobile_needs_you_held_canceled({}, l);
+      default:
+        return null;
+    }
+  }
+  const receipt = outcome();
+  useAnnouncement(
+    !visible
+      ? null
+      : (receipt ??
+          (busy
+            ? m.mobile_needs_you_held_submitting({}, l)
+            : issue?.kind === "offline"
+              ? m.mobile_needs_you_held_offline({}, l)
+              : null))
+  );
+  const returnFocus = useRef(false);
+  if (!visible) return null;
+  const invalid = issue?.kind === "invalid" ? m.mobile_needs_you_held_invalid({}, l) : null;
+  const changeMode = (value: typeof mode) => {
+    clear();
+    setDraft({});
+    setNote("");
+    returnFocus.current = editing && value === "view";
+    setMode(value);
+  };
+  const title =
+    operation?.tool_id ??
+    approval?.title ??
+    approval?.tool_id ??
+    m.mobile_needs_you_held_request({}, l);
+  const content = (
+    <View className="gap-3">
+      <Text variant="heading" tone="strong">
+        {title}
+      </Text>
+      {!!approval?.reason && <Text tone="secondary">{approval.reason}</Text>}
+      {!!expiry && approval?.requested_at && !expired && !receipt && (
+        <Text variant="meta" tone={+expiry - +now < 3600000 ? "warning" : "muted"}>
+          {m.mobile_needs_you_held_waiting(
+            {
+              age: formatShortTime(new Date(approval.requested_at), now, locale),
+              left: formatShortTime(now, expiry, locale),
+            },
+            l
+          )}
+        </Text>
+      )}
+      {operation && (
+        <>
+          {!!operation.target && <Text weight="medium">{operation.target}</Text>}
+          {!!operation.content && <Text>{operation.content}</Text>}
+          {!receipt && (
+            <Text variant="heading" tone="destructive">
+              {m.mobile_needs_you_held_unknown({}, l)}
+            </Text>
+          )}
+        </>
+      )}
+      {fields.map((field, index) =>
+        editing && !receipt ? (
+          <TextField
+            key={field.path}
+            label={field.label}
+            autoFocus={index === 0}
+            disabled={busy}
+            value={draft[field.path] ?? field.text}
+            onChangeText={text => {
+              clear();
+              setDraft(previous => ({ ...previous, [field.path]: text }));
+            }}
+            multiline={field.kind === "multiline"}
+            keyboardType={field.kind === "email_list" ? "email-address" : "default"}
+            autoCapitalize="none"
+            autoCorrect={false}
+            error={issue?.field === field.path ? invalid : null}
+          />
+        ) : (
+          <View key={field.path} className="gap-1">
+            <Text variant="meta" tone="muted">
+              {field.label}
+            </Text>
+            <Text selectable>{field.text}</Text>
+          </View>
+        )
+      )}
+      {!!fixed && (
+        <Text variant="code" selectable>
+          {fixed}
+        </Text>
+      )}
+      {denying && !receipt && (
+        <TextField
+          autoFocus
+          label={m.mobile_needs_you_held_note({}, l)}
+          disabled={busy}
+          value={note}
+          onChangeText={setNote}
+        />
+      )}
+      {receipt && (
+        <Text
+          accessibilityLiveRegion="polite"
+          tone={
+            phase === "failed" || phase === "uncertain"
+              ? "destructive"
+              : phase === "completed"
+                ? "success"
+                : "secondary"
+          }
+        >
+          {receipt}
+        </Text>
+      )}
+      {receipt && approval?.result != null && (
+        <Text selectable variant="code">
+          {displayValue(approval.result)}
+        </Text>
+      )}
+    </View>
+  );
+  const controls = receipt ? null : (
+    <View className="gap-2">
+      {busy && (
+        <Text accessibilityLiveRegion="polite">{m.mobile_needs_you_held_submitting({}, l)}</Text>
+      )}
+      {issue?.kind === "offline" && (
+        <Text accessibilityLiveRegion="polite" tone="destructive">
+          {m.mobile_needs_you_held_offline({}, l)}
+        </Text>
+      )}
+      {!!invalid && !fields.some(f => f.path === issue?.field) && (
+        <Text accessibilityLiveRegion="polite" tone="destructive">
+          {invalid}
+        </Text>
+      )}
+      {operation ? (
+        <>
+          <Button
+            label={m.mobile_needs_you_held_sent({}, l)}
+            variant="secondary"
+            disabled={busy}
+            onPress={() => void send({ sent: true })}
+          />
+          <Button
+            label={m.mobile_needs_you_held_unsent({}, l)}
+            variant="secondary"
+            disabled={busy}
+            onPress={() => void send({ sent: false })}
+          />
+        </>
+      ) : (
+        approval?.approval_status === "pending" && (
+          <>
+            {denying ? (
+              <Button
+                disabled={busy}
+                variant="destructive"
+                label={m.mobile_needs_you_held_deny({}, l)}
+                onPress={() =>
+                  void send({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
+                }
+              />
+            ) : (
+              <Button
+                disabled={busy}
+                label={
+                  editing
+                    ? m.mobile_needs_you_held_version({}, l)
+                    : m.mobile_needs_you_held_approve({}, l)
+                }
+                onPress={() =>
+                  void send({
+                    decision: "approved",
+                    ...(editing ? { edits: editsFor(approval, draft) } : {}),
+                  })
+                }
+              />
+            )}
+            {editing || denying ? (
+              <Button
+                disabled={busy}
+                variant="ghost"
+                label={
+                  editing
+                    ? m.mobile_needs_you_held_discard({}, l)
+                    : m.mobile_needs_you_held_cancel({}, l)
+                }
+                onPress={() => changeMode("view")}
+              />
+            ) : (
+              <View className="flex-row gap-2">
+                {fields.length > 0 && (
+                  <Button
+                    className="flex-1"
+                    variant="secondary"
+                    disabled={busy}
+                    label={m.mobile_needs_you_held_edit({}, l)}
+                    onLayout={({ currentTarget }) => {
+                      if (returnFocus.current) {
+                        returnFocus.current = false;
+                        if (
+                          typeof currentTarget === "object" &&
+                          currentTarget &&
+                          "focus" in currentTarget &&
+                          typeof currentTarget.focus === "function"
+                        )
+                          currentTarget.focus();
+                      }
+                    }}
+                    onPress={onEdit ?? (() => changeMode("edit"))}
+                  />
+                )}
+                <Button
+                  className="flex-1"
+                  variant="secondary"
+                  disabled={busy}
+                  label={m.mobile_needs_you_held_deny({}, l)}
+                  onPress={() => changeMode("deny")}
+                />
+              </View>
+            )}
+          </>
+        )
+      )}
+    </View>
+  );
+  return props.screen ? (
+    <HeldScreen {...props} controls={controls}>
+      {content}
+    </HeldScreen>
+  ) : (
+    <View className="gap-3">
+      <AskBody docked={docked}>{content}</AskBody>
+      {controls}
+    </View>
+  );
+}
+
+function HeldScreen({
+  entry,
+  now,
+  onOpenSession,
+  controls,
+  children,
+}: Props & { controls: ReactNode; children: ReactNode }) {
+  return (
+    <KeyboardAvoidingView behavior="padding" automaticOffset style={{ flex: 1 }}>
+      <ScrollView
+        className="flex-1 bg-background"
+        contentContainerClassName="p-4"
+        keyboardShouldPersistTaps="handled"
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        <Surface className="gap-3">
+          <CardHeader entry={entry} now={now} onOpenSession={onOpenSession} />
+          {children}
+        </Surface>
+      </ScrollView>
+      {controls && <View className="bg-background p-4">{controls}</View>}
+    </KeyboardAvoidingView>
+  );
+}

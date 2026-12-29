@@ -62,7 +62,9 @@ function answeredEntries(snapshot: NeedsYouSnapshot, session: SessionRef): Needs
 
 /** The requests to answer now: the ones that stop the agent first, and then the other ones. */
 function askLine(waiting: readonly NeedsYouEntry[]) {
-  const blocking = waiting.filter(({ item }) => interactionBlocksAgent(item.interaction));
+  const blocking = waiting.filter(
+    ({ item, held }) => !held && interactionBlocksAgent(item.interaction)
+  );
   return { asks: blocking.length > 0 ? blocking : waiting, blocks: blocking.length > 0 };
 }
 
@@ -106,6 +108,15 @@ export function InteractionSlot({
       canAnswerSet: snapshot.canAnswerSet?.(session.computerId),
     };
   });
+  for (const entry of snapshot.entries) {
+    if (
+      entry.held &&
+      entry.phase.kind !== "settled" &&
+      entry.item.computerId === session.computerId &&
+      entry.item.interaction.session_id === session.sessionId
+    )
+      pending.push(entry);
+  }
   const listed = new Set(pending.map(({ item }) => item.key));
   const outcomes = [
     ...answered.filter(({ item }) => !listed.has(item.key)),

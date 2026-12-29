@@ -4,6 +4,7 @@ import CloudOff from "lucide-react-native/icons/cloud-off";
 
 import { Button, EmptyState } from "@/components/ui";
 
+import { HeldActionCard } from "./held-action-card";
 import { presentOutcome } from "./interaction-copy";
 import { RequestScroll, SkeletonCard } from "./needs-you-list";
 import type { NeedsYouEntry, QuestionAnswer, RequestLookup } from "./needs-you-store";
@@ -11,6 +12,7 @@ import { RequestCard } from "./request-card";
 
 export interface RequestScreenProps {
   lookup: RequestLookup;
+  startEditing?: boolean;
   now?: Date;
   onRetry?(): void;
   onDecide?(entry: NeedsYouEntry, decision: string): void;
@@ -24,6 +26,20 @@ export interface RequestScreenProps {
  * says who answered it or that it is gone (US-018.EC-1).
  */
 export function RequestScreen(props: RequestScreenProps) {
+  if (props.lookup.status === "found" && props.lookup.entry.held) {
+    const { entry } = props.lookup;
+    return (
+      <HeldActionCard
+        key={entry.item.key}
+        screen
+        entry={entry}
+        action={props.lookup.entry.held}
+        now={props.now}
+        startEditing={props.startEditing}
+        onOpenSession={props.onOpenSession && (() => props.onOpenSession?.(entry))}
+      />
+    );
+  }
   return (
     <RequestScroll>
       <RequestBody {...props} />

@@ -1,5 +1,6 @@
 import { Dock, Surface } from "@/components/ui";
 
+import { HeldActionCard } from "./held-action-card";
 import { CardHeader } from "./card-parts";
 import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 import { PermissionCard } from "./permission-card";
@@ -15,6 +16,7 @@ interface RequestActions {
 export interface RequestCardProps extends RequestActions {
   entry: NeedsYouEntry;
   now?: Date;
+  onEdit?(): void;
   onOpenSession?(): void;
 }
 
@@ -22,6 +24,7 @@ export interface RequestCardProps extends RequestActions {
 export function RequestCard({
   entry,
   now,
+  onEdit,
   onDecide,
   onAnswer,
   onDraft,
@@ -30,7 +33,15 @@ export function RequestCard({
   return (
     <Surface className="gap-3">
       <CardHeader entry={entry} now={now} onOpenSession={onOpenSession} />
-      {isQuestion(entry) ? (
+      {entry.held ? (
+        <HeldActionCard
+          key={entry.item.key}
+          entry={entry}
+          action={entry.held}
+          now={now}
+          onEdit={onEdit}
+        />
+      ) : isQuestion(entry) ? (
         <QuestionCard entry={entry} onAnswer={onAnswer} onDraft={onDraft} />
       ) : (
         <PermissionCard entry={entry} onDecide={onDecide} />
@@ -58,7 +69,9 @@ export function RequestDock({
 }: RequestDockProps) {
   return (
     <Dock>
-      {isQuestion(entry) ? (
+      {entry.held ? (
+        <HeldActionCard key={entry.item.key} entry={entry} action={entry.held} docked />
+      ) : isQuestion(entry) ? (
         <QuestionCard entry={entry} docked count={count} onAnswer={onAnswer} onDraft={onDraft} />
       ) : (
         <PermissionCard entry={entry} docked count={count} place={place} onDecide={onDecide} />
