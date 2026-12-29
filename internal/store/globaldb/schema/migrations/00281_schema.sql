@@ -12,7 +12,7 @@ WHERE json_valid(origin_json);
 -- drop index "uq_session_input_queue_active_steer" from table: "session_input_queue"
 DROP INDEX `uq_session_input_queue_active_steer`;
 -- create index "uq_session_input_queue_active_steer" to table: "session_input_queue"
-CREATE UNIQUE INDEX `uq_session_input_queue_active_steer` ON `session_input_queue` (`session_id`, `origin_sender_key`) WHERE mode = 'steer' AND status = 'queued';
+CREATE UNIQUE INDEX `uq_session_input_queue_active_steer` ON `session_input_queue` (`session_id`, CASE WHEN origin_class = 'human' THEN '' ELSE origin_sender_key END) WHERE mode = 'steer' AND status = 'queued';
 ALTER TABLE session_prompt_reply_watches ADD COLUMN role TEXT NOT NULL DEFAULT 'local' CHECK (role IN ('local', 'remote'));
 ALTER TABLE session_prompt_reply_watches ADD COLUMN sender_key TEXT NOT NULL DEFAULT '';
 UPDATE session_prompt_reply_watches SET sender_key = sender_session_id;
@@ -119,6 +119,7 @@ CREATE TABLE session_message_receipts (
     sender_computer_name TEXT NOT NULL DEFAULT '',
     sender_session_id TEXT NOT NULL DEFAULT '',
     sender_workspace_id TEXT NOT NULL DEFAULT '',
+    sender_profile_id TEXT NOT NULL DEFAULT '',
     sender_title TEXT NOT NULL DEFAULT '',
     sender_agent_name TEXT NOT NULL DEFAULT ''
 );

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -94,7 +95,8 @@ func (v SessionMessageViewer) project(
 		To:   contract.SessionMessageReceiver{SessionID: r.ReceiverSessionID, WorkspaceID: r.ReceiverWorkspaceID},
 		From: contract.SessionMessageSender{Hidden: true},
 	}
-	if v.visible(ctx, r.SenderKind, r.SenderWorkspaceID, "", r.ReceiverSessionID) {
+	known := r.SenderKind != acp.PromptOriginKindSession || strings.TrimSpace(r.SenderProfileID) != ""
+	if known && v.visible(ctx, r.SenderKind, r.SenderWorkspaceID, r.SenderProfileID, r.ReceiverSessionID) {
 		item.From = contract.SessionMessageSender{
 			Kind:         r.SenderKind,
 			ComputerName: r.SenderComputerName,

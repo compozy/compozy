@@ -71,7 +71,9 @@ func (r SessionInputQueueInsert) normalizeOriginClass() SessionInputQueueInsert 
 	if r.OriginClass == SessionInputOriginClassHuman {
 		// Human-initiated input (including a promoted agent row) supersedes only human steers.
 		r.OriginSessionID = ""
-		r.OriginSenderKey = ""
+		if class, _ := SessionInputOriginClassFor(r.OwnerKind, r.Origin); class != SessionInputOriginClassAgent {
+			r.OriginSenderKey = ""
+		}
 	} else if r.OriginSenderKey == "" || r.OriginClass == SessionInputOriginClassSynthetic {
 		r.OriginSenderKey = r.OriginSessionID
 	}
@@ -94,4 +96,12 @@ func NormalizeSessionInputText(text string, origin json.RawMessage) string {
 		}
 	}
 	return strings.TrimSpace(text)
+}
+
+// SteerSenderKey selects the dispatch slot independently of the author of a promoted message.
+func (r *SessionInputQueueInsert) SteerSenderKey() string {
+	if r.OriginClass == SessionInputOriginClassHuman {
+		return ""
+	}
+	return r.OriginSenderKey
 }

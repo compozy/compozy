@@ -66,3 +66,22 @@ func (g *SessionRepo) LookupSessionPromptAdmissionByMessageID(
 	admission, err := sessionPromptAdmissionFromGenerated(&row)
 	return admission, err == nil, err
 }
+
+// DeliveredSessionMessageOrigin reads the author of a direct prompt or a sent queue entry.
+func (g *SessionRepo) DeliveredSessionMessageOrigin(
+	ctx context.Context, workspaceID, sessionID, messageID, senderKey string,
+) ([]byte, error) {
+	if err := g.checkReady(ctx, "read delivered message origin"); err != nil {
+		return nil, err
+	}
+	raw, err := g.readQueries.DeliveredSessionMessageOrigin(ctx, sqlcgen.DeliveredSessionMessageOriginParams{
+		WorkspaceID: workspaceID, SessionID: sessionID, MessageID: messageID, SenderKey: senderKey,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: read delivered message origin: %w", err)
+	}
+	return []byte(raw.String), nil
+}

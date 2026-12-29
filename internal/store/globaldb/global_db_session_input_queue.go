@@ -121,7 +121,7 @@ func (g *SessionRepo) StageSessionSteer(
 		superseded, cancelErr := sqlcgen.New(exec).CancelPriorSessionSteers(ctx, sqlcgen.CancelPriorSessionSteersParams{
 			CanceledStatus: store.SessionInputQueueStatusCanceled, CanceledAt: nullableSessionTime(normalized.Now),
 			UpdatedAt: nowRaw, SessionID: normalized.SessionID, SteerMode: store.SessionInputQueueModeSteer,
-			QueuedStatus: store.SessionInputQueueStatusQueued, OriginSenderKey: normalized.OriginSenderKey,
+			QueuedStatus: store.SessionInputQueueStatusQueued, OriginSenderKey: normalized.SteerSenderKey(),
 		})
 		if cancelErr != nil {
 			return fmt.Errorf("store: cancel prior session steer input: %w", cancelErr)

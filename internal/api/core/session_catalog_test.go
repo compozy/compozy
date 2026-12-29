@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -510,6 +511,81 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 // UT-013 exercises the committed page and the catalog stream against the same SQLite transaction.
 func TestSessionMessageCatalog(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use the local sender profile even in the same workspace", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		ctx := t.Context()
+		now := time.Now().UTC()
+		f.register(t, "recipient", "coder")
+		const other = "other-profile"
+		for _, profile := range []string{store.DefaultProfileID, other, ""} {
+			id := "msg-" + profile
+			raw, err := json.Marshal(
+				acp.PromptOriginMeta{
+					Kind:        acp.PromptOriginKindSession,
+					SessionID:   "sender-" + id,
+					WorkspaceID: catalogWorkspace,
+					ProfileID:   profile,
+					TitleAtSend: "source title",
+					AgentName:   "agent",
+					Hop:         1,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := store.SessionPromptAdmissionRequest{
+				ID:                 "admission-" + id,
+				WorkspaceID:        catalogWorkspace,
+				SessionID:          "recipient",
+				MessageID:          id,
+				IdempotencyKey:     id,
+				Operation:          store.SessionPromptOperationPrompt,
+				FingerprintVersion: "prompt/v1",
+				RequestFingerprint: "fp-" + id,
+				Mode:               store.SessionInputQueueModeQueue,
+				AuthoredText:       "hello",
+				TurnID:             "turn-" + id,
+				EventID:            "event-" + id,
+				Now:                now,
+				Origin:             raw,
+			}
+			if _, _, err := f.db.ClaimSessionPromptAdmission(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.CommitSessionPromptDispatch(ctx, catalogWorkspace, req.SessionID, id, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		viewer := core.SessionMessageViewer{
+			Actor: workspaceaccess.ActorRef{
+				Kind:      workspaceaccess.ActorAgentSession,
+				SessionID: "reader",
+				ProfileID: store.DefaultProfileID,
+			},
+			Policy: testutil.StubWorkspaceAccessPolicy{
+				AuthorizeFn: func(_ context.Context, r workspaceaccess.Request) (workspaceaccess.Decision, error) {
+					return workspaceaccess.Decision{Allowed: r.Target.ProfileID != other}, nil
+				},
+			},
+		}
+		query := core.SessionMessagesQuery{
+			Scope:     store.ReadScope{ProfileID: store.DefaultProfileID},
+			Workspace: catalogWorkspace,
+		}
+		for _, operator := range []bool{false, true} {
+			viewer.Actor.Operator = operator
+			page, err := core.SessionMessages(ctx, f.db, viewer, query, now)
+			if err != nil || len(page.Messages) != 3 {
+				t.Fatalf("messages = %+v, %v", page, err)
+			}
+			hidden := contract.SessionMessageSender{Hidden: true}
+			if page.Messages[0].From.SessionID == "" || page.Messages[2].From != hidden ||
+				(!operator && page.Messages[1].From != hidden) || (operator && page.Messages[1].From.SessionID == "") {
+				t.Fatalf("operator = %t, messages = %+v", operator, page)
+			}
+		}
+	})
 	t.Run("Should page equal timestamps and publish only committed deliveries", func(t *testing.T) {
 		t.Parallel()
 		f := newInstanceCatalogFixture(t)
@@ -558,7 +634,7 @@ func TestSessionMessageCatalog(t *testing.T) {
 				EventID:            "ev-" + id,
 				Now:                now,
 				Origin: json.RawMessage(
-					`{"kind":"session","session_id":"source","workspace_id":"ws-private","title_at_send":"private"}`,
+					`{"kind":"session","session_id":"source","workspace_id":"ws-private","profile_id":"default","title_at_send":"private"}`,
 				),
 			}
 			if id == "second" {
@@ -586,7 +662,7 @@ func TestSessionMessageCatalog(t *testing.T) {
 		first := <-live
 		second := <-live
 		if first.Name != session.CatalogEventNameMessage || first.Message == nil || second.Message == nil ||
-			second.Message.SenderKey != "" {
+			first.Message.SenderProfileID != "default" || second.Message.SenderKey != "" {
 			t.Fatalf("events = %+v %+v", first, second)
 		}
 		scope.Replay, scope.ReplayAfter = true, first.Sequence

@@ -69,8 +69,8 @@ DELETE FROM remote_reply_collectors WHERE expires_at < ?;
 -- name: InsertSessionMessageReceipt :one
 INSERT INTO session_message_receipts (
  item_id, kind, created_at, receiver_session_id, receiver_workspace_id, sender_kind, sender_key,
- sender_computer_id, sender_computer_name, sender_session_id, sender_workspace_id, sender_title, sender_agent_name
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ sender_computer_id, sender_computer_name, sender_session_id, sender_workspace_id, sender_profile_id, sender_title, sender_agent_name
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(item_id) DO NOTHING RETURNING seq;
 
 -- name: GetSessionMessageReceipt :one

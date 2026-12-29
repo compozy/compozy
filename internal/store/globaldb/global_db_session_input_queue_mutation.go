@@ -193,7 +193,7 @@ func (g *SessionRepo) replacePendingSessionInput(
 		if promote {
 			var cancelErr error
 			superseded, cancelErr = cancelPriorPendingSessionSteers(
-				ctx, exec, target, replacement.OriginSenderKey, replacement.Now,
+				ctx, exec, target, replacement.SteerSenderKey(), replacement.Now,
 			)
 			if cancelErr != nil {
 				return cancelErr
@@ -235,6 +235,7 @@ func inheritReplacedSessionInput(
 		return replacement
 	}
 	replacement.OriginClass = store.SessionInputOriginClassHuman
+	replacement.OriginSenderKey = existing.OriginSenderKey
 	replacement.MessageID = existing.MessageID
 	replacement.EventID = existing.EventID
 	return replacement.Normalize()

@@ -2974,6 +2974,7 @@ type SessionMessageReceipt struct {
 	SenderComputerName  string `json:"sender_computer_name"`
 	SenderSessionID     string `json:"sender_session_id"`
 	SenderWorkspaceID   string `json:"sender_workspace_id"`
+	SenderProfileID     string `json:"sender_profile_id"`
 	SenderTitle         string `json:"sender_title"`
 	SenderAgentName     string `json:"sender_agent_name"`
 }

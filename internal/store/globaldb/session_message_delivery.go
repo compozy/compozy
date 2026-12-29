@@ -45,9 +45,7 @@ func (g *SessionRepo) recordQueueReceipt(
 	entry *store.SessionInputQueueEntry,
 	now time.Time,
 ) error {
-	if entry.OriginClass != store.SessionInputOriginClassAgent {
-		return nil
-	}
+	// A promoted message has human dispatch priority. Its origin still identifies the author.
 	return g.recordMessageReceipt(
 		ctx,
 		tx,
@@ -111,6 +109,7 @@ func messageSender(origin *acp.PromptOriginMeta, key string) store.SessionMessag
 		SenderComputerName: origin.ComputerName,
 		SenderSessionID:    origin.SessionID,
 		SenderWorkspaceID:  origin.WorkspaceID,
+		SenderProfileID:    origin.ProfileID,
 		SenderTitle:        origin.TitleAtSend,
 		SenderAgentName:    origin.AgentName,
 	}
@@ -122,9 +121,10 @@ func (g *SessionRepo) recordReplyReceipt(ctx context.Context, tx globalSQLExecut
 	if w.DeliveredInputID != "" {
 		revision++
 	}
+	var profile string
 	title, agent := w.FromTitle, w.FromAgentName
 	if target, err := readWorkspaceSessionInfo(ctx, tx, w.TargetWorkspaceID, w.TargetSessionID); err == nil {
-		title, agent = target.Name, target.AgentName
+		title, agent, profile = target.Name, target.AgentName, target.ProfileID
 	} else if !errors.Is(err, store.ErrSessionNotFound) {
 		return err
 	}
@@ -132,7 +132,7 @@ func (g *SessionRepo) recordReplyReceipt(ctx context.Context, tx globalSQLExecut
 		ItemID: store.SessionAnswerReceiptID(w.ID, revision), Kind: answerReceiptKind, CreatedAt: g.now(),
 		ReceiverSessionID: w.SenderSessionID, ReceiverWorkspaceID: w.WorkspaceID,
 		SenderKind: acp.PromptOriginKindSession, SenderKey: w.TargetSessionID, SenderSessionID: w.TargetSessionID,
-		SenderWorkspaceID: w.TargetWorkspaceID, SenderAgentName: agent, SenderTitle: title,
+		SenderWorkspaceID: w.TargetWorkspaceID, SenderProfileID: profile, SenderAgentName: agent, SenderTitle: title,
 	})
 	return err
 }

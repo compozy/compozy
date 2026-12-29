@@ -80,7 +80,7 @@ func (f sessionMessageFixture) runTurn(t *testing.T, turnID string, meta acp.Pro
 	fn()
 }
 
-// admit records one durable admission into target, optionally stamped with a session origin.
+// admit commits a direct prompt so that the receiver can prove delivery.
 func (f sessionMessageFixture) admit(
 	t *testing.T,
 	target *Session,
@@ -104,6 +104,15 @@ func (f sessionMessageFixture) admit(
 		Mode: store.SessionInputQueueModeQueue, AuthoredText: "message", Origin: raw,
 		TurnID: "turn-" + messageID, EventID: "event-" + messageID, Now: at,
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.CommitSessionPromptDispatch(
+		t.Context(),
+		f.h.workspaceID,
+		target.ID,
+		"key-"+messageID,
+		at,
+	); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -136,7 +145,9 @@ func TestSessionMessageOriginHop(t *testing.T) {
 		f := newSessionMessageFixture(t)
 		f.driveTurn(t, acp.PromptMeta{Origin: f.origin(f.peer, 3)})
 		answer, err := f.send(t, f.peer, "")
-		if err != nil || answer.Hop != 3 || answer.SessionID != f.sender.ID || answer.TitleAtSend == "" {
+		if err != nil || answer.Hop != 3 || answer.SessionID != f.sender.ID ||
+			answer.ProfileID != store.DefaultProfileID ||
+			answer.TitleAtSend == "" {
 			t.Fatalf("answer origin = %+v, %v; want hop 3 stamped from the sender", answer, err)
 		}
 		forward, err := f.send(t, f.cc, "")
@@ -459,6 +470,15 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		a, b := remoteMessageCaller("a"), remoteMessageCaller("b")
 		f.driveTurn(t, acp.PromptMeta{})
 		first := f.remoteSend(t, a, "one", BusyInputModeQueue, false)
+		if ok, err := f.h.manager.CanReplyToSession(
+			t.Context(),
+			f.sender.ID,
+			a.SenderKey(),
+			first.MessageID,
+		); err != nil ||
+			ok {
+			t.Fatalf("undelivered proof = %t, %v", ok, err)
+		}
 		other := f.remoteSend(t, b, "one", BusyInputModeQueue, false)
 		if first.MessageID == other.MessageID || first.IdempotencyKey == other.IdempotencyKey ||
 			first.QueueEntryID == other.QueueEntryID {
@@ -486,6 +506,7 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		if err != nil || !found || raw.OriginSenderKey != a.SenderKey() || raw.HumanIngress {
 			t.Fatalf("admission = %+v, %v", raw, err)
 		}
+		f.deliverQueuedMessage(t, first.QueueEntryID)
 		for _, tc := range []struct {
 			computer, session, extra string
 			allowed                  bool
@@ -587,11 +608,25 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		if _, err := f.send(t, f.peer, ""); !errors.Is(err, ErrSessionMessageHopLimit) {
 			t.Fatalf("local alias = %v", err)
 		}
-		for computer, want := range map[string]int{"a": 7, "b": 8} {
-			got, err := f.h.manager.RemoteMessageBaseHop(t.Context(), f.sender.ID, computer, c.SessionID, "")
-			if err != nil || got != want {
-				t.Fatalf("base hop for %s = %d, %v", computer, got, err)
-			}
+		req := toolspkg.CallRequest{
+			ToolID:          toolspkg.ToolIDSessionPrompt,
+			ForwardComputer: "a",
+			Input:           json.RawMessage(fmt.Sprintf(`{"session_id":%q,"message":"answer"}`, c.SessionID)),
+		}
+		got, proved, err := f.h.manager.RemoteMessageHop(t.Context(), f.sender.ID, &req)
+		if err != nil || got != 7 || proved {
+			t.Fatalf("current sender hop = %d, proof = %t, %v", got, proved, err)
+		}
+		req.ForwardComputer = "b"
+		if _, _, err := f.h.manager.RemoteMessageHop(
+			t.Context(),
+			f.sender.ID,
+			&req,
+		); !errors.Is(
+			err,
+			ErrSessionMessageHopLimit,
+		) {
+			t.Fatalf("other computer = %v", err)
 		}
 		c.Hop = 8
 		if _, err := RemoteMessageOrigin(&c, "", false); !errors.Is(err, ErrSessionMessageHopLimit) {
@@ -827,6 +862,136 @@ func TestRemoteSessionQueueOwnership(t *testing.T) {
 		if err != nil || got.SenderKey != b.SenderKey() || got.SenderKind != "computer" ||
 			got.SenderComputerID != b.ComputerID || got.SenderSessionID != b.SessionID {
 			t.Fatalf("queue receipt = %+v, %v", got, err)
+		}
+	})
+}
+
+func (f sessionMessageFixture) deliverQueuedMessage(t *testing.T, id string) {
+	t.Helper()
+	now := f.h.manager.now()
+	entry, ok, err := f.db.ClaimNextSessionInput(t.Context(), f.sender.ID, now)
+	if err != nil || !ok || entry.ID != id {
+		t.Fatalf("claim = %s, %t, %v", entry.ID, ok, err)
+	}
+	if err := f.db.MarkSessionInputSent(t.Context(), f.sender.ID, id, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// UT-008 covers all operations that can carry session text across a computer link.
+func TestRemoteMessageHop(t *testing.T) {
+	t.Parallel()
+	for _, base := range []int{7, 8} {
+		t.Run(fmt.Sprintf("Should enforce the limit from hop %d", base), func(t *testing.T) {
+			t.Parallel()
+			f := newSessionMessageFixture(t)
+			f.driveTurn(t, acp.PromptMeta{Origin: f.origin(f.peer, base)})
+			for _, id := range []toolspkg.ToolID{
+				toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork, toolspkg.ToolIDSessionSpawn,
+				toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionSideOpen, toolspkg.ToolIDSessionPrompt,
+				toolspkg.ToolIDSessionInputReplace, toolspkg.ToolIDSessionInputPromote,
+				toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionClarifyAnswer,
+			} {
+				req := toolspkg.CallRequest{
+					ToolID:          id,
+					ForwardComputer: "other",
+					Input: json.RawMessage(
+						`{"message":"forward","session_id":"peer","in_reply_to":"unproved"}`,
+					),
+				}
+				if id == toolspkg.ToolIDSessionSpawn {
+					req.Input = json.RawMessage(`{"prompt":"forward"}`)
+				}
+				hop, proved, err := f.h.manager.RemoteMessageHop(t.Context(), f.sender.ID, &req)
+				if proved || (base == 7 && (err != nil || hop != base)) ||
+					(base == 8 && !errors.Is(err, ErrSessionMessageHopLimit)) {
+					t.Fatalf("%s: hop = %d, proof = %t, error = %v", id, hop, proved, err)
+				}
+			}
+		})
+	}
+}
+
+func TestDeliveredQueueReplacement(t *testing.T) {
+	t.Parallel()
+	t.Run("Should prove only a sent replacement from its exact computer", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		f.driveTurn(t, acp.PromptMeta{Origin: f.origin(f.peer, 8)})
+		c := remoteMessageCaller("studio")
+		ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
+		first := f.remoteSend(t, c, "initial", BusyInputModeQueue, false)
+		edit, err := f.h.manager.ReplacePendingInput(
+			ctx,
+			f.sender.ID,
+			first.QueueEntryID,
+			ReplacePendingInputOpts{Text: "revised", MessageID: "revision", IdempotencyKey: "replace"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := f.db.GetSessionInputQueueEntry(ctx, f.sender.ID, edit.ID)
+		if err != nil || row.MessageID == first.MessageID {
+			t.Fatalf("replacement = %+v, %v", row, err)
+		}
+		check := func(computer, message string, want bool) {
+			t.Helper()
+			req := toolspkg.CallRequest{
+				ToolID:          toolspkg.ToolIDSessionPrompt,
+				ForwardComputer: computer,
+				Input: json.RawMessage(
+					fmt.Sprintf(`{"session_id":%q,"message":"response","in_reply_to":%q}`, c.SessionID, message),
+				),
+			}
+			hop, proved, err := f.h.manager.RemoteMessageHop(t.Context(), f.sender.ID, &req)
+			if proved != want || (want && (err != nil || hop != 7)) ||
+				(!want && !errors.Is(err, ErrSessionMessageHopLimit)) {
+				t.Fatalf("reply to %s/%s: hop = %d, proof = %t, error = %v", computer, message, hop, proved, err)
+			}
+		}
+		check(c.ComputerID, row.MessageID, false)
+		f.deliverQueuedMessage(t, row.ID)
+		check(c.ComputerID, first.MessageID, false)
+		check("other", row.MessageID, false)
+		check(c.ComputerID, row.MessageID, true)
+	})
+}
+
+func TestPromotedMessageReceipt(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain the remote author when an operator promotes a message", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		f.driveTurn(t, acp.PromptMeta{})
+		c := remoteMessageCaller("studio")
+		first := f.remoteSend(t, c, "original", BusyInputModeQueue, false)
+		ctx := t.Context()
+		now := f.h.manager.now()
+		row, created, err := f.db.PromoteSessionInputToSteer(
+			ctx,
+			f.sender.ID,
+			first.QueueEntryID,
+			store.SessionInputQueueInsert{
+				ID: "promoted", SessionID: f.sender.ID, TargetTurnID: f.sender.CurrentTurnID(), Text: "text original",
+				MessageID: "operator", IdempotencyKey: "operator", QueueCap: 10, Now: now,
+			},
+		)
+		if err != nil || !created || row.OriginClass != store.SessionInputOriginClassHuman ||
+			row.OriginSessionID != "" {
+			t.Fatalf("promotion = %+v, %v", row, err)
+		}
+		if _, ok, err := f.db.ReserveSessionSteer(ctx, f.sender.ID, row.ID, now); err != nil || !ok {
+			t.Fatalf("reserve = %t, %v", ok, err)
+		}
+		if _, err := f.db.ResolveSessionSteer(ctx, f.sender.ID, row.ID, store.SteerDeliveryInjected, now); err != nil {
+			t.Fatal(err)
+		}
+		receipt, err := f.db.GetSessionMessageReceipt(
+			ctx,
+			store.SessionMessageReceiptID("msg:"+f.sender.ID+":"+first.MessageID),
+		)
+		if err != nil || receipt.SenderKey != c.SenderKey() || receipt.SenderSessionID != c.SessionID {
+			t.Fatalf("receipt = %+v, %v", receipt, err)
 		}
 	})
 }

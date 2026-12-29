@@ -7,7 +7,43 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
+
+const deliveredSessionMessageOrigin = `-- name: DeliveredSessionMessageOrigin :one
+SELECT q.origin_json FROM session_input_queue q
+JOIN sessions s ON s.id = q.session_id
+WHERE s.workspace_id = ?1 AND q.session_id = ?2
+  AND q.message_id = ?3 AND q.message_id <> ''
+  AND q.origin_sender_key = ?4 AND q.status = 'sent'
+UNION ALL
+SELECT a.origin_json FROM session_prompt_admissions a
+WHERE a.workspace_id = ?1 AND a.session_id = ?2
+  AND a.message_id = ?3 AND a.origin_sender_key = ?4
+  AND a.dispatch_committed_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.prompt_admission_id = a.id)
+LIMIT 1
+`
+
+type DeliveredSessionMessageOriginParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	MessageID   string `json:"message_id"`
+	SenderKey   string `json:"sender_key"`
+}
+
+// Only the sent queue entry can prove a queued delivery. Replacement can change its message ID.
+func (q *Queries) DeliveredSessionMessageOrigin(ctx context.Context, arg DeliveredSessionMessageOriginParams) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, deliveredSessionMessageOrigin,
+		arg.WorkspaceID,
+		arg.SessionID,
+		arg.MessageID,
+		arg.SenderKey,
+	)
+	var origin_json sql.NullString
+	err := row.Scan(&origin_json)
+	return origin_json, err
+}
 
 const sessionMessageRateWindow = `-- name: SessionMessageRateWindow :one
 SELECT

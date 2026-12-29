@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"slices"
@@ -127,8 +126,7 @@ func (c *nativeComputerCall) identity(
 }
 
 type remoteMessageSource interface {
-	CanReplyToRemoteSession(context.Context, string, string, []byte) (bool, error)
-	RemoteMessageBaseHop(context.Context, string, string, string, string) (int, error)
+	RemoteMessageHop(context.Context, string, *toolspkg.CallRequest) (int, bool, error)
 }
 
 func (c *nativeComputerCall) Authorize(ctx context.Context, req toolspkg.CallRequest) error {
@@ -138,34 +136,20 @@ func (c *nativeComputerCall) Authorize(ctx context.Context, req toolspkg.CallReq
 	if _, err := terminalApprovalPromptPolicy(req, req.ToolID); err != nil {
 		return err
 	}
-	if req.ToolID == toolspkg.ToolIDSessionPrompt {
+	switch req.ToolID {
+	case toolspkg.ToolIDSessionPrompt, toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork,
+		toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionSpawn, toolspkg.ToolIDSessionSideOpen,
+		toolspkg.ToolIDSessionInputReplace, toolspkg.ToolIDSessionInputPromote,
+		toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionClarifyAnswer:
 		source, ok := c.source.sessions.(remoteMessageSource)
 		if !ok {
 			return forwardDenied(req.ToolID)
 		}
-		var input struct {
-			SessionID string `json:"session_id"`
-			InReplyTo string `json:"in_reply_to"`
-		}
-		if err := json.Unmarshal(req.Input, &input); err != nil {
-			return err
-		}
-		sender := c.caller.SessionID
-		hop, err := source.RemoteMessageBaseHop(
-			ctx,
-			sender,
-			req.ForwardComputer,
-			strings.TrimSpace(input.SessionID),
-			strings.TrimSpace(input.InReplyTo),
-		)
+		hop, proved, err := source.RemoteMessageHop(ctx, c.caller.SessionID, &req)
 		if err != nil {
-			return err
+			return nativeSessionMessageError(req.ToolID, err)
 		}
 		c.caller.Hop = hop
-		proved, err := source.CanReplyToRemoteSession(ctx, sender, req.ForwardComputer, req.Input)
-		if err != nil {
-			return err
-		}
 		if proved {
 			toolspkg.MarkOutsideCallerScope(ctx)
 			return nil

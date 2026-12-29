@@ -28,11 +28,20 @@ func (g *SessionRepo) InsertSessionMessageReceiptTx(
 	}
 	r.ReceiverWorkspaceID = owner.WorkspaceID
 	seq, err := q.InsertSessionMessageReceipt(ctx, sqlcgen.InsertSessionMessageReceiptParams{
-		ItemID: r.ItemID, Kind: r.Kind, CreatedAt: store.FormatTimestamp(r.CreatedAt),
-		ReceiverSessionID: r.ReceiverSessionID, ReceiverWorkspaceID: r.ReceiverWorkspaceID,
-		SenderKind: r.SenderKind, SenderKey: r.SenderKey, SenderComputerID: r.SenderComputerID,
-		SenderComputerName: r.SenderComputerName, SenderSessionID: r.SenderSessionID,
-		SenderWorkspaceID: r.SenderWorkspaceID, SenderTitle: r.SenderTitle, SenderAgentName: r.SenderAgentName,
+		ItemID:              r.ItemID,
+		Kind:                r.Kind,
+		CreatedAt:           store.FormatTimestamp(r.CreatedAt),
+		ReceiverSessionID:   r.ReceiverSessionID,
+		ReceiverWorkspaceID: r.ReceiverWorkspaceID,
+		SenderKind:          r.SenderKind,
+		SenderKey:           r.SenderKey,
+		SenderComputerID:    r.SenderComputerID,
+		SenderComputerName:  r.SenderComputerName,
+		SenderSessionID:     r.SenderSessionID,
+		SenderWorkspaceID:   r.SenderWorkspaceID,
+		SenderProfileID:     r.SenderProfileID,
+		SenderTitle:         r.SenderTitle,
+		SenderAgentName:     r.SenderAgentName,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
@@ -98,11 +107,21 @@ func messageReceiptFromSQL(r *sqlcgen.SessionMessageReceipt) (store.SessionMessa
 		return store.SessionMessageReceipt{}, err
 	}
 	return store.SessionMessageReceipt{
-		Seq: r.Seq, ItemID: r.ItemID, Kind: r.Kind, CreatedAt: created,
-		ReceiverSessionID: r.ReceiverSessionID, ReceiverWorkspaceID: r.ReceiverWorkspaceID,
-		SenderKind: r.SenderKind, SenderKey: r.SenderKey, SenderComputerID: r.SenderComputerID,
-		SenderComputerName: r.SenderComputerName, SenderSessionID: r.SenderSessionID,
-		SenderWorkspaceID: r.SenderWorkspaceID, SenderTitle: r.SenderTitle, SenderAgentName: r.SenderAgentName,
+		Seq:                 r.Seq,
+		ItemID:              r.ItemID,
+		Kind:                r.Kind,
+		CreatedAt:           created,
+		ReceiverSessionID:   r.ReceiverSessionID,
+		ReceiverWorkspaceID: r.ReceiverWorkspaceID,
+		SenderKind:          r.SenderKind,
+		SenderKey:           r.SenderKey,
+		SenderComputerID:    r.SenderComputerID,
+		SenderComputerName:  r.SenderComputerName,
+		SenderSessionID:     r.SenderSessionID,
+		SenderWorkspaceID:   r.SenderWorkspaceID,
+		SenderProfileID:     r.SenderProfileID,
+		SenderTitle:         r.SenderTitle,
+		SenderAgentName:     r.SenderAgentName,
 	}, nil
 }
 

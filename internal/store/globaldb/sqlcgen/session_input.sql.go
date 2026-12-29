@@ -119,7 +119,7 @@ SET status = ?1, superseded_by = ?2,
 WHERE session_id = ?5
   AND mode = ?6
   AND status = ?7
-  AND origin_sender_key = ?8
+  AND (CASE WHEN origin_class = 'human' THEN '' ELSE origin_sender_key END) = CAST(?8 AS TEXT)
 RETURNING id
 `
 
@@ -1267,7 +1267,7 @@ WHERE session_input_queue.session_id = ?3 AND session_input_queue.id = ?4
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS steer
     WHERE steer.session_id = ?3 AND steer.mode = 'steer' AND steer.status = 'queued'
-      AND steer.origin_sender_key = session_input_queue.origin_sender_key
+      AND (CASE WHEN steer.origin_class = 'human' THEN '' ELSE steer.origin_sender_key END) = session_input_queue.origin_sender_key
   )
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS human

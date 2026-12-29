@@ -93,8 +93,15 @@ func (r managerSubagentRuntime) Admit(
 			return err
 		}
 	}
-	origin := &acp.PromptOriginMeta{Kind: acp.PromptOriginKindSession, SessionID: row.ParentSessionID,
-		WorkspaceID: parent.WorkspaceID, AgentName: parent.AgentName, TitleAtSend: parent.Name, Hop: 1}
+	origin := &acp.PromptOriginMeta{
+		Kind:        acp.PromptOriginKindSession,
+		SessionID:   row.ParentSessionID,
+		WorkspaceID: parent.WorkspaceID,
+		ProfileID:   parent.ProfileID,
+		AgentName:   parent.AgentName,
+		TitleAtSend: parent.Name,
+		Hop:         1,
+	}
 	result, err := r.m.SendPrompt(
 		ctx,
 		*row.ChildSessionID,

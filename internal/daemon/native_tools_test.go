@@ -10948,6 +10948,61 @@ func (f *oldAgentLink) Reach(context.Context) (remoteproto.AgentReach, error) {
 	return remoteproto.AgentReach{}, nil
 }
 
+type messageHopSource struct{ core.SessionManager }
+
+func (*messageHopSource) RemoteMessageHop(context.Context, string, *toolspkg.CallRequest) (int, bool, error) {
+	return 7, false, nil
+}
+
+// UT-008 checks the source boundary with the exact bytes that the link signs.
+func TestRemoteMessageSignature(t *testing.T) {
+	t.Parallel()
+	for _, id := range []toolspkg.ToolID{
+		toolspkg.ToolIDSessionPrompt, toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork,
+		toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionSpawn, toolspkg.ToolIDSessionSideOpen,
+		toolspkg.ToolIDSessionInputReplace, toolspkg.ToolIDSessionInputPromote,
+		toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionClarifyAnswer,
+	} {
+		t.Run("Should sign the active hop for "+id.String(), func(t *testing.T) {
+			t.Parallel()
+			info := &session.Info{
+				ID:                   "source",
+				State:                session.StateActive,
+				ProfileID:            "profile",
+				AgentName:            "coder",
+				EffectivePermissions: "approve-all",
+			}
+			link := &agentLinkFixture{current: true}
+			call := newComputerCallFixture(info, link)
+			call.descriptor = toolspkg.Descriptor{ID: id}
+			call.source.sessions = &messageHopSource{call.source.sessions}
+			call.source.binder.workspaceAccess = &recordingNativeWorkspaceAccessPolicy{
+				decision: workspaceaccess.Decision{Allowed: true},
+			}
+			var err error
+			call.caller, call.owner, err = call.identity(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := toolspkg.CallRequest{
+				ToolID:          id,
+				ForwardComputer: string(link.ID()),
+				Input:           json.RawMessage(`{"message":"forward"}`),
+			}
+			if err := call.Authorize(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := call.envelope(t.Context(), req); err != nil || len(link.requests) != 1 {
+				t.Fatalf("signatures = %d, %v", len(link.requests), err)
+			}
+			caller, err := remoteproto.ParseRemoteCaller(link.requests[0].RemoteCaller)
+			if err != nil || caller.Hop != 7 {
+				t.Fatalf("signed caller = %+v, %v", caller, err)
+			}
+		})
+	}
+}
+
 func TestAgentCallFences(t *testing.T) {
 	t.Parallel()
 	t.Run("Should name the computer that needs an update [UT-007]", func(t *testing.T) {

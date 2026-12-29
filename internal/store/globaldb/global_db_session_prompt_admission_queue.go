@@ -336,6 +336,7 @@ func cancelPriorAdmittedSessionSteers(
 	now time.Time,
 ) ([]string, error) {
 	nowRaw := store.FormatTimestamp(now)
+	normalized := queueReq.Normalize()
 	ids, err := sqlcgen.New(exec).CancelPriorSessionSteers(
 		ctx,
 		sqlcgen.CancelPriorSessionSteersParams{
@@ -349,7 +350,7 @@ func cancelPriorAdmittedSessionSteers(
 			SessionID:       queueReq.SessionID,
 			SteerMode:       store.SessionInputQueueModeSteer,
 			QueuedStatus:    store.SessionInputQueueStatusQueued,
-			OriginSenderKey: queueReq.Normalize().OriginSenderKey,
+			OriginSenderKey: normalized.SteerSenderKey(),
 		},
 	)
 	if err != nil {

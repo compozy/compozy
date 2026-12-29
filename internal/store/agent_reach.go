@@ -93,6 +93,7 @@ type SessionMessageReceipt struct {
 	SenderComputerName  string
 	SenderSessionID     string
 	SenderWorkspaceID   string
+	SenderProfileID     string `json:"-"`
 	SenderTitle         string
 	SenderAgentName     string
 }

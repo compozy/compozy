@@ -239,7 +239,7 @@ func (q *Queries) GetRemoteReplyWatchByRequest(ctx context.Context, arg GetRemot
 }
 
 const getSessionMessageReceipt = `-- name: GetSessionMessageReceipt :one
-SELECT seq, item_id, kind, created_at, receiver_session_id, receiver_workspace_id, sender_kind, sender_key, sender_computer_id, sender_computer_name, sender_session_id, sender_workspace_id, sender_title, sender_agent_name FROM session_message_receipts WHERE item_id = ?
+SELECT seq, item_id, kind, created_at, receiver_session_id, receiver_workspace_id, sender_kind, sender_key, sender_computer_id, sender_computer_name, sender_session_id, sender_workspace_id, sender_profile_id, sender_title, sender_agent_name FROM session_message_receipts WHERE item_id = ?
 `
 
 func (q *Queries) GetSessionMessageReceipt(ctx context.Context, itemID string) (SessionMessageReceipt, error) {
@@ -258,6 +258,7 @@ func (q *Queries) GetSessionMessageReceipt(ctx context.Context, itemID string) (
 		&i.SenderComputerName,
 		&i.SenderSessionID,
 		&i.SenderWorkspaceID,
+		&i.SenderProfileID,
 		&i.SenderTitle,
 		&i.SenderAgentName,
 	)
@@ -364,8 +365,8 @@ func (q *Queries) InsertRemoteReplyOutbox(ctx context.Context, arg InsertRemoteR
 const insertSessionMessageReceipt = `-- name: InsertSessionMessageReceipt :one
 INSERT INTO session_message_receipts (
  item_id, kind, created_at, receiver_session_id, receiver_workspace_id, sender_kind, sender_key,
- sender_computer_id, sender_computer_name, sender_session_id, sender_workspace_id, sender_title, sender_agent_name
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ sender_computer_id, sender_computer_name, sender_session_id, sender_workspace_id, sender_profile_id, sender_title, sender_agent_name
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(item_id) DO NOTHING RETURNING seq
 `
 
@@ -381,6 +382,7 @@ type InsertSessionMessageReceiptParams struct {
 	SenderComputerName  string `json:"sender_computer_name"`
 	SenderSessionID     string `json:"sender_session_id"`
 	SenderWorkspaceID   string `json:"sender_workspace_id"`
+	SenderProfileID     string `json:"sender_profile_id"`
 	SenderTitle         string `json:"sender_title"`
 	SenderAgentName     string `json:"sender_agent_name"`
 }
@@ -398,6 +400,7 @@ func (q *Queries) InsertSessionMessageReceipt(ctx context.Context, arg InsertSes
 		arg.SenderComputerName,
 		arg.SenderSessionID,
 		arg.SenderWorkspaceID,
+		arg.SenderProfileID,
 		arg.SenderTitle,
 		arg.SenderAgentName,
 	)
@@ -513,7 +516,7 @@ func (q *Queries) ListRemoteReplyOutbox(ctx context.Context, arg ListRemoteReply
 }
 
 const listSessionMessageReceipts = `-- name: ListSessionMessageReceipts :many
-SELECT r.seq, r.item_id, r.kind, r.created_at, r.receiver_session_id, r.receiver_workspace_id, r.sender_kind, r.sender_key, r.sender_computer_id, r.sender_computer_name, r.sender_session_id, r.sender_workspace_id, r.sender_title, r.sender_agent_name FROM session_message_receipts r
+SELECT r.seq, r.item_id, r.kind, r.created_at, r.receiver_session_id, r.receiver_workspace_id, r.sender_kind, r.sender_key, r.sender_computer_id, r.sender_computer_name, r.sender_session_id, r.sender_workspace_id, r.sender_profile_id, r.sender_title, r.sender_agent_name FROM session_message_receipts r
 JOIN sessions s ON s.id = r.receiver_session_id AND s.workspace_id = r.receiver_workspace_id
 WHERE r.created_at >= ?1 AND r.seq > ?2
  AND (?3 OR s.profile_id = ?4)
@@ -561,6 +564,7 @@ func (q *Queries) ListSessionMessageReceipts(ctx context.Context, arg ListSessio
 			&i.SenderComputerName,
 			&i.SenderSessionID,
 			&i.SenderWorkspaceID,
+			&i.SenderProfileID,
 			&i.SenderTitle,
 			&i.SenderAgentName,
 		); err != nil {

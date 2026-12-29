@@ -117,7 +117,7 @@ CREATE INDEX idx_session_input_queue_board_pending
 			WHERE human_ingress = 1 AND dispatch_committed_at IS NOT NULL;
 
 CREATE UNIQUE INDEX uq_session_input_queue_active_steer
-			ON session_input_queue(session_id, origin_sender_key)
+			ON session_input_queue(session_id, CASE WHEN origin_class = 'human' THEN '' ELSE origin_sender_key END)
 			WHERE mode = 'steer' AND status = 'queued';
 
 CREATE UNIQUE INDEX uq_session_input_queue_goal_prompt

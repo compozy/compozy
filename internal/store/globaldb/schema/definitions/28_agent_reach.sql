@@ -56,6 +56,7 @@ CREATE TABLE session_message_receipts (
     sender_computer_name TEXT NOT NULL DEFAULT '',
     sender_session_id TEXT NOT NULL DEFAULT '',
     sender_workspace_id TEXT NOT NULL DEFAULT '',
+    sender_profile_id TEXT NOT NULL DEFAULT '',
     sender_title TEXT NOT NULL DEFAULT '',
     sender_agent_name TEXT NOT NULL DEFAULT ''
 );

@@ -1683,12 +1683,39 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 			t.Fatalf("PromoteSessionInputToSteer() = %v, %v", created, err)
 		}
 		if promoted.OriginClass != store.SessionInputOriginClassHuman || promoted.OriginSessionID != "" ||
-			string(promoted.Origin) != string(agent.Origin) {
+			promoted.OriginSenderKey != "sess-a" || string(promoted.Origin) != string(agent.Origin) {
 			t.Fatalf("promoted origin = %q/%q/%s, want human-initiated with sender attribution",
 				promoted.OriginClass, promoted.OriginSessionID, promoted.Origin)
 		}
 		if !slices.Equal(promoted.SupersededIDs, []string{"human-steer"}) {
 			t.Fatalf("superseded = %v, want the older human steer", promoted.SupersededIDs)
+		}
+		next := store.SessionInputQueueInsert{
+			ID:           "agent-followup",
+			SessionID:    sessionID,
+			TargetTurnID: promoted.TargetTurnID,
+			Text:         "next message",
+			Origin:       agent.Origin,
+			QueueCap:     10,
+			Now:          now,
+		}
+		if staged, err := db.StageSessionSteer(ctx, next); err != nil || len(staged.SupersededIDs) != 0 {
+			t.Fatalf("agent superseded the promoted steer: %v, %v", staged.SupersededIDs, err)
+		}
+		human := store.SessionInputQueueInsert{
+			ID:           "human-followup",
+			SessionID:    sessionID,
+			TargetTurnID: promoted.TargetTurnID,
+			Text:         "new guidance",
+			QueueCap:     10,
+			Now:          now,
+		}
+		if staged, err := db.StageSessionSteer(
+			ctx,
+			human,
+		); err != nil ||
+			!slices.Equal(staged.SupersededIDs, []string{promoted.ID}) {
+			t.Fatalf("human superseded = %v, %v", staged.SupersededIDs, err)
 		}
 	})
 
@@ -3203,7 +3230,8 @@ func TestGlobalDBReplyWatchHandoff(t *testing.T) {
 		rows, err := reopened.ListSessionMessageReceipts(t.Context(), store.SessionMessageReceiptQuery{
 			Scope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, Limit: 2,
 		})
-		if err != nil || len(rows) != 1 || rows[0].ItemID != store.SessionAnswerReceiptID(w.ID, 1) {
+		if err != nil || len(rows) != 1 || rows[0].SenderProfileID != store.DefaultProfileID ||
+			rows[0].ItemID != store.SessionAnswerReceiptID(w.ID, 1) {
 			t.Fatalf("receipts after restart = %+v, %v", rows, err)
 		}
 		var count int

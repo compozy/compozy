@@ -2736,17 +2736,21 @@ func TestBaseHandlersHiddenTriage(t *testing.T) {
 func TestSessionMessageStream(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		caller  string
-		deny    bool
-		replay  bool
-		visible bool
+		name         string
+		caller       string
+		deny         bool
+		replay       bool
+		visible      bool
+		localProfile string
 	}{
-		{"operator", "", false, false, true},
-		{"receiving agent", "receiver", false, true, true},
-		{"unrelated agent", "caller", false, false, false},
-		{"unrelated agent on replay", "caller", false, true, false},
-		{"denied receiver", "caller", true, false, false},
+		{"operator", "", false, false, true, ""},
+		{"receiving agent", "receiver", false, true, true, ""},
+		{"unrelated agent", "caller", false, false, false, ""},
+		{"unrelated agent on replay", "caller", false, true, false, ""},
+		{"denied receiver", "caller", true, false, false, ""},
+		{"different profile", "caller", false, false, false, "other"},
+		{"different profile on replay", "caller", false, true, false, "other"},
+		{"same profile", "caller", false, true, true, store.DefaultProfileID},
 	} {
 		t.Run("Should apply message visibility for "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2765,15 +2769,27 @@ func TestSessionMessageStream(t *testing.T) {
 						t.Fatalf("replay = %t", scope.Replay)
 					}
 					ch := make(chan session.CatalogEvent, 1)
-					ch <- session.CatalogEvent{
+					event := session.CatalogEvent{
 						Name: session.CatalogEventNameMessage, Sequence: 12, ProfileID: store.DefaultProfileID,
 						SessionID: "receiver", WorkspaceID: "ws-target",
 						Message: &store.SessionMessageReceipt{
-							ItemID: id, Kind: "message", ReceiverSessionID: "receiver", ReceiverWorkspaceID: "ws-target",
-							SenderKind: "computer", SenderComputerID: "cmp_other",
-							SenderSessionID: "private", SenderKey: "dev_secret",
+							ItemID:              id,
+							Kind:                "message",
+							ReceiverSessionID:   "receiver",
+							ReceiverWorkspaceID: "ws-target",
+							SenderKind:          "computer",
+							SenderComputerID:    "cmp_other",
+							SenderSessionID:     "private",
+							SenderKey:           "dev_secret",
 						},
 					}
+					if tc.localProfile != "" {
+						event.Message.SenderKind = "session"
+						event.Message.SenderComputerID = ""
+						event.Message.SenderProfileID = tc.localProfile
+						event.Message.SenderWorkspaceID = event.WorkspaceID
+					}
+					ch <- event
 					close(ch)
 					return ch, func() {}, nil
 				},
@@ -2782,8 +2798,9 @@ func TestSessionMessageStream(t *testing.T) {
 			f.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
 				AuthorizeFn: func(_ context.Context, r workspaceaccess.Request) (workspaceaccess.Decision, error) {
 					return workspaceaccess.Decision{
-						Allowed: !tc.deny || r.Target.Kind == workspaceaccess.TargetAggregate,
-						Source:  workspaceaccess.SourceAgentGrant,
+						Allowed: (!tc.deny && r.Target.ProfileID != "other") ||
+							r.Target.Kind == workspaceaccess.TargetAggregate,
+						Source: workspaceaccess.SourceAgentGrant,
 					}, nil
 				},
 			}
@@ -2802,7 +2819,7 @@ func TestSessionMessageStream(t *testing.T) {
 			if res.Code != 200 || strings.Contains(body, "event: session.message") == tc.deny ||
 				strings.Contains(body, id) == tc.deny ||
 				strings.Contains(body, "private") != tc.visible ||
-				strings.Contains(body, "cmp_other") != tc.visible ||
+				strings.Contains(body, "cmp_other") != (tc.visible && tc.localProfile == "") ||
 				strings.Contains(body, "dev_secret") ||
 				strings.Contains(body, `"from":{"hidden":true}`) != (!tc.deny && !tc.visible) {
 				t.Fatalf("stream = %d %s", res.Code, body)

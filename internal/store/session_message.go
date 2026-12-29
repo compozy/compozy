@@ -19,9 +19,9 @@ type SessionMessageLedger interface {
 		targetWorkspaceID, targetSessionID, senderSessionID string,
 		since time.Time,
 	) (SessionMessageWindow, error)
-	// LookupSessionPromptAdmissionByMessageID reads one admission by its message identity.
-	LookupSessionPromptAdmissionByMessageID(
+	// DeliveredSessionMessageOrigin returns nil when the sender cannot prove delivery.
+	DeliveredSessionMessageOrigin(
 		ctx context.Context,
-		workspaceID, sessionID, messageID string,
-	) (SessionPromptAdmission, bool, error)
+		workspaceID, sessionID, messageID, senderKey string,
+	) ([]byte, error)
 }

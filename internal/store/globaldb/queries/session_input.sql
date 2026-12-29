@@ -10,7 +10,7 @@ SET status = sqlc.arg(canceled_status), superseded_by = sqlc.narg(replacement_id
 WHERE session_id = sqlc.arg(session_id)
   AND mode = sqlc.arg(steer_mode)
   AND status = sqlc.arg(queued_status)
-  AND origin_sender_key = sqlc.arg(origin_sender_key)
+  AND (CASE WHEN origin_class = 'human' THEN '' ELSE origin_sender_key END) = CAST(sqlc.arg(origin_sender_key) AS TEXT)
 RETURNING id;
 
 -- name: FreezePreparedGoalInputBatch :exec
@@ -331,7 +331,7 @@ WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_qu
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS steer
     WHERE steer.session_id = sqlc.arg(session_id) AND steer.mode = 'steer' AND steer.status = 'queued'
-      AND steer.origin_sender_key = session_input_queue.origin_sender_key
+      AND (CASE WHEN steer.origin_class = 'human' THEN '' ELSE steer.origin_sender_key END) = session_input_queue.origin_sender_key
   )
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS human
