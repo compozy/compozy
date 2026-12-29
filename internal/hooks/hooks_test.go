@@ -1821,6 +1821,45 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should observe uncertainty for the matching tool", func(t *testing.T) {
+		t.Parallel()
+		received := make(chan OperationUncertainPayload, 1)
+		observer := newTestHooks(t, WithNativeDeclarations([]HookDecl{
+			{
+				Name:         "operation-observer",
+				Event:        HookOperationUncertain,
+				Mode:         HookModeAsync,
+				ExecutorKind: HookExecutorNative,
+				Matcher:      HookMatcher{ToolName: "compozy__terminal_exec"},
+			},
+		}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
+			"operation-observer": NewTypedNativeExecutor(
+				func(_ context.Context, _ RegisteredHook, p OperationUncertainPayload) (OperationUncertainPatch, error) {
+					received <- p
+					return OperationUncertainPatch{}, nil
+				},
+			),
+		})))
+		if err := observer.Rebuild(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := observer.DispatchOperationUncertain(t.Context(), OperationUncertainPayload{
+			PayloadBase: PayloadBase{Event: HookOperationUncertain},
+			OperationID: "op-example",
+			ToolID:      "compozy__terminal_exec",
+			ReadTool:    "read",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-received:
+			if got.OperationID != "op-example" || got.ReadTool != "read" {
+				t.Fatalf("operation: %+v", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("observer did not receive the operation")
+		}
+	})
 	t.Run("Should observe a review for the matching tool without a decision patch", func(t *testing.T) {
 		t.Parallel()
 		received := make(chan PermissionReviewedPayload, 1)

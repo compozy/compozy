@@ -109,6 +109,8 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__agent_instance_decisions":          expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_always_ask":         expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_proposal_kinds":     expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
+		"compozy__operation_list":                    expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
+		"compozy__operation_resolve":                 expectedNativeEntry("Resolving", " ", false, "🤖", "auto"),
 		"compozy__follow_up_list":                    expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__follow_up_add":                     expectedNativeEntry("Saving", " ", false, "🤖", "auto"),
 		"compozy__follow_up_update":                  expectedNativeEntry("Updating", " ", false, "🤖", "auto"),

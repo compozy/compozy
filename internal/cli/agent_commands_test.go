@@ -1457,6 +1457,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 	}{
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
+		{"operations", []string{"operations", "ainst-test", "--state", "uncertain"}, "No external actions.\n"},
+		{"resolve sent", []string{"operations", "resolve", "op_9", "--sent"}, "op_9\tresolved\n"},
+		{"resolve not sent", []string{"operations", "resolve", "op_9", "--not-sent"}, "op_9\tresolved\n"},
 		{"decisions", []string{"decisions", "ainst-test", "--since", "24h"}, "No action decisions.\n"},
 		{"add rule", []string{"always-ask", "add", "ainst-test", "command:git push"}, "command:git push\n"},
 		{"remove rule", []string{"always-ask", "remove", "ainst-test", "command:git push", "--json"}, "{\"subjects\":[]}\n"},
@@ -1554,6 +1557,17 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/operations":
+					if r.Method != http.MethodGet || r.URL.Query().Get("state") != "uncertain" {
+						t.Errorf("wrong operations query: %s", r.URL)
+					}
+					body = `{"operations":[]}`
+				case "/api/agent-instances/@operation/operations/op_9/resolve":
+					var decision contract.ResolveOperationRequest
+					if err := json.NewDecoder(r.Body).Decode(&decision); err != nil || decision.Sent == nil || *decision.Sent != (tc.name == "resolve sent") || r.Method != http.MethodPost {
+						t.Errorf("operation decision %+v: %v", decision, err)
+					}
+					body = `{"id":"op_9","state":"resolved"}`
 				case "/api/agent-instances/ainst-test/decisions":
 					if r.Method != http.MethodGet || r.URL.Query().Get("since") == "" {
 						t.Errorf("missing since on %s", r.URL)

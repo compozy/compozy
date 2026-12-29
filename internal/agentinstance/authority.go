@@ -132,7 +132,7 @@ func (a Authority) Authorize(
 func authorizeInstanceAction(actor workspaceaccess.ActorRef, instance Instance, verb string) error {
 	switch verb {
 	case "list", "reports", "skill_propose", "skill_reviews", "occurrence", "pause", "archive",
-		"ensure_main", "check", "check_dry_run", "follow_up_write", "checks_off", "skill_auto_approve_off":
+		"ensure_main", "check", "check_dry_run", "follow_up_write", "operation_resolve", "checks_off", "skill_auto_approve_off":
 		return nil
 	case "checks_on", "peers":
 		if actor.InstanceControl {

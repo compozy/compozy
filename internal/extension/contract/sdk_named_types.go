@@ -232,6 +232,8 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 	},
 	"ApprovalObservationPayload":     {Name: "ApprovalObservationPayload", Value: hooks.ApprovalObservationPayload{}},
 	"ApprovalObservationPatch":       {Name: "ApprovalObservationPatch", Value: hooks.ApprovalObservationPatch{}},
+	"OperationUncertainPayload":      {Name: "OperationUncertainPayload", Value: hooks.OperationUncertainPayload{}},
+	"OperationUncertainPatch":        {Name: "OperationUncertainPatch", Value: hooks.OperationUncertainPatch{}},
 	"PermissionReviewedPayload":      {Name: "PermissionReviewedPayload", Value: hooks.PermissionReviewedPayload{}},
 	"PermissionReviewedPatch":        {Name: "PermissionReviewedPatch", Value: hooks.PermissionReviewedPatch{}},
 	"PermissionResolvedPayload":      {Name: "PermissionResolvedPayload", Value: hooks.PermissionResolvedPayload{}},

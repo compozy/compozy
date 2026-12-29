@@ -65,6 +65,8 @@ func registerAgentInstanceRoutes(api gin.IRouter, handlers *Handlers) {
 	instances.GET("/:id/occurrences/:occurrence", handlers.GetAgentInstanceOccurrence)
 	instances.GET("/:id/away", handlers.GetAgentInstanceAway)
 	instances.POST("/:id/away", handlers.MarkAgentInstanceSeen)
+	instances.GET("/:id/operations", handlers.ListAgentInstanceOperations)
+	instances.POST("/:id/operations/:operation_id/resolve", handlers.ResolveAgentInstanceOperation)
 	instances.GET("/:id/decisions", handlers.ListAgentInstanceDecisions)
 	instances.GET("/:id/always-ask", handlers.AgentInstanceAlwaysAsk)
 	instances.PUT("/:id/always-ask", handlers.AgentInstanceAlwaysAsk)

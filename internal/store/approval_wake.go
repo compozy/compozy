@@ -9,4 +9,11 @@ type ApprovalWake struct {
 	Paused                                                 bool
 }
 
-func (w ApprovalWake) MessageID() string { return "approval:" + w.ID }
+const OperationWakePrefix = "operation:"
+
+func (w ApprovalWake) MessageID() string {
+	if w.Origin == "operation" {
+		return w.ID
+	}
+	return "approval:" + w.ID
+}

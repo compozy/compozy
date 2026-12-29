@@ -173,6 +173,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstanceDecisions.String(),
 			toolspkg.ToolIDAgentInstanceAlwaysAsk.String(),
 			toolspkg.ToolIDAgentInstanceProposalKinds.String(),
+			toolspkg.ToolIDOperationList.String(), toolspkg.ToolIDOperationResolve.String(),
 			toolspkg.ToolIDFollowUpList.String(),
 			toolspkg.ToolIDFollowUpAdd.String(),
 			toolspkg.ToolIDFollowUpUpdate.String(),

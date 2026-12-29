@@ -3,6 +3,8 @@ package builtin
 import toolspkg "github.com/compozy/compozy/internal/tools"
 
 var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
+	toolspkg.ToolIDOperationList:                 SingleResultContent,
+	toolspkg.ToolIDOperationResolve:              SingleResultContent,
 	toolspkg.ToolIDFollowUpList:                  SingleResultContent,
 	toolspkg.ToolIDFollowUpAdd:                   SingleResultContent,
 	toolspkg.ToolIDFollowUpUpdate:                SingleResultContent,

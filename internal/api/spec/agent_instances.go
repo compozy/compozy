@@ -11,6 +11,7 @@ func agentInstanceOperations() []OperationSpec {
 	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, suspiciousContentOperations()...)
 	operations = append(operations, agentInstanceDecisionOperations()...)
+	operations = append(operations, externalOperationRoutes()...)
 	operations = append(operations, agentInstanceFollowUpOperations()...)
 	operations = append(operations, OperationSpec{
 		Method:      httpMethodGet,

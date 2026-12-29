@@ -122,6 +122,7 @@ const (
 
 	HookPermissionRequest  HookEvent = "permission.request"
 	HookApprovalHeld       HookEvent = "approval.held"
+	HookOperationUncertain HookEvent = "operation.uncertain"
 	HookApprovalExecuted   HookEvent = "approval.executed"
 	HookPermissionReviewed HookEvent = "permission.reviewed"
 	HookPermissionResolved HookEvent = "permission.resolved"
@@ -272,6 +273,7 @@ var baseHookEventDefinitions = []hookEventDefinition{
 		syncEligible: true,
 	},
 	{event: HookApprovalHeld, family: HookEventFamilyPermission},
+	{event: HookOperationUncertain, family: HookEventFamilyPermission},
 	{event: HookApprovalExecuted, family: HookEventFamilyPermission},
 	{event: HookPermissionReviewed, family: HookEventFamilyPermission},
 	{event: HookPermissionResolved,

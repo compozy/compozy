@@ -63,6 +63,7 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookCredentialUsed:                  {},
 			HookTurnDeliveryChecked:             {},
 			HookApprovalHeld:                    {},
+			HookOperationUncertain:              {},
 			HookApprovalExecuted:                {},
 			HookPermissionReviewed:              {},
 			HookPermissionResolved:              {},

@@ -229,6 +229,7 @@ func (n *daemonNativeTools) observeMetrics(
 			result["compozy_instance_read_previews_total"] = metrics.ReadPreviews
 			result["compozy_repeat_stops_total"] = metrics.RepeatStops
 			result["compozy_instance_incomplete_reads_total"] = metrics.IncompleteReads
+			result["compozy_operations_total"] = metrics.Operations
 			result["compozy_action_decisions_total"] = metrics.ActionDecisions
 			result["compozy_instance_proposal_dispositions_total"] = metrics.Dispositions
 		}

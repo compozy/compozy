@@ -27,6 +27,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/contentscan"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -109,6 +110,8 @@ func TestInstanceActivityTransportParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []struct{ method, path string }{
+		{http.MethodGet, "/api/agent-instances/ainst-missing/operations"},
+		{http.MethodPost, "/api/agent-instances/ainst-missing/operations/op_missing/resolve"},
 		{http.MethodGet, "/api/agent-instances/ainst-missing/decisions"},
 		{http.MethodGet, "/api/agent-instances/ainst-missing/always-ask"},
 		{http.MethodPut, "/api/agent-instances/ainst-missing/always-ask"},
@@ -340,6 +343,99 @@ func TestBackgroundRoleTransportParity(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestOperationTransportParity(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should require a verified read from the agent on both transports", func(t *testing.T) {
+		ctx := tools.WithApprovalProfile(t.Context(), store.DefaultProfileID)
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: transportMockFixturePath(t, "permission_env_fixture.json"), FixtureAgent: "approver", AgentName: transportApprovalAgentName,
+		}}})
+		clients, err := harness.TransportClients()
+		if err != nil {
+			t.Fatal(err)
+		}
+		active, err := harness.CreateSession(ctx, compozycontract.CreateSessionRequest{AgentName: transportApprovalAgentName, WorkspacePath: harness.WorkspaceRoot})
+		if err != nil {
+			t.Fatal(err)
+		}
+		active = waitForHTTPTransportSessionActive(t, ctx, harness, active)
+		db, err := globaldb.OpenGlobalDB(ctx, harness.HomePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, AgentName: transportApprovalAgentName, CreatedByKind: "human", PermissionCeiling: "{}"}, active.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := "/api/agent-instances/" + instance.ID + "/operations"
+		agent := map[string]string{agentidentity.HeaderShellSession: active.ID}
+		repo := db.Operations()
+		create := func(key string) operations.Operation {
+			t.Helper()
+			op, err := repo.Prepare(ctx, operations.Operation{InstanceID: instance.ID, SessionID: active.ID, ToolID: "mcp__mail__send",
+				Server: "mail", Account: "work", Target: "recipient@example.com", Content: "Report", EffectDigest: key, RequestKey: key})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.MarkSent(ctx, op.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.Finish(ctx, op.ID, operations.Receipt{State: operations.Uncertain}); err != nil {
+				t.Fatal(err)
+			}
+			row, err := repo.Get(ctx, op.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return row
+		}
+		parity := func(method, path, body string, headers map[string]string, want int, fragments ...string) {
+			t.Helper()
+			a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(base+path), []byte(body), headers)
+			b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(base+path), []byte(body), headers)
+			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+			if a.StatusCode != want || b.StatusCode != want || !reflect.DeepEqual(left, right) {
+				t.Fatalf("%s %s HTTP %d %s UDS %d %s", method, path, a.StatusCode, left, b.StatusCode, right)
+			}
+			for _, fragment := range fragments {
+				if !strings.Contains(string(left), fragment) {
+					t.Fatalf("%s missing %q in %s", path, fragment, left)
+				}
+			}
+		}
+
+		row := create("verify")
+		path := "/" + row.ID + "/resolve"
+		parity(http.MethodGet, "?state=uncertain", "", agent, 200, row.ID, "Report")
+		parity(http.MethodGet, "?state=bad", "", nil, 400, "invalid operation state")
+		parity(http.MethodPost, path, `{"sent":true}`, agent, 400, "operation_proof_required")
+		parity(http.MethodPost, path, `{"sent":false}`, agent, 400, "operation_proof_required")
+		parity(http.MethodPost, path, `{"sent":true,"person":true}`, agent, 400, "specify sent")
+		if err := repo.RecordRead(ctx, operations.Read{InstanceID: instance.ID, SessionID: active.ID, Server: "mail", Account: "work",
+			ToolID: "mcp__mail__list", StartedAt: row.SentAt.Add(time.Second),
+			Result: json.RawMessage(`{"to":"recipient@example.com","subject":"Report","sent_at":"` + row.SentAt.Add(time.Second).Format(time.RFC3339Nano) + `"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		response := mustHTTPRequest(t, clients.HTTPClient, http.MethodPost, harness.HTTPURL(base+path), []byte(`{"sent":true}`), agent)
+		if data := readAndCloseHTTPBody(t, response); response.StatusCode != 200 || !strings.Contains(string(data), "session:"+active.ID) {
+			t.Fatalf("agent resolution %d %s", response.StatusCode, data)
+		}
+		parity(http.MethodPost, path, `{"sent":true}`, nil, 409, "operation_not_uncertain")
+		operator := create("operator")
+		response = mustHTTPRequest(t, clients.UDSClient, http.MethodPost, harness.UDSURL("/api/agent-instances/@operation/operations/"+operator.ID+"/resolve"), []byte(`{"sent":false}`), nil)
+		if data := readAndCloseHTTPBody(t, response); response.StatusCode != 200 || !strings.Contains(string(data), `"sent":false`) {
+			t.Fatalf("operator resolution %d %s", response.StatusCode, data)
+		}
+		parity(http.MethodGet, "?state=resolved", "", nil, 200, row.ID, operator.ID)
+	})
 }
 
 func TestHeldApprovalTransportParity(t *testing.T) {

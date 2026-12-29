@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -15,7 +16,18 @@ func (g *SessionRepo) PendingApprovalWakes(ctx context.Context) ([]string, error
 	if err := g.checkReady(ctx, "read pending approval wakes"); err != nil {
 		return nil, err
 	}
-	return g.readQueries.ListApprovalWakeIDs(ctx)
+	ids, err := g.readQueries.ListApprovalWakeIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	operations, err := g.readQueries.ListOperationWakeIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range operations {
+		ids = append(ids, store.OperationWakePrefix+id)
+	}
+	return ids, nil
 }
 
 func (g *SessionRepo) ApprovalWake(
@@ -25,11 +37,10 @@ func (g *SessionRepo) ApprovalWake(
 	return readApprovalWake(ctx, g.readQueries, id)
 }
 
-func readApprovalWake(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	id string,
-) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
+func readApprovalWake(ctx context.Context, q *sqlcgen.Queries, id string) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
+	if strings.HasPrefix(id, store.OperationWakePrefix) {
+		return readOperationWake(ctx, q, id)
+	}
 	var w store.ApprovalWake
 	var input store.SessionInputQueueEntry
 	row, err := q.GetPendingToolApproval(ctx, id)
@@ -160,10 +171,7 @@ func (g *SessionRepo) QueueApprovalWake(
 		if err != nil {
 			return err
 		}
-		n, err := q.BindApprovalWake(
-			ctx,
-			sqlcgen.BindApprovalWakeParams{ApprovalID: w.ID, SessionID: nullableSessionString(req.SessionID)},
-		)
+		n, err := bindResultWake(ctx, q, w.ID, req.SessionID)
 		if err != nil {
 			return err
 		}
@@ -194,10 +202,11 @@ func (g *SessionRepo) CompleteApprovalWake(
 			current.Status != receipt.Status {
 			return errors.New("store: approval wake receipt changed")
 		}
-		_, err = q.CompleteApprovalWake(
-			ctx,
-			sqlcgen.CompleteApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(current.SessionID)},
-		)
+		if op, ok := strings.CutPrefix(id, store.OperationWakePrefix); ok {
+			_, err = q.CompleteOperationWake(ctx, sqlcgen.CompleteOperationWakeParams{ID: op, SessionID: current.SessionID})
+			return err
+		}
+		_, err = q.CompleteApprovalWake(ctx, sqlcgen.CompleteApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(current.SessionID)})
 		return err
 	})
 }

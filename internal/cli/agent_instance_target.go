@@ -16,7 +16,7 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 		proposal := cmd.Name() == proposalPick || cmd.Name() == proposalDismiss || cmd.Name() == proposalSnooze ||
 			cmd.Name() == proposalUnsnooze || cmd.Name() == proposalKindsCommand ||
 			(cmd.Parent() != nil && cmd.Parent().Name() == proposalKindsCommand)
-		decision := cmd.Name() == "decisions" || cmd.Name() == "always-ask" ||
+		decision := cmd.Name() == "operations" || cmd.Name() == "decisions" || cmd.Name() == "always-ask" ||
 			cmd.Name() == suspiciousContentCommand || (cmd.Parent() != nil && cmd.Parent().Name() == suspiciousContentCommand) ||
 			(cmd.Parent() != nil && cmd.Parent().Name() == "always-ask")
 		controls := cmd.Parent() != nil &&

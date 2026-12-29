@@ -14,6 +14,14 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 	if err := r.checkReady(ctx, "read instance metrics"); err != nil {
 		return result, err
 	}
+	counts, err := r.readQueries.CountScopedOperations(ctx, sqlcgen.CountScopedOperationsParams{ProfileID: profileID, WorkspaceID: workspaceID})
+	if err != nil {
+		return result, err
+	}
+	result.Operations = map[string]int64{}
+	for _, row := range counts {
+		result.Operations[row.State] = row.Count
+	}
 	holds, err := r.readQueries.CountScopedHeldActions(ctx, sqlcgen.CountScopedHeldActionsParams{
 		ProfileID: profileID, WorkspaceID: workspaceID,
 	})

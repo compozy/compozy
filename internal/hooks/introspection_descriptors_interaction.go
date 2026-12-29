@@ -90,6 +90,10 @@ func permissionFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 			Event: HookApprovalHeld, Family: HookEventFamilyPermission,
 			PayloadSchema: "ApprovalObservationPayload", PatchSchema: "ApprovalObservationPatch",
 		},
+		HookOperationUncertain: {
+			Event: HookOperationUncertain, Family: HookEventFamilyPermission,
+			PayloadSchema: "OperationUncertainPayload", PatchSchema: "OperationUncertainPatch",
+		},
 		HookApprovalExecuted: {
 			Event: HookApprovalExecuted, Family: HookEventFamilyPermission,
 			PayloadSchema: "ApprovalObservationPayload", PatchSchema: "ApprovalObservationPatch",

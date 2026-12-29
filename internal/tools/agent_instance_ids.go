@@ -1,6 +1,8 @@
 package tools
 
 const (
+	ToolIDOperationList       ToolID = "compozy__operation_list"
+	ToolIDOperationResolve    ToolID = "compozy__operation_resolve"
 	ToolIDFollowUpList        ToolID = "compozy__follow_up_list"
 	ToolIDFollowUpAdd         ToolID = "compozy__follow_up_add"
 	ToolIDFollowUpUpdate      ToolID = "compozy__follow_up_update"

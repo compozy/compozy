@@ -1692,6 +1692,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentInstanceDecisions, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceAlwaysAsk, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceProposalKinds, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDOperationList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDOperationResolve, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDFollowUpList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDFollowUpAdd, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDFollowUpUpdate, risk: toolspkg.RiskMutating},
@@ -3900,6 +3902,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDCaseGet,
 			toolspkg.ToolIDCaseList,
 			toolspkg.ToolIDFollowUpAdd, toolspkg.ToolIDFollowUpList, toolspkg.ToolIDFollowUpUpdate,
+			toolspkg.ToolIDOperationList, toolspkg.ToolIDOperationResolve,
 			toolspkg.ToolIDSessionHealth,
 		}; !slices.Equal(authoredContext, want) {
 			t.Fatalf("authored context expansion = %#v, want %#v", authoredContext, want)
@@ -4414,6 +4417,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 	t.Run("Should confine native check-in writes to operator notifications [UT-005]", func(t *testing.T) {
 		t.Parallel()
 		classified := map[toolspkg.ToolID]bool{
+			toolspkg.ToolIDOperationResolve:                   false,
 			toolspkg.ToolIDMCPAllow:                           false,
 			toolspkg.ToolIDMCPImport:                          false,
 			"compozy__agent_create":                           false,

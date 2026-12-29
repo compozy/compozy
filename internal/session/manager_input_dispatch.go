@@ -420,7 +420,7 @@ func (m *Manager) acceptQueuedInputEntry(
 }
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
-	if entry.syntheticPrompt != nil && strings.HasPrefix(entry.messageID, "approval:") {
+	if entry.syntheticPrompt != nil && (strings.HasPrefix(entry.messageID, "approval:") || strings.HasPrefix(entry.messageID, store.OperationWakePrefix)) {
 		m.NotifyApprovalWake()
 	}
 	evidence := queueEntryEvidence(entry.id, entry.sessionGeneration, entry.status, entry.mode, 0)

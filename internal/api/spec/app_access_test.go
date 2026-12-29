@@ -491,6 +491,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getAgentInstanceAway",
 			"markAgentInstanceSeen",
 			"listAgentInstanceDecisions",
+			"listAgentInstanceOperations", "resolveAgentInstanceOperation",
 			"listAgentInstanceAlwaysAsk",
 			"addAgentInstanceAlwaysAsk",
 			"removeAgentInstanceAlwaysAsk",
