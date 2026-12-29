@@ -7,10 +7,11 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const completeMemoryRemoval = `-- name: CompleteMemoryRemoval :exec
-UPDATE agent_memory_removed SET state='applied'
+UPDATE agent_memory_removed SET state='applied', target_digest=''
 WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ? AND state='intent'
 `
 
@@ -52,8 +53,31 @@ func (q *Queries) DeleteMemoryOrigin(ctx context.Context, arg DeleteMemoryOrigin
 	return err
 }
 
+const discardMemoryEdit = `-- name: DiscardMemoryEdit :exec
+DELETE FROM agent_memory_removed
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?
+  AND state = 'intent' AND target_digest <> ''
+`
+
+type DiscardMemoryEditParams struct {
+	ProfileID   string `json:"profile_id"`
+	Origin      string `json:"origin"`
+	AgentName   string `json:"agent_name"`
+	EntryDigest string `json:"entry_digest"`
+}
+
+func (q *Queries) DiscardMemoryEdit(ctx context.Context, arg DiscardMemoryEditParams) error {
+	_, err := q.db.ExecContext(ctx, discardMemoryEdit,
+		arg.ProfileID,
+		arg.Origin,
+		arg.AgentName,
+		arg.EntryDigest,
+	)
+	return err
+}
+
 const listMemoryIntents = `-- name: ListMemoryIntents :many
-SELECT profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at FROM agent_memory_removed
+SELECT profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, target_digest, removed_at FROM agent_memory_removed
 WHERE profile_id = ? AND origin = ? AND agent_name = ? AND state = 'intent'
 `
 
@@ -80,6 +104,7 @@ func (q *Queries) ListMemoryIntents(ctx context.Context, arg ListMemoryIntentsPa
 			&i.SessionID,
 			&i.TurnID,
 			&i.State,
+			&i.TargetDigest,
 			&i.RemovedAt,
 		); err != nil {
 			return nil, err
@@ -96,7 +121,7 @@ func (q *Queries) ListMemoryIntents(ctx context.Context, arg ListMemoryIntentsPa
 }
 
 const listMemoryOrigins = `-- name: ListMemoryOrigins :many
-SELECT profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at FROM agent_memory_origins
+SELECT profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at, pending_replace FROM agent_memory_origins
 WHERE profile_id = ? AND origin = ? AND agent_name = ?
 `
 
@@ -124,10 +149,45 @@ func (q *Queries) ListMemoryOrigins(ctx context.Context, arg ListMemoryOriginsPa
 			&i.TurnID,
 			&i.Quote,
 			&i.CreatedAt,
+			&i.PendingReplace,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemovedMemoryDigests = `-- name: ListRemovedMemoryDigests :many
+SELECT DISTINCT entry_digest FROM agent_memory_removed
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND state = 'applied'
+`
+
+type ListRemovedMemoryDigestsParams struct {
+	ProfileID string `json:"profile_id"`
+	Origin    string `json:"origin"`
+	AgentName string `json:"agent_name"`
+}
+
+func (q *Queries) ListRemovedMemoryDigests(ctx context.Context, arg ListRemovedMemoryDigestsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRemovedMemoryDigests, arg.ProfileID, arg.Origin, arg.AgentName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var entry_digest string
+		if err := rows.Scan(&entry_digest); err != nil {
+			return nil, err
+		}
+		items = append(items, entry_digest)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -176,21 +236,23 @@ func (q *Queries) PruneMemoryRemovals(ctx context.Context, removedAt int64) erro
 }
 
 const setMemoryOrigin = `-- name: SetMemoryOrigin :exec
-INSERT INTO agent_memory_origins(profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO agent_memory_origins(profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at, pending_replace)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(profile_id, origin, agent_name, entry_digest) DO UPDATE SET
- session_id=excluded.session_id, turn_id=excluded.turn_id, quote=excluded.quote, created_at=excluded.created_at
+ session_id=excluded.session_id, turn_id=excluded.turn_id, quote=excluded.quote, created_at=excluded.created_at,
+ pending_replace=excluded.pending_replace
 `
 
 type SetMemoryOriginParams struct {
-	ProfileID   string `json:"profile_id"`
-	Origin      string `json:"origin"`
-	AgentName   string `json:"agent_name"`
-	EntryDigest string `json:"entry_digest"`
-	SessionID   string `json:"session_id"`
-	TurnID      string `json:"turn_id"`
-	Quote       string `json:"quote"`
-	CreatedAt   int64  `json:"created_at"`
+	ProfileID      string         `json:"profile_id"`
+	Origin         string         `json:"origin"`
+	AgentName      string         `json:"agent_name"`
+	EntryDigest    string         `json:"entry_digest"`
+	SessionID      string         `json:"session_id"`
+	TurnID         string         `json:"turn_id"`
+	Quote          string         `json:"quote"`
+	CreatedAt      int64          `json:"created_at"`
+	PendingReplace sql.NullString `json:"pending_replace"`
 }
 
 func (q *Queries) SetMemoryOrigin(ctx context.Context, arg SetMemoryOriginParams) error {
@@ -203,25 +265,27 @@ func (q *Queries) SetMemoryOrigin(ctx context.Context, arg SetMemoryOriginParams
 		arg.TurnID,
 		arg.Quote,
 		arg.CreatedAt,
+		arg.PendingReplace,
 	)
 	return err
 }
 
 const startMemoryRemoval = `-- name: StartMemoryRemoval :exec
-INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at)
-VALUES (?, ?, ?, ?, ?, ?, 'intent', ?)
+INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at, target_digest)
+VALUES (?, ?, ?, ?, ?, ?, 'intent', ?, ?)
 ON CONFLICT(profile_id, origin, agent_name, entry_digest, session_id, turn_id) DO UPDATE SET
- state='intent', removed_at=excluded.removed_at
+ state='intent', removed_at=excluded.removed_at, target_digest=excluded.target_digest
 `
 
 type StartMemoryRemovalParams struct {
-	ProfileID   string `json:"profile_id"`
-	Origin      string `json:"origin"`
-	AgentName   string `json:"agent_name"`
-	EntryDigest string `json:"entry_digest"`
-	SessionID   string `json:"session_id"`
-	TurnID      string `json:"turn_id"`
-	RemovedAt   int64  `json:"removed_at"`
+	ProfileID    string `json:"profile_id"`
+	Origin       string `json:"origin"`
+	AgentName    string `json:"agent_name"`
+	EntryDigest  string `json:"entry_digest"`
+	SessionID    string `json:"session_id"`
+	TurnID       string `json:"turn_id"`
+	RemovedAt    int64  `json:"removed_at"`
+	TargetDigest string `json:"target_digest"`
 }
 
 func (q *Queries) StartMemoryRemoval(ctx context.Context, arg StartMemoryRemovalParams) error {
@@ -233,6 +297,7 @@ func (q *Queries) StartMemoryRemoval(ctx context.Context, arg StartMemoryRemoval
 		arg.SessionID,
 		arg.TurnID,
 		arg.RemovedAt,
+		arg.TargetDigest,
 	)
 	return err
 }

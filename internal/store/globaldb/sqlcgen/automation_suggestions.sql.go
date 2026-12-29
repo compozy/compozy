@@ -385,6 +385,31 @@ func (q *Queries) ListSuggestionSchedulePrompts(ctx context.Context, arg ListSug
 	return items, nil
 }
 
+const markSuggestionRecovered = `-- name: MarkSuggestionRecovered :exec
+UPDATE automation_suggestions SET payload = ?1
+WHERE profile_id = ?2 AND workspace_id IS ?3
+  AND id = ?4 AND created_at = ?5 AND status = 'accepted'
+`
+
+type MarkSuggestionRecoveredParams struct {
+	Payload     string         `json:"payload"`
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	ID          string         `json:"id"`
+	CreatedAt   string         `json:"created_at"`
+}
+
+func (q *Queries) MarkSuggestionRecovered(ctx context.Context, arg MarkSuggestionRecoveredParams) error {
+	_, err := q.db.ExecContext(ctx, markSuggestionRecovered,
+		arg.Payload,
+		arg.ProfileID,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const reopenAutomationSuggestion = `-- name: ReopenAutomationSuggestion :execrows
 UPDATE automation_suggestions
 SET status = 'pending', created_at = ?1, resolved_at = NULL,

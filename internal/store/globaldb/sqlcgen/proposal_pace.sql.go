@@ -154,3 +154,12 @@ func (q *Queries) SaveProposalKind(ctx context.Context, arg SaveProposalKindPara
 	)
 	return err
 }
+
+const sweepProposalOutcomes = `-- name: SweepProposalOutcomes :exec
+DELETE FROM agent_proposal_outcomes WHERE at<?
+`
+
+func (q *Queries) SweepProposalOutcomes(ctx context.Context, at int64) error {
+	_, err := q.db.ExecContext(ctx, sweepProposalOutcomes, at)
+	return err
+}

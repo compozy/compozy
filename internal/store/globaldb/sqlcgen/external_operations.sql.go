@@ -44,6 +44,47 @@ func (q *Queries) ConfirmRetriedApproval(ctx context.Context, arg ConfirmRetried
 	return err
 }
 
+const countOperationRetryOwners = `-- name: CountOperationRetryOwners :one
+WITH RECURSIVE owners(parent_id, owner_id, profile_id) AS (
+  SELECT s.parent_session_id, s.instance_id, s.profile_id
+  FROM sessions s
+  WHERE s.id = ?3 AND s.archived_at IS NULL
+  UNION
+  SELECT s.parent_session_id, s.instance_id, s.profile_id
+  FROM owners a JOIN sessions s ON s.id = a.parent_id AND s.profile_id = a.profile_id
+  WHERE COALESCE(a.owner_id, '') = ''
+)
+SELECT COUNT(*) FROM owners a
+JOIN agent_instances i ON i.id = a.owner_id AND i.profile_id = a.profile_id
+WHERE i.id = ?1 AND i.archived_at IS NULL
+  AND (CAST(?2 AS TEXT) = '' OR EXISTS (
+    SELECT 1 FROM tool_approval_pending h
+    WHERE h.approval_id = ?2 AND h.origin = 'hosted_tool'
+      AND h.profile_id = i.profile_id AND h.instance_id = i.id
+      AND h.session_id = ?3 AND h.tool_id = CAST(?4 AS TEXT)
+  ))
+`
+
+type CountOperationRetryOwnersParams struct {
+	InstanceID string         `json:"instance_id"`
+	ApprovalID string         `json:"approval_id"`
+	SessionID  sql.NullString `json:"session_id"`
+	ToolID     string         `json:"tool_id"`
+}
+
+// Match the first instance binding, as in ListMobileUncertainOperations.
+func (q *Queries) CountOperationRetryOwners(ctx context.Context, arg CountOperationRetryOwnersParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOperationRetryOwners,
+		arg.InstanceID,
+		arg.ApprovalID,
+		arg.SessionID,
+		arg.ToolID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const findActiveEffect = `-- name: FindActiveEffect :one
 SELECT id, session_id, instance_id, tool_id, account, effect_digest, request_key, approval_id, state, receipt_json, created_at, sent_at, finished_at FROM external_operations WHERE effect_digest = ? AND state IN ('sent','uncertain')
 `
@@ -286,7 +327,7 @@ func (q *Queries) PrepareExternalOperation(ctx context.Context, arg PrepareExter
 }
 
 const pruneExternalOperations = `-- name: PruneExternalOperations :exec
-DELETE FROM external_operations WHERE created_at < ? AND state NOT IN ('uncertain','sent')
+DELETE FROM external_operations WHERE created_at < ? AND state IN ('confirmed','failed','resolved')
  AND COALESCE(json_extract(receipt_json,'$.resolution.wake_state'),'none') NOT IN ('due','queued')
 `
 
@@ -370,15 +411,16 @@ func (q *Queries) ResetFailedOperation(ctx context.Context, arg ResetFailedOpera
 }
 
 const sendExternalOperation = `-- name: SendExternalOperation :one
-UPDATE external_operations SET state='sent', sent_at=?1, finished_at=NULL,
- approval_id=?2, receipt_json=?3
-WHERE external_operations.id=?4 AND external_operations.state=?5 AND NOT EXISTS (
+UPDATE external_operations SET state='sent', session_id=?1, sent_at=?2, finished_at=NULL,
+ approval_id=?3, receipt_json=?4
+WHERE external_operations.id=?5 AND external_operations.state=?6 AND NOT EXISTS (
  SELECT 1 FROM external_operations AS twin WHERE twin.effect_digest=external_operations.effect_digest
  AND twin.id<>external_operations.id AND twin.state IN ('sent','uncertain')
 ) RETURNING id, session_id, instance_id, tool_id, account, effect_digest, request_key, approval_id, state, receipt_json, created_at, sent_at, finished_at
 `
 
 type SendExternalOperationParams struct {
+	SessionID     string         `json:"session_id"`
 	SentAt        sql.NullInt64  `json:"sent_at"`
 	ApprovalID    sql.NullString `json:"approval_id"`
 	ReceiptJson   sql.NullString `json:"receipt_json"`
@@ -388,6 +430,7 @@ type SendExternalOperationParams struct {
 
 func (q *Queries) SendExternalOperation(ctx context.Context, arg SendExternalOperationParams) (ExternalOperation, error) {
 	row := q.db.QueryRowContext(ctx, sendExternalOperation,
+		arg.SessionID,
 		arg.SentAt,
 		arg.ApprovalID,
 		arg.ReceiptJson,

@@ -10,6 +10,37 @@ import (
 	"database/sql"
 )
 
+const clearGlobalMonthlyResumes = `-- name: ClearGlobalMonthlyResumes :exec
+UPDATE monthly_budget_state SET global_resumed_at=NULL,
+ paused_at=CASE WHEN scope='global' AND resumed_at IS NOT NULL THEN NULL ELSE paused_at END,
+ resumed_at=CASE WHEN scope='global' THEN NULL ELSE resumed_at END
+WHERE month=? AND (scope='global' OR global_resumed_at IS NOT NULL)
+`
+
+func (q *Queries) ClearGlobalMonthlyResumes(ctx context.Context, month string) error {
+	_, err := q.db.ExecContext(ctx, clearGlobalMonthlyResumes, month)
+	return err
+}
+
+const countUncertainMonthlyHistory = `-- name: CountUncertainMonthlyHistory :one
+SELECT count(*) FROM agent_instance_daily_budget_uncertain_days
+WHERE day>=?1 AND day<?2
+ AND (CAST(?3 AS TEXT)='' OR instance_id=?3)
+`
+
+type CountUncertainMonthlyHistoryParams struct {
+	StartDay string `json:"start_day"`
+	EndDay   string `json:"end_day"`
+	Target   string `json:"target"`
+}
+
+func (q *Queries) CountUncertainMonthlyHistory(ctx context.Context, arg CountUncertainMonthlyHistoryParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUncertainMonthlyHistory, arg.StartDay, arg.EndDay, arg.Target)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const hasInstanceMonthlyLimits = `-- name: HasInstanceMonthlyLimits :one
 SELECT CAST(EXISTS(SELECT 1 FROM agent_instances i WHERE i.id=? AND
 (i.monthly_limit_tokens>0 OR CAST(i.monthly_limit_usd AS REAL)>0 OR EXISTS(SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits'))) AS INTEGER)
@@ -157,7 +188,7 @@ func (q *Queries) PruneMonthlyBudgetHistory(ctx context.Context, month string) e
 }
 
 const readMonthlyBudgetState = `-- name: ReadMonthlyBudgetState :one
-SELECT profile_id, scope, month, notified_80_at, paused_at, resumed_at FROM monthly_budget_state WHERE profile_id=? AND scope=? AND month=?
+SELECT profile_id, scope, month, notified_80_at, paused_at, resumed_at, global_resumed_at FROM monthly_budget_state WHERE profile_id=? AND scope=? AND month=?
 `
 
 type ReadMonthlyBudgetStateParams struct {
@@ -176,6 +207,7 @@ func (q *Queries) ReadMonthlyBudgetState(ctx context.Context, arg ReadMonthlyBud
 		&i.Notified80At,
 		&i.PausedAt,
 		&i.ResumedAt,
+		&i.GlobalResumedAt,
 	)
 	return i, err
 }
@@ -215,19 +247,20 @@ func (q *Queries) ResumeMonthlyPauses(ctx context.Context, arg ResumeMonthlyPaus
 }
 
 const writeMonthlyBudgetState = `-- name: WriteMonthlyBudgetState :exec
-INSERT INTO monthly_budget_state (profile_id,scope,month,notified_80_at,paused_at,resumed_at)
-VALUES (?,?,?,?,?,?)
+INSERT INTO monthly_budget_state (profile_id,scope,month,notified_80_at,paused_at,resumed_at,global_resumed_at)
+VALUES (?,?,?,?,?,?,?)
 ON CONFLICT(profile_id,scope,month) DO UPDATE SET
-notified_80_at=excluded.notified_80_at, paused_at=excluded.paused_at,resumed_at=excluded.resumed_at
+notified_80_at=excluded.notified_80_at, paused_at=excluded.paused_at,resumed_at=excluded.resumed_at,global_resumed_at=excluded.global_resumed_at
 `
 
 type WriteMonthlyBudgetStateParams struct {
-	ProfileID    string        `json:"profile_id"`
-	Scope        string        `json:"scope"`
-	Month        string        `json:"month"`
-	Notified80At sql.NullInt64 `json:"notified_80_at"`
-	PausedAt     sql.NullInt64 `json:"paused_at"`
-	ResumedAt    sql.NullInt64 `json:"resumed_at"`
+	ProfileID       string        `json:"profile_id"`
+	Scope           string        `json:"scope"`
+	Month           string        `json:"month"`
+	Notified80At    sql.NullInt64 `json:"notified_80_at"`
+	PausedAt        sql.NullInt64 `json:"paused_at"`
+	ResumedAt       sql.NullInt64 `json:"resumed_at"`
+	GlobalResumedAt sql.NullInt64 `json:"global_resumed_at"`
 }
 
 func (q *Queries) WriteMonthlyBudgetState(ctx context.Context, arg WriteMonthlyBudgetStateParams) error {
@@ -238,6 +271,7 @@ func (q *Queries) WriteMonthlyBudgetState(ctx context.Context, arg WriteMonthlyB
 		arg.Notified80At,
 		arg.PausedAt,
 		arg.ResumedAt,
+		arg.GlobalResumedAt,
 	)
 	return err
 }

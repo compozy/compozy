@@ -117,7 +117,7 @@ func (q *Queries) ExpireFollowUps(ctx context.Context, arg ExpireFollowUpsParams
 }
 
 const getFollowUp = `-- name: GetFollowUp :one
-SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups WHERE id=?
+SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, evidence_after, source_anchor, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups WHERE id=?
 `
 
 func (q *Queries) GetFollowUp(ctx context.Context, id string) (AgentFollowUp, error) {
@@ -142,6 +142,62 @@ func (q *Queries) GetFollowUp(ctx context.Context, id string) (AgentFollowUp, er
 		&i.SourceRef,
 		&i.SourceSessionID,
 		&i.SourceTurnID,
+		&i.EvidenceAfter,
+		&i.SourceAnchor,
+		&i.State,
+		&i.SnoozedUntil,
+		&i.DeadlineGeneration,
+		&i.NudgedGeneration,
+		&i.LastCheckAt,
+		&i.LastCheckError,
+		&i.ClosedReason,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
+const getFollowUpByAnchor = `-- name: GetFollowUpByAnchor :one
+SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, evidence_after, source_anchor, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups
+WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND source_anchor=?
+  AND source_anchor<>'' AND origin='conversation'
+`
+
+type GetFollowUpByAnchorParams struct {
+	InstanceID      string         `json:"instance_id"`
+	SourceSessionID sql.NullString `json:"source_session_id"`
+	SourceTurnID    sql.NullString `json:"source_turn_id"`
+	SourceAnchor    string         `json:"source_anchor"`
+}
+
+func (q *Queries) GetFollowUpByAnchor(ctx context.Context, arg GetFollowUpByAnchorParams) (AgentFollowUp, error) {
+	row := q.db.QueryRowContext(ctx, getFollowUpByAnchor,
+		arg.InstanceID,
+		arg.SourceSessionID,
+		arg.SourceTurnID,
+		arg.SourceAnchor,
+	)
+	var i AgentFollowUp
+	err := row.Scan(
+		&i.ID,
+		&i.InstanceID,
+		&i.Origin,
+		&i.Kind,
+		&i.Owner,
+		&i.Title,
+		&i.Quote,
+		&i.QuoteDigest,
+		&i.DueAt,
+		&i.DueDateOnly,
+		&i.Timezone,
+		&i.Person,
+		&i.Subject,
+		&i.SourceTool,
+		&i.SourceAccount,
+		&i.SourceRef,
+		&i.SourceSessionID,
+		&i.SourceTurnID,
+		&i.EvidenceAfter,
+		&i.SourceAnchor,
 		&i.State,
 		&i.SnoozedUntil,
 		&i.DeadlineGeneration,
@@ -155,7 +211,7 @@ func (q *Queries) GetFollowUp(ctx context.Context, id string) (AgentFollowUp, er
 }
 
 const getFollowUpByQuote = `-- name: GetFollowUpByQuote :one
-SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND quote_digest=? AND origin='conversation'
+SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, evidence_after, source_anchor, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND quote_digest=? AND origin='conversation'
 `
 
 type GetFollowUpByQuoteParams struct {
@@ -192,6 +248,8 @@ func (q *Queries) GetFollowUpByQuote(ctx context.Context, arg GetFollowUpByQuote
 		&i.SourceRef,
 		&i.SourceSessionID,
 		&i.SourceTurnID,
+		&i.EvidenceAfter,
+		&i.SourceAnchor,
 		&i.State,
 		&i.SnoozedUntil,
 		&i.DeadlineGeneration,
@@ -207,8 +265,8 @@ func (q *Queries) GetFollowUpByQuote(ctx context.Context, arg GetFollowUpByQuote
 const insertFollowUp = `-- name: InsertFollowUp :execrows
 INSERT INTO agent_follow_ups (
  id,instance_id,origin,kind,owner,title,quote,quote_digest,due_at,due_date_only,timezone,person,subject,
- source_tool,source_account,source_ref,source_session_id,source_turn_id
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ source_tool,source_account,source_ref,source_session_id,source_turn_id,evidence_after,source_anchor
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(source_session_id,source_turn_id,quote_digest) WHERE origin='conversation' DO NOTHING
 `
 
@@ -231,6 +289,8 @@ type InsertFollowUpParams struct {
 	SourceRef       string         `json:"source_ref"`
 	SourceSessionID sql.NullString `json:"source_session_id"`
 	SourceTurnID    sql.NullString `json:"source_turn_id"`
+	EvidenceAfter   sql.NullInt64  `json:"evidence_after"`
+	SourceAnchor    string         `json:"source_anchor"`
 }
 
 func (q *Queries) InsertFollowUp(ctx context.Context, arg InsertFollowUpParams) (int64, error) {
@@ -253,6 +313,8 @@ func (q *Queries) InsertFollowUp(ctx context.Context, arg InsertFollowUpParams) 
 		arg.SourceRef,
 		arg.SourceSessionID,
 		arg.SourceTurnID,
+		arg.EvidenceAfter,
+		arg.SourceAnchor,
 	)
 	if err != nil {
 		return 0, err
@@ -261,7 +323,7 @@ func (q *Queries) InsertFollowUp(ctx context.Context, arg InsertFollowUpParams) 
 }
 
 const listFollowUps = `-- name: ListFollowUps :many
-SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups
+SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, evidence_after, source_anchor, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at FROM agent_follow_ups
 WHERE instance_id=?1
 AND (CAST(?2 AS TEXT)='' OR state=?2)
 ORDER BY due_at IS NULL, due_at, id
@@ -300,6 +362,8 @@ func (q *Queries) ListFollowUps(ctx context.Context, arg ListFollowUpsParams) ([
 			&i.SourceRef,
 			&i.SourceSessionID,
 			&i.SourceTurnID,
+			&i.EvidenceAfter,
+			&i.SourceAnchor,
 			&i.State,
 			&i.SnoozedUntil,
 			&i.DeadlineGeneration,
@@ -320,4 +384,13 @@ func (q *Queries) ListFollowUps(ctx context.Context, arg ListFollowUpsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const sweepClosedFollowUps = `-- name: SweepClosedFollowUps :exec
+DELETE FROM agent_follow_ups WHERE closed_at < ? AND state IN ('dismissed','done')
+`
+
+func (q *Queries) SweepClosedFollowUps(ctx context.Context, closedAt sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, sweepClosedFollowUps, closedAt)
+	return err
 }

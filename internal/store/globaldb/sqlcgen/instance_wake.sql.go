@@ -122,6 +122,12 @@ last_digest_at=CASE WHEN ?2=1 THEN ?1 ELSE last_digest_at END,
 automation_cursor=CASE WHEN ?2=1 THEN ?4 ELSE automation_cursor END,
 quiet_streak=?5,failure_streak=?6,
 next_wake_at=CASE WHEN ?7='' THEN next_wake_at
+WHEN ?8=1 AND (?2=1 OR next_wake_at<=?1)
+AND EXISTS (
+    SELECT 1 FROM suspicious_content c
+    WHERE c.instance_id=agent_instance_wake_state.instance_id AND c.state='released' AND c.cleared_at IS NULL
+)
+THEN ?1
 WHEN ?8=1 AND next_wake_at<>'' AND next_wake_at<?7
 AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
 THEN next_wake_at ELSE ?7 END
@@ -141,6 +147,8 @@ type FinishInstanceWakeParams struct {
 	OccurrenceID     string `json:"occurrence_id"`
 }
 
+// A release can arrive after admission. A successful check can also leave another release pending.
+// Keep the retry interval after a failed attempt unless a new release advanced the deadline.
 func (q *Queries) FinishInstanceWake(ctx context.Context, arg FinishInstanceWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, finishInstanceWake,
 		arg.Now,
@@ -358,7 +366,7 @@ AND NOT EXISTS (
       AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
          SELECT 1 FROM monthly_budget_state exception
          WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
-           AND exception.month=CAST(?2 AS TEXT) AND exception.resumed_at>=blocked.paused_at
+           AND exception.month=CAST(?2 AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
       )))
 )
 ORDER BY w.next_wake_at,w.instance_id LIMIT ?3

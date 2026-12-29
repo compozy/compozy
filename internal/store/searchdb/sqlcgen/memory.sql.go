@@ -50,6 +50,42 @@ func (q *Queries) ClearMemoryNotes(ctx context.Context, arg ClearMemoryNotesPara
 	return err
 }
 
+const deleteProfileMemoryNotes = `-- name: DeleteProfileMemoryNotes :exec
+DELETE FROM memory_notes WHERE profile_id = ?
+`
+
+func (q *Queries) DeleteProfileMemoryNotes(ctx context.Context, profileID string) error {
+	_, err := q.db.ExecContext(ctx, deleteProfileMemoryNotes, profileID)
+	return err
+}
+
+const indexedMemoryProfiles = `-- name: IndexedMemoryProfiles :many
+SELECT DISTINCT profile_id FROM memory_notes
+`
+
+func (q *Queries) IndexedMemoryProfiles(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, indexedMemoryProfiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var profile_id string
+		if err := rows.Scan(&profile_id); err != nil {
+			return nil, err
+		}
+		items = append(items, profile_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemoryDigests = `-- name: ListMemoryDigests :many
 SELECT entry_digest, archived FROM memory_notes
 WHERE profile_id = ? AND origin = ? AND agent_name = ? ORDER BY id

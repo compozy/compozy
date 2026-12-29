@@ -14,6 +14,13 @@ const deliveryMain = `-- name: DeliveryMain :one
 SELECT i.id, i.main_session_id, i.profile_id, i.workspace_id, i.state
 FROM sessions s JOIN agent_instances i ON i.id=s.instance_id
 WHERE s.id=?1 AND i.archived_at IS NULL AND i.main_session_id IS NOT NULL
+UNION ALL
+SELECT i.id, r.session_id, i.profile_id, i.workspace_id, i.state
+FROM sessions child JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
+JOIN agent_instances i ON i.main_session_id=child.parent_session_id AND i.profile_id=child.profile_id
+WHERE child.id=?1 AND child.instance_id IS NULL AND i.archived_at IS NULL
+ AND child.archived_at IS NULL AND child.workspace_id=i.workspace_id
+ AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session')
 `
 
 type DeliveryMainRow struct {
@@ -64,6 +71,7 @@ func (q *Queries) DeliverySuperseded(ctx context.Context, arg DeliverySuperseded
 
 const expireDeliveryChecks = `-- name: ExpireDeliveryChecks :exec
 DELETE FROM turn_checks WHERE updated_at<? AND state NOT IN ('due','queued','checking')
+ AND (published_at>0 OR state='superseded')
 `
 
 func (q *Queries) ExpireDeliveryChecks(ctx context.Context, updatedAt int64) error {
@@ -72,7 +80,7 @@ func (q *Queries) ExpireDeliveryChecks(ctx context.Context, updatedAt int64) err
 }
 
 const getDeliveryCheck = `-- name: GetDeliveryCheck :one
-SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, updated_at FROM turn_checks WHERE origin_session_id=? AND request_id=?
+SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, published_at, updated_at FROM turn_checks WHERE origin_session_id=? AND request_id=?
 `
 
 type GetDeliveryCheckParams struct {
@@ -90,13 +98,42 @@ func (q *Queries) GetDeliveryCheck(ctx context.Context, arg GetDeliveryCheckPara
 		&i.CorrectionSessionID,
 		&i.CorrectionMessageID,
 		&i.CheckedTurnID,
+		&i.PublishedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const markDeliveryPublished = `-- name: MarkDeliveryPublished :exec
+UPDATE turn_checks SET published_at=?1
+WHERE origin_session_id=?2 AND request_id=?3
+ AND checked_turn_id=?4 AND state=?5
+ AND updated_at=?6 AND published_at=0
+`
+
+type MarkDeliveryPublishedParams struct {
+	PublishedAt     int64  `json:"published_at"`
+	OriginSessionID string `json:"origin_session_id"`
+	RequestID       string `json:"request_id"`
+	CheckedTurnID   string `json:"checked_turn_id"`
+	State           string `json:"state"`
+	UpdatedAt       int64  `json:"updated_at"`
+}
+
+func (q *Queries) MarkDeliveryPublished(ctx context.Context, arg MarkDeliveryPublishedParams) error {
+	_, err := q.db.ExecContext(ctx, markDeliveryPublished,
+		arg.PublishedAt,
+		arg.OriginSessionID,
+		arg.RequestID,
+		arg.CheckedTurnID,
+		arg.State,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const pendingDeliveryChecks = `-- name: PendingDeliveryChecks :many
-SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, updated_at FROM turn_checks WHERE state IN ('due','queued','checking') ORDER BY updated_at
+SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, published_at, updated_at FROM turn_checks WHERE published_at=0 AND state!='superseded' ORDER BY updated_at
 `
 
 func (q *Queries) PendingDeliveryChecks(ctx context.Context) ([]TurnCheck, error) {
@@ -115,6 +152,7 @@ func (q *Queries) PendingDeliveryChecks(ctx context.Context) ([]TurnCheck, error
 			&i.CorrectionSessionID,
 			&i.CorrectionMessageID,
 			&i.CheckedTurnID,
+			&i.PublishedAt,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -151,7 +189,7 @@ INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,corre
 VALUES(?,?,?,?,?,?,?)
 ON CONFLICT(origin_session_id,request_id) DO UPDATE SET state=excluded.state,
 checked_turn_id=excluded.checked_turn_id, correction_session_id=excluded.correction_session_id,
-correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at
+correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at, published_at=0
 `
 
 type SaveDeliveryCheckParams struct {

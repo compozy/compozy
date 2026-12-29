@@ -36,7 +36,7 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
             AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
               SELECT 1 FROM monthly_budget_state exception
               WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
-                AND exception.month=CAST(?4 AS TEXT) AND exception.resumed_at>=blocked.paused_at
+                AND exception.month=CAST(?4 AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
             )))
         ))
 ), prepared_goal AS (
@@ -211,7 +211,7 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
             AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
               SELECT 1 FROM monthly_budget_state exception
               WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
-                AND exception.month=CAST(?3 AS TEXT) AND exception.resumed_at>=blocked.paused_at
+                AND exception.month=CAST(?3 AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
             )))
         ))
 ), prepared_goal AS (
@@ -394,7 +394,7 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
             AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
               SELECT 1 FROM monthly_budget_state exception
               WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
-                AND exception.month=CAST(?4 AS TEXT) AND exception.resumed_at>=blocked.paused_at
+                AND exception.month=CAST(?4 AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
             )))
         ))
 ), prepared_goal AS (

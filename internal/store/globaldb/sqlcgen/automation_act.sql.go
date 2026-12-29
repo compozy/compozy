@@ -30,6 +30,54 @@ func (q *Queries) AppendAutomationActCall(ctx context.Context, arg AppendAutomat
 	return result.RowsAffected()
 }
 
+const cancelArchivedActs = `-- name: CancelArchivedActs :exec
+UPDATE automation_runs SET status = 'canceled', ended_at = ?1, error = 'instance_archived',
+  metadata_json = json_remove(metadata_json, '$.act_prompt')
+WHERE status = 'running' AND queue_message_id = 'job:' || id AND EXISTS (
+ SELECT 1 FROM session_input_queue q JOIN sessions target ON target.id = q.session_id
+ JOIN sessions root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
+ JOIN agent_instances i ON i.id = root.instance_id AND target.profile_id = i.profile_id
+ WHERE i.id = ?2 AND q.status = 'queued'
+   AND q.session_id = automation_runs.queue_session_id AND q.message_id = automation_runs.queue_message_id
+   AND q.turn_id = automation_runs.turn_id
+)
+`
+
+type CancelArchivedActsParams struct {
+	EndedAt    sql.NullString `json:"ended_at"`
+	InstanceID string         `json:"instance_id"`
+}
+
+func (q *Queries) CancelArchivedActs(ctx context.Context, arg CancelArchivedActsParams) error {
+	_, err := q.db.ExecContext(ctx, cancelArchivedActs, arg.EndedAt, arg.InstanceID)
+	return err
+}
+
+const cancelQueuedAct = `-- name: CancelQueuedAct :exec
+UPDATE automation_runs SET status = 'canceled', ended_at = ?1, error = 'operator_canceled',
+  metadata_json = json_remove(metadata_json, '$.act_prompt')
+WHERE status = 'running' AND queue_session_id = ?2
+  AND queue_message_id = ?3 AND turn_id = ?4
+  AND queue_message_id = 'job:' || id
+`
+
+type CancelQueuedActParams struct {
+	EndedAt        sql.NullString `json:"ended_at"`
+	QueueSessionID sql.NullString `json:"queue_session_id"`
+	QueueMessageID sql.NullString `json:"queue_message_id"`
+	TurnID         sql.NullString `json:"turn_id"`
+}
+
+func (q *Queries) CancelQueuedAct(ctx context.Context, arg CancelQueuedActParams) error {
+	_, err := q.db.ExecContext(ctx, cancelQueuedAct,
+		arg.EndedAt,
+		arg.QueueSessionID,
+		arg.QueueMessageID,
+		arg.TurnID,
+	)
+	return err
+}
+
 const finishAutomationAct = `-- name: FinishAutomationAct :execrows
 UPDATE automation_runs SET status = ?1, ended_at = ?2,
   error = ?3, metadata_json = json_remove(json_patch(metadata_json,
@@ -62,6 +110,42 @@ func (q *Queries) FinishAutomationAct(ctx context.Context, arg FinishAutomationA
 	return result.RowsAffected()
 }
 
+const finishedActChildren = `-- name: FinishedActChildren :many
+SELECT r.session_id, r.status, r.error FROM sessions s JOIN automation_runs r ON r.session_id = s.id
+WHERE s.parent_session_id IS NOT NULL AND s.state = 'active' AND s.archived_at IS NULL
+  AND r.status IN ('completed','failed','canceled') AND r.queue_message_id = 'job:' || r.id
+  AND s.parent_session_id = json_extract(r.metadata_json, '$.act_main_session') AND s.profile_id = r.profile_id
+`
+
+type FinishedActChildrenRow struct {
+	SessionID sql.NullString `json:"session_id"`
+	Status    string         `json:"status"`
+	Error     sql.NullString `json:"error"`
+}
+
+func (q *Queries) FinishedActChildren(ctx context.Context) ([]FinishedActChildrenRow, error) {
+	rows, err := q.db.QueryContext(ctx, finishedActChildren)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FinishedActChildrenRow{}
+	for rows.Next() {
+		var i FinishedActChildrenRow
+		if err := rows.Scan(&i.SessionID, &i.Status, &i.Error); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAutomationActByTurn = `-- name: GetAutomationActByTurn :one
 SELECT id FROM automation_runs
 WHERE session_id = ?1 AND queue_session_id = ?1
@@ -78,6 +162,26 @@ func (q *Queries) GetAutomationActByTurn(ctx context.Context, arg GetAutomationA
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const pendingActChildWork = `-- name: PendingActChildWork :one
+SELECT EXISTS (
+ SELECT 1 FROM tool_approval_pending
+ WHERE tool_approval_pending.session_id = ?1 AND origin IN ('provider_request','hosted_tool')
+   AND (approval_status = 'pending' OR execution_status = 'dispatching'
+     OR wake_state IN ('due','queued') OR grant_state IN ('waiting','ready'))
+ UNION ALL
+ SELECT 1 FROM turn_checks WHERE origin_session_id = ?1 AND state IN ('checking','due','queued')
+ UNION ALL
+ SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = ?1 AND status IN ('queued','dispatching')
+)
+`
+
+func (q *Queries) PendingActChildWork(ctx context.Context, sessionID sql.NullString) (bool, error) {
+	row := q.db.QueryRowContext(ctx, pendingActChildWork, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const startAutomationAct = `-- name: StartAutomationAct :execrows

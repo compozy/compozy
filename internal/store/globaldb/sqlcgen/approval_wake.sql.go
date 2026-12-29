@@ -141,6 +141,36 @@ func (q *Queries) ListApprovalWakeIDs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const settleEndedProviderApprovals = `-- name: SettleEndedProviderApprovals :exec
+UPDATE tool_approval_pending SET
+ approval_status=CASE WHEN approval_status='pending' THEN 'canceled' ELSE approval_status END,
+ resolved_at=COALESCE(resolved_at, CAST(?1 AS INTEGER)),
+ decided_by=CASE WHEN approval_status='pending' THEN 'system' ELSE decided_by END,
+ decision_note=CASE WHEN approval_status='pending' THEN 'The child session ended.' ELSE decision_note END,
+ grant_state=CASE WHEN grant_state IN ('waiting','ready') THEN 'expired' ELSE grant_state END,
+ wake_state=CASE WHEN approval_status='pending' THEN 'due' ELSE wake_state END
+WHERE origin='provider_request' AND (approval_status='pending' OR grant_state IN ('waiting','ready'))
+ AND (CAST(?2 AS TEXT) IS NULL OR session_id=?2)
+ AND EXISTS (
+  SELECT 1 FROM sessions s WHERE s.id=tool_approval_pending.session_id AND s.profile_id=tool_approval_pending.profile_id
+   AND COALESCE(s.parent_session_id,'')<>''
+   AND (s.archived_at IS NOT NULL OR s.state IN ('failed','crashed')
+    OR (s.state='stopped' AND COALESCE(s.stop_reason,'')<>'shutdown'))
+   AND NOT EXISTS (SELECT 1 FROM session_replacements r WHERE r.source_session_id=s.id)
+ )
+`
+
+type SettleEndedProviderApprovalsParams struct {
+	NowMs   sql.NullInt64  `json:"now_ms"`
+	ChildID sql.NullString `json:"child_id"`
+}
+
+// A child that will not resume cannot use a one-time permission. Retain any committed decision.
+func (q *Queries) SettleEndedProviderApprovals(ctx context.Context, arg SettleEndedProviderApprovalsParams) error {
+	_, err := q.db.ExecContext(ctx, settleEndedProviderApprovals, arg.NowMs, arg.ChildID)
+	return err
+}
+
 const suppressArchivedApprovalWakes = `-- name: SuppressArchivedApprovalWakes :exec
 UPDATE tool_approval_pending SET
  wake_state=CASE WHEN wake_state IN ('due','queued') THEN 'none' ELSE wake_state END,

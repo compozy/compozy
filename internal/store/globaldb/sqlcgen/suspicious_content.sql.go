@@ -212,7 +212,8 @@ func (q *Queries) NextReleasedContent(ctx context.Context, instanceID string) (S
 }
 
 const pruneSuspiciousContent = `-- name: PruneSuspiciousContent :exec
-DELETE FROM suspicious_content WHERE created_at<=?
+DELETE FROM suspicious_content
+WHERE created_at<=? AND (state<>'released' OR cleared_at IS NOT NULL)
 `
 
 func (q *Queries) PruneSuspiciousContent(ctx context.Context, createdAt int64) error {
@@ -261,7 +262,7 @@ func (q *Queries) ResolveHeldContent(ctx context.Context, arg ResolveHeldContent
 const scheduleContentRelease = `-- name: ScheduleContentRelease :exec
 UPDATE agent_instance_wake_state
 SET next_wake_at=?1
-WHERE instance_id=?2 AND occurrence_id='' AND next_wake_at>?1
+WHERE instance_id=?2 AND next_wake_at>?1
 `
 
 type ScheduleContentReleaseParams struct {

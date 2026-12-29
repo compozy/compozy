@@ -36,6 +36,37 @@ func (q *Queries) AdvanceExtractionCursor(ctx context.Context, arg AdvanceExtrac
 	return err
 }
 
+const bindExtractionOrigin = `-- name: BindExtractionOrigin :execrows
+UPDATE agent_extraction_turns SET origin = ?
+WHERE instance_id = ? AND extractor = 'memory' AND state = 'pending'
+  AND profile_id = ? AND agent_name = ? AND origin = ''
+  AND seq >= ?5 AND seq <= ?6
+`
+
+type BindExtractionOriginParams struct {
+	Origin     string `json:"origin"`
+	InstanceID string `json:"instance_id"`
+	ProfileID  string `json:"profile_id"`
+	AgentName  string `json:"agent_name"`
+	FirstSeq   int64  `json:"first_seq"`
+	LastSeq    int64  `json:"last_seq"`
+}
+
+func (q *Queries) BindExtractionOrigin(ctx context.Context, arg BindExtractionOriginParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindExtractionOrigin,
+		arg.Origin,
+		arg.InstanceID,
+		arg.ProfileID,
+		arg.AgentName,
+		arg.FirstSeq,
+		arg.LastSeq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const enqueueExtraction = `-- name: EnqueueExtraction :exec
 INSERT INTO agent_extraction_turns (
     instance_id, extractor, session_id, turn_id, turn_at, profile_id, origin, agent_name
