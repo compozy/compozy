@@ -37,7 +37,7 @@ func TestAgentMemoryRoutes(t *testing.T) {
 	t.Run("Should deny agent and shell callers before a digest lookup", func(t *testing.T) {
 		for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
 			for _, method := range []string{http.MethodPatch, http.MethodDelete} {
-				request := httptest.NewRequest(method, base+"/entries/unknown", http.NoBody)
+				request := httptest.NewRequestWithContext(t.Context(), method, base+"/entries/unknown", http.NoBody)
 				request.Header.Set(header, "session")
 				recorder := httptest.NewRecorder()
 				fixture.Engine.ServeHTTP(recorder, request)

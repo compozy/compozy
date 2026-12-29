@@ -10938,7 +10938,7 @@ func TestDoctorAlwaysOn(t *testing.T) {
 		report := func(shell bool) contract.DoctorPayload {
 			t.Helper()
 			path := "/doctor?only=" + strings.Join(probes, ",") + "&quiet=true"
-			req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
 			if shell {
 				req.Header.Set(agentidentity.HeaderShellSession, "caller")
 			}
