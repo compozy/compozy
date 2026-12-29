@@ -78,6 +78,13 @@ func (h *BaseHandlers) GetSettingsSkills(c *gin.Context) {
 
 // ReloadSettings reconciles desired config.toml with the daemon active generation.
 func (h *BaseHandlers) ReloadSettings(c *gin.Context) {
+	// A reload applies every live section, including operator-only settings.
+	if !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: personOnlyErrorCode, Error: "Only the operator can reload settings.",
+		})
+		return
+	}
 	if h.Settings == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errSettingsServiceUnavailable)
 		return

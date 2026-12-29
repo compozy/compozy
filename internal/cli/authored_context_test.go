@@ -18,6 +18,7 @@ import (
 	"bytes"
 
 	"github.com/charmbracelet/x/xpty"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
@@ -883,6 +884,7 @@ func TestAgentMemoryCommands(t *testing.T) {
 		name, method, suffix, body string
 		args                       []string
 	}{
+		{"shell rule", "POST", "/entries", `"kind":"rule"`, []string{"add", "triage", "use tests", "--kind", "rule"}},
 		{"inspect", "GET", "", "", []string{"inspect", "triage"}},
 		{"archive", "GET", "/archive", "", []string{"archive", "triage"}},
 		{"edit", "PATCH", "/entries/abc", `"text":"updated"`, []string{"edit", "triage", "abc", "updated"}},
@@ -899,6 +901,11 @@ func TestAgentMemoryCommands(t *testing.T) {
 		t.Run("Should send "+tc.name+" through the daemon client", func(t *testing.T) {
 			t.Parallel()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.name == "shell rule" && (r.Header.Get(agentidentity.HeaderSessionID) != "session" ||
+					r.Header.Get(agentidentity.HeaderShellSession) != "session" ||
+					r.Header.Get(agentidentity.HeaderAgent) != "triage") {
+					t.Error("memory request lost the agent identity or shell marker")
+				}
 				if r.Method != tc.method || r.URL.Path != "/api/agents/triage/memory"+tc.suffix ||
 					r.URL.Query().Get("workspace") != "checkout-api" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -936,6 +943,19 @@ func TestAgentMemoryCommands(t *testing.T) {
 			stub := &stubClient{}
 			withWorkspaceResolution(stub)
 			deps := newTestDeps(t, &memoryHTTPClient{stubClient: stub, transport: transport})
+			if tc.name == "shell rule" {
+				getenv := deps.getenv
+				deps.getenv = func(key string) string {
+					switch key {
+					case agentidentity.EnvSessionID:
+						return "session"
+					case agentidentity.EnvAgent:
+						return "triage"
+					default:
+						return getenv(key)
+					}
+				}
+			}
 			args := append([]string{"agent", "memory"}, tc.args...)
 			if tc.name == "write" || tc.name == "validate" {
 				path := filepath.Join(t.TempDir(), "MEMORY.md")

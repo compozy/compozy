@@ -50,6 +50,16 @@ func TestCmdPaletteOperationsSupportHTTPAndUDS(t *testing.T) {
 		}
 	})
 
+	t.Run("Should declare the person-only response for held approvals", func(t *testing.T) {
+		t.Parallel()
+		op := operationFor(t, sharedSpecDocument(t), "/api/tools/approvals/{id}/resolve", "POST")
+		schema := jsonResponseSchema(t, op, 403)
+		assertRequired(t, schema, "error")
+		if schema.Properties["message"] == nil || schema.Properties["code"] != nil {
+			t.Fatal("approval denial must use CmdPaletteError")
+		}
+	})
+
 	t.Run("Should publish the client attachment header on invoke and view-session operations", func(t *testing.T) {
 		t.Parallel()
 

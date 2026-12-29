@@ -703,6 +703,12 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 			}
 			for _, args := range [][]string{
 				{"set", path, "approve-all"}, {"unset", path},
+				{"edit"}, {"reload"},
+				{"set", "roles.action_review.enabled", "false"}, {"unset", "roles.action_review.enabled"},
+				{"set", "roles", "{}"}, {"unset", "roles"},
+				{"set", "agents.always_on.hold_timeout", "1ms"}, {"unset", "agents.always_on.hold_timeout"},
+				{"set", "agents.always_on.delivery_check", "false"}, {"unset", "agents.always_on.delivery_check"},
+				{"set", "remote.push.enabled", "false"}, {"unset", "remote.push.enabled"},
 				{"set", "agents.always_on.monthly_usd_limit", "0"}, {"unset", "agents.always_on.monthly_usd_limit"},
 				{"set", "agents.always_on.monthly_token_limit", "0"}, {"unset", "agents.always_on.monthly_token_limit"},
 				{"set", "permissions.mode", "approve-all"}, {"unset", "permissions.mode"},

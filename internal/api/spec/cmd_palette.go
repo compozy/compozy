@@ -340,7 +340,7 @@ var (
 				{
 					Status:      403,
 					Description: "Only the operator can decide a held action. The error field contains person_only.",
-					Body:        contract.ErrorPayload{},
+					Body:        contract.CmdPaletteError{},
 				},
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{

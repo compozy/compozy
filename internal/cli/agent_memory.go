@@ -81,6 +81,8 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 			if err != nil {
 				return err
 			}
+			ctx := withClientAgentShell(cmd.Context(), deps)
+			cmd.SetContext(withClientAgentCredentials(ctx, agentCredentialsFromEnv(deps)))
 			query, err := agentQueryFromCommand(cmd, deps, client)
 			if err != nil {
 				return err

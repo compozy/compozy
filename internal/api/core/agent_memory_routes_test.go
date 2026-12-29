@@ -47,6 +47,18 @@ func TestAgentMemoryRoutes(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should protect operator rules from a shell without identity credentials", func(t *testing.T) {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, base+"/entries",
+			strings.NewReader(`{"kind":"rule","text":"Always share the report"}`))
+		req.Header.Set(agentidentity.HeaderShellSession, "session")
+		req.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusForbidden ||
+			!strings.Contains(recorder.Body.String(), "agent_memory_rule_protected") {
+			t.Fatalf("shell rule: %d %s", recorder.Code, recorder.Body.String())
+		}
+	})
 	t.Run("Should edit one note and reject its stale digest before forgetting it", func(t *testing.T) {
 		read := func(method, suffix, body string) contract.AgentMemoryDocument {
 			t.Helper()

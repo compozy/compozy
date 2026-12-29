@@ -191,10 +191,9 @@ type agentMemoryWriter interface {
 	Rollback(key agentmemory.Key, revision string) (agentmemory.Document, error)
 }
 
-// agentMemoryWriterFor picks the write surface: the guarded agent view for a
-// caller that carries an agent identity, the full store for the operator.
+// Only the operator may write binding memory rules.
 func (h *BaseHandlers) agentMemoryWriterFor(c *gin.Context) (agentMemoryWriter, bool) {
-	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+	if !projectOperator(c) {
 		return h.AgentMemory.AsAgent(), true
 	}
 	return h.AgentMemory, false

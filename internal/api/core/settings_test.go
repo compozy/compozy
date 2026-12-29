@@ -5858,12 +5858,18 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 func TestRoleSettingsAuthority(t *testing.T) {
 	t.Parallel()
 	fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/api/settings/roles", nil)
-	req.Header.Set("X-Compozy-Shell-Session", "caller")
-	response := httptest.NewRecorder()
-	fixture.Engine.ServeHTTP(response, req)
-	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
-		t.Fatalf("agent role update: %d %s", response.Code, response.Body)
+	for _, tc := range []struct{ method, path, header string }{
+		{http.MethodPatch, "/api/settings/roles", "X-Compozy-Shell-Session"},
+		{http.MethodPost, "/api/settings/reload", "X-Compozy-Shell-Session"},
+		{http.MethodPost, "/api/settings/reload", "X-Compozy-Session-ID"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+		req.Header.Set(tc.header, "caller")
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, req)
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
+			t.Fatalf("agent request %s with %s: %d %s", tc.path, tc.header, response.Code, response.Body)
+		}
 	}
 }
 
