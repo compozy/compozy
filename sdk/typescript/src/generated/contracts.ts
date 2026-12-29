@@ -7117,6 +7117,8 @@ export interface Tool {
   display_title?: string;
   friendly_verb?: string;
   preview?: string;
+  editable?: EditableField[];
+  idempotency_key?: string;
   output_views?: ResultViews;
   reserved_workspace_partition?: boolean;
   max_result_bytes?: number;
@@ -7133,8 +7135,6 @@ export interface Tool {
   risk: RiskClass;
   read_only: boolean;
   destructive: boolean;
-  editable?: EditableField[];
-  idempotency_key?: string;
   payment?: boolean;
   open_world: boolean;
   requires_interaction: boolean;

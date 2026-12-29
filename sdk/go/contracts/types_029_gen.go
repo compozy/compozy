@@ -146,6 +146,8 @@ type Tool struct {
 	DisplayTitle               string           `json:"display_title,omitempty"`
 	FriendlyVerb               string           `json:"friendly_verb,omitempty"`
 	Preview                    string           `json:"preview,omitempty"`
+	Editable                   []EditableField  `json:"editable,omitempty"`
+	IdempotencyKey             string           `json:"idempotency_key,omitempty"`
 	OutputViews                *ResultViews     `json:"output_views,omitempty"`
 	ReservedWorkspacePartition bool             `json:"reserved_workspace_partition,omitempty"`
 	MaxResultBytes             int64            `json:"max_result_bytes,omitempty"`
@@ -162,8 +164,6 @@ type Tool struct {
 	Risk                       RiskClass        `json:"risk"`
 	ReadOnly                   bool             `json:"read_only"`
 	Destructive                bool             `json:"destructive"`
-	Editable                   []EditableField  `json:"editable,omitempty"`
-	IdempotencyKey             string           `json:"idempotency_key,omitempty"`
 	Payment                    bool             `json:"payment,omitzero"`
 	OpenWorld                  bool             `json:"open_world"`
 	RequiresInteraction        bool             `json:"requires_interaction"`
