@@ -46,7 +46,27 @@ func newReachBridge(
 	observe ...func(*http.Request),
 ) *reachBridge {
 	t.Helper()
-	reserveDaemonLab(t)
+	return reachSetup{}.start(t, sourceLevel, targetLevel, legacyTarget, observe...)
+}
+
+type reachSetup struct {
+	sourceTools  []string
+	holdReplies  *atomic.Bool
+	toolFamilies bool
+	longWait     bool
+}
+
+func (setup reachSetup) start(
+	t *testing.T,
+	sourceLevel, targetLevel config.PermissionMode,
+	legacyTarget bool,
+	observe ...func(*http.Request),
+) *reachBridge {
+	t.Helper()
+	// IT-009 spends over 45 seconds waiting. Other journeys must be able to use the shared lab slot.
+	if !setup.longWait {
+		reserveDaemonLab(t)
+	}
 	b := &reachBridge{
 		operatorBridge: operatorBridge{t: t},
 		cloud:          newAuthFixtureWithReplica(t, remotetest.StartLocalReplica),
@@ -59,12 +79,23 @@ func newReachBridge(
 		config.PermissionModeApproveAll, config.PermissionModeApproveEdits, config.PermissionModeAuto,
 		config.PermissionModeApproveReads, config.PermissionModeDenyAll,
 	} {
-		registerReachAgent(t, sourceHome, fixture, reachAgent(level), level)
+		var tools []string
+		if level == sourceLevel {
+			tools = setup.sourceTools
+		}
+		registerReachAgent(t, sourceHome, fixture, reachAgent(level), level, tools...)
 	}
 	registerReachAgent(t, sourceHome, fixture, reachAlwaysOn, config.PermissionModeApproveAll)
 	registerReachAgent(t, targetHome, fixture, reachAgent(targetLevel), targetLevel)
+	if setup.toolFamilies {
+		registerReachAgent(t, targetHome, fixture, reachAlwaysOn, config.PermissionModeApproveAll)
+	}
 	b.targetOptions = []daemon.Option{daemon.WithRemoteTunnelMiddleware(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == contract.RemoteReplyPollPath && setup.holdReplies != nil && setup.holdReplies.Load() {
+				http.Error(w, "reply poll unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			if legacyTarget && r.URL.Path == contract.RemoteAgentReachPath {
 				b.legacyProbes.Add(1)
 				http.NotFound(w, r)
@@ -81,8 +112,8 @@ func newReachBridge(
 			next.ServeHTTP(w, r)
 		})
 	})}
-	b.controller, b.sourceRing = startSessionComputer(t, b.cloud, sourceHome, false)
-	b.host, b.targetRing = startSessionComputer(t, b.cloud, targetHome, false, b.targetOptions...)
+	b.controller, b.sourceRing = setup.startComputer(t, b.cloud, sourceHome)
+	b.host, b.targetRing = setup.startComputer(t, b.cloud, targetHome, b.targetOptions...)
 	provisionRegistryPro(t, b.cloud)
 	b.sourceID = linkSessionComputer(t, b.controller)
 	b.computer = linkSessionComputer(t, b.host)
@@ -93,11 +124,39 @@ func newReachBridge(
 	return b
 }
 
+func (setup reachSetup) startComputer(
+	t *testing.T,
+	cloud authFixture,
+	home string,
+	opts ...daemon.Option,
+) (daemonAccountFixture, *daemonAccountKeyring) {
+	t.Helper()
+	if setup.longWait {
+		// Measure the session wait in real time. Keep the tunnel on the account fixture clock.
+		opts = append(opts, daemon.WithMoveFixtureClocks(time.Now, cloud.clock.Now))
+	}
+	if !setup.toolFamilies {
+		return startSessionComputer(t, cloud, home, false, opts...)
+	}
+	d, ring := startConfiguredDaemonAccount(t, cloud, home, daemonAccountBoot{
+		direct: true, automation: true, options: opts,
+		edit: func(editor *config.OverlayEditor) error {
+			return editor.SetTable([]string{"mcp_servers", "reach-fixture"}, map[string]any{
+				"command": "unused", "disabled": true,
+			})
+		},
+	})
+	progress := d.stream(t, contract.AccountSignInEventsPath, "")
+	signInAccountDevice(t, cloud, d, progress, registryTestEmail)
+	progress.cancel()
+	return d, ring
+}
+
 func reachAgent(level config.PermissionMode) string { return "reach-" + string(level) }
 
 const reachAlwaysOn = "reach-always-on"
 
-func registerReachAgent(t *testing.T, home, fixture, name string, level config.PermissionMode) {
+func registerReachAgent(t *testing.T, home, fixture, name string, level config.PermissionMode, tools ...string) {
 	t.Helper()
 	registerComputerACP(t, home, acpmock.RegisterOptions{
 		FixturePath: fixture, FixtureAgent: operatorTaskAgent, AgentName: name, ProviderName: acpmock.ProviderName,
@@ -111,6 +170,9 @@ func registerReachAgent(t *testing.T, home, fixture, name string, level config.P
 		filepath.Join(paths.AgentsDir, name, "AGENT.md"),
 		func(agent *config.AgentDef) error {
 			agent.Permissions = string(level)
+			if tools != nil {
+				agent.Tools = tools
+			}
 			if name == reachAlwaysOn {
 				agent.Kind = config.AgentKindAlwaysOn
 			}
