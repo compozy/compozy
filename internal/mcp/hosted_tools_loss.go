@@ -19,9 +19,24 @@ const (
 	defaultHostedToolsReportTimeout = 2 * time.Second
 )
 
+// WatchHostedToolsStartup observes an optional bind through its initial window.
+func (s *HostedService) WatchHostedToolsStartup(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	launch := s.launches[sessionID]
+	if launch == nil || !launch.armed || launch.toolsReport != nil || launch.failureReported {
+		return
+	}
+	s.startHostedToolsWatchLocked(launch)
+}
+
 func (s *HostedService) watchHostedToolsLocked(launch *hostedLaunchRecord) {
 	launch.toolsMissingAt = time.Time{}
 	launch.cancelToolsReport()
+	s.startHostedToolsWatchLocked(launch)
+}
+
+func (s *HostedService) startHostedToolsWatchLocked(launch *hostedLaunchRecord) {
 	if s.toolsLost == nil || launch.toolsWatch != nil {
 		return
 	}
@@ -114,7 +129,9 @@ func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
 	now := s.now().UTC()
 	lost := false
 	switch {
-	case bind != nil && bind.ready:
+	case bind != nil && (bind.ready || !bind.projectionFailed && now.Before(bind.initialDeadline)),
+		s.hasPendingBindReceiptLocked(launch),
+		!launch.everBound && now.Before(launch.expiresAt):
 		launch.toolsMissingAt = time.Time{}
 	case launch.toolsMissingAt.IsZero():
 		launch.toolsMissingAt = now

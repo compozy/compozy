@@ -54,13 +54,20 @@ Steps:
 11. For one Codex launch, start a second hosted proxy under the same runtime before the first proxy
     exits. Repeat before and after the first `tools/list`. List and call an allowed tool through both proxies.
     Stop the first proxy. List and call the tool again through the second proxy.
-12. Stop the last proxy while Codex stays active. Wait for the unavailable tools notice in the Web
-    transcript. Repeat with a forceful exit. Confirm the notice appears once. Restart the proxy within
-    the grace period and confirm the transcript omits the notice.
+12. Stop the last proxy while Codex stays active. Wait for one unavailable tools notice in the Web
+    transcript. Repeat with a forceful exit. Restart the proxy within the grace period and delay its
+    projection past the grace period. Confirm there is no notice while the bind can still finish.
+    Repeat with projection blocked through the bind deadline. Confirm one notice after expiry.
 13. Repeat start, resume, and MCP reload with the Spec conductor and a Swarm member in Codex.
     Repeat with Claude. List and call a hosted tool after each operation.
+14. Delay the first bind of an agent with a custom Codex command. Confirm there is no notice before
+    the bind deadline. Let the bind finish and call a hosted tool. Repeat with no connection.
+    Confirm one notice after the bind window and loss grace expire.
+15. Stop all hosted proxies of one launch. Start the replacement under the same runtime parent.
+    Confirm the new proxy binds. Repeat under a different runtime parent and confirm refusal.
+    Start a fresh runtime launch and confirm its proxy binds with the new nonce.
 
-Pass: Steps 2, 4, and 6 through 13 match their expected results. Failed binds leave the previous activation fingerprint
+Pass: Steps 2, 4, and 6 through 15 match their expected results. Failed binds leave the previous activation fingerprint
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md

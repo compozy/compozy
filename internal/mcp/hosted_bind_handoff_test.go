@@ -248,13 +248,60 @@ func TestHostedServiceBindRefusalLog(t *testing.T) {
 	})
 }
 
+// The optional startup watcher gives the first proxy its bind window.
+func TestHostedToolsStartup(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		connects bool
+		want     int
+	}{
+		{"Should keep a delayed first bind silent", true, 0},
+		{"Should report an absent first bind after the window", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				service, request, peer, _ := newHostedHandoffFixture(t)
+				service.toolsLossGrace = service.bindNonceTTL / 4
+				notices := make(chan string, 2)
+				service.toolsLost = func(_ context.Context, id string) (func(context.Context) error, error) {
+					return func(context.Context) error {
+						notices <- id
+						return nil
+					}, nil
+				}
+				service.WatchHostedToolsStartup(request.SessionID)
+				time.Sleep(3 * service.toolsLossGrace)
+				synctest.Wait()
+				if len(notices) != 0 {
+					t.Fatal("the notice appeared before the first bind deadline")
+				}
+				if tc.connects {
+					bind := bindHostedHandoff(t, service, request, peer)
+					serveHostedHandoff(t, service, bind, peer, "initial-catalog")
+				}
+				time.Sleep(service.bindNonceTTL + 3*service.toolsLossGrace)
+				synctest.Wait()
+				if got := len(notices); got != tc.want {
+					t.Fatalf("startup notices = %d, want %d", got, tc.want)
+				}
+				if tc.want == 1 && <-notices != request.SessionID {
+					t.Fatal("the notice did not name the session")
+				}
+			})
+		})
+	}
+}
+
 func TestHostedToolsLoss(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []string{"release", "exit", "replacement", "stop"} {
+	for _, outcome := range []string{"release", "exit", "replacement", "replacement timeout", "stop"} {
 		t.Run("Should report a sustained loss after "+outcome, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				service, request, first, second := newHostedHandoffFixture(t)
+				service.bindNonceTTL = 5 * service.toolsLossGrace
 				notices := make(chan string, 2)
 				service.toolsLost = func(_ context.Context, id string) (func(context.Context) error, error) {
 					return func(context.Context) error {
@@ -275,15 +322,24 @@ func TestHostedToolsLoss(t *testing.T) {
 					if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
 						t.Fatal(err)
 					}
-					if outcome == "replacement" {
+					if outcome == "replacement" || outcome == "replacement timeout" {
 						fresh := bindHostedHandoff(t, service, request, second)
-						serveHostedHandoff(t, service, fresh, second, "new-catalog")
+						time.Sleep(3 * service.toolsLossGrace)
+						synctest.Wait()
+						if len(notices) != 0 {
+							t.Fatal("a live replacement was still preparing its tools")
+						}
+						if outcome == "replacement" {
+							serveHostedHandoff(t, service, fresh, second, "new-catalog")
+						} else {
+							time.Sleep(service.bindNonceTTL)
+						}
 					}
 				}
 				time.Sleep(3 * service.toolsLossGrace)
 				synctest.Wait()
 				want := 0
-				if outcome == "release" || outcome == "exit" {
+				if outcome == "release" || outcome == "exit" || outcome == "replacement timeout" {
 					want = 1
 				}
 				if got := len(notices); got != want {

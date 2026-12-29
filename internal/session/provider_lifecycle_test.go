@@ -576,6 +576,9 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 				(!canceled && err != nil) {
 				t.Fatalf("start = %v, want only the canceled start to end", err)
 			}
+			if !tc.started && countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable) != 0 {
+				t.Fatal("the startup reported a loss before the proxy began to connect")
+			}
 			// The failure of a running agent reaches the transcript through the hosted service.
 			h.manager.ReportHostedToolsUnavailable(t.Context(), active.ID)
 			notices := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable)
@@ -769,7 +772,8 @@ func TestHostedToolsUnavailableDelivery(t *testing.T) {
 	t.Parallel()
 	t.Run("Should retry a failed startup notice on a later projection failure", func(t *testing.T) {
 		t.Parallel()
-		launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
+		launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher(), started: true}
+		launcher.bindErr = &HostedMCPReadinessError{Cause: errors.New("hosted tool projection failed")}
 		h := newHarness(t, WithHostedMCPLauncher(launcher))
 		active := createSession(t, h)
 		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
@@ -2297,7 +2301,8 @@ type connectingHostedMCPLauncher struct {
 	started bool
 }
 
-func (l connectingHostedMCPLauncher) BindStarted(string) bool { return l.started }
+func (l connectingHostedMCPLauncher) BindStarted(string) bool        { return l.started }
+func (l connectingHostedMCPLauncher) WatchHostedToolsStartup(string) {}
 
 func assertHostedMCPPromptRefusal(t *testing.T, path string, cause error, retryable bool, restoreFailure error) {
 	t.Helper()

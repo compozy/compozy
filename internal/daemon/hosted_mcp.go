@@ -219,6 +219,10 @@ func (l hostedMCPLauncherAdapter) BindStarted(sessionID string) bool {
 	return l.service.BindStarted(sessionID)
 }
 
+func (l hostedMCPLauncherAdapter) WatchHostedToolsStartup(sessionID string) {
+	l.service.WatchHostedToolsStartup(sessionID)
+}
+
 func (l hostedMCPLauncherAdapter) InitialToolDigest(sessionID string) (string, bool) {
 	return l.service.InitialToolDigest(sessionID)
 }
