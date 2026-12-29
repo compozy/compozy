@@ -560,6 +560,7 @@ interface ThreadStateOptions {
   error?: Error | null;
   retry?: () => void;
   isSessionRunning?: boolean;
+  onCancelPrompt?: ComponentProps<typeof SessionThread>["onCancelPrompt"];
   statusSession?: ComponentProps<typeof SessionThread>["statusSession"];
   stopCompletionNote?: boolean;
   stopPhase?: ComponentProps<typeof SessionThread>["stopPhase"];
@@ -594,6 +595,7 @@ function threadStateElement(
     error = null,
     retry = vi.fn(),
     isSessionRunning = false,
+    onCancelPrompt = () => {},
     statusSession = isSessionRunning ? runningStatusSession() : primarySessionFixture,
     stopCompletionNote = false,
     stopPhase = "idle",
@@ -650,7 +652,7 @@ function threadStateElement(
       sessionId={primarySessionFixture.id}
       agentName={primarySessionFixture.agent_name}
       canPrompt
-      onCancelPrompt={() => {}}
+      onCancelPrompt={onCancelPrompt}
       isSessionRunning={isSessionRunning}
       statusSession={statusSession}
       stopCompletionNote={stopCompletionNote}
@@ -8726,6 +8728,116 @@ describe("SessionThread composer running semantics", () => {
     expect(stop).toHaveAttribute("data-state", "stop");
     await user.dblClick(stop);
     expect(onCancelPrompt).toHaveBeenCalledOnce();
+  });
+
+  // Invariant (#2588): Escape in the composer never touches a running turn. Only Stop
+  // stops it. Owner: SessionComposerInput Escape wiring; canonical suite: this file.
+  it("Should keep a turn that this page started running when Escape is pressed in the composer", async () => {
+    const aborted = vi.fn();
+    const promptCalls: string[] = [];
+    const base = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === "/api/status") return Promise.resolve(jsonResponse({}));
+        if (pathname.endsWith("/prompt")) {
+          promptCalls.push(String(init?.body ?? ""));
+          const signal = input instanceof Request ? input.signal : init?.signal;
+          signal?.addEventListener("abort", aborted);
+          // The turn stays open: the stream never ends during the test.
+          return createDeferred<Response>().promise;
+        }
+        return base(input, init);
+      })
+    );
+    const onCancelPrompt = vi.fn();
+    renderComposer({ isSessionRunning: false, onCancelPrompt });
+
+    const editable = await findComposerEditable();
+    await setComposerText("run the long migration");
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Enter" });
+    });
+    await waitFor(() => expect(promptCalls).toHaveLength(1));
+    // The local runtime owns this turn, so the library cancel would act on it.
+    await waitFor(() => expect(requireComposerAui().thread.getState().isRunning).toBe(true));
+
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Escape" });
+    });
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Escape" });
+    });
+
+    expect(aborted).not.toHaveBeenCalled();
+    expect(onCancelPrompt).not.toHaveBeenCalled();
+    expect(requireComposerAui().thread.getState().isRunning).toBe(true);
+  });
+
+  it("Should close an open command menu with Escape and keep a daemon turn running", async () => {
+    const onCancelPrompt = vi.fn();
+    const command = {
+      id: "frontend-qa",
+      token: "/frontend-qa",
+      label: "Frontend QA",
+      lane: "skill" as const,
+    };
+    renderComposer({
+      allowBusyInput: true,
+      isSessionRunning: true,
+      onCancelPrompt,
+      onQueuePrompt: vi.fn(),
+      commandCatalog: {
+        standaloneSections: [{ id: "skills", label: "Skills", commands: [command] }],
+        inlineSkills: [command],
+      },
+    });
+
+    const editable = await findComposerEditable();
+    await setComposerText("/");
+    expect(await screen.findByTestId("composer-command-menu")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Escape" });
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-command-menu")).not.toBeInTheDocument()
+    );
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Escape" });
+    });
+
+    expect(onCancelPrompt).not.toHaveBeenCalled();
+    expect(composerText()).toBe("/");
+    expect(screen.getByTestId("composer-stop-button")).toHaveAttribute("data-state", "stop");
+  });
+
+  it("Should cancel an active message edit with Escape and keep the running turn", async () => {
+    const onCancelPrompt = vi.fn();
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+      durableMessageIds: ["transcript_user_001"],
+      contextControl: <ComposerAuiProbe />,
+      isSessionRunning: true,
+      onCancelPrompt,
+    });
+    const edit = await screen.findByTestId("user-message-rewind");
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    await screen.findByRole("button", { name: "Cancel edit" });
+
+    const editable = await findComposerEditable();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Escape" });
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+    );
+    expect(onCancelPrompt).not.toHaveBeenCalled();
+    expect(screen.getByTestId("composer-stop-button")).toHaveAttribute("data-state", "stop");
   });
 
   it("Should show the accent Send disc while idle and the danger Stop disc while running", async () => {
