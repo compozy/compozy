@@ -22,7 +22,7 @@ func ContextWithMutationCommitGuard(ctx context.Context, guard MutationCommitGua
 // The writer must check for cancellation after the signal and before committing.
 func TrackMutationCommitGuard(ctx context.Context) (context.Context, <-chan struct{}) {
 	if ctx == nil {
-		return ctx, nil
+		return nil, nil
 	}
 	guard, ok := ctx.Value(mutationCommitGuardContextKey{}).(MutationCommitGuard)
 	if !ok || guard == nil {
