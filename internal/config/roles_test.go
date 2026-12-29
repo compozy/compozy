@@ -88,9 +88,20 @@ func TestRolesConfigValidateEnforcesBoundsAndRoutes(t *testing.T) {
 		cfg.ActionReview.Provider = "missing"
 		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.action_review.provider")
 		cfg.ActionReview.Provider = ""
-		cfg.Background.ReasoningEffort = "invalid"
-		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.background.reasoning_effort")
+		// Providers define effort identifiers. Config checks their syntax before model selection.
+		cfg.Background.ReasoningEffort = "super-high"
+		cfg.ActionReview.ReasoningEffort = "review-fast"
+		if err := cfg.Validate("roles", &Config{}); err != nil {
+			t.Fatalf("Validate(provider effort identifiers) error = %v", err)
+		}
+		cfg.Background.ReasoningEffort = "invalid effort"
+		err := cfg.Validate("roles", &Config{})
+		assertErrorContains(t, err, "roles.background.reasoning_effort")
+		assertErrorContains(t, err, "invalid effort")
 		cfg.Background.ReasoningEffort = ""
+		cfg.ActionReview.ReasoningEffort = "high\x00"
+		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.action_review.reasoning_effort")
+		cfg.ActionReview.ReasoningEffort = ""
 		cfg.ActionReview.FallbackChain = []RoleFallback{{Provider: "codex", Model: "other"}}
 		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.action_review supports only")
 	})
