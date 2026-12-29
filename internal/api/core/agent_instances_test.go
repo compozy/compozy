@@ -792,6 +792,23 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 	})
 
 	t.Run("Should wake only the resumed monthly budget scope after commit", func(t *testing.T) {
+		const mainID = "monthly-resume"
+		if err := db.RegisterSession(
+			ctx,
+			&store.SessionInfo{
+				ID:            mainID,
+				ProfileID:     instance.ProfileID,
+				AgentName:     instance.AgentName,
+				Provider:      "codex",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().BindMain(ctx, instance.ID, mainID); err != nil {
+			t.Fatal(err)
+		}
 		fixture.Engine.POST("/instances/:id/resume", fixture.Handlers.ResumeAgentInstance)
 		fixture.Engine.POST("/monthly-budget/resume", fixture.Handlers.ResumeGlobalMonthlyBudget)
 		var wakes []string
