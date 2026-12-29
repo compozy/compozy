@@ -187,6 +187,6 @@ func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {
 			WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
 		})
 	} else if err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
-		m.logSubagentError(err)
+		m.logSubagentError("read_subagent_child_fields", info.ID, nil, err)
 	}
 }

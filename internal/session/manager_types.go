@@ -292,6 +292,7 @@ type Manager struct {
 	spawnWakeEventOrder     []string
 
 	logger                   *slog.Logger
+	subagentFailureLogBytes  int
 	driver                   AgentDriver
 	notifier                 Notifier
 	sessionWindowReconciler  WindowReconciler

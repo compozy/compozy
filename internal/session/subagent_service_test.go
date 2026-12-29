@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -2557,10 +2559,85 @@ func TestSubagentRecovery(t *testing.T) {
 	)
 }
 
-// Invariant: provider errors, waiting states, cancellation and wake outcomes preserve durable meaning.
+// Invariant: lifecycle transitions preserve durable meaning and log safe failure context.
 // Owner: session service; canonical suite: subagent_service_test.go.
 func TestSubagentLifecycleBoundaries(t *testing.T) {
 	t.Parallel()
+	const rawCause = "wake store unavailable: token=example-secret"
+	const safeCause = "wake store unavailable: token=[REDACTED]"
+	shortCause := errors.New(rawCause)
+	longCause := errors.New(rawCause + " " + strings.Repeat("write failed ", 250))
+	for _, tc := range []struct {
+		name          string
+		ids           []string
+		cause         error
+		maxBytes      int
+		wantID        string
+		wantIDs       []string
+		wantTruncated int
+	}{
+		{name: "Should log the known subagent ID", ids: []string{"sub-one"}, cause: shortCause, wantID: "sub-one"},
+		{name: "Should log the subagent IDs of a grouped wake", ids: []string{"sub-one", "sub-two"}, cause: shortCause,
+			wantIDs: []string{"sub-one", "sub-two"}},
+		{name: "Should log the session when the wake has no subagent IDs", cause: shortCause},
+		{name: "Should omit the failure log when wake cancellation succeeds"},
+		{name: "Should redact and bound a long wake error to the default limit", cause: longCause, wantTruncated: 2048},
+		{name: "Should honor the configured wake error limit", cause: longCause, maxBytes: 96, wantTruncated: 96},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var output bytes.Buffer
+			m := &Manager{
+				logger:    slog.New(slog.NewJSONHandler(&output, nil)),
+				subagents: &subagentWakeCancellationResult{err: tc.cause},
+			}
+			WithSubagentFailureLogBytes(tc.maxBytes)(m)
+			meta, err := json.Marshal(acp.PromptSyntheticMeta{Kind: subagentWakeKind, SubagentIDs: tc.ids})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.publishSubagentWakeCanceled(t.Context(), &store.SessionInputQueueEntry{
+				SessionID:       "sess-parent",
+				MessageID:       "msg-wake",
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{Metadata: meta},
+			})
+			if tc.cause == nil {
+				if output.Len() != 0 {
+					t.Errorf("wake cancellation logged on success: %s", output.Bytes())
+				}
+				return
+			}
+			var row struct {
+				Message     string   `json:"msg"`
+				Level       string   `json:"level"`
+				Operation   string   `json:"operation"`
+				SessionID   string   `json:"session_id"`
+				SubagentID  *string  `json:"subagent_id"`
+				SubagentIDs []string `json:"subagent_ids"`
+				Error       string   `json:"error"`
+			}
+			if err := json.Unmarshal(output.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Message != "session: subagent transition failed" || row.Level != "ERROR" ||
+				row.Operation != "wake_canceled" || row.SessionID != "sess-parent" {
+				t.Errorf("unexpected failure log: %s", output.Bytes())
+			}
+			if tc.wantTruncated == 0 {
+				if row.Error != safeCause {
+					t.Errorf("cause = %q, want %q", row.Error, safeCause)
+				}
+			} else if len(row.Error) != tc.wantTruncated || !strings.HasPrefix(row.Error, safeCause+" ") ||
+				!strings.HasSuffix(row.Error, diagnostics.TruncationSuffix) {
+				t.Errorf("cause = %q, want a redacted cause truncated to %d bytes", row.Error, tc.wantTruncated)
+			}
+			if (tc.wantID == "" && row.SubagentID != nil) ||
+				(tc.wantID != "" && (row.SubagentID == nil || *row.SubagentID != tc.wantID)) ||
+				!slices.Equal(row.SubagentIDs, tc.wantIDs) {
+				t.Errorf("unexpected subagent correlation: %s", output.Bytes())
+			}
+		})
+	}
 	t.Run("Should identify the child and turn when the completion wait expires", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -2735,6 +2812,15 @@ func TestSubagentLifecycleBoundaries(t *testing.T) {
 			t.Fatal(db.rows[row.ID])
 		}
 	})
+}
+
+type subagentWakeCancellationResult struct {
+	SubagentService
+	err error
+}
+
+func (s *subagentWakeCancellationResult) OnWakeCanceled(context.Context, string, string) error {
+	return s.err
 }
 
 func TestSubagentModelValidation(t *testing.T) {

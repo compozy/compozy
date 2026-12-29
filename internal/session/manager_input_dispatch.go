@@ -258,12 +258,13 @@ func (m *Manager) dispatchQueuedInput(
 	m.acceptQueuedInputDispatch(session, target, entry, req, sentAt)
 	m.startTrackedPromptTask(func() {
 		canceled, failed, limited := m.drainSubagentInputEvents(events)
-		if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
+		if meta := req.meta.Synthetic; meta != nil && meta.Kind == subagentWakeKind {
 			if service := m.subagentService(); service != nil {
 				if failed {
-					m.logSubagentError(service.OnWakeFailed(m.fallbackLifecycleContext(), target, entry.messageID))
+					m.logSubagentError("wake_failed", target, meta.SubagentIDs,
+						service.OnWakeFailed(m.fallbackLifecycleContext(), target, entry.messageID))
 				} else {
-					m.logSubagentError(
+					m.logSubagentError("wake_turn_settled", target, meta.SubagentIDs,
 						service.OnWakeTurnSettled(m.fallbackLifecycleContext(), target, entry.messageID, canceled),
 					)
 				}
@@ -384,9 +385,10 @@ func (m *Manager) handleQueuedInputDispatchError(
 			service.OnSteerResolved(ctx, target, entry.batch[index].messageID)
 		}
 	}
-	if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
+	if meta := req.meta.Synthetic; meta != nil && meta.Kind == subagentWakeKind {
 		if service := m.subagentService(); service != nil {
-			m.logSubagentError(service.OnWakeFailed(ctx, target, entry.messageID))
+			wakeErr := service.OnWakeFailed(ctx, target, entry.messageID)
+			m.logSubagentError("wake_failed", target, meta.SubagentIDs, wakeErr)
 		}
 	}
 	marker := "Queued input failed before dispatch."

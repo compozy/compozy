@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 // storeTimeout bounds one persistence call so a slow database never stalls a monitor path.
@@ -58,7 +60,8 @@ func (s *Service) pruneStore() {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), storeTimeout)
 	defer cancel()
 	if err := s.store.PruneFinishedMonitors(ctx, now.Add(-finishedRetention)); err != nil {
-		s.logger.Log(s.ctx, slog.LevelWarn, "monitor.prune_failed", "event", "monitor.prune_failed")
+		s.logger.Log(s.ctx, slog.LevelWarn, "monitor.prune_failed",
+			"event", "monitor.prune_failed", "error", diagnostics.RedactAndBound(err.Error(), 2048))
 	}
 }
 
@@ -112,7 +115,8 @@ func (s *Service) persistDecisionWithin(ctx context.Context, item *entry, record
 		if err != nil {
 			s.logger.Log(s.ctx, slog.LevelError, "monitor.persist_failed",
 				"event", "monitor.persist_failed", "monitor_id", record.Monitor.ID,
-				"session_id", record.Monitor.SessionID, "status", record.Monitor.Status)
+				"session_id", record.Monitor.SessionID, "status", record.Monitor.Status,
+				"error", diagnostics.RedactAndBound(err.Error(), 2048))
 		}
 	}
 	return err
