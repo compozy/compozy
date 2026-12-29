@@ -160,6 +160,10 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/", []string{"unattended_turns", "unattended_turn_limit", "held_wakes", "next_wake"}},
 	// #1849: opt-in instance budgets expose their configured ceilings and daily usage.
 	{"#/components/schemas/AgentInstancePayload", []string{"daily_budget", "daily_budget_usage"}},
+	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
+	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
+	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"monthly_token_limit", "monthly_usd_limit"}},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"monthly_token_limit", "monthly_usd_limit"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"daily_budget"}},
 	// #1293: the operator-only per-instance skill auto-approve toggle, read and changed on its own.
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},

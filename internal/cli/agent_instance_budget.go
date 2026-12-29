@@ -17,6 +17,9 @@ import (
 func (options agentInstanceOptions) updateBudget(
 	cmd *cobra.Command, base any, id string,
 ) error {
+	if cmd.Flags().Changed("monthly-tokens") || cmd.Flags().Changed("monthly-usd") {
+		return options.updateMonthlyBudget(cmd, base, id)
+	}
 	setTokens, setUSD := cmd.Flags().Changed("tokens"), cmd.Flags().Changed("usd")
 	if options.clearBudget && (setTokens || setUSD) {
 		return cliErrorf("cli: cannot combine --clear with --tokens or --usd")

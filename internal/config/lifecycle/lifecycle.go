@@ -117,6 +117,8 @@ var Matrix = []Rule{
 	{Pattern: "agents.soul.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	{Pattern: "agents.overrides.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	// Each check and each turn reads these keys again. The other keys are copied when the daemon starts.
+	{Pattern: "agents.always_on.monthly_token_limit", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.monthly_usd_limit", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.hold_timeout", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.delivery_check", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.rotation_threshold", Lifecycle: Live, DiffClass: DiffClassLive},

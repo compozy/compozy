@@ -33,7 +33,7 @@ func (request *agentInstanceUpdateBody) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &update); err != nil {
 		return err
 	}
-	if update.DailyBudget != nil {
+	if update.DailyBudget != nil || update.MonthlyBudget != nil {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&update); err != nil {

@@ -3,7 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
-
+	"math"
 	"strings"
 	"time"
 )
@@ -44,6 +44,12 @@ func DefaultHeartbeatConfig() HeartbeatConfig {
 func (c AgentsConfig) Validate() error {
 	if err := c.AlwaysOn.validateCheckInTools(); err != nil {
 		return err
+	}
+	if c.AlwaysOn.MonthlyTokenLimit < 0 {
+		return errors.New("agents.always_on.monthly_token_limit must be nonnegative")
+	}
+	if usd := c.AlwaysOn.MonthlyUSDLimit; usd < 0 || math.IsNaN(usd) || math.IsInf(usd, 0) {
+		return errors.New("agents.always_on.monthly_usd_limit must be finite and nonnegative")
 	}
 	if c.AlwaysOn.HoldTimeout < time.Millisecond {
 		return errors.New("agents.always_on.hold_timeout must be at least 1ms")

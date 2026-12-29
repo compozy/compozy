@@ -320,6 +320,10 @@ func ClassifyToolConfigPath(path []string) (PathPolicy, error) {
 		policy.Kind = ConfigValueLoopInput
 		return policy, nil
 	}
+	if IsMonthlyBudgetConfigPath(clean) {
+		policy.Denial = ConfigPathForbidden
+		return policy, nil
+	}
 	if configPathIsSecret(clean) {
 		policy.Denial = ConfigPathSecretForbidden
 		return policy, nil

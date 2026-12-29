@@ -1,4 +1,7 @@
 {
+    "Replace monthly limits. Set the token limit. Zero or omission removes a limit.": "Substitui os limites mensais. Define o limite de tokens. Zero ou omissão remove o limite.",
+    "Replace monthly limits. Set the USD limit. Zero or omission removes a limit.": "Substitui os limites mensais. Define o limite em USD. Zero ou omissão remove o limite.",
+    "Use with budget resume to resume all agents in the profile": "Use com budget resume para retomar todos os agentes do perfil",
     "Set an editable field with /path=value. Repeat for each field.": "Defina um campo editável com /path=value. Repita para cada campo.",
     "Note for the requesting agent": "Nota para o agente solicitante",
     "List held actions": "Listar ações que aguardam uma decisão",

@@ -685,6 +685,8 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 			}
 			for _, args := range [][]string{
 				{"set", path, "approve-all"}, {"unset", path},
+				{"set", "agents.always_on.monthly_usd_limit", "0"}, {"unset", "agents.always_on.monthly_usd_limit"},
+				{"set", "agents.always_on.monthly_token_limit", "0"}, {"unset", "agents.always_on.monthly_token_limit"},
 				{"set", "permissions.mode", "approve-all"}, {"unset", "permissions.mode"},
 			} {
 				_, _, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)

@@ -107,6 +107,9 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 	if action == agentInstanceBudgetAction {
 		cmd.Example = "  # Output example\n" +
 			"  compozy agent instance budget triage --workspace my-project --tokens 100000 --usd off"
+		cmd.Flags().Int64Var(&options.monthly.Tokens, "monthly-tokens", 0, "Replace monthly limits. Set the token limit. Zero or omission removes a limit.")
+		cmd.Flags().Float64Var(&options.monthly.USD, "monthly-usd", 0, "Replace monthly limits. Set the USD limit. Zero or omission removes a limit.")
+		cmd.Flags().BoolVar(&options.resumeAll, "all-agents", false, "Use with budget resume to resume all agents in the profile")
 		cmd.Flags().StringVar(&options.budgetTokens, "tokens", "", "Daily token cap; 'off' removes it")
 		cmd.Flags().StringVar(&options.budgetUSD, "usd", "", "Daily estimated USD cap; 'off' removes it")
 		cmd.Flags().BoolVar(&options.clearBudget, "clear", false, "Remove both daily limits")
@@ -204,6 +207,8 @@ func instanceText(instance contract.AgentInstancePayload) string {
 		humanState("approval.", onOffState(instance.SkillAutoApprove)),
 	)
 	result += instanceBudgetText(instance.DailyBudget, instance.DailyBudgetUsage)
+	result += monthlyBudgetText(instance.MonthlyBudget, false)
+	result += monthlyBudgetText(instance.GlobalMonthlyBudget, true)
 	return result + instanceSourcesText(instance)
 }
 
@@ -241,6 +246,8 @@ func instanceListText(page contract.AgentInstanceListResponse) string {
 }
 
 type agentInstanceOptions struct {
+	monthly                                         contract.AgentInstanceMonthlyBudgetInput
+	resumeAll                                       bool
 	readPreview                                     bool
 	instruction                                     string
 	reads                                           []string
@@ -253,6 +260,9 @@ type agentInstanceOptions struct {
 }
 
 func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, action string, args []string) error {
+	if action == agentInstanceBudgetAction || action == "resume" {
+		cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
+	}
 	if err := refuseAgentInstanceClearMain(deps, action); err != nil {
 		return err
 	}
@@ -263,6 +273,9 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 	client, ok := base.(agentInstancesClient)
 	if !ok {
 		return cliErrorf(agentInstancesUnavailable)
+	}
+	if options.resumeAll {
+		return resumeAllAgentBudgets(cmd, base, args[0])
 	}
 	query, err := options.query(cmd, deps, base, action)
 	if err != nil {

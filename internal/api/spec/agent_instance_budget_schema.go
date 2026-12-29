@@ -7,9 +7,9 @@ func finalizeAgentInstanceBudgetUpdateSchema(schemas openapi3.Schemas) {
 	caps := openapi3.NewSchemaRef("#/components/schemas/AgentInstanceDailyBudgetInput",
 		schemas["AgentInstanceDailyBudgetInput"].Value)
 	const budgetField = "daily_budget"
-	fields := []string{"checks_enabled", budgetField, "skill_auto_approve", "follow_ups_enabled", "auto_memory_enabled"}
+	fields := []string{"checks_enabled", budgetField, "monthly_budget", "skill_auto_approve", "follow_ups_enabled", "auto_memory_enabled"}
 	absent := &openapi3.Schema{Nullable: true, Enum: []any{nil}}
-	update.Description = "Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory."
+	update.Description = "Set exactly one instance setting. An empty budget removes both limits. A monthly limit of zero disables that limit. Only the operator can enable skill auto-approval or change follow-ups or automatic memory."
 	update.OneOf = nil
 	for _, field := range fields {
 		branch := openapi3.NewObjectSchema().WithRequired([]string{field})
@@ -21,6 +21,9 @@ func finalizeAgentInstanceBudgetUpdateSchema(schemas openapi3.Schemas) {
 		if field == budgetField {
 			branch.WithoutAdditionalProperties()
 			branch.Properties[field] = caps
+		} else if field == "monthly_budget" {
+			branch.WithoutAdditionalProperties()
+			branch.Properties[field] = openapi3.NewSchemaRef("#/components/schemas/AgentInstanceMonthlyBudgetInput", schemas["AgentInstanceMonthlyBudgetInput"].Value)
 		} else {
 			branch.WithProperty(field, openapi3.NewBoolSchema())
 		}

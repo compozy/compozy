@@ -171,7 +171,7 @@ func isAgentOverrideMutationPath(path []string) bool {
 func requireOperatorForPermissionMutation(deps commandDeps, path []string) error {
 	defaultMode := len(path) == 2 && path[0] == configPermissionsKey && path[1] == "mode"
 	networkAccess := len(path) == 2 && path[0] == "http" && path[1] == configEnabledKey
-	if (!defaultMode && !networkAccess && !isAgentOverrideMutationPath(path)) ||
+	if (!defaultMode && !networkAccess && !compozyconfig.IsMonthlyBudgetConfigPath(path) && !isAgentOverrideMutationPath(path)) ||
 		!agentIdentityEnvironmentPresent(deps) {
 		return nil
 	}

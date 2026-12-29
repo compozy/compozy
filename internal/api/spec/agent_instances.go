@@ -36,6 +36,11 @@ func agentInstanceOperations() []OperationSpec {
 			{Status: 200, Description: "Proposal kinds", Body: contract.AgentInstanceProposalKindsResponse{}},
 		},
 	})
+	operations = append(operations, OperationSpec{
+		Method: httpMethodPost, Path: "/api/agent-instances/monthly-budget/resume", OperationID: "resumeGlobalMonthlyBudget",
+		Summary:   "Resume autonomous work after the global monthly limit for this profile",
+		Responses: []ResponseSpec{{Status: 200, Description: "Global monthly budget", Body: contract.GlobalMonthlyBudgetResponse{}}},
+	})
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)

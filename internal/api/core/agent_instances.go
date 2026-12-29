@@ -215,7 +215,7 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 		if verb == "unarchive" {
 			instance, err = h.AgentInstances.Service.Unarchive(ctx, instance.ID, actor)
 		} else {
-			instance, err = h.AgentInstances.Service.Resume(ctx, instance.ID, actor)
+			instance, err = h.resumeWithMonthlyBudget(c, ctx, instance, actor)
 		}
 	case "ensure_main":
 		instance, err = h.AgentInstances.Service.EnsureMain(c.Request.Context(), instance.ID)
@@ -298,7 +298,7 @@ func (api *AgentInstanceAPI) Payload(
 	if err != nil {
 		owners = nil
 	}
-	return api.payloadWithOwners(ctx, i, owners)
+	return api.payloadWithOwners(ctx, i, owners, nil)
 }
 
 // payloadWithOwners hydrates one instance with owner labels a page loads once.
@@ -306,6 +306,7 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 	ctx context.Context,
 	i agentinstance.Instance,
 	owners map[string]profileOwnerIdentity,
+	globals map[string]agentinstance.MonthlyBudgetStatus,
 ) (contract.AgentInstancePayload, error) {
 	var payload contract.AgentInstancePayload
 	if api.ReadPayload == nil {
@@ -318,6 +319,9 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 		}
 	}
 	payload.ProfileName = owners[i.ProfileID].Name
+	if err := api.populateMonthlyBudget(ctx, i, &payload, globals); err != nil {
+		return payload, err
+	}
 	if err := api.populateDailyBudget(ctx, i, &payload); err != nil {
 		return payload, err
 	}

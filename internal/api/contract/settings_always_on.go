@@ -5,6 +5,8 @@ type SettingsInspectionPattern struct {
 }
 
 type SettingsAlwaysOnConfigPayload struct {
+	MonthlyUSDLimit       float64                     `json:"monthly_usd_limit"`
+	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
 	DeliveryCheck         bool                        `json:"delivery_check"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
@@ -23,6 +25,8 @@ type SettingsAlwaysOnConfigPayload struct {
 }
 
 type SettingsAlwaysOnPatch struct {
+	MonthlyUSDLimit       *float64                     `json:"monthly_usd_limit,omitempty"`
+	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`

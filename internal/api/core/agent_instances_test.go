@@ -662,7 +662,7 @@ func TestAgentInstanceCheckSettings(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != 422 || !strings.Contains(body.Error, "checks_enabled") {
+		if response.Code != 422 || body.Error != "Specify exactly one instance setting." {
 			t.Fatalf("response=%d %s", response.Code, response.Body.String())
 		}
 	})
@@ -743,6 +743,37 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should replace monthly limits independently and reject invalid edits", func(t *testing.T) {
+		for _, tc := range []struct {
+			body       string
+			status     int
+			wantUSD    float64
+			wantTokens int64
+		}{
+			{`{"monthly_budget":{"tokens":200,"usd":12.3456}}`, 200, 12.3456, 200},
+			{`{"monthly_budget":{"tokens":-1}}`, 422, 12.3456, 200},
+			{`{"monthly_budget":{"token":1}}`, 422, 12.3456, 200},
+			{`{"monthly_budget":{},"daily_budget":{}}`, 422, 12.3456, 200},
+			{`{"monthly_budget":{"usd":5}}`, 200, 5, 0},
+			{`{"monthly_budget":{"tokens":0,"usd":0}}`, 200, 0, 0},
+		} {
+			response := performRequest(t, fixture.Engine, "PATCH", url, []byte(tc.body))
+			if response.Code != tc.status {
+				t.Fatalf("PATCH %s: %d %s", tc.body, response.Code, response.Body)
+			}
+			get := performRequest(t, fixture.Engine, "GET", url, nil)
+			var got contract.AgentInstanceResponse
+			decodeJSON(t, get.Body.Bytes(), &got)
+			if get.Code != 200 || got.Instance.DailyBudget != nil {
+				t.Fatalf("GET %d %s", get.Code, get.Body)
+			}
+			monthly := got.Instance.MonthlyBudget
+			if tc.wantUSD == 0 && monthly != nil || tc.wantUSD != 0 && (monthly == nil || monthly.Tokens != tc.wantTokens || monthly.USD != tc.wantUSD || monthly.Month == "") {
+				t.Fatalf("%s returned %+v", tc.body, monthly)
+			}
+		}
+	})
+
 	t.Run("Should keep paired app credentials from replacing operator limits", func(t *testing.T) {
 		request := httptest.NewRequestWithContext(t.Context(), "PATCH", url,
 			strings.NewReader(`{"daily_budget":{"tokens":0}}`))

@@ -41,6 +41,11 @@ func bootConsumedGlobalPath(clean []string) bool {
 		hasPrefix(otelConfigSegments)
 }
 
+// IsMonthlyBudgetConfigPath identifies limits that only the operator manages in the home configuration.
+func IsMonthlyBudgetConfigPath(path []string) bool {
+	return len(path) == 3 && path[0] == "agents" && path[1] == "always_on" && (path[2] == "monthly_token_limit" || path[2] == "monthly_usd_limit")
+}
+
 // ValidateConfigWriteScope rejects paths that the selected runtime scope cannot consume.
 func ValidateConfigWriteScope(scope WriteScope, path []string) error {
 	if err := scope.Validate(); err != nil {
@@ -50,7 +55,7 @@ func ValidateConfigWriteScope(scope WriteScope, path []string) error {
 	if err != nil {
 		return err
 	}
-	if scope != WriteScopeUser && clean[0] == "computers" {
+	if scope != WriteScopeUser && (clean[0] == "computers" || IsMonthlyBudgetConfigPath(clean)) {
 		return fmt.Errorf("config: path %q is global-only; write this key with --scope user", strings.Join(clean, "."))
 	}
 	if scope == WriteScopeWorkspace && slices.Contains(globalOnlyConfigRoots, clean[0]) {

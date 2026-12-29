@@ -81,6 +81,7 @@ func registerAgentInstanceRoutes(api gin.IRouter, handlers *Handlers) {
 	instances.GET("/:id/check-ins", handlers.ListAgentInstanceCheckIns)
 	instances.GET("/quiet-check-ins", handlers.ListAgentInstanceQuietCheckIns)
 	instances.POST("/:id/pause", handlers.PauseAgentInstance)
+	instances.POST("/monthly-budget/resume", handlers.ResumeGlobalMonthlyBudget)
 	instances.POST("/:id/resume", handlers.ResumeAgentInstance)
 	instances.POST("/:id/ensure-main", handlers.EnsureAgentInstanceMain)
 	instances.DELETE("/:id", handlers.ArchiveAgentInstance)

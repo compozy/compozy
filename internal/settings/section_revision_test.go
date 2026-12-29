@@ -710,6 +710,39 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should set and remove monthly limits live without changing the approval timeout", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		for _, tc := range []struct {
+			tokens int64
+			usd    float64
+			valid  bool
+		}{{-1, 1, false}, {100, -1, false}, {20000, 14.25, true}, {0, 0, true}} {
+			section, err := svc.GetSection(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: section.Revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{MonthlyTokenLimit: &tc.tokens, MonthlyUSDLimit: &tc.usd},
+			}})
+			if !tc.valid {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("invalid monthly limits %+v: %v", tc, err)
+				}
+				continue
+			}
+			if err != nil || !saved.Applied || saved.RestartRequired {
+				t.Fatalf("apply %+v: %+v %v", tc, saved, err)
+			}
+			active, err := svc.ActiveConfig(t.Context())
+			value := active.Agents.AlwaysOn
+			if err != nil || value.MonthlyTokenLimit != tc.tokens || value.MonthlyUSDLimit != tc.usd || value.HoldTimeout != 72*time.Hour {
+				t.Fatalf("active %+v: %v", value, err)
+			}
+		}
+	})
+
 	t.Run("Should change only the expiry of new holds without a restart", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

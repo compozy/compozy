@@ -1548,3 +1548,98 @@ func normalizeSpecRoutePath(path string) string {
 	}
 	return strings.Join(parts, "/")
 }
+
+func TestMonthlyBudgetTransportParity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reserve monthly changes and global resume for the operator", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+		clients, err := harness.TransportClients()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := globaldb.OpenGlobalDB(ctx, harness.HomePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/agent-instances/" + instance.ID
+		const resume = "/api/agent-instances/monthly-budget/resume"
+		agent := map[string]string{agentidentity.HeaderShellSession: "session"}
+		both := func(method, path, body string, headers map[string]string, want int, fragment string) {
+			t.Helper()
+			a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(path), []byte(body), headers)
+			b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(path), []byte(body), headers)
+			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+			if a.StatusCode != want || b.StatusCode != want || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), fragment) {
+				t.Fatalf("%s %s HTTP %d %s UDS %d %s", method, path, a.StatusCode, left, b.StatusCode, right)
+			}
+		}
+		both(http.MethodPatch, path, `{"monthly_budget":{"usd":20}}`, agent, 403, "person_only")
+		both(http.MethodPatch, path, `{"monthly_budget":{"tokens":-1}}`, nil, 422, "non-negative")
+		for _, transport := range []struct {
+			client *http.Client
+			target string
+		}{{clients.HTTPClient, harness.HTTPURL(path)}, {clients.UDSClient, harness.UDSURL(path)}} {
+			response := mustHTTPRequest(t, transport.client, http.MethodPatch, transport.target, []byte(`{"monthly_budget":{"usd":20}}`), nil)
+			data := readAndCloseHTTPBody(t, response)
+			var result compozycontract.AgentInstanceResponse
+			if response.StatusCode != 200 || json.Unmarshal(data, &result) != nil || result.Instance.MonthlyBudget == nil || result.Instance.MonthlyBudget.USD != 20 || result.Instance.DailyBudget != nil {
+				t.Fatalf("monthly patch %d %s", response.StatusCode, data)
+			}
+		}
+		now := time.Now()
+		const settingsPath = "/api/settings/always-on"
+		getSettings := mustHTTPRequest(t, clients.HTTPClient, http.MethodGet, harness.HTTPURL(settingsPath), nil, nil)
+		settingsBody := readAndCloseHTTPBody(t, getSettings)
+		var settings compozycontract.SettingsAlwaysOnResponse
+		if getSettings.StatusCode != 200 || json.Unmarshal(settingsBody, &settings) != nil || settings.Revision == "" {
+			t.Fatalf("monthly settings %d %s", getSettings.StatusCode, settingsBody)
+		}
+		change, err := json.Marshal(compozycontract.UpdateSettingsAlwaysOnRequest{ExpectedRevision: settings.Revision, Config: compozycontract.SettingsAlwaysOnPatch{MonthlyTokenLimit: new(int64(100))}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		patchSettings := mustHTTPRequest(t, clients.UDSClient, http.MethodPatch, harness.UDSURL(settingsPath), change, nil)
+		saved := readAndCloseHTTPBody(t, patchSettings)
+		if patchSettings.StatusCode != 200 {
+			t.Fatalf("change monthly settings %d %s", patchSettings.StatusCode, saved)
+		}
+		global, err := db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+		if err != nil || global.Limits.Tokens != 100 {
+			t.Fatalf("applied monthly limits %+v %v", global, err)
+		}
+		both(http.MethodGet, settingsPath, "", nil, 200, `"monthly_token_limit":100`)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO monthly_budget_state(profile_id,scope,month,paused_at) VALUES (?,?,?,?)`, store.DefaultProfileID, agentinstance.GlobalBudgetScope, agentinstance.BudgetMonth(now), now.UnixMicro()); err != nil {
+			t.Fatal(err)
+		}
+		// A monthly pause keeps the session available to its operator.
+		if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instances SET state='active' WHERE id=?`, instance.ID); err != nil {
+			t.Fatal(err)
+		}
+		both(http.MethodPost, path+"/resume", "", agent, 403, "person_only")
+		individual := mustHTTPRequest(t, clients.HTTPClient, http.MethodPost, harness.HTTPURL(path+"/resume"), nil, nil)
+		data := readAndCloseHTTPBody(t, individual)
+		var result compozycontract.AgentInstanceResponse
+		if individual.StatusCode != 200 || json.Unmarshal(data, &result) != nil || result.Instance.MonthlyBudget == nil ||
+			!result.Instance.MonthlyBudget.Resumed || result.Instance.GlobalMonthlyBudget == nil || !result.Instance.GlobalMonthlyBudget.Paused {
+			t.Fatalf("individual monthly resume %d %s", individual.StatusCode, data)
+		}
+
+		both(http.MethodPost, resume, "", agent, 403, "person_only")
+		both(http.MethodPost, resume, "", nil, 200, `"resumed":true`)
+		state, err := db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+		if err != nil || state.Paused || !state.Resumed {
+			t.Fatalf("monthly status %+v %v", state, err)
+		}
+	})
+}

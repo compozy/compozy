@@ -23,6 +23,8 @@ type TriageRemediation struct {
 }
 
 type AgentInstancePayload struct {
+	MonthlyBudget       *AgentInstanceMonthlyBudget       `json:"monthly_budget,omitempty"`
+	GlobalMonthlyBudget *AgentInstanceMonthlyBudget       `json:"global_monthly_budget,omitempty"`
 	AutoMemoryEnabled   bool                              `json:"auto_memory_enabled"`
 	FollowUpsEnabled    bool                              `json:"follow_ups_enabled"`
 	TriageRemediation   *TriageRemediation                `json:"triage_remediation,omitempty"`
@@ -192,12 +194,35 @@ type AgentInstanceCheckDigest struct {
 
 // AgentInstanceUpdateRequest changes exactly one of its fields per request.
 type AgentInstanceUpdateRequest struct {
-	AutoMemoryEnabled *bool                          `json:"auto_memory_enabled,omitempty"`
-	FollowUpsEnabled  *bool                          `json:"follow_ups_enabled,omitempty"`
-	ChecksEnabled     *bool                          `json:"checks_enabled,omitempty"`
-	DailyBudget       *AgentInstanceDailyBudgetInput `json:"daily_budget,omitempty"`
+	MonthlyBudget     *AgentInstanceMonthlyBudgetInput `json:"monthly_budget,omitempty"`
+	AutoMemoryEnabled *bool                            `json:"auto_memory_enabled,omitempty"`
+	FollowUpsEnabled  *bool                            `json:"follow_ups_enabled,omitempty"`
+	ChecksEnabled     *bool                            `json:"checks_enabled,omitempty"`
+	DailyBudget       *AgentInstanceDailyBudgetInput   `json:"daily_budget,omitempty"`
 	// SkillAutoApprove turns skill auto-approve on (operator only) or off.
 	SkillAutoApprove *bool `json:"skill_auto_approve,omitempty"`
+}
+
+// AgentInstanceMonthlyBudgetInput replaces the pair. Zero or an absent field removes that limit.
+type AgentInstanceMonthlyBudgetInput struct {
+	Tokens int64   `json:"tokens,omitempty"`
+	USD    float64 `json:"usd,omitempty"`
+}
+
+type AgentInstanceMonthlyBudget struct {
+	Tokens           int64   `json:"tokens"`
+	USD              float64 `json:"usd"`
+	Month            string  `json:"month"`
+	UsedTokens       int64   `json:"used_tokens"`
+	UsedUSD          float64 `json:"used_usd"`
+	HasUnpricedUsage bool    `json:"has_unpriced_usage"`
+	Paused           bool    `json:"paused"`
+	Resumed          bool    `json:"resumed"`
+	Notified         bool    `json:"notified"`
+}
+
+type GlobalMonthlyBudgetResponse struct {
+	GlobalMonthlyBudget AgentInstanceMonthlyBudget `json:"global_monthly_budget"`
 }
 
 // AgentInstanceDailyBudgetInput is a strict full replacement: omitted or null

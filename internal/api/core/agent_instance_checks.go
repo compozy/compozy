@@ -74,7 +74,7 @@ func (h *BaseHandlers) UpdateAgentInstance(c *gin.Context) {
 		h.respondError(c, 422, err)
 		return
 	}
-	if setFields(request.ChecksEnabled != nil, request.DailyBudget != nil, request.SkillAutoApprove != nil,
+	if setFields(request.ChecksEnabled != nil, request.DailyBudget != nil, request.MonthlyBudget != nil, request.SkillAutoApprove != nil,
 		request.FollowUpsEnabled != nil, request.AutoMemoryEnabled != nil) != 1 {
 		h.respondError(
 			c,
@@ -85,6 +85,10 @@ func (h *BaseHandlers) UpdateAgentInstance(c *gin.Context) {
 	}
 	if request.FollowUpsEnabled != nil || request.AutoMemoryEnabled != nil {
 		h.updateInstanceAutomation(c, request)
+		return
+	}
+	if request.MonthlyBudget != nil {
+		h.updateAgentInstanceMonthlyBudget(c, *request.MonthlyBudget)
 		return
 	}
 	if request.DailyBudget != nil {

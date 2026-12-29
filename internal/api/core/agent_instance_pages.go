@@ -36,6 +36,7 @@ func (api *AgentInstanceAPI) ListPage(
 	if limit < 1 || limit > 100 {
 		return result, errors.New("limit must be from 1 to 100")
 	}
+	globals := make(map[string]agentinstance.MonthlyBudgetStatus)
 	query.Limit = min(limit+1, 100)
 	for {
 		rows, err := api.Store.List(ctx, query)
@@ -53,7 +54,7 @@ func (api *AgentInstanceAPI) ListPage(
 				result.NextCursor = result.Instances[limit-1].ID
 				return result, nil
 			}
-			payload, err := api.payloadWithOwners(ctx, row, owners)
+			payload, err := api.payloadWithOwners(ctx, row, owners, globals)
 			if err != nil {
 				return result, err
 			}

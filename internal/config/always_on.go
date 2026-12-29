@@ -3,6 +3,8 @@ package config
 import "time"
 
 type AlwaysOnConfig struct {
+	MonthlyUSDLimit       float64       `toml:"monthly_usd_limit"`
+	MonthlyTokenLimit     int64         `toml:"monthly_token_limit"`
 	DeliveryCheck         bool          `toml:"delivery_check"`
 	AutoAcceptPerDay      int           `toml:"auto_accept_per_day"`
 	CheckInTools          string        `toml:"check_in_tools"`
@@ -21,6 +23,8 @@ type AlwaysOnConfig struct {
 }
 
 type AlwaysOnOverlay struct {
+	MonthlyUSDLimit       *float64       `toml:"monthly_usd_limit"`
+	MonthlyTokenLimit     *int64         `toml:"monthly_token_limit"`
 	DeliveryCheck         *bool          `toml:"delivery_check"`
 	AutoAcceptPerDay      *int           `toml:"auto_accept_per_day"`
 	CheckInTools          *string        `toml:"check_in_tools"`
@@ -63,6 +67,12 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	}
 	if o.RotationThreshold != nil {
 		dst.RotationThreshold = *o.RotationThreshold
+	}
+	if o.MonthlyTokenLimit != nil {
+		dst.MonthlyTokenLimit = *o.MonthlyTokenLimit
+	}
+	if o.MonthlyUSDLimit != nil {
+		dst.MonthlyUSDLimit = *o.MonthlyUSDLimit
 	}
 	if o.HoldTimeout != nil {
 		dst.HoldTimeout = *o.HoldTimeout

@@ -104,8 +104,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.TriageRemediation](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["code"].Value, []string{"triage_unsupported", "triage_config_unavailable"})
 	},
-	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
-	reflect.TypeFor[contract.PromptOriginMeta]():              customizePromptOriginSchema,
+	reflect.TypeFor[contract.AgentInstanceMonthlyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
+	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput]():   customizeAgentInstanceDailyBudgetInputSchema,
+	reflect.TypeFor[contract.PromptOriginMeta]():                customizePromptOriginSchema,
 	reflect.TypeFor[contract.PromptStreamChunk](): func(schema *openapi3.Schema) {
 		schema.WithAnyAdditionalProperties()
 	},

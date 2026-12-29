@@ -31,6 +31,8 @@ func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 		"check_in_audit_retention": c.CheckInAuditRetention.String(),
 		"unattended_turn_limit":    c.UnattendedTurnLimit,
 		"rotation_threshold":       c.RotationThreshold,
+		"monthly_token_limit":      c.MonthlyTokenLimit,
+		"monthly_usd_limit":        c.MonthlyUSDLimit,
 		"hold_timeout":             c.HoldTimeout.String(),
 		"approval_timeout":         c.ApprovalTimeout.String(),
 		"max_proposals":            c.MaxProposals,

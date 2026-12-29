@@ -57,6 +57,8 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		return nil, NewSettingsValidationError(errors.New("Specify at least one always-on setting."))
 	}
 	patch := &settingspkg.AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{
+		MonthlyTokenLimit:    p.MonthlyTokenLimit,
+		MonthlyUSDLimit:      p.MonthlyUSDLimit,
 		DeliveryCheck:        p.DeliveryCheck,
 		AutoAcceptPerDay:     p.AutoAcceptPerDay,
 		CheckInTools:         p.CheckInTools,
@@ -108,6 +110,8 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 	return contract.SettingsAlwaysOnResponse{
 		SettingsUserSectionResponseMetaPayload: settingsUserSectionMetaPayload(envelope),
 		Config: contract.SettingsAlwaysOnConfigPayload{
+			MonthlyTokenLimit:     c.MonthlyTokenLimit,
+			MonthlyUSDLimit:       c.MonthlyUSDLimit,
 			DeliveryCheck:         c.DeliveryCheck,
 			AutoAcceptPerDay:      c.AutoAcceptPerDay,
 			CheckInTools:          c.CheckInTools,
