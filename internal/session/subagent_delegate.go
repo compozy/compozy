@@ -177,24 +177,6 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 	return s.acceptSubagentStart(ctx, req, &row, start, queued)
 }
 
-// savedDelegation returns the delegation already stored for an idempotency key.
-func (s *subagentService) savedDelegation(
-	ctx context.Context,
-	workspaceID, id, fingerprint string,
-) (store.SessionSubagent, bool, error) {
-	existing, err := s.store.GetSubagent(ctx, workspaceID, id)
-	if errors.Is(err, store.ErrSubagentNotFound) {
-		return existing, false, nil
-	}
-	if err != nil {
-		return existing, false, err
-	}
-	if existing.RequestFingerprint != fingerprint {
-		return existing, false, invalidSubagent("idempotency_key reused with a different request.")
-	}
-	return existing, true, nil
-}
-
 // launchDelegation isolates and starts the child of a reserved delegation.
 func (s *subagentService) launchDelegation(
 	ctx context.Context,
@@ -396,31 +378,6 @@ func (s *subagentService) failDelegation(
 		return Subagent{}, errors.Join(cause, err)
 	}
 	return presentSubagent(&settled), nil
-}
-
-func (s *subagentService) replay(ctx context.Context, row *store.SessionSubagent) (Subagent, error) {
-	if row.Status != store.SubagentStatusQueued {
-		return presentSubagent(row), nil
-	}
-	s.mu.Lock()
-	flight := s.flights[row.ID]
-	queued := flight != nil && flight.grant != nil
-	s.mu.Unlock()
-	if flight == nil || queued {
-		return presentSubagent(row), nil
-	}
-	timer := time.NewTimer(defaultLifecycleTimeout)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return Subagent{}, ctx.Err()
-	case <-timer.C:
-	case <-flight.done:
-		if flight.err != nil {
-			return Subagent{}, flight.err
-		}
-	}
-	return s.Get(ctx, row.WorkspaceID, row.ID)
 }
 
 func (s *subagentService) wait(

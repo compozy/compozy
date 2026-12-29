@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -36,6 +37,49 @@ func (s *subagentService) resolvePriorDelegation(ctx context.Context, req *Subag
 		}
 	}
 	return nil
+}
+
+// savedDelegation returns the delegation already stored for an idempotency key.
+func (s *subagentService) savedDelegation(
+	ctx context.Context,
+	workspaceID, id, fingerprint string,
+) (store.SessionSubagent, bool, error) {
+	existing, err := s.store.GetSubagent(ctx, workspaceID, id)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return existing, false, nil
+	}
+	if err != nil {
+		return existing, false, err
+	}
+	if existing.RequestFingerprint != fingerprint {
+		return existing, false, invalidSubagent("idempotency_key reused with a different request.")
+	}
+	return existing, true, nil
+}
+
+func (s *subagentService) replay(ctx context.Context, row *store.SessionSubagent) (Subagent, error) {
+	if row.Status != store.SubagentStatusQueued {
+		return presentSubagent(row), nil
+	}
+	s.mu.Lock()
+	flight := s.flights[row.ID]
+	queued := flight != nil && flight.grant != nil
+	s.mu.Unlock()
+	if flight == nil || queued {
+		return presentSubagent(row), nil
+	}
+	timer := time.NewTimer(defaultLifecycleTimeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return Subagent{}, ctx.Err()
+	case <-timer.C:
+	case <-flight.done:
+		if flight.err != nil {
+			return Subagent{}, flight.err
+		}
+	}
+	return s.Get(ctx, row.WorkspaceID, row.ID)
 }
 
 func (s *subagentService) trackFlight(id string) func() {
