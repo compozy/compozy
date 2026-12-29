@@ -14,6 +14,7 @@ import {
   useHeldActionQueue,
   useHeldActionTurn,
 } from "../hooks/use-held-actions";
+import { useRelayedAsks } from "../hooks/use-relayed-asks";
 import { useHeldScope } from "../hooks/use-held-scope";
 import { HeldActionDock, HeldActionReceipt } from "./held-action-dock";
 import type { SessionDecisionDockProps } from "./session-decision-dock";
@@ -40,7 +41,7 @@ export function SessionHeldActions({
 }
 
 function HeldQueue({ scope, children }: { scope: HeldActionScope; children: ReactNode }) {
-  const { id, pending, count, dismiss, announce, query } = useHeldActionQueue(scope);
+  const { id, pending, count, hasNext, dismiss, announce, query } = useHeldActionQueue(scope);
   if (id)
     return (
       <HeldDecision
@@ -49,6 +50,7 @@ function HeldQueue({ scope, children }: { scope: HeldActionScope; children: Reac
         id={id}
         pending={pending}
         count={count}
+        hasNext={hasNext}
         dismiss={dismiss}
         announce={announce}
       />
@@ -66,6 +68,7 @@ function HeldDecision({
   id,
   pending,
   count,
+  hasNext,
   dismiss,
   announce,
 }: {
@@ -73,10 +76,18 @@ function HeldDecision({
   id: string;
   pending: ComponentToolApprovalStatus | undefined;
   count: number;
+  hasNext: boolean;
   dismiss: () => void;
   announce: boolean;
 }) {
-  const { approval, receipt, ...decision } = useHeldActionDecision(scope, id, pending, dismiss);
+  const { asks } = useRelayedAsks(scope.sessionId, scope.workspaceId);
+  const { approval, receipt, ...decision } = useHeldActionDecision(
+    scope,
+    id,
+    pending,
+    dismiss,
+    hasNext || asks.length > 0
+  );
   const open = useHeldActionTurn(scope, id);
   if (!approval)
     return receipt.isError ? (

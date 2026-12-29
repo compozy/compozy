@@ -164,3 +164,11 @@ QA impact 2026-12-28: this section is new. Not walked.
 1. Open a permission, a question and a password request in one session.
 2. Check that the password request stays above the subagent notice. Check that keys 1 to 4 answer only the permission.
 3. Answer the permission and the question. Check that the password request stays open.
+
+### Held decisions and child sessions
+
+1. Queue three held requests in a main session and one permission request in a child session.
+2. Approve each main request. Check that the next request appears without selecting **Close**.
+3. Check that the child request appears immediately after the third result. Check each receipt in the main transcript.
+4. Repeat with a single denied request. Check that its receipt briefly appears and the dock closes.
+5. Repeat with a failed action and an uncertain action. Check that both receipts stay open for review.

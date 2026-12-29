@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
+import { UIProvider } from "@compozy/ui";
+import { SessionHeldActions } from "../../components/session-held-actions";
+import { heldReceiptOptions } from "../../lib/session-component-query-options";
 import { sessionHeldActionsOptions } from "../../lib/query-options";
 import { sessionMessageWake } from "../../lib/session-message-wakes";
 import { useHeldActionDecision, useHeldActionQueue } from "../use-held-actions";
@@ -14,6 +17,14 @@ const scope = {
   workspaceId: "project",
   sessionId: "session",
 };
+vi.mock("../use-held-scope", () => ({ useHeldScope: () => scope }));
+const relay = vi.hoisted(() =>
+  vi.fn(() => ({ asks: [] as { session_id: string; interaction_id: string }[] }))
+);
+vi.mock("../use-relayed-asks", () => ({
+  useRelayedAsks: relay,
+}));
+
 const pending = {
   approval_id: "apr_1",
   approval_status: "pending",
@@ -42,6 +53,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
 });
 afterEach(() => {
+  relay.mockReset();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -59,6 +72,7 @@ describe("held actions in the decision dock", () => {
     });
     await waitFor(() => expect(result.current.pending).toBeUndefined());
     expect(result.current.id).toBe("apr_1");
+    expect(result.current.hasNext).toBe(true);
     act(() => result.current.dismiss());
     await waitFor(() => expect(result.current.id).toBe("apr_2"));
     expect(result.current.announce).toBe(true);
@@ -72,6 +86,177 @@ describe("held actions in the decision dock", () => {
         client.getQueryData(sessionHeldActionsOptions({ ...scope, ...override }).queryKey)
       ).toBeUndefined();
     }
+  });
+
+  it("Should advance three local decisions and reveal a child relay without closing receipts", async () => {
+    const { client, wrapper } = setup();
+    const requests = [1, 2, 3].map(index => ({
+      ...pending,
+      approval_id: `apr_${index}`,
+      title: `Request ${index}`,
+    }));
+    const submitted: string[] = [];
+    vi.mocked(fetch).mockImplementation(async input => {
+      const request = new Request(input);
+      const id = new URL(request.url).pathname.split("/approvals/")[1]?.split("/")[0];
+      // The list can lag the resolve response. A stale row must never reappear.
+      if (!id) return Response.json({ approvals: requests });
+      if (request.method === "POST") submitted.push(id);
+      return Response.json({
+        ...decided,
+        approval_id: id,
+        execution_status: id === "apr_1" ? "dispatching" : "completed",
+      });
+    });
+    render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <SessionHeldActions enabled sessionId={scope.sessionId} workspaceId={scope.workspaceId}>
+          <span>Child approval</span>
+        </SessionHeldActions>
+      </UIProvider>,
+      { wrapper }
+    );
+    for (const request of requests) {
+      expect(await screen.findByText(request.title)).toBeVisible();
+      if (request.approval_id === "apr_3") {
+        relay.mockReturnValue({ asks: [{ session_id: "child", interaction_id: "relay" }] });
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    }
+    expect(await screen.findByText("Child approval")).toBeVisible();
+    expect(submitted).toEqual(["apr_1", "apr_2", "apr_3"]);
+    for (const id of submitted) {
+      expect(client.getQueryData(heldReceiptOptions(scope, id).queryKey)).toMatchObject({
+        approval_id: id,
+        execution_status: id === "apr_1" ? "dispatching" : "completed",
+      });
+    }
+  });
+
+  it.each([
+    { ...pending, approval_status: "denied" },
+    { ...decided, execution_status: "dispatching" },
+    { ...pending, origin: "provider_request", approval_status: "approved", grant_state: "waiting" },
+  ])(
+    "Should briefly keep a local $approval_status receipt when the queue is empty",
+    async status => {
+      vi.useFakeTimers();
+      const { wrapper } = setup();
+      const dismiss = vi.fn();
+      vi.mocked(fetch).mockImplementation(async () => Response.json(status));
+      const { result } = renderHook(() => useHeldActionDecision(scope, "apr_1", pending, dismiss), {
+        wrapper,
+      });
+      act(() =>
+        result.current.decide({
+          decision: status.approval_status === "denied" ? "denied" : "approved",
+        })
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(result.current.approval).toEqual(status);
+      expect(dismiss).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(dismiss).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("Should advance a running action when a child permission arrives later", async () => {
+    const { wrapper } = setup();
+    const dismiss = vi.fn();
+    const running = { ...decided, execution_status: "dispatching" };
+    vi.mocked(fetch).mockImplementation(async () => Response.json(running));
+    const { result, rerender } = renderHook(
+      (hasNext: boolean) => useHeldActionDecision(scope, "apr_1", pending, dismiss, hasNext),
+      { initialProps: false, wrapper }
+    );
+    act(() => result.current.decide(edit));
+    await waitFor(() => expect(result.current.approval).toEqual(running));
+    expect(dismiss).not.toHaveBeenCalled();
+    rerender(true);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["failed", "uncertain"])(
+    "Should keep a %s receipt even with another request waiting",
+    async execution_status => {
+      vi.useFakeTimers();
+      const { wrapper } = setup();
+      const dismiss = vi.fn();
+      const status = { ...decided, execution_status };
+      vi.mocked(fetch).mockImplementation(async () => Response.json(status));
+      const { result } = renderHook(
+        () => useHeldActionDecision(scope, "apr_1", pending, dismiss, true),
+        { wrapper }
+      );
+      act(() => result.current.decide(edit));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(result.current.approval).toEqual(status);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(dismiss).not.toHaveBeenCalled();
+    }
+  );
+
+  it("Should keep a local receipt when dispatch fails before the dismissal deadline", async () => {
+    vi.useFakeTimers();
+    const { wrapper, client } = setup();
+    const dismiss = vi.fn();
+    const running = { ...decided, execution_status: "dispatching" };
+    vi.mocked(fetch).mockImplementation(async () => Response.json(running));
+    const { result } = renderHook(() => useHeldActionDecision(scope, "apr_1", pending, dismiss), {
+      wrapper,
+    });
+    act(() => result.current.decide(edit));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.approval).toEqual(running);
+    await act(async () => {
+      client.setQueryData(heldReceiptOptions(scope, "apr_1").queryKey, {
+        ...running,
+        execution_status: "failed",
+      });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.approval?.execution_status).toBe("failed");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it("Should cancel automatic dismissal if the other device reports an uncertain result", async () => {
+    vi.useFakeTimers();
+    const { wrapper, client } = setup();
+    const dismiss = vi.fn();
+    vi.mocked(fetch).mockImplementation(async () => Response.json(decided));
+    const { result } = renderHook(
+      () => useHeldActionDecision(scope, "apr_1", undefined, dismiss, true),
+      { wrapper }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.decidedElsewhere).toBe(true);
+    await act(async () => {
+      client.setQueryData(heldReceiptOptions(scope, "apr_1").queryKey, {
+        ...decided,
+        execution_status: "uncertain",
+      });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.approval?.execution_status).toBe("uncertain");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it("Should read the final decision after another client removes the request during an edit", async () => {

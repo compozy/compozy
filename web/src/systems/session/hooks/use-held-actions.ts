@@ -63,6 +63,8 @@ export function useHeldActionQueue(scope: HeldActionScope) {
     announce: initial !== null && !initial.has(id),
     pending: pending.find(row => row.approval_id === id),
     count: pending.length,
+    // A queue refresh can drop the active request before its decision returns.
+    hasNext: pending.some(row => row.approval_id !== id),
     dismiss: () => store.trigger.dismissed({ id }),
     query,
   };
@@ -72,7 +74,8 @@ export function useHeldActionDecision(
   scope: HeldActionScope,
   id: string,
   pending: ComponentToolApprovalStatus | undefined,
-  dismiss: () => void
+  dismiss: () => void,
+  hasNext = false
 ) {
   const locale = useLocale();
   const client = useQueryClient();
@@ -98,12 +101,17 @@ export function useHeldActionDecision(
   });
   const approval = displayedApproval(receipt.data, decision.data, failure, pending);
   const decidedElsewhere = isExternalDecision(approval, decision.status, failure.invalid);
+  const delay = receiptDelay(approval, decision.isSuccess, decidedElsewhere, hasNext);
   const close = useEffectEvent(dismiss);
   useEffect(() => {
-    if (!decidedElsewhere) return;
-    const handle = setTimeout(() => close(), 5000);
+    if (delay === null) return;
+    if (delay === 0) {
+      close();
+      return;
+    }
+    const handle = setTimeout(() => close(), delay);
     return () => clearTimeout(handle);
-  }, [decidedElsewhere, id]);
+  }, [delay, id]);
   const error =
     decision.isError && !failure.final ? decisionError(failure.code, locale) : undefined;
   return {
@@ -152,6 +160,22 @@ function displayedApproval(
 ) {
   if (receipt && receipt.approval_status !== "pending") return receipt;
   return local ?? (failure.final ? failure.fallback : pending);
+}
+
+// A decision can be final while the tool still runs. The turn keeps the result,
+// so a queued request need not wait for the tool to finish.
+function receiptDelay(
+  approval: ComponentToolApprovalStatus | undefined,
+  local: boolean,
+  elsewhere: boolean,
+  hasNext: boolean
+) {
+  if (!approval || approval.grant_state === "expired") return null;
+  const { approval_status: status, execution_status: execution } = approval;
+  if (execution === "uncertain" || execution === "failed") return null;
+  if (status === "timeout" || status === "canceled" || elsewhere) return 5000;
+  if (!local || (status !== "approved" && status !== "denied")) return null;
+  return hasNext ? 0 : 1500;
 }
 
 function isExternalDecision(
