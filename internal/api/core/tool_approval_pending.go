@@ -1,103 +1,219 @@
 package core
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/gin-gonic/gin"
 )
 
+func (h *BaseHandlers) approvalContext(c *gin.Context) (context.Context, bool) {
+	if h.ApprovalCoordinator == nil {
+		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
+		return nil, false
+	}
+	lens, ok := h.resolveCmdPaletteProfileLens(c, true)
+	if !ok {
+		return nil, false
+	}
+	return toolspkg.WithApprovalProfile(c.Request.Context(), string(lens.ID)), true
+}
+
+func (h *BaseHandlers) canReadHeldAction(ctx context.Context, caller approvalCaller, status toolspkg.ApprovalStatus) bool {
+	return !caller.agent || (caller.session.ID != "" && h.Sessions != nil &&
+		session.CanAccessHeldApproval(ctx, h.Sessions.Status, caller.session.ID, status.SessionID))
+}
+
+func (h *BaseHandlers) ListPendingToolApprovals(c *gin.Context) {
+	ctx, ok := h.approvalContext(c)
+	if !ok {
+		return
+	}
+	caller, ok := h.resolveApprovalCaller(c, "tool.approvals.list")
+	if !ok {
+		return
+	}
+	held, ok := h.ApprovalCoordinator.(toolspkg.HeldApprovalCoordinator)
+	if !ok {
+		h.respondPendingToolApprovalError(c, errors.New("held approvals are unavailable"))
+		return
+	}
+	rows, err := held.List(ctx, toolspkg.ApprovalFilter{
+		InstanceID: c.Query("instance_id"), SessionID: c.Query("session_id"), State: c.Query("state"),
+	})
+	if err != nil {
+		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	response := contract.ToolApprovalListResponse{Approvals: make([]contract.ToolApprovalStatusResponse, 0, len(rows))}
+	for _, row := range rows {
+		if row.Origin.Held() && h.canReadHeldAction(ctx, caller, row) {
+			response.Approvals = append(response.Approvals, contract.ToolApprovalStatusFromDomain(row))
+		}
+	}
+	c.JSON(http.StatusOK, response)
+}
+
 func (h *BaseHandlers) GetPendingToolApproval(c *gin.Context) {
-	h.writePendingToolApprovalStatus(c, strings.TrimSpace(c.Param("id")))
+	ctx, ok := h.approvalContext(c)
+	if !ok {
+		return
+	}
+	status, err := h.ApprovalCoordinator.Status(ctx, strings.TrimSpace(c.Param("id")))
+	if err != nil {
+		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	if status.Origin.Held() {
+		caller, ok := h.resolveApprovalCaller(c, "tool.approvals.show")
+		if !ok {
+			return
+		}
+		if !h.canReadHeldAction(ctx, caller, status) {
+			h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
+			return
+		}
+	}
+	writeApprovalLifecycle(c, status)
 }
 
 func (h *BaseHandlers) ResolvePendingToolApproval(c *gin.Context) {
 	var request contract.ResolveToolApprovalRequest
 	if err := decodeStrictJSONBody(c, &request); err != nil {
-		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{
-			Error: cmdPaletteInvalidRequestError, Message: err.Error(),
-		})
+		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: err.Error()})
 		return
 	}
 	if request.Decision != toolspkg.ApprovalApproved && request.Decision != toolspkg.ApprovalDenied {
-		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{
-			Error: cmdPaletteInvalidRequestError, Message: "decision must be approved or denied",
-		})
+		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: "decision must be approved or denied"})
 		return
 	}
-	if request.Decision == toolspkg.ApprovalApproved && !h.requirePendingApprovalOperator(c) {
-		return
-	}
-	if h.ApprovalCoordinator == nil {
-		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
-		return
-	}
-	profileLens, ok := h.resolveCmdPaletteProfileLens(c, true)
-	if !ok {
-		return
-	}
-	id := strings.TrimSpace(c.Param("id"))
-	ctx := toolspkg.WithApprovalProfile(c.Request.Context(), string(profileLens.ID))
-	if err := h.ApprovalCoordinator.Resolve(ctx, id, request.Decision); err != nil {
-		h.respondPendingToolApprovalError(c, err)
-		return
-	}
-	h.writePendingToolApprovalStatusForProfile(c, id, string(profileLens.ID))
+	h.decidePendingToolApproval(c, request)
 }
 
 func (h *BaseHandlers) CancelPendingToolApproval(c *gin.Context) {
-	if h.ApprovalCoordinator == nil {
-		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
+	h.decidePendingToolApproval(c, contract.ResolveToolApprovalRequest{Decision: toolspkg.ApprovalCanceled})
+}
+
+func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contract.ResolveToolApprovalRequest) {
+	ctx, ok := h.approvalContext(c)
+	if !ok {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
-	profileLens, ok := h.resolveCmdPaletteProfileLens(c, true)
-	if !ok {
-		return
-	}
-	ctx := toolspkg.WithApprovalProfile(c.Request.Context(), string(profileLens.ID))
-	if err := h.ApprovalCoordinator.Cancel(ctx, id); err != nil {
-		h.respondPendingToolApprovalError(c, err)
-		return
-	}
-	h.writePendingToolApprovalStatusForProfile(c, id, string(profileLens.ID))
-}
-
-func (h *BaseHandlers) writePendingToolApprovalStatus(c *gin.Context, id string) {
-	profileLens, ok := h.resolveCmdPaletteProfileLens(c, true)
-	if !ok {
-		return
-	}
-	h.writePendingToolApprovalStatusForProfile(c, id, string(profileLens.ID))
-}
-
-func (h *BaseHandlers) writePendingToolApprovalStatusForProfile(c *gin.Context, id string, profileID string) {
-	if h.ApprovalCoordinator == nil {
-		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
-		return
-	}
-	ctx := toolspkg.WithApprovalProfile(c.Request.Context(), profileID)
-	status, err := h.ApprovalCoordinator.Status(ctx, id)
+	current, err := h.ApprovalCoordinator.Status(ctx, id)
 	if err != nil {
 		h.respondPendingToolApprovalError(c, err)
 		return
 	}
+	cancel := request.Decision == toolspkg.ApprovalCanceled
+	if current.Origin.Held() {
+		caller, ok := h.resolveApprovalCaller(c, "tool.approvals.resolve")
+		if !ok {
+			return
+		}
+		resolution := toolspkg.ApprovalResolution{Outcome: request.Decision, Edits: request.Edits, Note: request.Note, DecidedBy: "human"}
+		if caller.agent {
+			if !cancel {
+				h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalUnauthorized)
+				return
+			}
+			if !h.canReadHeldAction(ctx, caller, current) {
+				h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
+				return
+			}
+			resolution.DecidedBy = "session:" + caller.session.ID
+		}
+		held, ok := h.ApprovalCoordinator.(toolspkg.HeldApprovalCoordinator)
+		if !ok {
+			h.respondPendingToolApprovalError(c, errors.New("held approvals are unavailable"))
+			return
+		}
+		if len(request.Edits) > 0 && (request.Decision != toolspkg.ApprovalApproved || current.Origin != toolspkg.ApprovalOriginHostedTool) {
+			respondApprovalEditDenied(c)
+			return
+		}
+		err = held.ResolveWith(ctx, id, resolution)
+	} else {
+		if request.Decision == toolspkg.ApprovalApproved && !h.requirePendingApprovalOperator(c) {
+			return
+		}
+		if len(request.Edits) > 0 || request.Note != "" {
+			respondApprovalEditDenied(c)
+			return
+		}
+		if cancel {
+			err = h.ApprovalCoordinator.Cancel(ctx, id)
+		} else {
+			err = h.ApprovalCoordinator.Resolve(ctx, id, request.Decision)
+		}
+	}
+	if errors.Is(err, toolspkg.ErrApprovalTerminal) && current.Origin.Held() {
+		// Read the winner after the conditional update, including a concurrent expiry.
+		final, readErr := h.ApprovalCoordinator.Status(ctx, id)
+		if readErr != nil {
+			h.respondPendingToolApprovalError(c, readErr)
+			return
+		}
+		c.JSON(http.StatusConflict, contract.CmdPaletteError{
+			Error: "approval_terminal", Message: "This action already has a final decision.",
+			ApprovalStatus: final.ApprovalStatus, DecidedBy: final.DecidedBy, Edited: new(len(final.OriginalArgs) > 0),
+		})
+		return
+	}
+	if len(request.Edits) > 0 && errors.Is(err, toolspkg.ErrApprovalInvalid) {
+		respondApprovalEditDenied(c)
+		return
+	}
+	if err != nil {
+		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	updated, err := h.ApprovalCoordinator.Status(ctx, id)
+	if err != nil {
+		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	writeApprovalLifecycle(c, updated)
+}
+
+func writeApprovalLifecycle(c *gin.Context, status toolspkg.ApprovalStatus) {
+	if status.Origin.Held() && status.ExecutionStatus == toolspkg.ApprovalFailed {
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(status.Error, &failure) == nil && failure.Code == toolspkg.ErrApprovalNoLongerValid.Error() {
+			c.JSON(http.StatusConflict, contract.CmdPaletteError{
+				Error: failure.Code, Message: "The action no longer meets the current rules. It did not run.",
+				ApprovalStatus: status.ApprovalStatus, DecidedBy: status.DecidedBy, Edited: new(len(status.OriginalArgs) > 0),
+			})
+			return
+		}
+	}
 	c.JSON(http.StatusOK, contract.ToolApprovalStatusFromDomain(status))
+}
+
+func respondApprovalEditDenied(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: "approval_edit_not_allowed", Message: "This approval does not permit the requested changes."})
 }
 
 func (h *BaseHandlers) respondPendingToolApprovalError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, toolspkg.ErrApprovalUnauthorized):
+		c.JSON(http.StatusForbidden, contract.CmdPaletteError{Error: "person_only", Message: "Only the operator can decide this action."})
+	case errors.Is(err, toolspkg.ErrCannotDeferSecrets):
+		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: "cannot_defer_secrets", Message: "Remove credentials from the request."})
+	case errors.Is(err, toolspkg.ErrApprovalInvalid):
+		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: "The approval request is invalid."})
 	case errors.Is(err, toolspkg.ErrApprovalNotFound):
-		c.JSON(http.StatusNotFound, contract.CmdPaletteError{
-			Error: "approval_not_found", Message: "approval not found",
-		})
+		c.JSON(http.StatusNotFound, contract.CmdPaletteError{Error: "approval_not_found", Message: "approval not found"})
 	case errors.Is(err, toolspkg.ErrApprovalTerminal):
-		c.JSON(http.StatusConflict, contract.CmdPaletteError{
-			Error: "approval_terminal", Message: "approval is already terminal",
-		})
+		c.JSON(http.StatusConflict, contract.CmdPaletteError{Error: "approval_terminal", Message: "approval is already terminal"})
 	default:
 		c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), contract.CmdPaletteError{
 			Error: runtimeUnavailableErrorCode, Message: "tool approval runtime is unavailable",

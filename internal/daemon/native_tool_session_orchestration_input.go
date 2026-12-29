@@ -44,9 +44,10 @@ type nativeSessionSpawnInput struct {
 }
 
 type nativeSessionApproveInput struct {
-	SessionID string `json:"session_id"`
-	RequestID string `json:"request_id"`
-	Decision  string `json:"decision"`
+	ApprovalID string `json:"approval_id"`
+	SessionID  string `json:"session_id"`
+	RequestID  string `json:"request_id"`
+	Decision   string `json:"decision"`
 }
 
 type nativeSessionClarifyAnswerInput struct {

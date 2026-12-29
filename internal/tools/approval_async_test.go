@@ -471,3 +471,83 @@ func (s *memoryApprovalStore) ListPendingApprovals(_ context.Context) ([]Approva
 	}
 	return pending, nil
 }
+
+func TestHeldApprovalInputs(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a credential in a normal field, terminal input and an unbound session [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		store := newMemoryApprovalStore()
+		dispatcher := &recordingApprovalDispatcher{}
+		coordinator := newTestApprovalCoordinator(t, store, dispatcher)
+		request := testApprovalRequest("held-invocation")
+		request.Origin = ApprovalOriginHostedTool
+		request.SessionID, request.InstanceID = "session", "instance"
+		request.ContainsSecretArguments = false
+		for _, input := range []string{
+			`{"nested":[{"password":"value"}]}`,
+			`{"note":"Authorization: Bearer abcdef0123456789abcdef0123456789"}`,
+			`{"rows":[{"api\u005fkey":null}]}`,
+		} {
+			request.Args = json.RawMessage(input)
+			if _, err := coordinator.Begin(approvalContext(t), request); !errors.Is(err, ErrCannotDeferSecrets) {
+				t.Fatalf("credential check: %v", err)
+			}
+		}
+		request.Args = json.RawMessage(`{"query":"read"}`)
+		request.Target.ToolID = ToolIDTerminalRequestInput
+		if _, err := coordinator.Begin(approvalContext(t), request); !errors.Is(err, ErrApprovalInvalid) {
+			t.Fatalf("terminal input: %v", err)
+		}
+		request.Target.ToolID = "compozy__test"
+		request.InstanceID = ""
+		if _, err := coordinator.Begin(approvalContext(t), request); !errors.Is(err, ErrApprovalInvalid) {
+			t.Fatalf("unbound session: %v", err)
+		}
+		if store.count() != 0 || dispatcher.calls() != 0 {
+			t.Fatal("an ineligible request reached the store or dispatcher")
+		}
+	})
+	t.Run("Should normalize object order without rounding distinct integers", func(t *testing.T) {
+		t.Parallel()
+		digest := func(raw string) string {
+			t.Helper()
+			value, err := HeldInputDigest(json.RawMessage(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return value
+		}
+		a := digest(`{"key":9007199254740992,"note":"abc"}`)
+		if a != digest(`{ "note": "abc", "key": 9007199254740992 }`) || a == digest(`{"key":9007199254740993,"note":"abc"}`) {
+			t.Fatal("held digest lost input identity")
+		}
+	})
+	t.Run("Should reject self decisions and unauthorized cancellations", func(t *testing.T) {
+		t.Parallel()
+		store := newMemoryApprovalStore()
+		store.seed(ApprovalStatus{ApprovalID: "apr_owner", ProfileID: storepkg.DefaultProfileID, SessionID: "owner", Origin: ApprovalOriginHostedTool,
+			ApprovalStatus: ApprovalPending, ExpiresAt: time.Now().Add(time.Hour)})
+		coordinator, err := NewApprovalCoordinator(store, &recordingApprovalDispatcher{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := coordinator.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, resolution := range []ApprovalResolution{
+			{Outcome: ApprovalApproved, DecidedBy: "session:owner"},
+			{Outcome: ApprovalDenied, DecidedBy: "session:owner"},
+			{Outcome: ApprovalCanceled, DecidedBy: "session:other"},
+		} {
+			if err := coordinator.ResolveWith(approvalContext(t), "apr_owner", resolution); !errors.Is(err, ErrApprovalUnauthorized) {
+				t.Fatalf("decision %+v: %v", resolution, err)
+			}
+		}
+		row, err := coordinator.Status(approvalContext(t), "apr_owner")
+		if err != nil || row.ApprovalStatus != ApprovalPending {
+			t.Fatalf("request changed: %+v %v", row, err)
+		}
+	})
+}

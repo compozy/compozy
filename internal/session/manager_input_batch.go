@@ -283,3 +283,17 @@ func (m *Manager) requestDispatchMessage(
 	prepared.batched = batched
 	return prepared, nil
 }
+
+// withoutDroppedQueuedInputs keeps the batched entries the head's turn actually carries.
+func withoutDroppedQueuedInputs(batch []queuedInput, dropped map[string]struct{}) []queuedInput {
+	if len(dropped) == 0 {
+		return batch
+	}
+	kept := make([]queuedInput, 0, len(batch))
+	for index := range batch {
+		if _, gone := dropped[batch[index].id]; !gone {
+			kept = append(kept, batch[index])
+		}
+	}
+	return kept
+}

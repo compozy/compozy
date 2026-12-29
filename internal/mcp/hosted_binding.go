@@ -85,11 +85,12 @@ func (s *HostedService) Bind(
 	}
 	projection = cloneHostedProjectionResponse(s.listedProjectionForBind(record, projection))
 	return HostedBindResponse{
-		Catalog: projection.Catalog,
-		BindID:  record.bindID,
-		Scope:   scope,
-		Tools:   projection.Tools,
-		Digest:  projection.Digest,
+		HeldActions: s.heldActions != nil && s.heldActions(ctx, sessionID),
+		Catalog:     projection.Catalog,
+		BindID:      record.bindID,
+		Scope:       scope,
+		Tools:       projection.Tools,
+		Digest:      projection.Digest,
 	}, nil
 }
 

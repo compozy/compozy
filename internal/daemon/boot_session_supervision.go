@@ -181,6 +181,7 @@ func (d *Daemon) bootInstanceMaintenance(
 		var reconcileErr error
 		if state.agentInstances != nil && d.admission.CheckSignIn() == nil {
 			reconcileErr = state.agentInstances.Service.Reconcile(ctx)
+			state.notifyApprovalWake()
 		}
 		now := d.currentTime()
 		var retentionErr error

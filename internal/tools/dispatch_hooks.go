@@ -47,7 +47,17 @@ func (r *RuntimeRegistry) runPreCallHook(
 	return patched, nil
 }
 
-func (r *RuntimeRegistry) requestApproval(
+func (r *RuntimeRegistry) requestApproval(ctx context.Context, scope Scope, target *dispatchTarget, req *CallRequest) (Disposition, error) {
+	if err := r.applyApproval(ctx, scope, target, req); err != nil {
+		return "", err
+	}
+	if req != nil && req.disposition != nil {
+		return req.disposition.kind, nil
+	}
+	return DispositionGranted, nil
+}
+
+func (r *RuntimeRegistry) applyApproval(
 	ctx context.Context,
 	scope Scope,
 	target *dispatchTarget,
@@ -64,7 +74,7 @@ func (r *RuntimeRegistry) requestApproval(
 	gate, applies := r.approvalBridge.(interface{ ChecksBoundActions() bool })
 	everyAction := applies && gate.ChecksBoundActions() && !scope.Operator && scope.SessionID != "" &&
 		(target.evaluator == nil || target.evaluator.inputs.CheckIn == nil)
-	if !target.view.Decision.ApprovalRequired && !everyAction {
+	if !target.view.Decision.ApprovalRequired && !everyAction && (req == nil || !req.ApprovedDispatch()) {
 		return nil
 	}
 	if req == nil {
@@ -85,6 +95,9 @@ func (r *RuntimeRegistry) requestApproval(
 	}
 	view := cloneToolView(&target.view)
 	approval := *req
+	if !approval.ApprovedDispatch() {
+		approval.disposition = &approvalDisposition{kind: DispositionGranted}
+	}
 	if approval.ForwardComputer != "" {
 		input, err := InputWithComputer(approval.Input, approval.ForwardComputer)
 		if err != nil {
@@ -92,8 +105,15 @@ func (r *RuntimeRegistry) requestApproval(
 		}
 		approval.Input = input
 	}
+	if err := approval.verifyApprovedInput(); err != nil {
+		return err
+	}
 	if err := r.approvalBridge.RequestToolApproval(ctx, scope, &approval, &view); err != nil {
 		return normalizeApprovalBridgeError(target.descriptor.ID, err)
+	}
+	if approval.disposition != nil && approval.disposition.kind == DispositionHeld {
+		req.disposition = approval.disposition
+		return nil
 	}
 	if !target.view.Decision.ApprovalRequired && !approval.ApprovalGranted {
 		return nil
@@ -139,6 +159,7 @@ func approvalBridgeError(id ToolID, message string, err error, reasons ...Reason
 }
 
 func mergeHookCallRequest(original CallRequest, patched CallRequest) CallRequest {
+	patched.replay = original.replay
 	patched.ForwardComputer = original.ForwardComputer
 	patched.PinnedView = original.PinnedView
 	patched.TrustedWorkspaceRoot = original.TrustedWorkspaceRoot

@@ -225,6 +225,7 @@ func newHostedServer(
 	}
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: HostedServerName, Version: serverVersion}, options)
 	catalog := newHostedProxyCatalog(opts)
+	catalog.heldActions = bind.HeldActions
 	if !direct {
 		server.AddReceivingMiddleware(privateToolListCacheMiddleware())
 	}

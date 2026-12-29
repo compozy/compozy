@@ -643,6 +643,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getObserveOverview",
 			"getOnboardingStatus",
 			"getPendingToolApproval",
+			"listPendingToolApprovals",
 			"getProfile",
 			"getProfileSelections",
 			"getProvider",

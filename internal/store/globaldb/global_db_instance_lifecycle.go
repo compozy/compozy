@@ -285,6 +285,9 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 			); err != nil {
 				return err
 			}
+			if err := cancelArchivedApprovals(ctx, q, id, r.now()); err != nil {
+				return err
+			}
 			if err := q.CancelInstanceWake(ctx, id); err != nil {
 				return err
 			}

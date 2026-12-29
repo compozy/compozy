@@ -1,0 +1,254 @@
+package session
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+)
+
+func pendingWakeFixture(t *testing.T) (*harness, *Session, *globaldb.GlobalDB, string) {
+	t.Helper()
+	h, s, db, _ := newDeliveryHarness(t, nil)
+	h.driver.promptHook = func(_ *fakeProcess, r acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		return completedSyntheticPromptEvents(r.TurnID), nil
+	}
+	ctx := t.Context()
+	sendDeliveryRequest(t, h.manager, s.ID, "request:1", "Read the message")
+	drainDelivery(t, h.manager)
+	events, err := h.manager.Events(ctx, s.ID, store.EventQuery{Type: acp.EventTypeUserMessage, Limit: 1})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("request events=%v err=%v", events, err)
+	}
+	main, err := db.DeliveryMain(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.DB().ExecContext(ctx, `INSERT INTO tool_approval_pending
+ (approval_id,profile_id,workspace_id,invocation_id,target_kind,tool_id,target_json,args_json,approval_status,
+ execution_status,result_json,requested_at,expires_at,resolved_at,executed_at,session_id,instance_id,origin,executor_key,wake_state)
+ VALUES('apr_wake',?,?,'mail','tool','mail',json_object('turn_id',?), '{"to":"edited@example.com"}','approved',
+ 'completed','{"sent":true,"api_key":"do-not-disclose"}',1,2,2,3,?,?,'hosted_tool','mail','due')`,
+		store.DefaultProfileID, h.workspaceID, events[0].TurnID, s.ID, main.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, s, db, main.InstanceID
+}
+
+func recoverWakeFixture(t *testing.T, h *harness) {
+	t.Helper()
+	if err := h.manager.RecoverApprovalWakes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	drainDelivery(t, h.manager)
+}
+
+func assertWakeState(t *testing.T, db *globaldb.GlobalDB, want, target string) {
+	t.Helper()
+	var state, sessionID string
+	err := db.DB().QueryRowContext(t.Context(), `SELECT wake_state,COALESCE(wake_session_id,'') FROM tool_approval_pending WHERE approval_id='apr_wake'`).Scan(&state, &sessionID)
+	if err != nil || state != want || sessionID != target {
+		t.Fatalf("wake state=%s session=%s err=%v", state, sessionID, err)
+	}
+}
+
+func TestApprovalWakeReceipt(t *testing.T) {
+	t.Parallel()
+	t.Run("Should recover the original request across a pause and replacement", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, instance := pendingWakeFixture(t)
+		ctx := t.Context()
+		if _, err := db.Instances().Pause(ctx, instance, "operator"); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "queued", s.ID)
+		_, entry, err := db.ApprovalWake(ctx, "apr_wake")
+		if err != nil || entry.MessageID != "approval:apr_wake" || entry.HumanIngress || strings.Contains(entry.Text, "do-not-disclose") || !strings.Contains(entry.Text, "edited@example.com") {
+			t.Fatalf("queue entry=%+v err=%v", entry, err)
+		}
+		second := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, second)
+		t.Cleanup(func() { reportSessionStop(t, h, second.ID) })
+		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET instance_id=? WHERE id=?`, instance, second.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instances SET main_session_id=? WHERE id=?`, second.ID, instance); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "queued", second.ID)
+		var old string
+		if err := db.DB().QueryRowContext(ctx, `SELECT status FROM session_input_queue WHERE id=?`, entry.ID).Scan(&old); err != nil || old != "canceled" {
+			t.Fatalf("old status=%s err=%v", old, err)
+		}
+		if _, err := db.Instances().Resume(ctx, instance, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", second.ID)
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		calls := h.driver.promptCalls
+		if len(calls) != 2 || calls[1].Meta.Synthetic == nil {
+			t.Fatalf("provider calls=%v", calls)
+		}
+		meta := calls[1].Meta.Synthetic
+		if meta.OriginSessionID != s.ID || meta.RequestID != "request:1" || meta.WakeEventID != "apr_wake" || meta.Kind != approvalResultKind {
+			t.Fatalf("identity=%+v", meta)
+		}
+	})
+	t.Run("Should deliver a stale claim only if its input event is missing", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, _ := pendingWakeFixture(t)
+		ctx := t.Context()
+		h.manager.restartInputsHeld.Store(s.ID, true)
+		defer h.manager.restartInputsHeld.Delete(s.ID)
+		for _, persisted := range []bool{false, true} {
+			recoverWakeFixture(t, h)
+			claimed, ok, err := db.ClaimNextSessionInput(ctx, s.ID, h.manager.now())
+			if err != nil || !ok {
+				t.Fatalf("claim=%+v err=%v", claimed, err)
+			}
+			if persisted {
+				req, err := h.manager.newQueuedInputPromptRequest(s.ID, queuedInputFromEntry(&claimed))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.recordPromptInputEvent(ctx, s, &req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if count, err := db.FailStaleDispatchingSessionInputs(ctx, h.manager.now()); err != nil || count != 1 {
+				t.Fatalf("stale claims=%d err=%v", count, err)
+			}
+		}
+		recoverWakeFixture(t, h)
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", s.ID)
+		var rows int
+		if err := db.DB().QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE message_id='approval:apr_wake'`).Scan(&rows); err != nil || rows != 2 {
+			t.Fatalf("attempts=%d err=%v", rows, err)
+		}
+	})
+	t.Run("Should cancel open approvals and queued results on archive", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, instance := pendingWakeFixture(t)
+		ctx := t.Context()
+		h.manager.restartInputsHeld.Store(s.ID, true)
+		defer h.manager.restartInputsHeld.Delete(s.ID)
+		recoverWakeFixture(t, h)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO tool_approval_pending
+ (approval_id,profile_id,workspace_id,invocation_id,target_kind,tool_id,args_json,approval_status,requested_at,expires_at,session_id,instance_id,origin,executor_key)
+ SELECT 'apr_pending',profile_id,workspace_id,'other',target_kind,tool_id,args_json,'pending',requested_at,expires_at,session_id,instance_id,origin,executor_key FROM tool_approval_pending WHERE approval_id='apr_wake'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET state='stopped' WHERE id=?`, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().Archive(ctx, instance); err != nil {
+			t.Fatal(err)
+		}
+		assertWakeState(t, db, "none", s.ID)
+		var status string
+		if err := db.DB().QueryRowContext(ctx, `SELECT approval_status FROM tool_approval_pending WHERE approval_id='apr_pending'`).Scan(&status); err != nil || status != "canceled" {
+			t.Fatalf("status=%s err=%v", status, err)
+		}
+	})
+}
+
+func TestProviderWakeGrant(t *testing.T) {
+	t.Parallel()
+	t.Run("Should start the grant clock only when the provider receives the wake turn", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, instance := pendingWakeFixture(t)
+		ctx := t.Context()
+		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',target_json=json_set(target_json,'$.tool_name','send_mail','$.cwd','/work'),target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().Pause(ctx, instance, "operator"); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "queued", s.ID)
+		grant := func() (string, int64, error) {
+			var state string
+			var deadline int64
+			err := db.DB().QueryRowContext(ctx, `SELECT grant_state,COALESCE(grant_expires_at,0) FROM tool_approval_pending WHERE approval_id='apr_wake'`).Scan(&state, &deadline)
+			return state, deadline, err
+		}
+		if state, deadline, err := grant(); err != nil || state != "waiting" || deadline != 0 {
+			t.Fatalf("paused grant=%s deadline=%d err=%v", state, deadline, err)
+		}
+		observed := make(chan int64, 1)
+		h.driver.promptHook = func(_ *fakeProcess, r acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if !strings.Contains(r.Message, "send_mail") || !strings.Contains(r.Message, "/work") {
+				t.Errorf("missing provider identity: %s", r.Message)
+			}
+			state, deadline, err := grant()
+			if err != nil || state != "ready" {
+				t.Errorf("grant at dispatch=%s err=%v", state, err)
+			}
+			observed <- deadline
+			return completedSyntheticPromptEvents(r.TurnID), nil
+		}
+		if _, err := db.Instances().Resume(ctx, instance, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		earliest := h.manager.now().Add(30 * time.Minute).UnixMilli()
+		recoverWakeFixture(t, h)
+		latest := h.manager.now().Add(30 * time.Minute).UnixMilli()
+		assertWakeState(t, db, "done", s.ID)
+		select {
+		case expiry := <-observed:
+			if expiry < earliest || expiry > latest {
+				t.Fatalf("grant deadline=%d range=[%d,%d]", expiry, earliest, latest)
+			}
+		default:
+			t.Fatal("missing provider prompt")
+		}
+	})
+}
+
+func TestApprovalWakeChildRouting(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return a finished child result to its main without transferring a provider grant", func(t *testing.T) {
+		t.Parallel()
+		h, main, db, _ := pendingWakeFixture(t)
+		ctx := t.Context()
+		child := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, child)
+		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET root_session_id=?,parent_session_id=? WHERE id=?`, main.ID, main.ID, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET session_id=? WHERE approval_id='apr_wake'`, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		target := func(want string) {
+			t.Helper()
+			row, _, err := db.ApprovalWake(ctx, "apr_wake")
+			if err != nil || row.Target != want {
+				t.Fatalf("wake target=%s want=%s err=%v", row.Target, want, err)
+			}
+		}
+		target(child.ID)
+		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET state='stopped' WHERE id=?`, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		target(main.ID)
+		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
+			t.Fatal(err)
+		}
+		target("")
+		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET state='active' WHERE id=?`, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		target(child.ID)
+	})
+}

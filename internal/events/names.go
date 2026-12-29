@@ -164,6 +164,7 @@ const (
 	SessionStreamOverflowFallback = "session_stream_overflow_fallback"
 
 	ToolCallStarted          = "tool.call_started"
+	ToolCallHeld             = "tool_call.held"
 	ToolCallCompleted        = "tool.call_completed"
 	ToolCallFailed           = "tool.call_failed"
 	ToolCallDenied           = "tool.call_denied"

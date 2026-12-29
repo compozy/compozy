@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/actiongate"
@@ -21,13 +22,14 @@ type boundReviewer interface {
 }
 
 type daemonActionGate struct {
-	observer *actionContent
-	content  func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (suspicious, knownURL bool, err error)
-	collect  func(context.Context, *session.Info, *actiongate.Call)
-	reviewer boundReviewer
-	status   func(context.Context, string) (*session.Info, error)
-	ask      func(context.Context, string, string) (bool, error)
-	record   func(context.Context, agentinstance.ActionDecision) error
+	observer      *actionContent
+	providerHolds atomic.Pointer[providerHolds]
+	content       func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (suspicious, knownURL bool, err error)
+	collect       func(context.Context, *session.Info, *actiongate.Call)
+	reviewer      boundReviewer
+	status        func(context.Context, string) (*session.Info, error)
+	ask           func(context.Context, string, string) (bool, error)
+	record        func(context.Context, agentinstance.ActionDecision) error
 }
 
 func newDaemonActionGate(state *bootState) *daemonActionGate {
@@ -55,6 +57,7 @@ func newDaemonActionGate(state *bootState) *daemonActionGate {
 }
 
 type boundAction struct {
+	provider          *providerRequest
 	sessionID, turnID string
 	sensitive         []string
 	facts             actiongate.Facts
@@ -97,6 +100,23 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 	subject := class.Subject
 	if a.facts.Origin == actiongate.OriginProviderRequest && subject == a.call.Tool {
 		subject = ""
+	}
+	if p := a.provider; p != nil {
+		granted, err := g.prepareProviderHold(ctx, info, p, a.facts.Denied, subject)
+		if err != nil {
+			return actionResult{}, err
+		}
+		if granted || p.waiting {
+			record := agentinstance.ActionDecision{SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, InputDigest: digest,
+				Verdict: string(actiongate.Ask), Reason: "approval_waiting", DecidedBy: "policy", Subject: subject, Summary: cmp.Or(subject, a.call.Tool)}
+			if granted {
+				record.Verdict, record.Reason, record.DecidedBy = string(actiongate.Run), "person_approved", "person"
+			}
+			return actionResult{onceOnly: true, record: record}, g.record(ctx, record)
+		}
+		if p.input.Rejected != nil && p.input.Rejected() {
+			a.facts.Remembered = actiongate.DecisionReject
+		}
 	}
 	if info.InstanceID != "" && !a.facts.Denied && a.facts.Remembered != actiongate.DecisionReject &&
 		a.facts.Level != config.PermissionModeApproveAll && a.facts.Level != config.PermissionModeDenyAll {
@@ -252,12 +272,12 @@ func (g *daemonActionGate) answer(ctx context.Context, d agentinstance.ActionDec
 
 func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderAction) (acp.ProviderActionResult, error) {
 	remembered := actiongate.DecisionNone
-	if input.Rejected {
-		remembered = actiongate.DecisionReject
-	} else if input.Permitted {
+	if input.Permitted {
 		remembered = actiongate.DecisionAllow
 	}
+	provider := &providerRequest{input: input}
 	result, err := g.decide(ctx, boundAction{
+		provider:  provider,
 		sessionID: input.SessionID, turnID: input.TurnID,
 		facts: actiongate.Facts{
 			Level: input.Level, Origin: actiongate.OriginProviderRequest, Denied: input.Denied,
@@ -283,6 +303,7 @@ func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderActio
 		out.Decision = acp.PermissionDecisionRejectOnce
 	case actiongate.Ask:
 		out.Decision = acp.PermissionDecisionPending
+		out.Hold = provider.hold
 		out.Answered = func(ctx context.Context, allow bool) error { return g.answer(ctx, result.record, allow) }
 	default:
 		return out, errors.New("unknown action decision")

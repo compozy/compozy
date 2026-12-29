@@ -313,6 +313,8 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__resources_info":                expectedNativeEntry("Reading", " ", false, "📚", "auto"),
 		"compozy__resources_list":                expectedNativeEntry("Reading", " ", false, "📚", "auto"),
 		"compozy__resources_snapshot":            expectedNativeEntry("Reading", " ", false, "📚", "auto"),
+		"compozy__approval_list":                 expectedNativeEntry("Reading", " ", false, "💬", "auto"),
+		"compozy__approval_cancel":               expectedNativeEntry("Canceling", " ", false, "💬", "auto"),
 		"compozy__session_approve":               expectedNativeEntry("Approving", " ", false, "💬", "auto"),
 		"compozy__session_archive":               expectedNativeEntry("Archiving", " ", false, "💬", "auto"),
 		"compozy__session_archive_stopped":       expectedNativeEntry("Archiving", " ", false, "💬", "auto"),

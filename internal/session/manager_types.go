@@ -301,6 +301,7 @@ type Manager struct {
 	sessionWindowReconciler  WindowReconciler
 	deletedSessions          *deletedSessionWorker
 	deliveryChecks           *deliveryChecks
+	approvalWakes            approvalWakeWork
 	turnEndNotifier          TurnEndNotifier
 	actTurnSettled           ActTurnNotifier
 	spawnWakeNotifier        SpawnWakeNotifier

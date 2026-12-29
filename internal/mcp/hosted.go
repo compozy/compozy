@@ -63,6 +63,7 @@ type HostedToolsLossReporter func(context.Context, string) (func(context.Context
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
+	HeldActions       func(context.Context, string) bool
 	SchemaMaxBytes    func() int
 	ProxyClient       HostedProxyClient
 	ComponentRenderer ComponentRenderer
@@ -99,6 +100,7 @@ type HostedConfig struct {
 
 // HostedService owns session-scoped hosted MCP launch and bind lifecycle.
 type HostedService struct {
+	heldActions       func(context.Context, string) bool
 	schemaMaxBytes    func() int
 	proxyClient       HostedProxyClient
 	componentRenderer ComponentRenderer
@@ -161,11 +163,12 @@ type HostedBindRequest struct {
 
 // HostedBindResponse proves a hosted proxy has bound to one launch record.
 type HostedBindResponse struct {
-	Catalog tools.AdvertisedCatalog `json:"catalog"`
-	BindID  string                  `json:"bind_id"`
-	Scope   tools.Scope             `json:"scope"`
-	Tools   []tools.ToolView        `json:"tools"`
-	Digest  string                  `json:"digest"`
+	HeldActions bool                    `json:"held_actions,omitempty"`
+	Catalog     tools.AdvertisedCatalog `json:"catalog"`
+	BindID      string                  `json:"bind_id"`
+	Scope       tools.Scope             `json:"scope"`
+	Tools       []tools.ToolView        `json:"tools"`
+	Digest      string                  `json:"digest"`
 }
 
 // HostedProjectionResponse is a full session-callable projection snapshot.
@@ -321,6 +324,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		schemaMaxBytes:       cfg.SchemaMaxBytes,
 		proxyClient:          cfg.ProxyClient,
 		componentRenderer:    cfg.ComponentRenderer,
+		heldActions:          cfg.HeldActions,
 		activeTurnID:         cfg.ActiveTurnID,
 		awaitResume:          cfg.AwaitResume,
 		enabled:              cfg.Enabled,

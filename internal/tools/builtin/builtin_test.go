@@ -181,6 +181,32 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertNativeOutputSchemaAccepts(t, descriptors[toolspkg.ToolIDMonitorList], `{"monitors":[`+item+`]}`)
 	})
 
+	t.Run("Should distinguish held actions from live permission requests", func(t *testing.T) {
+		t.Parallel()
+		d := descriptors[toolspkg.ToolIDSessionApprove]
+		schema := compileNativeSchema(t, d, d.InputSchema, "input")
+		for input, valid := range map[string]bool{
+			`{"request_id":"live","session_id":"child","decision":"allow-session"}`:                    true,
+			`{"approval_id":"held","decision":"allow-once"}`:                                           true,
+			`{"approval_id":"held","session_id":"child","decision":"reject-once"}`:                     true,
+			`{"approval_id":"held","decision":"allow-always"}`:                                         false,
+			`{"approval_id":"held","decision":"reject-always"}`:                                        false,
+			`{"approval_id":"held","request_id":"live","session_id":"child","decision":"reject-once"}`: false,
+			`{"approval_id":"held","request_id":"live","decision":"reject-once"}`:                      false,
+			`{"request_id":"live","decision":"allow-once"}`:                                            false,
+		} {
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema.Validate(value); (err == nil) != valid {
+				t.Errorf("input %s valid=%t, error=%v", input, valid, err)
+			}
+		}
+		assertNativeOutputSchemaAccepts(t, d, `{"approval_id":"held","decision":"allow-once","outcome":"applied"}`)
+		assertNativeOutputSchemaAccepts(t, d, `{"request_id":"live","decision":"allow-session","outcome":"applied"}`)
+	})
+
 	t.Run("Should enforce the session list facet input contract", func(t *testing.T) {
 		t.Parallel()
 		descriptor := descriptors[toolspkg.ToolIDSessionList]
@@ -2009,6 +2035,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_archive", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: "compozy__approval_list", risk: toolspkg.RiskRead, readOnly: true},
+		{id: "compozy__approval_cancel", risk: toolspkg.RiskMutating},
 		{id: "compozy__session_approve", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_clarify_answer", risk: toolspkg.RiskMutating,
@@ -4502,6 +4530,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__provider_models_curate":                 false,
 			"compozy__provider_models_refresh":                false,
 			"compozy__provider_usage_refresh":                 false,
+			"compozy__approval_cancel":                        false,
 			"compozy__session_approve":                        false,
 			"compozy__session_archive":                        false,
 			"compozy__session_clarify_answer":                 false,

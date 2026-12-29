@@ -53,6 +53,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 			retryDelay: state.cfg.Agents.Heartbeat.DefaultInterval,
 			changed: func(instance agentinstance.Instance) {
 				manager.RecoverDeliveryChecks()
+				state.notifyApprovalWake()
 				state.standingContext.forgetRosters()
 				manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
 			},
@@ -62,6 +63,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		agentinstance.WithClock(d.now),
 		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
 			manager.RecoverDeliveryChecks()
+			state.notifyApprovalWake()
 			state.standingContext.forgetRosters()
 			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
 			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)

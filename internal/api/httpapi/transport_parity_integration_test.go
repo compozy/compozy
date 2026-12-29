@@ -31,6 +31,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/tools"
 	tomltree "github.com/pelletier/go-toml"
 )
 
@@ -261,6 +262,81 @@ func TestBackgroundRoleTransportParity(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestHeldApprovalTransportParity(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should restrict held decisions and return the winning state on both transports", func(t *testing.T) {
+		ctx := tools.WithApprovalProfile(t.Context(), store.DefaultProfileID)
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: transportMockFixturePath(t, "permission_env_fixture.json"), FixtureAgent: "approver", AgentName: transportApprovalAgentName,
+		}}})
+		clients, err := harness.TransportClients()
+		if err != nil {
+			t.Fatal(err)
+		}
+		active, err := harness.CreateSession(ctx, compozycontract.CreateSessionRequest{AgentName: transportApprovalAgentName, WorkspacePath: harness.WorkspaceRoot})
+		if err != nil {
+			t.Fatal(err)
+		}
+		active = waitForHTTPTransportSessionActive(t, ctx, harness, active)
+		db, err := globaldb.OpenGlobalDB(ctx, harness.HomePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, AgentName: transportApprovalAgentName, CreatedByKind: "human", PermissionCeiling: "{}"}, active.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		const id = "apr_parity"
+		_, err = db.CreateApproval(ctx, id, tools.ApprovalRequest{
+			ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, InstanceID: instance.ID, SessionID: active.ID,
+			InvocationID: "parity-held", Origin: tools.ApprovalOriginHostedTool, Args: json.RawMessage(`{"subject":"Report"}`),
+			ExecutorKey: "mcp__mail__send",
+			Target:      tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: "mcp__mail__send", Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`)},
+			ExpiresAt:   now.Add(time.Hour),
+		}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent := map[string]string{agentidentity.HeaderShellSession: active.ID}
+		const base = "/api/tools/approvals"
+		const resolve = "/" + id + "/resolve"
+		parity := func(method, path, body string, headers map[string]string, want int, fragments ...string) {
+			t.Helper()
+			a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(base+path), []byte(body), headers)
+			b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(base+path), []byte(body), headers)
+			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+			if a.StatusCode != want || b.StatusCode != want || !reflect.DeepEqual(left, right) {
+				t.Fatalf("%s %s HTTP %d %s UDS %d %s", method, path, a.StatusCode, left, b.StatusCode, right)
+			}
+			for _, fragment := range fragments {
+				if !strings.Contains(string(left), fragment) {
+					t.Fatalf("%s missing %q in %s", path, fragment, left)
+				}
+			}
+		}
+		parity(http.MethodGet, "?instance_id="+instance.ID, "", agent, 200, id, "Send mail", "Confirm address", `"subject":"Report"`)
+		parity(http.MethodGet, "?session_id=unknown", "", nil, 200, `"approvals":[]`)
+		parity(http.MethodGet, "?state=invalid", "", nil, 400, "invalid_request")
+		parity(http.MethodPost, resolve, `{"decision":"approved"}`, agent, 403, "person_only")
+		parity(http.MethodPost, resolve, `{"decision":"denied"}`, agent, 403, "person_only")
+		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/unknown":"value"}}`, nil, 400, "approval_edit_not_allowed")
+		canceled := mustHTTPRequest(t, clients.UDSClient, http.MethodPost, harness.UDSURL(base+"/"+id+"/cancel"), nil, agent)
+		data := readAndCloseHTTPBody(t, canceled)
+		if canceled.StatusCode != 200 || !strings.Contains(string(data), `"approval_status":"canceled"`) {
+			t.Fatalf("cancel %d %s", canceled.StatusCode, data)
+		}
+		parity(http.MethodPost, resolve, `{"decision":"denied"}`, nil, 409, "approval_terminal", `"approval_status":"canceled"`, `"decided_by":"session:`+active.ID+`"`, `"edited":false`)
+		parity(http.MethodPost, "/"+id+"/cancel", "", nil, 409, "approval_terminal")
+	})
 }
 
 func TestHTTPTransportApprovalFlowUsesSharedRuntimeHarness(t *testing.T) {

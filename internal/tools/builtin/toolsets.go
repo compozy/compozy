@@ -139,6 +139,8 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSubagentUnarchive.String(),
 			toolspkg.ToolIDSubagentRename.String(),
 			toolspkg.ToolIDSessionStop.String(),
+			toolspkg.ToolIDApprovalList.String(),
+			toolspkg.ToolIDApprovalCancel.String(),
 			toolspkg.ToolIDSessionApprove.String(),
 			toolspkg.ToolIDSessionClarifyAnswer.String(),
 			toolspkg.ToolIDSessionPromptCancel.String(),

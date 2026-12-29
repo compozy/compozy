@@ -1,15 +1,19 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 var _ agentinstance.DecisionStore = (*InstanceRepo)(nil)
@@ -29,23 +33,60 @@ func (r *InstanceRepo) RecordActionDecision(
 	if err := r.checkReady(ctx, "record action decision"); err != nil {
 		return d, err
 	}
+	d.CreatedAt = r.now().UTC().Truncate(time.Microsecond)
+	err := r.executeWriteQuery(ctx, "record action decision", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return insertActionDecision(ctx, q, &d)
+	})
+	return d, err
+}
+
+func insertActionDecision(ctx context.Context, q *sqlcgen.Queries, d *agentinstance.ActionDecision) error {
 	summary, err := json.Marshal(decisionSummary{Subject: d.Subject, Text: d.Summary})
 	if err != nil {
-		return d, err
+		return err
 	}
 	d.ID, err = store.NewID("adec")
 	if err != nil {
-		return d, err
+		return err
 	}
-	d.CreatedAt = r.now().UTC().Truncate(time.Microsecond)
-	err = r.executeWriteQuery(ctx, "record action decision", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.InsertActionDecision(ctx, sqlcgen.InsertActionDecisionParams{
-			ID: d.ID, InstanceID: d.InstanceID, SessionID: d.SessionID, ToolID: d.ToolID, InputDigest: d.InputDigest,
-			Verdict: d.Verdict, DecidedBy: d.DecidedBy, Risk: d.Risk, Reason: d.Reason, Model: d.Model,
-			Summary: string(summary), CreatedAt: d.CreatedAt.UnixMicro(),
-		})
+	return q.InsertActionDecision(ctx, sqlcgen.InsertActionDecisionParams{
+		ID: d.ID, InstanceID: d.InstanceID, SessionID: d.SessionID, ToolID: d.ToolID, InputDigest: d.InputDigest,
+		Verdict: d.Verdict, DecidedBy: d.DecidedBy, Risk: d.Risk, Reason: d.Reason, Model: d.Model,
+		Summary: string(summary), CreatedAt: d.CreatedAt.UnixMicro(),
 	})
-	return d, err
+}
+
+// Commit the answer with the pending row. A failed insert must not release the call.
+func recordHeldAnswer(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ToolApprovalPending) error {
+	if !tools.ApprovalOrigin(row.Origin).Held() {
+		return nil
+	}
+	var verdict, reason string
+	switch tools.ApprovalOutcome(row.ApprovalStatus) {
+	case tools.ApprovalApproved:
+		verdict, reason = "run", "approved"
+	case tools.ApprovalDenied:
+		verdict, reason = "refuse", "rejected"
+	default:
+		return nil
+	}
+	actor := "person"
+	if strings.HasPrefix(row.DecidedBy, "session:") {
+		actor = "policy"
+	}
+	var target struct {
+		Subject string `json:"subject"`
+	}
+	if err := json.Unmarshal([]byte(row.TargetJson), &target); err != nil {
+		return err
+	}
+	toolID := redact.String(cmp.Or(row.ToolID.String, row.ExecutorKey))
+	subject := redact.String(target.Subject)
+	return insertActionDecision(ctx, q, &agentinstance.ActionDecision{
+		InstanceID: row.InstanceID.String, SessionID: row.SessionID.String, ToolID: toolID, Subject: subject,
+		InputDigest: row.InputDigest, Verdict: verdict, DecidedBy: actor, Reason: actor + "_" + reason,
+		Summary: cmp.Or(subject, toolID), CreatedAt: time.UnixMilli(row.ResolvedAt.Int64).UTC(),
+	})
 }
 
 type decisionCursor struct {

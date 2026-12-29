@@ -44,6 +44,13 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 			action.facts.Remembered = remembered
 		}
 	}
+	if call.ApprovedDispatch() {
+		if action.facts.Denied || action.facts.Remembered == actiongate.DecisionReject || level == config.PermissionModeDenyAll || level.Rank() < 0 || actiongate.Classify(action.call).Denied {
+			return tools.ErrApprovalNoLongerValid
+		}
+		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
+		return nil
+	}
 	result, err := b.actions.decide(ctx, action)
 	if err != nil {
 		return err
@@ -84,6 +91,12 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 			}
 			setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
 			return b.actions.answer(ctx, result.record, true)
+		}
+		if b.hold != nil {
+			held, err := b.hold(ctx, scope, request, d, result.record)
+			if held || err != nil {
+				return err
+			}
 		}
 		sessions, id, err := b.approvalSession(d.ID, call.SessionID, scope.SessionID)
 		if err != nil {

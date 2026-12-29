@@ -68,6 +68,7 @@ func (d *Daemon) bootToolRegistry(
 		return fmt.Errorf("daemon: create tool registry: %w", err)
 	}
 	approvalBridge.registry = registry
+	state.heldApprovalBridge = approvalBridge
 	approvalBridge.inspectExec = state.terminals.InspectExec
 	approvalBridge.execScope = state.terminals.ExecScope
 	if state.terminalPermissions != nil {

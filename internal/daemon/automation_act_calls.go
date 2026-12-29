@@ -67,7 +67,11 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 			Decision:       "allowed",
 			MatchedReadIDs: tools.MatchRequiredReads(descriptor, input, reads),
 		}
-		if approval != "" {
+		if outcome == "awaiting_approval" {
+			call.Decision = "held"
+			call.ApprovalID = approval
+			call.MatchedReadIDs = nil
+		} else if approval != "" {
 			call.Effect = approval
 		}
 		if outcome == "denied" {

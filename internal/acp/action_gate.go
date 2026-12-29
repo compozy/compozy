@@ -12,14 +12,19 @@ import (
 
 // ProviderAction contains only the proposed action and permission facts from the process.
 type ProviderAction struct {
-	SessionID, TurnID, Kind, Cwd                                      string
-	Roots                                                             []string
-	Input                                                             json.RawMessage
-	Level                                                             config.PermissionMode
-	Denied, Rejected, Permitted, Inspection, ContainedEdit, Escalated bool
+	SessionID, TurnID, Kind, Cwd                            string
+	Title, CallID, ToolName                                 string
+	Locations                                               []acpsdk.ToolCallLocation
+	HasAllowOnce                                            bool
+	Rejected                                                func() bool
+	Roots                                                   []string
+	Input                                                   json.RawMessage
+	Level                                                   config.PermissionMode
+	Denied, Permitted, Inspection, ContainedEdit, Escalated bool
 }
 
 type ProviderActionResult struct {
+	Hold           *ProviderHold
 	Decision       PermissionDecision
 	Source, Reason string
 	OnceOnly       bool
@@ -63,21 +68,29 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 			}
 		}
 	}
-	return p.actionGate(ctx, ProviderAction{
-		SessionID:     p.compozySessionID,
-		TurnID:        turnID,
-		Kind:          string(kind),
-		Cwd:           cwd,
-		Roots:         p.permissions.roots,
-		Input:         raw,
-		Level:         p.permissions.mode,
-		Denied:        decision == decisionRejectOnce || decision == decisionRejectAlways,
-		Rejected:      p.permissionDenials.Contains(permissionRequestDigest(request)),
+	title, _ := request.ToolCall.Title.Value()
+	locations, _ := request.ToolCall.Locations.Value()
+	name, _ := request.ToolCall.Name.Value()
+	if name == "" {
+		if native, ok, err := decodeProviderNativePermissionRequest(request); ok && err == nil {
+			name = native.ToolID
+		}
+	}
+	result, err := p.actionGate(ctx, ProviderAction{
+		Title: title, CallID: string(request.ToolCall.ToolCallId), ToolName: name, Locations: locations,
+		HasAllowOnce: offersAllowOnce(request.Options),
+		SessionID:    p.compozySessionID, TurnID: turnID, Kind: string(kind), Cwd: cwd, Roots: p.permissions.roots,
+		Input: raw, Level: p.permissions.mode, Denied: decision == decisionRejectOnce || decision == decisionRejectAlways,
+		Rejected:      func() bool { return p.permissionDenials.Contains(permissionRequestDigest(request)) },
 		Permitted:     source == permissionSourceRule && decision == decisionAllowOnce,
 		Inspection:    source == permissionSourceInspection,
 		ContainedEdit: kind == acpsdk.ToolKindEdit && decision == decisionAllowOnce,
 		Escalated:     p.providerReviewerActive(),
 	})
+	if err == nil && result.Decision == decision && (source == permissionSourceRule || source == permissionSourceInspection) {
+		result.Source = source
+	}
+	return result, err
 }
 
 func onceOptions(options []acpsdk.PermissionOption) []acpsdk.PermissionOption {
@@ -102,4 +115,8 @@ func permissionAnswerAllowed(response RequestPermissionResponse, options []acpsd
 
 func (p *AgentProcess) hasProviderGate() bool {
 	return p.actionGate != nil && strings.TrimSpace(p.compozySessionID) != ""
+}
+
+func offersAllowOnce(options []acpsdk.PermissionOption) bool {
+	return slices.ContainsFunc(options, func(o acpsdk.PermissionOption) bool { return o.Kind == acpsdk.PermissionOptionKindAllowOnce })
 }

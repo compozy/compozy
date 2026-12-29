@@ -3436,3 +3436,90 @@ func TestSourceComputerMode(t *testing.T) {
 		t.Fatalf("order=%v error=%v", order, err)
 	}
 }
+
+type pendingDispatchBridge struct{ ticket ApprovalTicket }
+
+func (b pendingDispatchBridge) RequestToolApproval(_ context.Context, _ Scope, call *CallRequest, _ *ToolView) error {
+	if call.ApprovedDispatch() {
+		return nil
+	}
+	return call.HoldApproval(b.ticket)
+}
+
+func TestHeldDispatch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                   string
+		rewrite, refuse, fence bool
+	}{
+		{name: "Should return the ticket and claim the approved input before one effect"},
+		{name: "Should reject a hook rewrite after approval", rewrite: true},
+		{name: "Should honor a hook refusal after approval", refuse: true},
+		{name: "Should stop before execution if the durable claim failed", fence: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			events := &recordingToolEventSink{}
+			descriptor := validDispatchDescriptor()
+			claims, calls, posts := 0, 0, 0
+			const bound = `{"query":"stored"}`
+			provider := dispatchProviderWithHandle(descriptor, &registryTestHandle{
+				descriptor: descriptor, availability: availableDispatchHandle(),
+				call: func(_ context.Context, req CallRequest) (ToolResult, error) {
+					if claims != 1 || req.ApprovedDispatch() || !req.ApprovalGranted || string(req.Input) != bound {
+						t.Fatalf("unexpected effect: %+v after %d claims", req, claims)
+					}
+					calls++
+					return ToolResult{Content: []ToolContent{{Type: "text", Text: "ok"}}}, nil
+				},
+			})
+			hooks := &recordingHookRunner{
+				pre: func(_ context.Context, call CallRequest) (CallRequest, EffectiveToolDecision, error) {
+					if !call.ApprovedDispatch() {
+						call.Input = json.RawMessage(bound)
+					} else if tc.rewrite {
+						copy(call.Input, []byte(`{"query":"edited"}`))
+					} else if tc.refuse {
+						return call, EffectiveToolDecision{}, nil
+					}
+					return call, hookAllowedDecision(), nil
+				},
+				post: func(_ context.Context, _ CallRequest, result ToolResult) (ToolResult, error) {
+					posts++
+					return result, nil
+				},
+			}
+			ticket := ApprovalTicket{ApprovalID: "apr_test", ExpiresAt: time.Now().UTC().Add(time.Hour)}
+			registry := mustDispatchRegistry(t, provider, WithToolEventSink(events), WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}), WithHookRunner(hooks), WithApprovalBridge(pendingDispatchBridge{ticket: ticket}))
+			scope := Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "codex", RunID: "run-1", Generation: 7}
+			call := CallRequest{ToolID: descriptor.ID, Input: json.RawMessage(`{"query":"original"}`)}
+			result, err := registry.Call(t.Context(), scope, call)
+			var reply struct {
+				State      string    `json:"state"`
+				ApprovalID string    `json:"approval_id"`
+				ExpiresAt  time.Time `json:"expires_at"`
+			}
+			if err != nil || json.Unmarshal(result.Structured, &reply) != nil || reply.State != "awaiting_approval" || reply.ApprovalID != ticket.ApprovalID || !reply.ExpiresAt.Equal(ticket.ExpiresAt) || len(result.Content) != 1 {
+				t.Fatalf("held result = %+v, %v", result, err)
+			}
+			if calls != 0 || posts != 0 || !slices.Equal(events.kinds(), []ToolCallEventKind{ToolCallStarted, ToolCallHeld}) {
+				t.Fatalf("premature execution: calls %d, posts %d, events %v", calls, posts, events.kinds())
+			}
+			call.Input = json.RawMessage(bound)
+			_, err = DispatchApproved(t.Context(), registry, scope, call, func(context.Context) error {
+				claims++
+				if tc.fence {
+					return ErrApprovalDispatchFenced
+				}
+				return nil
+			})
+			if tc.rewrite || tc.refuse || tc.fence {
+				if err == nil || calls != 0 || posts != 0 || (claims == 1) != tc.fence {
+					t.Fatalf("blocked dispatch: %v, claims %d, calls %d, posts %d", err, claims, calls, posts)
+				}
+			} else if err != nil || claims != 1 || calls != 1 || posts != 1 {
+				t.Fatalf("approved dispatch: %v, claims %d, calls %d, posts %d", err, claims, calls, posts)
+			}
+		})
+	}
+}

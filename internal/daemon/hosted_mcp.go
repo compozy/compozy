@@ -62,7 +62,16 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 		ProxyClient:       proxy,
 		Enabled:           true,
 		ComponentRenderer: hostedComponentRenderer{state: state},
-		ActiveTurnID:      state.hostedComponentTurnID,
+		HeldActions: func(ctx context.Context, sessionID string) bool {
+			provider, ok := state.registry.(instanceRepositoryProvider)
+			if !ok {
+				return false
+			}
+			id, err := provider.Instances().OriginatingInstanceID(ctx, sessionID)
+			// If the lookup fails, omit the optional schema until the next bind.
+			return err != nil || id != ""
+		},
+		ActiveTurnID: state.hostedComponentTurnID,
 		AwaitResume: func(ctx context.Context, sessionID, originRun string) (string, int64, bool) {
 			if manager, ok := state.sessions.(*session.Manager); ok {
 				return manager.AwaitAsyncResume(ctx, sessionID, originRun)

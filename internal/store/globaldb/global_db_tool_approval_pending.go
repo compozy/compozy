@@ -13,7 +13,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-var _ toolspkg.ApprovalPendingStore = (*ApprovalPendingRepo)(nil)
+var _ toolspkg.HeldApprovalStore = (*ApprovalPendingRepo)(nil)
 
 func (g *ApprovalPendingRepo) CreateApproval(
 	ctx context.Context,
@@ -24,6 +24,19 @@ func (g *ApprovalPendingRepo) CreateApproval(
 	if err := g.checkReady(ctx, "create pending tool approval"); err != nil {
 		return toolspkg.ApprovalStatus{}, err
 	}
+	editable, err := json.Marshal(append([]toolspkg.EditableField{}, request.EditableInput...))
+	if err != nil {
+		return toolspkg.ApprovalStatus{}, err
+	}
+	if request.Origin.Held() && (request.InputDigest == "" || request.RequestDigest == "") {
+		digest, err := toolspkg.HeldInputDigest(request.Args)
+		if err != nil {
+			return toolspkg.ApprovalStatus{}, err
+		}
+		request.InputDigest = cmp.Or(request.InputDigest, digest)
+		request.RequestDigest = cmp.Or(request.RequestDigest, digest)
+	}
+	var predecessor string
 	targetJSON := request.Target.Payload
 	if len(targetJSON) == 0 {
 		targetJSON = json.RawMessage(`{}`)
@@ -33,7 +46,16 @@ func (g *ApprovalPendingRepo) CreateApproval(
 		g.repoBase,
 		"globaldb.CreatePendingToolApproval",
 		func(ctx context.Context, queries *sqlcgen.Queries) (sqlcgen.ToolApprovalPending, error) {
+			if request.Origin.Held() {
+				match, found, err := matchHeldApproval(ctx, queries, request, requestedAt)
+				if err != nil || found {
+					return match, err
+				}
+				predecessor = match.ApprovalID
+			}
 			return queries.CreatePendingToolApproval(ctx, sqlcgen.CreatePendingToolApprovalParams{
+				SessionID: nullableApprovalString(request.SessionID), InstanceID: nullableApprovalString(request.InstanceID),
+				ExecutorKey: request.ExecutorKey, RequestDigest: request.RequestDigest, InputDigest: request.InputDigest, EditableJson: string(editable),
 				ProfileID:    request.ProfileID,
 				ApprovalID:   approvalID,
 				WorkspaceID:  nullableApprovalString(request.WorkspaceID),
@@ -54,7 +76,9 @@ func (g *ApprovalPendingRepo) CreateApproval(
 	if err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: create pending tool approval %q: %w", approvalID, err)
 	}
-	return toolApprovalStatusFromRow(&row)
+	status, err := toolApprovalStatusFromRow(&row)
+	status.ExpiredPredecessorID = predecessor
+	return status, err
 }
 
 func (g *ApprovalPendingRepo) GetApproval(
@@ -83,6 +107,15 @@ func (g *ApprovalPendingRepo) ResolveApproval(
 	outcome toolspkg.ApprovalOutcome,
 	resolvedAt time.Time,
 ) (toolspkg.ApprovalStatus, error) {
+	return g.ResolveHeldApproval(ctx, approvalID, toolspkg.ApprovalResolution{Outcome: outcome, DecidedBy: "human"}, resolvedAt)
+}
+
+func (g *ApprovalPendingRepo) ResolveHeldApproval(
+	ctx context.Context, approvalID string, resolution toolspkg.ApprovalResolution, resolvedAt time.Time,
+) (toolspkg.ApprovalStatus, error) {
+	if len(resolution.Edits) != 0 || resolution.Note != "" && resolution.Outcome != toolspkg.ApprovalDenied {
+		return toolspkg.ApprovalStatus{}, toolspkg.ErrApprovalInvalid
+	}
 	if err := g.checkReady(ctx, "resolve pending tool approval"); err != nil {
 		return toolspkg.ApprovalStatus{}, err
 	}
@@ -94,9 +127,15 @@ func (g *ApprovalPendingRepo) ResolveApproval(
 		g.repoBase,
 		"globaldb.ResolvePendingToolApproval",
 		func(ctx context.Context, queries *sqlcgen.Queries) (sqlcgen.ToolApprovalPending, error) {
-			return queries.ResolvePendingToolApproval(ctx, sqlcgen.ResolvePendingToolApprovalParams{
-				ApprovalStatus: string(outcome), ResolvedAt: nullableMillis(resolvedAt), ApprovalID: approvalID,
+			row, err := queries.ResolvePendingToolApproval(ctx, sqlcgen.ResolvePendingToolApprovalParams{
+				DecidedBy: resolution.DecidedBy, DecisionNote: resolution.Note,
+				ApprovalStatus: string(resolution.Outcome), ResolvedAt: nullableMillis(resolvedAt), ApprovalID: approvalID,
 			})
+			if err == nil && toolspkg.ApprovalOrigin(row.Origin).Held() &&
+				(resolution.Outcome == toolspkg.ApprovalApproved || resolution.Outcome == toolspkg.ApprovalDenied) {
+				err = recordHeldAnswer(ctx, queries, row)
+			}
+			return row, err
 		},
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -153,6 +192,9 @@ func (g *ApprovalPendingRepo) ExpireApprovals(
 		g.repoBase,
 		"globaldb.ExpirePendingToolApprovals",
 		func(ctx context.Context, queries *sqlcgen.Queries) ([]sqlcgen.ToolApprovalPending, error) {
+			if err := queries.ExpireHeldReadyGrants(ctx, nullableMillis(now)); err != nil {
+				return nil, err
+			}
 			return queries.ExpirePendingToolApprovals(ctx, nullableMillis(now))
 		},
 	)
@@ -246,7 +288,12 @@ func toolApprovalStatusesFromRows(rows []sqlcgen.ToolApprovalPending) ([]toolspk
 
 func toolApprovalStatusFromRow(row *sqlcgen.ToolApprovalPending) (toolspkg.ApprovalStatus, error) {
 	status := toolspkg.ApprovalStatus{
-		Origin:     toolspkg.ApprovalOrigin(row.Origin),
+		Origin:    toolspkg.ApprovalOrigin(row.Origin),
+		SessionID: row.SessionID.String, InstanceID: row.InstanceID.String, ExecutorKey: row.ExecutorKey,
+		RequestDigest: row.RequestDigest, InputDigest: row.InputDigest, OriginalArgs: rawJSON(row.OriginalArgsJson),
+		DecidedBy: row.DecidedBy, DecisionNote: row.DecisionNote,
+		DispatchStartedAt: nullableApprovalTime(row.DispatchStartedAt), GrantExpiresAt: nullableApprovalTime(row.GrantExpiresAt),
+		GrantState: row.GrantState.String, WakeState: row.WakeState, WakeSessionID: row.WakeSessionID.String,
 		ApprovalID: row.ApprovalID, ProfileID: row.ProfileID,
 		WorkspaceID: row.WorkspaceID.String, InvocationID: row.InvocationID,
 		CommandID: row.CommandID.String, ApprovalStatus: toolspkg.ApprovalOutcome(row.ApprovalStatus),
@@ -261,6 +308,9 @@ func toolApprovalStatusFromRow(row *sqlcgen.ToolApprovalPending) (toolspkg.Appro
 		Error:      rawJSON(row.ErrorJson),
 		ResolvedAt: nullableApprovalTime(row.ResolvedAt),
 		ExecutedAt: nullableApprovalTime(row.ExecutedAt),
+	}
+	if err := json.Unmarshal([]byte(row.EditableJson), &status.EditableInput); err != nil {
+		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: decode editable fields: %w", err)
 	}
 	if !json.Valid(status.Target.Payload) || !json.Valid(status.Args) ||
 		(len(status.Result) > 0 && !json.Valid(status.Result)) ||

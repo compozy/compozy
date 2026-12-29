@@ -175,6 +175,8 @@ func (p *AgentProcess) activeRunIdentity() (string, int64) {
 }
 
 type permissionResolutionInput struct {
+	hold              *ProviderHold
+	answered          func(context.Context, bool) error
 	hosted            hostedToolCall
 	turnID            string
 	turnSpan          trace.SpanContext
@@ -194,7 +196,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 	sessionID := string(request.SessionId)
 	digest := permissionRequestDigest(request)
 	denialEpoch := p.permissionDenials.Epoch()
-	if denialActor, denied := p.permissionDenials.lookup(digest); denied {
+	if denialActor, denied := p.permissionDenials.lookup(digest); denied && (in.hold == nil || !in.hold.Approved) {
 		slog.InfoContext(ctx, "permission.repeat_denied", "session_id", sessionID, "request_id", in.requestID)
 		outcome, appliedDecision := selectPermissionOutcome(request.Options, decisionRejectOnce)
 		raw := buildPermissionEventRaw(in.requestID, appliedDecision, request)
@@ -210,24 +212,24 @@ func (p *AgentProcess) resolveInteractivePermission(
 		return acpsdk.RequestPermissionResponse{}, err
 	}
 	defer p.clearPendingPermission(requestID)
-	raw := buildPermissionEventRaw(requestID, decisionPending, request)
-	expiresAt := pending.expiresAt
-	p.emitPermissionEvent(
-		sessionID,
-		in.turnID,
-		requestID,
-		in.title,
-		in.toolCallID,
-		in.resource,
-		"",
-		"",
-		permissionReceipt(raw, in.providerID, ""),
-		expiresAt,
-	)
-	wait := max(time.Until(expiresAt), 0)
-
+	announce := func() {
+		raw := buildPermissionEventRaw(requestID, decisionPending, request)
+		expiresAt := pending.expiresAt
+		p.emitPermissionEvent(
+			sessionID,
+			in.turnID,
+			requestID,
+			in.title,
+			in.toolCallID,
+			in.resource,
+			"",
+			"",
+			permissionReceipt(raw, in.providerID, ""),
+			expiresAt,
+		)
+	}
 	waitSpan := startPermissionWaitSpan(ctx, in.turnSpan)
-	decision, actor := p.awaitPendingPermission(ctx, pending, wait, in.cancellationActor)
+	decision, actor := p.awaitProviderHold(ctx, pending, in.cancellationActor, in.hold, announce)
 	outcome, appliedDecision := selectPermissionOutcome(request.Options, decision)
 	if appliedDecision == "" {
 		appliedDecision = decisionCanceled
@@ -242,7 +244,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 	if in.hosted.toolID != "" && (appliedDecision == decisionAllowOnce || appliedDecision == decisionAllowAlways) {
 		p.hostedApprovals.record(in.hosted, timeNowUTC())
 	}
-	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
+	raw := buildPermissionEventRaw(requestID, appliedDecision, request)
 	p.deliverPermissionEvent(newPermissionEvent(
 		sessionID,
 		in.turnID,
@@ -257,5 +259,11 @@ func (p *AgentProcess) resolveInteractivePermission(
 	if in.cancellationActor == permissionActorSystem && actor == permissionActorTimeout {
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
 	}
-	return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+	response := acpsdk.RequestPermissionResponse{Outcome: outcome}
+	if actor == permissionActorDeferred {
+		response.Meta, err = acpsdk.NewMeta(map[string]any{"compozy_reason": permissionActorDeferred})
+	} else if in.answered != nil && response.Outcome.Selected != nil {
+		err = in.answered(ctx, permissionAnswerAllowed(response, request.Options))
+	}
+	return response, err
 }

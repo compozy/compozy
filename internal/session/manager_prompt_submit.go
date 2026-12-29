@@ -468,6 +468,9 @@ func (m *Manager) prepareReservedPromptInput(
 	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
 		return "", reserved, err
 	}
+	if err := m.startApprovalWake(ctx, req); err != nil {
+		return "", reserved, err
+	}
 	return message, reserved, nil
 }
 

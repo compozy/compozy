@@ -121,3 +121,13 @@ its name saves.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the report says “Delivery not checked.”
 7. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.
+
+## Approval results after a restart
+
+1. Request a hosted mail action from the main session. Verify that the agent can continue independent work.
+2. Restart before the decision. Deny the request. Verify one result in the main session and no mail.
+3. Repeat with approval. Stop after the send but before the receipt. Verify an unknown result and no second send.
+4. Pause while a result waits. Resume the agent. Verify one result with the final arguments and no secrets.
+5. Replace the main session while a result waits. Verify one result in the successor and none in the predecessor.
+6. Approve a provider request during a pause. Verify that the 30-minute period starts with the wake turn.
+7. Archive an agent with an open request. Restore the agent. Verify that the request remains canceled.

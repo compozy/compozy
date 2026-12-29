@@ -76,6 +76,7 @@ func (d *Daemon) bootCmdPalette(
 	state.cmdPalette = registry
 	registerTranscriptLiveSessionObserver(state, registry)
 	state.approvalCoordinator = coordinator
+	bindProviderHolds(state, coordinator)
 	state.deps.CmdPalette = registry
 	d.configureSessionPanels(state, registry)
 	state.deps.ApprovalCoordinator = coordinator
@@ -101,11 +102,12 @@ func bootComponentApprovalCoordinator(
 	approvalStore toolspkg.ApprovalPendingStore, executor *cmdPaletteActionExecutor,
 ) (toolspkg.ApprovalCoordinator, error) {
 	coordinator, err := toolspkg.NewApprovalCoordinator(approvalStore, transcriptApprovalDispatcher{
-		components: state.transcriptComponents, palette: executor,
-	})
+		components: state.transcriptComponents, palette: executor, hosted: hostedApprovalDispatcher{state: state},
+	}, toolspkg.WithApprovalWakeChanged(state.notifyApprovalWake), toolspkg.WithApprovalObserver(heldActionObserver(state)))
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create tool approval coordinator: %w", err)
 	}
+	bindHeldAuthorizer(state, coordinator)
 	if err := coordinator.Recover(ctx); err != nil {
 		closeErr := coordinator.Close()
 		return nil, errors.Join(fmt.Errorf("daemon: recover tool approvals: %w", err), closeErr)

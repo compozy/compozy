@@ -236,6 +236,8 @@ var nativeEntries = map[string]Entry{
 	"compozy__resources_info":                         nativeEntry("Reading", " ", false, "📚", "auto"),
 	"compozy__resources_list":                         nativeEntry("Reading", " ", false, "📚", "auto"),
 	"compozy__resources_snapshot":                     nativeEntry("Reading", " ", false, "📚", "auto"),
+	"compozy__approval_list":                          nativeEntry("Reading", " ", false, "💬", "auto"),
+	"compozy__approval_cancel":                        nativeEntry("Canceling", " ", false, "💬", "auto"),
 	"compozy__session_approve":                        nativeEntry("Approving", " ", false, "💬", "auto"),
 	"compozy__session_archive":                        nativeEntry("Archiving", " ", false, "💬", "auto"),
 	"compozy__session_archive_stopped":                nativeEntry("Archiving", " ", false, "💬", "auto"),

@@ -321,7 +321,7 @@ WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_qu
   AND ((session_input_queue.origin_class = 'agent' AND session_input_queue.owner_kind IS NULL)
     OR (session_input_queue.owner_kind = 'synthetic'
       AND (json_extract(session_input_queue.synthetic_prompt_json, '$.coalesce_key') IS NOT NULL
-        OR json_extract(session_input_queue.synthetic_prompt_json, '$.metadata.kind') = 'session_reply'
+        OR json_extract(session_input_queue.synthetic_prompt_json, '$.metadata.kind') IN ('session_reply', 'provider_hold')
         OR (COALESCE(json_extract(session_input_queue.synthetic_prompt_json, '$.metadata.kind'), '') IN ('', 'session_ended_early')
           AND COALESCE(json_extract(session_input_queue.synthetic_prompt_json, '$.metadata.child_session_id'), '') != ''
           AND COALESCE(json_extract(session_input_queue.synthetic_prompt_json, '$.metadata.wake_event_id'), '') != ''

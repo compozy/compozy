@@ -301,7 +301,7 @@ func (p *AgentProcess) resolvePermissionRequest(
 			return acpsdk.RequestPermissionResponse{}, err
 		}
 		decision, interactive, resolvedBy = result.Decision, result.Decision == decisionPending, result.Source
-		if result.OnceOnly || !interactive {
+		if !interactive || result.OnceOnly && offersAllowOnce(display.Options) {
 			display.Options = onceOptions(display.Options)
 		}
 	} else if cancellationActor == permissionActorSystem && ctx.Value(hostedQuestionKey{}) == true &&
@@ -337,7 +337,8 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return response, err
 	}
 
-	response, err := p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
+	return p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
+		hold: result.Hold, answered: result.Answered,
 		hosted:            approvedCall,
 		turnID:            turnID,
 		turnSpan:          turnSpan,
@@ -348,10 +349,6 @@ func (p *AgentProcess) resolvePermissionRequest(
 		providerID:        providerID,
 		cancellationActor: cancellationActor,
 	})
-	if err == nil && result.Answered != nil && response.Outcome.Selected != nil {
-		err = result.Answered(ctx, permissionAnswerAllowed(response, display.Options))
-	}
-	return response, err
 }
 
 // awaitPendingPermission waits for an answer to one registered permission

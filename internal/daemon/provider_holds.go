@@ -1,0 +1,149 @@
+package daemon
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/actiongate"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
+
+	"uuid"
+)
+
+type providerGrantStore interface {
+	TakeProviderGrant(context.Context, tools.ApprovalRequest, time.Time) (tools.ApprovalTicket, error)
+}
+
+type providerHoldSessions interface {
+	SessionWatched(string) bool
+	SteerProviderHold(context.Context, string, string, string, string) error
+}
+
+type providerHolds struct {
+	sessions    providerHoldSessions
+	store       providerGrantStore
+	coordinator tools.ApprovalCoordinator
+	timeout     func() time.Duration
+	now         func() time.Time
+}
+
+func bindProviderHolds(state *bootState, coordinator tools.ApprovalCoordinator) {
+	sessions, ok := state.sessions.(providerHoldSessions)
+	grants, available := state.registry.(providerGrantStore)
+	if !ok || !available || state.actions == nil || coordinator == nil {
+		return
+	}
+	state.actions.providerHolds.Store(&providerHolds{
+		sessions: sessions, store: grants, coordinator: coordinator, now: time.Now,
+		timeout: func() time.Duration { return state.currentConfig().Agents.AlwaysOn.HoldTimeout },
+	})
+}
+
+type providerRequest struct {
+	input   acp.ProviderAction
+	hold    *acp.ProviderHold
+	waiting bool
+}
+
+func (g *daemonActionGate) providerInstance(ctx context.Context, info *session.Info) string {
+	if info.InstanceID != "" {
+		return info.InstanceID
+	}
+	if info.Lineage == nil || info.Lineage.Kind != store.LineageKindSpawn || info.Lineage.ParentSessionID == "" || session.IsInternalSpawnRole(info.Lineage.SpawnRole) {
+		return ""
+	}
+	parentID := cmp.Or(info.Lineage.RootSessionID, info.Lineage.ParentSessionID)
+	parent, err := g.status(ctx, parentID)
+	if err != nil || parent == nil || parent.ID != parentID || parent.ProfileID != info.ProfileID {
+		return ""
+	}
+	return parent.InstanceID
+}
+
+// prepareProviderHold runs after the hard limits and before the process reads its temporary denial cache.
+func (g *daemonActionGate) prepareProviderHold(ctx context.Context, info *session.Info, p *providerRequest, denied bool, subject string) (bool, error) {
+	h := g.providerHolds.Load()
+	a := p.input
+	if h == nil || denied || a.Level == config.PermissionModeDenyAll || !a.HasAllowOnce ||
+		len(a.Input) == 0 || strings.TrimSpace(string(a.Input)) == "null" || tools.CannotDeferApproval(a.Input) {
+		return false, nil
+	}
+	instanceID := g.providerInstance(ctx, info)
+	if instanceID == "" {
+		return false, nil
+	}
+	request, err := providerApproval(info, instanceID, a, subject)
+	if err != nil {
+		return false, nil
+	}
+	ticket, err := h.store.TakeProviderGrant(ctx, request, h.now())
+	if err != nil {
+		return false, err
+	}
+	if ticket.GrantState == "used" {
+		return true, nil
+	}
+	p.waiting = ticket.GrantState == "waiting"
+	p.hold = &acp.ProviderHold{Approved: p.waiting}
+	if !p.waiting && h.sessions.SessionWatched(info.ID) {
+		p.hold.Delay = 15 * time.Second
+	}
+	p.hold.Begin = func(ctx context.Context) (func(), error) {
+		if !p.waiting {
+			request.InvocationID = uuid.NewV4().String()
+			request.ExpiresAt = h.now().Add(h.timeout())
+			ticket, err = h.coordinator.Begin(tools.WithApprovalProfile(ctx, info.ProfileID), request)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return func() {
+			text := "Provider action " + string(request.Target.ToolID) + " awaits approval (" + ticket.ApprovalID + "). Continue independent work. Do not repeat this action yet."
+			if ticket.GrantState == "waiting" || ticket.GrantState == "ready" {
+				text = "Provider action " + ticket.ApprovalID + " is approved, it runs in the next turn. Continue independent work."
+			}
+			if err := h.sessions.SteerProviderHold(ctx, info.ID, a.TurnID, ticket.ApprovalID, text); err != nil {
+				slog.WarnContext(ctx, "daemon: could not queue the provider approval notice", "approval_id", ticket.ApprovalID)
+			}
+		}, nil
+	}
+	return false, nil
+}
+
+func providerApproval(info *session.Info, instanceID string, input acp.ProviderAction, subject string) (tools.ApprovalRequest, error) {
+	tool := "acp__" + cmp.Or(input.Kind, "other")
+	// The provider can reuse input for different tools. The scope includes the provider and the actual paths.
+	identity, err := json.Marshal(map[string]any{
+		"provider": info.Provider, "kind": input.Kind, "name": cmp.Or(input.ToolName, input.Title), "workspace": info.WorkspaceID,
+		"cwd": input.Cwd, "locations": input.Locations, "input": input.Input,
+	})
+	if err != nil {
+		return tools.ApprovalRequest{}, err
+	}
+	digest, err := tools.HeldInputDigest(identity)
+	if err != nil {
+		return tools.ApprovalRequest{}, err
+	}
+	payload, err := json.Marshal(map[string]any{
+		"kind": input.Kind, "inspection": input.Inspection, "escalated": input.Escalated, "contained_edit": input.ContainedEdit,
+		"turn_id": input.TurnID, "call_id": actiongate.RedactText(input.CallID), "cwd": actiongate.RedactText(input.Cwd),
+		"tool_name": actiongate.RedactText(cmp.Or(input.ToolName, tool)), "title": actiongate.RedactText(cmp.Or(input.Title, tool)),
+		"reason": "The provider needs permission for this action.", "subject": actiongate.RedactText(subject),
+	})
+	if err != nil {
+		return tools.ApprovalRequest{}, err
+	}
+	return tools.ApprovalRequest{
+		Origin: tools.ApprovalOriginProviderRequest, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
+		SessionID: info.ID, InstanceID: instanceID, RequestDigest: digest, ExecutorKey: tool, Args: input.Input,
+		Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetProviderAction, ToolID: tools.ToolID(tool), Payload: payload},
+	}, nil
+}

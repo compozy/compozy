@@ -13,6 +13,7 @@ import (
 )
 
 type checkInDispatch struct {
+	approvalID    string
 	approvalLabel string
 	recorder      CheckInRecorder
 	policy        *CheckInPolicy

@@ -25,6 +25,7 @@ func TestCmdPaletteOperationsSupportHTTPAndUDS(t *testing.T) {
 			"POST /api/cmd-palette/view-sessions/{session}/events": cmdPaletteAdmitViewEventOperationID,
 			"DELETE /api/cmd-palette/view-sessions/{session}":      cmdPaletteCloseViewOperationID,
 			"GET /api/cmd-palette/stream":                          "streamCmdPalette",
+			"GET /api/tools/approvals":                             "listPendingToolApprovals",
 			"GET /api/tools/approvals/{id}":                        "getPendingToolApproval",
 			"POST /api/tools/approvals/{id}/cancel":                "cancelPendingToolApproval",
 			"POST /api/tools/approvals/{id}/resolve":               "resolvePendingToolApproval",

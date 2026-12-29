@@ -277,6 +277,23 @@ var (
 			},
 		},
 		{
+			Method: httpMethodGet, Path: "/api/tools/approvals",
+			AppAccess:   AppAccessDenied,
+			OperationID: "listPendingToolApprovals", Summary: "List held actions for the operator or the calling session and its direct children",
+			Tags: []string{specToolsKey}, Transports: cmdPaletteTransports,
+			Parameters: []ParameterSpec{
+				queryParam("profile", "Profile that owns the approvals", false),
+				queryParam("instance_id", "Agent instance ID", false),
+				queryParam("session_id", "Session ID", false),
+				queryParam("state", "Approval state. The default is pending. Use all for every state.", false),
+			},
+			Responses: []ResponseSpec{
+				{Status: 200, Description: "Held actions", Body: contract.ToolApprovalListResponse{}},
+				{Status: 400, Description: cmdPaletteInvalidRequestDescription, Body: contract.CmdPaletteError{}},
+				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
+			},
+		},
+		{
 			Method: httpMethodGet, Path: "/api/tools/approvals/{id}",
 			AppAccess:   AppAccessDenied,
 			OperationID: "getPendingToolApproval", Summary: "Get one pending tool approval lifecycle",
@@ -287,6 +304,7 @@ var (
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.ToolApprovalStatusResponse{}},
+				{Status: 409, Description: "The approved action no longer meets the current rules", Body: contract.CmdPaletteError{}},
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
 			},
@@ -308,7 +326,7 @@ var (
 					Body:        contract.ToolApprovalStatusResponse{},
 				},
 				{Status: 400, Description: cmdPaletteInvalidRequestDescription, Body: contract.CmdPaletteError{}},
-				{Status: 403, Description: "Local operator surface required", Body: contract.ErrorPayload{}},
+				{Status: 403, Description: "Only the operator can decide a held action. The error field contains person_only.", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{Status: 409, Description: "Approval already terminal", Body: contract.CmdPaletteError{}},
 				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},

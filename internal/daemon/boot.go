@@ -135,6 +135,7 @@ type bootState struct {
 	accessPolicy          workspaceaccess.Policy
 	accessConsent         *workspaceAccessConsentCache
 	toolRegistry          toolspkg.Registry
+	heldApprovalBridge    *toolApprovalBridge
 	mcpToolProvider       daemonMCPToolProvider
 	nativeToolProvider    toolspkg.Provider
 	toolArtifacts         toolspkg.ToolArtifactStore
@@ -142,6 +143,7 @@ type bootState struct {
 	toolsets              core.ToolsetRegistry
 	toolApprovals         toolspkg.ApprovalTokenIssuer
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	approvalWakesEnabled  atomic.Bool
 	cmdPalette            cmdpalette.Registry
 	viewPatches           *extensionCmdPaletteProvider
 	clarify               *clarifyBridge

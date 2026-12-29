@@ -127,6 +127,7 @@ type daemonNativeToolsDeps struct {
 	AgentSkillsRuntime   func() agentSkillPublisher
 	ToolMCP              toolMCPPublisher
 	MCPAuth              func() toolspkg.MCPAuthStatusProvider
+	HeldApprovals        func() toolspkg.HeldApprovalCoordinator
 	ApprovalGrants       toolspkg.ApprovalGrantStore
 	Clarify              func() toolspkg.ClarifyBroker
 	LoopResources        loopResourcePublisher

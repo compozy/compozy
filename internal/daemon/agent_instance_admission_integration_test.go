@@ -1289,12 +1289,14 @@ func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
 func TestInstancePermissionRuntimeIntegration(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, level, reviewer, want string
-		advertise, rules, approve   bool
+		name, level, reviewer, want             string
+		advertise, rules, approve, noDaemonGate bool
 	}{
 		{name: "advertised reviewer", level: "auto", reviewer: "review", want: "auto", advertise: true},
-		{name: "undeclared reviewer", level: "auto", want: "approve-edits", advertise: true},
-		{name: "unadvertised reviewer", level: "auto", reviewer: "review", want: "approve-edits"},
+		{name: "undeclared reviewer", level: "auto", want: "approve-edits", advertise: true, noDaemonGate: true},
+		{name: "unadvertised reviewer", level: "auto", reviewer: "review", want: "approve-edits", noDaemonGate: true},
+		{name: "daemon review without a provider reviewer", level: "auto", want: "auto", advertise: true},
+		{name: "daemon review when the provider omits review mode", level: "auto", reviewer: "review", want: "auto"},
 		{name: "rule decisions", level: "approve-reads", want: "approve-reads", rules: true},
 		{name: "operator decision", level: "approve-reads", want: "approve-reads", approve: true},
 		{name: "configured approve all", level: "approve-all", want: "approve-all"},
@@ -1306,6 +1308,13 @@ func TestInstancePermissionRuntimeIntegration(t *testing.T) {
 				provider.ReviewerMode = tc.reviewer
 				cfg.Providers[acpmock.ProviderName] = provider
 			}, "", func(d *Daemon) {
+				if tc.noDaemonGate {
+					factory := d.newSessionManager
+					d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+						deps.ActionGate = nil
+						return factory(ctx, deps)
+					}
+				}
 				rules := ""
 				if tc.rules {
 					rules = "permission_rules:\n  - kind: edit\n    path: docs/**\n    decision: allow\n  - kind: execute\n    decision: deny\n"

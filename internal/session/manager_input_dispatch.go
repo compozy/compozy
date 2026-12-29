@@ -275,20 +275,6 @@ func (m *Manager) dispatchQueuedInput(
 	})
 }
 
-// withoutDroppedQueuedInputs keeps the batched entries the head's turn actually carries.
-func withoutDroppedQueuedInputs(batch []queuedInput, dropped map[string]struct{}) []queuedInput {
-	if len(dropped) == 0 {
-		return batch
-	}
-	kept := make([]queuedInput, 0, len(batch))
-	for index := range batch {
-		if _, gone := dropped[batch[index].id]; !gone {
-			kept = append(kept, batch[index])
-		}
-	}
-	return kept
-}
-
 func (m *Manager) newQueuedInputPromptRequest(
 	target string,
 	entry queuedInput,
@@ -434,6 +420,9 @@ func (m *Manager) acceptQueuedInputEntry(
 }
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
+	if entry.syntheticPrompt != nil && strings.HasPrefix(entry.messageID, "approval:") {
+		m.NotifyApprovalWake()
+	}
 	evidence := queueEntryEvidence(entry.id, entry.sessionGeneration, entry.status, entry.mode, 0)
 	evidence["message_id"] = entry.messageID
 	evidence["authored_text"] = entry.text

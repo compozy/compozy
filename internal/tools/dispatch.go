@@ -217,14 +217,18 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 		}
 	}
 	var complete func(ToolResult, error)
-	if r.repeatGate != nil && !scope.HumanOperator() && scope.SessionID != "" {
+	if !patchedReq.ApprovedDispatch() && r.repeatGate != nil && !scope.HumanOperator() && scope.SessionID != "" {
 		complete, err = r.repeatGate(scope, patchedReq)
 		if err != nil {
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}
 	}
-	if err := r.requestApproval(ctx, scope, target, &patchedReq); err != nil {
+	disposition, err := r.requestApproval(ctx, scope, target, &patchedReq)
+	if err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+	}
+	if disposition == DispositionHeld {
+		return r.heldResult(ctx, target, patchedReq, started)
 	}
 	if target.computer != nil {
 		handlerCtx, err = target.computer.Recheck(handlerCtx)
@@ -250,11 +254,11 @@ func (r *RuntimeRegistry) applyPreCallHook(
 		return req, nil
 	}
 	hookReq := req
-	if scope.RemoteCaller != nil {
+	if scope.RemoteCaller != nil || req.ApprovedDispatch() {
 		hookReq.Input = bytes.Clone(req.Input)
 	}
 	patchedReq, err := r.runPreCallHook(ctx, scope, target, hookReq)
-	if err == nil && scope.RemoteCaller != nil && !bytes.Equal(req.Input, patchedReq.Input) {
+	if err == nil && (scope.RemoteCaller != nil || req.ApprovedDispatch()) && !bytes.Equal(req.Input, patchedReq.Input) {
 		err = NewToolError(
 			ErrorCodeDenied,
 			req.ToolID,
@@ -303,6 +307,15 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 		if err := target.audit.begin(ctx, ""); err != nil {
 			return ToolResult{}, err
 		}
+	}
+	if patchedReq.replay != nil {
+		if err := patchedReq.replay.claim(ctx); err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
+		patchedReq.replay = nil
+	}
+	patchedReq.disposition = nil
+	if target.audit != nil {
 		target.audit.invoked = true
 	}
 	if patchedReq.ForwardComputer != "" && target.descriptor.ExecutionMetadata().ComputerMode != ComputerModeSource {

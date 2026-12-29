@@ -16,6 +16,9 @@ func (r *RuntimeRegistry) recordActCall(ctx context.Context, scope Scope, audit 
 	if r.actCallRecorder == nil || scope.HumanOperator() || scope.SessionID == "" || audit.policy != nil {
 		return nil
 	}
+	if audit.approvalID != "" {
+		return r.actCallRecorder(ctx, scope, audit.descriptor, audit.input, "awaiting_approval", "", audit.approvalID)
+	}
 	outcome, reason := audit.callOutcome(callErr, audit.denyReason)
 	if callErr != nil && reason == "" {
 		if code, ok := ReasonOf(callErr); ok {
