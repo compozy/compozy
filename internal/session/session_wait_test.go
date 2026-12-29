@@ -44,7 +44,26 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 
 			setupErr := errors.New("turn start rejected")
 			dispatcher := &spyHookDispatcher{}
-			h, session, clock := newWaitTestHarness(t, WithHookSet(fullHookSet(dispatcher)))
+			settling := make(chan struct{})
+			releaseSettlement := make(chan struct{})
+			unblockSettlement := sync.OnceFunc(func() { close(releaseSettlement) })
+			hooks := fullHookSet(dispatcher)
+			hooks.Attention = attentionHookFunc(func(
+				ctx context.Context, payload hookspkg.SessionAttentionChangedPayload,
+			) (hookspkg.SessionAttentionChangedPayload, error) {
+				if payload.From != string(BadgeRunning) || payload.To != string(BadgeIdle) {
+					return payload, nil
+				}
+				close(settling)
+				select {
+				case <-releaseSettlement:
+					return payload, nil
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			})
+			h, session, clock := newWaitTestHarness(t, WithHookSet(hooks))
+			t.Cleanup(unblockSettlement)
 			req := WaitRequest{SessionID: session.ID, Until: tc.until, Timeout: time.Minute}
 			runningReq := WaitRequest{SessionID: session.ID, Until: []Badge{BadgeRunning}, Timeout: time.Minute}
 			beforeSetup := session.Info()
@@ -68,19 +87,6 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 					return payload, setupErr
 				}
 				return payload, nil
-			}
-			ending := make(chan struct{})
-			releaseEnd := make(chan struct{})
-			unblockEnd := sync.OnceFunc(func() { close(releaseEnd) })
-			t.Cleanup(unblockEnd)
-			dispatcher.dispatchTurnEndFn = func(ctx context.Context, payload hookspkg.TurnEndPayload) (hookspkg.TurnEndPayload, error) {
-				close(ending)
-				select {
-				case <-releaseEnd:
-					return payload, nil
-				case <-ctx.Done():
-					return payload, ctx.Err()
-				}
 			}
 			source := make(chan acp.AgentEvent, 1)
 			closeSource := sync.OnceFunc(func() { close(source) })
@@ -106,15 +112,15 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			source <- acp.AgentEvent{Type: acp.EventTypeDone, StopReason: "end_turn"}
 			closeSource()
 			select {
-			case <-ending:
+			case <-settling:
 			case <-time.After(2 * time.Second):
-				t.Fatal("turn did not reach the end hook")
+				t.Fatal("turn did not reach the settlement attention hook")
 			}
 			assertWaitPromptActivity(t.Context(), t, h.manager, session, false)
 			endWait := startBadgeWait(t, h.manager, req)
 			awaitWaitTimerCount(t, clock, 3)
 			assertWaitsPending(t, h.manager.waitRegistry, session.ID, 3)
-			unblockEnd()
+			unblockSettlement()
 			collectEvents(t, output)
 			for _, result := range []<-chan waitCallResult{setupWait, activeWait, endWait} {
 				assertWaitReachedIdle(t, result)
