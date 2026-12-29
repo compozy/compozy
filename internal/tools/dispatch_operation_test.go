@@ -114,6 +114,38 @@ func TestOperationResponse(t *testing.T) {
 
 func TestApprovedOperationResponse(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the original send uncertain when a retry fails", func(t *testing.T) {
+		t.Parallel()
+		for _, approval := range []string{"", "retry"} {
+			for _, failure := range []error{nil, ErrToolUnavailable} {
+				recorder := &operationRecorderProbe{}
+				call := operationCall{
+					effect: true,
+					store:  recorder,
+					op: operations.Operation{
+						ID:         "original",
+						ApprovalID: approval,
+						ToolID:     "send",
+						State:      operations.Uncertain,
+						RepeatKey:  "same-key",
+					},
+				}
+				answer := ToolResult{Metadata: map[string]json.RawMessage{"is_error": []byte("true")}}
+				call.observeBackend(answer, failure)
+				_, err := call.finish(t.Context(), answer, failure)
+				if !errors.Is(err, operations.ErrUncertain) {
+					t.Fatalf("retry %q error = %v", approval, err)
+				}
+				if approval != "" {
+					if status, _ := approvalExecutionFailure(err); status != ApprovalUncertain {
+						t.Fatalf("retry approval = %s", status)
+					}
+				} else if recorder.receipt.State != operations.Uncertain {
+					t.Fatalf("retry state = %s", recorder.receipt.State)
+				}
+			}
+		}
+	})
 	rejected := NewToolError(ErrorCodeConflict, "send", "recipient blocked", ErrToolConflict)
 	partial := NewToolError(ErrorCodeBackendFailed, "send", "archive failed", ErrToolBackendFailed).
 		WithPartialResult(ToolResult{Structured: json.RawMessage(`{"sent":true,"password":"secret-value"}`)})

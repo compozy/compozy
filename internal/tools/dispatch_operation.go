@@ -343,7 +343,9 @@ func (e *approvalOutcomeError) Unwrap() error { return e.error }
 func (c *operationCall) effectState(semantic bool, err error, data json.RawMessage) operations.State {
 	switch {
 	case semantic, !c.answered && definiteOperationFailure(cmp.Or(c.backendErr, err)):
-		if operations.PartialEffect(data) {
+		// A definite retry failure says nothing about the first send. Keep its
+		// operation and repeat key until a receipt or the person settles it.
+		if c.op.State == operations.Uncertain || operations.PartialEffect(data) {
 			return operations.Uncertain
 		}
 		return operations.Failed
