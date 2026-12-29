@@ -48,7 +48,7 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			req := WaitRequest{SessionID: session.ID, Until: tc.until, Timeout: time.Minute}
 			var setupWait <-chan waitCallResult
 			dispatcher.dispatchTurnStartFn = func(ctx context.Context, payload hookspkg.TurnStartPayload) (hookspkg.TurnStartPayload, error) {
-				assertWaitPromptActivity(t, ctx, h.manager, session, false)
+				assertWaitPromptActivity(ctx, t, h.manager, session, false)
 				setupWait = startBadgeWait(t, h.manager, req)
 				awaitWaitTimerCount(t, clock, 1)
 				if tc.reject {
@@ -87,7 +87,7 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Prompt() error = %v", err)
 			}
-			assertWaitPromptActivity(t, t.Context(), h.manager, session, true)
+			assertWaitPromptActivity(t.Context(), t, h.manager, session, true)
 			activeWait := startBadgeWait(t, h.manager, req)
 			awaitWaitTimerCount(t, clock, 2)
 			source <- acp.AgentEvent{Type: acp.EventTypeDone, StopReason: "end_turn"}
@@ -97,7 +97,7 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("turn did not reach the end hook")
 			}
-			assertWaitPromptActivity(t, t.Context(), h.manager, session, false)
+			assertWaitPromptActivity(t.Context(), t, h.manager, session, false)
 			endWait := startBadgeWait(t, h.manager, req)
 			awaitWaitTimerCount(t, clock, 3)
 			unblockEnd()
@@ -153,7 +153,7 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			t.Fatal("turn cancellation did not reach the receipt hook")
 		}
 		collectEvents(t, output)
-		assertWaitPromptActivity(t, t.Context(), h.manager, session, false)
+		assertWaitPromptActivity(t.Context(), t, h.manager, session, false)
 		result := startBadgeWait(t, h.manager, WaitRequest{
 			SessionID: session.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute,
 		})
@@ -164,8 +164,8 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 }
 
 func assertWaitPromptActivity(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	manager *Manager,
 	session *Session,
 	wantActivity bool,
