@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -227,7 +226,7 @@ func verifyPartialContent(
 }
 
 func partialBlobDigest(ctx context.Context, src io.Reader, size int64, oidLength int, buffer []byte) (string, error) {
-	var digest hash.Hash = sha256.New()
+	digest := sha256.New()
 	if oidLength == 40 {
 		digest = sha1.New() // #nosec G401 -- Git blob identity.
 	}
