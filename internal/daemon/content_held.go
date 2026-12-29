@@ -24,14 +24,12 @@ func contentHeldObserver(state *bootState, repo *globaldb.InstanceRepo) func(con
 			return
 		}
 		_, err = lifecycle.DispatchAgentInstance(ctx, hooks.AgentInstancePayload{
-			PayloadBase: hooks.PayloadBase{Event: hooks.HookAgentInstanceContentHeld, Timestamp: item.CreatedAt},
-			SessionContext: hooks.SessionContext{
-				ProfileID:   instance.ProfileID,
-				WorkspaceID: instance.WorkspaceID,
-				SessionID:   instance.MainSessionID,
-				AgentName:   instance.AgentName,
-				State:       item.State,
-			},
+			Event: hooks.HookAgentInstanceContentHeld, Timestamp: item.CreatedAt,
+			ProfileID:     instance.ProfileID,
+			WorkspaceID:   instance.WorkspaceID,
+			SessionID:     instance.MainSessionID,
+			AgentName:     instance.AgentName,
+			State:         item.State,
 			InstanceID:    instance.ID,
 			MainSessionID: instance.MainSessionID,
 			ContentID:     item.ID,

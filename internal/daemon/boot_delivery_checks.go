@@ -17,23 +17,19 @@ func (d *Daemon) bindDeliveryChecks(state *bootState, manager *session.Manager, 
 		Runner:  state.backgroundModel,
 		Enabled: func() bool { return state.currentConfig().Agents.AlwaysOn.DeliveryCheck },
 		Timeout: func() time.Duration { return state.currentConfig().Agents.AlwaysOn.TriageTimeout },
-		Publish: func(ctx context.Context, main store.DeliveryMain, id session.PromptRunIdentity, check store.DeliveryCheck) error {
+		Publish: func(
+			ctx context.Context, main store.DeliveryMain, id session.PromptRunIdentity, check store.DeliveryCheck,
+		) error {
 			var hookErr error
 			if state.hookDispatcher != nil {
 				_, hookErr = state.hookDispatcher.DispatchTurnDeliveryChecked(ctx, hookspkg.TurnDeliveryCheckedPayload{
-					TurnPayload: hookspkg.TurnPayload{
-						PayloadBase: hookspkg.PayloadBase{
-							Event:     hookspkg.HookTurnDeliveryChecked,
-							Timestamp: d.now(),
-						},
-						SessionContext: hookspkg.SessionContext{
-							SessionID:   id.SessionID,
-							WorkspaceID: main.WorkspaceID,
-							ProfileID:   main.ProfileID,
-						},
-						TurnContext: hookspkg.TurnContext{TurnID: id.TurnID},
-					},
-					RequestID: check.RequestID, OriginSessionID: check.OriginSessionID, DeliveryState: check.State,
+					Event:       hookspkg.HookTurnDeliveryChecked,
+					Timestamp:   d.now(),
+					SessionID:   id.SessionID,
+					WorkspaceID: main.WorkspaceID,
+					ProfileID:   main.ProfileID,
+					TurnID:      id.TurnID,
+					RequestID:   check.RequestID, OriginSessionID: check.OriginSessionID, DeliveryState: check.State,
 				})
 			}
 			report, err := deliveryReport(check)

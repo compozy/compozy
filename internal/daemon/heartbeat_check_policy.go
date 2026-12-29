@@ -21,17 +21,7 @@ func resolveInstanceCheckPolicy(
 	target *heartbeat.CheckTarget,
 ) error {
 	instance := target.Instance
-	var workspace workspacepkg.ResolvedWorkspace
-	var err error
-	if instance.WorkspaceID == "" {
-		workspace, err = definitions.workspaces.ResolveUser(ctx, instance.ProfileID)
-	} else {
-		name, nameErr := definitions.profiles.ProfileName(ctx, instance.ProfileID)
-		if nameErr != nil {
-			return nameErr
-		}
-		workspace, err = definitions.workspaces.ResolveForProfile(ctx, instance.WorkspaceID, name)
-	}
+	workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
 	if err != nil {
 		return err
 	}

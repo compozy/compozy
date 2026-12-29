@@ -216,13 +216,13 @@ func reviewTargetSource(
 	if err != nil {
 		return daemonUnknownValue
 	}
-	for i := len(events) - 1; i >= 0; i-- {
+	for _, entry := range slices.Backward(events) {
 		var event struct {
 			ID     string                 `json:"canonical_tool_id"`
 			Result *transcript.ToolResult `json:"tool_result"`
 			Failed bool                   `json:"tool_error"`
 		}
-		if json.Unmarshal([]byte(events[i].Content), &event) != nil || event.ID == "" || event.Result == nil ||
+		if json.Unmarshal([]byte(entry.Content), &event) != nil || event.ID == "" || event.Result == nil ||
 			event.Failed ||
 			event.Result.Error != "" {
 			continue

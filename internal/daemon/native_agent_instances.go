@@ -43,7 +43,9 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDOperationList, toolspkg.ToolIDOperationResolve} {
 		bindings[id] = nativeToolBinding{call: n.operationCall, availability: available}
 	}
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDFollowUpList, toolspkg.ToolIDFollowUpAdd, toolspkg.ToolIDFollowUpUpdate} {
+	for _, id := range []toolspkg.ToolID{
+		toolspkg.ToolIDFollowUpList, toolspkg.ToolIDFollowUpAdd, toolspkg.ToolIDFollowUpUpdate,
+	} {
 		bindings[id] = nativeToolBinding{call: n.followUpCall, availability: available}
 	}
 	for _, id := range []toolspkg.ToolID{
@@ -226,28 +228,8 @@ func executeNativeInstanceAction(
 		err = api.Service.Archive(ctx, instance.ID)
 	case "ensure_main":
 		instance, err = api.Service.EnsureMain(ctx, instance.ID)
-	case nativeInstanceActionDecisions:
-		result, readErr := api.Decisions(ctx, instance.ID, input.Since, input.Cursor, input.Limit, false)
-		if readErr != nil {
-			return toolspkg.ToolResult{}, readErr
-		}
-		return structuredResult(result, "Action decisions")
-	case nativeInstanceActionAlwaysAsk:
-		result, readErr := api.AlwaysAsk(ctx, instance.ID)
-		if readErr != nil {
-			return toolspkg.ToolResult{}, readErr
-		}
-		return structuredResult(result, "Always-ask rules")
-	case nativeInstanceActionProposalKinds:
-		result, readErr := api.ProposalKinds(ctx, instance.ID)
-		if readErr != nil {
-			return toolspkg.ToolResult{}, readErr
-		}
-		return structuredResult(result, "Proposal kinds")
-	case nativeInstanceActionReports:
-		return nativeInstanceReports(ctx, api, instance.ID, input)
 	default:
-		return toolspkg.ToolResult{}, errors.New("unsupported instance operation")
+		return nativeInstanceReportAction(ctx, api, instance.ID, input, action)
 	}
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -257,6 +239,35 @@ func executeNativeInstanceAction(
 		return toolspkg.ToolResult{}, err
 	}
 	return agentInstanceRecordViews.result(view, payload)
+}
+
+func nativeInstanceReportAction(
+	ctx context.Context, api *core.AgentInstanceAPI, id string, input nativeInstanceInput, action string,
+) (toolspkg.ToolResult, error) {
+	switch action {
+	case nativeInstanceActionDecisions:
+		result, readErr := api.Decisions(ctx, id, input.Since, input.Cursor, input.Limit, false)
+		if readErr != nil {
+			return toolspkg.ToolResult{}, readErr
+		}
+		return structuredResult(result, "Action decisions")
+	case nativeInstanceActionAlwaysAsk:
+		result, readErr := api.AlwaysAsk(ctx, id)
+		if readErr != nil {
+			return toolspkg.ToolResult{}, readErr
+		}
+		return structuredResult(result, "Always-ask rules")
+	case nativeInstanceActionProposalKinds:
+		result, readErr := api.ProposalKinds(ctx, id)
+		if readErr != nil {
+			return toolspkg.ToolResult{}, readErr
+		}
+		return structuredResult(result, "Proposal kinds")
+	case nativeInstanceActionReports:
+		return nativeInstanceReports(ctx, api, id, input)
+	default:
+		return toolspkg.ToolResult{}, errors.New("unsupported instance operation")
+	}
 }
 
 func nativeInstanceReports(

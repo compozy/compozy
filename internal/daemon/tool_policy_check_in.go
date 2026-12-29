@@ -82,17 +82,7 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 			return err
 		}
 	}
-	if owner, ok := r.sessions.(interface {
-		FollowUpReads(string) *heartbeat.FollowUpReads
-	}); ok {
-		if reads := owner.FollowUpReads(info.ID); reads != nil {
-			policy.RequiredReads = append(policy.RequiredReads, reads.Rules...)
-			policy.ObserveRead = reads.Observe
-			policy.AuthorityApproved = false
-			policy.AllowWrites = nil
-			policy.MaxWriteCalls = 0
-		}
-	}
+	r.applyFollowUpReads(policy, info.ID)
 	if !policy.AllowsApprovedWrites() {
 		policy.AllowWrites = nil
 		policy.MaxWriteCalls = 0
@@ -102,6 +92,20 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 		build.mismatch.Store(true)
 	}
 	return r.bindMainCheckInCeiling(ctx, policy, instance.MainSessionID, scope)
+}
+
+func (r *nativeToolPolicyResolver) applyFollowUpReads(policy *toolspkg.CheckInPolicy, sessionID string) {
+	if owner, ok := r.sessions.(interface {
+		FollowUpReads(string) *heartbeat.FollowUpReads
+	}); ok {
+		if reads := owner.FollowUpReads(sessionID); reads != nil {
+			policy.RequiredReads = append(policy.RequiredReads, reads.Rules...)
+			policy.ObserveRead = reads.Observe
+			policy.AuthorityApproved = false
+			policy.AllowWrites = nil
+			policy.MaxWriteCalls = 0
+		}
+	}
 }
 
 func (r *nativeToolPolicyResolver) applyCheckInAuthority(

@@ -179,6 +179,13 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 	if err := json.Unmarshal(response.JSON, &proposals); err != nil {
 		return errors.Join(backgroundmodel.ErrInvalidResponse, err)
 	}
+	return w.applyMemoryProposals(ctx, owner, now, turns, proposals.Notes)
+}
+
+func (w *memoryUpkeep) applyMemoryProposals(
+	ctx context.Context, owner memoryOwner, now time.Time, turns []memoryTurn, notes []agentmemory.Learning,
+) error {
+	key := owner.key
 	// A process can stop after writing a note but before saving the batch cursor.
 	// Match the original evidence even if the model changes the wording on replay.
 	origins, err := w.repo.MemoryOrigins(key)
@@ -191,7 +198,7 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 		seen[evidence{source.SessionID, source.TurnID, source.Quote}] = true
 	}
 	var failures []error
-	for _, proposal := range proposals.Notes {
+	for _, proposal := range notes {
 		if proposal.Action == memoryProposalNone {
 			continue
 		}

@@ -60,7 +60,7 @@ func publishPermissionReview(ctx context.Context, state *bootState, d agentinsta
 		return
 	}
 	err = state.hookDispatcher.DispatchPermissionReviewed(ctx, hooks.PermissionReviewedPayload{
-		PayloadBase:    hooks.PayloadBase{Event: hooks.HookPermissionReviewed, Timestamp: d.CreatedAt},
+		Event: hooks.HookPermissionReviewed, Timestamp: d.CreatedAt,
 		SessionContext: hookSessionInfoContext(info), DecisionID: d.ID, InstanceID: d.InstanceID,
 		ToolID: d.ToolID, Verdict: d.Verdict, Risk: d.Risk, Reason: d.Reason, Model: d.Model, Summary: d.Summary,
 	})

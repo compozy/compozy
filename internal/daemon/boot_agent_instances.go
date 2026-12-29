@@ -37,59 +37,15 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	if !ok {
 		return errors.New("daemon: instance repositories unavailable")
 	}
-	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
+	if err := configureInstanceLimits(ctx, state, provider); err != nil {
 		return err
-	}
-	if global, ok := state.registry.(interface {
-		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
-	}); ok {
-		cfg := state.currentConfig().Agents.AlwaysOn
-		if err := global.SetGlobalMonthlyBudget(
-			ctx,
-			agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit},
-		); err != nil {
-			return err
-		}
 	}
 	repo := provider.Instances()
 	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
 	definitions := d.bootInstanceDefinitions(state, manager)
 	prepare := backgroundModelPreparation(state, definitions, provider)
 	state.backgroundModel = backgroundmodel.New(prepare)
-	admission := instanceServiceAdmission(definitions, repo, manager, state)
-	mainSessions := instanceMainSessions{sessions: manager, attempts: repo, workAdmission: &d.admission}
-	service, err := agentinstance.NewService(
-		agentinstance.WithStore(repo),
-		agentinstance.WithAdmission(admission),
-		agentinstance.WithResumeCommit(instanceBudgetResumeCommit(state, repo)),
-		agentinstance.WithMainSessionRotator(&instanceMainRotator{
-			sessions:   manager,
-			store:      repo,
-			monitors:   state.sessionMonitors,
-			starter:    mainSessions,
-			reports:    provider.InstanceReports(),
-			now:        d.now,
-			retryDelay: state.cfg.Agents.Heartbeat.DefaultInterval,
-			changed: func(instance agentinstance.Instance) {
-				manager.RecoverDeliveryChecks()
-				state.notifyApprovalWake()
-				state.standingContext.forgetRosters()
-				manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
-			},
-		}),
-		agentinstance.WithMainSessions(mainSessions),
-		agentinstance.WithActiveLimit(state.cfg.Agents.AlwaysOn.MaxActiveInstances),
-		agentinstance.WithClock(d.now),
-		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
-			manager.RecoverDeliveryChecks()
-			state.notifyApprovalWake()
-			state.standingContext.forgetRosters()
-			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
-			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
-		}),
-		agentinstance.WithLifecycleHooks(newInstanceLifecycleHooks(state.hookDispatcher, definitions)),
-		agentinstance.WithStateEffects(instanceStateEffects(state, repo)),
-	)
+	service, err := d.newInstanceService(state, manager, provider, repo, definitions)
 	if err != nil {
 		return fmt.Errorf("daemon: create instance service: %w", err)
 	}
@@ -141,6 +97,64 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	reconcileSkillInstalls(ctx, state, definitions)
 	state.deps.AgentInstances = state.agentInstances
 	return nil
+}
+
+func configureInstanceLimits(ctx context.Context, state *bootState, provider instanceRepositoryProvider) error {
+	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
+		return err
+	}
+	if global, ok := state.registry.(interface {
+		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
+	}); ok {
+		cfg := state.currentConfig().Agents.AlwaysOn
+		if err := global.SetGlobalMonthlyBudget(
+			ctx,
+			agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit},
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Daemon) newInstanceService(
+	state *bootState, manager *session.Manager, provider instanceRepositoryProvider,
+	repo *globaldb.InstanceRepo, definitions instanceDefinitions,
+) (*agentinstance.Service, error) {
+	admission := instanceServiceAdmission(definitions, repo, manager, state)
+	mainSessions := instanceMainSessions{sessions: manager, attempts: repo, workAdmission: &d.admission}
+	return agentinstance.NewService(
+		agentinstance.WithStore(repo),
+		agentinstance.WithAdmission(admission),
+		agentinstance.WithResumeCommit(instanceBudgetResumeCommit(state, repo)),
+		agentinstance.WithMainSessionRotator(&instanceMainRotator{
+			sessions:   manager,
+			store:      repo,
+			monitors:   state.sessionMonitors,
+			starter:    mainSessions,
+			reports:    provider.InstanceReports(),
+			now:        d.now,
+			retryDelay: state.cfg.Agents.Heartbeat.DefaultInterval,
+			changed: func(instance agentinstance.Instance) {
+				manager.RecoverDeliveryChecks()
+				state.notifyApprovalWake()
+				state.standingContext.forgetRosters()
+				manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+			},
+		}),
+		agentinstance.WithMainSessions(mainSessions),
+		agentinstance.WithActiveLimit(state.cfg.Agents.AlwaysOn.MaxActiveInstances),
+		agentinstance.WithClock(d.now),
+		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
+			manager.RecoverDeliveryChecks()
+			state.notifyApprovalWake()
+			state.standingContext.forgetRosters()
+			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
+			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+		}),
+		agentinstance.WithLifecycleHooks(newInstanceLifecycleHooks(state.hookDispatcher, definitions)),
+		agentinstance.WithStateEffects(instanceStateEffects(state, repo)),
+	)
 }
 
 func (d *Daemon) bootInstanceDefinitions(state *bootState, manager *session.Manager) instanceDefinitions {

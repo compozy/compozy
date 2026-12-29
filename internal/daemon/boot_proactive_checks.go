@@ -79,6 +79,15 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	}
 	bindInstanceReportActions(state, environment, provider)
 
+	if err := bindProactiveChecks(ctx, state, service); err != nil {
+		return err
+	}
+	cleanup.add(service.Shutdown)
+	startMemoryUpkeep(ctx, state, cleanup, environment, records)
+	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
+}
+
+func bindProactiveChecks(ctx context.Context, state *bootState, service *heartbeat.CheckService) error {
 	service.SetPickHandler(func(ctx context.Context, picks []agentinstance.Pick) error {
 		return state.agentInstances.AfterPicks(ctx, picks[0].InstanceID, picks)
 	})
@@ -94,9 +103,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	state.agentInstances.CheckSettings = service
 	bindCheckConfigRecovery(state, service)
 	state.setProactiveChecks(service)
-	cleanup.add(service.Shutdown)
-	startMemoryUpkeep(ctx, state, cleanup, environment, records)
-	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
+	return nil
 }
 
 func newInstanceTriageDispatcher(

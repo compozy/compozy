@@ -146,26 +146,7 @@ func (n *daemonNativeTools) agentMemoryCall(
 				errors.New("specify a query or a memory document"),
 			)
 		}
-		var results []agentmemory.SearchResult
-		results, err = n.deps.AgentMemory.Search(key, input.Query)
-		if err == nil && input.IncludeSessions {
-			var matches []agentmemory.SearchResult
-			matches, err = core.SearchAgentMemorySessions(
-				ctx,
-				n.deps.Sessions,
-				n.deps.WorkspaceAccess,
-				workspaceaccess.ActorRef{
-					Kind:        workspaceaccess.ActorAgentSession,
-					SessionID:   scope.SessionID,
-					WorkspaceID: scope.WorkspaceID,
-					AgentName:   scope.AgentName,
-				},
-				key.ProfileID,
-				input.Query,
-			)
-			results = append(results, matches...)
-		}
-		result = map[string]any{"results": results}
+		result, err = n.searchAgentMemory(ctx, scope, key, input)
 	default:
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("unknown agent memory operation"))
 	}
@@ -184,6 +165,30 @@ func (n *daemonNativeTools) agentMemoryCall(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	return structuredResult(result, "Agent memory operation completed.")
+}
+
+func (n *daemonNativeTools) searchAgentMemory(
+	ctx context.Context, scope toolspkg.Scope, key agentmemory.Key, input nativeAgentMemoryInput,
+) (any, error) {
+	results, err := n.deps.AgentMemory.Search(key, input.Query)
+	if err == nil && input.IncludeSessions {
+		var matches []agentmemory.SearchResult
+		matches, err = core.SearchAgentMemorySessions(
+			ctx,
+			n.deps.Sessions,
+			n.deps.WorkspaceAccess,
+			workspaceaccess.ActorRef{
+				Kind:        workspaceaccess.ActorAgentSession,
+				SessionID:   scope.SessionID,
+				WorkspaceID: scope.WorkspaceID,
+				AgentName:   scope.AgentName,
+			},
+			key.ProfileID,
+			input.Query,
+		)
+		results = append(results, matches...)
+	}
+	return map[string]any{"results": results}, err
 }
 
 func (n *daemonNativeTools) nativeMemoryDocument(key agentmemory.Key, document string) (any, error) {

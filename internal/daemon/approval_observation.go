@@ -38,7 +38,7 @@ func heldActionObserver(state *bootState) func(context.Context, tools.ApprovalSt
 			}
 		}
 		err := state.hookDispatcher.DispatchApprovalObservation(ctx, hooks.ApprovalObservationPayload{
-			PayloadBase:    hooks.PayloadBase{Event: event, Timestamp: at},
+			Event: event, Timestamp: at,
 			SessionContext: session, ApprovalID: status.ApprovalID, InstanceID: status.InstanceID,
 			ToolID: string(status.Target.ToolID), Origin: string(status.Origin),
 			ApprovalStatus: string(status.ApprovalStatus), ExecutionStatus: string(status.ExecutionStatus),

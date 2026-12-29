@@ -32,7 +32,9 @@ type hostedApprovalTarget struct {
 	CallerWorkspace string           `json:"caller_workspace"`
 }
 
-type holdHostedFunc func(context.Context, tools.Scope, *tools.CallRequest, tools.Descriptor, agentinstance.ActionDecision) (bool, error)
+type holdHostedFunc func(
+	context.Context, tools.Scope, *tools.CallRequest, tools.Descriptor, agentinstance.ActionDecision,
+) (bool, error)
 
 func (s *bootState) holdHostedApproval(
 	ctx context.Context,

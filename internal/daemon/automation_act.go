@@ -204,8 +204,8 @@ func (r *automationActRuntime) AdmitAct(ctx context.Context, job automation.Job,
 }
 
 func (r *automationActRuntime) EndAct(ctx context.Context, run automation.Run) error {
-	mainID, _ := run.Metadata["act_main_session"].(string)
-	if mainID == "" || run.SessionID == mainID {
+	mainID, ok := run.Metadata["act_main_session"].(string)
+	if !ok || mainID == "" || run.SessionID == mainID {
 		return nil
 	}
 	cause := session.CauseCompleted

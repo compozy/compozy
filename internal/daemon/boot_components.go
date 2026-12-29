@@ -135,31 +135,7 @@ func (d *Daemon) servingBootSteps(
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
 				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					blocked, watermarks := resumeFilter, state.sessionWatermarks
-					state.sessionWatermarks = nil
-					if blocked == nil {
-						state.logger.WarnContext(
-							ctx,
-							"Skipped interrupted session resume because checkpoint recovery did not finish",
-						)
-						return ctx.Err()
-					}
-					if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks); err != nil {
-						return err
-					}
-					if manager, ok := state.sessions.(*session.Manager); ok {
-						manager.RecoverDeliveryChecks()
-					}
-					// The deferred queue continues after a failed step. Only a successful resume enables wakes.
-					if state.browser != nil {
-						state.browser.sessionRecovery.Store(blocked)
-					}
-					enableCredentialWakes(state, blocked)
-					state.enableApprovalWakes()
-					if recovery, ok := state.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
-						return recovery.RecoverActRuns(ctx)
-					}
-					return nil
+					return resumeBootSessions(ctx, state, resumeFilter)
 				})
 			},
 		},
@@ -181,6 +157,34 @@ func (d *Daemon) servingBootSteps(
 			run: func() error { return d.bootSessionLaterReturns(ctx, state, cleanup) },
 		},
 	}
+}
+
+func resumeBootSessions(ctx context.Context, state *bootState, blocked *session.CheckpointResumeFilter) error {
+	watermarks := state.sessionWatermarks
+	state.sessionWatermarks = nil
+	if blocked == nil {
+		state.logger.WarnContext(
+			ctx,
+			"Skipped interrupted session resume because checkpoint recovery did not finish",
+		)
+		return ctx.Err()
+	}
+	if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks); err != nil {
+		return err
+	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.RecoverDeliveryChecks()
+	}
+	// The deferred queue continues after a failed step. Only a successful resume enables wakes.
+	if state.browser != nil {
+		state.browser.sessionRecovery.Store(blocked)
+	}
+	enableCredentialWakes(state, blocked)
+	state.enableApprovalWakes()
+	if recovery, ok := state.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
+		return recovery.RecoverActRuns(ctx)
+	}
+	return nil
 }
 
 func reconcileBootDailyBudgetReceipts(ctx context.Context, state *bootState) error {

@@ -113,7 +113,7 @@ func measureFollowUps(t *testing.T, route extractionScoreRoute) (followUpScore, 
 	})
 	repo := db.Instances()
 	records := followups.NewService(repo)
-	for i, c := range followUpConversations {
+	for i, c := range &followUpConversations {
 		index := i + 1
 		instance, created, err := repo.AdmitCreate(ctx, agentinstance.Instance{
 			AgentName: fmt.Sprintf("score-%02d", index), ProfileID: store.DefaultProfileID,

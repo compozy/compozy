@@ -31,7 +31,10 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 	if !ok {
 		return nil
 	}
-	return func(ctx context.Context, scope tools.Scope, descriptor tools.Descriptor, input json.RawMessage, outcome, reason, approval string) error {
+	return func(
+		ctx context.Context, scope tools.Scope, descriptor tools.Descriptor, input json.RawMessage,
+		outcome, reason, approval string,
+	) error {
 		active, ok := sessions.Get(scope.SessionID)
 		if !ok || active.CurrentTurnSource() != session.TurnSourceSynthetic {
 			return nil

@@ -11,6 +11,13 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+type nativeOperationInput struct {
+	followUpTarget
+	State       string `json:"state"`
+	OperationID string `json:"operation_id"`
+	Sent        *bool  `json:"sent"`
+}
+
 func (n *daemonNativeTools) operationCall(
 	ctx context.Context,
 	scope tools.Scope,
@@ -20,12 +27,7 @@ func (n *daemonNativeTools) operationCall(
 	if api == nil || api.Operations == nil {
 		return result, nativeUnavailableError(req.ToolID, "Operations are unavailable.")
 	}
-	var input struct {
-		followUpTarget
-		State       string `json:"state"`
-		OperationID string `json:"operation_id"`
-		Sent        *bool  `json:"sent"`
-	}
+	var input nativeOperationInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return result, err
 	}
@@ -55,23 +57,24 @@ func (n *daemonNativeTools) operationCall(
 		return result, err
 	}
 	if target.ID == "" && target.Agent == "" {
-		return result, nativeCommandInvalidInputError(req.ToolID, "Specify an agent or instance ID.")
+		return result, nativeCommandInvalidInputError(req.ToolID, missingInstanceTargetMessage)
 	}
-	query, err := n.nativeInstanceQuery(ctx, scope, &target, actor, action)
+	instance, err := n.authorizedInstanceTarget(ctx, api, scope, actor, target, action)
 	if err != nil {
 		return result, err
 	}
-	instance, err := nativeInstanceTarget(ctx, api, actor, target.ID, query)
-	if err != nil {
-		return result, err
-	}
-	if err := n.authorizeNativeInstanceAction(ctx, api, scope, actor, instance, target, action); err != nil {
-		return result, err
-	}
+	return executeNativeOperation(ctx, api, scope, req.ToolID, action, instance.ID, input)
+}
+
+func executeNativeOperation(
+	ctx context.Context, api *core.AgentInstanceAPI, scope tools.Scope, toolID tools.ToolID, action, instanceID string,
+	input nativeOperationInput,
+) (tools.ToolResult, error) {
+	var result tools.ToolResult
 	if action == nativeInstanceActionReports {
-		out, err := api.ListOperations(ctx, instance.ID, input.State)
+		out, err := api.ListOperations(ctx, instanceID, input.State)
 		if errors.Is(err, core.ErrOperationState) {
-			return result, nativeInputError(req.ToolID, err)
+			return result, nativeInputError(toolID, err)
 		}
 		if err != nil {
 			return result, err
@@ -79,13 +82,13 @@ func (n *daemonNativeTools) operationCall(
 		return structuredResult(out, "External actions")
 	}
 	out, err := api.ResolveOperation(ctx, input.OperationID, operations.Proof{
-		InstanceID: instance.ID, SessionID: scope.SessionID, Person: scope.HumanOperator(), Sent: *input.Sent,
+		InstanceID: instanceID, SessionID: scope.SessionID, Person: scope.HumanOperator(), Sent: *input.Sent,
 	})
 	switch {
 	case errors.Is(err, operations.ErrProofRequired):
 		denied := tools.NewToolError(
 			tools.ErrorCodeOperationProofRequired,
-			req.ToolID,
+			toolID,
 			"Read the matching result from the same account or ask the operator.",
 			err,
 		)

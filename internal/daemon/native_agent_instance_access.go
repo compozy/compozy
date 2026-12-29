@@ -250,7 +250,8 @@ func nativeInstanceReadOnly(verb, action string) bool {
 func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (string, error) {
 	switch {
 	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
-		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk || action == nativeInstanceActionCheckIns:
+		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
+		action == nativeInstanceActionCheckIns:
 		return nativeInstanceActionReports, nil
 	case action == "checks":
 		if input.Enabled == nil {

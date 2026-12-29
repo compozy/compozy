@@ -120,8 +120,8 @@ func suggestFromCatalog(
 		return err
 	}
 	pending := 0
-	for _, item := range existing {
-		if item.Status == automation.SuggestionStatusPending {
+	for i := range existing {
+		if existing[i].Status == automation.SuggestionStatusPending {
 			pending++
 		}
 	}

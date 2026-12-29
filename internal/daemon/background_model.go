@@ -53,19 +53,7 @@ func backgroundModelPreparation(
 		if req.Role == backgroundmodel.RoleActionReview {
 			role, spawn = cfg.Roles.ActionReview, session.SpawnRoleActionReview
 		}
-		choice, err := backgroundmodel.Select(backgroundmodel.Selection{
-			Role:     role,
-			Provider: base.Provider,
-			Model:    base.Model,
-			Catalog: backgroundmodel.ListForAgent(
-				ctx,
-				state.deps.ModelCatalog,
-				cfg,
-				base,
-				instance.ProfileID,
-				instance.WorkspaceID,
-			),
-		})
+		choice, err := selectBackgroundModel(ctx, state, cfg, role, base, &instance)
 		if err != nil {
 			return backgroundmodel.Invocation{}, err
 		}
@@ -104,6 +92,25 @@ func backgroundModelPreparation(
 			},
 		}, nil
 	}
+}
+
+func selectBackgroundModel(
+	ctx context.Context, state *bootState, cfg *config.Config, role config.RoleConfig, base config.ResolvedAgent,
+	instance *agentinstance.Instance,
+) (backgroundmodel.Choice, error) {
+	return backgroundmodel.Select(backgroundmodel.Selection{
+		Role:     role,
+		Provider: base.Provider,
+		Model:    base.Model,
+		Catalog: backgroundmodel.ListForAgent(
+			ctx,
+			state.deps.ModelCatalog,
+			cfg,
+			base,
+			instance.ProfileID,
+			instance.WorkspaceID,
+		),
+	})
 }
 
 func backgroundOwner(

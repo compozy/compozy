@@ -17,7 +17,10 @@ func (d *Daemon) nativeToolsDeps(
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
 		HeldApprovals: func() toolspkg.HeldApprovalCoordinator {
-			c, _ := state.approvalCoordinator.(toolspkg.HeldApprovalCoordinator)
+			c, ok := state.approvalCoordinator.(toolspkg.HeldApprovalCoordinator)
+			if !ok {
+				return nil
+			}
 			return c
 		},
 		actionAuthors:           &state.actionAuthors,

@@ -27,7 +27,7 @@ type boundReviewer interface {
 type daemonActionGate struct {
 	observer      *actionContent
 	providerHolds atomic.Pointer[providerHolds]
-	content       func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (suspicious, knownURL bool, err error)
+	content       func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (bool, bool, error)
 	collect       func(context.Context, *session.Info, *actiongate.Call)
 	reviewer      boundReviewer
 	status        func(context.Context, string) (*session.Info, error)

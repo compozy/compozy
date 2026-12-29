@@ -6,9 +6,13 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/followups"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+const missingInstanceTargetMessage = "Specify an agent or instance ID."
 
 type followUpTarget struct {
 	InstanceID string `json:"instance_id"`
@@ -72,28 +76,14 @@ func (n *daemonNativeTools) followUpCall(
 		return result, err
 	}
 	if input.ID == "" && input.Agent == "" {
-		return result, nativeInputError(req.ToolID, errors.New("Specify an agent or instance ID."))
+		return result, nativeInputError(req.ToolID, errors.New(missingInstanceTargetMessage))
 	}
-	query, err := n.nativeInstanceQuery(ctx, scope, &input, actor, action)
+	instance, err := n.authorizedInstanceTarget(ctx, api, scope, actor, input, action)
 	if err != nil {
-		return result, err
-	}
-	instance, err := nativeInstanceTarget(ctx, api, actor, input.ID, query)
-	if err != nil {
-		return result, err
-	}
-	if err := n.authorizeNativeInstanceAction(ctx, api, scope, actor, instance, input, action); err != nil {
 		return result, err
 	}
 	if req.ToolID == toolspkg.ToolIDFollowUpList {
-		rows, err := api.FollowUps.List(ctx, followups.Filter{InstanceID: instance.ID, State: list.State})
-		if err != nil {
-			return result, err
-		}
-		if rows == nil {
-			rows = []followups.Item{}
-		}
-		return structuredResult(contract.FollowUpsResponse{FollowUps: rows}, "Follow-ups")
+		return listNativeFollowUps(ctx, api, instance.ID, list.State)
 	}
 	if instance.ArchivedAt != nil {
 		return result, agentinstance.ErrNotFound
@@ -104,13 +94,48 @@ func (n *daemonNativeTools) followUpCall(
 	} else {
 		item, err = api.FollowUps.Update(ctx, update.Input(instance.ID, update.FollowUpID, !scope.HumanOperator()))
 	}
+	return nativeFollowUpResult(req.ToolID, item, err)
+}
+
+func nativeFollowUpResult(toolID toolspkg.ToolID, item followups.Item, err error) (toolspkg.ToolResult, error) {
 	if errors.Is(err, followups.ErrForbidden) {
-		denied := toolspkg.NewToolError("person_only", req.ToolID, "Only the operator can dismiss a follow-up.", err)
+		denied := toolspkg.NewToolError("person_only", toolID, "Only the operator can dismiss a follow-up.", err)
 		denied.HTTPStatus, denied.PublicMessage = 403, denied.Message
-		return result, denied
+		return toolspkg.ToolResult{}, denied
 	}
 	if err != nil {
-		return result, err
+		return toolspkg.ToolResult{}, err
 	}
 	return structuredResult(contract.FollowUpResponse{FollowUp: item}, "Follow-up")
+}
+
+func listNativeFollowUps(
+	ctx context.Context, api *core.AgentInstanceAPI, instanceID, state string,
+) (toolspkg.ToolResult, error) {
+	rows, err := api.FollowUps.List(ctx, followups.Filter{InstanceID: instanceID, State: state})
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if rows == nil {
+		rows = []followups.Item{}
+	}
+	return structuredResult(contract.FollowUpsResponse{FollowUps: rows}, "Follow-ups")
+}
+
+func (n *daemonNativeTools) authorizedInstanceTarget(
+	ctx context.Context, api *core.AgentInstanceAPI, scope toolspkg.Scope, actor workspaceaccess.ActorRef,
+	input nativeInstanceInput, action string,
+) (agentinstance.Instance, error) {
+	query, err := n.nativeInstanceQuery(ctx, scope, &input, actor, action)
+	if err != nil {
+		return agentinstance.Instance{}, err
+	}
+	instance, err := nativeInstanceTarget(ctx, api, actor, input.ID, query)
+	if err != nil {
+		return agentinstance.Instance{}, err
+	}
+	if err := n.authorizeNativeInstanceAction(ctx, api, scope, actor, instance, input, action); err != nil {
+		return agentinstance.Instance{}, err
+	}
+	return instance, nil
 }
