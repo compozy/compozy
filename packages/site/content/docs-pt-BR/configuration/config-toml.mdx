@@ -42,6 +42,10 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[window_manager]`                                         | Padrões aplicados em tempo de execução às áreas de trabalho virtuais, abas, foco, layout, transições e atalhos.                    | novas janelas em abas, sem espaços entre janelas, uma divisão visível por vez em telas pequenas e histórico de 50 entradas                                            |
 | `[defaults]`                                               | Resolução do agente padrão e do runtime da sessão, incluindo provedor, modelo e nível de raciocínio.                               | `agent = "general"`, `provider = ""`                                                                                                                                  |
 | `[roles.auto_title]`                                       | Roteamento das sessões que geram títulos automáticos.                                                                              | ativado, herda o agente que fez a chamada                                                                                                                             |
+| `[roles.action_review]` | Analisa ações no modo de revisão automática. | Ativada, modelo automático |
+| `[roles.background]` | Seleciona o modelo para tarefas de rotina. | Ativada, modelo automático |
+| `[agents.always_on]` | Controla verificações, gastos e ações pendentes. | [Verificações proativas](#verificações-proativas) |
+| `[[tools.terminal.inspection]]` | Adiciona padrões de inspeção para comandos do terminal. | Nenhum padrão adicional |
 | `[limits]`                                                 | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem.                       | sem limite                                                                                                                                                            |
 | `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.10.0.                                                                     | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
@@ -281,6 +285,15 @@ reasoning_effort = "high"
 # Your IANA time zone. Agents show times in it and schedules inherit it.
 timezone = "America/Sao_Paulo"
 
+[roles.action_review]
+enabled = true
+# provider = "claude"
+# model = "claude-haiku-5-5"
+# reasoning_effort = "low"
+
+[roles.background]
+enabled = true
+
 [roles.auto_title]
 # Use a small model for the bounded automatic-title pass.
 enabled = true
@@ -386,6 +399,14 @@ enabled = true
 max_body_bytes = 32768
 # Compact /agent/context projection budget. Must be <= max_body_bytes.
 context_projection_bytes = 2048
+
+[agents.always_on]
+hold_timeout = "72h"
+delivery_check = true
+repeat_limit = 4
+monthly_usd_limit = 0
+monthly_token_limit = 0
+routine_suggestions = true
 
 [agents.heartbeat]
 # Disabling pauses wake decisions but keeps managed authoring available for repair.
@@ -1153,15 +1174,38 @@ Em Configurações → Geral → **Padrões de sessão**, edite esta seção do 
 
 ## `[roles.<role>]`
 
-`[roles]` é a lista fixa de funções que o daemon usa para encaminhar o trabalho em segundo plano. Ela não aceita extensões. `[roles.auto_title]` é a função ativa em segundo plano. As antigas tabelas `[roles.coordinator]` foram descontinuadas. O sistema as ignora e preserva o arquivo de configuração.
+O daemon aceita três funções. Ele ignora as antigas tabelas `[roles.coordinator]` e preserva o arquivo.
+As [sobreposições de workspace](/docs/workspaces/config-overlays) podem substituir campos individuais. As mudanças valem para as próximas chamadas, sem reiniciar o daemon.
 
-Os valores globais de `$COMPOZY_HOME/config.toml` se aplicam a todos os workspaces, exceto quando `.compozy/config.toml` do workspace selecionado os substitui.
+| Função | Padrão | Finalidade |
+| --- | --- | --- |
+| `auto_title` | Ativada | Gera o título da sessão no contexto da chamada. O prazo é de 60 segundos. |
+| `action_review` | Ativada | Analisa ações elegíveis na [revisão automática](/docs/sessions/permissions). Se você desativar essa função, essas ações exigem sua decisão. |
+| `background` | Ativada | Seleciona modelos para triagem, verificação de entrega, acompanhamentos, memória e sugestões de rotina. |
 
-| Função       | Padrão  | Resolução de `agent` vazio | Política adicional definida aqui |
-| ------------ | ------- | -------------------------- | -------------------------------- |
-| `auto_title` | ativada | contexto da chamada        | nenhum                           |
+### `[roles.action_review]` e `[roles.background]`
 
-A geração automática de títulos tem um prazo fixo de 60 segundos, sem opção de ajuste.
+Cada função aceita apenas estes quatro campos.
+
+| Campo | Padrão | Valor aceito |
+| --- | --- | --- |
+| `enabled` | `true` | `true` ou `false` |
+| `provider` | Vazio | Nome de um provedor configurado. O campo vazio mantém o provedor atual. |
+| `model` | Vazio | ID exato do modelo. O campo vazio ativa a seleção automática. |
+| `reasoning_effort` | Vazio | O campo vazio mantém o esforço. As opções incluem `low`, `medium` e `high`. Consulte a lista completa abaixo. |
+
+No mesmo provedor, o modelo explícito da função tem prioridade. Em seguida, a triagem consulta `[agents.heartbeat.triage_models]`.
+Depois, o daemon busca um modelo econômico disponível no catálogo da conta atual com preço de entrada menor.
+Se não puder confirmar um preço menor, mantém o modelo do agente.
+Se mudar de provedor, defina `model` para o novo provedor ou deixe que ele escolha o modelo padrão.
+
+Desativar `background` interrompe as chamadas de modelo dessa função. A triagem continua com o modelo configurado para ela ou o modelo do agente.
+A função `action_review` permanece independente.
+
+```sh
+compozy roles show action_review -o json
+compozy roles show background -o json
+```
 
 ### Campos de funções executadas em sessões
 
@@ -2571,6 +2615,8 @@ veem um texto genérico e dados de roteamento, mas não o texto criptografado. C
 ```toml
 [remote.push]
 enabled = true      # false: o computador não envia notificações a nenhum celular
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
 preview = "full"    # "full": título da sessão e pedido; "title": só o título da sessão; "none": sem texto
 ```
 
@@ -2587,11 +2633,14 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
   `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
   "CompozyOS: uma sessão precisa de você", sem o nome do computador.
 
+O prazo de cada lembrete começa quando a solicitação é aberta.
+O horário de silêncio adia os lembretes e permite o primeiro alerta. O intervalo pode atravessar a meia-noite.
+
 Nos alertas e lembretes do 1Password, `full` e `title` incluem apenas o nome do computador e o título da sessão.
 O celular mostra o texto da notificação no idioma do app. O ID do pedido nunca aparece na prévia.
 Nos três modos, o celular usa o ID do pedido nos dados de roteamento para abrir o cartão.
 
-As duas chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
+As quatro chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
 global. Uma mudança entra em vigor sem reiniciar o daemon.
 
 ```sh
@@ -2650,13 +2699,13 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                                                         |
 | `max_active_instances`     | `10`        | Positivo                                                                          |
 | `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                                                        |
-| `monthly_token_limit`      | `0`         | Limite mensal de tokens para todos os agentes do perfil. Zero desativa o limite.  |
-| `monthly_usd_limit`        | `0`         | Limite mensal em USD para todos os agentes do perfil. Zero desativa o limite.     |
-| `routine_suggestions`      | `true`      | Sugere agendamentos para pedidos repetidos. O operador cria o agendamento.        |
-| `delivery_check`           | `true`      | Verifica a entrega no fim do turno principal                                      |
-| `repeat_limit`             | `4`         | De 2 a 20. Use `0` para desativar                                                 |
-| `hold_timeout`             | `"72h"`     | Somente para novas ações pendentes. Solicitações abertas mantêm o prazo original. |
-| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                                                   |
+| `monthly_token_limit` | `0` | Inteiro não negativo. Todos os agentes do perfil compartilham esse limite de tokens. Zero desativa o limite. |
+| `monthly_usd_limit` | `0` | Valor finito e não negativo em USD para todos os agentes do perfil. Zero desativa o limite. |
+| `routine_suggestions` | `true` | Sugere agendamentos para pedidos repetidos. O operador decide se cria cada agendamento. |
+| `delivery_check` | `true` | Verifica se o turno principal entregou o resultado solicitado. |
+| `repeat_limit` | `4` | Recusa esta chamada consecutiva idêntica se os resultados anteriores forem iguais. Use de 2 a 20 ou `0` para desativar. |
+| `hold_timeout` | `"72h"` | Mínimo de `1ms`. Cada nova ação pendente recebe um prazo. Solicitações abertas mantêm o prazo original. |
+| `approval_timeout` | `"12h"` | De 1 min a 72 h. Vale para chamadas que aguardam aprovação, inclusive pedidos de segredo ou entrada interativa no terminal. |
 | `max_proposals`            | `2`         | 1–20                                                                              |
 | `triage_timeout`           | `"10m"`     | Duração positiva                                                                  |
 | `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                                                           |
@@ -2664,7 +2713,16 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação                                    |
 | `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                                                                 |
 
-A opção `tools.terminal.inspection` adiciona comandos de leitura ao catálogo do terminal. Apenas uma pessoa pode alterar a lista. Cada entrada de `[[tools.terminal.inspection]]` usa `argv` para indicar o executável e seus argumentos. O daemon aplica a mudança imediatamente.
+Use **Configurações → Sempre ativo** ou as rotas `GET` e `PATCH /api/settings/always-on`, exclusivas do operador.
+A resposta inclui `inspection_builtins` e `push_enabled` para consulta.
+Defina `remote.push.enabled` no arquivo global. Consulte a [matriz de ciclo de vida](/docs/configuration/lifecycle-matrix).
+
+```sh
+compozy config get agents.always_on.hold_timeout
+compozy config set agents.always_on.repeat_limit 4
+```
+
+### Limites de verificação
 
 As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
 
@@ -2676,7 +2734,11 @@ O sistema omite propostas repetidas na mesma instância durante 24 horas, inclus
 
 `agents.heartbeat.triage_provider` substitui o provedor usado nas verificações proativas ocultas e mantém o provedor da sessão principal do agente. Deixe o campo vazio (padrão) para usar o provedor do agente. Se o provedor principal não aceitar o modo de triagem somente leitura exigido, informe um provedor configurado, como `"claude"` ou `"codex"`.
 
-`[agents.heartbeat.triage_models]` seleciona um modelo por provedor para as verificações proativas ocultas. O mapa vazio padrão usa o modelo do agente. Um provedor ausente do mapa também usa esse modelo. Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia remove as substituições. Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
+`[agents.heartbeat.triage_models]` define um modelo por provedor para a triagem.
+Um valor explícito em `roles.background.model` tem prioridade.
+Com os dois campos vazios, a seleção automática tenta um modelo econômico antes do modelo do agente.
+Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia limpa o mapa.
+Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
 
 ```toml
 [agents.heartbeat]
@@ -2710,6 +2772,28 @@ env_allow = []
 ### Limite de aceitação automática
 
 `[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
+
+## `[[tools.terminal.inspection]]`
+
+Somente o operador pode adicionar comandos de inspeção. A lista de padrões adicionais começa vazia.
+As mudanças valem imediatamente nos [modos de aceitação de edições e revisão automática](/docs/sessions/permissions).
+Use o arquivo global ou um perfil pessoal. O daemon ignora as entradas do workspace.
+
+```toml
+[[tools.terminal.inspection]]
+argv = ["cksum", "README.md"]
+
+[[tools.terminal.inspection]]
+argv = ["du", "-sh", "*"]
+```
+
+A primeira entrada aceita `cksum README.md`. A segunda aceita `du -sh docs`.
+Use o nome do executável sem o caminho. Cada `*` corresponde a um argumento inteiro.
+Ele não aceita um argumento que comece com `-` ou contenha `=` ou `$`.
+Argumentos adicionais impedem a correspondência.
+
+Adicione apenas comandos de leitura confiáveis. O daemon ainda verifica o executável, o diretório de trabalho, os caminhos e as regras de bloqueio.
+Cada comando de um pipeline deve atender aos requisitos.
 
 ## Páginas relacionadas
 

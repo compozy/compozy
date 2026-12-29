@@ -72,6 +72,16 @@ minimum_contrast_ratio = 0.0
 agent = "general"
 provider = "claude"
 
+# Leave provider and model unset for automatic selection.
+[roles.action_review]
+enabled = true
+# provider = "claude"
+# model = "claude-haiku-5-5"
+# reasoning_effort = "low"
+
+[roles.background]
+enabled = true
+
 [session.attachments]
 max_file_bytes = 10485760
 max_files_per_prompt = 10
@@ -218,7 +228,8 @@ max_concurrent_triage = 2
 max_interval = "24h"
 
 [agents.heartbeat.triage_models]
-# Providers omitted here use the agent's own model.
+# The background role selects its model first. For this provider, a triage model
+# takes precedence over an available economy model and the agent's model.
 # claude = "claude-haiku-5-5"
 
 # Example read-only check for an existing always-on agent.

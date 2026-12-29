@@ -50,6 +50,10 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[window_manager]`                                           | Live virtual-desktop, tab, focus, layout, transition, and shortcut defaults.              | new windows open as tabs, flush gaps, one-at-a-time splits on small viewports, 50-entry history       |
 | `[defaults]`                                                 | Default agent and session runtime (provider, model, reasoning effort) resolution.         | `agent = "general"`, `provider = ""`                                                                  |
 | `[roles.auto_title]`                                         | Automatic-title session routing.                                                          | enabled, inherits the invoking agent                                                                  |
+| `[roles.action_review]` | Reviews actions at Auto-review. | Enabled, automatic model |
+| `[roles.background]` | Selects the model for routine work. | Enabled, automatic model |
+| `[agents.always_on]` | Controls checks, spending, and held actions. | [Proactive checks](#proactive-checks) |
+| `[[tools.terminal.inspection]]` | Adds inspection patterns for terminal commands. | No extra patterns |
 | `[limits]`                                                   | Number of agents that can work at the same time before background starts wait.            | no limit                                                                                              |
 | `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.10.0.                            | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`                                      | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.      | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
@@ -319,6 +323,15 @@ reasoning_effort = "high"
 # Your IANA time zone. Agents show times in it and schedules inherit it.
 timezone = "America/Sao_Paulo"
 
+[roles.action_review]
+enabled = true
+# provider = "claude"
+# model = "claude-haiku-5-5"
+# reasoning_effort = "low"
+
+[roles.background]
+enabled = true
+
 [roles.auto_title]
 # Use a small model for the bounded automatic-title pass.
 enabled = true
@@ -424,6 +437,14 @@ enabled = true
 max_body_bytes = 32768
 # Compact /agent/context projection budget. Must be <= max_body_bytes.
 context_projection_bytes = 2048
+
+[agents.always_on]
+hold_timeout = "72h"
+delivery_check = true
+repeat_limit = 4
+monthly_usd_limit = 0
+monthly_token_limit = 0
+routine_suggestions = true
 
 [agents.heartbeat]
 # Disabling pauses wake decisions but keeps managed authoring available for repair.
@@ -1354,18 +1375,38 @@ overrides, or **Use automatic** to clear the provider as well.
 
 ## `[roles.<role>]`
 
-`[roles]` is the closed routing roster for daemon-owned background work. It is not an extension
-registry: `[roles.auto_title]` is the active background role (legacy `[roles.coordinator]` tables
-are retired and ignored without rewriting your config file).
+The daemon supports three roles. It ignores retired `[roles.coordinator]` tables and leaves the file unchanged.
+[Workspace overlays](/docs/workspaces/config-overlays) can replace individual fields. Changes apply live to new calls.
 
-Global `$COMPOZY_HOME/config.toml` values apply to every workspace unless the selected
-workspace's `.compozy/config.toml` overlays them.
+| Role | Default | Purpose |
+| --- | --- | --- |
+| `auto_title` | Enabled | Generates a session title in the invoking context. The deadline is 60 seconds. |
+| `action_review` | Enabled | Reviews eligible actions at [Auto-review](/docs/sessions/permissions). If you disable it, those actions need your decision. |
+| `background` | Enabled | Selects models for triage, delivery checks, follow-ups, memory, and routine suggestions. |
 
-| Role         | Default | Empty `agent` resolution | Extra policy owned here |
-| ------------ | ------- | ------------------------ | ----------------------- |
-| `auto_title` | on      | invoking context         | none                    |
+### `[roles.action_review]` and `[roles.background]`
 
-Automatic titling runs under a fixed 60-second deadline that is not configurable.
+Each role accepts only these four fields.
+
+| Field | Default | Accepted value |
+| --- | --- | --- |
+| `enabled` | `true` | `true` or `false` |
+| `provider` | Empty | A configured provider name. Empty keeps the current provider. |
+| `model` | Empty | An exact model ID. Empty selects a model automatically. |
+| `reasoning_effort` | Empty | Empty leaves the effort unchanged. Options include `low`, `medium` and `high`. See the full list below. |
+
+For the same provider, an explicit role model takes priority. Triage then checks `[agents.heartbeat.triage_models]`.
+Next, the daemon looks for an available economy model with a lower input price in the current account catalog.
+If it cannot confirm a lower price, it keeps the agent model.
+If you change providers, set `model` for the new provider or let that provider select its default.
+
+Disabling `background` stops its separate model calls. Triage still runs with its configured model or the agent model.
+The `action_review` role remains independent.
+
+```sh
+compozy roles show action_review -o json
+compozy roles show background -o json
+```
 
 ### Session-backed role fields
 
@@ -3327,6 +3368,8 @@ generic text and routing data, but not the encrypted text. See
 ```toml
 [remote.push]
 enabled = true      # false: the computer sends no notification to any phone
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
 preview = "full"    # "full": session title and request; "title": session title only; "none": no text
 ```
 
@@ -3343,11 +3386,14 @@ preview = "full"    # "full": session title and request; "title": session title 
   `title` sends the session title only. `none` sends no encrypted text. The phone then shows
   "CompozyOS: a session needs you", without the computer name.
 
+Each delay starts when the request opens. Quiet hours defer reminders and allow the first alert.
+The interval can cross midnight.
+
 For 1Password alerts and reminders, `full` and `title` include only the computer name and session title.
 The phone supplies the notification text in the app language. The request ID never appears in the preview.
 The phone uses the request ID in the routing data to open the card in all three modes.
 
-Both keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
+All four keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
 change applies without a daemon restart.
 
 ```sh
@@ -3444,13 +3490,13 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `rotation_threshold`       | `0.8`       | Greater than 0, at most 1                                                   |
 | `max_active_instances`     | `10`        | Positive                                                                    |
 | `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables                                                   |
-| `monthly_token_limit`      | `0`         | Monthly token limit for all agents in the profile. Zero disables it.        |
-| `monthly_usd_limit`        | `0`         | Monthly USD limit for all agents in the profile. Zero disables it.          |
-| `routine_suggestions`      | `true`      | Suggest schedules for repeated requests. The operator creates the schedule. |
-| `delivery_check`           | `true`      | Checks delivery when the main turn ends                                     |
-| `repeat_limit`             | `4`         | 2 to 20. Set `0` to disable                                                 |
-| `hold_timeout`             | `"72h"`     | New held actions only. Existing requests keep their expiry time.            |
-| `approval_timeout`         | `"12h"`     | 1m–72h                                                                      |
+| `monthly_token_limit` | `0` | Nonnegative integer. All agents in the profile share this token limit. Zero disables it. |
+| `monthly_usd_limit` | `0` | Finite, nonnegative USD amount for all agents in the profile. Zero disables it. |
+| `routine_suggestions` | `true` | Suggest schedules for repeated requests. The operator decides whether to create each schedule. |
+| `delivery_check` | `true` | Check whether the main turn delivered the requested result. |
+| `repeat_limit` | `4` | Refuse this consecutive identical tool call if the previous results match. Use 2–20 or `0` to disable. |
+| `hold_timeout` | `"72h"` | At least `1ms`. Each new held action gets an expiry time. Open requests keep their original expiry. |
+| `approval_timeout` | `"12h"` | 1m–72h. Applies to calls that still wait for approval, including requests for secrets and interactive terminal input. |
 | `max_proposals`            | `2`         | 1–20                                                                        |
 | `triage_timeout`           | `"10m"`     | Positive duration                                                           |
 | `check_in_tools`           | `"enabled"` | `enabled` or `disabled`                                                     |
@@ -3458,7 +3504,16 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in                                            |
 | `check_in_audit_retention` | `"720h"`    | 24h–8760h                                                                   |
 
-Use `tools.terminal.inspection` to add read commands to the terminal catalog. Only a person can change this list. Each `[[tools.terminal.inspection]]` entry specifies the executable and arguments in `argv`. Changes apply immediately.
+Use **Settings → Always-on** or the operator-only `GET` and `PATCH /api/settings/always-on` routes.
+The response includes `inspection_builtins` and `push_enabled` for reference.
+Set `remote.push.enabled` in the global file. See the [lifecycle matrix](/docs/configuration/lifecycle-matrix).
+
+```sh
+compozy config get agents.always_on.hold_timeout
+compozy config set agents.always_on.repeat_limit 4
+```
+
+### Check-in limits
 
 Checks use `[agents.heartbeat]` for `max_concurrent_triage` (default 2, positive) and
 `max_interval` (default `"24h"`, at least `quiet_backoff_cap`), alongside enablement,
@@ -3486,10 +3541,11 @@ while keeping the agent's main session provider unchanged. Leave it empty (the d
 use the agent's own provider. Set it to a configured provider name (for example `"claude"`
 or `"codex"`) when the main provider cannot run the required read-only triage mode.
 
-`[agents.heartbeat.triage_models]` selects a model per provider for hidden proactive
-checks. The default empty map uses the agent's model. A provider omitted from the
-map also uses the agent's model. A more specific layer replaces the map; an empty
-table clears the overrides. Provider names and model IDs must be nonempty and trimmed.
+`[agents.heartbeat.triage_models]` sets a model per provider for triage.
+An explicit `roles.background.model` takes priority.
+With both settings empty, automatic selection tries an economy model before the agent model.
+A more specific layer replaces the entire map. An empty table clears it.
+Provider names and model IDs must contain text without leading or trailing spaces.
 
 ```toml
 [agents.heartbeat]
@@ -3530,6 +3586,28 @@ env_allow = []
 instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
 Set it to `0` to disable auto picks. An action must still have operator-approved
 `auto_accept: true` authority; the limit grants no tool permissions.
+
+## `[[tools.terminal.inspection]]`
+
+Only the operator can add inspection commands. The default list of extra patterns is empty.
+Changes apply live at [Accept edits and Auto-review](/docs/sessions/permissions).
+Use the global file or a personal profile. The daemon ignores workspace entries.
+
+```toml
+[[tools.terminal.inspection]]
+argv = ["cksum", "README.md"]
+
+[[tools.terminal.inspection]]
+argv = ["du", "-sh", "*"]
+```
+
+The first entry matches `cksum README.md`. The second matches `du -sh docs`.
+Use the executable name without a path. Each `*` matches one complete argument.
+It cannot match a leading `-` or a value that contains `=` or `$`.
+Extra arguments prevent a match.
+
+Only add commands that you trust to read data. The daemon still checks the executable, working directory, paths and blocking rules.
+Each command in a pipeline must qualify separately.
 
 ## Related Pages
 
