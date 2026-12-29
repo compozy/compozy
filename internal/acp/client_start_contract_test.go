@@ -1239,7 +1239,7 @@ func TestInspectSessionConfigOptionsDoesNotMutateTheACPNewSession(t *testing.T) 
 }
 
 // not parallel: replaces the process-wide default slog logger.
-func TestInspectionKeepsRoutineProgressOutOfTheDaemonLog(t *testing.T) {
+func TestInspectionLogging(t *testing.T) {
 	t.Run("Should log the disposable start only at debug", func(t *testing.T) {
 		var output lockedBuffer
 		previous := slog.Default()
@@ -1260,6 +1260,31 @@ func TestInspectionKeepsRoutineProgressOutOfTheDaemonLog(t *testing.T) {
 		}
 		if strings.Contains(logs, `"level":"INFO"`) {
 			t.Fatalf("inspection logs = %s, want no information lines", logs)
+		}
+	})
+	t.Run("Should retain catalog models and warn when inspection cleanup fails", func(t *testing.T) {
+		var output lockedBuffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		inspection, err := InspectSessionModels(testutil.Context(t), SessionInspectionRequest{
+			AgentName: "helper",
+			Command:   helperCommand(t),
+			Cwd:       t.TempDir(),
+			Env:       helperEnv("config_options_failed_close", ""),
+		})
+		if err != nil {
+			t.Fatalf("InspectSessionModels() error = %v, want a completed catalog", err)
+		}
+		assertConfigOption(t, inspection.Options, "model", "new-model", "new-model", "loaded-model", "other-model")
+		if _, ok := inspection.Models["other-model"]; !ok {
+			t.Fatal("inspection lost the selected model options")
+		}
+		logs := output.String()
+		if !strings.Contains(logs, `"level":"WARN","msg":"acp: model inspection cleanup failed"`) ||
+			!strings.Contains(logs, "acp: close inspected session") {
+			t.Fatalf("inspection logs = %s, want a cleanup warning with its cause", logs)
 		}
 	})
 }

@@ -107,3 +107,7 @@ configuration changes. Identical refresh failures in separate workspace/profile 
 emit an initial warning; repetitions within one context remain deduplicated. Focused cases in
 `TestLiveProviderSources` and `TestDaemonModelCatalogWiring` own these checks; the public refresh
 journey has not been re-walked for this host-limited review.
+
+ACP cleanup regression: complete model discovery with an ACP agent that rejects session close.
+The refresh retains the advertised models and selected model options. The daemon logs the cleanup failure
+as a warning. `TestInspectionLogging` exercises this path with an ACP subprocess fixture.
