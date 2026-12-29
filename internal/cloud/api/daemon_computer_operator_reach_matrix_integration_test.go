@@ -28,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (b *reachBridge) forwarded(reply authReply, id toolspkg.ToolID, dst any) {
@@ -75,7 +76,7 @@ func TestDaemonComputerAgentReplies(t *testing.T) {
 			input := reachMessage(b.target, "answer")
 			input["notify_on_complete"] = true
 			input["runtime"] = map[string]string{"provider": acpmock.ProviderName}
-			b.call(b.source, toolspkg.ToolIDSessionPrompt, input).expect(t, http.StatusOK, "message_id")
+			b.call(b.source, toolspkg.ToolIDSessionPrompt, input).expect(t, http.StatusOK, reachMessageIDField)
 			reachPrompt(t, b.host, b.target, "ok answer")
 			release()
 			if tc.interrupt != nil {
@@ -91,15 +92,15 @@ func TestDaemonComputerAgentReplies(t *testing.T) {
 				t.Fatalf("unexpected reply wake: %+v, prompt: %s", meta, record.Prompt)
 			}
 			b.waitForAnswer(false)
-			receipts := b.controller.uds(t, http.MethodGet, contract.SessionMessagesPath, nil)
-			receipts.expect(t, http.StatusOK, "answer")
-			messages := authJSON[contract.SessionMessagesResponse](t, receipts).Messages
-			if len(messages) != 1 || messages[0].Kind != "answer" ||
+			const answerKind = "answer"
+			messages := reachReceipts(t, &b.controller, answerKind)
+			if len(messages) != 1 || messages[0].Kind != answerKind ||
 				messages[0].From.ComputerID != string(b.computer) ||
 				messages[0].From.SessionID != b.target ||
 				messages[0].To.SessionID != b.source {
 				t.Fatalf("expected one answer from B to A, got %+v", messages)
 			}
+			assertOneReachPrompt(t, &b.controller, b.source, b.target)
 		})
 	}
 }
@@ -336,35 +337,32 @@ func (b *reachBridge) openReachShell(workspace string) string {
 	return opened.ID
 }
 
+func observeReachCall(t *testing.T, received *atomic.Pointer[contract.ToolInvokeRequest]) func(*http.Request) {
+	t.Helper()
+	return func(r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read forwarded call: %v", err)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var wire contract.ToolInvokeRequest
+		if err := json.Unmarshal(body, &wire); err != nil {
+			t.Errorf("decode forwarded call: %v", err)
+			return
+		}
+		received.Store(&wire)
+	}
+}
+
 // IT-004 exercises each family in builtin.RemoteToolScope. The inventory suite owns individual verbs.
 func TestDaemonComputerAgentToolFamilies(t *testing.T) {
 	t.Parallel()
 	t.Run("Should carry a signed agent on every tool family through the tunnel (IT-004)", func(t *testing.T) {
 		t.Parallel()
 		var received atomic.Pointer[contract.ToolInvokeRequest]
-		inspect := func(r *http.Request) {
-			body, err := io.ReadAll(r.Body)
-			if err != nil {
-				t.Errorf("read forwarded call: %v", err)
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
-			var wire contract.ToolInvokeRequest
-			if err := json.Unmarshal(body, &wire); err != nil {
-				t.Errorf("decode forwarded call: %v", err)
-				return
-			}
-			received.Store(&wire)
-		}
-		b := reachSetup{
-			toolFamilies: true,
-		}.start(
-			t,
-			config.PermissionModeApproveAll,
-			config.PermissionModeApproveAll,
-			false,
-			inspect,
-		)
+		const level = config.PermissionModeApproveAll
+		b := reachSetup{toolFamilies: true}.start(t, level, level, false, observeReachCall(t, &received))
 		workspace := registerOperatorWorkspace(t, b.host, prepareOperatorProject(t, t.TempDir()))
 		release := holdReachTurn(t, b.controller, b.source)
 		instance := b.host.uds(t, http.MethodPost, "/api/agent-instances", contract.AgentInstanceCreateRequest{
@@ -385,7 +383,7 @@ func TestDaemonComputerAgentToolFamilies(t *testing.T) {
 			{toolspkg.ToolIDToolInfo, map[string]any{"tool_id": toolspkg.ToolIDSessionStatus}},
 			{toolspkg.ToolIDSkillList, nil},
 			{toolspkg.ToolIDAgentList, nil},
-			{toolspkg.ToolIDListLogs, nil},
+			{toolspkg.ToolIDListLogs, project},
 			{toolspkg.ToolIDObserveMetrics, nil},
 			{toolspkg.ToolIDConfigPath, nil},
 			{toolspkg.ToolIDHooksList, nil},
@@ -398,7 +396,7 @@ func TestDaemonComputerAgentToolFamilies(t *testing.T) {
 			{toolspkg.ToolIDMCPList, map[string]any{"include_runtimes": false}},
 			{toolspkg.ToolIDMCPAuthStatus, map[string]any{"server_name": "reach-fixture"}},
 			{toolspkg.ToolIDSessionStatus, map[string]any{"session_id": b.target}},
-			{toolspkg.ToolIDSessionMessages, nil},
+			{toolspkg.ToolIDSessionMessages, map[string]any{"workspace": workspaceaccess.UserSelector}},
 			{toolspkg.ToolIDAgentInstanceList, nil},
 			{toolspkg.ToolIDWorkspaceList, nil},
 			{toolspkg.ToolIDProfileList, nil},

@@ -129,7 +129,7 @@ func (n *daemonNativeTools) sessionInputCancel(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return n.nativeSessionPromptResult(result)
+	return n.nativeSessionPromptResult(&result, nil)
 }
 
 func (n *daemonNativeTools) sessionInputPromote(
@@ -178,7 +178,7 @@ func (n *daemonNativeTools) sessionInputPromote(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return n.nativeSessionPromptResult(result)
+	return n.nativeSessionPromptResult(&result, nil)
 }
 
 func (n *daemonNativeTools) nativeSessionInputScope(
@@ -240,11 +240,18 @@ func (n *daemonNativeTools) nativeSessionInputMutationScope(
 }
 
 func (n *daemonNativeTools) nativeSessionPromptResult(
-	result session.SendPromptResult,
+	result *session.SendPromptResult, retry *nativeSessionPromptIdentity,
 ) (toolspkg.ToolResult, error) {
-	payload, err := core.PromptResultPayloadFromSession(result)
+	payload, err := core.PromptResultPayloadFromSession(*result)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return structuredResult(map[string]any{"prompt": payload}, payload.Status)
+	output := map[string]any{"prompt": payload}
+	if retry != nil {
+		output["retry"] = map[string]string{
+			nativeSessionMessageIDKey: retry.messageID,
+			"idempotency_key":         retry.idempotencyKey,
+		}
+	}
+	return structuredResult(output, payload.Status)
 }

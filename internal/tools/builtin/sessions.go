@@ -194,7 +194,7 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 		},
 		[]string{"session prompt", "queue input", "steer active turn", "interrupt session turn"},
 	)
-	descriptor.OutputSchema = json.RawMessage(sessionPromptOutputSchema)
+	descriptor.OutputSchema = json.RawMessage(sessionPromptRetryOutputSchema)
 	return descriptor
 }
 
@@ -432,10 +432,18 @@ const sessionListOutputSchema = `{
 	"additionalProperties":false
 }`
 
-const sessionPromptOutputSchema = `{
+const sessionPromptOutputSchema = promptOutputStart + promptOutputEnd
+const sessionPromptRetryOutputSchema = promptOutputStart + `"retry":{
+			"type":"object","required":["message_id","idempotency_key"],
+			"description":"Reuse these original IDs for a remote retry. The IDs in prompt identify the message on the target.",
+			"properties":{"message_id":{"type":"string"},"idempotency_key":{"type":"string"}},
+			"additionalProperties":false
+		},` + promptOutputEnd
+const promptOutputStart = `{
 	"type":"object",
 	"required":["prompt"],
-	"properties":{
+	"properties":{`
+const promptOutputEnd = `
 		"prompt":{
 			"type":"object",
 			"required":["status","delivery","message_id","idempotency_key","replayed"],

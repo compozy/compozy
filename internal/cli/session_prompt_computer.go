@@ -92,5 +92,10 @@ func (flags *sessionPromptCommandFlags) invokeComputerPrompt(
 	if record.Prompt.Status == "" {
 		return cliErrorf("cli: the session prompt result has no status")
 	}
+	// The target scopes both IDs to the sender. A retry must use the pair from this shell.
+	if record.Prompt.MessageID != messageID || record.Prompt.IdempotencyKey != idempotencyKey {
+		record.TargetMessageID, record.TargetIdempotencyKey = record.Prompt.MessageID, record.Prompt.IdempotencyKey
+		record.Prompt.MessageID, record.Prompt.IdempotencyKey = messageID, idempotencyKey
+	}
 	return writeCommandOutput(cmd, sessionPromptCommandBundle(record, deps.computerTarget))
 }

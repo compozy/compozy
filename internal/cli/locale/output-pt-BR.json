@@ -857,6 +857,8 @@
     "TOOK": "TEMPO",
     "TYPE": "TIPO",
     "Target": "Destino",
+    "Target Idempotency Key": "Chave de idempotência no destino",
+    "Target Message ID": "ID da mensagem no destino",
     "Target Turn": "Turno de destino",
     "Template": "Modelo",
     "Terminal cause": "Causa do encerramento",

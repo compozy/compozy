@@ -31,12 +31,16 @@ A resposta de uma sessão ocupada contém `disposition`, `steer_delivery`, `turn
 
 Se você omitir `expected_turn_id`, o daemon registra o turno atual ao aceitar a solicitação. Se você informar um ID, a correspondência é obrigatória. Um ID desatualizado retorna `409 active_turn_mismatch` com `current_turn_id` antes de qualquer alteração na fila ou cancelamento. Na CLI, use `--expected-turn` para exigir essa correspondência. A flag antiga `--expected-turn-id` ainda funciona com um aviso de descontinuação. Uma versão futura a remove.
 
-Se não souber se o envio foi aceito, preserve os dois identificadores retornados ao tentar novamente.
+Para repetir o envio pela CLI, reutilize `prompt.message_id` e `prompt.idempotency_key`.
 
 ```bash
 compozy session prompt sess_1234 "Prefer the smaller patch." \
   --message-id msg_original --idempotency-key idem_original
 ```
+
+Em uma sessão gerenciada, repita o mesmo valor de `--computer`. A CLI também mostra os IDs remotos em `target_message_id` e `target_idempotency_key`. Use `target_message_id` para localizar a mensagem no outro computador.
+
+Para repetir uma chamada remota de `compozy__session_prompt`, use `retry.message_id` e `retry.idempotency_key` como entradas. A ferramenta nativa mantém os IDs remotos em `prompt`.
 
 Reutilize o texto, o runtime, o modo e o ID de turno explícito originais. Uma solicitação alterada com a mesma identidade retorna `send_conflict`. Se a aceitação da orientação já tiver um resultado, a repetição retorna o registro da entrega sem repetir a injeção nem o cancelamento.
 

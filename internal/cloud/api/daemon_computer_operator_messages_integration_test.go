@@ -6,17 +6,15 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,16 +27,23 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const reachMessageIDField = "message_id"
+
 func reachMessage(target, key string) map[string]any {
 	return map[string]any{
-		"session_id":      target,
-		"message":         "ok " + key,
-		"message_id":      key,
-		"idempotency_key": "retry-" + key,
+		"session_id":        target,
+		"message":           "ok " + key,
+		reachMessageIDField: key,
+		"idempotency_key":   "retry-" + key,
 	}
+}
+
+func (b *reachBridge) targetMessageID(id string) string {
+	return remoteproto.RemoteID("cmp:"+string(b.sourceID)+"/"+b.source, id)
 }
 
 func TestDaemonComputerAgentMessage(t *testing.T) {
@@ -48,18 +53,31 @@ func TestDaemonComputerAgentMessage(t *testing.T) {
 		b := newReachBridge(t, config.PermissionModeApproveAll, config.PermissionModeApproveReads, false)
 		holdReachTurn(t, b.controller, b.source)
 		const key = "reach-first"
+		const message = "ok " + key
+		const originalKey = "retry-" + key
 		reply := b.call(b.source, toolspkg.ToolIDSessionPrompt, reachMessage(b.target, key))
-		reply.expect(t, http.StatusOK, "message_id")
+		reply.expect(t, http.StatusOK, reachMessageIDField)
 		result := authJSON[contract.ToolInvokeResponse](t, reply)
-		var sent contract.SendPromptResultResponse
+		var sent struct {
+			Prompt contract.SendPromptResultPayload `json:"prompt"`
+			Retry  struct {
+				MessageID      string `json:"message_id"`
+				IdempotencyKey string `json:"idempotency_key"`
+			} `json:"retry"`
+		}
 		if err := json.Unmarshal(result.Result.Structured, &sent); err != nil {
 			t.Fatal(err)
 		}
-		wantID := remoteproto.RemoteID("cmp:"+string(b.sourceID)+"/"+b.source, key)
+		wantID := b.targetMessageID(key)
+		wantKey := b.targetMessageID(originalKey)
+		if sent.Retry.MessageID != key || sent.Retry.IdempotencyKey != originalKey ||
+			sent.Prompt.IdempotencyKey != wantKey || sent.Prompt.Replayed {
+			t.Fatalf("wrong retry identity: %s", reply.body)
+		}
 		if sent.Prompt.MessageID != wantID || result.Meta == nil || result.Meta.ComputerID != b.computer {
 			t.Fatalf("wrong delivery address or message ID: %s", reply.body)
 		}
-		record := reachPrompt(t, b.host, b.target, "ok "+key)
+		record := reachPrompt(t, b.host, b.target, message)
 		name := readRemoteDaemonStatus(t, b.controller).Name
 		agent := reachAgent(config.PermissionModeApproveAll)
 		header := fmt.Sprintf(
@@ -72,7 +90,16 @@ func TestDaemonComputerAgentMessage(t *testing.T) {
 		if name == "" || !strings.Contains(record.Prompt, header) || !strings.Contains(record.Prompt, address) {
 			t.Fatalf("ACP prompt lacks the sender or reply address: %q", record.Prompt)
 		}
-		b.assertStoredSender("ok "+key, b.source, agent)
+		b.assertStoredSender(message, b.source, agent)
+		retry := reachMessage(b.target, key)
+		retry[reachMessageIDField], retry["idempotency_key"] = sent.Retry.MessageID, sent.Retry.IdempotencyKey
+		var replay contract.SendPromptResultResponse
+		b.forwarded(b.call(b.source, toolspkg.ToolIDSessionPrompt, retry), toolspkg.ToolIDSessionPrompt, &replay)
+		if !replay.Prompt.Replayed || replay.Prompt.MessageID != wantID ||
+			replay.Prompt.IdempotencyKey != sent.Prompt.IdempotencyKey {
+			t.Fatalf("expected replay of %s, got %+v", wantID, replay.Prompt)
+		}
+		assertOneReachPrompt(t, &b.host, b.target, message)
 	})
 }
 
@@ -174,7 +201,7 @@ func TestDaemonComputerAgentLevels(t *testing.T) {
 		})
 		holdReachTurn(t, b.controller, id)
 		b.call(id, toolspkg.ToolIDSessionPrompt, reachMessage(b.target, "always-on")).
-			expect(t, http.StatusOK, "message_id")
+			expect(t, http.StatusOK, reachMessageIDField)
 		reachPrompt(t, b.host, b.target, "ok always-on")
 		b.assertStoredSender("ok always-on", id, reachAlwaysOn)
 	})
@@ -261,7 +288,7 @@ func TestDaemonComputerAgentCompatibility(t *testing.T) {
 		input["workspace"] = "@user"
 		b.request(http.MethodPost, computerInvokePath(toolspkg.ToolIDSessionPrompt), map[string]any{
 			"input": input,
-		}).expect(t, http.StatusOK, "message_id")
+		}).expect(t, http.StatusOK, reachMessageIDField)
 		b.assertOperatorPrompt("ok legacy-envelope")
 	})
 }
@@ -303,24 +330,18 @@ func TestDaemonComputerAgentCLI(t *testing.T) {
 			t.Setenv(name, "")
 		}
 		b := newReachBridge(t, config.PermissionModeApproveAll, config.PermissionModeApproveAll, false)
-		prompt := func(message string) {
+		prompt := func(message string, flags ...string) string {
 			t.Helper()
-			code, _, stderr := runAccountFixtureCLI(
-				t,
-				b.controller.home,
-				"session",
-				"prompt",
-				b.target,
-				"--computer",
-				string(b.computer),
-				message,
-			)
+			args := []string{"session", "prompt", b.target, "--computer", string(b.computer), message}
+			code, stdout, stderr := runAccountFixtureCLI(t, b.controller.home, append(args, flags...)...)
 			if code != 0 {
 				t.Fatalf("session prompt exited with %d: %s", code, stderr)
 			}
+			return stdout
 		}
-		prompt("ok operator-shell")
-		b.assertOperatorPrompt("ok operator-shell")
+		const operatorMessage = "ok operator-shell"
+		prompt(operatorMessage)
+		b.assertOperatorPrompt(operatorMessage)
 		testutil.Eventually(t, "operator turn settles", 5*time.Second, func() bool {
 			return !reachStatus(t, b.host, b.target).ActivePrompt
 		})
@@ -328,33 +349,82 @@ func TestDaemonComputerAgentCLI(t *testing.T) {
 		holdReachTurn(t, b.controller, b.source)
 		t.Setenv(agentidentity.EnvSessionID, b.source)
 		t.Setenv(agentidentity.EnvAgent, agent)
-		prompt("ok managed-shell")
-		reachPrompt(t, b.host, b.target, "ok managed-shell")
-		b.assertStoredSender("ok managed-shell", b.source, agent)
+		const message = "ok managed-shell"
+		type receipt struct {
+			Prompt               contract.SendPromptResultPayload `json:"prompt"`
+			TargetMessageID      string                           `json:"target_message_id"`
+			TargetIdempotencyKey string                           `json:"target_idempotency_key"`
+		}
+		var first, retry receipt
+		if err := json.Unmarshal([]byte(prompt(message, "-o", "json")), &first); err != nil {
+			t.Fatal(err)
+		}
+		id, key := first.Prompt.MessageID, first.Prompt.IdempotencyKey
+		if id == "" || key == "" || first.Prompt.Replayed ||
+			first.TargetMessageID != b.targetMessageID(id) || first.TargetIdempotencyKey != b.targetMessageID(key) {
+			t.Fatalf("unexpected CLI identities: %+v", first)
+		}
+		reachPrompt(t, b.host, b.target, message)
+		b.assertStoredSender(message, b.source, agent)
+		out := prompt(message, "-o", "jsonl", "--message-id", id, "--idempotency-key", key)
+		if err := json.Unmarshal([]byte(out), &retry); err != nil {
+			t.Fatal(err)
+		}
+		if !retry.Prompt.Replayed || retry.Prompt.MessageID != id || retry.Prompt.IdempotencyKey != key ||
+			retry.TargetMessageID != first.TargetMessageID || retry.TargetIdempotencyKey != first.TargetIdempotencyKey {
+			t.Fatalf("expected a replay of %+v, got %+v", first, retry)
+		}
+		assertOneReachPrompt(t, &b.host, b.target, message)
 	})
 }
 
-// The tunnel authenticates the request before the operator handler reads its body.
-// Hold that read so revocation races a real, admitted mutation.
-type reachPendingBody struct {
-	io.ReadCloser
-	entered chan struct{}
-	release chan struct{}
-	expired *atomic.Bool
-}
-
-func (r *reachPendingBody) Read(dst []byte) (int, error) {
-	if r.entered != nil {
-		close(r.entered)
-		r.entered = nil
-		select {
-		case <-r.release:
-		case <-time.After(10 * time.Second):
-			r.expired.Store(true)
-			return 0, errors.New("timed out waiting for device revocation")
+func assertOneReachPrompt(t *testing.T, d *daemonAccountFixture, sessionID, text string) {
+	t.Helper()
+	records, err := acpmock.ReadDiagnostics(filepath.Join(d.home, "reach.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, record := range acpmock.PromptDiagnostics(acpmock.DiagnosticsForCompozySession(records, sessionID)) {
+		if strings.Contains(record.Prompt, text) {
+			count++
 		}
 	}
-	return r.ReadCloser.Read(dst)
+	if count != 1 {
+		t.Fatalf("expected one ACP prompt containing %q, got %d", text, count)
+	}
+}
+
+func newRevocationBridge(t *testing.T, hold *atomic.Bool, entered chan<- struct{}) *reachBridge {
+	t.Helper()
+	return newReachBridge(
+		t,
+		config.PermissionModeApproveAll,
+		config.PermissionModeApproveAll,
+		false,
+		func(r *http.Request) {
+			if r.URL.Path != computerInvokePath(toolspkg.ToolIDSessionPrompt) || !hold.Load() {
+				return
+			}
+			// The fence runs after the transaction callback and before the real device guard.
+			ctx := store.ContextWithMutationCommitFence(r.Context(), func(ctx context.Context) error {
+				caller := session.ActingRemoteCaller(ctx)
+				if caller == nil || caller.VerifiedAt.IsZero() || ctx.Err() != nil ||
+					!hold.CompareAndSwap(true, false) {
+					return nil
+				}
+				close(entered)
+				// Revocation cancels live calls before it acquires the SQLite writer.
+				select {
+				case <-ctx.Done():
+				case <-time.After(10 * time.Second):
+					t.Error("revocation did not cancel the pending commit")
+				}
+				return nil
+			})
+			*r = *r.WithContext(ctx)
+		},
+	)
 }
 
 func TestDaemonComputerAgentRevocation(t *testing.T) {
@@ -364,32 +434,15 @@ func TestDaemonComputerAgentRevocation(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("the command uses a Unix FIFO")
 		}
-		entered, release := make(chan struct{}), make(chan struct{})
-		unblock := sync.OnceFunc(func() { close(release) })
-		defer unblock()
-		var hold, expired atomic.Bool
-		b := newReachBridge(
-			t,
-			config.PermissionModeApproveAll,
-			config.PermissionModeApproveAll,
-			false,
-			func(r *http.Request) {
-				if r.URL.Path == computerInvokePath(toolspkg.ToolIDSessionPrompt) && hold.CompareAndSwap(true, false) {
-					r.Body = &reachPendingBody{
-						ReadCloser: r.Body,
-						entered:    entered,
-						release:    release,
-						expired:    &expired,
-					}
-				}
-			},
-		)
+		entered := make(chan struct{})
+		var hold atomic.Bool
+		b := newRevocationBridge(t, &hold, entered)
 		holdReachTurn(t, b.controller, b.source)
 		// Prove that the same device can commit a prompt before revocation.
 		b.call(b.source, toolspkg.ToolIDSessionPrompt, reachMessage(b.target, "before-revoke")).
-			expect(t, http.StatusOK, "message_id")
+			expect(t, http.StatusOK, reachMessageIDField)
 		reachPrompt(t, b.host, b.target, "ok before-revoke")
-		before := b.targetReceipts()
+		before := reachReceipts(t, &b.host, "messages")
 		if len(before) != 1 || before[0].To.SessionID != b.target || before[0].ID == "" {
 			t.Fatalf("expected one receipt before revocation, got %+v", before)
 		}
@@ -413,11 +466,10 @@ func TestDaemonComputerAgentRevocation(t *testing.T) {
 			reachMessage(b.target, "pending-write"),
 			12*time.Second,
 		)
-		testutil.Receive(t, "B admits the second request", 5*time.Second, entered)
+		testutil.Receive(t, "B reaches the verified prompt commit", 5*time.Second, entered)
 		b.revokeSource()
-		unblock()
 		for _, reply := range []authReply{finish(), commit()} {
-			if expired.Load() || reply.StatusCode < 400 || reply.StatusCode == http.StatusGatewayTimeout ||
+			if reply.StatusCode < 400 || reply.StatusCode == http.StatusGatewayTimeout ||
 				!bytes.Contains(reply.body, []byte(`"error"`)) {
 				t.Fatalf("expected a terminated call before yield, got %d: %s", reply.StatusCode, reply.body)
 			}
@@ -430,22 +482,54 @@ func TestDaemonComputerAgentRevocation(t *testing.T) {
 		testutil.Eventually(t, "B finishes the revoked calls", 5*time.Second, func() bool {
 			return b.inFlight.Load() == 0
 		})
-		history := b.host.uds(t, http.MethodGet, controllerSessions+"/"+b.target+"/history", nil)
-		history.expect(t, http.StatusOK, "history")
-		if bytes.Contains(history.body, []byte("ok pending-write")) ||
-			bytes.Contains(history.body, []byte("ok late-write")) {
-			t.Fatal("B committed the revoked device's prompt")
-		}
-		if after := b.targetReceipts(); len(after) != 1 || after[0].ID != before[0].ID {
-			t.Fatalf("receipts changed after revocation: %+v", after)
-		}
+		b.assertNoRevokedWrites(before[0].ID)
 	})
 }
 
-func (b *reachBridge) targetReceipts() []contract.SessionMessagePayload {
+func (b *reachBridge) assertNoRevokedWrites(beforeID string) {
 	t := b.t
 	t.Helper()
-	receipts := b.host.uds(t, http.MethodGet, contract.SessionMessagesPath+"?workspace_id=@user", nil)
-	receipts.expect(t, http.StatusOK, "messages")
+	history := b.host.uds(t, http.MethodGet, controllerSessions+"/"+b.target+"/history", nil)
+	history.expect(t, http.StatusOK, "history")
+	if bytes.Contains(history.body, []byte("ok pending-write")) ||
+		bytes.Contains(history.body, []byte("ok late-write")) {
+		t.Fatal("B committed the revoked device's prompt")
+	}
+	if after := reachReceipts(t, &b.host, "messages"); len(after) != 1 || after[0].ID != beforeID {
+		t.Fatalf("receipts changed after revocation: %+v", after)
+	}
+
+	db, err := store.OpenSQLiteReadPool(t.Context(), b.host.databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, key := range []string{"pending-write", "late-write"} {
+		id := b.targetMessageID(key)
+		var admissions, queued int
+		err := db.QueryRowContext(t.Context(), `
+			SELECT
+				(SELECT count(*) FROM session_prompt_admissions
+				 WHERE session_id = ?1 AND (message_id = ?2 OR authored_text = ?3)),
+				(SELECT count(*) FROM session_input_queue
+				 WHERE session_id = ?1 AND (message_id = ?2 OR text = ?3))`,
+			b.target, id, "ok "+key).Scan(&admissions, &queued)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if admissions != 0 || queued != 0 {
+			t.Fatalf("%s committed after revocation: %d admissions, %d queue entries", key, admissions, queued)
+		}
+	}
+}
+
+func reachReceipts(t *testing.T, d *daemonAccountFixture, want string) []contract.SessionMessagePayload {
+	t.Helper()
+	receipts := d.uds(t, http.MethodGet, contract.SessionMessagesPath+"?workspace_id=@user", nil)
+	receipts.expect(t, http.StatusOK, want)
 	return authJSON[contract.SessionMessagesResponse](t, receipts).Messages
 }

@@ -45,6 +45,7 @@ compozy session prompt <id> [message] [flags]
   compozy session prompt sess_1234 "Plan approved." --from-session auto --in-reply-to msg_5678
 
   # Repetir o mesmo envio com os identificadores originais
+  # Com --computer, reutilize prompt.message_id e prompt.idempotency_key. Use target_message_id para a transcrição remota.
   compozy session prompt sess_1234 "Run the next check." \
     --message-id msg_1234 --idempotency-key idem_1234
 ```

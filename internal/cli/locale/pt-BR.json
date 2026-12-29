@@ -1803,6 +1803,7 @@
     "From inside a managed session, send as this session so the receiver sees the sender;": "Enviar como a própria sessão gerenciada para identificar o remetente",
     "answer one of its messages explicitly with --in-reply-to": "responder explicitamente a uma mensagem com --in-reply-to",
     "Retry the same submission with its original identities": "Repetir o mesmo envio com os identificadores originais",
+    "With --computer, reuse prompt.message_id and prompt.idempotency_key. Use target_message_id for the remote transcript.": "Com --computer, reutilize prompt.message_id e prompt.idempotency_key. Use target_message_id para a transcrição remota.",
     "Show a bounded recap for one session": "Mostrar um resumo limitado de uma sessão",
     "Read the preview only": "Ler apenas a prévia",
     "Remove a worktree kept on devbox": "Remover uma worktree mantida em devbox",

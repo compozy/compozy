@@ -204,6 +204,13 @@ both original values together:
       --message-id <original-message-id> \
       --idempotency-key <original-idempotency-key>
 
+In a managed session, repeat the same `--computer` selection. Use the CLI values
+`prompt.message_id` and `prompt.idempotency_key` for the retry. The remote computer stores
+`target_message_id` and `target_idempotency_key`. Use `target_message_id` to find the transcript entry.
+
+For a remote `compozy__session_prompt` call, reuse `retry.message_id` and `retry.idempotency_key` as inputs.
+The native tool returns the target IDs in `prompt`.
+
 The same rule applies to `--queue`, `--interrupt`, and `--steer`. Do not supply either identity flag
 by itself. `--cancel` does not accept prompt identity flags.
 
@@ -223,8 +230,8 @@ The options `--in-reply-to` and `--supersede` require a sender session.
 Read `references/agent-reach.md` for remote delivery and replies.
 
 An exact retry returns the stored prompt result with `replayed: true` and does not create another
-prompt stream or repeat its accepted side effect. Treat the result's `message_id` as the durable
-transcript message identity. A `409` means the key or message ID conflicts with another request, or
+prompt stream or repeat its accepted side effect. The CLI uses `message_id` for the transcript when
+`target_message_id` is absent. A `409` means the key or message ID conflicts with another request, or
 the earlier dispatch is indeterminate. For an indeterminate dispatch, inspect the session and obtain
 an operator decision before doing anything else; do not blindly retry, and use new identities only
 for an intentional new command after that decision.

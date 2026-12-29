@@ -118,9 +118,11 @@ type PromoteSessionInputRequest = contract.PromoteSessionInputRequest
 
 // SessionPromptRecord wraps prompt outcomes that may either stream events or return a busy-input decision.
 type SessionPromptRecord struct {
-	Prompt SessionPromptResultRecord   `json:"prompt"`
-	Goal   *contract.GoalCommandResult `json:"goal,omitzero"`
-	Events []AgentEventRecord          `json:"events,omitempty"`
+	TargetMessageID      string                      `json:"target_message_id,omitempty"`
+	TargetIdempotencyKey string                      `json:"target_idempotency_key,omitempty"`
+	Prompt               SessionPromptResultRecord   `json:"prompt"`
+	Goal                 *contract.GoalCommandResult `json:"goal,omitzero"`
+	Events               []AgentEventRecord          `json:"events,omitempty"`
 }
 
 // SessionEventRecord is one persisted session event row returned by the daemon API.

@@ -85,10 +85,10 @@ func (setup reachSetup) start(
 		}
 		registerReachAgent(t, sourceHome, fixture, reachAgent(level), level, tools...)
 	}
-	registerReachAgent(t, sourceHome, fixture, reachAlwaysOn, config.PermissionModeApproveAll)
+	registerReachAlwaysOn(t, sourceHome, config.PermissionModeApproveAll)
 	registerReachAgent(t, targetHome, fixture, reachAgent(targetLevel), targetLevel)
 	if setup.toolFamilies {
-		registerReachAgent(t, targetHome, fixture, reachAlwaysOn, config.PermissionModeApproveAll)
+		registerReachAlwaysOn(t, targetHome, targetLevel)
 	}
 	b.targetOptions = []daemon.Option{daemon.WithRemoteTunnelMiddleware(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,6 +156,31 @@ func reachAgent(level config.PermissionMode) string { return "reach-" + string(l
 
 const reachAlwaysOn = "reach-always-on"
 
+func registerReachAlwaysOn(t *testing.T, home string, level config.PermissionMode) {
+	t.Helper()
+	paths, err := config.ResolveHomePathsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := config.LoadAgentDefFile(
+		filepath.Join(paths.AgentsDir, reachAgent(level), config.AgentDefinitionFileName),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := config.AgentDefinitionDraftFromDef(source)
+	draft.Name, draft.Kind = reachAlwaysOn, config.AgentKindAlwaysOn
+	draft.Prompt = "You are " + reachAlwaysOn + "."
+	draft.Permissions, draft.Tools = string(config.PermissionModeApproveAll), nil
+	if _, err := config.DuplicateAgentDefinition(
+		source,
+		filepath.Join(paths.AgentsDir, reachAlwaysOn),
+		draft,
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func registerReachAgent(t *testing.T, home, fixture, name string, level config.PermissionMode, tools ...string) {
 	t.Helper()
 	registerComputerACP(t, home, acpmock.RegisterOptions{
@@ -172,9 +197,6 @@ func registerReachAgent(t *testing.T, home, fixture, name string, level config.P
 			agent.Permissions = string(level)
 			if tools != nil {
 				agent.Tools = tools
-			}
-			if name == reachAlwaysOn {
-				agent.Kind = config.AgentKindAlwaysOn
 			}
 			return nil
 		},

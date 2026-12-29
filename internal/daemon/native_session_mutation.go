@@ -295,7 +295,7 @@ func (n *daemonNativeTools) sendSessionPrompt(
 		return toolspkg.ToolResult{}, nativeSessionMessageError(req.ToolID, err)
 	}
 	logSessionMessageSent(ctx, origin, sessionID, messageID, mode)
-	return n.finishNativeSessionPrompt(ctx, &result, input.Wait)
+	return n.finishNativeSessionPrompt(ctx, &result, input.Wait, &ids)
 }
 
 type nativeSessionPromptIdentity struct {
@@ -332,12 +332,15 @@ func nativeSessionPromptIDs(toolID toolspkg.ToolID, input *sessionPromptInput) (
 }
 
 func (n *daemonNativeTools) finishNativeSessionPrompt(
-	ctx context.Context, result *session.SendPromptResult, wait bool,
+	ctx context.Context, result *session.SendPromptResult, wait bool, ids *nativeSessionPromptIdentity,
 ) (toolspkg.ToolResult, error) {
 	if wait && result.Events != nil {
 		if err := drainNativeSessionPromptEvents(ctx, result.Events); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}
-	return n.nativeSessionPromptResult(*result)
+	if session.ActingRemoteCaller(ctx) == nil {
+		ids = nil
+	}
+	return n.nativeSessionPromptResult(result, ids)
 }
