@@ -219,7 +219,10 @@ func TestAccountSignIn(t *testing.T) {
 			output,
 			"stage=poll code=account_cloud_unreachable reason=cloud_retry_after retry_delay=7s",
 		) ||
-			!strings.Contains(output, "stage=enroll code=account_cloud_unreachable reason=temporary_cloud_failure retry_delay=5s") ||
+			!strings.Contains(
+				output,
+				"stage=enroll code=account_cloud_unreachable reason=temporary_cloud_failure retry_delay=5s",
+			) ||
 			strings.Contains(output, failure.Reason) {
 			t.Fatalf("unexpected sign-in retry diagnostics: %s", output)
 		}
