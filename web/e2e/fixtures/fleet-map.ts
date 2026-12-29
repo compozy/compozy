@@ -61,6 +61,7 @@ export async function serveTwoComputers(
           status: "pending",
           title: "Keep the old session cookie?",
           choices: ["Keep it", "Remove it"],
+          choices_only: true,
           created_at: startedAt,
         },
       ],
