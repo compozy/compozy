@@ -3887,15 +3887,21 @@ func TestIsolatedSubagentDeliveryIntegration(t *testing.T) {
 			!strings.Contains(inputs[0].Text, "https://forge.test/pull/7") {
 			t.Fatal(inputs, err)
 		}
-		assertIsolatedSubagentPublicFacts(t, d, caller, first.ID, "draft")
-		assertIsolatedSubagentPublicFacts(t, d, caller, second.ID, "none")
+		scope, _, ok := manager.MCPProjectionSessionScope(caller.SessionID)
+		if !ok || scope.WorkspaceID != caller.WorkspaceID || scope.ProfileID == "" {
+			t.Fatalf("missing parent scope for session %q in workspace %q", caller.SessionID, caller.WorkspaceID)
+		}
+		assertIsolatedSubagentPublicFacts(t, d, scope, caller.TurnID, first.ID, "draft")
+		assertIsolatedSubagentPublicFacts(t, d, scope, caller.TurnID, second.ID, "none")
 	})
 }
 
 // IT-015: the public transports project the facts from the same completed delivery.
-func assertIsolatedSubagentPublicFacts(t *testing.T, d *Daemon, caller session.SubagentCaller, id, prStatus string) {
+func assertIsolatedSubagentPublicFacts(
+	t *testing.T, d *Daemon, scope toolspkg.Scope, turnID, id, prStatus string,
+) {
 	t.Helper()
-	target := fmt.Sprintf("http://127.0.0.1:%d/api/workspaces/%s/subagents/%s", d.info.Port, caller.WorkspaceID, id)
+	target := fmt.Sprintf("http://127.0.0.1:%d/api/workspaces/%s/subagents/%s", d.info.Port, scope.WorkspaceID, id)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -3915,10 +3921,10 @@ func assertIsolatedSubagentPublicFacts(t *testing.T, d *Daemon, caller session.S
 	}
 	result, err := d.toolRegistry.Call(
 		t.Context(),
-		toolspkg.Scope{WorkspaceID: caller.WorkspaceID, SessionID: caller.SessionID},
+		scope,
 		toolspkg.CallRequest{
 			ToolID:     toolspkg.ToolIDSubagentStatus,
-			TurnID:     caller.TurnID,
+			TurnID:     turnID,
 			ToolCallID: "read-" + id,
 			Input:      input,
 		},
