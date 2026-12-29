@@ -13652,7 +13652,16 @@ describe("SessionThread session messages", () => {
         metadata: { turn_id: `turn-${computerId}` },
         parts: [
           {
+            type: "tool-compozy__session_prompt",
+            toolCallId: `call-${computerId}`,
+            state: "output-available",
+            turnId: `turn-${computerId}`,
+            input: { computer: computerName, session_id: targetId, message: "Is CI green?" },
+            output: { status: "accepted" },
+          },
+          {
             type: "data-compozy-session-message",
+            turnId: `turn-${computerId}`,
             data: {
               tool_call_id: `call-${computerId}`,
               target_session_id: targetId,
