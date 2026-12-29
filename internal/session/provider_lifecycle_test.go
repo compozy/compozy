@@ -19,6 +19,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -622,7 +623,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		}
 		select {
 		case event := <-events:
-			if event.Type != acp.EventTypeSystem || event.ID == "" || event.Sequence == 0 {
+			if event.Type != eventspkg.TranscriptMarkerCreated || event.ID == "" || event.Sequence == 0 {
 				t.Fatalf("live notice = %+v, want the persisted marker", event)
 			}
 		default:
@@ -863,7 +864,7 @@ func TestHostedToolsUnavailableDelivery(t *testing.T) {
 		}
 		select {
 		case event := <-events:
-			if event.Type != acp.EventTypeSystem || event.ID == "" || event.Sequence == 0 {
+			if event.Type != eventspkg.TranscriptMarkerCreated || event.ID == "" || event.Sequence == 0 {
 				t.Fatalf("live notice = %+v, want the persisted marker", event)
 			}
 		default:
@@ -875,7 +876,7 @@ func TestHostedToolsUnavailableDelivery(t *testing.T) {
 type hostedNoticeFailingRecorder struct{ EventRecorder }
 
 func (r hostedNoticeFailingRecorder) Record(ctx context.Context, event store.SessionEvent) error {
-	if event.Type == acp.EventTypeSystem {
+	if event.Type == eventspkg.TranscriptMarkerCreated {
 		return errors.New("test transcript writer unavailable")
 	}
 	return r.EventRecorder.Record(ctx, event)
@@ -887,7 +888,7 @@ func (r hostedLossCommitTimeoutRecorder) AppendEventIfAbsent(
 	ctx context.Context, event store.SessionEvent,
 ) (store.SessionEvent, bool, error) {
 	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
-	if err == nil && inserted && event.Type == acp.EventTypeSystem {
+	if err == nil && inserted && event.Type == eventspkg.TranscriptMarkerCreated {
 		return store.SessionEvent{}, false, context.DeadlineExceeded
 	}
 	return persisted, inserted, err
