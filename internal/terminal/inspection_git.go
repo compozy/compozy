@@ -20,7 +20,7 @@ func inspectionGitConfig(path, cwd string) bool {
 	cmd := execabs.CommandContext(ctx, path, "--no-pager", "config", "--includes", "--name-only", "--null", "--list")
 	cmd.Dir = cwd
 	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0"}
-	for _, key := range []string{"SystemRoot", "HOME", "USERPROFILE"} {
+	for _, key := range []string{"SystemRoot", homeEnv, "USERPROFILE"} {
 		if value := os.Getenv(key); value != "" {
 			cmd.Env = append(cmd.Env, key+"="+value)
 		}
@@ -87,7 +87,7 @@ func ApplyInspectionEnvironment(spec *ProcSpec) {
 		}
 	}
 	spec.Env["PATH"] = os.Getenv("PATH")
-	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME"} {
+	for _, name := range []string{homeEnv, "USERPROFILE", "XDG_CONFIG_HOME"} {
 		if value := os.Getenv(name); value != "" {
 			spec.Env[name] = value
 		}
@@ -97,8 +97,8 @@ func ApplyInspectionEnvironment(spec *ProcSpec) {
 	spec.Env["GIT_OPTIONAL_LOCKS"] = "0"
 	spec.Env["GIT_NO_LAZY_FETCH"] = "1"
 	spec.Env["GIT_TERMINAL_PROMPT"] = "0"
-	spec.Env["GIT_PAGER"] = "cat"
-	spec.Env["GH_PAGER"] = "cat"
+	spec.Env["GIT_PAGER"] = catExecutable
+	spec.Env["GH_PAGER"] = catExecutable
 	spec.Env["GH_PROMPT_DISABLED"] = "1"
 	spec.Env["GIT_ALLOW_PROTOCOL"] = ""
 	spec.Env["GIT_CONFIG_COUNT"] = "4"
@@ -121,7 +121,7 @@ func inspectionOverride(name string) bool {
 	}
 	switch key {
 	case "PATH",
-		"HOME",
+		homeEnv,
 		"XDG_CONFIG_HOME",
 		"USERPROFILE",
 		"PAGER",

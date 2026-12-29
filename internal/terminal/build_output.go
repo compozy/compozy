@@ -23,21 +23,14 @@ func GeneratedRemoval(argv []string, cwd string, roots []string, owned bool) boo
 	if !recursive || !force || len(targets) == 0 || destructiveRemoveTargetsRoot(argv[1:]) {
 		return false
 	}
-	for _, arg := range argv[1:] {
-		if strings.TrimSpace(arg) != arg || strings.ContainsAny(arg, "*?[]{}$\\") ||
-			slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
-			return false
-		}
-		if strings.HasPrefix(arg, "-") && arg != "--" && arg != "--recursive" && arg != "--force" &&
-			strings.Trim(arg[1:], "rRf") != "" {
-			return false
-		}
+	if !validRemovalArguments(argv[1:]) {
+		return false
 	}
 	cwd, err := fileutil.CanonicalExistingDirectoryExact(cwd)
 	if err != nil || !inspectionPath(cwd, cwd, roots) {
 		return false
 	}
-	git, ok := inspectionExecutable("git", cwd, roots)
+	git, ok := inspectionExecutable(gitExecutable, cwd, roots)
 	if !ok || !inspectionGitConfig(git, cwd) {
 		return false
 	}
@@ -64,22 +57,36 @@ func GeneratedRemoval(argv []string, cwd string, roots []string, owned bool) boo
 	return true
 }
 
+func validRemovalArguments(args []string) bool {
+	for _, arg := range args {
+		if strings.TrimSpace(arg) != arg || strings.ContainsAny(arg, "*?[]{}$\\") ||
+			slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
+			return false
+		}
+		if strings.HasPrefix(arg, "-") && arg != "--" && arg != "--recursive" && arg != "--force" &&
+			strings.Trim(arg[1:], "rRf") != "" {
+			return false
+		}
+	}
+	return true
+}
+
 func generatedDirectory(ctx context.Context, path string, roots []string) bool {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || real != path || fileutil.Sensitive(real) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path || fileutil.Sensitive(resolved) {
 		return false
 	}
 	for _, root := range roots {
 		base, err := fileutil.CanonicalExistingDirectoryExact(root)
-		if err != nil || base == real {
+		if err != nil || base == resolved {
 			return false
 		}
 	}
-	err = filepath.WalkDir(real, func(name string, item fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(resolved, func(name string, item fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if name == real && !item.IsDir() || strings.EqualFold(item.Name(), ".git") || fileutil.Sensitive(name) {
+		if name == resolved && !item.IsDir() || strings.EqualFold(item.Name(), ".git") || fileutil.Sensitive(name) {
 			return fs.ErrPermission
 		}
 		return ctx.Err()

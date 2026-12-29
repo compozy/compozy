@@ -47,8 +47,8 @@ func (m *Service) InspectExec(ctx context.Context, request ExecRequest) bool {
 func terminalApprovalLabel(value string) string {
 	switch strings.TrimSpace(value) {
 	case ApprovalInspection:
-		return "allowlisted"
-	case "approved_once", "approved_always", "allowlisted", ApprovalOnSource:
+		return string(CommandVerdictAllowlisted)
+	case "approved_once", "approved_always", string(CommandVerdictAllowlisted), ApprovalOnSource:
 		return strings.TrimSpace(value)
 	default:
 		return "none"

@@ -12,41 +12,41 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
+const inspectionSyntax = "inspection_syntax"
+
 // ClassifyInspection requires every stage to be a literal inspection command.
 func ClassifyInspection(command, cwd string, roots []string, extra [][]string) (bool, string) {
 	if strings.ContainsAny(command, "\x00\n\r") || len(command) > 64<<10 {
-		return false, "inspection_syntax"
+		return false, inspectionSyntax
 	}
 	file, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "")
 	if err != nil || len(file.Stmts) != 1 || len(file.Last) > 0 {
-		return false, "inspection_syntax"
+		return false, inspectionSyntax
 	}
 	pending := []*syntax.Stmt{file.Stmts[0]}
 	stages := 0
 	for len(pending) > 0 {
 		stmt := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if stmt.Semicolon.IsValid() || stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Disown ||
-			len(stmt.Comments) > 0 ||
-			!inspectionRedirects(stmt.Redirs) {
-			return false, "inspection_syntax"
+		if !inspectionStatement(stmt) {
+			return false, inspectionSyntax
 		}
 		switch expr := stmt.Cmd.(type) {
 		case *syntax.BinaryCmd:
 			if expr.Op != syntax.Pipe && expr.Op != syntax.AndStmt {
-				return false, "inspection_syntax"
+				return false, inspectionSyntax
 			}
 			pending = append(pending, expr.Y, expr.X)
 		case *syntax.CallExpr:
 			stages++
 			if stages > 32 || len(expr.Assigns) != 0 || len(expr.Args) == 0 {
-				return false, "inspection_syntax"
+				return false, inspectionSyntax
 			}
 			argv := make([]string, len(expr.Args))
 			for i, word := range expr.Args {
 				literal, ok := inspectionLiteral(word)
 				if !ok {
-					return false, "inspection_syntax"
+					return false, inspectionSyntax
 				}
 				argv[i] = literal
 			}
@@ -54,16 +54,25 @@ func ClassifyInspection(command, cwd string, roots []string, extra [][]string) (
 				return false, reason
 			}
 		default:
-			return false, "inspection_syntax"
+			return false, inspectionSyntax
 		}
 	}
 	return true, "inspection"
 }
 
+func inspectionStatement(stmt *syntax.Stmt) bool {
+	return !stmt.Semicolon.IsValid() && !stmt.Negated && !stmt.Background && !stmt.Coprocess &&
+		!stmt.Disown && len(stmt.Comments) == 0 && inspectionRedirects(stmt.Redirs)
+}
+
 func inspectionRedirects(redirs []*syntax.Redirect) bool {
 	for _, r := range redirs {
-		if r.N == nil || r.N.Value != "2" ||
-			!(r.Op == syntax.DplOut && r.Word.Lit() == "1" || r.Op == syntax.RdrOut && r.Word.Lit() == "/dev/null") {
+		if r.N == nil || r.N.Value != "2" {
+			return false
+		}
+		allowed := r.Op == syntax.DplOut && r.Word.Lit() == "1" ||
+			r.Op == syntax.RdrOut && r.Word.Lit() == "/dev/null"
+		if !allowed {
 			return false
 		}
 	}
@@ -115,7 +124,7 @@ func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][
 		return false, "inspection_cwd"
 	}
 	name := filepath.Base(argv[0])
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == terminalWindowsOS {
 		name = strings.TrimSuffix(name, ".exe")
 	}
 	if !inspectionShape(name, argv, extra) {
@@ -130,9 +139,9 @@ func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][
 	if !ok {
 		return false, "inspection_executable"
 	}
-	if name == "git" || name == "gh" {
+	if name == gitExecutable || name == "gh" {
 		if name == "gh" {
-			path, ok = inspectionExecutable("git", cwd, roots)
+			path, ok = inspectionExecutable(gitExecutable, cwd, roots)
 		}
 		if !ok || !inspectionGitConfig(path, cwd) {
 			return false, "inspection_git_config"
@@ -155,18 +164,8 @@ func inspectionPath(arg, cwd string, roots []string) bool {
 	if slices.Contains(parts, "..") {
 		return false
 	}
-	if _, suffix, found := strings.Cut(
-		strings.TrimPrefix(arg, filepath.VolumeName(arg)),
-		":",
-	); found &&
-		(fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {
-		return false
-	}
-	if _, suffix, found := strings.Cut(
-		arg,
-		"=",
-	); found &&
-		(fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {
+	if unsafeInspectionSuffix(strings.TrimPrefix(arg, filepath.VolumeName(arg)), ":") ||
+		unsafeInspectionSuffix(arg, "=") {
 		return false
 	}
 	target := arg
@@ -187,6 +186,11 @@ func inspectionPath(arg, cwd string, roots []string) bool {
 	return false
 }
 
+func unsafeInspectionSuffix(value, separator string) bool {
+	_, suffix, found := strings.Cut(value, separator)
+	return found && (fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/"))
+}
+
 func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 	if filepath.Clean(command) != command || (filepath.Base(command) != command && !filepath.IsAbs(command)) {
 		return "", false
@@ -198,8 +202,8 @@ func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 	if !inspectionInstallDir(path) {
 		return "", false
 	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || filepath.Base(real) != filepath.Base(path) || !inspectionInstallDir(real) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || filepath.Base(resolved) != filepath.Base(path) || !inspectionInstallDir(resolved) {
 		return "", false
 	}
 	for _, root := range roots {
@@ -207,27 +211,27 @@ func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		for _, candidate := range []string{path, real} {
+		for _, candidate := range []string{path, resolved} {
 			inside, err := fileutil.PathWithinRoot(canonical, candidate)
 			if err != nil || inside {
 				return "", false
 			}
 		}
 	}
-	info, err := os.Stat(real)
+	info, err := os.Stat(resolved)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
-	if runtime.GOOS == "windows" {
-		return real, strings.EqualFold(filepath.Ext(real), ".exe")
+	if runtime.GOOS == terminalWindowsOS {
+		return resolved, strings.EqualFold(filepath.Ext(resolved), ".exe")
 	}
-	for _, dir := range []string{filepath.Dir(path), filepath.Dir(real)} {
+	for _, dir := range []string{filepath.Dir(path), filepath.Dir(resolved)} {
 		parent, err := os.Stat(dir)
 		if err != nil || parent.Mode().Perm()&0o002 != 0 {
 			return "", false
 		}
 	}
-	return real, info.Mode().Perm()&0o002 == 0
+	return resolved, info.Mode().Perm()&0o002 == 0
 }
 
 func inspectionInstallDir(path string) bool {
@@ -235,7 +239,7 @@ func inspectionInstallDir(path string) bool {
 	// Trust only the inspection applets in that exact package directory.
 	if runtime.GOOS == "linux" && filepath.Dir(path) == "/usr/lib/cargo/bin/coreutils" {
 		switch filepath.Base(path) {
-		case "ls", "pwd", "cat", "head", "tail", "wc", "stat", "sort", "uniq", "cut":
+		case "ls", "pwd", catExecutable, headExecutable, tailExecutable, "wc", "stat", "sort", uniqExecutable, "cut":
 			return true
 		default:
 			return false
@@ -256,7 +260,7 @@ func inspectionInstallDir(path string) bool {
 		"/opt/hostedtoolcache/go",
 		"/opt/hostedtoolcache/node",
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == terminalWindowsOS {
 		dirs = []string{os.Getenv("ProgramFiles"), filepath.Join(os.Getenv("SystemRoot"), "System32")}
 	}
 	for _, dir := range dirs {

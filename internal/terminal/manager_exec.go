@@ -205,7 +205,7 @@ func (m *Service) authorizeExec(
 			return request, nil
 		}
 		request.Approval = ""
-	case "approved_once", "approved_always", "allowlisted":
+	case "approved_once", "approved_always", string(CommandVerdictAllowlisted):
 		return request, nil
 	case ApprovalOnSource:
 		if request.Actor.Kind == ActorKindRemoteAgent && request.Actor.SenderKey != "" {
@@ -274,19 +274,18 @@ func (m *Service) startExec(
 ) (*execRun, error) {
 	var startedProc Proc
 	defer func() { m.releaseWorktreeAfterExit(startedProc, releaseWorktree) }()
-	workspaceID := request.WS
 	id, err := newTerminalID(m.entropy)
 	if err != nil {
 		return nil, err
 	}
-	commandID, err := m.journal.ReserveCommandID(ctx, JournalWorkspaceID(workspaceID, request.Actor.ProfileID))
+	commandID, err := m.journal.ReserveCommandID(ctx, JournalWorkspaceID(request.WS, request.Actor.ProfileID))
 	if err != nil {
 		return nil, fmt.Errorf("terminal: reserve exec command id: %w", err)
 	}
 	releaseCommandID := true
 	defer func() {
 		if releaseCommandID {
-			m.journal.ReleaseCommandID(JournalWorkspaceID(workspaceID, request.Actor.ProfileID), commandID)
+			m.journal.ReleaseCommandID(JournalWorkspaceID(request.WS, request.Actor.ProfileID), commandID)
 		}
 	}()
 	nonce, err := newMarkerNonce(m.entropy)
@@ -297,7 +296,7 @@ func (m *Service) startExec(
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.prepareEnvironment(ctx, workspaceID, request.Actor, settings, &spec)
+	release, err := m.prepareEnvironment(ctx, request.WS, request.Actor, settings, &spec)
 	if err != nil {
 		return nil, err
 	}
