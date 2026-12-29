@@ -34,6 +34,14 @@ const (
 	ApprovalTargetView     ApprovalTargetKind = "view"
 )
 
+// ApprovalOrigin identifies the source of a pending approval.
+type ApprovalOrigin string
+
+const (
+	ApprovalOriginPalette   ApprovalOrigin = "palette"
+	ApprovalOriginComponent ApprovalOrigin = "component"
+)
+
 // ApprovalOutcome is the operator decision for one pending approval.
 type ApprovalOutcome string
 
@@ -64,6 +72,7 @@ type ApprovalTarget struct {
 
 // ApprovalRequest is the durable payload stored while an operator decides.
 type ApprovalRequest struct {
+	Origin                  ApprovalOrigin  `json:"-"`
 	ProfileID               string          `json:"profile_id"`
 	WorkspaceID             string          `json:"workspace_id"`
 	InvocationID            string          `json:"invocation_id"`
@@ -84,6 +93,7 @@ type ApprovalTicket struct {
 
 // ApprovalStatus is the operator-visible lifecycle of one pending approval.
 type ApprovalStatus struct {
+	Origin          ApprovalOrigin          `json:"-"`
 	ApprovalID      string                  `json:"approval_id"`
 	ProfileID       string                  `json:"profile_id"`
 	WorkspaceID     string                  `json:"workspace_id"`

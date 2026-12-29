@@ -104,7 +104,7 @@ func (q *Queries) ExpireDynamicJob(ctx context.Context, arg ExpireDynamicJobPara
 }
 
 const getAutomationJob = `-- name: GetAutomationJob :one
-SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit FROM automation_jobs WHERE id = ?1
+SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit, authored_by, author_level, author_words_json FROM automation_jobs WHERE id = ?1
 `
 
 func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJob, error) {
@@ -139,6 +139,9 @@ func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJo
 		&i.RespectQuietWindow,
 		&i.RequiredReads,
 		&i.FailureLimit,
+		&i.AuthoredBy,
+		&i.AuthorLevel,
+		&i.AuthorWordsJson,
 	)
 	return i, err
 }

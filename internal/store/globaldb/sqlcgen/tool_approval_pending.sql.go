@@ -20,7 +20,7 @@ WHERE approval_id = ?5
   AND approval_status = 'approved'
   AND execution_status = 'dispatching'
   AND resume_fence = 1
-RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 `
 
 type CompleteToolApprovalExecutionParams struct {
@@ -59,6 +59,21 @@ func (q *Queries) CompleteToolApprovalExecution(ctx context.Context, arg Complet
 		&i.ResolvedAt,
 		&i.ExecutedAt,
 		&i.ResumeFence,
+		&i.SessionID,
+		&i.InstanceID,
+		&i.Origin,
+		&i.ExecutorKey,
+		&i.RequestDigest,
+		&i.InputDigest,
+		&i.OriginalArgsJson,
+		&i.EditableJson,
+		&i.DecidedBy,
+		&i.DecisionNote,
+		&i.DispatchStartedAt,
+		&i.GrantState,
+		&i.GrantExpiresAt,
+		&i.WakeState,
+		&i.WakeSessionID,
 	)
 	return i, err
 }
@@ -67,15 +82,15 @@ const createPendingToolApproval = `-- name: CreatePendingToolApproval :one
 INSERT INTO tool_approval_pending (
   profile_id,
   approval_id, workspace_id, invocation_id, target_kind, tool_id, target_json,
-  command_id, args_json, approval_status, requested_at, expires_at
+  origin, command_id, args_json, approval_status, requested_at, expires_at
 ) VALUES (
   ?1,
   ?2, ?3, ?4,
   ?5, ?6, ?7,
-  ?8, ?9, 'pending',
-  ?10, ?11
+  ?8, ?9, ?10, 'pending',
+  ?11, ?12
 )
-RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 `
 
 type CreatePendingToolApprovalParams struct {
@@ -86,6 +101,7 @@ type CreatePendingToolApprovalParams struct {
 	TargetKind   string         `json:"target_kind"`
 	ToolID       sql.NullString `json:"tool_id"`
 	TargetJson   string         `json:"target_json"`
+	Origin       string         `json:"origin"`
 	CommandID    sql.NullString `json:"command_id"`
 	ArgsJson     string         `json:"args_json"`
 	RequestedAt  int64          `json:"requested_at"`
@@ -101,6 +117,7 @@ func (q *Queries) CreatePendingToolApproval(ctx context.Context, arg CreatePendi
 		arg.TargetKind,
 		arg.ToolID,
 		arg.TargetJson,
+		arg.Origin,
 		arg.CommandID,
 		arg.ArgsJson,
 		arg.RequestedAt,
@@ -126,6 +143,21 @@ func (q *Queries) CreatePendingToolApproval(ctx context.Context, arg CreatePendi
 		&i.ResolvedAt,
 		&i.ExecutedAt,
 		&i.ResumeFence,
+		&i.SessionID,
+		&i.InstanceID,
+		&i.Origin,
+		&i.ExecutorKey,
+		&i.RequestDigest,
+		&i.InputDigest,
+		&i.OriginalArgsJson,
+		&i.EditableJson,
+		&i.DecidedBy,
+		&i.DecisionNote,
+		&i.DispatchStartedAt,
+		&i.GrantState,
+		&i.GrantExpiresAt,
+		&i.WakeState,
+		&i.WakeSessionID,
 	)
 	return i, err
 }
@@ -135,7 +167,7 @@ UPDATE tool_approval_pending
 SET approval_status = 'timeout', resolved_at = ?1
 WHERE approval_status = 'pending'
   AND expires_at <= ?1
-RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 `
 
 func (q *Queries) ExpirePendingToolApprovals(ctx context.Context, resolvedAt sql.NullInt64) ([]ToolApprovalPending, error) {
@@ -166,6 +198,21 @@ func (q *Queries) ExpirePendingToolApprovals(ctx context.Context, resolvedAt sql
 			&i.ResolvedAt,
 			&i.ExecutedAt,
 			&i.ResumeFence,
+			&i.SessionID,
+			&i.InstanceID,
+			&i.Origin,
+			&i.ExecutorKey,
+			&i.RequestDigest,
+			&i.InputDigest,
+			&i.OriginalArgsJson,
+			&i.EditableJson,
+			&i.DecidedBy,
+			&i.DecisionNote,
+			&i.DispatchStartedAt,
+			&i.GrantState,
+			&i.GrantExpiresAt,
+			&i.WakeState,
+			&i.WakeSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -181,7 +228,7 @@ func (q *Queries) ExpirePendingToolApprovals(ctx context.Context, resolvedAt sql
 }
 
 const getPendingToolApproval = `-- name: GetPendingToolApproval :one
-SELECT approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+SELECT approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 FROM tool_approval_pending
 WHERE approval_id = ?1
 `
@@ -208,12 +255,27 @@ func (q *Queries) GetPendingToolApproval(ctx context.Context, approvalID string)
 		&i.ResolvedAt,
 		&i.ExecutedAt,
 		&i.ResumeFence,
+		&i.SessionID,
+		&i.InstanceID,
+		&i.Origin,
+		&i.ExecutorKey,
+		&i.RequestDigest,
+		&i.InputDigest,
+		&i.OriginalArgsJson,
+		&i.EditableJson,
+		&i.DecidedBy,
+		&i.DecisionNote,
+		&i.DispatchStartedAt,
+		&i.GrantState,
+		&i.GrantExpiresAt,
+		&i.WakeState,
+		&i.WakeSessionID,
 	)
 	return i, err
 }
 
 const listPendingToolApprovals = `-- name: ListPendingToolApprovals :many
-SELECT approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+SELECT approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 FROM tool_approval_pending
 WHERE approval_status = 'pending'
 ORDER BY expires_at, approval_id
@@ -247,6 +309,21 @@ func (q *Queries) ListPendingToolApprovals(ctx context.Context) ([]ToolApprovalP
 			&i.ResolvedAt,
 			&i.ExecutedAt,
 			&i.ResumeFence,
+			&i.SessionID,
+			&i.InstanceID,
+			&i.Origin,
+			&i.ExecutorKey,
+			&i.RequestDigest,
+			&i.InputDigest,
+			&i.OriginalArgsJson,
+			&i.EditableJson,
+			&i.DecidedBy,
+			&i.DecisionNote,
+			&i.DispatchStartedAt,
+			&i.GrantState,
+			&i.GrantExpiresAt,
+			&i.WakeState,
+			&i.WakeSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -267,7 +344,7 @@ SET execution_status = 'uncertain', executed_at = ?1
 WHERE approval_status = 'approved'
   AND execution_status = 'dispatching'
   AND resume_fence = 1
-RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 `
 
 func (q *Queries) RecoverDispatchingToolApprovals(ctx context.Context, executedAt sql.NullInt64) ([]ToolApprovalPending, error) {
@@ -298,6 +375,21 @@ func (q *Queries) RecoverDispatchingToolApprovals(ctx context.Context, executedA
 			&i.ResolvedAt,
 			&i.ExecutedAt,
 			&i.ResumeFence,
+			&i.SessionID,
+			&i.InstanceID,
+			&i.Origin,
+			&i.ExecutorKey,
+			&i.RequestDigest,
+			&i.InputDigest,
+			&i.OriginalArgsJson,
+			&i.EditableJson,
+			&i.DecidedBy,
+			&i.DecisionNote,
+			&i.DispatchStartedAt,
+			&i.GrantState,
+			&i.GrantExpiresAt,
+			&i.WakeState,
+			&i.WakeSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -326,7 +418,7 @@ SET approval_status = ?1,
     END
 WHERE approval_id = ?3
   AND approval_status = 'pending'
-RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence
+RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, tool_id, target_json, command_id, args_json, approval_status, execution_status, result_json, error_json, requested_at, expires_at, resolved_at, executed_at, resume_fence, session_id, instance_id, origin, executor_key, request_digest, input_digest, original_args_json, editable_json, decided_by, decision_note, dispatch_started_at, grant_state, grant_expires_at, wake_state, wake_session_id
 `
 
 type ResolvePendingToolApprovalParams struct {
@@ -357,6 +449,21 @@ func (q *Queries) ResolvePendingToolApproval(ctx context.Context, arg ResolvePen
 		&i.ResolvedAt,
 		&i.ExecutedAt,
 		&i.ResumeFence,
+		&i.SessionID,
+		&i.InstanceID,
+		&i.Origin,
+		&i.ExecutorKey,
+		&i.RequestDigest,
+		&i.InputDigest,
+		&i.OriginalArgsJson,
+		&i.EditableJson,
+		&i.DecidedBy,
+		&i.DecisionNote,
+		&i.DispatchStartedAt,
+		&i.GrantState,
+		&i.GrantExpiresAt,
+		&i.WakeState,
+		&i.WakeSessionID,
 	)
 	return i, err
 }

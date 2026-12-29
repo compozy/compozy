@@ -29,7 +29,7 @@ func (q *Queries) CountPendingAutomationSuggestions(ctx context.Context, arg Cou
 }
 
 const getAutomationSuggestion = `-- name: GetAutomationSuggestion :one
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE profile_id = ?1
   AND workspace_id IS ?2 AND id = ?3
@@ -54,12 +54,13 @@ func (q *Queries) GetAutomationSuggestion(ctx context.Context, arg GetAutomation
 		&i.Payload,
 		&i.CreatedAt,
 		&i.ResolvedAt,
+		&i.EvidenceJson,
 	)
 	return i, err
 }
 
 const getAutomationSuggestionByDedupKey = `-- name: GetAutomationSuggestionByDedupKey :one
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE profile_id = ?1
   AND workspace_id IS ?2 AND dedup_key = ?3
@@ -84,6 +85,7 @@ func (q *Queries) GetAutomationSuggestionByDedupKey(ctx context.Context, arg Get
 		&i.Payload,
 		&i.CreatedAt,
 		&i.ResolvedAt,
+		&i.EvidenceJson,
 	)
 	return i, err
 }
@@ -127,7 +129,7 @@ func (q *Queries) InsertAutomationSuggestion(ctx context.Context, arg InsertAuto
 }
 
 const listAcceptedAutomationSuggestionsAllProfiles = `-- name: ListAcceptedAutomationSuggestionsAllProfiles :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE status = 'accepted'
 ORDER BY created_at ASC, id ASC
@@ -152,6 +154,7 @@ func (q *Queries) ListAcceptedAutomationSuggestionsAllProfiles(ctx context.Conte
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -167,7 +170,7 @@ func (q *Queries) ListAcceptedAutomationSuggestionsAllProfiles(ctx context.Conte
 }
 
 const listAutomationSuggestions = `-- name: ListAutomationSuggestions :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE profile_id = ?1
   AND workspace_id IS ?2
@@ -200,6 +203,7 @@ func (q *Queries) ListAutomationSuggestions(ctx context.Context, arg ListAutomat
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -215,7 +219,7 @@ func (q *Queries) ListAutomationSuggestions(ctx context.Context, arg ListAutomat
 }
 
 const listAutomationSuggestionsAggregate = `-- name: ListAutomationSuggestionsAggregate :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE (?1 OR profile_id = ?2)
 AND (CAST(?3 AS TEXT) = '' OR status = CAST(?3 AS TEXT))
@@ -247,6 +251,7 @@ func (q *Queries) ListAutomationSuggestionsAggregate(ctx context.Context, arg Li
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -262,7 +267,7 @@ func (q *Queries) ListAutomationSuggestionsAggregate(ctx context.Context, arg Li
 }
 
 const listAutomationSuggestionsAllProfiles = `-- name: ListAutomationSuggestionsAllProfiles :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE workspace_id IS ?1
   AND (CAST(?2 AS TEXT) = '' OR status = CAST(?2 AS TEXT))
@@ -293,6 +298,7 @@ func (q *Queries) ListAutomationSuggestionsAllProfiles(ctx context.Context, arg 
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}

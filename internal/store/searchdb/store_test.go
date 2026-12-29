@@ -57,6 +57,30 @@ func TestSearchDatabaseText(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep memory matches current across edits, archive and deletion", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		for _, step := range []struct {
+			statement     string
+			before, after int
+		}{
+			{`INSERT INTO memory_notes (profile_id, origin, agent_name, entry_digest, archived, content)
+				VALUES ('one', 'local', 'agent', 'a', 0, 'Café'), ('two', 'local', 'agent', 'a', 0, 'Café')`, 2, 0},
+			{`UPDATE memory_notes SET entry_digest = 'b', content = 'Tea' WHERE profile_id = 'one'`, 1, 1},
+			{`UPDATE memory_notes SET archived = 1 WHERE profile_id = 'one'`, 1, 1},
+			{`DELETE FROM memory_notes WHERE profile_id = 'one'`, 1, 0},
+		} {
+			if _, err := database.db.ExecContext(t.Context(), step.statement); err != nil {
+				t.Fatal(err)
+			}
+			for term, want := range map[string]int{"cafe": step.before, "tea": step.after} {
+				if got := countMatches(t, database, "memory_notes_fts", term); got != want {
+					t.Fatalf("after %q, matches of %q = %d, want %d", step.statement, term, got, want)
+				}
+			}
+		}
+	})
+
 	t.Run("Should keep both tables equal after insert, change and removal", func(t *testing.T) {
 		t.Parallel()
 		database, _ := openTestStore(t)

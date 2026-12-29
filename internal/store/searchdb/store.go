@@ -1,5 +1,5 @@
-// Package searchdb owns the derived text index of every session. The file holds no user data of its
-// own: the session databases are the source, so the owner can delete the file and build it again.
+// Package searchdb owns the derived text index for sessions and agent memory.
+// Session databases and Markdown files supply the data for each rebuild.
 package searchdb
 
 import (
@@ -71,6 +71,7 @@ func initialize(ctx context.Context, db *sql.DB) error {
 	}
 	// Without this option a deleted row leaves its trigrams in older index segments until a merge.
 	for _, statement := range []string{
+		`INSERT INTO memory_notes_fts(memory_notes_fts, rank) VALUES ('secure-delete', 1)`,
 		`INSERT INTO messages_fts(messages_fts, rank) VALUES ('secure-delete', 1)`,
 		`INSERT INTO tool_targets_fts(tool_targets_fts, rank) VALUES ('secure-delete', 1)`,
 	} {

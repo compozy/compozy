@@ -12,7 +12,7 @@ import (
 
 const readInstanceCatalog = `-- name: ReadInstanceCatalog :many
 WITH RECURSIVE authorized AS (
- SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits FROM agent_instances i
+ SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits, i.monthly_limit_tokens, i.monthly_limit_usd, i.follow_ups_enabled, i.auto_memory_enabled FROM agent_instances i
  WHERE i.id IN (SELECT value FROM json_each(?3))
 ), lineage(instance_id, session_id, profile_id) AS (
  SELECT a.id, s.id, a.profile_id FROM authorized a

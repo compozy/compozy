@@ -86,3 +86,33 @@ CREATE TRIGGER tool_targets_fts_update AFTER UPDATE OF id, target ON tool_target
 	VALUES ('delete', OLD.id, compozy_search_key(OLD.target));
 	INSERT INTO tool_targets_fts(rowid, target) VALUES (NEW.id, compozy_search_key(NEW.target));
 END;
+
+CREATE TABLE memory_notes (
+	id           INTEGER PRIMARY KEY,
+	profile_id   TEXT NOT NULL,
+	origin       TEXT NOT NULL,
+	agent_name   TEXT NOT NULL,
+	entry_digest TEXT NOT NULL,
+	archived     INTEGER NOT NULL CHECK (archived IN (0, 1)),
+	content      TEXT NOT NULL,
+	UNIQUE (profile_id, origin, agent_name, entry_digest)
+) STRICT;
+
+CREATE VIRTUAL TABLE memory_notes_fts USING fts5(
+	content, content='memory_notes', content_rowid='id', tokenize='trigram remove_diacritics 1'
+);
+
+CREATE TRIGGER memory_notes_fts_insert AFTER INSERT ON memory_notes BEGIN
+	INSERT INTO memory_notes_fts(rowid, content) VALUES (NEW.id, compozy_search_key(NEW.content));
+END;
+
+CREATE TRIGGER memory_notes_fts_delete AFTER DELETE ON memory_notes BEGIN
+	INSERT INTO memory_notes_fts(memory_notes_fts, rowid, content)
+	VALUES ('delete', OLD.id, compozy_search_key(OLD.content));
+END;
+
+CREATE TRIGGER memory_notes_fts_update AFTER UPDATE OF id, content ON memory_notes BEGIN
+	INSERT INTO memory_notes_fts(memory_notes_fts, rowid, content)
+	VALUES ('delete', OLD.id, compozy_search_key(OLD.content));
+	INSERT INTO memory_notes_fts(rowid, content) VALUES (NEW.id, compozy_search_key(NEW.content));
+END;

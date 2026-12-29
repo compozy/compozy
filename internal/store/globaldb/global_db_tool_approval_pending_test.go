@@ -18,6 +18,28 @@ import (
 func TestGlobalDBToolApprovalPending(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve the component origin after a read", func(t *testing.T) {
+		t.Parallel()
+		ctx := toolspkg.WithApprovalProfile(testutil.Context(t), store.DefaultProfileID)
+		globalDB := openTestGlobalDB(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "approval-component", t.TempDir())
+		now := approvalGrantTestTime()
+		request := pendingApprovalTestRequest(workspaceID, "invocation-component", now.Add(time.Minute))
+		request.CommandID = "transcript-component"
+		request.Origin = toolspkg.ApprovalOriginComponent
+		created, err := globalDB.CreateApproval(ctx, "apr_component", request, now)
+		if err != nil {
+			t.Fatalf("CreateApproval() error = %v", err)
+		}
+		stored, err := globalDB.GetApproval(ctx, created.ApprovalID)
+		if err != nil {
+			t.Fatalf("GetApproval() error = %v", err)
+		}
+		if stored.Origin != toolspkg.ApprovalOriginComponent {
+			t.Fatalf("GetApproval() origin = %q, want component", stored.Origin)
+		}
+	})
+
 	t.Run("Should fence transitions recover ambiguous dispatch and cascade workspace deletion", func(t *testing.T) {
 		t.Parallel()
 		ctx := toolspkg.WithApprovalProfile(testutil.Context(t), store.DefaultProfileID)
@@ -32,6 +54,9 @@ func TestGlobalDBToolApprovalPending(t *testing.T) {
 		)
 		if err != nil {
 			t.Fatalf("CreateApproval() error = %v", err)
+		}
+		if created.Origin != toolspkg.ApprovalOriginPalette {
+			t.Fatalf("CreateApproval() origin = %q, want palette", created.Origin)
 		}
 		if created.ApprovalStatus != toolspkg.ApprovalPending || created.ResumeFence {
 			t.Fatalf("CreateApproval() = %#v, want unfenced pending", created)

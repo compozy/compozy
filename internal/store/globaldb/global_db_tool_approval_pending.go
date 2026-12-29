@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -42,6 +43,7 @@ func (g *ApprovalPendingRepo) CreateApproval(
 				TargetJson: string(
 					targetJSON,
 				),
+				Origin:      string(cmp.Or(request.Origin, toolspkg.ApprovalOriginPalette)),
 				CommandID:   nullableApprovalString(request.CommandID),
 				ArgsJson:    string(request.Args),
 				RequestedAt: requestedAt.UnixMilli(),
@@ -244,6 +246,7 @@ func toolApprovalStatusesFromRows(rows []sqlcgen.ToolApprovalPending) ([]toolspk
 
 func toolApprovalStatusFromRow(row sqlcgen.ToolApprovalPending) (toolspkg.ApprovalStatus, error) {
 	status := toolspkg.ApprovalStatus{
+		Origin:     toolspkg.ApprovalOrigin(row.Origin),
 		ApprovalID: row.ApprovalID, ProfileID: row.ProfileID,
 		WorkspaceID: row.WorkspaceID.String, InvocationID: row.InvocationID,
 		CommandID: row.CommandID.String, ApprovalStatus: toolspkg.ApprovalOutcome(row.ApprovalStatus),

@@ -64,6 +64,54 @@ func reportProfileTestMainError(format string, args ...any) {
 func TestManagerProfileLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should remove autonomy records only for the deleted profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		manager, db, _ := newTestManager(t)
+		created, err := manager.Create(ctx, CreateInput{Name: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{created.ID, store.DefaultProfileID} {
+			for _, statement := range []string{
+				`INSERT INTO request_reminders(profile_id, request_kind, request_id, step, due_at)
+				 VALUES (?1, 'credential', 'request-' || ?1, 1, 100)`,
+				`INSERT INTO monthly_budget_state(profile_id, scope, month, paused_at)
+				 VALUES (?, 'global', '2026-12', 100)`,
+				`INSERT INTO agent_memory_origins(profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at)
+				 VALUES (?, 'user', 'helper', 'current', 'session', 'turn', 'Use Go', 100)`,
+				`INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at)
+				 VALUES (?, 'user', 'helper', 'previous', 'session', 'turn', 'applied', 100)`,
+			} {
+				if _, err := db.DB().ExecContext(ctx, statement, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		plan, err := manager.PrepareDelete(ctx, created.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.Delete(ctx, created.Name, plan.Revision); err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range []string{
+			`SELECT COUNT(*), MIN(profile_id) FROM request_reminders`,
+			`SELECT COUNT(*), MIN(profile_id) FROM monthly_budget_state`,
+			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_origins`,
+			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_removed`,
+		} {
+			var count int
+			var owner string
+			if err := db.DB().QueryRowContext(ctx, query).Scan(&count, &owner); err != nil {
+				t.Fatalf("%s: %v", query, err)
+			}
+			if count != 1 || owner != store.DefaultProfileID {
+				t.Fatalf("%s = (%d, %q), want one row for the default profile", query, count, owner)
+			}
+		}
+	})
+
 	t.Run("Should remove the credential token of only the deleted profile", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

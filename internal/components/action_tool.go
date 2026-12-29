@@ -109,6 +109,7 @@ func beginComponentToolAction(
 	ticket, err := deps.Approvals.Begin(ctx, tools.ApprovalRequest{
 		ProfileID: scope.ProfileID, WorkspaceID: cmp.Or(scope.WorkspaceID, workspaceaccess.UserSelector),
 		InvocationID: invocation, CommandID: componentApprovalCommand,
+		Origin: tools.ApprovalOriginComponent,
 		Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: toolID, Payload: payload},
 		Args:   json.RawMessage(`{}`), ExpiresAt: deps.Now().UTC().Add(deps.ApprovalTTL),
 	})

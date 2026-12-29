@@ -14,6 +14,20 @@ type IndexedSession struct {
 	CheckedAt       int64
 }
 
+type MemoryNote struct {
+	ID          int64
+	ProfileID   string
+	Origin      string
+	AgentName   string
+	EntryDigest string
+	Archived    int64
+	Content     string
+}
+
+type MemoryNotesFt struct {
+	Content string
+}
+
 type Message struct {
 	ID          int64
 	SessionID   string
