@@ -21,6 +21,7 @@ import { useWorkspace } from "@/systems/workspace";
 
 import type { SessionPeerAddress } from "../../lib/session-peer-computer";
 import { reportAgent, type ReportAgent } from "../../lib/session-report-identity";
+import type { SessionPayload } from "../../types";
 import type { SessionMessageParty } from "./session-message-party";
 
 /** The workspace selector of a session without a project. */
@@ -99,9 +100,7 @@ export function useSessionLabel({
     ownerResolved: reachable && read.workspaceId !== "",
     workspaceId: read.workspaceId === USER_WORKSPACE ? "" : read.workspaceId,
     ...alwaysOnParty(title, pending, alwaysOn),
-    agentName: read.data?.agent_name || agentName,
-    provider: sessionRuntimeProvider(read.data?.runtime),
-    profileName: read.data?.profile_name || recordedProfile,
+    ...currentIdentity(read.data, agentName, recordedProfile),
     workspaceName,
     ...(computer ? { computer } : {}),
   };
@@ -180,6 +179,19 @@ function alwaysOnParty(
   // The cached agent list can still name a deleted session as its main.
   if (alwaysOn && (pending || title !== null)) return { title: alwaysOn.label, alwaysOn };
   return pending ? { title, pending } : { title };
+}
+
+/** Who the session is now, or what the message recorded until the session read lands. */
+function currentIdentity(
+  session: Pick<SessionPayload, "agent_name" | "profile_name" | "runtime"> | undefined,
+  recordedAgent: string | null,
+  recordedProfile: string | null
+): Pick<SessionMessageParty, "agentName" | "provider" | "profileName"> {
+  return {
+    agentName: session?.agent_name || recordedAgent,
+    provider: sessionRuntimeProvider(session?.runtime),
+    profileName: session?.profile_name || recordedProfile,
+  };
 }
 
 interface SessionRuntimeRoutes {

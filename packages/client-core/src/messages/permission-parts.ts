@@ -82,7 +82,9 @@ export interface DecisionAgent {
 }
 
 /** The agent to name, or null for an old record, a hidden agent and an agent without a name. */
-export function decisionAgent(resolver: PermissionPartData["resolver"]): DecisionAgent | null {
+export function decisionAgent(
+  resolver: PermissionPartData["resolver"] | null
+): DecisionAgent | null {
   if (!resolver || resolver.hidden) return null;
   const agent = resolver.agent_name?.trim() || null;
   const computer = resolver.computer_name?.trim() || null;

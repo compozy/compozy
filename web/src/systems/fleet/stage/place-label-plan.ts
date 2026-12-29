@@ -204,43 +204,42 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
     const counts = stateCounts(snapshot, computer.id);
     const others = floors.filter((_, other) => other !== index);
     const forms = formsOf(computer, floor, width);
-    const options = forms
-      .flatMap((form, rank) => {
-        const box = labelBox(computer, counts, form, detail, textWidth, { locale, room });
-        const home = {
-          x: floor.x + floor.width / 2 - box.width / 2,
-          y: floor.y - place.artRise * zoom - LABEL_GAP - box.height,
-          width: box.width,
-          height: box.height,
-        };
-        const below = { ...home, y: floor.y + floor.height + LABEL_GAP * 2 };
-        const above = SHIFTS.map((share, step) => ({
-          rect: kept(aboveHeads(moved(home, share * box.width, 0), placeHeads[index]!), view),
-          cost: step * COST.shift,
+    const options = forms.flatMap((form, rank) => {
+      const box = labelBox(computer, counts, form, detail, textWidth, { locale, room });
+      const home = {
+        x: floor.x + floor.width / 2 - box.width / 2,
+        y: floor.y - place.artRise * zoom - LABEL_GAP - box.height,
+        width: box.width,
+        height: box.height,
+      };
+      const below = { ...home, y: floor.y + floor.height + LABEL_GAP * 2 };
+      const above = SHIFTS.map((share, step) => ({
+        rect: kept(aboveHeads(moved(home, share * box.width, 0), placeHeads[index]!), view),
+        cost: step * COST.shift,
+      }));
+      const lifted = cards.flatMap(card => {
+        if (!overlaps(card, grown(home, home.height))) return [];
+        const over = { ...home, y: card.y - LABEL_GAP - box.height };
+        return SHIFTS.map((share, step) => ({
+          rect: kept(moved(over, share * box.width, 0), view),
+          cost: COST.lift + step * COST.shift,
         }));
-        const lifted = cards.flatMap(card => {
-          if (!overlaps(card, grown(home, home.height))) return [];
-          const over = { ...home, y: card.y - LABEL_GAP - box.height };
-          return SHIFTS.map((share, step) => ({
-            rect: kept(moved(over, share * box.width, 0), view),
-            cost: COST.lift + step * COST.shift,
-          }));
-        });
-        const top = view && home.y < view.y + EDGE ? atEdge(box, seen, view) : [];
-        return [
-          ...above,
-          ...lifted,
-          ...top.map((rect, step) => ({ rect, cost: step * COST.edge })),
-          ...SHIFTS.map((share, step) => ({
-            rect: kept(moved(below, share * box.width, 0), view),
-            cost: COST.below + step * COST.shift,
-          })),
-        ].map(({ rect, cost }) => {
-          const strange = strangeCost(rect, others);
-          return { form, box, home, rect, cost: cost + rank * COST.form + strange };
-        });
-      })
-      .filter(({ rect }) => !isCut(rect, view) && (!view || overlaps(rect, view)));
+      });
+      const top = view && home.y < view.y + EDGE ? atEdge(box, seen, view) : [];
+      return [
+        ...above,
+        ...lifted,
+        ...top.map((rect, step) => ({ rect, cost: step * COST.edge })),
+        ...SHIFTS.map((share, step) => ({
+          rect: kept(moved(below, share * box.width, 0), view),
+          cost: COST.below + step * COST.shift,
+        })),
+      ].flatMap(({ rect, cost }) => {
+        if (isCut(rect, view) || (view && !overlaps(rect, view))) return [];
+        const strange = strangeCost(rect, others);
+        return [{ form, box, home, rect, cost: cost + rank * COST.form + strange }];
+      });
+    });
     options.sort((a, b) => a.cost - b.cost);
     const free = options.find(
       ({ rect }) => taken.hits(grown(rect, APART)) === 0 && heads.hits(grown(rect, -TOUCH)) === 0
