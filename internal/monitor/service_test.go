@@ -4695,8 +4695,9 @@ func TestServiceSessionMonitorsAcrossRestart(t *testing.T) {
 	})
 }
 
-// The test clock advances only after synctest.Wait has synchronized all readers.
+// The poll loop reads this fixture while a test changes it.
 type remoteWatchFixture struct {
+	mu                          sync.Mutex
 	conditions                  []TerminalCondition
 	session                     SessionState
 	terminal                    TerminalState
@@ -4705,12 +4706,20 @@ type remoteWatchFixture struct {
 	ids                         []string
 }
 
+func (f *remoteWatchFixture) change(apply func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	apply()
+}
+
 func (f *remoteWatchFixture) SessionStates(
 	_ context.Context,
 	_ string,
 	ids []string,
 	initial bool,
 ) (map[string]SessionState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if !initial {
 		f.sessionReads++
 		f.ids = slices.Clone(ids)
@@ -4728,6 +4737,8 @@ func (f *remoteWatchFixture) TerminalStates(
 	targets []TerminalCondition,
 	initial bool,
 ) (map[TerminalCondition]TerminalState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if !initial {
 		f.terminalReads++
 		f.conditions = slices.Clone(targets)
@@ -4773,7 +4784,9 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				t.Fatal(err)
 			}
 			synctest.Wait()
-			reader.terminal.ProfileID = "second"
+			reader.change(func() {
+				reader.terminal.ProfileID = "second"
+			})
 			second, err := service.Create(t.Context(), spec)
 			if err != nil || second.Reused || first.ID == second.ID {
 				t.Fatalf("second profile = %+v, %v", second, err)
@@ -4802,15 +4815,19 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				}
 			}
 			synctest.Wait()
-			reader.terminal.Reason = TargetStateUnknown
-			reader.session.State = TargetStateUnknown
+			reader.change(func() {
+				reader.terminal.Reason = TargetStateUnknown
+				reader.session.State = TargetStateUnknown
+			})
 			time.Sleep(remoteInterval + time.Millisecond)
 			synctest.Wait()
 			if got := waker.notifications(); len(got) != 0 {
 				t.Fatalf("unknown states woke the owner: %+v", got)
 			}
-			reader.terminal = TerminalState{Reason: ReasonMatch, Output: "ready"}
-			reader.session.State = TargetStateGone
+			reader.change(func() {
+				reader.terminal = TerminalState{Reason: ReasonMatch, Output: "ready"}
+				reader.session.State = TargetStateGone
+			})
 			time.Sleep(remoteInterval)
 			synctest.Wait()
 			got := waker.notifications()
@@ -4853,9 +4870,11 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				}
 			}
 			synctest.Wait()
-			reader.failure = errors.New("offline")
-			reader.session.State = TargetStateIdle
-			reader.terminal.Reason = ReasonTerminalFailed
+			reader.change(func() {
+				reader.failure = errors.New("offline")
+				reader.session.State = TargetStateIdle
+				reader.terminal.Reason = ReasonTerminalFailed
+			})
 			time.Sleep(remoteInterval + time.Millisecond)
 			synctest.Wait()
 			if reader.sessionReads != 1 || reader.terminalReads != 1 || !slices.Equal(reader.ids, []string{"a", "b"}) ||
@@ -4912,7 +4931,9 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				if _, err := service.Create(t.Context(), mixed); !errors.Is(err, ErrInvalid) {
 					t.Fatalf("mixed error=%v", err)
 				}
-				reader.failure = errors.New("read refused")
+				reader.change(func() {
+					reader.failure = errors.New("read refused")
+				})
 				denied := sessionSpec("owner", "new")
 				denied.ComputerID = "one"
 				if _, err := service.Create(
@@ -4973,8 +4994,10 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				if duplicate, err := after.Create(t.Context(), spec); err != nil || !duplicate.Reused {
 					t.Fatalf("recovered duplicate = %+v, %v", duplicate, err)
 				}
-				reader.terminal.Reason = ReasonTerminalFailed
-				reader.session.SettledRevision++
+				reader.change(func() {
+					reader.terminal.Reason = ReasonTerminalFailed
+					reader.session.SettledRevision++
+				})
 				time.Sleep(remoteInterval)
 				synctest.Wait()
 				got := waker.notifications()

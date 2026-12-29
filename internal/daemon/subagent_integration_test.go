@@ -5274,9 +5274,9 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			// The main session runs at its agent's authored level (ADR-003); the ceiling above narrows its reach.
-			if info.EffectivePermissions != string(compozyconfig.PermissionModeApproveAll) {
-				t.Fatalf("instance level = %s, want the authored approve-all", info.EffectivePermissions)
+			// The main session never runs above the level of the agent that created it.
+			if info.EffectivePermissions != string(compozyconfig.PermissionModeApproveReads) {
+				t.Fatalf("instance level = %s, want the approve-reads of its creator", info.EffectivePermissions)
 			}
 			persistedCaller, callerErr := d.registry.(*globaldb.GlobalDB).Instances().InstanceCaller(t.Context(), id)
 			if callerErr != nil {
@@ -5337,8 +5337,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if !reflect.DeepEqual(cleared.Info().Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
 				t.Fatal("replacement changed child ceiling")
 			}
-			if got := cleared.Info().EffectivePermissions; got != string(compozyconfig.PermissionModeApproveAll) {
-				t.Fatalf("replacement level = %s, want the authored approve-all", got)
+			if got := cleared.Info().EffectivePermissions; got != string(compozyconfig.PermissionModeApproveReads) {
+				t.Fatalf("replacement level = %s, want the approve-reads of its creator", got)
 			}
 			events, err := manager.Prompt(t.Context(), id, "child work")
 			if err != nil {
