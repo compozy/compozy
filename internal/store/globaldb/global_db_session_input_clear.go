@@ -118,6 +118,9 @@ func clearSessionInputWithTrace(
 	if affected != 1 {
 		return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotQueued, entry.ID)
 	}
+	if err := cancelQueuedAct(ctx, queries, entry, req.Now); err != nil {
+		return err
+	}
 	if err := queries.ReleasePromptReports(ctx, entry.PromptAdmissionID); err != nil {
 		return err
 	}

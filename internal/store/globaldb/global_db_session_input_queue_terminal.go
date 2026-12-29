@@ -208,6 +208,9 @@ func (g *SessionRepo) CancelSessionInput(
 			return getUpdatedErr
 		}
 		entry = updated
+		if err := cancelQueuedAct(ctx, sqlcgen.New(exec), &entry, now); err != nil {
+			return err
+		}
 		return sqlcgen.New(exec).ReleasePromptReports(ctx, existing.PromptAdmissionID)
 	})
 	if err != nil {

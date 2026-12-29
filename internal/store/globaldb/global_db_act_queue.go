@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -153,4 +155,21 @@ func validateActInput(runID string, req *store.SessionInputQueueInsert) error {
 func sameSyntheticReceipt(previous, current *store.SessionInputQueueEntry) bool {
 	return previous != nil && previous.ID == current.ID && previous.TurnID == current.TurnID &&
 		previous.Status == current.Status
+}
+
+// Explicit cancellation must close the owner before recovery can replace the receipt.
+// Moving an input between sessions uses CancelSessionInput directly and keeps the owner.
+func cancelQueuedAct(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	entry *store.SessionInputQueueEntry,
+	now time.Time,
+) error {
+	if entry.OwnerKind != store.SessionInputOwnerSynthetic || !strings.HasPrefix(entry.MessageID, "job:") {
+		return nil
+	}
+	return q.CancelQueuedAct(ctx, sqlcgen.CancelQueuedActParams{
+		QueueSessionID: nullableSessionString(entry.SessionID), QueueMessageID: nullableSessionString(entry.MessageID),
+		TurnID: nullableSessionString(entry.TurnID), EndedAt: nullableSessionTime(now),
+	})
 }

@@ -287,6 +287,12 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 			if err := q.CancelInstanceWake(ctx, id); err != nil {
 				return err
 			}
+			if err := q.CancelArchivedActs(
+				ctx,
+				sqlcgen.CancelArchivedActsParams{InstanceID: id, EndedAt: at},
+			); err != nil {
+				return err
+			}
 			if err := q.CancelInstanceLineageInputs(
 				ctx,
 				sqlcgen.CancelInstanceLineageInputsParams{

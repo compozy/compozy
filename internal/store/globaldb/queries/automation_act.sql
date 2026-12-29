@@ -24,3 +24,22 @@ UPDATE automation_runs SET status = sqlc.arg(status), ended_at = sqlc.arg(ended_
   CAST(sqlc.arg(details) AS TEXT)), '$.act_prompt')
 WHERE id = sqlc.arg(id) AND status = 'running'
   AND COALESCE(turn_id, '') = CAST(sqlc.arg(expected_turn) AS TEXT);
+
+-- name: CancelQueuedAct :exec
+UPDATE automation_runs SET status = 'canceled', ended_at = sqlc.narg(ended_at), error = 'operator_canceled',
+  metadata_json = json_remove(metadata_json, '$.act_prompt')
+WHERE status = 'running' AND queue_session_id = sqlc.narg(queue_session_id)
+  AND queue_message_id = sqlc.narg(queue_message_id) AND turn_id = sqlc.narg(turn_id)
+  AND queue_message_id = 'job:' || id;
+
+-- name: CancelArchivedActs :exec
+UPDATE automation_runs SET status = 'canceled', ended_at = sqlc.narg(ended_at), error = 'instance_archived',
+  metadata_json = json_remove(metadata_json, '$.act_prompt')
+WHERE status = 'running' AND queue_message_id = 'job:' || id AND EXISTS (
+ SELECT 1 FROM session_input_queue q JOIN sessions target ON target.id = q.session_id
+ JOIN sessions root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
+ JOIN agent_instances i ON i.id = root.instance_id AND target.profile_id = i.profile_id
+ WHERE i.id = sqlc.arg(instance_id) AND q.status = 'queued'
+   AND q.session_id = automation_runs.queue_session_id AND q.message_id = automation_runs.queue_message_id
+   AND q.turn_id = automation_runs.turn_id
+);

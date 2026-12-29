@@ -902,6 +902,45 @@ func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) *globa
 
 func TestAutomationActQueueReceipt(t *testing.T) {
 	t.Parallel()
+	for _, action := range []string{"cancel", "clear", "cancel run"} {
+		t.Run("Should close the queued Act owner on "+action, func(t *testing.T) {
+			t.Parallel()
+			h, sess, db := newActQueueHarness(t)
+			ctx := t.Context()
+			h.manager.restartInputsHeld.Store(sess.ID, true)
+			defer h.manager.restartInputsHeld.Delete(sess.ID)
+			entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch action {
+			case "cancel":
+				_, err = h.manager.CancelQueuedPrompt(ctx, sess.ID, entry.ID)
+			case "clear":
+				caller := PromptCaller{Kind: "operator", ID: "op", Source: "cli"}
+				_, err = h.manager.ClearPendingInputs(ctx, sess.ID, caller, entry.ID)
+			case "cancel run":
+				var canceled bool
+				canceled, err = h.manager.CancelQueuedAct(ctx, sess.ID, "run", entry.TurnID)
+				if !canceled {
+					t.Fatalf("cancel refused: %v", err)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var status, ended, reason string
+			err = db.DB().
+				QueryRowContext(ctx, "SELECT status, ended_at, error FROM automation_runs WHERE id='run'").
+				Scan(&status, &ended, &reason)
+			if err != nil || status != "canceled" || ended == "" || reason != "operator_canceled" {
+				t.Fatalf("owner status=%s ended=%s reason=%s err=%v", status, ended, reason, err)
+			}
+			if _, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file"); err == nil {
+				t.Fatal("canceled run was requeued")
+			}
+		})
+	}
 	t.Run("Should distinguish an absent session from a missing queue receipt", func(t *testing.T) {
 		t.Parallel()
 		h, sess, _ := newActQueueHarness(t)

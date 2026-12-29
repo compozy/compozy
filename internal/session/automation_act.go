@@ -234,3 +234,22 @@ func (m *Manager) resumeAutomationAct(ctx context.Context, sessionID, turnID str
 	return SendPromptResult{Status: store.SessionPromptResultStatusQueued, Mode: BusyInputModeQueue,
 		Delivery: store.SessionInputDeliveryAfterTurn, MessageID: entry.MessageID, QueueEntryID: entry.ID}, true, nil
 }
+
+func (m *Manager) CancelQueuedAct(ctx context.Context, sessionID, runID, turnID string) (bool, error) {
+	repo, ok := m.inputQueueStore.(automationActStore)
+	if !ok {
+		return false, nil
+	}
+	entry, err := repo.AutomationActInput(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	if entry.SessionID != sessionID || entry.TurnID != turnID || entry.Status != store.SessionInputQueueStatusQueued {
+		return false, nil
+	}
+	_, err = m.CancelQueuedPrompt(ctx, sessionID, entry.ID)
+	if errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) {
+		return false, nil
+	}
+	return err == nil, err
+}
