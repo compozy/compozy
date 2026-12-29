@@ -16,6 +16,11 @@ import { MOVED_CARDS_GUARD_MS, NeedsYouStore } from "../needs-you-store";
 import { RequestCard, type RequestCardProps } from "../request-card";
 import { answeredHere, storyEntry } from "../story-entries";
 
+jest.mock("react-native-keyboard-controller", () => ({
+  KeyboardAvoidingView:
+    jest.requireActual<typeof import("react-native")>("react-native").KeyboardAvoidingView,
+}));
+
 /** A card with the text field that its owner keeps. */
 function EditableCard({
   onAnswer,
