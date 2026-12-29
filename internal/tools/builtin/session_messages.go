@@ -24,7 +24,8 @@ func sessionMessagesDescriptor() toolspkg.Descriptor {
  "created_at":{"type":"string","format":"date-time"},
  "from":{"type":"object","properties":{"hidden":{"type":"boolean"},"kind":{"type":"string"},
  "computer_id":{"type":"string"},"computer_name":{"type":"string"},"session_id":{"type":"string"},
- "workspace_id":{"type":"string"},"title":{"type":"string"},"agent_name":{"type":"string"}},"additionalProperties":false},
+ "workspace_id":{"type":"string"},"title":{"type":"string"},"agent_name":{"type":"string"}},` +
+		`"additionalProperties":false},
  "to":{"type":"object","required":["session_id","workspace_id"],"properties":{
  "session_id":{"type":"string"},"workspace_id":{"type":"string"}},"additionalProperties":false}
  },"additionalProperties":false}}},"additionalProperties":false}`)

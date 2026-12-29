@@ -224,57 +224,7 @@ func createAgentDefinitionTargetFor(
 			Config: config,
 		}, nil
 	case contract.AgentCreateScopeWorkspace:
-		workspaceRef := strings.TrimSpace(req.Workspace)
-		if workspaceRef == "" {
-			return createAgentDefinitionTarget{}, errors.Join(
-				errCreateAgentRequestInvalid,
-				errors.New("workspace is required for workspace-scoped agents"),
-			)
-		}
-		if workspaces == nil {
-			return createAgentDefinitionTarget{}, fmt.Errorf(
-				"%s: %w",
-				transportName,
-				workspacepkg.ErrWorkspaceResolverUnavailable,
-			)
-		}
-		profileName := ""
-		if len(profileNames) > 0 {
-			profileName = strings.TrimSpace(profileNames[0])
-		}
-		resolved, err := resolveWorkspaceAgentProfile(ctx, workspaces, workspaceRef, profileName)
-		if err != nil {
-			return createAgentDefinitionTarget{}, err
-		}
-		rootDir := strings.TrimSpace(resolved.RootDir)
-		if rootDir == "" {
-			return createAgentDefinitionTarget{}, fmt.Errorf(
-				"%s: %w",
-				transportName,
-				workspacepkg.ErrWorkspaceRootMissing,
-			)
-		}
-		profileName = strings.TrimSpace(resolved.ProfileName)
-		if profileName == "" {
-			return createAgentDefinitionTarget{}, fmt.Errorf(
-				"%s: resolved workspace profile is empty",
-				transportName,
-			)
-		}
-		return createAgentDefinitionTarget{
-			Path: filepath.Join(
-				rootDir,
-				compozyconfig.DirName,
-				compozyconfig.ProfilesDirName,
-				profileName,
-				compozyconfig.AgentsDirName,
-				name,
-				compozyconfig.AgentDefinitionFileName,
-			),
-			WorkspaceID: strings.TrimSpace(resolved.ID),
-			Config:      resolved.Config,
-			Agents:      resolved.Agents,
-		}, nil
+		return workspaceAgentDefinitionTarget(ctx, workspaces, req.Workspace, name, transportName, profileNames)
 	default:
 		return createAgentDefinitionTarget{}, errors.Join(
 			errCreateAgentRequestInvalid,
@@ -292,4 +242,60 @@ func agentIdentityText(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+func workspaceAgentDefinitionTarget(
+	ctx context.Context, workspaces WorkspaceService, workspace, name, transportName string, profileNames []string,
+) (createAgentDefinitionTarget, error) {
+	workspaceRef := strings.TrimSpace(workspace)
+	if workspaceRef == "" {
+		return createAgentDefinitionTarget{}, errors.Join(
+			errCreateAgentRequestInvalid,
+			errors.New("workspace is required for workspace-scoped agents"),
+		)
+	}
+	if workspaces == nil {
+		return createAgentDefinitionTarget{}, fmt.Errorf(
+			"%s: %w",
+			transportName,
+			workspacepkg.ErrWorkspaceResolverUnavailable,
+		)
+	}
+	profileName := ""
+	if len(profileNames) > 0 {
+		profileName = strings.TrimSpace(profileNames[0])
+	}
+	resolved, err := resolveWorkspaceAgentProfile(ctx, workspaces, workspaceRef, profileName)
+	if err != nil {
+		return createAgentDefinitionTarget{}, err
+	}
+	rootDir := strings.TrimSpace(resolved.RootDir)
+	if rootDir == "" {
+		return createAgentDefinitionTarget{}, fmt.Errorf(
+			"%s: %w",
+			transportName,
+			workspacepkg.ErrWorkspaceRootMissing,
+		)
+	}
+	profileName = strings.TrimSpace(resolved.ProfileName)
+	if profileName == "" {
+		return createAgentDefinitionTarget{}, fmt.Errorf(
+			"%s: resolved workspace profile is empty",
+			transportName,
+		)
+	}
+	return createAgentDefinitionTarget{
+		Path: filepath.Join(
+			rootDir,
+			compozyconfig.DirName,
+			compozyconfig.ProfilesDirName,
+			profileName,
+			compozyconfig.AgentsDirName,
+			name,
+			compozyconfig.AgentDefinitionFileName,
+		),
+		WorkspaceID: strings.TrimSpace(resolved.ID),
+		Config:      resolved.Config,
+		Agents:      resolved.Agents,
+	}, nil
 }

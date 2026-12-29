@@ -37,7 +37,8 @@ func DenialMessageFor(decision Decision, place string) string {
 		if folders == "" {
 			folders = "[]"
 		}
-		return "This session is limited to the folders " + folders + ". Ask its parent or the operator for a session without that limit."
+		return "This session is limited to the folders " + folders +
+			". Ask its parent or the operator for a session without that limit."
 	default:
 		return DenialHint
 	}

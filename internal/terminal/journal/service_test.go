@@ -217,7 +217,7 @@ func TestService(t *testing.T) {
 		for _, kind := range []terminalpkg.ActorKind{terminalpkg.ActorKindAgent, terminalpkg.ActorKindRemoteAgent} {
 			actor := terminalpkg.Actor{Kind: kind, ID: "agent", ProfileID: scope.ProfileID}
 			if kind == terminalpkg.ActorKindRemoteAgent {
-				actor.Remote = remote
+				actor.Remote = &remote
 				actor.SenderKey = "cmp:studio/session"
 			}
 			row := terminalpkg.CommandRow{
@@ -239,7 +239,7 @@ func TestService(t *testing.T) {
 		if err != nil || len(page.Entries) != 1 {
 			t.Fatalf("remote commands = %+v, %v", page, err)
 		}
-		if actor := page.Entries[0].Actor; actor.Remote != remote || actor.SenderKey != "" ||
+		if actor := page.Entries[0].Actor; actor.RemoteOwnerValue() != remote || actor.SenderKey != "" ||
 			actor.Kind != terminalpkg.ActorKindRemoteAgent ||
 			actor.ID != "agent" {
 			t.Fatalf("stored actor = %+v", actor)

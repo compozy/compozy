@@ -66,24 +66,11 @@ func (m *Manager) prepareDerive(
 	}
 	profileID := deriveChildProfileID(spec.childProfileID(), meta)
 	now := m.now().UTC()
-	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
-	if firstPrompt.AdmissionKey != "" {
-		firstPrompt.Origin, err = m.interactionAnswerOrigin(ctx)
-		if err != nil {
-			return preparedDerive{}, err
-		}
-		if remote := ActingRemoteCaller(ctx); remote != nil {
-			firstPrompt.OriginSenderKey = remote.SenderKey()
-			firstPrompt.RemoteVerifiedAt = remote.VerifiedAt
-		}
+	firstPrompt, outcomePrompt, err := m.prepareDerivedPrompt(ctx, spec)
+	if err != nil {
+		return preparedDerive{}, err
 	}
-	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
-	switch {
-	case snapshot.sealedMove != nil:
-		seed.refusalReason = nativeForkReasonMoved
-	case inherit:
-		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
-	}
+	seed := m.derivedChildSeed(ctx, spec, snapshot, agentName, inherit, &fork)
 	derivation := &store.SessionDerivation{
 		Kind: spec.kind, SourceSessionID: meta.ID, IdempotencyKey: spec.key,
 		ReplaceSource: spec.replaceSource, Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
@@ -108,14 +95,8 @@ func (m *Manager) prepareDerive(
 		ImportedContext: imported,
 		deriveReceipt:   &receipt,
 	}
-	opts.Creator = spec.creator
-	if opts.Creator.Limits != nil {
-		source, err := creatorPolicy(ctx, m, sessionInfoFromMeta(meta))
-		if err != nil {
-			return preparedDerive{}, err
-		}
-		opts.Creator.Limits = derivedCreatorLimits(opts.Creator.Limits, meta, source)
-		opts.Origin = opts.Creator.Origin
+	if err := m.applyDerivedCreator(ctx, &opts, spec.creator, meta); err != nil {
+		return preparedDerive{}, err
 	}
 	placeDeriveChild(&opts, spec, workspace.Scope)
 	applyDeriveRuntime(&opts, runtime, routeSelection, agentDef.SpeedValue())
@@ -436,4 +417,55 @@ func deriveFirstAdmissionKey(key string) string {
 func deriveFirstMessageID(workspaceID string, key string) string {
 	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(key)))
 	return "msg_derive_" + hex.EncodeToString(digest[:12])
+}
+
+func (m *Manager) prepareDerivedPrompt(
+	ctx context.Context, spec deriveSpec,
+) (store.SessionFirstPrompt, store.SessionFirstPrompt, error) {
+	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
+	if firstPrompt.AdmissionKey != "" {
+		origin, err := m.interactionAnswerOrigin(ctx)
+		if err != nil {
+			return store.SessionFirstPrompt{}, store.SessionFirstPrompt{}, err
+		}
+		firstPrompt.Origin = origin
+		if remote := ActingRemoteCaller(ctx); remote != nil {
+			firstPrompt.OriginSenderKey = remote.SenderKey()
+			firstPrompt.RemoteVerifiedAt = remote.VerifiedAt
+		}
+	}
+	return firstPrompt, outcomePrompt, nil
+}
+
+func (m *Manager) applyDerivedCreator(
+	ctx context.Context, opts *CreateOpts, creator Creator, meta *store.SessionMeta,
+) error {
+	opts.Creator = creator
+	if opts.Creator.Limits != nil {
+		source, err := creatorPolicy(ctx, m, sessionInfoFromMeta(meta))
+		if err != nil {
+			return err
+		}
+		opts.Creator.Limits = derivedCreatorLimits(opts.Creator.Limits, meta, source)
+		opts.Origin = opts.Creator.Origin
+	}
+	return nil
+}
+
+func (m *Manager) derivedChildSeed(
+	ctx context.Context,
+	spec deriveSpec,
+	snapshot *deriveSnapshot,
+	agentName string,
+	inherit bool,
+	fork *forkChildRoute,
+) deriveSeedOutcome {
+	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
+	switch {
+	case snapshot.sealedMove != nil:
+		seed.refusalReason = nativeForkReasonMoved
+	case inherit:
+		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
+	}
+	return seed
 }

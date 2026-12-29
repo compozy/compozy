@@ -104,25 +104,12 @@ func (a Authority) Authorize(
 		(actor.Kind != workspaceaccess.ActorAgentSession && actor.Kind != workspaceaccess.ActorRemoteAgent) {
 		return ErrForbidden
 	}
-	// Named lookups and paginated lists authorize rows before they can affect selection.
-	if verb == "list" && actor.Kind == workspaceaccess.ActorAgentSession && actor.ProfileID != "" &&
-		(actor.WorkspaceID != instance.WorkspaceID || actor.ProfileID != instance.ProfileID) {
-		if a.Access == nil {
-			return ErrForbidden
-		}
-		decision, err := a.Access.Authorize(ctx, workspaceaccess.Request{
-			Actor:    actor,
-			Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
-			ReadOnly: true,
-			Seam:     workspaceaccess.SeamCatalog,
-		})
+	if verb == "list" {
+		var err error
+		actor, err = a.catalogActor(ctx, actor, instance)
 		if err != nil {
 			return err
 		}
-		if !decision.Allowed {
-			return ErrForbidden
-		}
-		actor.InstanceControl = ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID)
 	}
 	if !actor.InstanceControl || verb == "skill_propose" || verb == "skill_reviews" {
 		if actor.Kind != workspaceaccess.ActorAgentSession || a.Callers == nil {
@@ -139,6 +126,10 @@ func (a Authority) Authorize(
 			return ErrForbidden
 		}
 	}
+	return authorizeInstanceAction(actor, instance, verb)
+}
+
+func authorizeInstanceAction(actor workspaceaccess.ActorRef, instance Instance, verb string) error {
 	switch verb {
 	case "list", "reports", "skill_propose", "skill_reviews", "occurrence", "pause", "archive",
 		"ensure_main", "check", "check_dry_run", "checks_off", "skill_auto_approve_off":
@@ -292,4 +283,30 @@ func HasDailyBudgetResumeAuthority(ctx context.Context, operator bool) bool {
 func OperatorOnlyResume(reason string) bool {
 	return reason != pauseReasonAgent && reason != pauseReasonDefinitionMissing &&
 		reason != pauseReasonDefinitionNotAlwaysOn
+}
+
+// Authorize each row before it can affect catalog selection.
+func (a Authority) catalogActor(
+	ctx context.Context, actor workspaceaccess.ActorRef, instance Instance,
+) (workspaceaccess.ActorRef, error) {
+	if actor.Kind == workspaceaccess.ActorAgentSession && actor.ProfileID != "" &&
+		(actor.WorkspaceID != instance.WorkspaceID || actor.ProfileID != instance.ProfileID) {
+		if a.Access == nil {
+			return actor, ErrForbidden
+		}
+		decision, err := a.Access.Authorize(ctx, workspaceaccess.Request{
+			Actor:    actor,
+			Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
+			ReadOnly: true,
+			Seam:     workspaceaccess.SeamCatalog,
+		})
+		if err != nil {
+			return actor, err
+		}
+		if !decision.Allowed {
+			return actor, ErrForbidden
+		}
+		actor.InstanceControl = ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID)
+	}
+	return actor, nil
 }

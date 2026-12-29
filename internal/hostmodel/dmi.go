@@ -6,9 +6,11 @@ import (
 	"strings"
 )
 
+const serverKind = "server"
+
 func parseDMI(chassis, product, vendor []byte, container bool) Model {
 	if container && len(chassis)+len(product)+len(vendor) == 0 {
-		return Model{DeviceKind: "server"}
+		return Model{DeviceKind: serverKind}
 	}
 	code, err := strconv.ParseUint(string(bytes.TrimSpace(chassis)), 10, 8)
 	if err != nil {
@@ -55,7 +57,7 @@ func chassisKind(code byte) string {
 	case 8, 9, 10, 14, 30, 31, 32:
 		return "pc-laptop"
 	case 17, 23, 25, 28, 29:
-		return "server"
+		return serverKind
 	default:
 		return ""
 	}

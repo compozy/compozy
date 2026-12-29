@@ -311,7 +311,7 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			}
 			if event.Type == acp.EventTypeUserMessage {
 				origin := decoded.PromptOrigin()
-				if origin != nil && origin.Kind == "session" && originAddress(origin) == creatorID {
+				if origin != nil && origin.Kind == acp.PromptOriginKindSession && originAddress(origin) == creatorID {
 					consumed = true
 					sequence := event.Sequence
 					if fence, ok := inputs[decoded.MessageIDValue()]; ok {

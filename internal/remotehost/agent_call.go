@@ -14,6 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
+const retryableDetail = "true"
+
 var (
 	ErrCallerInvalid = &Failure{
 		Status:  http.StatusForbidden,
@@ -24,13 +26,13 @@ var (
 		Status:  http.StatusConflict,
 		Code:    "remote_caller_stale",
 		Message: "The target restarted. Read its capability again.",
-		Details: map[string]string{"retryable": "true"},
+		Details: map[string]string{"retryable": retryableDetail},
 	}
 	ErrCallerUnavailable = &Failure{
 		Status:  http.StatusServiceUnavailable,
 		Code:    "remote_caller_unavailable",
 		Message: "The identity of the calling computer can't be checked now. Try again.",
-		Details: map[string]string{"retryable": "true"},
+		Details: map[string]string{"retryable": retryableDetail},
 	}
 )
 

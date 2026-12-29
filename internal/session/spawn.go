@@ -78,6 +78,8 @@ type SpawnOpts struct {
 	resolvedParentAuthority *store.SessionPermissionPolicy
 }
 
+const workspacePathsPermission = "workspace_paths"
+
 type permissionCategory struct {
 	name   string
 	values func(store.SessionPermissionPolicy) []string
@@ -87,7 +89,10 @@ var knownPermissionCategories = []permissionCategory{
 	{name: "tools", values: func(p store.SessionPermissionPolicy) []string { return p.Tools }},
 	{name: "skills", values: func(p store.SessionPermissionPolicy) []string { return p.Skills }},
 	{name: "mcp_servers", values: func(p store.SessionPermissionPolicy) []string { return p.MCPServers }},
-	{name: "workspace_paths", values: func(p store.SessionPermissionPolicy) []string { return p.WorkspacePaths }},
+	{
+		name:   workspacePathsPermission,
+		values: func(p store.SessionPermissionPolicy) []string { return p.WorkspacePaths },
+	},
 }
 
 // Spawn creates a bounded child session after enforcing lineage, TTL, caps,

@@ -43,16 +43,8 @@ func (g *SessionRepo) ClearSessionInputs(
 			return store.ErrSessionInputQueueChanged
 		}
 		now := store.FormatTimestamp(req.Now)
-		if req.OnlySenderKey == "" {
-			affected, err := queries.AdvanceSessionInputGeneration(ctx, sqlcgen.AdvanceSessionInputGenerationParams{
-				ID: req.SessionID, UpdatedAt: now,
-			})
-			if err != nil {
-				return err
-			}
-			if affected != 1 {
-				return fmt.Errorf("%w: %s", store.ErrSessionNotFound, req.SessionID)
-			}
+		if err := advanceClearedInputGeneration(ctx, queries, req, now); err != nil {
+			return err
 		}
 		result.Generation, err = queries.GetSessionInputGeneration(ctx, req.SessionID)
 		if err != nil {
@@ -183,4 +175,21 @@ func (g *SessionRepo) MarkSessionInputClearTraceProjected(
 			})
 		},
 	)
+}
+
+func advanceClearedInputGeneration(
+	ctx context.Context, queries *sqlcgen.Queries, req store.SessionInputClearRequest, now string,
+) error {
+	if req.OnlySenderKey == "" {
+		affected, err := queries.AdvanceSessionInputGeneration(ctx, sqlcgen.AdvanceSessionInputGenerationParams{
+			ID: req.SessionID, UpdatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return fmt.Errorf("%w: %s", store.ErrSessionNotFound, req.SessionID)
+		}
+	}
+	return nil
 }

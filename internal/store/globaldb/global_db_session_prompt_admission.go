@@ -270,7 +270,7 @@ func encodeSessionPromptAdmissionPayload(
 		return "", "", err
 	}
 	runtimeOptionsJSON, err := encodeSessionACPOptions(
-		req.Runtime.ACPOptions,
+		req.Runtime.Value().ACPOptions,
 		"session prompt admission runtime ACP options",
 	)
 	if err != nil {

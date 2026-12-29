@@ -33,23 +33,8 @@ func insertReplyWatchTx(
 	exec store.DBTX,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
-	if w.Role == "" {
-		w.Role = store.ReplyWatchRoleLocal
-	}
-	if w.Role == store.ReplyWatchRoleLocal {
-		w.SenderKey = w.SenderSessionID
-	} else if w.Role != store.ReplyWatchRoleRemote || w.SenderKey == "" || w.RequestID == "" {
-		return store.ReplyWatch{}, errors.New("store: a remote reply watch requires a sender key and a request ID")
-	}
-	// An empty sender or target workspace is the User scope (USW BR-1); the sessions identify it.
-	if w.SenderSessionID == "" || w.TargetSessionID == "" ||
-		w.MessageID == "" ||
-		w.AdmissionID == "" ||
-		w.Hop < 1 ||
-		w.Hop > 8 {
-		return store.ReplyWatch{}, errors.New(
-			"store: reply watch requires sender, target, admission, message, and hop 1..8",
-		)
+	if err := prepareReplyWatchRegistration(&w); err != nil {
+		return store.ReplyWatch{}, err
 	}
 	id := store.ReplyWatchID(w.TargetSessionID, w.MessageID)
 	q := sqlcgen.New(exec)
@@ -370,14 +355,8 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err != nil || len(group) == 0 {
 			return err
 		}
-		for _, member := range group {
-			n, err := g.finishReplyWatchDelivery(ctx, q, member, entry.ID)
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return errors.New("store: reply group changed during delivery")
-			}
+		if err := g.finishReplyGroup(ctx, q, group, entry.ID); err != nil {
+			return err
 		}
 		if _, err := insertSessionInputQueueEntry(ctx, exec, entry); err != nil {
 			return err
@@ -485,3 +464,18 @@ func (g *SessionRepo) ReplyWatchEvidence(
 }
 
 func replyNull(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
+
+func (g *SessionRepo) finishReplyGroup(
+	ctx context.Context, q *sqlcgen.Queries, group []store.ReplyWatch, entryID string,
+) error {
+	for _, member := range group {
+		n, err := g.finishReplyWatchDelivery(ctx, q, member, entryID)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errors.New("store: reply group changed during delivery")
+		}
+	}
+	return nil
+}

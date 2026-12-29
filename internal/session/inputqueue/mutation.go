@@ -262,7 +262,7 @@ func (s *Service) prepareAdmittedEntry(
 	spec.sessionID = admission.SessionID
 	spec.origin = append(json.RawMessage(nil), admission.Origin...)
 	spec.text = admission.AuthoredText
-	spec.runtime = admission.Runtime
+	spec.runtime = admission.Runtime.Value()
 	spec.skillInvocations = append([]commandpkg.Invocation(nil), admission.SkillInvocations...)
 	spec.mentionsJSON = admission.MentionsJSON
 	spec.browserAnnotationsJSON = admission.BrowserAnnotationsJSON

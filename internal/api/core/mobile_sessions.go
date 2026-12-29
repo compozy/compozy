@@ -143,7 +143,10 @@ func mobileAgentOption(payload *contract.AgentPayload, defaultAgent string) cont
 		Default:         payload.Name == defaultAgent,
 	}
 	if option.Appearance["avatar"] == "character" && option.Appearance["color"] == nil {
-		id, _ := option.Appearance["character"].(string)
+		id, ok := option.Appearance["character"].(string)
+		if !ok {
+			id = ""
+		}
 		option.Appearance = compozyconfig.CloneAgentAppearance(option.Appearance)
 		option.Appearance["color"] = compozyconfig.AgentCharacterColor(id)
 	}

@@ -165,27 +165,13 @@ func (g *SessionRepo) replacePendingSessionInput(
 
 	err = g.withImmediateTransaction(ctx, action, func(exec globalSQLExecutor) error {
 		existing, getErr := getSessionInputQueueEntry(ctx, exec, target, entryID)
-		replayed, replayErr := getSessionInputQueueEntry(ctx, exec, target, replacement.ID)
-		editable, promotable := existing.OriginMutationPermissions()
-		remote := strings.HasPrefix(replacement.OriginSenderKey, "cmp:") ||
-			strings.HasPrefix(replacement.OriginSenderKey, "dev:")
-		if remote {
-			if existing.OriginSenderKey != replacement.OriginSenderKey ||
-				existing.OriginClass != store.SessionInputOriginClassAgent {
-				return store.ErrSessionInputProtected
-			}
-			editable = true
-		}
-		if replayErr == nil && (editable || promote && promotable) {
-			if remote && replayed.OriginSenderKey != replacement.OriginSenderKey ||
-				!sameSessionInputMutation(&replayed, replacement) {
-				return fmt.Errorf("%w: %s", store.ErrSessionInputMutationConflict, replacement.ID)
-			}
-			entry = replayed
-			return nil
-		}
-		if replayErr != nil && !errors.Is(replayErr, store.ErrSessionInputQueueEntryNotFound) {
+		replayed, editable, replayErr := replaySessionInputReplacement(ctx, exec, &existing, replacement, promote)
+		if replayErr != nil {
 			return replayErr
+		}
+		if replayed != nil {
+			entry = *replayed
+			return nil
 		}
 		if getErr != nil {
 			return getErr
@@ -353,4 +339,34 @@ func cancelReplacedSessionInput(
 		return err
 	}
 	return nil
+}
+
+func replaySessionInputReplacement(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	existing *store.SessionInputQueueEntry,
+	replacement store.SessionInputQueueInsert,
+	promote bool,
+) (*store.SessionInputQueueEntry, bool, error) {
+	replayed, err := getSessionInputQueueEntry(ctx, exec, replacement.SessionID, replacement.ID)
+	editable, promotable := existing.OriginMutationPermissions()
+	sender := replacement.OriginSenderKey
+	remote := strings.HasPrefix(sender, "cmp:") || strings.HasPrefix(sender, "dev:")
+	if remote {
+		if existing.OriginSenderKey != sender || existing.OriginClass != store.SessionInputOriginClassAgent {
+			return nil, false, store.ErrSessionInputProtected
+		}
+		editable = true
+	}
+	if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+		return nil, false, err
+	}
+	canReplay := editable || promote && promotable
+	if err != nil || !canReplay {
+		return nil, editable, nil
+	}
+	if remote && replayed.OriginSenderKey != sender || !sameSessionInputMutation(&replayed, replacement) {
+		return nil, false, fmt.Errorf("%w: %s", store.ErrSessionInputMutationConflict, replacement.ID)
+	}
+	return &replayed, editable, nil
 }

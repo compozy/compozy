@@ -32,6 +32,14 @@ func (a Actor) IsAgent() bool {
 	return a.Kind == ActorKindAgent || a.Kind == ActorKindRemoteAgent
 }
 
+// RemoteOwnerValue returns a copy of the remote identity or its zero value for a local actor.
+func (a Actor) RemoteOwnerValue() RemoteOwner {
+	if a.Remote == nil {
+		return RemoteOwner{}
+	}
+	return *a.Remote
+}
+
 // RunScope returns the local scope that owns the prompt run.
 func (a Actor) RunScope(workspaceID string) ActorSource {
 	if a.Source != nil {

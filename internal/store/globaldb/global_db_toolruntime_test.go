@@ -558,7 +558,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 		fired := watch
 		fired.Monitor.Status, fired.Monitor.FireCount = monitor.StatusDelivering, 3
-		fired.Monitor.LastFiredAt = at.Add(time.Minute)
+		fired.Monitor.LastFiredAt = new(at.Add(time.Minute))
 		fired.Cursor, fired.Version = `{"cursor":{"head":"b"}}`, 2
 		if err := db.SaveMonitor(ctx, fired); err != nil {
 			t.Fatal(err)

@@ -34,6 +34,7 @@ func insertPromptAdmissionClaim(
 	if err != nil {
 		return err
 	}
+	runtime := req.Runtime.Value()
 	if err := queries.InsertSessionPromptAdmission(ctx, sqlcgen.InsertSessionPromptAdmissionParams{
 		ID:                   req.ID,
 		WorkspaceID:          req.WorkspaceID,
@@ -57,10 +58,10 @@ func insertPromptAdmissionClaim(
 		OriginSenderKey:        req.OriginSenderKey,
 		OriginJson:             sql.NullString{String: string(req.Origin), Valid: len(req.Origin) > 0},
 		AttachmentsJson:        attachmentsJSON,
-		RuntimeProvider:        req.Runtime.Provider,
-		RuntimeModel:           req.Runtime.Model,
-		RuntimeReasoningEffort: req.Runtime.ReasoningEffort,
-		RuntimeSpeed:           req.Runtime.Speed,
+		RuntimeProvider:        runtime.Provider,
+		RuntimeModel:           runtime.Model,
+		RuntimeReasoningEffort: runtime.ReasoningEffort,
+		RuntimeSpeed:           runtime.Speed,
 		RuntimeAcpOptionsJson:  runtimeOptionsJSON,
 		TurnID:                 req.TurnID,
 		EventID:                req.EventID,

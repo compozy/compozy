@@ -52,32 +52,7 @@ func AuthorizeSessionApproval(
 		return ErrSessionNotFound
 	}
 	if actor.EffectiveSessionApproval == "workspace" {
-		if access == nil {
-			if actor.WorkspaceID == target.WorkspaceID && actor.ProfileID == target.ProfileID {
-				return nil
-			}
-			return ErrApprovalOutsideLineage
-		}
-		decision, err := access.Authorize(ctx, workspaceaccess.Request{
-			Actor: workspaceaccess.ActorRef{
-				Kind:        workspaceaccess.ActorAgentSession,
-				SessionID:   actor.ID,
-				WorkspaceID: actor.WorkspaceID,
-				AgentName:   actor.AgentName,
-			},
-			Target: workspaceaccess.ScopeTarget(
-				target.WorkspaceID,
-				target.ProfileID,
-			),
-			Seam: workspaceaccess.SeamCatalog,
-		})
-		if err != nil {
-			return err
-		}
-		if decision.Allowed {
-			return nil
-		}
-		return ErrApprovalOutsideLineage
+		return authorizeWorkspaceApproval(ctx, actor, target, access)
 	}
 	seen := map[string]bool{}
 	for target != nil && !seen[target.ID] {
@@ -191,4 +166,33 @@ func AlwaysOnApprovalDecision(
 		return decision, err
 	}
 	return once, nil
+}
+
+func authorizeWorkspaceApproval(ctx context.Context, actor, target *Info, access workspaceaccess.Policy) error {
+	if access == nil {
+		if actor.WorkspaceID == target.WorkspaceID && actor.ProfileID == target.ProfileID {
+			return nil
+		}
+		return ErrApprovalOutsideLineage
+	}
+	decision, err := access.Authorize(ctx, workspaceaccess.Request{
+		Actor: workspaceaccess.ActorRef{
+			Kind:        workspaceaccess.ActorAgentSession,
+			SessionID:   actor.ID,
+			WorkspaceID: actor.WorkspaceID,
+			AgentName:   actor.AgentName,
+		},
+		Target: workspaceaccess.ScopeTarget(
+			target.WorkspaceID,
+			target.ProfileID,
+		),
+		Seam: workspaceaccess.SeamCatalog,
+	})
+	if err != nil {
+		return err
+	}
+	if decision.Allowed {
+		return nil
+	}
+	return ErrApprovalOutsideLineage
 }

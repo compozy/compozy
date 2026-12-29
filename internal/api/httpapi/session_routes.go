@@ -25,13 +25,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations.GET("/mobile/session-options", handlers.GetMobileSessionOptions)
 	sessionOperations.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
 	sessions := sessionOperations.Group("/sessions")
-	sessions.GET("", handlers.ListSessions)
-	sessions.GET("/facets", handlers.ListSessionFacets)
-	sessions.GET("/messages", handlers.ListSessionMessages)
-	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
-	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
-	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
-	sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
+	registerSessionCatalogRoutes(sessions, handlers)
 	registerSessionHistoryCleanupRoutes(sessions, handlers)
 	registerSessionSearchRoutes(sessions, handlers)
 	registerSessionBatchRoutes(sessions, handlers)
@@ -275,4 +269,14 @@ func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
 func registerSessionGoalRoutes(workspaceSessions gin.IRouter, handlers *Handlers) {
 	workspaceSessions.GET("/:session_id/goal", handlers.GetSessionGoal)
 	workspaceSessions.POST("/:session_id/goal", handlers.MutateSessionGoal)
+}
+
+func registerSessionCatalogRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("", handlers.ListSessions)
+	sessions.GET("/facets", handlers.ListSessionFacets)
+	sessions.GET("/messages", handlers.ListSessionMessages)
+	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
+	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
+	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
+	sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
 }

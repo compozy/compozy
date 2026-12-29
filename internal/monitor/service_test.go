@@ -2938,20 +2938,24 @@ func TestServicePullRequestMonitor(t *testing.T) {
 				t.Fatalf("wakes = %+v", got)
 			}
 			mon := onlyMonitor(t, service, "sess-1")
-			if mon.Status != StatusActive || mon.FireCount != 2 || mon.LastFiredAt.IsZero() || !mon.FiredAt.IsZero() ||
+			if mon.Status != StatusActive || mon.FireCount != 2 || mon.LastFiredAt == nil || mon.LastFiredAt.IsZero() ||
+				!mon.FiredAt.IsZero() ||
 				mon.Reason != ReasonPullRequestChanged {
 				t.Fatalf("monitor = %+v", mon)
 			}
 			if active := service.ActiveCounts([]string{"sess-1"})["sess-1"]; active != 1 {
 				t.Fatalf("active = %d", active)
 			}
+			lastFire := *mon.LastFiredAt
+			*mon.LastFiredAt = time.Time{}
 			canceled, err := service.Cancel("sess-1", created.ID)
-			if err != nil || !canceled.FiredAt.IsZero() || !canceled.LastFiredAt.Equal(mon.LastFiredAt) ||
+			if err != nil || !canceled.FiredAt.IsZero() || canceled.LastFiredAt == nil ||
+				!canceled.LastFiredAt.Equal(lastFire) ||
 				canceled.FireCount != mon.FireCount {
 				t.Fatalf("cancel after repeated wakes = %+v, %v", canceled, err)
 			}
 			listed := onlyMonitor(t, service, "sess-1")
-			if !listed.FiredAt.IsZero() || !listed.LastFiredAt.Equal(mon.LastFiredAt) {
+			if !listed.FiredAt.IsZero() || listed.LastFiredAt == nil || !listed.LastFiredAt.Equal(lastFire) {
 				t.Fatalf("listed after repeated wakes = %+v", listed)
 			}
 		})

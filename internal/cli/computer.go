@@ -68,7 +68,7 @@ func newComputerListCommand(deps commandDeps) *cobra.Command {
 					"route",
 					"plan_state",
 					"device_kind",
-					"model",
+					agentModelKey,
 				},
 				computerHumanRow,
 				computerRow,

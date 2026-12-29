@@ -17,6 +17,8 @@ const (
 	AgentKindOnDemand    = "on_demand"
 	AgentKindAlwaysOn    = "always_on"
 	agentAvatarGenerated = "generated"
+	appearanceAvatarKey  = "avatar"
+	appearanceVersionKey = "version"
 )
 
 var (
@@ -31,7 +33,7 @@ var (
 	ErrAgentAppearanceInvalid  = errors.New(
 		"use appearance version 1 and a character, generated face, icon, or emoji. " +
 			"Only characters can omit the #rrggbb color. Only always-on agents can have a catalog body. " +
-			"Use plate or none for the background of an icon or emoji.",
+			"Use plate or none for the background of an icon or emoji",
 	)
 	agentColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
@@ -85,11 +87,21 @@ func cloneAppearanceValue(value any) any {
 
 // ResolveAppearance preserves each supported part, even when the other part needs a fallback.
 func (a AgentDef) ResolveAppearance() (map[string]any, error) {
+	resolved := a.resolveAppearance()
+	return resolved.look, resolved.diagnostic
+}
+
+type resolvedAgentAppearance struct {
+	look       map[string]any
+	diagnostic error
+}
+
+func (a AgentDef) resolveAppearance() resolvedAgentAppearance {
 	look := CloneAgentAppearance(a.Appearance)
 	body, hasBody := look["body"]
 	delete(look, "body")
 	// Older generated faces could save an ignored plate.
-	if look["avatar"] == agentAvatarGenerated && look["background"] == "plate" {
+	if look[appearanceAvatarKey] == agentAvatarGenerated && look["background"] == "plate" {
 		delete(look, "background")
 	}
 	err := validateAgentHead(look, lucideIcons())
@@ -105,13 +117,12 @@ func (a AgentDef) ResolveAppearance() (map[string]any, error) {
 	} else if a.EffectiveKind() == AgentKindAlwaysOn {
 		look["body"] = defaultAgentBody(a.Name)
 	}
-	return look, err
+	return resolvedAgentAppearance{look: look, diagnostic: err}
 }
 
 // AppearanceOrDefault returns the resolved parts for callers without a diagnostics channel.
 func (a AgentDef) AppearanceOrDefault() map[string]any {
-	appearance, _ := a.ResolveAppearance()
-	return appearance
+	return a.resolveAppearance().look
 }
 
 // The bootstrap General agent's face: a bare icon in the neutral gray built-in agents wear.
@@ -127,15 +138,15 @@ func (a AgentDef) defaultAppearance() map[string]any {
 	// here rather than stored: an existing install draws it without touching the user's file.
 	if a.Name == DefaultAgentName {
 		return map[string]any{
-			"version":      1,
-			"avatar":       appearanceIcon,
-			appearanceIcon: generalAgentIcon,
-			"color":        builtinAgentIconColor,
-			"background":   "none",
+			appearanceVersionKey: 1,
+			appearanceAvatarKey:  appearanceIcon,
+			appearanceIcon:       generalAgentIcon,
+			"color":              builtinAgentIconColor,
+			"background":         "none",
 		}
 	}
 	return map[string]any{
-		"version": 1, "avatar": agentAvatarGenerated, "seed": a.Name,
+		appearanceVersionKey: 1, appearanceAvatarKey: agentAvatarGenerated, "seed": a.Name,
 		"generation": 1, "color": "#7c5cff",
 	}
 }
@@ -177,15 +188,11 @@ func validateAgentHead(a map[string]any, icons map[string]struct{}) error {
 	if a == nil {
 		return nil
 	}
-	if !appearanceVersionOne(a["version"]) {
+	if !appearanceVersionOne(a[appearanceVersionKey]) {
 		return ErrAgentAppearanceInvalid
 	}
-	if a["avatar"] == agentAvatarCharacter {
-		if AgentCharacterColor(agentAppearanceString(a["character"])) == "" || !validOptionalColor(a) ||
-			a["icon"] != nil || a["emoji"] != nil || a["seed"] != nil || a["generation"] != nil || !validAppearanceBackground(a) {
-			return ErrAgentAppearanceInvalid
-		}
-		return nil
+	if a[appearanceAvatarKey] == agentAvatarCharacter {
+		return validateCharacterHead(a)
 	}
 	color := agentAppearanceString(a["color"])
 	if !agentColorPattern.MatchString(color) {
@@ -196,7 +203,7 @@ func validateAgentHead(a map[string]any, icons map[string]struct{}) error {
 	if icon != "" && emoji != "" || !validAppearanceBackground(a) {
 		return ErrAgentAppearanceInvalid
 	}
-	switch a["avatar"] {
+	switch a[appearanceAvatarKey] {
 	case agentAvatarGenerated:
 		seed := agentAppearanceString(a["seed"])
 		if strings.TrimSpace(seed) == "" || !appearanceVersionOne(a["generation"]) || icon != "" || emoji != "" {
@@ -224,7 +231,7 @@ func validAppearanceBackground(a map[string]any) bool {
 	}
 	switch value {
 	case "plate", "none":
-		return a["avatar"] == "icon" || a["avatar"] == "emoji"
+		return a[appearanceAvatarKey] == "icon" || a[appearanceAvatarKey] == "emoji"
 	default:
 		return false
 	}
@@ -283,4 +290,13 @@ func agentAppearanceString(value any) string {
 		return text
 	}
 	return ""
+}
+
+func validateCharacterHead(a map[string]any) error {
+	if AgentCharacterColor(agentAppearanceString(a["character"])) == "" || !validOptionalColor(a) ||
+		a["icon"] != nil || a["emoji"] != nil || a["seed"] != nil || a["generation"] != nil ||
+		!validAppearanceBackground(a) {
+		return ErrAgentAppearanceInvalid
+	}
+	return nil
 }

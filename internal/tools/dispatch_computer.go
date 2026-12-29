@@ -15,6 +15,7 @@ import (
 )
 
 const computerArgument = "computer"
+const localComputerTarget = "local"
 
 type computerInputProjection struct {
 	schema json.RawMessage
@@ -126,7 +127,7 @@ func splitComputerInput(req CallRequest) (CallRequest, error) {
 		return req, invalidInputError(req.ToolID, "computer must be a name or ID", err)
 	}
 	req.ForwardComputer = strings.TrimSpace(req.ForwardComputer)
-	if req.ForwardComputer != "local" {
+	if req.ForwardComputer != localComputerTarget {
 		if err := remoteCredentialError(req.ToolID, args); err != nil {
 			return req, err
 		}
@@ -180,7 +181,7 @@ func (r *RuntimeRegistry) prepareComputerDispatch(
 	if err := r.ensureDispatchTargetCallable(ctx, target, *req, started); err != nil {
 		return err
 	}
-	if scope.RemoteCaller != nil && req.ForwardComputer != "local" {
+	if scope.RemoteCaller != nil && req.ForwardComputer != localComputerTarget {
 		return r.failDispatch(
 			ctx,
 			target,
@@ -209,7 +210,7 @@ func (r *RuntimeRegistry) prepareComputerDispatch(
 }
 
 func checkComputerForwardable(ctx context.Context, desc Descriptor, req CallRequest) error {
-	if req.ForwardComputer == "local" {
+	if req.ForwardComputer == localComputerTarget {
 		return nil
 	}
 	if computerForwardingDisabled(ctx) || desc.Source.Kind != SourceBuiltin ||
@@ -230,7 +231,7 @@ func (r *RuntimeRegistry) resolveComputerCall(
 	desc Descriptor,
 	req *CallRequest,
 ) error {
-	if req.ForwardComputer == "local" {
+	if req.ForwardComputer == localComputerTarget {
 		req.ForwardComputer = ""
 		return nil
 	}

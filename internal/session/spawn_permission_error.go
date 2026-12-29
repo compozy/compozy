@@ -65,7 +65,7 @@ func (e *SpawnPermissionError) Recovery() string {
 		return ""
 	}
 	switch {
-	case e.Field == "workspace_paths":
+	case e.Field == workspacePathsPermission:
 		return "workspace_paths only records a narrowing atom; it does not move the child's checkout. " +
 			"Bind a managed worktree with worktree or new_worktree instead, or omit workspace_paths."
 	case e.Rule == SpawnPermissionRuleUnknownToolset:

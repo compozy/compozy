@@ -4,12 +4,15 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
+
+const senderComputer = "computer"
 
 // SessionMessageViewer shares the attribution rules for messages and session creators.
 // Only a single page can reuse decisions. Each stream event checks access again.
@@ -43,9 +46,9 @@ func (v SessionMessageViewer) readable(ctx context.Context, workspace, profile s
 
 func (v SessionMessageViewer) visible(ctx context.Context, kind, workspace, profile, receiver string) bool {
 	switch kind {
-	case "session":
+	case acp.PromptOriginKindSession:
 		return v.readable(ctx, workspace, profile)
-	case "computer", "device":
+	case senderComputer, "device":
 		return (v.Actor.Operator && v.Actor.Kind == workspaceaccess.ActorHuman) ||
 			(v.Actor.Kind == workspaceaccess.ActorAgentSession && receiver != "" && v.Actor.SessionID == receiver)
 	default:
@@ -69,7 +72,7 @@ func (v SessionMessageViewer) StartedBy(ctx context.Context, source store.Sessio
 		ProfileID:    source.ProfileID,
 		Title:        source.Title,
 	}
-	if source.Kind == "computer" {
+	if source.Kind == senderComputer {
 		result.ComputerID = source.ComputerID
 	}
 	return result
@@ -97,7 +100,7 @@ func (v SessionMessageViewer) project(
 			Title:        r.SenderTitle,
 			AgentName:    r.SenderAgentName,
 		}
-		if r.SenderKind == "computer" {
+		if r.SenderKind == senderComputer {
 			item.From.ComputerID = r.SenderComputerID
 		}
 	}

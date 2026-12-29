@@ -129,13 +129,14 @@ type TerminalCommandRowPayload struct {
 }
 
 func TerminalCommandRowPayloadFromDomain(row terminalpkg.CommandRow, profileName string) TerminalCommandRowPayload {
+	remote := row.Actor.RemoteOwnerValue()
 	return TerminalCommandRowPayload{
 		ID:          row.ID,
 		TerminalID:  terminalIDFromDomain(row.TerminalID),
 		ProfileID:   row.ProfileID,
 		ProfileName: profileName,
 		Actor: TerminalCommandActorPayload{Kind: TerminalActorKind(row.Actor.Kind), ID: row.Actor.ID,
-			ComputerID: row.Actor.Remote.ComputerID, ComputerName: row.Actor.Remote.ComputerName},
+			ComputerID: remote.ComputerID, ComputerName: remote.ComputerName},
 		Command:     row.Command,
 		ArgvDigest:  row.ArgvDigest,
 		Cwd:         row.Cwd,
@@ -158,12 +159,7 @@ func TerminalCommandRowFromPayload(row TerminalCommandRowPayload) terminalpkg.Co
 		TerminalID:  terminalIDToDomain(row.TerminalID),
 		ProfileID:   row.ProfileID,
 		ProfileName: row.ProfileName,
-		Actor: terminalpkg.Actor{
-			Kind:      terminalpkg.ActorKind(row.Actor.Kind),
-			Remote:    terminalpkg.RemoteOwner{ComputerID: row.Actor.ComputerID, ComputerName: row.Actor.ComputerName},
-			ID:        row.Actor.ID,
-			ProfileID: row.ProfileID,
-		},
+		Actor:       terminalCommandActorToDomain(row.Actor, row.ProfileID),
 		Command:     row.Command,
 		ArgvDigest:  row.ArgvDigest,
 		Cwd:         row.Cwd,

@@ -21,7 +21,7 @@ func ValidatePermissionSubset(parent store.SessionPermissionPolicy, child store.
 	normalizedParent := store.NormalizeSessionPermissionPolicy(parent)
 	normalizedChild := store.NormalizeSessionPermissionPolicy(child)
 	for _, category := range knownPermissionCategories {
-		if category.name == "workspace_paths" {
+		if category.name == workspacePathsPermission {
 			if !normalizedParent.ConfinedToPaths() {
 				continue
 			}

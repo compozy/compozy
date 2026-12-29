@@ -59,3 +59,11 @@ type TerminalRemoteOwnerPayload struct {
 	SessionID    string `json:"session_id,omitempty"`
 	Title        string `json:"title,omitempty"`
 }
+
+func terminalCommandActorToDomain(actor TerminalCommandActorPayload, profileID string) terminalpkg.Actor {
+	result := terminalpkg.Actor{Kind: terminalpkg.ActorKind(actor.Kind), ID: actor.ID, ProfileID: profileID}
+	if actor.ComputerID != "" || actor.ComputerName != "" {
+		result.Remote = &terminalpkg.RemoteOwner{ComputerID: actor.ComputerID, ComputerName: actor.ComputerName}
+	}
+	return result
+}

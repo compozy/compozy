@@ -235,7 +235,8 @@ func (p *AgentProcess) resolveInteractivePermission(
 	endPermissionWaitSpan(waitSpan, appliedDecision)
 	// Reach has its own place cache. A timeout must permit a fresh question.
 	_, reach := pending.supportedDecisions[PermissionDecisionAllowSession]
-	if !(reach && in.cancellationActor == permissionActorSystem) && p.permissionExpiryCountsAsDenial(actor, decision) {
+	if (!reach || in.cancellationActor != permissionActorSystem) &&
+		p.permissionExpiryCountsAsDenial(actor, decision) {
 		p.permissionDenials.record(digest, denialEpoch, actor)
 	}
 	if in.hosted.toolID != "" && (appliedDecision == decisionAllowOnce || appliedDecision == decisionAllowAlways) {

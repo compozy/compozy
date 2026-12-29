@@ -32,7 +32,10 @@ func ActingRemoteCaller(ctx context.Context) *toolspkg.RemoteCaller {
 	if ctx == nil {
 		return nil
 	}
-	caller, _ := ctx.Value(remoteActorKey{}).(*toolspkg.RemoteCaller)
+	caller, ok := ctx.Value(remoteActorKey{}).(*toolspkg.RemoteCaller)
+	if !ok {
+		return nil
+	}
 	return caller
 }
 

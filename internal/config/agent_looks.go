@@ -96,7 +96,7 @@ func NewAgentAppearance(kind string, agents []AgentDef) map[string]any {
 	uses := make(map[string]int)
 	for i := range agents {
 		look := agents[i].Appearance
-		if look["avatar"] == agentAvatarCharacter && validateAgentHead(look, lucideIcons()) == nil {
+		if look[appearanceAvatarKey] == agentAvatarCharacter && validateAgentHead(look, lucideIcons()) == nil {
 			uses[agentAppearanceString(look["character"])]++
 		}
 	}
@@ -111,7 +111,11 @@ func NewAgentAppearance(kind string, agents []AgentDef) map[string]any {
 			candidates = append(candidates, id)
 		}
 	}
-	look := map[string]any{"version": 1, "avatar": agentAvatarCharacter, "character": pickAgentLookID(candidates)}
+	look := map[string]any{
+		appearanceVersionKey: 1,
+		appearanceAvatarKey:  agentAvatarCharacter,
+		"character":          pickAgentLookID(candidates),
+	}
 	if kind == AgentKindAlwaysOn {
 		look["body"] = map[string]any{"id": pickAgentLookID(catalog.bodies)}
 	}

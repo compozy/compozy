@@ -81,8 +81,8 @@ func SessionMonitorFromDomain(item monitorpkg.Monitor) SessionMonitorPayload {
 	if !item.FiredAt.IsZero() {
 		payload.FiredAt = new(item.FiredAt)
 	}
-	if !item.LastFiredAt.IsZero() {
-		payload.LastFiredAt = new(item.LastFiredAt)
+	if item.LastFiredAt != nil && !item.LastFiredAt.IsZero() {
+		payload.LastFiredAt = new(*item.LastFiredAt)
 	}
 	return payload
 }

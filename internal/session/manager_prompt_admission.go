@@ -184,8 +184,8 @@ func promptBudgetSender(req promptRequest) string {
 	if req.meta.Synthetic != nil {
 		return ""
 	}
-	if req.remoteSenderKey != "" {
-		return req.remoteSenderKey
+	if sender := req.sender(); sender.key != "" {
+		return sender.key
 	}
 	return req.meta.Origin.DeliverySessionID()
 }

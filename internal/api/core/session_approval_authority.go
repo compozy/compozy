@@ -36,7 +36,10 @@ func (h *BaseHandlers) resolveApprovalCaller(c *gin.Context, action string) (app
 	}
 	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
 		caller, ok := h.requireAgentCaller(c, action)
-		return approvalCaller{agent: true, session: caller.Session}, ok
+		if !ok {
+			return approvalCaller{agent: true}, false
+		}
+		return approvalCaller{agent: true, session: *caller.Session}, true
 	}
 	marker := strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession))
 	if marker == "" {

@@ -89,7 +89,7 @@ type SessionPromptAdmission struct {
 	Mode               string
 	AuthoredText       string
 	// Runtime preserves the resolved admission defaults for replay after dispatch.
-	Runtime          SessionInputRuntime
+	Runtime          *SessionInputRuntime
 	SkillInvocations []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
 	MentionsJSON           string
@@ -134,7 +134,7 @@ type SessionPromptAdmissionRequest struct {
 	UnattributedFingerprint  string
 	Mode                     string
 	AuthoredText             string
-	Runtime                  SessionInputRuntime
+	Runtime                  *SessionInputRuntime
 	SkillInvocations         []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
 	MentionsJSON           string
@@ -167,7 +167,7 @@ func (r SessionPromptAdmissionRequest) Normalize() SessionPromptAdmissionRequest
 	normalized.RequestFingerprint = strings.TrimSpace(normalized.RequestFingerprint)
 	normalized.Mode = strings.TrimSpace(normalized.Mode)
 	normalized.AuthoredText = NormalizeSessionInputText(normalized.AuthoredText, normalized.Origin)
-	normalized.Runtime = normalized.Runtime.Normalize()
+	normalized.Runtime = new(r.Runtime.Value().Normalize())
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
 	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)
@@ -208,7 +208,7 @@ func (r SessionPromptAdmissionRequest) Validate() error {
 	if err := ValidateMentionsJSON(normalized.MentionsJSON); err != nil {
 		return err
 	}
-	if err := ValidateSessionInputRuntime(normalized.Runtime); err != nil {
+	if err := ValidateSessionInputRuntime(*normalized.Runtime); err != nil {
 		return err
 	}
 	switch {

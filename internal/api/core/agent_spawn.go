@@ -51,7 +51,7 @@ func (h *BaseHandlers) AgentSpawn(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	worktreeTarget, err := h.resolveAgentSpawnWorktree(ctx, caller.Session, req)
+	worktreeTarget, err := h.resolveAgentSpawnWorktree(ctx, *caller.Session, req)
 	if err != nil {
 		h.respondError(c, statusForAgentSpawnWorktreeError(err), err)
 		return

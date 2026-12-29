@@ -152,7 +152,7 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 				Actor: terminalpkg.Actor{
 					Kind:   terminalpkg.ActorKindRemoteAgent,
 					ID:     "agent",
-					Remote: terminalpkg.RemoteOwner{ComputerID: "studio", ComputerName: "Studio"},
+					Remote: &terminalpkg.RemoteOwner{ComputerID: "studio", ComputerName: "Studio"},
 				},
 			},
 		},

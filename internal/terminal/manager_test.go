@@ -204,7 +204,7 @@ func testRemoteActor() Actor {
 		ID:        "agent",
 		ProfileID: "profile-a",
 		SenderKey: "cmp:studio/session-child",
-		Remote: RemoteOwner{
+		Remote: &RemoteOwner{
 			ComputerID:   "studio",
 			ComputerName: "Studio",
 			SessionID:    "session-child",
@@ -1577,7 +1577,7 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 		info := h.Info()
 		if info.BoundRun != nil || !info.Owner.BelongsTo(actor) || info.Owner.Remote == nil ||
-			*info.Owner.Remote != actor.Remote ||
+			*info.Owner.Remote != *actor.Remote ||
 			info.Owner.SessionID != "" {
 			t.Fatalf("unexpected remote owner: %+v", info.Owner)
 		}
@@ -2860,7 +2860,8 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 				settings.AgentIdleTTL, settings.DetachedTTL = tc.ttl, time.Hour
 				manager, starter, _ := newTestManager(t, settings, WithClock(clock.Now), WithNotifier(bus))
 				var target *session
-				if tc.remote {
+				switch {
+				case tc.remote:
 					handle, err := manager.Open(
 						t.Context(),
 						OpenRequest{WS: "workspace-a", Shell: "sh", Actor: testRemoteActor()},
@@ -2869,9 +2870,9 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 						t.Fatal(err)
 					}
 					target = handle.(*session)
-				} else if tc.human {
+				case tc.human:
 					target = openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
-				} else {
+				default:
 					target, _ = openAgentShell(t, manager, starter)
 				}
 				proc := starter.latest()

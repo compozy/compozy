@@ -110,9 +110,10 @@ func (s *Service) queryStatement(
 	cursor pageCursor,
 	limit int,
 ) (string, []any, error) {
-	const selectColumns = `SELECT id, terminal_id, profile_id, actor_kind, actor_id, actor_computer_id, actor_computer_name, session_id, run_id,
-command, argv_digest, cwd, started_at, duration_ms, exit_code, exit_signal, exit_cause,
-detected_by, approval, output_bytes, truncated, recording_id FROM terminal_commands`
+	const selectColumns = `SELECT id, terminal_id, profile_id, actor_kind, actor_id,
+actor_computer_id, actor_computer_name, session_id, run_id, command, argv_digest, cwd, started_at,
+duration_ms, exit_code, exit_signal, exit_cause, detected_by, approval, output_bytes, truncated, recording_id
+FROM terminal_commands`
 	conditions := []string{"1 = 1"}
 	args := make([]any, 0, 10)
 	if !scope.AllProfiles {
@@ -162,6 +163,7 @@ func scanCommandRow(scanner rowScanner) (terminalpkg.CommandRow, error) {
 	var startedAt int64
 	var duration, exitCode sql.NullInt64
 	var actorKind string
+	var remote terminalpkg.RemoteOwner
 	var truncated int64
 	err := scanner.Scan(
 		&row.ID,
@@ -169,8 +171,8 @@ func scanCommandRow(scanner rowScanner) (terminalpkg.CommandRow, error) {
 		&row.ProfileID,
 		&actorKind,
 		&row.Actor.ID,
-		&row.Actor.Remote.ComputerID,
-		&row.Actor.Remote.ComputerName,
+		&remote.ComputerID,
+		&remote.ComputerName,
 		&sessionID,
 		&runID,
 		&row.Command,
@@ -191,6 +193,9 @@ func scanCommandRow(scanner rowScanner) (terminalpkg.CommandRow, error) {
 		return terminalpkg.CommandRow{}, fmt.Errorf("terminal journal: scan command: %w", err)
 	}
 	row.Actor.Kind = terminalpkg.ActorKind(actorKind)
+	if remote != (terminalpkg.RemoteOwner{}) {
+		row.Actor.Remote = &remote
+	}
 	row.Actor.ProfileID = row.ProfileID
 	row.Actor.SessionID = sessionID.String
 	row.Actor.RunID = runID.String

@@ -22,7 +22,9 @@ const (
 	errDeriveFencesTogether = "cli: set all transcript fence flags together or omit all three"
 )
 
-var sessionContinueRuntimeFlags = []string{"provider", "model", "reasoning-effort", agentSpeedField, "acp-option"}
+var sessionContinueRuntimeFlags = []string{
+	"provider", agentModelKey, "reasoning-effort", agentSpeedField, "acp-option",
+}
 
 // SessionContinueRequest is the daemon continue request.
 type SessionContinueRequest = contract.ContinueSessionRequest
@@ -88,7 +90,7 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&flags.agent, "agent", "", "Agent that continues the session (required)")
 	cmd.Flags().StringVar(&flags.provider, "provider", "", "Provider for the new session's runtime")
-	cmd.Flags().StringVar(&flags.model, "model", "", "Model for the new session's runtime")
+	cmd.Flags().StringVar(&flags.model, agentModelKey, "", "Model for the new session's runtime")
 	cmd.Flags().StringVar(&flags.reasoningEffort, "reasoning-effort", "", "Reasoning effort for the new session")
 	cmd.Flags().StringVar(&flags.speed, agentSpeedField, "", "Speed for the new session (normal|fast)")
 	cmd.Flags().StringArrayVar(&flags.acpOptions, "acp-option", nil, "ACP config option as id=value (repeatable)")

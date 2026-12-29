@@ -65,6 +65,14 @@ type SessionInputRuntime struct {
 	ACPOptions      []SessionACPOptionSelection
 }
 
+// Value preserves the default selection when a prompt has no runtime override.
+func (r *SessionInputRuntime) Value() SessionInputRuntime {
+	if r == nil {
+		return SessionInputRuntime{}
+	}
+	return *r
+}
+
 // Normalize returns the canonical persisted runtime selection.
 func (r SessionInputRuntime) Normalize() SessionInputRuntime {
 	r.Provider = strings.TrimSpace(r.Provider)
@@ -291,11 +299,7 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 	}
 	normalized.Text = NormalizeSessionInputText(normalized.Text, normalized.Origin)
 	// Each normalized insert owns its runtime, including the default selection.
-	if r.Runtime == nil {
-		normalized.Runtime = new(SessionInputRuntime)
-	} else {
-		normalized.Runtime = new(r.Runtime.Normalize())
-	}
+	normalized.Runtime = new(r.Runtime.Value().Normalize())
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
 	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)

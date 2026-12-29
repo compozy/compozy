@@ -14,10 +14,21 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+type remotePromptSender struct {
+	key            string
+	replyRequestID string
+	verifiedAt     time.Time
+}
+
+func (r promptRequest) sender() remotePromptSender {
+	if r.remote == nil {
+		return remotePromptSender{}
+	}
+	return *r.remote
+}
+
 type promptRequest struct {
-	remoteSenderKey          string
-	replyRequestID           string
-	remoteVerifiedAt         time.Time
+	remote                   *remotePromptSender
 	extensionReplayBinding   *string
 	delivery                 PromptDelivery
 	turnID                   string

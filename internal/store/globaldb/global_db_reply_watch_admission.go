@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -125,6 +126,28 @@ func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, e
 	}
 	w.DeliveredAt, err = parseOptionalSessionInputTimestamp(row.DeliveredAt)
 	return w, err
+}
+
+func prepareReplyWatchRegistration(w *store.ReplyWatchRegistration) error {
+	if w.Role == "" {
+		w.Role = store.ReplyWatchRoleLocal
+	}
+	if w.Role == store.ReplyWatchRoleLocal {
+		w.SenderKey = w.SenderSessionID
+	} else if w.Role != store.ReplyWatchRoleRemote || w.SenderKey == "" || w.RequestID == "" {
+		return errors.New("store: a remote reply watch requires a sender key and a request ID")
+	}
+	// An empty sender or target workspace is the User scope (USW BR-1); the sessions identify it.
+	if w.SenderSessionID == "" || w.TargetSessionID == "" ||
+		w.MessageID == "" ||
+		w.AdmissionID == "" ||
+		w.Hop < 1 ||
+		w.Hop > 8 {
+		return errors.New(
+			"store: reply watch requires sender, target, admission, message, and hop 1..8",
+		)
+	}
+	return nil
 }
 
 // RegisterRemoteReplyWatchTx copies the target identity before the admission commits.

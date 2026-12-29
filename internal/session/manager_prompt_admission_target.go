@@ -105,7 +105,7 @@ func (m *Manager) preparePromptReplay(
 	if err := m.restoreExtensionReservation(ctx, req, &admission, profileID); err != nil {
 		return nil, err
 	}
-	defaults := runtimeSelectionFromStore(admission.Runtime)
+	defaults := runtimeSelectionFromStore(admission.Runtime.Value())
 	if defaults == nil && admission.State == store.SessionPromptAdmissionCompleted {
 		defaults, err = m.readLegacyPromptReplayRuntime(ctx, &admission)
 		if err != nil {

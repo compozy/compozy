@@ -179,8 +179,8 @@ type Monitor struct {
 	Reason       string    `json:"reason,omitempty"`
 	ExitCode     *int      `json:"exit_code,omitempty"`
 	// FireCount and LastFiredAt track a repeating monitor's wakes; FiredAt stays the moment it ended.
-	FireCount   int       `json:"fire_count,omitempty"`
-	LastFiredAt time.Time `json:"last_fired_at,omitzero"`
+	FireCount   int        `json:"fire_count,omitempty"`
+	LastFiredAt *time.Time `json:"last_fired_at,omitzero"`
 	// TargetSessionIDs and States define a session monitor.
 	TargetSessionIDs []string `json:"target_session_ids,omitempty"`
 	States           []string `json:"states,omitempty"`
@@ -325,6 +325,9 @@ func InvalidSpec(message string) error { return invalid(message) }
 // observable snapshots private ownership and hides the legacy cancellation timestamp.
 func (m Monitor) observable() Monitor {
 	m.TargetScopes = slices.Clone(m.TargetScopes)
+	if m.LastFiredAt != nil {
+		m.LastFiredAt = new(*m.LastFiredAt)
+	}
 	if m.Status == StatusCanceled {
 		m.FiredAt = time.Time{}
 	}

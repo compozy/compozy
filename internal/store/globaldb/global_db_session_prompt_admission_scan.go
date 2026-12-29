@@ -30,7 +30,7 @@ func sessionPromptAdmissionFromGenerated(
 		State:                  strings.TrimSpace(row.State),
 		Mode:                   strings.TrimSpace(row.Mode),
 		AuthoredText:           row.AuthoredText,
-		Runtime:                runtime,
+		Runtime:                &runtime,
 		TurnID:                 strings.TrimSpace(row.TurnID),
 		EventID:                strings.TrimSpace(row.EventID),
 		IndeterminateReason:    strings.TrimSpace(row.IndeterminateReason),

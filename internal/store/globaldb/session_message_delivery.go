@@ -93,7 +93,7 @@ func (g *SessionRepo) recordMessageReceipt(
 }
 
 func messageSender(origin *acp.PromptOriginMeta, key string) store.SessionMessageReceipt {
-	kind := "session"
+	kind := acp.PromptOriginKindSession
 	switch {
 	case origin.ComputerID != "":
 		kind = "computer"
@@ -129,7 +129,7 @@ func (g *SessionRepo) recordReplyReceipt(ctx context.Context, tx globalSQLExecut
 	_, err := g.InsertSessionMessageReceiptTx(ctx, tx, store.SessionMessageReceipt{
 		ItemID: store.SessionAnswerReceiptID(w.ID, revision), Kind: "answer", CreatedAt: g.now(),
 		ReceiverSessionID: w.SenderSessionID, ReceiverWorkspaceID: w.WorkspaceID,
-		SenderKind: "session", SenderKey: w.TargetSessionID, SenderSessionID: w.TargetSessionID,
+		SenderKind: acp.PromptOriginKindSession, SenderKey: w.TargetSessionID, SenderSessionID: w.TargetSessionID,
 		SenderWorkspaceID: w.TargetWorkspaceID, SenderAgentName: agent, SenderTitle: title,
 	})
 	return err

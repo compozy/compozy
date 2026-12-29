@@ -206,24 +206,30 @@ func (m *Manager) mutationAuthor(
 
 // A retry restores the original author even if the source has since changed its title or turn.
 func (req *promptRequest) bindMessageSender(ctx context.Context, opts *SendPromptOpts) error {
+	sender := req.sender()
 	if fp := opts.firstPrompt; fp != nil {
 		origin, err := decodePromptOrigin(fp.Origin)
 		if err != nil {
 			return err
 		}
 		opts.Origin = origin
-		req.remoteSenderKey, req.remoteVerifiedAt = fp.OriginSenderKey, fp.RemoteVerifiedAt
+		sender.key, sender.verifiedAt = fp.OriginSenderKey, fp.RemoteVerifiedAt
 	}
 	if remote := ActingRemoteCaller(ctx); remote != nil && opts.Origin.IsSessionMessage() {
-		if opts.firstPrompt != nil && req.remoteSenderKey != remote.SenderKey() {
+		if opts.firstPrompt != nil && sender.key != remote.SenderKey() {
 			return store.ErrSessionPromptIdempotencyConflict
 		}
-		req.remoteSenderKey, req.replyRequestID, req.remoteVerifiedAt = remote.SenderKey(), remote.ReplyRequestID, remote.VerifiedAt
+		sender = remotePromptSender{
+			key: remote.SenderKey(), replyRequestID: remote.ReplyRequestID, verifiedAt: remote.VerifiedAt,
+		}
 	}
-	if req.remoteSenderKey != "" && opts.NotifyOnComplete && strings.TrimSpace(req.replyRequestID) == "" {
+	if sender != (remotePromptSender{}) {
+		req.remote = &sender
+	}
+	if sender.key != "" && opts.NotifyOnComplete && strings.TrimSpace(sender.replyRequestID) == "" {
 		return errors.New("session: a remote reply watch requires a request ID")
 	}
-	if req.remoteSenderKey != "" && req.remoteVerifiedAt.IsZero() {
+	if sender.key != "" && sender.verifiedAt.IsZero() {
 		return errors.New("session: remote prompt requires verification time")
 	}
 	return nil

@@ -122,16 +122,7 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 		policy.WorkspacePathsMode = store.PermissionInherit
 		policy.WorkspacePaths = append([]string{s.workspace.RootDir}, s.workspace.AdditionalDirs...)
 	}
-	lineage.PermissionPolicy.Skills = nil
-	for _, skill := range s.workspace.Skills {
-		name := strings.TrimSpace(skill.Name)
-		if name == "" && skill.Dir != "" {
-			name = filepath.Base(skill.Dir)
-		}
-		if !slices.Contains(definition.Skills.Disabled, name) {
-			lineage.PermissionPolicy.Skills = append(lineage.PermissionPolicy.Skills, name)
-		}
-	}
+	policy.Skills = s.delegatedSkills(definition)
 	lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
 	if err := store.ValidateSessionLineage(s.sessionID, lineage); err != nil {
 		return fmt.Errorf("%w: root delegation lineage policy: %w", ErrValidation, err)
@@ -323,4 +314,18 @@ func matchesAllowedToolsPattern(patterns []toolspkg.ToolPattern, id toolspkg.Too
 		}
 	}
 	return false
+}
+
+func (s *sessionStartSpec) delegatedSkills(definition compozyconfig.AgentDef) []string {
+	var skills []string
+	for _, skill := range s.workspace.Skills {
+		name := strings.TrimSpace(skill.Name)
+		if name == "" && skill.Dir != "" {
+			name = filepath.Base(skill.Dir)
+		}
+		if !slices.Contains(definition.Skills.Disabled, name) {
+			skills = append(skills, name)
+		}
+	}
+	return skills
 }

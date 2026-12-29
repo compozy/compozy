@@ -20,11 +20,12 @@ func CompatibilityShims() []Shim {
 	return append(publicShims(), savedStateShims()...)
 }
 
+func public(id, removal, replacement string, files ...string) Shim {
+	return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
+}
+
 func publicShims() []Shim {
-	public := func(id, removal, replacement string, files ...string) Shim {
-		return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
-	}
-	return []Shim{
+	earlier := []Shim{
 		public("push-relay-deadline", "v0.8.21", "Use a notification relay that accepts expires_at.",
 			"internal/mobilepush/relay.go"),
 		public(
@@ -77,6 +78,12 @@ func publicShims() []Shim {
 			"extensions/swarm/captures.go",
 			"extensions/swarm/message_compatibility.go",
 		),
+	}
+	return append(earlier, publicShimsForV010()...)
+}
+
+func publicShimsForV010() []Shim {
+	return []Shim{
 		public("swarm-progress", "v0.10.0", "Use Overview or the member view.",
 			"extensions/swarm/panel_progress.go", "extensions/swarm/tools.go"),
 		public("extension-environment", "v0.10.0", "Bind required variables before enabling the extension.",

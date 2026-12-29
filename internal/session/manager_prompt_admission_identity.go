@@ -106,11 +106,7 @@ func (m *Manager) newPromptAdmissionRequest(
 			return store.SessionPromptAdmissionRequest{}, err
 		}
 	}
-	originMeta := acp.ClonePromptOriginMeta(req.meta.Origin)
-	if originMeta != nil && originMeta.NotifyOnComplete {
-		originMeta.ReplyWatchID = store.ReplyWatchID(req.target, req.messageID)
-	}
-	origin, err := encodeAdmissionOrigin(originMeta, req.extensionReplayBinding)
+	origin, err := admissionPromptOrigin(req)
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, err
 	}
@@ -130,10 +126,11 @@ func (m *Manager) newPromptAdmissionRequest(
 	if req.toolGrantPlan != nil {
 		toolGrantPlan = *req.toolGrantPlan
 	}
+	sender := req.sender()
 	return store.SessionPromptAdmissionRequest{
-		OriginSenderKey:          req.remoteSenderKey,
-		ReplyRequestID:           req.replyRequestID,
-		RemoteVerifiedAt:         req.remoteVerifiedAt,
+		OriginSenderKey:          sender.key,
+		ReplyRequestID:           sender.replyRequestID,
+		RemoteVerifiedAt:         sender.verifiedAt,
 		HumanSpawnOrigin:         req.humanSpawnOrigin,
 		ToolGrantPlan:            toolGrantPlan,
 		ID:                       admissionID,
@@ -149,7 +146,7 @@ func (m *Manager) newPromptAdmissionRequest(
 		Origin:                   origin,
 		Mode:                     string(mode),
 		AuthoredText:             req.authoredMessage,
-		Runtime:                  storeRuntimeSelection(req.runtime),
+		Runtime:                  new(storeRuntimeSelection(req.runtime)),
 		SkillInvocations:         append([]commandpkg.Invocation(nil), req.skillInvocations...),
 		MentionsJSON:             mentionsJSON,
 		BrowserAnnotationsJSON:   annotations,
@@ -223,7 +220,7 @@ func promptAdmissionFingerprintVersion(
 				req.meta.Origin.InvocationSessionID,
 			)
 		case req.meta.Origin.IsSessionMessage():
-			sender := req.remoteSenderKey
+			sender := req.sender().key
 			if sender == "" {
 				sender = req.meta.Origin.SessionID
 			}
@@ -278,7 +275,7 @@ func bindPromptAdmissionRequest(req promptRequest, admission store.SessionPrompt
 	req.eventID = admission.EventID
 	req.messageID = admission.MessageID
 	req.idempotencyKey = admission.IdempotencyKey
-	req.runtime = runtimeSelectionFromStore(admission.Runtime)
+	req.runtime = runtimeSelectionFromStore(admission.Runtime.Value())
 	req.skillInvocations = append([]commandpkg.Invocation(nil), admission.SkillInvocations...)
 	mentions, err := inputqueue.DecodeMentions(admission.MentionsJSON)
 	if err != nil {
@@ -343,4 +340,12 @@ func sessionPromptAdmissionResult(result SendPromptResult) (store.SessionPromptA
 		stored.Goal = encoded
 	}
 	return stored, nil
+}
+
+func admissionPromptOrigin(req promptRequest) (json.RawMessage, error) {
+	originMeta := acp.ClonePromptOriginMeta(req.meta.Origin)
+	if originMeta != nil && originMeta.NotifyOnComplete {
+		originMeta.ReplyWatchID = store.ReplyWatchID(req.target, req.messageID)
+	}
+	return encodeAdmissionOrigin(originMeta, req.extensionReplayBinding)
 }

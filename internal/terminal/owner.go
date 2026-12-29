@@ -67,7 +67,7 @@ func (m *Service) openOwner(ctx context.Context, request OpenRequest) (*Owner, e
 // falls back to that session.
 func (m *Service) agentOwner(ctx context.Context, workspaceID string, actor Actor) *Owner {
 	if actor.Kind == ActorKindRemoteAgent {
-		return &Owner{OpenedBy: actor.Kind, Remote: new(actor.Remote), senderKey: actor.SenderKey}
+		return &Owner{OpenedBy: actor.Kind, Remote: new(actor.RemoteOwnerValue()), senderKey: actor.SenderKey}
 	}
 	if actor.Kind != ActorKindAgent {
 		return nil

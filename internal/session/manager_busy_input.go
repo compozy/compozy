@@ -25,10 +25,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
 	}
-	operation := moveWrite
-	if humanPromptCaller(opts.Caller) && !opts.Caller.AppIngress {
-		operation = moveHumanPrompt
-	}
+	operation := promptMoveOperation(opts.Caller)
 	if opts.AllowCommands {
 		if _, matched, parseErr := ParseGoalCommand(opts.Message); matched || parseErr != nil {
 			operation = moveWrite
@@ -183,14 +180,8 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	if opts.ForceAgentCommand {
-		if !opts.AllowCommands {
-			return sendPromptPreparation{}, nil, errors.New(
-				"session: a forced agent command requires command ingress",
-			)
-		}
-		req.delivery = PromptDeliveryAgentCommand
-		req.forceAgentCommand = true
+	if err := req.applyAgentCommand(opts); err != nil {
+		return sendPromptPreparation{}, nil, err
 	}
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
@@ -491,4 +482,16 @@ func failedQueueEvidence(entry *queuedInput, cause error) map[string]any {
 		evidence["failure_code"] = inputDispatchFailureCode(cause)
 	}
 	return evidence
+}
+
+func (req *promptRequest) applyAgentCommand(opts SendPromptOpts) error {
+	if !opts.ForceAgentCommand {
+		return nil
+	}
+	if !opts.AllowCommands {
+		return errors.New("session: a forced agent command requires command ingress")
+	}
+	req.delivery = PromptDeliveryAgentCommand
+	req.forceAgentCommand = true
+	return nil
 }
