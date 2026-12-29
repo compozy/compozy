@@ -70,6 +70,8 @@ type hostedCloud interface {
 }
 
 type HostOptions struct {
+	// AccountComputer reads the session move directory. Return ErrMissing for a removed computer.
+	AccountComputer      func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
 	MoveKeyRetirement    func(context.Context, remoteproto.ComputerID, func() error) error
 	Now                  func() time.Time
 	Clock                clockwork.Clock
@@ -130,6 +132,7 @@ type EntitlementStatus struct {
 }
 
 type Host struct {
+	callers    callerState
 	ctx        context.Context
 	cancel     context.CancelFunc
 	store      Store
@@ -222,7 +225,8 @@ func NewHost(
 	// #nosec G118 -- the host owns cancel until Close.
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	host := &Host{
-		ctx: lifetime, cancel: cancel, store: storage, cloud: cloud, account: account, opts: opts,
+		callers: newCallerState(),
+		ctx:     lifetime, cancel: cancel, store: storage, cloud: cloud, account: account, opts: opts,
 		hostname: cmp.Or(name, "CompozyOS"), platform: runtimePlatform(), version: version.Current().Version,
 		config: cfg.Clone(), identity: identity,
 		revalidateWake: make(chan struct{}, 1),
