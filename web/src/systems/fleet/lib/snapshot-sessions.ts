@@ -13,6 +13,7 @@ import * as dashboard from "@compozy/i18n/messages/dashboard";
 import * as cards from "@compozy/i18n/messages/transcript_cards";
 
 import {
+  getSessionDisplayTitle,
   humanizeToolId,
   pendingCredentialCount,
   pendingInteractionReason,
@@ -22,7 +23,7 @@ import {
 } from "@/systems/session";
 import type { SessionBadgeToken, SessionPayload } from "@/systems/session";
 import { sessionWaitingOn } from "@/systems/session/board";
-import { getSessionDisplayTitle, sessionListParentId } from "@/systems/session/board-drawer";
+import { sessionListParentId } from "@/systems/session/board-drawer";
 import { terminalRejectOnceLabel } from "@/systems/terminal";
 
 import type { FleetChoice, FleetInteraction, FleetSession, FleetSessionState } from "../contract";

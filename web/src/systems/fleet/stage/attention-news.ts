@@ -27,14 +27,14 @@ export class AttentionNews {
   private tell: ((news: News) => void) | null = null;
   private toldAt = -Infinity;
   private count = 0;
-  private timer = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   listen(tell: (news: News) => void): () => void {
     this.tell = tell;
     this.plan();
     return () => {
-      window.clearTimeout(this.timer);
-      this.timer = 0;
+      clearTimeout(this.timer);
+      this.timer = undefined;
       this.tell = null;
     };
   }
@@ -54,11 +54,11 @@ export class AttentionNews {
     if (!this.tell || this.timer || this.fresh.length === 0) return;
     const wait = this.toldAt + QUIET_MS - performance.now();
     if (wait <= 0) this.send();
-    else this.timer = window.setTimeout(this.send, wait);
+    else this.timer = setTimeout(this.send, wait);
   }
 
   private send = (): void => {
-    this.timer = 0;
+    this.timer = undefined;
     const [ask] = this.fresh;
     if (!ask || !this.tell) return;
     this.count += 1;
