@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 
 	"github.com/compozy/compozy/internal/heartbeat"
 
@@ -66,11 +67,7 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 	workers.owned("daemon: release idle sleep assertion", "keep awake", w.keepAwake)
 	workers.owned("daemon: stop MCP status refresh", mcpStatusRefreshLabel, w.mcpStatusRefresh)
 	workers.owned("daemon: stop session storage conversion", sessionStorageWorkerLabel, w.sessionStorage)
-	workers.owned("daemon: stop session move recovery", "session moves", w.sessionMoves)
-
-	workers.owned("daemon: stop sign-in recovery", "sign-in recovery", w.signInRecovery)
-	workers.owned("daemon: stop phone notifications", mobilePushWorkerLabel, w.pushWorker)
-	workers.group.Go(w.closeAccountServices)
+	workers.run("daemon: stop account services", w.closeAccountServices)
 	workers.owned("daemon: stop terminal window retirement", "terminal window retirement", w.terminalWindows)
 	workers.owned("daemon: stop archived session terminals", archivedTerminalsLabel, w.archivedTerminals)
 	workers.owned("daemon: stop MCP declarations watcher", mcpDeclarationWatcherLabel, w.mcpDeclarations)
@@ -125,7 +122,14 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 }
 
 // The device registry and remote host use the account identity until they stop.
-func (w daemonRuntimeWorkers) closeAccountServices() {
+func (w daemonRuntimeWorkers) closeAccountServices(ctx context.Context) error {
+	consumers := workerShutdown{ctx: ctx}
+	consumers.owned("stop session move recovery", "session moves", w.sessionMoves)
+	consumers.owned("stop sign-in recovery", "sign-in recovery", w.signInRecovery)
+	consumers.owned("stop phone notifications", mobilePushWorkerLabel, w.pushWorker)
+	var errs []error
+	consumers.wait(&errs)
+
 	if w.computers != nil {
 		w.computers.Close()
 	}
@@ -135,4 +139,5 @@ func (w daemonRuntimeWorkers) closeAccountServices() {
 	if w.account != nil {
 		w.account.Close()
 	}
+	return errors.Join(errs...)
 }

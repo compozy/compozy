@@ -4035,6 +4035,30 @@ func TestReplyWatchShutdownConsumedAnswer(t *testing.T) {
 		requireReplyWatchState(t, db, watch.ID, store.ReplyWatchArmed)
 	})
 
+	// A reply-driven resume may enter stop finalization before it leaves the wake group.
+	t.Run("Should quiesce reconciliation from a resume that is still in flight", func(t *testing.T) {
+		t.Parallel()
+		h, _, service, _, _, _ := replyWatchFixture(t)
+		h.manager.SetReplyWatchService(service)
+		ctx := testutil.Context(t)
+		reply := service.(*replyWatchService)
+		result := make(chan error, 1)
+		reply.wakes.Go(func() {
+			result <- h.manager.QuiesceReplyWatches(ctx)
+		})
+		select {
+		case err := <-result:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("reply watch quiescence waited for its own resume")
+		}
+		if err := service.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should recover an interim reply while a shutdown-stopped target still has work", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)

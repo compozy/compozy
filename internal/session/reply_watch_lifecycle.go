@@ -49,11 +49,12 @@ func (s *replyWatchService) admit(ctx context.Context) (context.Context, func(),
 	}, true
 }
 
-func (s *replyWatchService) Close(ctx context.Context) error {
+func (s *replyWatchService) beginClose() (quiesced, closed <-chan struct{}) {
 	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	if s.closeDone == nil {
-		joined := make(chan struct{})
-		s.closeDone = joined
+		drained, joined := make(chan struct{}), make(chan struct{})
+		s.quiesceDone, s.closeDone = drained, joined
 		cancel, sweep := s.cancel, s.sweepDone
 		if cancel != nil {
 			cancel()
@@ -63,11 +64,20 @@ func (s *replyWatchService) Close(ctx context.Context) error {
 				<-sweep
 			}
 			s.operations.Wait()
+			close(drained)
+			s.wakes.Wait()
 			close(joined)
 		}()
 	}
-	joined := s.closeDone
-	s.lifecycleMu.Unlock()
+	return s.quiesceDone, s.closeDone
+}
+
+func (s *replyWatchService) Close(ctx context.Context) error {
+	_, joined := s.beginClose()
+	return waitReplyWatchDrain(ctx, joined)
+}
+
+func waitReplyWatchDrain(ctx context.Context, joined <-chan struct{}) error {
 	select {
 	case <-joined:
 		return nil

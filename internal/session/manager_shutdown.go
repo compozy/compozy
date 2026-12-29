@@ -19,8 +19,11 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if err := m.shutdownHistoryCleanup(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down history cleanup: %w", err))
 	}
-	watchErr := m.QuiesceReplyWatches(ctx)
-	shutdownErr = errors.Join(shutdownErr, watchErr)
+	var watchErr error
+	if service := m.ReplyWatches(); service != nil {
+		watchErr = service.Close(ctx)
+		shutdownErr = errors.Join(shutdownErr, watchErr)
+	}
 	if m.waitRegistry != nil {
 		m.waitRegistry.close()
 	}

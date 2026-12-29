@@ -162,11 +162,18 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.resourceReconcile != nil {
 		workers.run("daemon: close resource reconcile driver", targets.resourceReconcile.Close)
 	}
-	if targets.transcriptComponents != nil {
-		workers.run("daemon: drain component renders", targets.transcriptComponents.Shutdown)
-	}
-	if targets.extensions != nil {
-		workers.run("daemon: stop extensions", targets.extensions.Stop)
+	if targets.transcriptComponents != nil || targets.extensions != nil {
+		workers.group.Go(func() {
+			if targets.transcriptComponents != nil {
+				// In-flight component renders still call the extension runtime.
+				drain, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+				workers.record("daemon: drain component renders", targets.transcriptComponents.Shutdown(drain))
+				cancel()
+			}
+			if targets.extensions != nil {
+				workers.record("daemon: stop extensions", targets.extensions.Stop(ctx))
+			}
+		})
 	}
 	if targets.automation != nil {
 		workers.run("daemon: shutdown automation", targets.automation.Shutdown)
@@ -205,12 +212,16 @@ type workerShutdown struct {
 
 func (s *workerShutdown) run(label string, stop func(context.Context) error) {
 	s.group.Go(func() {
-		if err := stop(s.ctx); err != nil {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			appendWrappedError(&s.errs, label, err)
-		}
+		s.record(label, stop(s.ctx))
 	})
+}
+
+func (s *workerShutdown) record(label string, err error) {
+	if err != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		appendWrappedError(&s.errs, label, err)
+	}
 }
 
 func (s *workerShutdown) owned(label, name string, worker *ownedWorkerGroup) {

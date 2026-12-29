@@ -205,7 +205,7 @@ func (d *Daemon) shutdownDetached(
 	phase("close_persistent_resources", func() {
 		persistCtx, cancel := detachedShutdownBudget(ctx, shutdownPersistBudget)
 		defer cancel()
-		d.shutdownPersistentResources(persistCtx, targets, &errs)
+		d.shutdownPersistentResources(persistCtx, targets, d.shutdownIsTerminal(operation), &errs)
 	})
 	return errors.Join(errs...)
 }

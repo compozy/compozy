@@ -51,14 +51,14 @@ func (m *Manager) drainProcess(ctx context.Context, process processHandle, calls
 		case <-calls.done:
 		case <-drainCtx.Done():
 			m.logger.WarnContext(ctx, "Extension tools did not finish before shutdown", managerExtensionKey, name,
-				"pid", process.PID(), "error", drainCtx.Err())
+				"pid", process.PID(), "stage", "drain_calls", "error", drainCtx.Err())
 			return
 		}
 	}
 	if idle, ok := process.(idleProcess); ok {
 		if err := idle.WaitIdle(drainCtx); err != nil {
 			m.logger.WarnContext(ctx, "Extension calls did not finish before shutdown",
-				managerExtensionKey, name, "pid", process.PID(), "error", err)
+				managerExtensionKey, name, "pid", process.PID(), "stage", "drain_calls", "error", err)
 		}
 	}
 }

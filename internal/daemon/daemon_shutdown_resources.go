@@ -12,18 +12,21 @@ import (
 func (d *Daemon) shutdownPersistentResources(
 	ctx context.Context,
 	targets *shutdownTargets,
+	terminal bool,
 	errs *[]error,
 ) {
-	// Caller expiry retains remaining resources; an earlier attempt may have released the singleton.
+	// Flush pending tab activations on process exit while the layout store is open.
+	if terminal || !targets.sessionShutdownIncomplete {
+		if targets.viewPatches != nil {
+			targets.viewPatches.CloseViewPatches()
+		}
+		if targets.windowManagers != nil {
+			appendWrappedError(errs, "daemon: close window managers", targets.windowManagers.Close())
+		}
+	}
 	if targets.sessionShutdownIncomplete {
 		checkpointDatabaseAfterIncompleteShutdown(ctx, targets, errs)
 		return
-	}
-	if targets.viewPatches != nil {
-		targets.viewPatches.CloseViewPatches()
-	}
-	if targets.windowManagers != nil {
-		appendWrappedError(errs, "daemon: close window managers", targets.windowManagers.Close())
 	}
 	if targets.windowManagerStore != nil {
 		appendWrappedError(errs, "daemon: close window-manager store", targets.windowManagerStore.Close())

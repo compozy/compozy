@@ -108,7 +108,7 @@ func (s *replyWatchService) resumeSender(ctx context.Context, watchID, sender st
 		runCtx = s.manager.fallbackLifecycleContext()
 	}
 	// Admitted under lifecycleMu, so Close cannot start waiting between the closed check and Go.
-	s.operations.Go(func() {
+	s.wakes.Go(func() {
 		defer s.resuming.Delete(sender)
 		// A delivery can fire during boot, before the listeners its provider's tools need exist.
 		if err := s.manager.waitTransportsListening(runCtx); err != nil {
@@ -125,10 +125,15 @@ func (s *replyWatchService) resumeSender(ctx context.Context, watchID, sender st
 	s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", watchID, "reason", "sender_resuming")
 }
 
-// QuiesceReplyWatches closes the reply-watch service before the daemon stops sessions, so a target
-// settling during shutdown cannot resume a sender that is being stopped. Shutdown closes it again.
+// QuiesceReplyWatches joins reconciliation before closing a session recorder.
+// A reply-driven resume can finalize that session. Only Manager.Shutdown joins those resumes.
 func (m *Manager) QuiesceReplyWatches(ctx context.Context) error {
-	if service := m.ReplyWatches(); service != nil {
+	service := m.ReplyWatches()
+	if concrete, ok := service.(*replyWatchService); ok {
+		drained, _ := concrete.beginClose()
+		return waitReplyWatchDrain(ctx, drained)
+	}
+	if service != nil {
 		return service.Close(ctx)
 	}
 	return nil

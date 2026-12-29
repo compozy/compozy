@@ -37,6 +37,7 @@ type replyWatchService struct {
 	lifecycleMu   sync.Mutex
 	cancel        context.CancelFunc
 	sweepDone     chan struct{}
+	quiesceDone   chan struct{}
 	closeDone     chan struct{}
 	runCtx        context.Context
 	store         store.ReplyWatchStore
@@ -47,6 +48,7 @@ type replyWatchService struct {
 	markerAfter   atomic.Pointer[string]
 	resuming      sync.Map
 	operations    sync.WaitGroup
+	wakes         sync.WaitGroup
 	settleGrace   sync.Map
 }
 
