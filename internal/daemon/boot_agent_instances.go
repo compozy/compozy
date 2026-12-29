@@ -85,6 +85,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	manager.SetInstancePauseHandler(service.AfterPause)
 	state.agentInstances = &core.AgentInstanceAPI{
 		Operations:            operationStore(state),
+		RoutineModel:          routineModelReader(definitions, state.deps.ModelCatalog),
 		FollowUps:             newFollowUpService(state, repo),
 		Clock:                 d.now,
 		WithDailyBudgetUpdate: instanceBudgetUpdateCommit(state),

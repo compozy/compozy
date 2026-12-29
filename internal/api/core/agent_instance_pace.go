@@ -56,5 +56,8 @@ func (h *BaseHandlers) AgentInstanceProposalKinds(c *gin.Context) {
 		h.instanceError(c, err)
 		return
 	}
+	if projectOperator(c) && h.AgentInstances.RoutineModel != nil {
+		result.RoutineModel = h.AgentInstances.RoutineModel(ctx, instance)
+	}
 	c.JSON(http.StatusOK, result)
 }

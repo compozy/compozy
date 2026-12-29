@@ -23,6 +23,7 @@ import (
 
 type AgentInstanceAPI struct {
 	Operations            OperationStore
+	RoutineModel          func(context.Context, agentinstance.Instance) *contract.RoutineModel
 	FollowUps             *followups.Service
 	WithDailyBudgetUpdate func(context.Context, string, bool, func(context.Context) error) error
 	Clock                 func() time.Time
