@@ -68,6 +68,7 @@ type ToolApprovalResponse struct {
 
 // ToolApprovalStatusResponse is a daemon API value.
 type ToolApprovalStatusResponse struct {
+	WorkspaceID     string                  `json:"workspace_id,omitempty"`
 	AgentName       string                  `json:"agent_name,omitempty"`
 	ApprovalID      string                  `json:"approval_id,omitempty"`
 	InstanceID      string                  `json:"instance_id,omitempty"`

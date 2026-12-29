@@ -16456,6 +16456,7 @@ export interface components {
       state: string;
       target?: string;
       tool_id: string;
+      workspace_id?: string;
     };
     FSBrowseResponse: {
       entries: components["schemas"]["FSEntryPayload"][];
@@ -28457,6 +28458,7 @@ export interface components {
       session_id?: string;
       title?: string;
       tool_id?: string;
+      workspace_id?: string;
     };
     ToolArtifactPageResponse: {
       artifact: components["schemas"]["ArtifactRef"];
@@ -34890,7 +34892,7 @@ export interface operations {
       };
       header?: never;
       path: {
-        /** @description Instance ID */
+        /** @description Instance ID. Phones can use @all with state=uncertain for the default profile. */
         id: string;
       };
       cookie?: never;
@@ -42144,6 +42146,8 @@ export interface operations {
         source?: "config" | "package" | "dynamic";
         /** @description Filter by target kind; task matches no trigger */
         target?: "agent" | "loop" | "task" | "agent_instance";
+        /** @description Filter by exact agent name */
+        agent_name?: string;
         /** @description Filter by enabled state */
         enabled?: boolean;
         /** @description Filter by trigger event */

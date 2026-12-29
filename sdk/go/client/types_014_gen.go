@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// HeartbeatActorPayload is a daemon API value.
+type HeartbeatActorPayload struct {
+	Kind HeartbeatActorKind `json:"kind"`
+	Ref  string             `json:"ref,omitempty"`
+}
+
 // HeartbeatAuthorityPayload is a daemon API value.
 type HeartbeatAuthorityPayload struct {
 	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
@@ -436,10 +442,4 @@ type HostedStatus struct {
 	Hostname      *string `json:"hostname"`
 	Diagnosis     string  `json:"diagnosis,omitempty"`
 	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
-}
-
-// Identity is a daemon API value.
-type Identity struct {
-	Kind ActorKind2 `json:"kind"`
-	Ref  string     `json:"ref"`
 }

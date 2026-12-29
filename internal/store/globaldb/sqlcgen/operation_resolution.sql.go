@@ -150,6 +150,84 @@ func (q *Queries) GetUncertainOperation(ctx context.Context, arg GetUncertainOpe
 	return i, err
 }
 
+const listMobileUncertainOperations = `-- name: ListMobileUncertainOperations :many
+WITH RECURSIVE owners(operation_id, parent_id, owner_id) AS (
+  SELECT o.id, s.parent_session_id, s.instance_id
+  FROM external_operations o
+  JOIN sessions s ON s.id = o.session_id AND s.profile_id = ?1
+  WHERE o.state = 'uncertain'
+    AND (?2 = '' OR o.instance_id = ?2)
+    AND (?3 = '' OR o.id = ?3)
+  UNION
+  SELECT a.operation_id, s.parent_session_id, s.instance_id
+  FROM owners a
+  JOIN sessions s ON s.id = a.parent_id AND s.profile_id = ?1
+  WHERE COALESCE(a.owner_id, '') = ''
+)
+SELECT external_operations.id, external_operations.session_id, external_operations.instance_id, external_operations.tool_id, external_operations.account, external_operations.effect_digest, external_operations.request_key, external_operations.approval_id, external_operations.state, external_operations.receipt_json, external_operations.created_at, external_operations.sent_at, external_operations.finished_at, source.workspace_id AS session_workspace_id
+FROM external_operations
+JOIN owners a ON a.operation_id = external_operations.id AND a.owner_id = external_operations.instance_id
+JOIN sessions source ON source.id = external_operations.session_id
+JOIN agent_instances i ON i.id = external_operations.instance_id
+WHERE i.profile_id = ?1 AND i.archived_at IS NULL
+  AND (external_operations.approval_id IS NULL OR EXISTS (
+    SELECT 1 FROM tool_approval_pending h
+    WHERE h.approval_id = external_operations.approval_id AND h.origin = 'hosted_tool'
+      AND h.profile_id = i.profile_id AND h.instance_id = i.id AND h.session_id = source.id
+  ))
+ORDER BY external_operations.created_at DESC, external_operations.id DESC
+`
+
+type ListMobileUncertainOperationsParams struct {
+	ProfileID   string `json:"profile_id"`
+	InstanceID  any    `json:"instance_id"`
+	OperationID any    `json:"operation_id"`
+}
+
+type ListMobileUncertainOperationsRow struct {
+	ExternalOperation  ExternalOperation `json:"external_operation"`
+	SessionWorkspaceID string            `json:"session_workspace_id"`
+}
+
+// Stop at the first instance binding. An operation cannot claim a different ancestor.
+func (q *Queries) ListMobileUncertainOperations(ctx context.Context, arg ListMobileUncertainOperationsParams) ([]ListMobileUncertainOperationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMobileUncertainOperations, arg.ProfileID, arg.InstanceID, arg.OperationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMobileUncertainOperationsRow{}
+	for rows.Next() {
+		var i ListMobileUncertainOperationsRow
+		if err := rows.Scan(
+			&i.ExternalOperation.ID,
+			&i.ExternalOperation.SessionID,
+			&i.ExternalOperation.InstanceID,
+			&i.ExternalOperation.ToolID,
+			&i.ExternalOperation.Account,
+			&i.ExternalOperation.EffectDigest,
+			&i.ExternalOperation.RequestKey,
+			&i.ExternalOperation.ApprovalID,
+			&i.ExternalOperation.State,
+			&i.ExternalOperation.ReceiptJson,
+			&i.ExternalOperation.CreatedAt,
+			&i.ExternalOperation.SentAt,
+			&i.ExternalOperation.FinishedAt,
+			&i.SessionWorkspaceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOperationWakeIDs = `-- name: ListOperationWakeIDs :many
 SELECT o.id FROM external_operations o JOIN agent_instances i ON i.id=o.instance_id
 WHERE o.state='resolved' AND json_extract(o.receipt_json,'$.resolution.wake_state') IN ('due','queued')

@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// FilePreviewPayload is a daemon API value.
+type FilePreviewPayload struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Revision  string    `json:"revision"`
+}
+
 // FilePreviewRequest is a daemon API value.
 type FilePreviewRequest struct {
 	Path string `json:"path"`
@@ -440,9 +447,3 @@ type HarvestSpec struct {
 
 // HeartbeatActorKind is a daemon API value.
 type HeartbeatActorKind string
-
-// HeartbeatActorPayload is a daemon API value.
-type HeartbeatActorPayload struct {
-	Kind HeartbeatActorKind `json:"kind"`
-	Ref  string             `json:"ref,omitempty"`
-}

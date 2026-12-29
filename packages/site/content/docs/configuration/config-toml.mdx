@@ -3334,6 +3334,8 @@ preview = "full"    # "full": session title and request; "title": session title 
 | --------- | ------ | -------- | -------------------------- | --------- |
 | `enabled` | bool   | `true`   | —                          | Live      |
 | `preview` | string | `"full"` | `full`, `title`, or `none` | Live      |
+| `reminder_delays` | string[] | `["15m", "4h"]` | Up to two increasing positive durations. Use `[]` for no reminders. | Live |
+| `quiet_hours` | string | `"22:00-08:00"` | Different local times in `HH:MM-HH:MM` format. Use `""` to disable. | Live |
 
 - `enabled` turns phone notifications from this computer on or off. With `false`, no event leaves the
   computer and `compozy remote push test` returns `push_disabled`.
@@ -3429,7 +3431,7 @@ See [User scope](/docs/user-scope) for the walkthrough.
 
 The `[agents.always_on]` section bounds instance lifecycle and triage execution. Changes to
 `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`,
-`check_in_audit_retention`, `hold_timeout`, `delivery_check` and `repeat_limit` apply live. The other settings apply after a daemon restart.
+`check_in_audit_retention`, `hold_timeout`, `monthly_token_limit`, `monthly_usd_limit`, `routine_suggestions`, `delivery_check` and `repeat_limit` apply live. The other settings apply after a daemon restart.
 
 v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
 `[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
@@ -3442,6 +3444,9 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `rotation_threshold`       | `0.8`       | Greater than 0, at most 1                                        |
 | `max_active_instances`     | `10`        | Positive                                                         |
 | `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables                                        |
+| `monthly_token_limit` | `0` | Monthly token limit for all agents in the profile. Zero disables it. |
+| `monthly_usd_limit` | `0` | Monthly USD limit for all agents in the profile. Zero disables it. |
+| `routine_suggestions` | `true` | Suggest schedules for repeated requests. The operator creates the schedule. |
 | `delivery_check`           | `true`      | Checks delivery when the main turn ends                          |
 | `repeat_limit`             | `4`         | 2 to 20. Set `0` to disable                                      |
 | `hold_timeout`             | `"72h"`     | New held actions only. Existing requests keep their expiry time. |

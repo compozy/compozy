@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// Identity is a daemon API value.
+type Identity struct {
+	Kind ActorKind2 `json:"kind"`
+	Ref  string     `json:"ref"`
+}
+
 // IgnoredMoveEntry is a daemon API value.
 type IgnoredMoveEntry struct {
 	Path  string
@@ -437,9 +443,4 @@ type LoginImportProfile struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	LastUsed bool   `json:"last_used"`
-}
-
-// LoginImportProfiles is a daemon API value.
-type LoginImportProfiles struct {
-	SourceProfiles []LoginImportProfile `json:"source_profiles"`
 }

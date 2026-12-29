@@ -248,6 +248,7 @@ type ListAutomationTriggersParams struct {
 	WorkspaceIds  *[]string `url:"workspace_ids"`
 	Source        *string   `url:"source"`
 	Target        *string   `url:"target"`
+	AgentName     *string   `url:"agent_name"`
 	Enabled       *bool     `url:"enabled"`
 	Event         *string   `url:"event"`
 	Q             *string   `url:"q"`
@@ -281,6 +282,9 @@ func (c *Client) ListAutomationTriggers(ctx context.Context, params ListAutomati
 	}
 	if params.Target != nil {
 		query.Set("target", *params.Target)
+	}
+	if params.AgentName != nil {
+		query.Set("agent_name", *params.AgentName)
 	}
 	if params.Enabled != nil {
 		query.Set("enabled", strconv.FormatBool(*params.Enabled))

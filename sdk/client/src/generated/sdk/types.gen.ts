@@ -4819,6 +4819,7 @@ export type ExternalOperation = {
   state: string;
   target?: string;
   tool_id: string;
+  workspace_id?: string;
 };
 
 export type FSBrowseResponse = {
@@ -16690,6 +16691,7 @@ export type ToolApprovalStatusResponse = {
   session_id?: string;
   title?: string;
   tool_id?: string;
+  workspace_id?: string;
 };
 
 export type ToolArtifactPageResponse = {
@@ -21339,7 +21341,7 @@ export type ListAgentInstanceOperationsData = {
   body?: never;
   path: {
     /**
-     * Instance ID
+     * Instance ID. Phones can use @all with state=uncertain for the default profile.
      */
     id: string;
   };
@@ -26674,6 +26676,10 @@ export type ListAutomationTriggersData = {
      * Filter by target kind; task matches no trigger
      */
     target?: "agent" | "loop" | "task" | "agent_instance";
+    /**
+     * Filter by exact agent name
+     */
+    agent_name?: string;
     /**
      * Filter by enabled state
      */

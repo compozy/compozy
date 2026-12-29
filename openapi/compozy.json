@@ -18452,6 +18452,9 @@
           },
           "tool_id": {
             "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -60700,6 +60703,9 @@
           },
           "tool_id": {
             "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -73674,7 +73680,7 @@
         "operationId": "listAgentInstanceOperations",
         "parameters": [
           {
-            "description": "Instance ID",
+            "description": "Instance ID. Phones can use @all with state=uncertain for the default profile.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -84034,6 +84040,14 @@
                 "task",
                 "agent_instance"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
               "type": "string"
             }
           },
