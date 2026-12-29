@@ -17,7 +17,7 @@ import {
   localeFormatter,
 } from "@compozy/ui";
 import { Ellipsis, Plus } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import {
   followUpDate,
   type FollowUpItem,
@@ -130,25 +130,18 @@ function FollowUpSource({ item, followUps }: RowProps) {
     ...(followUps.remoteComputer ? { computer: followUps.remoteComputer } : {}),
   };
   const query = new URLSearchParams(search).toString();
+  const openSource = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!followUps.onOpenMessage || event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    followUps.onOpenMessage(id, search);
+  };
   return (
     <MetaLine.Item>
       <a
         className="underline"
         href={"/session/" + encodeURIComponent(id) + (query ? "?" + query : "")}
-        onClick={event => {
-          if (
-            event.defaultPrevented ||
-            !followUps.onOpenMessage ||
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return;
-          event.preventDefault();
-          followUps.onOpenMessage(id, search);
-        }}
+        onClick={openSource}
       >
         {m.session_background_follow_message({}, { locale })}
       </a>

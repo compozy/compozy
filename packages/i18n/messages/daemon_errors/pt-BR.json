@@ -1140,6 +1140,7 @@
     "daemon_errors_person_only": "Apenas uma pessoa pode executar esta ação.",
     "daemon_errors_act_mode_requires_schedule": "Selecione um agendamento para usar o modo Agir.",
     "daemon_errors_repeated_without_progress": "O agente repetiu a mesma chamada sem progresso.",
+    "daemon_errors_follow_up_evidence_required": "Forneça uma evidência para marcar o acompanhamento como concluído.",
     "daemon_errors_follow_up_quote_missing": "A conversa não contém o trecho citado.",
     "daemon_errors_invalid_content_decision": "Selecione Liberar ou Descartar.",
     "daemon_errors_suspicious_content_not_found": "A instância ou o item retido não existe.",

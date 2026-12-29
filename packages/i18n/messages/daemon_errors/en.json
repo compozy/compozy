@@ -1140,6 +1140,7 @@
     "daemon_errors_person_only": "Only a person can perform this action.",
     "daemon_errors_act_mode_requires_schedule": "Select a schedule to use Act mode.",
     "daemon_errors_repeated_without_progress": "The agent repeated the same call without progress.",
+    "daemon_errors_follow_up_evidence_required": "Provide evidence to mark a follow-up as done.",
     "daemon_errors_follow_up_quote_missing": "The conversation does not contain the quoted text.",
     "daemon_errors_invalid_content_decision": "Select Release or Dismiss.",
     "daemon_errors_suspicious_content_not_found": "The instance or held item does not exist.",
