@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	hostedSchemaExamples = "examples"
-	hostedSchemaDefs     = "$defs"
-	hostedSchemaObject   = "object"
+	hostedSchemaExamples    = "examples"
+	hostedSchemaDefs        = "$defs"
+	hostedSchemaDefinitions = "definitions"
+	hostedSchemaObject      = "object"
 )
 
 const shortSchemaNotice = "Short schema: call compozy__tool_info for the full schema."
@@ -175,7 +176,7 @@ func simplifySchema(value any, depth int, stage string) (changed, protected bool
 		return false, false
 	}
 	for _, key := range []string{
-		"required", "enum", "const", "$ref", "$dynamicRef", "$anchor", "$id", hostedSchemaDefs, "definitions",
+		"required", "enum", "const", "$ref", "$dynamicRef", "$anchor", "$id", hostedSchemaDefs, hostedSchemaDefinitions,
 	} {
 		if _, present := node[key]; present {
 			protected = true
@@ -188,7 +189,12 @@ func simplifySchema(value any, depth int, stage string) (changed, protected bool
 	}
 	for key, child := range node {
 		switch key {
-		case "properties", "patternProperties", hostedSchemaDefs, "definitions", "dependentSchemas", "dependencies":
+		case "properties",
+			"patternProperties",
+			hostedSchemaDefs,
+			hostedSchemaDefinitions,
+			"dependentSchemas",
+			"dependencies":
 			if children, ok := child.(map[string]any); ok {
 				for _, schema := range children {
 					visit(schema, depth+1)

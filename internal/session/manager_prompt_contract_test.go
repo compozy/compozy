@@ -1136,6 +1136,103 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 	})
 
 	for _, tc := range []struct {
+		name             string
+		status           subprocess.ExitStatus
+		exitedBeforeStop bool
+		reason           store.FailureReasonCode
+		wantCrash        bool
+	}{
+		{
+			name:   "Should classify a late exit status after the last recovery attempt",
+			status: subprocess.ExitStatus{ExitCode: 23}, exitedBeforeStop: true, wantCrash: true,
+		},
+		{
+			name:   "Should classify a signal that ended the process before cleanup",
+			status: subprocess.ExitStatus{ExitCode: -1, Signal: "killed"}, exitedBeforeStop: true, wantCrash: true,
+		},
+		{
+			name:   "Should retain a transport failure after a clean exit",
+			status: subprocess.ExitStatus{ExitCode: 0}, exitedBeforeStop: true,
+		},
+		{
+			name:   "Should not treat a cleanup signal as a crash",
+			status: subprocess.ExitStatus{ExitCode: -1, Signal: "terminated"},
+		},
+		{
+			name:   "Should not treat a nonzero cleanup exit as a crash",
+			status: subprocess.ExitStatus{ExitCode: 23},
+		},
+		{
+			name:   "Should retain a specific transport diagnosis after a late exit",
+			status: subprocess.ExitStatus{ExitCode: 23}, exitedBeforeStop: true,
+			reason: store.FailureReasonPromptDeliveryReadFailed,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.manager.promptRecoveryDelays = []time.Duration{0}
+			session := createSession(t, h)
+			t.Cleanup(func() {
+				if _, ok := h.manager.Get(session.ID); ok {
+					reportSessionStop(t, h, session.ID)
+				}
+			})
+			// The OS can confirm exit before the waiter publishes the status and closes Done.
+			h.driver.verifyExitHook = func(proc *AgentProcess) (bool, error) {
+				return isProcessDone(proc) || (tc.exitedBeforeStop && proc == h.driver.lastProcess().handle), nil
+			}
+			const disconnect = "peer disconnected before response"
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				proc.handle.exitStatusFn = func() (subprocess.ExitStatus, bool) {
+					return tc.status, isProcessDone(proc.handle)
+				}
+				source := make(chan acp.AgentEvent, 1)
+				source <- acp.AgentEvent{
+					Type: acp.EventTypeError, TurnID: req.TurnID, Error: disconnect,
+					Failure: &store.SessionFailure{Kind: store.FailureTransport, Summary: disconnect, ReasonCode: tc.reason},
+				}
+				close(source)
+				return source, nil
+			}
+
+			stream, err := h.manager.Prompt(testutil.Context(t), session.ID, "hello")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			events := collectEvents(t, stream)
+			if countAgentEvents(events, acp.EventTypeRuntimeRecoveryExhausted) != 1 ||
+				countAgentEvents(events, acp.EventTypeError) != 1 {
+				t.Fatalf("events = %#v, want recovery exhaustion", events)
+			}
+			if got := len(h.driver.promptCalls); got != 2 {
+				t.Fatalf("prompt calls = %d, want initial prompt and one recovery", got)
+			}
+			kind, cause, reason := store.FailureTransport, CauseFailed, store.StopError
+			if tc.wantCrash {
+				kind, cause, reason = store.FailureProcess, CauseProcessExited, store.StopAgentCrashed
+			}
+			terminal := events[len(events)-1]
+			if terminal.Type != acp.EventTypeError || terminal.Failure == nil ||
+				terminal.Failure.Kind != kind || terminal.Failure.ReasonCode != tc.reason {
+				t.Fatalf("terminal = %#v, want failure %q with reason %q", terminal, kind, tc.reason)
+			}
+			if tc.wantCrash && tc.status.ExitCode == 23 && !strings.Contains(terminal.Error, "exit code 23") {
+				t.Fatalf("terminal error = %q, want the exit code", terminal.Error)
+			}
+			h.notifier.waitForStopped(t, session.ID)
+			meta := readMeta(t, session.MetaPath())
+			if got, _ := session.stopCauseDetail(); got != cause || meta.StopReason == nil ||
+				*meta.StopReason != reason ||
+				meta.Failure == nil ||
+				meta.Failure.Kind != kind {
+				t.Fatalf("stop cause = %v, meta = %#v, want %v, %q and %q", got, meta, cause, reason, kind)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
 		name         string
 		userCanceled bool
 		wantPending  bool

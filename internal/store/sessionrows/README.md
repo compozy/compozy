@@ -19,6 +19,14 @@ A new commit or the periodic audit lets the loader check the limit again.
 6. The reader replaces the saved rows and rebuilds the indexes. A failed load retains the changed IDs.
 
 Shared facts and more than 500 changed IDs require a full load.
+After the 501st ID in a single cached execution, the writer suspends only the pre-update callback.
+The commit and rollback callbacks remain active. The writer restores the callback before it releases the statement, including on errors.
+Scripts, explicit prepared statements and row iterators keep all callbacks. A script can roll back one transaction and commit another.
+
+This optimization depends on the pinned modernc driver.
+Its dispatcher releases the registry lock before each callback. SQLite checks the current callback for each row.
+Registration does not execute SQL. Recheck these properties and the bulk cases in `TestSessionRowPublication` on each driver upgrade.
+
 Every ten minutes the daemon compares a full load with the snapshot.
 It replaces the snapshot and logs `session_rows.drift` if another process changed the data.
 The memory report estimates row storage from the saved structures and their payloads.

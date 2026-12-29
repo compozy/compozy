@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,6 +318,117 @@ func TestSessionRowPublication(t *testing.T) {
 				t.Fatalf("transaction %d: %+v", i, got)
 			}
 		}
+	})
+	t.Run("Should resume incremental tracking on the same writer after a bulk statement", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "bulk", t.TempDir())
+		conn, err := db.db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+				t.Fatalf("write %q: %v", query, err)
+			}
+		}
+		const batchSize = 502
+		exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+ INSERT INTO sessions(id,profile_id,workspace_id,agent_name,name,state,created_at,updated_at)
+ SELECT printf('bulk-%d',i),?,?,'coder','initial','stopped','2026-12-28T00:00:00Z','2026-12-28T00:00:00Z' FROM n`,
+			batchSize, store.DefaultProfileID, ws)
+		f := newSavedCatalog(t, db, ws)
+		f.q.Limit = batchSize
+		checkRows := func(batchName, firstName string) {
+			t.Helper()
+			page := f.equal(t)
+			if page.Total != batchSize || len(page.Sessions) != batchSize {
+				t.Fatalf("total=%d rows=%d", page.Total, len(page.Sessions))
+			}
+			for i := range page.Sessions {
+				row := &page.Sessions[i]
+				want := batchName
+				if row.ID == "bulk-1" {
+					want = firstName
+				}
+				if row.Name != want {
+					t.Fatalf("session %q name=%q want=%q", row.ID, row.Name, want)
+				}
+			}
+		}
+		checkDelta := func(before int, batchName, firstName string) {
+			t.Helper()
+			checkRows(batchName, firstName)
+			if f.loader.loads != before+1 || f.loader.last.All ||
+				!slices.Equal(f.loader.last.SessionIDs, []string{"bulk-1"}) {
+				t.Fatalf("loads=%d want=%d change=%+v", f.loader.loads, before+1, f.loader.last)
+			}
+		}
+		writeOne := func(name string) {
+			t.Helper()
+			before := f.loader.loads
+			exec("UPDATE sessions SET name=? WHERE id='bulk-1'", name)
+			checkDelta(before, "committed", name)
+		}
+		exec("UPDATE sessions SET name='automatic'")
+		checkRows("automatic", "automatic")
+		exec("BEGIN")
+		exec("UPDATE sessions SET name='committed'")
+		checkRows("automatic", "automatic")
+		exec("COMMIT")
+		checkRows("committed", "committed")
+		if !f.loader.last.All {
+			t.Fatalf("bulk commit change=%+v", f.loader.last)
+		}
+		writeOne("after-commit")
+		exec("BEGIN")
+		exec("UPDATE sessions SET name='discarded'")
+		exec("ROLLBACK")
+		checkRows("committed", "after-commit")
+		writeOne("after-rollback")
+
+		// Count trigger invocations instead of assuming a particular SQLite update order.
+		exec(`CREATE TEMP TABLE batch_steps(n INTEGER NOT NULL);
+ INSERT INTO batch_steps VALUES (0);
+ CREATE TEMP TRIGGER fail_bulk AFTER UPDATE OF name ON main.sessions
+ WHEN NEW.name IN ('abort','rollback') BEGIN
+ UPDATE batch_steps SET n=n+1;
+ SELECT RAISE(ABORT,'abort after 501') WHERE NEW.name='abort' AND (SELECT n FROM batch_steps)>501;
+ SELECT RAISE(ROLLBACK,'rollback after 501') WHERE NEW.name='rollback' AND (SELECT n FROM batch_steps)>501;
+ END`)
+		first := "after-rollback"
+		for _, mode := range []string{"abort", "rollback"} {
+			exec("BEGIN")
+			if _, err := conn.ExecContext(ctx, "UPDATE sessions SET name=?", mode); err == nil ||
+				!strings.Contains(err.Error(), mode+" after 501") {
+				t.Fatalf("%s on row 502: %v", mode, err)
+			}
+			if mode == "abort" {
+				exec("ROLLBACK")
+			}
+			checkRows("committed", first)
+			first = "after-trigger-" + mode
+			writeOne(first)
+		}
+
+		before := f.loader.loads
+		exec(`BEGIN; UPDATE sessions SET name='discarded'; ROLLBACK;
+ UPDATE sessions SET name='after-script-rollback' WHERE id='bulk-1'`)
+		checkDelta(before, "committed", "after-script-rollback")
+		exec(`BEGIN; UPDATE sessions SET name='first-commit'; COMMIT;
+ BEGIN; UPDATE sessions SET name='second-commit' WHERE id='bulk-1'`)
+		// Consume the first publication while the next transaction is still private.
+		checkRows("first-commit", "first-commit")
+		before = f.loader.loads
+		exec("COMMIT")
+		checkDelta(before, "first-commit", "second-commit")
 	})
 	t.Run("Should include trigger writes and cascades in the next snapshot", func(t *testing.T) {
 		t.Parallel()

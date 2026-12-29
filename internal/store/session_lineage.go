@@ -132,13 +132,11 @@ func NormalizeSessionLineage(sessionID string, lineage *SessionLineage) *Session
 func DecodeCatalogSessionLineage(
 	sessionID, sessionType string, lineage SessionLineage, encodedPolicy string,
 ) (*SessionLineage, error) {
-	policy, err := parseSessionPermissionPolicy(encodedPolicy)
+	policy, err := decodeCatalogPermissionPolicy(encodedPolicy, lineage.Kind, sessionType)
 	if err != nil {
 		return nil, err
 	}
-	lineage.PermissionPolicy = freezeCanonicalPolicy(
-		normalizeSessionPermissionPolicyInPlace(withPermissionIntent(policy, lineage.Kind, sessionType)),
-	)
+	lineage.PermissionPolicy = policy
 	normalized := normalizeDecodedSessionLineage(sessionID, lineage)
 	if err := validateNormalizedSessionLineage(sessionID, normalized); err != nil {
 		return nil, err

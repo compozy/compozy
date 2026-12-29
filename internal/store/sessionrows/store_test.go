@@ -11,7 +11,18 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"modernc.org/sqlite"
 )
+
+type rowHookProbe struct {
+	preUpdate sqlite.PreUpdateHookFn
+	commit    sqlite.CommitHookFn
+	rollback  sqlite.RollbackHookFn
+}
+
+func (h *rowHookProbe) RegisterPreUpdateHook(fn sqlite.PreUpdateHookFn) { h.preUpdate = fn }
+func (h *rowHookProbe) RegisterCommitHook(fn sqlite.CommitHookFn)       { h.commit = fn }
+func (h *rowHookProbe) RegisterRollbackHook(fn sqlite.RollbackHookFn)   { h.rollback = fn }
 
 type rowFixture struct {
 	tracker              Tracker
@@ -262,7 +273,9 @@ func TestSessionRows(t *testing.T) {
 		for i := range MaxSessions {
 			saved.byID[fmt.Sprint(i)] = existing
 		}
-		rows := Rows{Sessions: []store.SessionCatalogRow{{SessionInfo: store.SessionInfo{ID: "new"}}}}
+		var added store.SessionCatalogRow
+		added.ID = "new"
+		rows := Rows{Sessions: []store.SessionCatalogRow{added}}
 		if next := assemble(saved, rows, Change{SessionIDs: []string{"new"}}, 1); next != nil {
 			t.Fatal("the merged rows exceeded the catalog limit")
 		}
@@ -382,6 +395,44 @@ func TestSessionRows(t *testing.T) {
 		if first.All || len(first.SessionIDs) != 499 || !slices.Contains(first.SessionIDs, "498") ||
 			!slices.Equal(first.WorktreeIDs, []string{"tree"}) {
 			t.Fatalf("first publication changed=%+v", first)
+		}
+	})
+	t.Run("Should pause row callbacks only after a single statement exceeds the dirty limit", func(t *testing.T) {
+		t.Parallel()
+		var tracker Tracker
+		var probe rowHookProbe
+		hooks := tracker.InstallSQLiteHooks(&probe)
+		hooks.BeforeSingleExec()
+		// Use the callback itself to signal a full reload when the registry is unavailable.
+		probe.preUpdate(sqlite.SQLitePreUpdateData{DatabaseName: "main", TableName: "sessions"})
+		if probe.preUpdate == nil {
+			t.Fatal("a full load without the ID limit paused the callback")
+		}
+		probe.rollback()
+		hooks.AfterSingleExec()
+		hooks.AfterWrite()
+		w := writer{tracker: &tracker, hooks: &probe, single: true}
+		for i := range dirtyLimit {
+			w.addKeys(table{}, nil, fmt.Sprint(i))
+		}
+		w.addKeys(table{}, nil, "1")
+		if probe.preUpdate == nil || w.dirty.all {
+			t.Fatal("a repeated ID paused the callback")
+		}
+		w.addKeys(table{}, nil, "extra")
+		if probe.preUpdate != nil || !w.dirty.all || probe.commit == nil || probe.rollback == nil {
+			t.Fatal("expected only the row callback to pause after the limit")
+		}
+		w.rollback()
+		w.endSingleExec()
+		if probe.preUpdate == nil {
+			t.Fatal("the callback stayed disabled after rollback")
+		}
+		for i := range dirtyLimit + 1 {
+			w.addKeys(table{}, nil, fmt.Sprint(i))
+		}
+		if probe.preUpdate == nil || !w.dirty.all {
+			t.Fatal("a script must keep the row callback across transactions")
 		}
 	})
 	t.Run("Should reload the whole catalog after more than 500 unique IDs", func(t *testing.T) {

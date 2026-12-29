@@ -637,6 +637,74 @@ func TestSessionPermissionIntent(t *testing.T) {
 
 func TestFrozenPolicyJSON(t *testing.T) {
 	t.Parallel()
+	t.Run("Should share empty policies across catalog reads and metadata binding by intent", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind        LineageKind
+			sessionType string
+			mode        PermissionIntent
+		}{
+			{LineageKindRoot, defaultSessionType, PermissionInherit},
+			{LineageKindRoot, "coordinator", PermissionList},
+			{LineageKindSpawn, sessionTypeSpawned, PermissionList},
+		} {
+			policy := SessionPermissionPolicy{ToolsMode: tc.mode, MCPServersMode: tc.mode}
+			want := FreezePermissionPolicy(policy)
+			raw, err := EncodeSessionPermissionPolicy(policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, encoded := range []string{"{}", raw} {
+				lineage, err := DecodeCatalogSessionLineage(
+					"id",
+					tc.sessionType,
+					SessionLineage{Kind: tc.kind},
+					encoded,
+				)
+				if err != nil || lineage.PermissionPolicy != want ||
+					!reflect.DeepEqual(lineage.PermissionPolicy.Thaw(), NormalizeSessionPermissionPolicy(policy)) {
+					t.Fatalf("catalog policy for %q, %q = %+v, %v", tc.sessionType, encoded, lineage, err)
+				}
+				owner := SessionOwner{
+					WorkspaceID: "ws", DatabaseOwner: SessionDBOwner{SessionID: "id", WorkspaceID: "ws"},
+					PermissionPolicy: lineage.PermissionPolicy,
+				}
+				meta := SessionMeta{ID: "id", WorkspaceID: "ws"}
+				if err := owner.BindMetadata(&meta); err != nil || meta.Lineage.PermissionPolicy != want {
+					t.Fatalf("bound policy for %q, %q = %+v, %v", tc.sessionType, encoded, meta.Lineage, err)
+				}
+			}
+		}
+	})
+	t.Run("Should retain explicit restrictions and reject invalid catalog policies", func(t *testing.T) {
+		t.Parallel()
+		for _, encoded := range []string{
+			`{"tools_mode":"list","mcp_servers_mode":"list"}`,
+			`{"tools_mode":"list"}`,
+			`{"ancestor_mcp_ceiling":[]}`,
+			`{"materialized_tools":true}`,
+			`{"materialized_mcp_servers":true}`,
+			`{"tools":["compozy__session_list"]}`,
+			`{"skills":["review"]}`,
+			`{"mcp_servers":["docs"]}`,
+			`{"workspace_paths":["/project"]}`,
+		} {
+			source, err := DecodeSessionPermissionPolicy(encoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := DecodeIntent(source, LineageKindRoot, defaultSessionType)
+			lineage, err := DecodeCatalogSessionLineage("id", defaultSessionType, SessionLineage{}, encoded)
+			if err != nil || !reflect.DeepEqual(lineage.PermissionPolicy.Thaw(), want) {
+				t.Fatalf("catalog policy for %s = %+v, %v", encoded, lineage, err)
+			}
+		}
+		for _, encoded := range []string{`{"tools_mode":"invalid"}`, `{}!`} {
+			if _, err := DecodeCatalogSessionLineage("id", defaultSessionType, SessionLineage{}, encoded); err == nil {
+				t.Fatalf("accepted invalid policy %s", encoded)
+			}
+		}
+	})
 	t.Run("Should keep the canonical JSON and detach mutable encodings", func(t *testing.T) {
 		t.Parallel()
 		for _, ceiling := range []*[]string{nil, new([]string{}), new([]string{"docs", "sentry"})} {

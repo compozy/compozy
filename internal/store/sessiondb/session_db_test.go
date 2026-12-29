@@ -8905,6 +8905,55 @@ func testToolCardFixtures(t *testing.T) {
 
 func testToolCardReads(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the image of a large ACP tool result across storage and disclosure", func(t *testing.T) {
+		t.Parallel()
+		const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+		data, err := base64.StdEncoding.DecodeString(png)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-report-image")
+		recordRewindEvent(t, db, acp.AgentEvent{
+			Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "report-image", Title: "Read",
+			Raw: json.RawMessage(`{"status":"pending","rawInput":{"file_path":"report.png"}}`),
+		})
+		stored := recordRewindEvent(t, db, acp.AgentEvent{
+			Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "report-image", Title: "Read",
+			Raw: json.RawMessage(`{"status":"completed","rawOutput":[{"type":"text","text":"` +
+				strings.Repeat("Report preview. ", 320) +
+				`"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + png + `"}}]}`),
+		})
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{Details: transcript.DetailReference})
+		if err != nil || len(page.Entries) != 1 || !strings.Contains(stored.Content, png) {
+			t.Fatalf("stored image missing: %v", err)
+		}
+		message := page.Entries[0].Message
+		index := transcript.ToolPartIndex(message.Parts, "report-image")
+		if index < 0 {
+			t.Fatal("missing image tool")
+		}
+		part := message.Parts[index]
+		if part.Details == nil || len(part.Details.Images) != 1 || len(part.Output) != 0 {
+			t.Fatalf("image card = %+v", part.Details)
+		}
+		ref := part.Details.Images[0]
+		if ref.MIME != "image/png" || ref.Bytes != len(data) || ref.Digest != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			t.Fatalf("image reference = %+v", ref)
+		}
+		_, found, err := db.TranscriptToolPart(ctx, "report-image", func(stored transcript.UIMessagePart) bool {
+			image, ok := transcript.ToolPartImage(stored, ref.Digest)
+			return ok && bytes.Equal(image.Data, data)
+		})
+		if err != nil || !found {
+			t.Fatalf("load image: found %t, %v", found, err)
+		}
+		detail, found, err := db.TranscriptToolDetail(ctx, message.ID, "report-image")
+		if err != nil || !found || detail.PartUpdatedSequence != part.Details.UpdatedSequence ||
+			!bytes.Contains(detail.Part.Output, []byte(png)) {
+			t.Fatalf("load full result: found %t, %v", found, err)
+		}
+	})
 	t.Run("Should omit all 200 input and output blob pairs", func(t *testing.T) {
 		t.Parallel()
 		assertToolCardPage(t, nil)

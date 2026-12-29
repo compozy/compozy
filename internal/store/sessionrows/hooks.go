@@ -12,19 +12,33 @@ var _ store.SQLiteWriteObserver = (*Tracker)(nil)
 
 // database/sql serializes all driver calls for one connection.
 type writer struct {
-	tracker   *Tracker
-	dirty     dirtySet
-	old, next []any
-	begun     bool
-	published Change
+	tracker        *Tracker
+	hooks          sqlite.HookRegisterer
+	single, paused bool
+	dirty          dirtySet
+	old, next      []any
+	begun          bool
+	published      Change
 }
 
-func (t *Tracker) InstallSQLiteHooks(hooks sqlite.HookRegisterer) func() {
-	w := &writer{tracker: t}
+func (t *Tracker) InstallSQLiteHooks(hooks sqlite.HookRegisterer) store.SQLiteWriteHooks {
+	w := &writer{tracker: t, hooks: hooks}
 	hooks.RegisterPreUpdateHook(w.preUpdate)
 	hooks.RegisterCommitHook(w.commit)
 	hooks.RegisterRollbackHook(w.rollback)
-	return w.after
+	return store.SQLiteWriteHooks{
+		BeforeSingleExec: func() { w.single = true },
+		AfterSingleExec:  w.endSingleExec,
+		AfterWrite:       w.after,
+	}
+}
+
+func (w *writer) endSingleExec() {
+	w.single = false
+	if w.paused {
+		w.hooks.RegisterPreUpdateHook(w.preUpdate)
+		w.paused = false
+	}
 }
 
 func (w *writer) commit() int32 {
@@ -138,6 +152,14 @@ func (w *writer) addKeys(tbl table, old, next any) {
 	w.dirty.add(before, tbl.worktree)
 	if before != after {
 		w.dirty.add(after, tbl.worktree)
+	}
+	// Once all rows are dirty, skip the driver's per-row name conversions. The pinned
+	// modernc driver releases the callback registry lock before dispatch. Registration
+	// replaces the callback under SQLite's recursive mutex without running SQL.
+	// A script could roll back and start a second transaction. Never pause it.
+	if w.single && w.dirty.all {
+		w.hooks.RegisterPreUpdateHook(nil)
+		w.paused = true
 	}
 }
 

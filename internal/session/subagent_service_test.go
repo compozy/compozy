@@ -891,20 +891,25 @@ func TestSubagentStartAdmission(t *testing.T) {
 					t.Fatalf("pressured request = %+v", row)
 				}
 			}
+			spawnCount := func() int {
+				runtime.mu.Lock()
+				defer runtime.mu.Unlock()
+				return len(runtime.spawned)
+			}
 			time.Sleep(time.Second)
 			synctest.Wait()
-			if len(runtime.spawned) != 0 {
-				t.Fatal("admitted before the pressure bound")
+			if got := spawnCount(); got != 0 {
+				t.Fatalf("starts before the pressure bound = %d, want none", got)
 			}
 			time.Sleep(3 * time.Second)
 			synctest.Wait()
-			if len(runtime.spawned) != 1 {
-				t.Fatalf("starts during the first sample = %d", len(runtime.spawned))
+			if got := spawnCount(); got != 1 {
+				t.Fatalf("starts during the first sample = %d, want 1", got)
 			}
 			time.Sleep(2 * time.Second)
 			synctest.Wait()
-			if len(runtime.spawned) != 2 {
-				t.Fatalf("starts after the second sample = %d", len(runtime.spawned))
+			if got := spawnCount(); got != 2 {
+				t.Fatalf("starts after the second sample = %d, want 2", got)
 			}
 		})
 	})

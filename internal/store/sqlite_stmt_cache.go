@@ -74,7 +74,7 @@ type cachedStmtEntry struct {
 }
 
 type stmtCacheConn struct {
-	afterWrite func()
+	writeHooks SQLiteWriteHooks
 	sample     sqliteCacheSample
 	rows       cachedSQLiteRows
 	database   string
@@ -212,7 +212,7 @@ func (c *stmtCacheConn) ExecContext(
 	if entry != nil {
 		if stmtExec, ok := entry.stmt.(driver.StmtExecContext); ok {
 			timing := statementTiming{started, entry.id, entry.key}
-			res, err := stmtExec.ExecContext(ctx, args)
+			res, err := c.execSingle(ctx, stmtExec, args)
 			c.release(entry, err != nil)
 			c.finishStatement(timing, false)
 			return res, err

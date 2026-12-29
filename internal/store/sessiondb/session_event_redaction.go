@@ -3,7 +3,9 @@ package sessiondb
 import (
 	"slices"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 var persistedEventContentFields = []string{
@@ -32,12 +34,17 @@ var persistedDirectiveTokenParents = map[string]struct{}{
 	"skill_invocations": {},
 }
 
-func redactSessionEventContent(content string) string {
-	if redacted, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(
+func redactSessionEventContent(kind, content string) string {
+	var decodeImage redact.ImageDecoder
+	if kind == acp.EventTypeToolResult || kind == acp.EventTypeToolCall {
+		decodeImage = transcript.DecodeDeclaredToolImage
+	}
+	if redacted, ok := redact.ProcessEngine().RedactJSONStringWithImages(
 		content,
 		persistedEventContentFieldSet,
 		nil,
 		persistedDirectiveToken,
+		decodeImage,
 	); ok {
 		return redacted
 	}

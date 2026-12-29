@@ -101,3 +101,40 @@ func promptProcessFailureEvent(proc *AgentProcess, event acp.AgentEvent) acp.Age
 	}
 	return event
 }
+
+// An exit status or a verified process identity can establish exit before Done closes.
+// Evidence that first appears after Stop cannot distinguish a crash from cleanup.
+func (m *Manager) promptTransportExitedBeforeStop(ctx context.Context, proc *AgentProcess, event acp.AgentEvent) bool {
+	if event.Failure.Kind != store.FailureTransport || event.Failure.ReasonCode != "" || event.ProviderError != nil {
+		return false
+	}
+	if isProcessDone(proc) {
+		return true
+	}
+	if _, ok := proc.ExitStatus(); ok {
+		return true
+	}
+	exited, err := m.verifyStopPhase(ctx, proc)
+	return err == nil && exited
+}
+
+// Only replace the provisional cause that the fatal prompt barrier owns.
+func (s *Session) reconcilePromptTransportExit(
+	proc *AgentProcess,
+	event acp.AgentEvent,
+	summary string,
+) acp.AgentEvent {
+	status, ok := proc.ExitStatus()
+	if !ok || status.Signal == "" && status.ExitCode <= 0 {
+		return event
+	}
+	confirmed := promptProcessFailureEvent(proc, event)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.process != proc || s.State != StateStopping || s.stopCause != CauseFailed || s.stopDetail != summary {
+		return event
+	}
+	s.stopCause = CauseProcessExited
+	s.stopDetail = confirmed.Error
+	return confirmed
+}

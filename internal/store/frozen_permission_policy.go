@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // FrozenPermissionPolicy shares canonical atoms between immutable session snapshots.
@@ -14,16 +15,58 @@ type FrozenPermissionPolicy struct {
 
 var _ json.Marshaler = (*FrozenPermissionPolicy)(nil)
 
-var emptyPermissionPolicy = FreezePermissionPolicy(SessionPermissionPolicy{})
+var (
+	emptyPermissionPolicy     = encodeFrozenPolicy(NormalizeSessionPermissionPolicy(SessionPermissionPolicy{}))
+	inheritedPermissionPolicy = encodeFrozenPolicy(
+		DecodeIntent(SessionPermissionPolicy{}, LineageKindRoot, defaultSessionType),
+	)
+	listedPermissionPolicy = encodeFrozenPolicy(
+		DecodeIntent(SessionPermissionPolicy{}, LineageKindSpawn, sessionTypeSpawned),
+	)
+)
 
 // FreezePermissionPolicy detaches all lists from the caller, including the ancestor ceiling.
 func FreezePermissionPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
 	return freezeCanonicalPolicy(NormalizeSessionPermissionPolicy(policy))
 }
 
+// An empty list denies access. Keep it separate from inheritance and from an explicit ancestor ceiling.
 func freezeCanonicalPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
+	if policy.ToolsMode == policy.MCPServersMode && policy.AncestorMCPCeiling == nil &&
+		!policy.MaterializedTools && !policy.MaterializedMCPServers &&
+		len(policy.Tools) == 0 && len(policy.Skills) == 0 &&
+		len(policy.MCPServers) == 0 && len(policy.WorkspacePaths) == 0 {
+		switch policy.ToolsMode {
+		case PermissionInherit:
+			return inheritedPermissionPolicy
+		case PermissionList:
+			return listedPermissionPolicy
+		}
+	}
+	return encodeFrozenPolicy(policy)
+}
+
+func encodeFrozenPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
 	encoded, err := json.Marshal(policy)
 	return &FrozenPermissionPolicy{policy: policy, encoded: string(encoded), err: err}
+}
+
+// Match only the database default and the exact encodings of empty policies.
+func decodeCatalogPermissionPolicy(raw string, kind LineageKind, sessionType string) (*FrozenPermissionPolicy, error) {
+	switch strings.TrimSpace(raw) {
+	case "", "{}", emptyPermissionPolicy.encoded:
+		return emptyPermissionPolicy.WithIntent(kind, sessionType), nil
+	case inheritedPermissionPolicy.encoded:
+		return inheritedPermissionPolicy, nil
+	case listedPermissionPolicy.encoded:
+		return listedPermissionPolicy, nil
+	}
+	policy, err := parseSessionPermissionPolicy(raw)
+	if err != nil {
+		return nil, err
+	}
+	resolved := withPermissionIntent(policy, kind, sessionType)
+	return freezeCanonicalPolicy(normalizeSessionPermissionPolicyInPlace(resolved)), nil
 }
 
 func (p *FrozenPermissionPolicy) canonical() *FrozenPermissionPolicy {

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -549,6 +549,8 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
   expect(params.get("tool_images")).toBe("reference");
   expect(response.ok()).toBe(true);
   const transcript = await response.json();
+  const imageBytes = Buffer.from(reportImage, "base64");
+  const digest = createHash("sha256").update(imageBytes).digest("hex");
   expect(
     transcript.entries.flatMap((entry: { message: { parts: unknown[] } }) => entry.message.parts)
   ).toEqual(
@@ -560,6 +562,13 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
       expect.objectContaining({
         toolCallId: "report-check",
         details: expect.objectContaining({ omitted: true, exit_code: 7 }),
+      }),
+      expect.objectContaining({
+        toolCallId: "report-image",
+        details: expect.objectContaining({
+          omitted: true,
+          images: [{ mime: "image/png", bytes: imageBytes.length, digest }],
+        }),
       }),
     ])
   );
@@ -577,6 +586,10 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
   await expect(shell.locator(verbSlot)).toHaveText("Ran");
   await expect(shell.locator(badgesSlot)).toContainText("exit 7");
   const image = win.getByRole("button", { name: "Open image 1" }).locator("img");
+  await expect(image).toHaveAttribute(
+    "src",
+    `${api}/transcript/images/${digest}?tool_call_id=report-image`
+  );
   await image.scrollIntoViewIfNeeded();
   await expect
     .poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth))

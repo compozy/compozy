@@ -3,6 +3,7 @@ import {
   isAgentEventPayload,
   toolCardDetails,
   transcriptStreamCursor,
+  type ToolEntryRevision,
 } from "@compozy/client-core";
 import type { InfiniteData } from "@tanstack/react-query";
 
@@ -87,6 +88,34 @@ export function toolPartSequence(part: unknown, entrySequence: number) {
   return details.updated_sequence ?? entrySequence;
 }
 
+// An unrelated text patch replaces the message but keeps this source part. Reuse
+// its wrapper so the thread can also reuse the converted tool.
+type SessionPart = NonNullable<SessionMessage["parts"]>[number];
+const addressedParts = new WeakMap<
+  SessionPart,
+  SessionPart & { toolRevision: ToolEntryRevision }
+>();
+function addressToolPart(
+  part: SessionPart,
+  entryId: string,
+  sequence: number,
+  { epoch, generation }: SessionTranscriptPage
+) {
+  const cached = addressedParts.get(part);
+  if (
+    cached &&
+    cached.toolRevision.entryId === entryId &&
+    cached.toolRevision.sequence === sequence &&
+    cached.toolRevision.epoch === epoch &&
+    cached.toolRevision.generation === generation
+  )
+    return cached;
+  const toolRevision = { entryId, epoch, generation, sequence };
+  const next = Object.assign({}, part, { toolRevision });
+  addressedParts.set(part, next);
+  return next;
+}
+
 // Attach the part revision only to omitted tools. Unchanged entries keep their
 // identity when a stream frame replaces the tail or an older page arrives.
 const addressed = new WeakMap<
@@ -107,9 +136,8 @@ function addressToolParts(
     if (!("details" in part)) continue;
     const sequence = toolPartSequence(part, entry.sequence);
     if (sequence === undefined) continue;
-    const toolRevision = { entryId: message.id, epoch, generation, sequence };
     parts ??= message.parts.slice();
-    parts[index] = Object.assign({}, part, { toolRevision });
+    parts[index] = addressToolPart(part, message.id, sequence, head);
   }
   const next = parts ? { ...message, parts } : message;
   addressed.set(entry, { epoch, generation, message: next });
@@ -131,10 +159,17 @@ export function flattenTranscriptMessages(
   const messages: SessionMessage[] = [];
   let markerTurnIDs: Set<string> | undefined;
   let diagnosticTurnIDs: Set<string> | undefined;
+  const head = data?.pages[0];
   for (const entry of entries) {
-    const message = addressToolParts(entry, data?.pages[0]);
+    // Most history is one text part. Skip both caches when it needs no projection.
+    const parts = entry.message.parts;
+    const single = parts?.length === 1 ? parts[0] : undefined;
+    if (single && single.type !== "data-compozy-event") {
+      messages.push("details" in single ? addressToolParts(entry, head) : entry.message);
+      continue;
+    }
+    const message = addressToolParts(entry, head);
     messages.push(message);
-    if (message.parts?.length === 1 && message.parts[0]?.type !== "data-compozy-event") continue;
     for (const failure of providerFailureParts(message)) {
       if (failure.kind === "marker") (markerTurnIDs ??= new Set()).add(failure.turnID);
       else if (failure.kind === "diagnostic") (diagnosticTurnIDs ??= new Set()).add(failure.turnID);

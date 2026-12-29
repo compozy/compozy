@@ -148,6 +148,62 @@ describe("session transcript presentation", () => {
     expect(next[2]).toMatchObject({ type: "text", text: "First words" });
   });
 
+  it("Should reuse an omitted tool when the stream adds text, but isolate its entry and generation", () => {
+    const tool = {
+      type: "tool-Read",
+      toolCallId: "call-1",
+      state: "output-available",
+      input: { file_path: "main.go" },
+      details: {
+        omitted: true,
+        outcome: "content",
+        bytes: 8192,
+        expandable: true,
+        updated_sequence: 2,
+      },
+    } as unknown as SessionMessage["parts"][number];
+    const prompt = {
+      ...message("prompt", [{ type: "text", text: "Read main.go" }]),
+      role: "user" as const,
+    };
+    const first = transcriptData([prompt, message("turn-a", [tool])]);
+    const frame = applyTranscriptDelta(
+      first,
+      {
+        cursor: 3,
+        entries: [
+          {
+            message: message("turn-a", [tool, { type: "text", text: "The file contains" }]),
+            sequence: 3,
+            start_sequence: 2,
+          },
+        ],
+        epoch: 1,
+        generation: 1,
+        has_more: false,
+        max_sequence: 3,
+        session_id: "sess-live",
+      },
+      3
+    );
+    const initial = flattenTranscriptMessages(first);
+    const next = flattenTranscriptMessages(frame);
+    expect(initial[0]).toBe(prompt);
+    expect(next[0]).toBe(prompt);
+    const held = toThreadMessageLikes(initial)[1]!.content[0];
+    expect(held).toMatchObject({
+      toolRevision: { entryId: "turn-a", epoch: 1, generation: 1, sequence: 2 },
+    });
+    expect(toThreadMessageLikes(next)[1]!.content[0]).toBe(held);
+    const changed = transcriptData([prompt, message("turn-b", [tool])]);
+    const newEntry = toThreadMessageLikes(flattenTranscriptMessages(changed))[1]!.content[0];
+    expect(newEntry).toMatchObject({ toolRevision: { entryId: "turn-b", generation: 1 } });
+    const reset = { ...changed, pages: [{ ...changed.pages[0]!, generation: 2 }] };
+    const newGeneration = toThreadMessageLikes(flattenTranscriptMessages(reset))[1]!.content[0];
+    expect(newGeneration).toMatchObject({ toolRevision: { entryId: "turn-b", generation: 2 } });
+    expect(held).toMatchObject({ toolRevision: { entryId: "turn-a", generation: 1 } });
+  });
+
   it("Should give an unchanged call the turn and the time that a later frame brings", () => {
     const call = {
       type: "tool-Read",

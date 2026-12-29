@@ -236,9 +236,7 @@ func supervisionSourceUnknown(state *SupervisionState) bool {
 func supervisionTurnProgress(before, after *Info) bool {
 	if before.State != StateActive || after.State != StateActive ||
 		BadgeForInfo(before) != BadgeRunning || BadgeForInfo(after) != BadgeRunning ||
-		before.Liveness == nil || before.Liveness.Activity == nil ||
-		after.Liveness == nil || after.Liveness.Activity == nil ||
-		before.Liveness.Activity.TurnID == "" || before.Liveness.Activity.TurnID != after.Liveness.Activity.TurnID ||
+		before.ActiveTurnID == "" || before.ActiveTurnID != after.ActiveTurnID ||
 		!sessionAttentionProjectionEqual(attentionProjectionFromInfo(before), attentionProjectionFromInfo(after)) {
 		return false
 	}

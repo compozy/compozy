@@ -348,7 +348,7 @@ func (m *Manager) preparePromptPumpEventForDelivery(
 	}
 	attachDiagnostics := true
 	if isFatalPromptFailureEvent(normalized) || recoveryConfigurationFailed(normalized, recoveryFailure) {
-		attachDiagnostics = m.prepareFatalPromptFailureEvent(ctx, session, normalized, fatal)
+		attachDiagnostics = m.prepareFatalPromptFailureEvent(ctx, session, &normalized, fatal)
 	}
 	if attachDiagnostics {
 		normalized = m.attachPromptFailureDiagnostics(ctx, session, normalized)

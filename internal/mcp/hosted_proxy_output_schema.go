@@ -102,7 +102,7 @@ func rebaseHostedSchemaRefs(schema map[string]any) {
 			}
 		case "const", "enum", "default", hostedSchemaExamples:
 			// Instance values, not subschemas.
-		case "properties", "patternProperties", hostedSchemaDefs, "definitions", "dependentSchemas":
+		case "properties", "patternProperties", hostedSchemaDefs, hostedSchemaDefinitions, "dependentSchemas":
 			if children, ok := value.(map[string]any); ok {
 				for _, child := range children {
 					rebaseHostedSchemaValue(child)

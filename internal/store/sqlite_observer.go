@@ -1,15 +1,24 @@
 package store
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 
 	"modernc.org/sqlite"
 )
 
-// SQLiteWriteObserver installs per-connection hooks and returns the callback for completed driver calls.
+// SQLiteWriteHooks observes a serialized driver connection. Only a single cached statement
+// can use the shorter scope. Scripts, prepared statements and row iterators use AfterWrite alone.
+type SQLiteWriteHooks struct {
+	BeforeSingleExec func()
+	AfterSingleExec  func()
+	AfterWrite       func()
+}
+
+// SQLiteWriteObserver installs per-connection hooks.
 type SQLiteWriteObserver interface {
-	InstallSQLiteHooks(sqlite.HookRegisterer) func()
+	InstallSQLiteHooks(sqlite.HookRegisterer) SQLiteWriteHooks
 }
 
 func (c *stmtCacheConnector) wrap(conn driver.Conn) (driver.Conn, error) {
@@ -22,21 +31,33 @@ func (c *stmtCacheConnector) wrap(conn driver.Conn) (driver.Conn, error) {
 	if !wrappedOK || !hooksOK {
 		return nil, errors.Join(errors.New("store: SQLite driver does not support write hooks"), cached.Close())
 	}
-	wrapped.afterWrite = c.observer.InstallSQLiteHooks(hooks)
+	wrapped.writeHooks = c.observer.InstallSQLiteHooks(hooks)
 	return wrapped, nil
 }
 
+func (c *stmtCacheConn) execSingle(
+	ctx context.Context,
+	stmt driver.StmtExecContext,
+	args []driver.NamedValue,
+) (driver.Result, error) {
+	if c.writeHooks.BeforeSingleExec != nil {
+		c.writeHooks.BeforeSingleExec()
+		defer c.writeHooks.AfterSingleExec()
+	}
+	return stmt.ExecContext(ctx, args)
+}
+
 func (c *stmtCacheConn) publish() {
-	if c.afterWrite != nil {
-		c.afterWrite()
+	if c.writeHooks.AfterWrite != nil {
+		c.writeHooks.AfterWrite()
 	}
 }
 
 func (c *stmtCacheConn) observeTx(tx driver.Tx, err error) (driver.Tx, error) {
-	if err != nil || c.afterWrite == nil {
+	if err != nil || c.writeHooks.AfterWrite == nil {
 		return tx, err
 	}
-	return &observedSQLiteTx{Tx: tx, after: c.afterWrite}, nil
+	return &observedSQLiteTx{Tx: tx, after: c.writeHooks.AfterWrite}, nil
 }
 
 type observedSQLiteTx struct {

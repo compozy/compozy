@@ -333,6 +333,8 @@ test.describe("Session progress", () => {
       await expectColumnCounts(frame, after);
       const running = working.getByTestId(`session-board-card-status-${host}`);
       await expect(running).toHaveText("Review notes");
+      // The notification covers the working row in the narrow viewport until it leaves.
+      await expect(page.getByTestId("os-attention-toast-needs-you")).toBeHidden();
       await captureSessionRows(page, info, "board", running);
       await frame
         .getByRole("group", { name: "View" })
