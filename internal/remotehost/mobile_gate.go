@@ -57,6 +57,10 @@ type MobileOperation struct {
 var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations, mobileCredentialOperations)
 
 var mobileSessionOperations = []MobileOperation{
+	// A phone can change only reminder delivery on its paired computer.
+	{Method: http.MethodGet, Route: "/api/settings/always-on", Query: []string{}},
+	{Method: http.MethodPatch, Route: "/api/settings/always-on", Fields: []string{fieldExpectedRevision, "config"},
+		Nested: map[string][]string{"config": {"reminder_delays", "quiet_hours"}}},
 	// SDK startup: @compozy/client reads the daemon identity before the first call.
 	{Method: http.MethodGet, Route: "/api/status/identity"},
 	// Session list.
