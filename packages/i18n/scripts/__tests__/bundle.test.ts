@@ -69,9 +69,12 @@ describe("Web shell bundle", () => {
     expect(() => measureShell(modules, () => [])).not.toThrow();
   });
 
-  it("Should fail an increase above three percent and an absent measurement", () => {
+  it("Should fail an increase above three percent or 40 KB, and an absent measurement", () => {
     expect(() => compareShellBudget(100, 103)).not.toThrow();
     expect(() => compareShellBudget(100, 104)).toThrow(/3%/);
+    const large = 4_000_000;
+    expect(() => compareShellBudget(large, large + 40 * 1024)).not.toThrow();
+    expect(() => compareShellBudget(large, large + 40 * 1024 + 1)).toThrow(/40 KB/);
     expect(() => compareShellBudget(0, 103)).toThrow(/both/);
   });
 });

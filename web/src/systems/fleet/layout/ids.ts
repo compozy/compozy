@@ -18,6 +18,11 @@ export function ownerIdOf({ id, alwaysOn }: Pick<FleetSession, "id" | "alwaysOn"
   return alwaysOn?.agentId ?? id;
 }
 
+/** The owner behind the seat of a session or of a home. */
+export function seatOwnerOf(id: string): string {
+  return id.startsWith(SEAT) ? id.slice(SEAT.length) : id;
+}
+
 /** The group of finished sessions. `ownerId` is the leader's session id, or a pool's family id. */
 export function doneGroupId(ownerId: string): string {
   return `${GROUP}done:${ownerId}`;

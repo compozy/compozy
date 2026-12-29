@@ -22,6 +22,9 @@ import type { SessionPeerAddress } from "../../lib/session-peer-computer";
 import { reportAgent, type ReportAgent } from "../../lib/session-report-identity";
 import type { SessionMessageParty } from "./session-message-party";
 
+/** The workspace selector of a session without a project. */
+const USER_WORKSPACE = "@user";
+
 export interface SessionLabelInput {
   sessionId: string;
   /** The other session's workspace; empty resolves its canonical owner. */
@@ -65,9 +68,42 @@ export function useSessionLabel({
   const computerId = computer?.id ?? currentComputerId;
   // The IDs of a computer that this app cannot reach mean nothing to the one it shows.
   const reachable = computer?.id !== null;
+  const read = useSessionLabelRead(reachable ? sessionId : "", workspaceId, computerId);
+  const workspaceName = useForeignWorkspaceName({
+    workspaceId: read.workspaceId,
+    // Another computer is named instead of its workspace.
+    currentWorkspaceId: computer ? read.workspaceId : currentWorkspaceId,
+    computerId,
+    ownerName: read.ownerWorkspaceName,
+  });
+  const agentLabelOf = useSessionAgentLabelOf({
+    computerId,
+    enabled: read.data !== undefined && sessionTitleNamesAgent(read.data),
+    workspace: read.data?.workspace_id,
+    profile: read.data?.profile_name,
+  });
+  const alwaysOn = useAlwaysOnIdentity(reachable ? sessionId : "", computerId);
+  const recorded = titleAtSend || null;
+  const { title, pending } = reachable
+    ? sessionLabelTitle(read, sessionId, recorded, agentLabelOf, locale)
+    : { title: recorded ?? sessionId, pending: false };
+  return {
+    sessionId,
+    ownerResolved: reachable && read.workspaceId !== "",
+    workspaceId: read.workspaceId === USER_WORKSPACE ? "" : read.workspaceId,
+    ...alwaysOnParty(title, pending, alwaysOn),
+    agentName: read.data?.agent_name || agentName,
+    provider: sessionRuntimeProvider(read.data?.runtime),
+    workspaceName,
+    ...(computer ? { computer } : {}),
+  };
+}
+
+/** Finds the workspace of a session, then reads the session there. An empty ID reads nothing. */
+function useSessionLabelRead(sessionId: string, workspaceId: string, computerId: ComputerId) {
   const owner = useQuery({
     ...sessionOwnerOptions(sessionId, computerId),
-    enabled: reachable && workspaceId === "" && sessionId !== "",
+    enabled: workspaceId === "" && sessionId !== "",
   });
   // A failed refetch can leave stale owner data in the cache.
   const resolvedWorkspaceId =
@@ -75,51 +111,42 @@ export function useSessionLabel({
   const detail = useQuery({
     ...sessionDetailOptions(resolvedWorkspaceId, sessionId, computerId),
     staleTime: SESSION_NAME_STALE_TIME_MS,
-    enabled: reachable && resolvedWorkspaceId !== "" && sessionId !== "",
+    enabled: resolvedWorkspaceId !== "" && sessionId !== "",
     refetchInterval: false,
     retry: false,
   });
-  // Another computer is named instead of its workspace.
-  const crossWorkspace =
-    !computer && resolvedWorkspaceId !== "" && resolvedWorkspaceId !== currentWorkspaceId;
-  const userDestination = resolvedWorkspaceId === "@user";
-  const workspace = useWorkspace(resolvedWorkspaceId, {
-    computerId,
-    enabled: crossWorkspace && !userDestination,
-  });
-  const agentLabelOf = useSessionAgentLabelOf({
-    computerId,
-    enabled: detail.data !== undefined && sessionTitleNamesAgent(detail.data),
-    workspace: detail.data?.workspace_id,
-    profile: detail.data?.profile_name,
-  });
-  const alwaysOn = useAlwaysOnIdentity(reachable ? sessionId : "", computerId);
-  const labelRead = resolvedWorkspaceId === "" ? owner : detail;
-  const recorded = titleAtSend || null;
-  const { title, pending } = reachable
-    ? sessionLabelTitle(
-        { data: detail.data, error: labelRead.error, isError: labelRead.isError },
-        sessionId,
-        recorded,
-        agentLabelOf,
-        locale
-      )
-    : { title: recorded ?? sessionId, pending: false };
+  const { error, isError } = resolvedWorkspaceId === "" ? owner : detail;
   return {
-    sessionId,
-    ownerResolved: reachable && resolvedWorkspaceId !== "",
-    workspaceId: userDestination ? "" : resolvedWorkspaceId,
-    ...alwaysOnParty(title, pending, alwaysOn),
-    agentName: reachable ? detail.data?.agent_name || agentName : agentName,
-    provider: reachable ? sessionRuntimeProvider(detail.data?.runtime) : null,
-    workspaceName: sessionLabelWorkspaceName(
-      crossWorkspace,
-      userDestination,
-      workspace.data?.workspace.name ?? owner.data?.workspace_name,
-      locale
-    ),
-    ...(computer ? { computer } : {}),
+    data: detail.data,
+    error,
+    isError,
+    workspaceId: resolvedWorkspaceId,
+    ownerWorkspaceName: owner.data?.workspace_name,
   };
+}
+
+/** The name of a workspace that is not the one of this transcript. */
+function useForeignWorkspaceName({
+  workspaceId,
+  currentWorkspaceId,
+  computerId,
+  ownerName,
+}: {
+  workspaceId: string;
+  currentWorkspaceId: string;
+  computerId: ComputerId;
+  ownerName: string | undefined;
+}): string | null {
+  const locale = useLocale();
+  const foreign = workspaceId !== "" && workspaceId !== currentWorkspaceId;
+  const user = workspaceId === USER_WORKSPACE;
+  const workspace = useWorkspace(workspaceId, { computerId, enabled: foreign && !user });
+  return sessionLabelWorkspaceName(
+    foreign,
+    user,
+    workspace.data?.workspace.name ?? ownerName,
+    locale
+  );
 }
 
 /** An always-on agent's current main speaks as the agent, not as its session (S12). */
@@ -174,7 +201,7 @@ function sessionLabelTitle(
 
 /** An unresolved owner disables detail reads; a resolved owner without a project is User. */
 function ownerWorkspaceSelector(owner: { workspace_id?: string } | undefined): string {
-  return owner ? owner.workspace_id || "@user" : "";
+  return owner ? owner.workspace_id || USER_WORKSPACE : "";
 }
 
 /** Name foreign destinations without querying project metadata for the User scope. */

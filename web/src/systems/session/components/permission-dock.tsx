@@ -1,17 +1,15 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
-import { isReachRequest, reachQuestion, type PermissionRequest } from "@compozy/client-core";
+import type { PermissionRequest } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
-  reachTerminalPermissionDetail,
   terminalBlockedRememberedDecisions,
   terminalIdFromDetail,
-  terminalPermissionDetail,
   useKnownTerminalTitle,
 } from "@/systems/terminal/parts";
 
+import { usePermissionAsk } from "../hooks/use-permission-ask";
 import { usePermissionDock } from "../hooks/use-permission-dock";
-import { useReachPlace } from "../hooks/use-reach-place";
 import { useSession } from "../hooks/use-sessions";
 import { PermissionDockView } from "./permission-dock-view";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
@@ -50,17 +48,9 @@ export function PermissionDock({
   const locale = useLocale();
 
   const computerId = useCurrentComputerId();
-  const reach = reachQuestion(request);
-  const permission = reach?.action ?? request;
-  const place = useReachPlace(reach?.place ?? null, computerId);
+  const { permission, isReach, reachAgent, place, terminalDetail } = usePermissionAsk(request);
   // The runtime classification governs both the visible actions and keyboard
   // shortcuts. A hidden remembered decision must not remain reachable by key.
-  const toolName = permission.toolId ?? permission.toolName;
-  const reachDetail = reach ? reachTerminalPermissionDetail(toolName, permission.toolInput) : null;
-  const isReach = isReachRequest(request);
-  const terminalDetail = isReach
-    ? reachDetail
-    : terminalPermissionDetail(toolName, permission.toolInput);
   const blockedDecisions = isReach ? [] : terminalBlockedRememberedDecisions(terminalDetail);
   const { decide, decisionOptions, isResolved, isSubmitting, isUnavailable, subject } =
     usePermissionDock({
@@ -81,7 +71,7 @@ export function PermissionDock({
   });
   const agentName = sessionAgent
     ? agent.label
-    : reach?.agent || m.transcript_cards_the_agent_2({}, { locale });
+    : (reachAgent ?? m.transcript_cards_the_agent_2({}, { locale }));
   const catalogTitle = useKnownTerminalTitle(
     workspaceId,
     session.data?.profile_name,

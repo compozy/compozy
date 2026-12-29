@@ -126,6 +126,30 @@ export function Tape({ tones, mood, small }: CharacterDrawingProps) {
 
 const GAME_SCREEN = "#c9dd8b";
 
+/** The cross and the red buttons of the game. A small one has room for one button. */
+function PocketKeys({ tones, small }: Pick<CharacterDrawingProps, "tones" | "small">) {
+  const line = outline(tones, small);
+  return (
+    <>
+      <path
+        d={small ? "M44 78V100M33 89H55" : "M44 77V97M34 87H54"}
+        {...line}
+        fill="none"
+        strokeWidth={small ? 9 : 8}
+      />
+      <circle
+        cx={small ? 80 : 70}
+        cy={small ? 88 : 93}
+        fill="#e5544b"
+        r={small ? 7 : 5.5}
+        {...line}
+        strokeWidth={small ? 5 : 3.5}
+      />
+      {small ? null : <circle cx={86} cy={81} fill="#e5544b" r={5.5} {...line} strokeWidth={3.5} />}
+    </>
+  );
+}
+
 export function Pocket({ tones, mood, small }: CharacterDrawingProps) {
   const line = outline(tones, small);
   return (
@@ -156,21 +180,7 @@ export function Pocket({ tones, mood, small }: CharacterDrawingProps) {
         small={small}
         y={small ? 42 : 37}
       />
-      <path
-        d={small ? "M44 78V100M33 89H55" : "M44 77V97M34 87H54"}
-        {...line}
-        fill="none"
-        strokeWidth={small ? 9 : 8}
-      />
-      <circle
-        cx={small ? 80 : 70}
-        cy={small ? 88 : 93}
-        fill="#e5544b"
-        r={small ? 7 : 5.5}
-        {...line}
-        strokeWidth={small ? 5 : 3.5}
-      />
-      {small ? null : <circle cx={86} cy={81} fill="#e5544b" r={5.5} {...line} strokeWidth={3.5} />}
+      <PocketKeys small={small} tones={tones} />
     </>
   );
 }

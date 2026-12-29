@@ -28,13 +28,44 @@ export function pendingInteractions<T extends Pick<PendingInteraction, "status">
 }
 
 /**
+ * The input of a reach question, from the sanitized place and action of its row. The daemon cuts an
+ * action that is too long, and then the row says nothing about it.
+ */
+function pendingReachInput({
+  agent,
+  place,
+  action,
+}: Pick<PendingInteraction, "agent" | "place" | "action">): Record<string, unknown> {
+  if (!place?.label) return {};
+  return {
+    agent,
+    place: place.label,
+    target_computer_id: place.computer_id,
+    target_computer_name: place.computer_name,
+    target_profile: place.profile_id,
+    target_session_id: place.session_id,
+    target_session_title: place.session_title,
+    target_workspace_id: place.workspace_id,
+    target_workspace_name: place.workspace_name,
+    action: action?.truncated === true ? {} : action,
+  };
+}
+
+/**
  * A pending permission row as a decision surface's request. Decisions go to the session and
  * request that asked, so any surface that shows another session's ask answers it in place.
  */
 export function pendingInteractionPermission(
   ask: Pick<
     PendingInteraction,
-    "provider_request_id" | "tool_id" | "title" | "decisions" | "turn_id"
+    | "provider_request_id"
+    | "tool_id"
+    | "title"
+    | "decisions"
+    | "turn_id"
+    | "agent"
+    | "place"
+    | "action"
   >
 ): PermissionRequest {
   // The title of a reach question names the place. The tool ID does not.
@@ -45,7 +76,7 @@ export function pendingInteractionPermission(
     requestId: ask.provider_request_id,
     ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
     toolName: named || "unknown",
-    toolInput: {},
+    toolInput: pendingReachInput(ask),
     action: "",
     resource: "",
     supportedDecisions: ask.decisions,

@@ -7,19 +7,24 @@ const USER_SCOPE = "@user";
 
 /**
  * The place of a reach question in plain words. The phone does not read the projects of a
- * computer, so a place without fixed words keeps the ID that the computer sent.
+ * computer, so it shows the names that the computer sent. A place without a name keeps its ID.
  */
 export function reachPlaceName(place: ReachPlace, locale: Locale): string {
   const { computerId, profileId, sessionId, workspaceId } = place;
   const parts = [
     place.allProjects && m.mobile_needs_you_reach_all_projects({}, { locale }),
-    computerId && m.mobile_needs_you_reach_computer({ computer: computerId }, { locale }),
+    computerId &&
+      m.mobile_needs_you_reach_computer({ computer: place.computerName ?? computerId }, { locale }),
     profileId && m.mobile_needs_you_reach_profile({ profile: profileId }, { locale }),
-    sessionId && m.mobile_needs_you_reach_session({ session: sessionId }, { locale }),
+    sessionId &&
+      m.mobile_needs_you_reach_session({ session: place.sessionTitle ?? sessionId }, { locale }),
     workspaceId &&
       (workspaceId === USER_SCOPE
         ? m.mobile_needs_you_reach_user_scope({}, { locale })
-        : m.mobile_needs_you_reach_project({ project: workspaceId }, { locale })),
+        : m.mobile_needs_you_reach_project(
+            { project: place.workspaceName ?? workspaceId },
+            { locale }
+          )),
   ].filter(Boolean);
   return parts.join(" · ") || place.label;
 }

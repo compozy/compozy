@@ -1,5 +1,6 @@
 import {
   isReachRequest,
+  pendingInteractionPermission,
   permissionCardModel,
   reachQuestion,
   type PermissionCardModel,
@@ -52,6 +53,48 @@ export interface PermissionCardProps {
   onDecide?(decision: string): void;
 }
 
+/** The request of a card: the action, what it changes, and the place when the question has one. */
+function useAskedPermission({ item: { interaction }, permission: loaded }: NeedsYouEntry) {
+  const card = permissionCardModel(interaction, loaded);
+  const isReach = isReachRequest({
+    supportedDecisions: card.choices.map(({ decision }) => decision),
+  });
+  // The pending row has the place and the action too, for the time before the transcript loads.
+  const request = useMemo(
+    () => loaded ?? (isReach ? pendingInteractionPermission(interaction) : null),
+    [loaded, isReach, interaction]
+  );
+  const reach = useMemo(() => request && reachQuestion(request), [request]);
+  // Without its place, the input of a reach question is not the action.
+  const permission = isReach ? (reach?.action ?? null) : request;
+  const subject = useMemo(() => describePermission(permission), [permission]);
+  const tool = permissionToolName(permission, card.toolId ?? card.title);
+  // The computer refuses an irreversible command before a reach question, and sends no `risk`.
+  const input = permission?.toolInput ?? {};
+  const risk = terminalRisk(tool, reach ? { risk: "ordinary", ...input } : input);
+  return { card, isReach, reach, permission, subject, tool, risk };
+}
+
+/** The title of the card, and the words under it. */
+function permissionWords(
+  { card, isReach, reach, subject, tool }: ReturnType<typeof useAskedPermission>,
+  locale: Locale
+): { title: string; note: string | null } {
+  const action = permissionTitle(tool, subject, locale);
+  if (reach) {
+    const place = reachPlaceName(reach.place, locale);
+    return {
+      title: m.mobile_needs_you_reach_title({ agent: reach.agent, place }, { locale }),
+      note: isReach ? action : permissionNote(card.title, subject),
+    };
+  }
+  if (isReach) {
+    // The title of the computer names the place while the request is not loaded.
+    return { title: m.mobile_needs_you_reach_elsewhere({}, { locale }), note: card.title };
+  }
+  return { title: action, note: permissionNote(card.title, subject) };
+}
+
 /**
  * M8: what the agent wants to do, and every choice that it offers (US-018). A reach question leads
  * with the place and shows the action itself, because one answer covers both.
@@ -65,40 +108,18 @@ export function PermissionCard({
 }: PermissionCardProps) {
   const locale = useLocale();
   const { phase, item } = entry;
-  const card = permissionCardModel(item.interaction, entry.permission);
-  const isReach = isReachRequest({
-    supportedDecisions: card.choices.map(({ decision }) => decision),
-  });
-  const reach = useMemo(
-    () => entry.permission && reachQuestion(entry.permission),
-    [entry.permission]
-  );
-  // Without its place, the input of a reach question is not the action.
-  const permission = isReach ? (reach?.action ?? null) : entry.permission;
-  const subject = useMemo(() => describePermission(permission), [permission]);
-  const tool = permissionToolName(permission, card.toolId ?? card.title);
-  // The computer refuses an irreversible command before a reach question, and sends no `risk`.
-  const input = permission?.toolInput ?? {};
-  const risk = terminalRisk(tool, reach ? { risk: "ordinary", ...input } : input);
-  const complete = detailsShown(permission, subject, tool);
-  const action = permissionTitle(tool, subject, locale);
-  const title = reach
-    ? m.mobile_needs_you_reach_title(
-        { agent: reach.agent, place: reachPlaceName(reach.place, locale) },
-        { locale }
-      )
-    : isReach
-      ? m.mobile_needs_you_reach_elsewhere({}, { locale })
-      : action;
-  // The title of the computer names the place while the request is not loaded.
-  const reachNote = reach ? action : card.title;
+  const asked = useAskedPermission(entry);
+  const { card, isReach, permission, subject, tool, risk } = asked;
+  const { title, note } = permissionWords(asked, locale);
+  // The computer removes private fields from the pending row, so only the transcript is complete.
+  const complete = entry.permission !== null && detailsShown(permission, subject, tool);
   return (
     <View className="gap-3">
       <Dock.Head icon={permissionIcon(tool, subject)} title={title} count={count ?? undefined} />
       <AskBody docked={docked}>
         <Details
           card={card}
-          note={isReach ? reachNote : permissionNote(card.title, subject)}
+          note={note}
           permission={permission}
           subject={subject}
           risk={risk}

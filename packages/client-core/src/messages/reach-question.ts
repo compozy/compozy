@@ -1,15 +1,18 @@
 import { isRecord } from "../internal/records";
 import type { PermissionRequest } from "./permission-parts";
 
-/** The IDs that name the place outside the project of the agent, as the daemon sent them. */
+/** The place outside the project of the agent: its IDs, and the names that the daemon knows. */
 export interface ReachPlace {
   /** The words of the daemon. They name the place when this client does not know an ID. */
   readonly label: string;
   readonly computerId: string | null;
+  readonly computerName: string | null;
   readonly profileId: string | null;
   readonly sessionId: string | null;
+  readonly sessionTitle: string | null;
   /** A workspace ID, or `@user` for the User scope. */
   readonly workspaceId: string | null;
+  readonly workspaceName: string | null;
   readonly allProjects: boolean;
 }
 
@@ -35,7 +38,7 @@ function text(input: Record<string, unknown>, key: string): string | null {
 
 /**
  * Reads the place and the action of a reach question. Null for every other request, and for a
- * reach request without its input: a pending interaction carries only the title.
+ * reach request without its input, which an older computer sends in a pending interaction.
  */
 export function reachQuestion(request: PermissionRequest): ReachQuestion | null {
   if (!isReachRequest(request)) return null;
@@ -49,9 +52,12 @@ export function reachQuestion(request: PermissionRequest): ReachQuestion | null 
     place: {
       label,
       computerId: text(input, "target_computer_id"),
+      computerName: text(input, "target_computer_name"),
       profileId: text(input, "target_profile"),
       sessionId: text(input, "target_session_id"),
+      sessionTitle: text(input, "target_session_title"),
       workspaceId: text(input, "target_workspace_id"),
+      workspaceName: text(input, "target_workspace_name"),
       allProjects: input.all_profiles === true,
     },
     action: {

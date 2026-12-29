@@ -1,6 +1,7 @@
 // Suite: the layout of the fleet map
 // Invariant: a session that starts or ends moves no other session, two sessions never share a
-// seat, and a session that needs the owner or failed never folds into a group.
+// seat, a session that needs the owner or failed never folds into a group, and an always-on agent
+// keeps its home.
 // Owning layer: pure layout, without the stage and its drawings.
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +10,7 @@ import { planWorld } from "../../layout/world";
 import { DEVBOX, MACBOOK, ready, session, STUDIO } from "../../mocks/build";
 import { fleetScenario } from "../../mocks/scenarios";
 import { plainStyle } from "../../mocks/plain-style";
+import { homeThingsOf } from "../../offices/home-things";
 
 const { metrics } = plainStyle;
 const ASPECT = 1.6;
@@ -114,6 +116,12 @@ describe("fleet layout", () => {
       world.places.flatMap(({ seats }) => seats).find(seat => seat.home);
     expect(home(after)).toEqual({ ...home(before), sessionIds: ["next-session"] });
     expect(standing(after).get("next-session")).toEqual(standing(before).get("first-session"));
+    // The desk and the personal object of the agent stay with it.
+    const things = (world: WorldPlan) =>
+      world.places.flatMap(place =>
+        place.seats.filter(seat => seat.home).map(seat => homeThingsOf(place, seat.id))
+      );
+    expect(things(after)).toEqual(things(before));
   });
 
   it("Should give 420 sessions on 10 computers a seat without overlap", () => {

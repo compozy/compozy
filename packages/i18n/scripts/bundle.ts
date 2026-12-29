@@ -91,12 +91,19 @@ export function measureShell(
   return { startup, shell, metrics };
 }
 
+/** What one change can add to the first load. The two limits apply together. */
+const SHELL_GROWTH_BYTES = 40 * 1024;
+
 export function compareShellBudget(base: number, head: number) {
   if (![base, head].every(value => Number.isSafeInteger(value) && value > 0))
     throw new Error("Supply both shell gzip measurements in bytes.");
   if (head > base * 1.03)
     throw new Error(
       `Shell gzip size increased by more than 3%. Base ${base} bytes, head ${head} bytes.`
+    );
+  if (head - base > SHELL_GROWTH_BYTES)
+    throw new Error(
+      `Shell gzip size increased by more than 40 KB. Base ${base} bytes, head ${head} bytes.`
     );
 }
 

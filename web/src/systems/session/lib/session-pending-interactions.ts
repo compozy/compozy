@@ -22,6 +22,7 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 import { terminalAttentionReason } from "@/systems/terminal/lib/terminal-permission-copy";
 
 import type { SessionInteractionRecord, SessionPayload } from "../types";
+import { pendingReachTitle } from "./reach-place";
 
 /** Daemon resolution written when boot reconciliation expires a pre-crash decision. */
 export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
@@ -83,8 +84,8 @@ export function pendingInteractionReason(
     ? null
     : terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
   if (rewritten) return rewritten;
-  const title = preferred?.title?.trim();
-  return title ? title : null;
+  const reach = preferred && pendingReachTitle(preferred, locale);
+  return reach || preferred?.title?.trim() || null;
 }
 
 /**

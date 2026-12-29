@@ -13,7 +13,7 @@ import {
   SessionMessagePartyLabel,
 } from "./session-message-frame";
 import {
-  sessionPartyMark,
+  sessionPartyFace,
   sessionPartyNoReply,
   sessionPartyPhrase,
   type SessionMessageOpen,
@@ -106,11 +106,7 @@ export function SessionMessageCard({
             state="unknown"
           />
         ) : (
-          <SubagentAvatar
-            agent={sender.agentName}
-            provider={sessionPartyMark(sender)}
-            surface="rail"
-          />
+          <SubagentAvatar {...sessionPartyFace(sender)} surface="rail" />
         )
       }
       header={

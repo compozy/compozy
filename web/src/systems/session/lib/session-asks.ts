@@ -1,5 +1,6 @@
 import {
   isReachRequest,
+  normalizePermissionDecision,
   PERMISSION_INTERACTION_KIND,
   QUESTION_INTERACTION_KIND,
   pendingInteractions,
@@ -19,6 +20,7 @@ import type {
   SessionPayload,
   SessionPendingInteraction,
 } from "../types";
+import { pendingReachTitle } from "./reach-place";
 
 /** The most choices that a compact surface, such as a map card, offers for one ask. */
 export const SESSION_ASK_CHOICE_LIMIT = 3;
@@ -134,7 +136,12 @@ export function sessionAsks(
       computerId: owner,
       sessionId: ask.session_id,
       kind,
-      title: ask.title?.trim() || ask.questions?.[0]?.question || ask.tool_id || "",
+      title:
+        pendingReachTitle(ask, locale) ||
+        ask.title?.trim() ||
+        ask.questions?.[0]?.question ||
+        ask.tool_id ||
+        "",
       createdAt: ask.created_at,
       ...(choices ? { choices } : {}),
     });
@@ -149,7 +156,10 @@ export function sessionAskAnswer(
 ): SessionAskAnswer | null {
   const offered = sessionAskChoices(ask, getLocale())?.some(choice => choice.id === choiceId);
   if (!offered) return null;
-  if (askKind(ask) === "approval") return { kind: "approval", decision: choiceId };
+  if (askKind(ask) === "approval") {
+    const decision = normalizePermissionDecision(choiceId);
+    return decision && { kind: "approval", decision };
+  }
   const body = questionSetBody(ask, [{ choiceIndex: Number(choiceId) }]);
   return body ? { kind: "question", body } : null;
 }

@@ -1,16 +1,19 @@
+import type { components } from "@compozy/client";
+
 import { isRecord } from "../internal/records";
 import type { CompozyPermissionData } from "./event-payloads";
 
+/** The decisions that the approve call accepts. */
+export type PermissionDecision = components["schemas"]["ApproveSessionRequest"]["decision"];
+
 /** Each permission decision, in canonical order. Only the reach question offers `allow-session`. */
-export const PERMISSION_DECISIONS = [
+export const PERMISSION_DECISIONS: readonly PermissionDecision[] = [
   "allow-once",
   "allow-session",
   "allow-always",
   "reject-once",
   "reject-always",
-] as const;
-
-export type PermissionDecision = (typeof PERMISSION_DECISIONS)[number];
+];
 
 /** The four ACP decisions, for a request that advertises none. */
 export const ACP_PERMISSION_DECISIONS = PERMISSION_DECISIONS.filter(
@@ -57,9 +60,7 @@ export interface PermissionRequest {
 
 export function normalizePermissionDecision(value: unknown): PermissionDecision | null {
   const decision = typeof value === "string" ? value.trim() : "";
-  return (PERMISSION_DECISIONS as readonly string[]).includes(decision)
-    ? (decision as PermissionDecision)
-    : null;
+  return PERMISSION_DECISIONS.find(known => known === decision) ?? null;
 }
 
 export function permissionCancellationStatus(

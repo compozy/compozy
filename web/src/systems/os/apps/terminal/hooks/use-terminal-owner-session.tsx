@@ -14,6 +14,7 @@ import {
   terminalRemoteOwner,
   type TerminalInfo,
   type TerminalOwnerSession,
+  type TerminalRemoteOwner,
 } from "@/systems/terminal";
 
 import { useAttentionJump } from "../../../hooks/use-attention-jump";
@@ -34,15 +35,20 @@ export function useTerminalOwnerSession(
   return remote ?? local;
 }
 
-/** "Opened by {agent} on {computer}", with a way to that session when this app has the computer. */
-function useTerminalRemoteOwnerSession(
-  terminal: TerminalInfo | undefined,
+/** The session on another computer that opened a terminal, and where this app reads it. */
+interface RemoteOwnerHome {
+  computerId: ComputerId;
+  workspaceId: string;
+  /** The session answered, so it can open. */
+  found: boolean;
+}
+
+/** Null when this app does not have the computer of the session. */
+function useRemoteOwnerHome(
+  remote: TerminalRemoteOwner | undefined,
+  sessionId: string,
   computerId: ComputerId
-): TerminalOwnerSession | undefined {
-  const locale = useLocale();
-  const jump = useAttentionJump();
-  const remote = terminal ? terminalRemoteOwner(terminal) : undefined;
-  const sessionId = remote?.session_id?.trim() ?? "";
+): RemoteOwnerHome | null {
   const peer = useSessionPeerComputer(
     { computerId: remote?.computer_id, computerName: remote?.computer_name },
     computerId
@@ -53,36 +59,50 @@ function useTerminalRemoteOwnerSession(
     ...sessionOwnerOptions(sessionId, ownerComputerId ?? computerId),
     enabled: sessionId !== "" && ownerComputerId !== null,
   });
+  if (ownerComputerId === null) return null;
+  return {
+    computerId: ownerComputerId,
+    workspaceId: session.data?.workspace_id ?? "",
+    found: session.isSuccess,
+  };
+}
+
+/** The face of the agent, from the computer where it is. */
+function remoteOwnerMark(name: string, home: RemoteOwnerHome) {
+  return (
+    <AgentIdentityMark
+      agentScope={{ computerId: home.computerId, workspace: home.workspaceId || null }}
+      aria-hidden="true"
+      name={name}
+      quietIdle
+      size={16}
+    />
+  );
+}
+
+/** "Opened by {agent} on {computer}", with a way to that session when this app has the computer. */
+function useTerminalRemoteOwnerSession(
+  terminal: TerminalInfo | undefined,
+  computerId: ComputerId
+): TerminalOwnerSession | undefined {
+  const locale = useLocale();
+  const jump = useAttentionJump();
+  const remote = terminal ? terminalRemoteOwner(terminal) : undefined;
+  const sessionId = remote?.session_id?.trim() ?? "";
+  const home = useRemoteOwnerHome(remote, sessionId, computerId);
   if (!remote) return undefined;
   const agentName = remote.agent_name?.trim() ?? "";
-  const workspaceId = session.data?.workspace_id ?? "";
-  return {
+  const owner: TerminalOwnerSession = {
     title: remote.title?.trim() || sessionId || agentName,
     openedBy: terminalOpenedByLabel(remote, locale),
-    ...(agentName && ownerComputerId !== null
-      ? {
-          mark: (
-            <AgentIdentityMark
-              agentScope={{ computerId: ownerComputerId, workspace: workspaceId || null }}
-              aria-hidden="true"
-              name={agentName}
-              quietIdle
-              size={16}
-            />
-          ),
-        }
-      : {}),
-    ...(session.isSuccess && ownerComputerId !== null
-      ? {
-          onOpen: () =>
-            jump({
-              sessionId,
-              workspaceId,
-              computerId: ownerComputerId,
-              ...(agentName ? { agentName } : {}),
-            }),
-        }
-      : {}),
+  };
+  if (!home) return owner;
+  const { workspaceId } = home;
+  const target = { sessionId, workspaceId, computerId: home.computerId };
+  return {
+    ...owner,
+    ...(agentName ? { mark: remoteOwnerMark(agentName, home) } : {}),
+    ...(home.found ? { onOpen: () => jump(agentName ? { ...target, agentName } : target) } : {}),
   };
 }
 

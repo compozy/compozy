@@ -174,6 +174,43 @@ export function Jack({ tones, mood, small }: CharacterDrawingProps) {
 
 const TURN = 24;
 
+interface LongEyeAt {
+  x: number;
+  y: number;
+}
+
+/** A small eye that asks has a light ring. */
+function LongEyeAsks({ x, y, lean }: LongEyeAt & { lean: string }) {
+  return (
+    <>
+      <ellipse
+        cx={x}
+        cy={y}
+        fill={CREAM}
+        rx={13}
+        ry={18}
+        stroke={FACE_INK}
+        strokeWidth={5}
+        transform={lean}
+      />
+      <circle cx={x} cy={y} fill={FACE_INK} r={6} />
+    </>
+  );
+}
+
+/** The eye looks down at the work, so it does not lean. */
+function LongEyeWorks({ x, y, small }: LongEyeAt & { small: boolean }) {
+  return (
+    <g>
+      <path
+        d={`M${x - 13} ${y}Q${x} ${y - 14} ${x + 13} ${y}A13 16 0 0 1 ${x - 13} ${y}Z`}
+        fill={FACE_INK}
+      />
+      {small ? null : <ellipse cx={x + 3} cy={y + 3} fill="#fff" rx={3.6} ry={2} />}
+    </g>
+  );
+}
+
 /** Long dark eyes that lean to the nose. */
 function LongEye({ mood, small, side }: { mood: HeadMood; small: boolean; side: -1 | 1 }) {
   const x = 60 + side * (small ? 24 : 22);
@@ -181,44 +218,14 @@ function LongEye({ mood, small, side }: { mood: HeadMood; small: boolean; side: 
   if (mood === "problem" || mood === "asleep") {
     return <Eye mood={mood} side={side} size={small ? 1.2 : 1.5} small={small} x={x} y={y} />;
   }
+  if (mood === "working") return <LongEyeWorks small={small} x={x} y={y} />;
   const lean = `rotate(${side * -TURN} ${x} ${y})`;
-  if (small && mood === "asks") {
-    return (
-      <>
-        <ellipse
-          cx={x}
-          cy={y}
-          fill={CREAM}
-          rx={13}
-          ry={18}
-          stroke={FACE_INK}
-          strokeWidth={5}
-          transform={lean}
-        />
-        <circle cx={x} cy={y} fill={FACE_INK} r={6} />
-      </>
-    );
-  }
+  if (small && mood === "asks") return <LongEyeAsks lean={lean} x={x} y={y} />;
   const grow = mood === "asks" ? 1.15 : 1;
   return (
-    <g transform={mood === "working" ? undefined : lean}>
-      {mood === "working" ? (
-        <path
-          d={`M${x - 13} ${y}Q${x} ${y - 14} ${x + 13} ${y}A13 16 0 0 1 ${x - 13} ${y}Z`}
-          fill={FACE_INK}
-        />
-      ) : (
-        <ellipse cx={x} cy={y} fill={FACE_INK} rx={13 * grow} ry={18 * grow} />
-      )}
-      {small ? null : (
-        <ellipse
-          cx={x + 3}
-          cy={mood === "working" ? y + 3 : y - 8}
-          fill="#fff"
-          rx={3.6}
-          ry={mood === "working" ? 2 : 5}
-        />
-      )}
+    <g transform={lean}>
+      <ellipse cx={x} cy={y} fill={FACE_INK} rx={13 * grow} ry={18 * grow} />
+      {small ? null : <ellipse cx={x + 3} cy={y - 8} fill="#fff" rx={3.6} ry={5} />}
     </g>
   );
 }

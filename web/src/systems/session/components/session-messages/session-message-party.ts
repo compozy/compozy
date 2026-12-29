@@ -1,5 +1,6 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
+import type { AgentIdentityScope } from "@/systems/agent/lib/agent-identity-context";
 import type { SessionPeerComputer } from "../../lib/session-peer-computer";
 import type { ReportAgent } from "../../lib/session-report-identity";
 
@@ -62,6 +63,29 @@ export function canOpenSessionParty(party: SessionMessageParty): boolean {
 /** Provider mark for the avatar; `null` draws the bot glyph. */
 export function sessionPartyMark(party: SessionMessageParty): string | null {
   return party.provider || party.agentName;
+}
+
+/** The face of the session in its avatar: its agent, and the provider mark behind it. */
+export interface SessionPartyFace {
+  agent: string | null;
+  agentScope?: AgentIdentityScope;
+  provider: string | null;
+}
+
+/**
+ * An agent of the same name on this computer can have another face. So a session on another
+ * computer reads the agents of that computer, and one that this app cannot reach has no face.
+ */
+export function sessionPartyFace(party: SessionMessageParty): SessionPartyFace {
+  const { agentName: agent, computer, workspaceId } = party;
+  const provider = sessionPartyMark(party);
+  if (!computer) return { agent, provider };
+  if (computer.id === null) return { agent: null, provider };
+  return {
+    agent,
+    agentScope: { computerId: computer.id, workspace: workspaceId || null },
+    provider,
+  };
 }
 
 /** The verb phrases that name the other session in an accessible name. */

@@ -1,4 +1,3 @@
-import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Play } from "@compozy/ui/icons";
@@ -20,23 +19,11 @@ import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
 import { terminalApprovalCopy, terminalExitCopy } from "../lib/terminal-copy";
-import { terminalJournalActorLabel } from "../lib/terminal-journal-actor";
+import { terminalJournalActorName } from "../lib/terminal-journal-actor";
 import { formatTerminalJournalClock } from "../lib/terminal-journal-clock";
-import { terminalRemoteAgentLabel, type TerminalRemoteOwner } from "../lib/terminal-owner";
+import type { TerminalRemoteOwner } from "../lib/terminal-owner";
 import type { TerminalJournalEntry } from "../types";
 import { TerminalJournalConfidence } from "./terminal-journal-confidence";
-
-/** The terminal keeps the computer of the agent that opened it. A row has only the agent. */
-function actorLabel(
-  actor: TerminalJournalEntry["actor"],
-  remoteOwner: TerminalRemoteOwner | undefined,
-  locale: Locale
-): string {
-  const label = terminalJournalActorLabel(actor, locale);
-  return actor.kind === "remote_agent" && remoteOwner?.agent_name?.trim() === actor.id.trim()
-    ? terminalRemoteAgentLabel(remoteOwner, locale)
-    : label;
-}
 
 export interface TerminalJournalRowProps {
   entry: TerminalJournalEntry;
@@ -73,7 +60,7 @@ function TerminalJournalActor({
   const locale = useLocale();
 
   const identity = useAgentIdentityView(actor.id);
-  const label = actorLabel(actor, remoteOwner, locale);
+  const label = terminalJournalActorName(actor, remoteOwner, locale);
   if (actor.kind !== "agent") {
     return (
       <>

@@ -131,6 +131,9 @@ const dateTimeSchema = z.iso.datetime({ offset: true });
 const terminalActorSchema = z.strictObject({
   id: z.string(),
   kind: terminalActorKindSchema,
+  // Only an agent on another computer has these.
+  computer_id: z.string().optional(),
+  computer_name: z.string().optional(),
 });
 const terminalCleanupFields = {
   background_cleanup_failed: z.boolean().optional(),

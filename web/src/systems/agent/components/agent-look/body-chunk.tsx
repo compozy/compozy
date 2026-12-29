@@ -18,7 +18,7 @@ import {
   type BodyId,
   type BodyPose,
 } from "@compozy/ui/agent-bodies";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { profileSpriteUrl } from "@/systems/profiles";
 
@@ -66,9 +66,8 @@ export function AgentFigure({ appearance, name, ...figure }: AgentFigureProps) {
 
 export function BodyWord({ appearance, name }: Pick<AgentFigureProps, "appearance" | "name">) {
   const locale = useLocale();
-  return (
-    bodyName(wornBody(appearance, name).id, locale) ?? m.agent_looks_chooser_body({}, { locale })
-  );
+  const word = bodyName(wornBody(appearance, name).id, locale);
+  return <>{word ?? m.agent_looks_chooser_body({}, { locale })}</>;
 }
 
 export interface BodyPartProps {
@@ -83,7 +82,7 @@ export function BodyPart({ appearance, name, onChange, phone }: BodyPartProps) {
   const locale = useLocale();
   const [over, setOver] = useState<string | null>(null);
   /** The last body of each group, so a visit to another group loses nothing. */
-  const [last, setLast] = useState<Partial<Record<BodyGroup, BodyId>>>({});
+  const last = useRef<Partial<Record<BodyGroup, BodyId>>>({});
   const now = wornBody(appearance, name);
   const group = groupOf(now);
   const bodies = bodiesOf(group);
@@ -116,8 +115,8 @@ export function BodyPart({ appearance, name, onChange, phone }: BodyPartProps) {
         }))}
         onPick={next => {
           if (next === group) return;
-          setLast({ ...last, [group]: now.id });
-          const first = last[next] ?? bodiesOf(next)[0]?.id;
+          last.current[group] = now.id;
+          const first = last.current[next] ?? bodiesOf(next)[0]?.id;
           if (first) wear(first);
         }}
         title={m.agent_looks_chooser_group({}, { locale })}

@@ -80,6 +80,30 @@ describe("Relayed approvals", () => {
     expect(await screen.findByText(/You allowed/)).toBeInTheDocument();
   });
 
+  it("Should show the place and the command of a relayed reach question", async () => {
+    reads.pending.mockResolvedValue([
+      ask({
+        title: "code-engineer wants to work in session sess-9",
+        tool_id: "compozy__terminal_exec",
+        decisions: ["allow-once", "allow-session", "reject-always"],
+        agent: "code-engineer",
+        place: {
+          label: "session sess-9",
+          session_id: "sess-9",
+          session_title: "Ship the checkout",
+        },
+        action: { command: "git", args: ["status"], risk: "ordinary" },
+      }),
+    ]);
+    render(<RelayedApprovalDock sessionId="sess-main" workspaceId="ws-1" />, { wrapper });
+
+    expect(await screen.findByTestId("permission-dock-title")).toHaveTextContent(
+      "code-engineer wants to work in session Ship the checkout"
+    );
+    expect(screen.getByTestId("permission-dock")).toHaveTextContent("git status");
+    expect(screen.getByTestId("permission-allow-session")).toBeInTheDocument();
+  });
+
   it("Should keep the ask docked and show no receipt when the answer fails", async () => {
     reads.approve.mockRejectedValueOnce(new Error("expired"));
     render(<RelayedApprovalDock sessionId="sess-main" workspaceId="ws-1" />, { wrapper });

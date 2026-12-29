@@ -14,6 +14,7 @@ import {
   questionSetBody,
   type ClarificationPending,
 } from "../interaction-cards";
+import { reachQuestion } from "../../messages/reach-question";
 import {
   interactionAnswerState,
   interactionReadState,
@@ -137,6 +138,37 @@ describe("pendingInteractionPermission", () => {
     expect(
       pendingInteractionPermission({ ...ask, decisions: ["allow-once", "reject-once"] }).toolName
     ).toBe("compozy__terminal_open");
+  });
+
+  it("Should carry the named place and the action of a reach question, without a cut action", () => {
+    const ask = interaction({
+      kind: "permission",
+      title: "coder wants to work in ws_web",
+      tool_id: "compozy__terminal_exec",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+      agent: "coder",
+      place: {
+        label: "computer cmp_studio in workspace ws_web",
+        computer_id: "cmp_studio",
+        computer_name: "Mac Studio",
+        workspace_id: "ws_web",
+        workspace_name: "storefront",
+      },
+      action: { command: "git", args: ["status"] },
+    });
+    expect(reachQuestion(pendingInteractionPermission(ask))).toMatchObject({
+      agent: "coder",
+      place: {
+        computerId: "cmp_studio",
+        computerName: "Mac Studio",
+        workspaceId: "ws_web",
+        workspaceName: "storefront",
+        sessionId: null,
+      },
+      action: { toolName: "compozy__terminal_exec", toolInput: ask.action },
+    });
+    const cut = pendingInteractionPermission({ ...ask, action: { truncated: true } });
+    expect(reachQuestion(cut)?.action.toolInput).toEqual({});
   });
 });
 

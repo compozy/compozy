@@ -1,7 +1,4 @@
-/**
- * The map: one world layer that the camera moves, and everything on it in paint order. The place
- * style draws the backdrop, the ground and the seat art. The stage draws the rest.
- */
+/** The map: the backdrop, the world layer that the camera moves, and what stays over the world. */
 import * as m from "@compozy/i18n/messages/fleet_stage";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -10,21 +7,16 @@ import type { FleetSession, FleetSnapshot } from "../contract";
 import { AttentionLive } from "./attention-live";
 import type { Camera, Rect } from "./camera";
 import { EdgeMarkers } from "./edge-markers";
-import { FamilyLines } from "./family-lines";
-import { CALM_ZOOM } from "./labels";
 import { LitRules } from "./lit-rules";
-import { PlaceLinks } from "./place-links";
-import { RestBadge } from "./rest-mark";
 import type { Scene, SceneSeat } from "./scene";
-import { Characters, Grounds, PlaceNames, Questions, SeatNames } from "./stage-layers";
-import { stageOptions, type StagedPlaceStyle } from "./stage-options";
+import type { StagedPlaceStyle } from "./stage-options";
 import type { Visit } from "./hooks/use-stage-focus";
 import { useStageModel } from "./hooks/use-stage-model";
 import { handleStageClick, handleStageKey } from "./stage-events";
+import { StageWorld } from "./stage-world";
 import "./stage.css";
 import "./lines.css";
 
-const LIVE_LINKS = 6;
 const NO_CONTROLS: readonly Rect[] = [];
 
 export interface FleetStageProps {
@@ -97,12 +89,6 @@ export function FleetStage({
     visit,
     controls: children,
   });
-  const options = stageOptions(style);
-  const overId = over?.id ?? null;
-  const familyLines = shown.map(({ place }) => (
-    <FamilyLines detail={detail} key={place.plan.computerId} place={place} scene={scene} />
-  ));
-
   return (
     <div
       aria-label={m.fleet_stage_map({}, { locale })}
@@ -111,6 +97,7 @@ export function FleetStage({
       data-fv-asleep={awake ? undefined : ""}
       data-fv-detail={detail}
       data-fv-still={calm ? "" : undefined}
+      data-fv-style={style.id}
       data-fv-waiting={artReady ? undefined : ""}
       onBlur={focus.onBlur}
       onClick={event =>
@@ -151,53 +138,25 @@ export function FleetStage({
       </div>
       {artReady ? null : <div className="fv-waiting">{waiting}</div>}
       <div className="fv-world" ref={layerRef}>
-        <Grounds detail={detail} shown={shown} snapshot={snapshot} style={style} />
-        {options.familyLines === "under" ? familyLines : null}
-        <Characters
+        <StageWorld
+          calm={!awake || calm}
           detail={detail}
           focusId={focus.focusId}
-          hasArt={detail !== "far" || zoom >= CALM_ZOOM}
+          focused={focused}
+          labels={labels}
+          onComputerAction={onComputerAction}
+          onOpenPlace={onOpenPlace}
+          overId={over?.id ?? null}
+          renderQuestion={renderQuestion}
+          scene={scene}
+          seats={seats}
           selectedSeatId={selectedSeatId}
           shown={shown}
           snapshot={snapshot}
           still={still}
           style={style}
           tabStopId={tabStopId}
-        />
-        {options.familyLines === "over" ? familyLines : null}
-        <PlaceLinks
-          detail={detail}
-          links={scene.links}
-          rootOfSeat={id => scene.byId.get(id)?.rootId ?? id}
-          sparks={awake && !calm ? LIVE_LINKS : 0}
-          spots={labels.links}
-          world={scene.world}
-        />
-        {detail === "far"
-          ? shown.map(({ place }) => <RestBadge key={place.plan.computerId} place={place} />)
-          : null}
-        <SeatNames
-          detail={detail}
-          focused={focused}
-          labels={labels}
-          overId={overId}
-          seats={seats}
-          selectedSeatId={selectedSeatId}
-        />
-        <PlaceNames
-          detail={detail}
-          labels={labels}
-          onComputerAction={onComputerAction}
-          onOpenPlace={onOpenPlace}
-          shown={shown}
-          snapshot={snapshot}
-        />
-        <Questions
-          focused={focused}
-          labels={labels}
-          overId={overId}
-          renderQuestion={renderQuestion}
-          seats={seats}
+          zoom={zoom}
         />
       </div>
       <AttentionLive snapshot={snapshot} />

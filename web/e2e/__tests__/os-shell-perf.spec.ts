@@ -373,8 +373,8 @@ test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", 
     body: JSON.stringify(measured, null, 2),
     contentType: "application/json",
   });
-  // The budgets are for the reference machine: the map opens in less than 3 seconds, and no frame
-  // of the pan is longer than 50 ms. A shared runner only records the numbers.
+  // The performance census applies the budgets to the median of five executions: 3 seconds to open
+  // the map, and 50 ms for the longest frame of the pan (`magefiles/gotest_census_perf.go`).
   expect(openMs).toBeGreaterThan(0);
   expect(await poseOf()).not.toBe(before);
 });

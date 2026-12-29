@@ -398,6 +398,26 @@ describe("TerminalJournalPanel", () => {
     );
   });
 
+  it("Should keep the computer of a remote agent after its terminal closes", () => {
+    const entry = {
+      ...JOURNAL_FIXTURES[0]!,
+      command_id: "cmd-closed",
+      terminal_id: null,
+      actor: {
+        kind: "remote_agent" as const,
+        id: "release-lead",
+        computer_id: "cmp_studio",
+        computer_name: "Mac Studio",
+      },
+    };
+    renderPanel({ entries: [entry], terminals: [] });
+    expect(
+      within(screen.getByTestId("terminal-journal-row-cmd-closed")).getByText(
+        "release-lead on Mac Studio"
+      )
+    ).toBeInTheDocument();
+  });
+
   it("Should keep the table and footer visible when replay is shown inside the journal", () => {
     renderPanel({
       replay: <div data-testid="terminal-journal-replay-slot">replay</div>,

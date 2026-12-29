@@ -43,6 +43,7 @@ import { SessionSentCard, type SessionSentCardProps } from "../session-sent-card
 import { sessionPartyMark } from "../session-message-party";
 import { useSessionLabel } from "../use-session-label";
 import { useSessionMessageOpen } from "../use-session-message-open";
+import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AgentInstancePayload } from "@/systems/agent";
 
@@ -712,6 +713,35 @@ describe("SessionMessageCard", () => {
     expect(within(device).getByTestId("session-message-no-reply")).toHaveTextContent(
       "Refactor billing on Office phone. You can't reply to it from here."
     );
+  });
+
+  it("Should show the agent of another computer with the face that it has there", () => {
+    const here = { version: 1 as const, avatar: "emoji" as const, emoji: "🏠", color: "#22a06b" };
+    const studio = { ...here, emoji: "🔍" };
+    const card = (computer: SessionMessageParty["computer"]) => (
+      <AgentIdentityCatalogContext
+        value={({ computerId }) => [
+          { name: "claude", resolved_appearance: computerId === STUDIO_ID ? studio : here },
+        ]}
+      >
+        <SessionMessageCard
+          sender={{ ...sender, computer }}
+          delivery={null}
+          replyRequested={false}
+          timestampMs={AT}
+        >
+          Hi
+        </SessionMessageCard>
+      </AgentIdentityCatalogContext>
+    );
+    const view = render(card(null), { wrapper });
+    expect(screen.getByText("🏠")).toBeInTheDocument();
+
+    view.rerender(card({ id: STUDIO_ID, name: "Mac Studio", addressed: true }));
+    expect(screen.getByText("🔍")).toBeInTheDocument();
+
+    view.rerender(card({ id: null, name: "Office phone", addressed: false }));
+    expect(screen.queryByText(/🏠|🔍/u)).toBeNull();
   });
 
   it("Should read a deleted sender plainly with no link (UT-063)", () => {

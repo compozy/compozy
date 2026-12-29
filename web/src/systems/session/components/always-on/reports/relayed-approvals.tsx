@@ -1,4 +1,4 @@
-import { isReachRequest, pendingInteractionPermission } from "@compozy/client-core";
+import { pendingInteractionPermission } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
@@ -17,8 +17,8 @@ import { inlineMessage } from "@/lib/inline-message";
 import { isSingular } from "@/lib/plural";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { profileSpriteUrl } from "@/systems/profiles";
-import { terminalPermissionDetail } from "@/systems/terminal/parts";
 
+import { usePermissionAsk } from "../../../hooks/use-permission-ask";
 import { usePermissionDock } from "../../../hooks/use-permission-dock";
 import { useRelayedAsks } from "../../../hooks/use-relayed-asks";
 import { useSession } from "../../../hooks/use-sessions";
@@ -56,7 +56,9 @@ function RelayedAsk({
   const locale = useLocale();
 
   const computerId = useCurrentComputerId();
-  const permission = pendingInteractionPermission(ask);
+  const { permission, isReach, place, terminalDetail } = usePermissionAsk(
+    pendingInteractionPermission(ask)
+  );
   const { data: session } = useSession(ask.session_id);
   const name = session?.agent_name ?? "";
   const agent = reportAgent(
@@ -71,7 +73,13 @@ function RelayedAsk({
   const [now] = useState(() => Date.now());
   const subject = ask.title ?? null;
   const canDecide = !!session || !isRemoteComputerId(computerId);
-  const { decide, decisionOptions, isResolved, isSubmitting } = usePermissionDock({
+  const {
+    decide,
+    decisionOptions,
+    isResolved,
+    isSubmitting,
+    subject: action,
+  } = usePermissionDock({
     permission,
     sessionId: ask.session_id,
     workspaceId: session ? (session.workspace_id ?? "") : workspaceId,
@@ -111,9 +119,10 @@ function RelayedAsk({
         </span>
       }
       permission={permission}
-      // The title of a reach question already leads the dock.
-      subject={isReachRequest(permission) ? null : subject}
-      terminalDetail={terminalPermissionDetail(permission.toolName, permission.toolInput)}
+      place={place}
+      // A reach question already leads with its place, so its body shows only the action.
+      subject={isReach ? action : subject}
+      terminalDetail={terminalDetail}
     />
   );
 }

@@ -94,6 +94,28 @@ describe("pendingInteractionReason", () => {
     ).toBe(title);
   });
 
+  it("Should name the place of a reach question when the daemon sends the names", () => {
+    const reach = interaction({
+      kind: "permission",
+      title: "coder wants to work in computer cmp-1 in workspace ws-2",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+      agent: "coder",
+      place: {
+        label: "computer cmp-1 in workspace ws-2",
+        computer_id: "cmp-1",
+        computer_name: "Mac Studio",
+        workspace_id: "ws-2",
+        workspace_name: "storefront",
+      },
+    });
+    expect(pendingInteractionReason(sessionWith([reach]), "en")).toBe(
+      "coder wants to work in Mac Studio · storefront"
+    );
+    expect(pendingInteractionReason(sessionWith([reach]), "pt-BR")).toBe(
+      "coder quer trabalhar em Mac Studio · storefront"
+    );
+  });
+
   it("Should leave a human pending title untouched", () => {
     expect(
       pendingInteractionReason(

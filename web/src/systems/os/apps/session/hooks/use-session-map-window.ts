@@ -8,8 +8,8 @@ import { useAllComputersSessionCatalog } from "@/systems/session/catalog";
 import { useDataScope } from "@/systems/workspace";
 
 import { useOsAppLauncher } from "../../../hooks/use-os-app-launcher";
+import { useMapStyle } from "./use-map-style";
 import { useSessionDrawerClose } from "./use-session-drawer-close";
-import { useMapStyleId } from "./use-session-map-memory";
 import { useSessionWindowRuntime } from "./use-session-window-runtime";
 
 /** What the head of the map window and its body share. The map itself loads later. */
@@ -22,7 +22,7 @@ export function useSessionMapWindow(windowId: string) {
   const launcher = useOsAppLauncher();
   const { openForAgent } = useSessionCreateActions();
   const close = useSessionDrawerClose(windowId);
-  const [styleId, setStyleId] = useMapStyleId(windowId);
+  const [styleId, setStyleId] = useMapStyle();
   const open = drawerOpen && sessionId !== null;
   return {
     sessionId,

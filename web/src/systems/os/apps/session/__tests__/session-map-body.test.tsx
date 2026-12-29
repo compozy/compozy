@@ -4,11 +4,11 @@
 // first. The map leaves the drawer open while the composer holds text. An answer goes to the
 // computer of the session, and a refusal comes back to the card. The button of a computer does what
 // its link needs. A line shows a message between two computers, and a computer without the message
-// list shows no error.
+// list shows no error. The style of the map is one preference for all windows, and a reload keeps it.
 // Owning layer: the OS session app's map window. The map itself is owned by the fleet suites, the
 // drawer gestures by `session-board-window.test.tsx`, and the read by `query-options.test.ts`.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -115,6 +115,7 @@ vi.mock("@/systems/fleet", async importOriginal => ({
   },
 }));
 
+import { MAP_STYLE_STORAGE_KEY, mapStyleStore, useMapStyle } from "../hooks/use-map-style";
 import { useSessionWindowRuntime } from "../hooks/use-session-window-runtime";
 import { SessionMapBody } from "../session-map-body";
 
@@ -463,5 +464,33 @@ describe("SessionMapBody", () => {
     const { snapshot } = mapProps();
     rerender();
     expect(mapProps().snapshot).toBe(snapshot);
+  });
+});
+
+describe("useMapStyle", () => {
+  afterEach(() => mapStyleStore.trigger.styleChosen({ styleId: "offices" }));
+
+  it("Should give one saved style to all windows, and follow another tab", async () => {
+    const one = renderHook(() => useMapStyle());
+    const other = renderHook(() => useMapStyle());
+    expect(one.result.current[0]).toBe("offices");
+
+    act(() => one.result.current[1]("city"));
+    expect(other.result.current[0]).toBe("city");
+    const saved = localStorage.getItem(MAP_STYLE_STORAGE_KEY) ?? "";
+    expect(saved).toContain("city");
+
+    const savedElsewhere = (styleId: string) => {
+      localStorage.setItem(MAP_STYLE_STORAGE_KEY, saved.replace("city", styleId));
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: MAP_STYLE_STORAGE_KEY }));
+      });
+    };
+    savedElsewhere("islands");
+    await waitFor(() => expect(other.result.current[0]).toBe("islands"));
+
+    // A style that this version does not have changes nothing.
+    savedElsewhere("a-later-style");
+    expect(other.result.current[0]).toBe("islands");
   });
 });

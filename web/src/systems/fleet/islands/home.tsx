@@ -1,5 +1,6 @@
 /** The home of an always-on agent: a cabin at the back of a wooden deck. The agent stands on the deck. */
 import type { FleetSession, SeatArtProps } from "../contract";
+import { ownerIdOf } from "../layout/ids";
 import { homeUrl, type HomeName } from "./art";
 import type { Point } from "./geometry";
 import { BOX, FEET, SCALE } from "./home-reach";
@@ -49,7 +50,8 @@ const FAR = {
   eave: outline([62, 27], [31, 54], [36, 58], [64, 34]),
 };
 
-const homeOf = ({ id }: FleetSession) => pick(HOMES, id, "home", HOME_SALT);
+/** The agent gives the id, so its home stays the same when it gets another session. */
+const homeOf = (session: FleetSession) => pick(HOMES, ownerIdOf(session), "home", HOME_SALT);
 
 function Smoke({ at }: { at: Point }) {
   return <path className="is-smoke" d={`M${at.x} ${at.y}c-7-6 6-10 1-17s6-9 2-15`} />;

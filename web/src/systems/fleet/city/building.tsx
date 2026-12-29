@@ -1,5 +1,6 @@
 /** The building under one character: its roof is the seat. */
 import type { SeatArtProps } from "../contract";
+import { ownerIdOf } from "../layout/ids";
 import { drawnPlan, type DrawnPlan } from "./drawn-plan";
 import { project } from "./geometry";
 import { HomeBack } from "./home";
@@ -15,7 +16,9 @@ export function BuildingBack({ plan, seat, session, detail }: SeatArtProps) {
   const far = detail === "far";
   if (seat.home) {
     const dark = session.alwaysOn?.pausedReason !== undefined || session.state === "asleep";
-    return <HomeBack far={far} id={session.id} tone={dark ? "night" : buildingTone(session)} />;
+    return (
+      <HomeBack far={far} id={ownerIdOf(session)} tone={dark ? "night" : buildingTone(session)} />
+    );
   }
   return (
     <SquareBack

@@ -1,12 +1,8 @@
-import type { Page, Route } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import type { ComputerListResponse } from "@/systems/computers/types";
-import type {
-  SessionCatalogPageResponse,
-  SessionMessageItem,
-  SessionPayload,
-} from "@/systems/session/types";
+import type { SessionMessageItem, SessionPayload } from "@/systems/session/types";
 
+import { linkedComputer, serveLinkedComputers } from "./linked-computers";
 import type { BrowserRuntime } from "./runtime";
 
 /**
@@ -19,7 +15,6 @@ export const EXTREME_SESSIONS = REMOTE_SESSIONS.reduce((sum, count) => sum + cou
 
 const FAMILY = 8;
 const MESSAGES_PER_COMPUTER = 3;
-const PAGE_ROWS = 100;
 const DEVICES = ["mac-studio", "macbook", "pc-tower", "mac-mini", "server", "cloud"] as const;
 
 const computerIdOf = (index: number) => `cmp_perf_${index}`;
@@ -71,90 +66,23 @@ function messagesOf(computer: number, template: SessionPayload): SessionMessageI
   }));
 }
 
-function pageOf(
-  query: URLSearchParams,
-  rows: readonly SessionPayload[]
-): SessionCatalogPageResponse {
-  const columns = new Set(query.getAll("board_column"));
-  const found =
-    columns.size === 0 ? rows : rows.filter(({ board_column: column }) => columns.has(column));
-  const start = Number(query.get("cursor") ?? 0);
-  const end = Math.min(found.length, start + Number(query.get("limit") ?? PAGE_ROWS));
-  const hasMore = end < found.length;
-  return {
-    sessions: found.slice(start, end),
-    ancestors: [],
-    page: {
-      limit: PAGE_ROWS,
-      has_more: hasMore,
-      total: found.length,
-      ...(hasMore ? { next_cursor: String(end) } : {}),
-    },
-  };
-}
-
-async function computersWith(route: Route): Promise<ComputerListResponse> {
-  const response = await route.fetch();
-  const list = (await response.json()) as ComputerListResponse;
-  const computers = REMOTE_SESSIONS.map((_, index): ComputerListResponse["computers"][number] => ({
-    id: computerIdOf(index),
-    account_id: "acct_perf",
-    name: `Computer ${index + 1}`,
-    platform: "darwin_arm64",
-    device_kind: DEVICES[index % DEVICES.length],
-    version: "0.8.0",
-    protocol: { min: 1, max: 1 },
-    status: "connected",
-    enabled: true,
-    plan_state: "ok",
-    load_balancing_weight: 50,
-    routes: [],
-    route_in_use: null,
-    scopes: ["sessions:operate"],
-    diagnosis: null,
-    added_at: "2026-12-01T09:00:00Z",
-    last_connected_at: "2026-12-28T09:00:00Z",
-  }));
-  return { ...list, computers };
-}
-
-/**
- * Adds nine linked computers in front of the daemon. This page gets their sessions, their messages
- * and silent event streams from here. Each other read of them gets the answer of this daemon.
- */
+/** Serves the scenario to this page: nine linked computers beside this one. */
 export async function serveExtremeMap(
   page: Page,
   runtime: BrowserRuntime,
   template: SessionPayload
 ): Promise<void> {
-  const rows = REMOTE_SESSIONS.map((count, index) => sessionsOf(index, count, template));
-  await page.route(
-    url => url.pathname === "/api/computers",
-    async route => route.fulfill({ json: await computersWith(route) })
-  );
-  // An open stream without events: the page then does not poll during the measurement.
-  await page.routeWebSocket(
-    url => url.pathname.startsWith("/c/cmp_perf_"),
-    () => {}
-  );
-  await page.route(
-    url => url.pathname.startsWith("/c/cmp_perf_"),
-    async route => {
-      const url = new URL(route.request().url());
-      const [, id = "", path = ""] = /^\/c\/cmp_perf_(\d+)(\/.*)$/u.exec(url.pathname) ?? [];
-      const computer = Number(id);
-      switch (path) {
-        case "/api/sessions":
-          return route.fulfill({ json: pageOf(url.searchParams, rows[computer] ?? []) });
-        case "/api/sessions/messages":
-          return route.fulfill({
-            json: { messages: messagesOf(computer, template), next_cursor: "" },
-          });
-        default:
-          return route.fulfill({
-            response: await route.fetch({ url: runtime.url(path + url.search) }),
-          });
-      }
-    }
+  await serveLinkedComputers(
+    page,
+    runtime,
+    REMOTE_SESSIONS.map((count, index) => ({
+      computer: linkedComputer({
+        id: computerIdOf(index),
+        name: `Computer ${index + 1}`,
+        device_kind: DEVICES[index % DEVICES.length],
+      }),
+      sessions: sessionsOf(index, count, template),
+      messages: () => messagesOf(index, template),
+    }))
   );
 }

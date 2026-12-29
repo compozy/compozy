@@ -131,6 +131,29 @@ describe("RequestCard", () => {
     );
   });
 
+  it("Should name the project and the computer before the reach details arrive", async () => {
+    const { interaction } = fixtureRequests.reach;
+    const asked = {
+      ...interaction,
+      agent: "claude",
+      place: {
+        label: "computer cmp_studio in workspace ws_storefront",
+        computer_id: "cmp_studio",
+        computer_name: "Mac Studio",
+        workspace_id: "ws_storefront",
+        workspace_name: "storefront",
+      },
+      action: { command: "git", args: ["log", "--oneline"] },
+    };
+    await render(<RequestCard entry={storyEntry({ interaction: asked })} />);
+    expect(
+      screen.getByText("claude wants to work in computer Mac Studio · project storefront")
+    ).toBeOnTheScreen();
+    expect(screen.getByText("git log --oneline")).toBeOnTheScreen();
+    // The computer removed private fields from this row.
+    expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
+  });
+
   it("Should say that the rejection of a place lasts for the session", async () => {
     const entry = storyEntry(fixtureRequests.reach, answeredHere("reject-always"));
     await render(<RequestCard entry={entry} />);

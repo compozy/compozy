@@ -5,7 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, localeFormatter } from "@compozy/ui";
 import { AgentHead, type CharacterId, type CharacterLook } from "@compozy/ui/agent-looks";
 import { Dices } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { isSingular } from "@/lib/plural";
 import { profileSpriteUrl } from "@/systems/profiles";
@@ -172,7 +172,7 @@ export function HeadPart({ look, onLook, name, inUse }: HeadPartProps) {
   const locale = useLocale();
   const style = styleOf(look);
   /** The last look of each style, so a visit to another style loses nothing. */
-  const [last, setLast] = useState<Partial<Record<LookStyle, AgentAvatarAppearance>>>({});
+  const last = useRef<Partial<Record<LookStyle, AgentAvatarAppearance>>>({});
   const [own] = useState(() => {
     const head = headOnly(look);
     return head.avatar === "generated" ? head : null;
@@ -196,8 +196,8 @@ export function HeadPart({ look, onLook, name, inUse }: HeadPartProps) {
         }))}
         onPick={next => {
           if (next === style) return;
-          setLast({ ...last, [style]: look });
-          const kept = last[next] ?? (next === "blobs" ? own : null);
+          last.current[style] = look;
+          const kept = last.current[next] ?? (next === "blobs" ? own : null);
           onLook(kept ?? firstOf(next, look, name));
         }}
         title={m.agent_looks_chooser_style({}, { locale })}
