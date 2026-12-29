@@ -3,7 +3,13 @@ package mcp
 import (
 	"context"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
+
+type hostedToolsReport struct {
+	cancel context.CancelFunc
+}
 
 const (
 	defaultHostedToolsLossGrace     = 2 * time.Second
@@ -28,10 +34,26 @@ func (launch *hostedLaunchRecord) stopToolsWatch() {
 }
 
 func (launch *hostedLaunchRecord) cancelToolsReport() {
-	if launch.stopToolsReport != nil {
-		launch.stopToolsReport()
-		launch.stopToolsReport = nil
+	if launch.toolsReport != nil {
+		launch.toolsReport.cancel()
+		launch.toolsReport = nil
 	}
+}
+
+func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.toolsReportTimeout)
+	report := &hostedToolsReport{cancel: cancel}
+	launch.toolsReport = report
+	// Hold the launch lock only during the durable commit. Recovery cannot invalidate an authorized commit.
+	ctx = store.ContextWithMutationCommitGuard(ctx, func(context.Context) (func(), error) {
+		s.mu.Lock()
+		if s.launches[launch.sessionID] != launch || launch.toolsReport != report {
+			s.mu.Unlock()
+			return nil, context.Canceled
+		}
+		return s.mu.Unlock, nil
+	})
+	return ctx, cancel
 }
 
 func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
@@ -62,8 +84,7 @@ func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
 	var cancel context.CancelFunc
 	if lost {
 		launch.toolsWatch = nil
-		reportCtx, cancel = context.WithTimeout(context.Background(), s.toolsReportTimeout)
-		launch.stopToolsReport = cancel
+		reportCtx, cancel = s.beginToolsReportLocked(launch)
 	} else {
 		launch.toolsWatch.Reset(s.toolsLossGrace)
 	}

@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -302,7 +304,10 @@ func TestHostedToolsLoss(t *testing.T) {
 				}
 				report := <-started
 				if replaceLaunch {
-					if _, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: request.SessionID}); err != nil {
+					if _, err := service.Launch(
+						t.Context(),
+						HostedLaunchRequest{SessionID: request.SessionID},
+					); err != nil {
 						t.Fatal(err)
 					}
 				} else {
@@ -314,6 +319,110 @@ func TestHostedToolsLoss(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// Invariant: a loss marker cannot commit after recovery or launch replacement.
+// Owner: hosted tool loss reporting; store.ExecuteWrite exercises the transcript commit guard.
+func TestHostedToolsLossCommit(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"no change", "recovery", "replacement"} {
+		t.Run("Should fence a loss report during "+change, func(t *testing.T) {
+			t.Parallel()
+			service, request, first, second := newHostedHandoffFixture(t)
+			service.bindNonceTTL = time.Minute
+			old := bindHostedHandoff(t, service, request, first)
+			serveHostedHandoff(t, service, old, first, "old-catalog")
+			if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
+				t.Fatal(err)
+			}
+
+			db := openHostedLossTestDB(t)
+			service.mu.Lock()
+			report, cancel := service.beginToolsReportLocked(service.launches[request.SessionID])
+			service.mu.Unlock()
+			t.Cleanup(cancel)
+			atCommit, proceed := make(chan struct{}), make(chan struct{})
+			// Ignore cancellation here to exercise the guard that serializes the actual commit.
+			commitCtx := store.ContextWithMutationCommitFence(
+				context.WithoutCancel(report),
+				func(context.Context) error {
+					close(atCommit)
+					<-proceed
+					return nil
+				},
+			)
+			result := make(chan error, 1)
+			go func() {
+				result <- store.ExecuteWrite(commitCtx, db, func(ctx context.Context, tx *store.WriteTx) error {
+					_, err := tx.ExecContext(ctx, `INSERT INTO notices VALUES ('tools unavailable')`)
+					return err
+				})
+			}()
+			select {
+			case <-atCommit:
+			case err := <-result:
+				t.Fatalf("write ended before the commit boundary: %v", err)
+			}
+			applyHostedLossTestChange(t, service, request, second, change, proceed)
+			err := <-result
+			want := 1
+			if change == "no change" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				want = 0
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("obsolete write = %v, want canceled", err)
+				}
+			}
+			var count int
+			if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM notices`).
+				Scan(&count); err != nil ||
+				count != want {
+				t.Fatalf("durable notices = %d, error %v, want %d", count, err, want)
+			}
+		})
+	}
+}
+
+func openHostedLossTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE notices (summary TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func applyHostedLossTestChange(
+	t *testing.T,
+	service *HostedService,
+	request HostedBindRequest,
+	peer PeerInfo,
+	change string,
+	proceed chan<- struct{},
+) {
+	t.Helper()
+	defer close(proceed)
+	switch change {
+	case "recovery":
+		fresh := bindHostedHandoff(t, service, request, peer)
+		serveHostedHandoff(t, service, fresh, peer, "new-catalog")
+	case "replacement":
+		if _, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: request.SessionID}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
