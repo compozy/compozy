@@ -7,9 +7,25 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
+
+// ErrActQuietWindow keeps a waiting receipt until the next permitted window.
+var ErrActQuietWindow = errors.New("automation: quiet window")
+
+func actRefusalStatus(err error) RunStatus {
+	switch {
+	case errors.Is(err, agentinstance.ErrPaused), errors.Is(err, agentinstance.ErrStarting),
+		errors.Is(err, store.ErrDailyBudgetTurnBlocked), errors.Is(err, store.ErrDailyBudgetRecoveryPending),
+		errors.Is(err, ErrActQuietWindow), errors.Is(err, ErrRunReservationConflict),
+		errors.Is(err, ErrJobExpired), errors.Is(err, errActScheduleChanged):
+		return RunCancelled
+	default:
+		return RunFailed
+	}
+}
 
 // ActRuntime binds a schedule to a specific instance lineage and synthetic turn.
 type ActRuntime interface {
@@ -78,7 +94,7 @@ func (d *Dispatcher) dispatchAct(ctx context.Context, req DispatchRequest, run *
 	}
 	sessionID, mainID, err := d.act.SelectActSession(ctx, job, run.ID)
 	if err != nil {
-		return d.finishRun(ctx, run, RunFailed, err)
+		return d.finishRun(ctx, run, actRefusalStatus(err), err)
 	}
 	run.SessionID = sessionID
 	run.Metadata["act_main_session"] = mainID
@@ -97,7 +113,7 @@ func (d *Dispatcher) dispatchAct(ctx context.Context, req DispatchRequest, run *
 		defer cancel()
 		childErr := d.act.EndAct(cleanup, *run)
 		delete(run.Metadata, "act_prompt")
-		return d.finishRun(cleanup, run, RunFailed, errors.Join(err, readErr, childErr))
+		return d.finishRun(cleanup, run, actRefusalStatus(err), errors.Join(err, readErr, childErr))
 	}
 	run.Status = RunRunning
 	updated, err := d.enqueueAct(ctx, repo, *run)

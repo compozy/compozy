@@ -1114,6 +1114,29 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain the same receipt through a temporary admission block", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		ctx := t.Context()
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return ErrActDeferred })
+		entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.Status != store.SessionInputQueueStatusQueued || row.ID != entry.ID {
+			t.Fatalf("waiting entry=%+v, error=%v", row, err)
+		}
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		h.manager.RetryDeferredActs()
+		waitForCondition(t, "Act delivery after the gate opens", func() bool {
+			state, turnID, err := h.manager.AutomationActReceipt(ctx, sess.ID, "run")
+			return err == nil && state == receiptDone && turnID == entry.TurnID
+		})
+	})
 	t.Run("Should reject a run denied at dispatch before the provider receives it", func(t *testing.T) {
 		t.Parallel()
 		h, sess, db := newActQueueHarness(t)

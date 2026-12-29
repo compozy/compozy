@@ -2,6 +2,9 @@ package session
 
 import (
 	"context"
+	"errors"
+
+	"github.com/compozy/compozy/internal/acp"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -49,4 +52,53 @@ func (m *Manager) CheckActBudget(ctx context.Context, id string) error {
 		}
 	}
 	return err
+}
+
+// ErrActDeferred preserves a receipt while the admission check cannot permit work.
+var ErrActDeferred = errors.New("session: Act admission deferred")
+
+func (m *Manager) deferActInput(s *Session, target string, entry *queuedInput, cause error) bool {
+	if queuedSyntheticKind(entry.syntheticPrompt) != acp.PromptSyntheticKindAutomationAct ||
+		(!errors.Is(cause, ErrActDeferred) && !errors.Is(cause, store.ErrDailyBudgetTurnBlocked) &&
+			!errors.Is(cause, store.ErrDailyBudgetRecoveryPending)) {
+		return false
+	}
+	if m.releaseQueuedInput(s, target, entry.id, entry.attemptCount) {
+		m.deferredActSessions.Store(target, true)
+	}
+	return true
+}
+
+func (m *Manager) RetryDeferredActs() {
+	m.deferredActSessions.Range(func(key, _ any) bool {
+		if id, ok := key.(string); ok {
+			m.deferredActSessions.Delete(id)
+			m.startNextQueuedInputPrompt(id)
+		}
+		return true
+	})
+}
+
+func (m *Manager) ResumeQueuedAct(ctx context.Context, sessionID, runID string) error {
+	repo, ok := m.inputQueueStore.(automationActStore)
+	if !ok {
+		return ErrActDeferred
+	}
+	entry, err := repo.AutomationActInput(ctx, runID)
+	if err != nil || entry.SessionID != sessionID || entry.Status != store.SessionInputQueueStatusQueued {
+		return err
+	}
+	info, err := m.Status(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if info.State == StateStopped {
+		if info.StopReason != store.StopShutdown {
+			return ErrSessionNotActive
+		}
+		_, err = m.Resume(ctx, sessionID)
+		return err
+	}
+	m.startNextQueuedInputPromptWithContext(ctx, sessionID)
+	return nil
 }

@@ -344,6 +344,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)
+	if m.deferActInput(session, target, &entry, cause) {
+		return
+	}
 	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
 	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
 	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {

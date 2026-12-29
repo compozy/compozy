@@ -63,7 +63,18 @@ func (m *Manager) recoverActReceipt(ctx context.Context, run Run) (bool, error) 
 		return false, err
 	}
 	switch state {
+	case "skipped":
+		return false, m.finishAct(ctx, run, RunCancelled, "restart_skipped", nil)
 	case "queued":
+		if runtime, ok := m.dispatcher.act.(interface {
+			ResumeQueuedAct(context.Context, string, string) error
+		}); ok {
+			err := runtime.ResumeQueuedAct(ctx, run.SessionID, run.ID)
+			if errors.Is(err, session.ErrSessionNotActive) {
+				return false, m.finishAct(ctx, run, RunCancelled, err.Error(), nil)
+			}
+			return false, err
+		}
 		return false, nil
 	case "done":
 		if turn == "" {
@@ -110,7 +121,10 @@ func (m *Manager) resumeActDispatch(ctx context.Context, repo actStore, job Job,
 	var err error
 	if run.SessionID != "" {
 		if err := m.dispatcher.act.AdmitAct(ctx, job, run); err != nil {
-			return m.finishAct(ctx, run, RunFailed, err.Error(), nil)
+			if retryActAdmission(err) {
+				return err
+			}
+			return m.finishAct(ctx, run, actRefusalStatus(err), err.Error(), nil)
 		}
 		_, err = m.dispatcher.enqueueAct(ctx, repo, run)
 	} else {
@@ -149,10 +163,20 @@ func (m *Manager) actJob(ctx context.Context, run Run) (Job, error) {
 	return job, nil
 }
 
+func retryActAdmission(err error) bool {
+	return !errors.Is(err, ErrJobNotFound) && !errors.Is(err, ErrJobExpired) &&
+		!errors.Is(err, errActScheduleChanged) && !errors.Is(err, ErrTriggerTargetInstanceNotFound) &&
+		!errors.Is(err, agentinstance.ErrForbidden) && !errors.Is(err, agentinstance.ErrScopeMismatch) &&
+		!errors.Is(err, session.ErrSessionNotFound) && !errors.Is(err, store.ErrSessionNotFound)
+}
+
 func (m *Manager) AdmitActTurn(ctx context.Context, sessionID, runID string) error {
 	run, err := m.store.GetRun(ctx, runID)
 	if err != nil {
-		return err
+		if errors.Is(err, ErrRunNotFound) {
+			return err
+		}
+		return errors.Join(session.ErrActDeferred, err)
 	}
 	if !isActRun(run) || run.Status != RunRunning || run.SessionID != sessionID || run.QueueSessionID != sessionID ||
 		run.QueueMessageID != "job:"+runID {
@@ -162,8 +186,11 @@ func (m *Manager) AdmitActTurn(ctx context.Context, sessionID, runID string) err
 	if err == nil {
 		err = m.dispatcher.act.AdmitAct(ctx, job, run)
 	}
+	if err != nil && retryActAdmission(err) {
+		return errors.Join(session.ErrActDeferred, err)
+	}
 	if err != nil && ctx.Err() == nil {
-		return errors.Join(err, m.finishAct(ctx, run, RunFailed, err.Error(), nil))
+		return errors.Join(err, m.finishAct(ctx, run, actRefusalStatus(err), err.Error(), nil))
 	}
 	return err
 }

@@ -284,12 +284,13 @@ type actTestRuntime struct {
 	deliveries int
 	stops      int
 	admission  error
+	selection  error
 }
 
 var _ ActRuntime = (*actTestRuntime)(nil)
 
 func (r *actTestRuntime) SelectActSession(context.Context, Job, string) (string, string, error) {
-	return "child", "main", nil
+	return "child", "main", r.selection
 }
 func (r *actTestRuntime) AdmitAct(context.Context, Job, Run) error { return r.admission }
 
@@ -317,18 +318,54 @@ func (r *actTestRuntime) EndAct(context.Context, Run) error { r.stops++; return 
 
 func TestDispatcherIntegrationActRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should leave the schedule enabled after five gated occurrences", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openAutomationIntegrationDB(t, ctx)
+		job := testJob(AutomationScopeGlobal, "gated", "")
+		job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+		job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+		job.FailureLimit = 5
+		job, err := db.CreateJob(ctx, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatcher := newTestDispatcher(t, newRecordingSessionCreator(), db)
+		manager := &Manager{dispatcher: dispatcher, store: db, now: dispatcher.now, logger: dispatcher.logger}
+		runtime := &actTestRuntime{db: db}
+		manager.BindActRuntime(runtime)
+		for _, gate := range []error{agentinstance.ErrPaused, store.ErrDailyBudgetTurnBlocked,
+			ErrActQuietWindow, agentinstance.ErrStarting, store.ErrDailyBudgetRecoveryPending} {
+			runtime.selection = gate
+			run, err := dispatcher.Dispatch(ctx, DispatchRequest{Job: &job, Kind: DispatchKindSchedule})
+			if !errors.Is(err, gate) || run == nil || run.Status != RunCancelled || run.Error != gate.Error() {
+				t.Fatalf("gate=%v run=%+v err=%v", gate, run, err)
+			}
+			if err := manager.applyFailureLimit(ctx, run.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		enabled, err := db.GetJob(ctx, job.ID)
+		if err != nil || !enabled.Enabled || runtime.deliveries != 0 {
+			t.Fatalf("job=%+v deliveries=%d err=%v", enabled, runtime.deliveries, err)
+		}
+	})
 	t.Run("Should recover independent schedules after one receipt or turn read fails", testIndependentActRecovery)
 	for _, tc := range []struct {
 		name           string
 		beforeQueue    bool
 		deny           error
+		wait           bool
 		bootSettlement bool
 	}{
 		{name: "Should resume the original reservation before the queue receipt", beforeQueue: true},
 		{name: "Should retain the waiting prompt until its own turn ends"},
 		{name: "Should settle a sent prompt from its durable result on restart", bootSettlement: true},
-		{name: "Should preserve a pause reason at delivery", deny: agentinstance.ErrPaused},
-		{name: "Should preserve a budget refusal at delivery", deny: store.ErrDailyBudgetTurnBlocked},
+		{name: "Should preserve a pause reason at delivery", deny: agentinstance.ErrPaused, wait: true},
+		{name: "Should preserve a budget refusal at delivery", deny: store.ErrDailyBudgetTurnBlocked, wait: true},
+		{name: "Should wait until quiet hours end", deny: ErrActQuietWindow, wait: true},
+		{name: "Should retry a temporary store error", deny: errors.New("read busy"), wait: true},
+		{name: "Should record a permanent refusal", deny: agentinstance.ErrForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -384,7 +421,18 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 				if err := manager.AdmitActTurn(ctx, "child", run.ID); !errors.Is(err, tc.deny) {
 					t.Fatalf("admission=%v", err)
 				}
-				if tc.deny == nil {
+				if tc.wait {
+					waiting, readErr := manager.GetRun(ctx, run.ID)
+					if readErr != nil || waiting.Status != RunRunning || waiting.TurnID != current.TurnID ||
+						waiting.QueueMessageID != current.QueueMessageID || runtime.stops != 0 {
+						t.Fatalf("lost receipt: %+v err=%v", waiting, readErr)
+					}
+					runtime.admission = nil
+					if err := manager.AdmitActTurn(ctx, "child", run.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.deny == nil || tc.wait {
 					if err := db.AppendActCall(ctx, current, agentinstance.CheckInToolCall{
 						ToolID: "file_edit", Decision: "allowed", Outcome: "ok", Access: "write",
 					}); err != nil {
@@ -417,7 +465,7 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 			if err != nil || len(runs) != 1 || runs[0].EndedAt == nil || runtime.stops != 1 {
 				t.Fatalf("runs=%+v stops=%d err=%v", runs, runtime.stops, err)
 			}
-			if tc.deny != nil {
+			if tc.deny != nil && !tc.wait {
 				if runs[0].Status != RunFailed || runs[0].Error != tc.deny.Error() {
 					t.Fatalf("refusal=%+v", runs[0])
 				}

@@ -46,7 +46,7 @@ func (m *Manager) admitAutomationAct(ctx context.Context, req *promptRequest) er
 	}
 	owner, err := repo.AutomationActInput(ctx, meta.WakeEventID)
 	if err != nil {
-		return err
+		return errors.Join(ErrActDeferred, err)
 	}
 	if owner.ID != req.queueEntryID || owner.TurnID != req.turnID || owner.SessionID != req.target ||
 		owner.Status != store.SessionInputQueueStatusDispatching {
@@ -170,9 +170,10 @@ func (m *Manager) AutomationActReceipt(ctx context.Context, sessionID, runID str
 			if err != nil {
 				return "", "", err
 			}
-			if !skipped {
-				return receiptQueued, entry.TurnID, nil
+			if skipped {
+				return "skipped", entry.TurnID, nil
 			}
+			return receiptQueued, entry.TurnID, nil
 		}
 	}
 	return state, entry.TurnID, nil

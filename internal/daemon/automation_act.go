@@ -92,7 +92,7 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 		return nil, err
 	}
 	if target.Gate != "" {
-		return nil, errors.New(target.Gate)
+		return nil, fmt.Errorf("%w: %s", agentinstance.ErrForbidden, target.Gate)
 	}
 	if job.RespectsQuietWindow() {
 		allowed, reason, err := target.Policy.Preferences.AllowsAtDetailed(r.now())
@@ -100,7 +100,7 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 			return nil, err
 		}
 		if !allowed {
-			return nil, errors.New(reason)
+			return nil, fmt.Errorf("%w: %s", automation.ErrActQuietWindow, reason)
 		}
 	}
 	info, err := r.Status(ctx, instance.MainSessionID)
@@ -223,6 +223,9 @@ func (r *automationActRuntime) EndAct(ctx context.Context, run automation.Run) e
 func (s *bootState) recoverActRuns(ctx context.Context) error {
 	if !s.approvalWakesEnabled.Load() {
 		return nil
+	}
+	if sessions, ok := s.sessions.(*session.Manager); ok {
+		sessions.RetryDeferredActs()
 	}
 	if recovery, ok := s.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
 		return recovery.RecoverActRuns(ctx)
