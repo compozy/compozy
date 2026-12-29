@@ -36,7 +36,7 @@ func TestForwardedOperationReadTool(t *testing.T) {
 	t.Parallel()
 	local, remote := validDescriptor(), validDescriptor()
 	remote.ID = "compozy__remote_read"
-	remote.ToolExecutionMetadata.ComputerMode = ComputerModeSource
+	remote.ComputerMode = ComputerModeSource
 	registry := operationReadRegistry{views: []ToolView{{Descriptor: local}, {Descriptor: remote}}}
 	for i := range registry.views {
 		registry.views[i].Decision.Callable = true

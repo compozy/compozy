@@ -120,18 +120,22 @@ func (m *Manager) recoverApprovalWake(ctx context.Context, repo approvalWakeStor
 	if wake.Paused {
 		return nil
 	}
-	if _, ok := m.Get(wake.Target); !ok {
-		info, err := m.Status(ctx, wake.Target)
+	return m.startApprovalWakeTarget(ctx, wake.Target)
+}
+
+func (m *Manager) startApprovalWakeTarget(ctx context.Context, target string) error {
+	if _, ok := m.Get(target); !ok {
+		info, err := m.Status(ctx, target)
 		if err != nil {
 			return err
 		}
 		if info != nil && info.State == StateStopped && info.StopReason == store.StopShutdown {
-			if err := m.ResumeIdleSessionAfterRestart(ctx, wake.Target); err != nil {
+			if err := m.ResumeIdleSessionAfterRestart(ctx, target); err != nil {
 				return err
 			}
 		}
 	}
-	m.startNextQueuedInputPromptWithContext(ctx, wake.Target)
+	m.startNextQueuedInputPromptWithContext(ctx, target)
 	return nil
 }
 

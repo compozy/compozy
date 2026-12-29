@@ -69,6 +69,10 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	if result.Outcome == store.ReplyOutcomeFailed && ledger.decodeErr == nil {
 		result.ProviderRefused = providerRefusedBeforeWork(events)
 	}
+	return assembleReplyTurn(events, result)
+}
+
+func assembleReplyTurn(events []store.SessionEvent, result TurnResult) (TurnResult, error) {
 	messages, err := transcript.Assemble(events)
 	if err != nil {
 		return result, err

@@ -24,13 +24,14 @@ type scheduledRequests struct {
 func (*scheduledRequests) PruneReminderHistory(context.Context, time.Time) error { return nil }
 
 func (q *scheduledRequests) open(id string, at time.Time) {
+	member := store.ReminderMember{
+		Kind: "question", ProfileID: store.DefaultProfileID, SessionID: pushSession, RequestID: id,
+	}
 	for step, delay := range []time.Duration{0, 15 * time.Minute, 4 * time.Hour} {
 		q.rows = append(q.rows, store.RequestReminder{
-			ReminderMember: store.ReminderMember{
-				Kind: "question", ProfileID: store.DefaultProfileID, SessionID: pushSession, RequestID: id,
-			},
-			DueAt: at.Add(delay),
-			Step:  step,
+			ReminderMember: member,
+			DueAt:          at.Add(delay),
+			Step:           step,
 		})
 	}
 }
