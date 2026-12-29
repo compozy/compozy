@@ -53,47 +53,12 @@ export function CompactProposalRow({
       ref={visible}
       data-testid={`companion-proposal-${item.id}`}
     >
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
-          <span className="tabular-nums">
-            {formatRelativeClock(item.createdAt, at.getTime(), locale) ||
-              m.session_background_recent({}, { locale })}
-          </span>
-          {item.body ? (
-            <button
-              aria-expanded={expanded}
-              className="ml-auto cursor-pointer text-eyebrow text-subtle hover:text-fg"
-              onClick={() => setExpanded(!expanded)}
-              type="button"
-            >
-              {expanded
-                ? m.session_background_hide({}, { locale })
-                : m.session_background_details({}, { locale })}
-            </button>
-          ) : null}
-        </div>
-        <h4 className="truncate text-small-body font-medium text-fg-strong">{item.title}</h4>
-        {item.fact ? <p className="text-small-body text-muted-foreground">{item.fact}</p> : null}
-        {item.sourceURL ? (
-          <PillLink
-            className="max-w-full self-start"
-            render={<a href={item.sourceURL} rel="noreferrer" target="_blank" />}
-            tone="neutral"
-          >
-            <span className="truncate">
-              {item.source || m.session_background_open({}, { locale })}
-            </span>
-          </PillLink>
-        ) : item.source ? (
-          <span className="truncate text-eyebrow text-subtle">{item.source}</span>
-        ) : null}
-        {expanded && item.body ? (
-          <p className="text-small-body text-muted-foreground">{item.body}</p>
-        ) : null}
-        {item.autoAcceptNote ? (
-          <span className="text-eyebrow text-warning">{item.autoAcceptNote}</span>
-        ) : null}
-      </div>
+      <ProposalDetails
+        at={at}
+        expanded={expanded}
+        item={item}
+        onToggle={() => setExpanded(!expanded)}
+      />
 
       {item.picksTracked ? (
         readOnly ? null : (
@@ -110,6 +75,70 @@ export function CompactProposalRow({
         </div>
       )}
     </div>
+  );
+}
+
+function ProposalDetails({
+  item,
+  at,
+  expanded,
+  onToggle,
+}: {
+  item: CompanionProposalItem;
+  at: Date;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const locale = useLocale();
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
+        <span className="tabular-nums">
+          {formatRelativeClock(item.createdAt, at.getTime(), locale) ||
+            m.session_background_recent({}, { locale })}
+        </span>
+        {item.body ? (
+          <button
+            aria-expanded={expanded}
+            className="ml-auto cursor-pointer text-eyebrow text-subtle hover:text-fg"
+            onClick={onToggle}
+            type="button"
+          >
+            {expanded
+              ? m.session_background_hide({}, { locale })
+              : m.session_background_details({}, { locale })}
+          </button>
+        ) : null}
+      </div>
+      <h4 className="truncate text-small-body font-medium text-fg-strong">{item.title}</h4>
+      {item.fact ? <p className="text-small-body text-muted-foreground">{item.fact}</p> : null}
+      <ProposalSource item={item} />
+      {expanded && item.body ? (
+        <p className="text-small-body text-muted-foreground">{item.body}</p>
+      ) : null}
+      {item.autoAcceptNote ? (
+        <span className="text-eyebrow text-warning">{item.autoAcceptNote}</span>
+      ) : null}
+    </div>
+  );
+}
+
+function ProposalSource({ item }: { item: CompanionProposalItem }) {
+  const locale = useLocale();
+  if (!item.sourceURL) {
+    return item.source ? (
+      <span className="truncate text-eyebrow text-subtle">{item.source}</span>
+    ) : null;
+  }
+  const label = item.source || m.session_background_open({}, { locale });
+  return (
+    <PillLink
+      className="max-w-full self-start"
+      render={<a aria-label={label} href={item.sourceURL} rel="noreferrer" target="_blank" />}
+      tone="neutral"
+    >
+      <span className="truncate">{label}</span>
+    </PillLink>
   );
 }
 
