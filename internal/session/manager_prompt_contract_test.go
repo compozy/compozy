@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
@@ -21,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/profiling"
@@ -1146,7 +1148,14 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := newHarness(t)
+			logs := diagnostics.NewTailBuffer(64 << 10)
+			h := newHarness(t, WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
+				WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Log(logs.String())
+				}
+			})
 			h.manager.promptRecoveryDelays = []time.Duration{0, 0, 0}
 			session := createSession(t, h)
 			originalACP := session.Info().ACPSessionID
