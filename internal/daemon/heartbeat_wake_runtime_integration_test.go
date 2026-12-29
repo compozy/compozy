@@ -322,10 +322,11 @@ func newHeartbeatSourceRuntime(
 		h.approve(t)
 	}
 	h.env = &instanceCheckEnvironment{
-		sourceConfig:            cfg.Agents.Heartbeat.Sources,
-		sourceNow:               h.now,
-		sourceMaxInterval:       cfg.Agents.Heartbeat.MaxInterval,
-		instanceDigestCollector: instanceDigestCollector{instances: h.db.Instances(), sessions: h.manager},
+		sourceConfig:      cfg.Agents.Heartbeat.Sources,
+		sourceNow:         h.now,
+		sourceMaxInterval: cfg.Agents.Heartbeat.MaxInterval,
+		instances:         h.db.Instances(),
+		sessions:          h.manager,
 		definitions: instanceDefinitions{
 			sourceDeclarations: &instanceSourceDeclarations{},
 			workspaces:         resolver,
