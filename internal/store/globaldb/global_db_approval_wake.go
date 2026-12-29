@@ -86,6 +86,7 @@ func readApprovalWake(
 		State:         row.WakeState,
 		WakeSessionID: row.WakeSessionID.String,
 		Args:          row.ArgsJson,
+		Edited:        row.OriginalArgsJson.Valid,
 		Result:        row.ResultJson.String,
 		Failure:       row.ErrorJson.String,
 		Target:        approvalWakeDestination(&target, &row),

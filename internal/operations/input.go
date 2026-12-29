@@ -135,13 +135,48 @@ func distinguishingContent(content string) string {
 	return content
 }
 
-// PartialEffect recognizes a completed step in a structured error answer.
-func PartialEffect(result json.RawMessage) bool {
-	var value any
-	if json.Unmarshal(result, &value) != nil {
-		return false
+const evidenceTextKey = "text"
+
+// operationEvidence decodes only top-level MCP text blocks when the tool omitted
+// structured data. Decode each block once. Never parse text inside a returned record.
+func operationEvidence(raw json.RawMessage) any {
+	var result any
+	if json.Unmarshal(raw, &result) != nil {
+		return nil
 	}
-	return partialValue(value)
+	envelope, ok := result.(map[string]any)
+	if !ok || envelope["structured"] != nil {
+		return result
+	}
+	blocks, ok := envelope["content"].([]any)
+	if !ok {
+		return result
+	}
+	for _, block := range blocks {
+		fields, ok := block.(map[string]any)
+		if !ok || fields["type"] != evidenceTextKey {
+			continue
+		}
+		text, ok := fields[evidenceTextKey].(string)
+		if !ok {
+			continue
+		}
+		data := json.RawMessage(text)
+		var value any
+		if !data.IsValid() || json.Unmarshal(data, &value) != nil {
+			continue
+		}
+		switch value.(type) {
+		case map[string]any, []any:
+			fields[evidenceTextKey] = value
+		}
+	}
+	return result
+}
+
+// PartialEffect recognizes a completed step in a tool error answer.
+func PartialEffect(result json.RawMessage) bool {
+	return partialValue(operationEvidence(result))
 }
 
 func partialValue(value any) bool {

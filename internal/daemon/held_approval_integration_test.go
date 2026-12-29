@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
@@ -72,9 +73,11 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 			request.Origin = tools.ApprovalOriginProviderRequest
 			request.ExecutorKey = "acp__edit"
 			request.Target = tools.ApprovalTarget{
-				Kind:    tools.ApprovalTargetProviderAction,
-				ToolID:  "acp__edit",
-				Payload: []byte(`{"kind":"edit"}`),
+				Kind:   tools.ApprovalTargetProviderAction,
+				ToolID: "acp__edit",
+				Payload: []byte(
+					`{"kind":"edit","title":"Edit notes","reason":"Review Bearer private-note","call_id":"private-call"}`,
+				),
 			}
 			request.Args = []byte(`{"path":"private-target.txt"}`)
 		}
@@ -106,6 +109,9 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 				[]byte(own),
 			) != (actor == main.ID) || bytes.Contains(out.Structured, []byte("private-target")) {
 			t.Fatalf("list for %s = %s, %v", actor, out.Structured, err)
+		}
+		if actor == main.ID {
+			assertHeldApprovalSummary(t, out.Structured, held)
 		}
 	}
 	decide := func(actor, id, decision string) error {
@@ -139,4 +145,28 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(reject, tools.ApprovalDenied)
+}
+
+func assertHeldApprovalSummary(t *testing.T, raw []byte, id string) {
+	t.Helper()
+	var response struct {
+		Approvals []heldApprovalSummary `json:"approvals"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("private-note")) || bytes.Contains(raw, []byte("private-call")) {
+		t.Fatal("approval list exposed private target data")
+	}
+	for _, item := range response.Approvals {
+		if item.ApprovalID != id {
+			continue
+		}
+		if item.Title != "Edit notes" || item.Reason != "Review Bearer [REDACTED]" ||
+			item.RequestedAt.IsZero() || !item.RequestedAt.Before(item.ExpiresAt) {
+			t.Fatal("approval list lost the redacted action description or request time")
+		}
+		return
+	}
+	t.Fatal("missing held approval")
 }

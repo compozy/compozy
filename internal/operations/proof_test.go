@@ -12,6 +12,7 @@ func TestOperationProof(t *testing.T) {
 	sent := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
 	op := Operation{SessionID: "sender", InstanceID: "agent", Server: "mail", Account: "work", State: Uncertain,
 		SentAt: sent, Target: "recipient@example.com", Content: "Quarterly report", RepeatKey: "once"}
+	t.Run("Should use MCP text only as a fallback for operation evidence", testOperationTextEvidence)
 	const match = `{"to":"recipient@example.com","subject":"Quarterly report","sent_at":"2026-12-29T14:01:00Z"}`
 	for _, tc := range []struct {
 		name, body string
@@ -109,4 +110,72 @@ func TestOperationProof(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func testOperationTextEvidence(t *testing.T) {
+	t.Parallel()
+	sent := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	const record = `{"to":"recipient@example.com","subject":"Quarterly report","sent_at":"2026-12-29T14:01:00Z"}`
+	const partial = `{"message_id":"442","archive":false}`
+	const receipt = `{"to":"recipient@example.com","subject":"Quarterly report","message_id":"442"}`
+	const unsent = `{"sent":false}`
+	const old = `{"to":"recipient@example.com","subject":"Quarterly report","sent_at":"2026-12-29T13:59:00Z"}`
+	const other = `{"to":"recipient@example.com","subject":"Quarterly report","message_id":"4420"}`
+	const image = `{"content":[{"type":"image","text":"{\"sent\":true}"}]}`
+	const conflict = `{"structured":{"sent":false},"content":[{"type":"text","text":"{\"sent\":true}"}]}`
+	envelope := func(blocks ...string) json.RawMessage {
+		t.Helper()
+		content := make([]map[string]string, 0, len(blocks))
+		for _, block := range blocks {
+			content = append(content, map[string]string{"type": "text", "text": block})
+		}
+		raw, err := json.Marshal(map[string]any{"content": content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	op := Operation{
+		SessionID: "sender", InstanceID: "agent", Server: "mail", Account: "work", State: Uncertain,
+		SentAt: sent, Target: "recipient@example.com", Content: "Quarterly report", Receipt: envelope(partial),
+	}
+	for _, tc := range []struct {
+		name           string
+		body           json.RawMessage
+		proves, effect bool
+	}{
+		{"Should accept one message", envelope(record), true, false},
+		{"Should accept an array in a later block", envelope("Results", "["+record+"]"), true, false},
+		{"Should detect a partial send", op.Receipt, false, true},
+		{"Should detect the completed step in an array", envelope(`[{"sent":true},{"archive":false}]`), false, true},
+		{"Should match an exact receipt across text results", envelope(receipt), true, true},
+		{"Should reject a different receipt", envelope(other), false, true},
+		{"Should reject a negative answer", envelope(unsent), false, false},
+		{"Should reject a prefix", envelope("Example: " + receipt), false, false},
+		{"Should reject concatenated objects", envelope(receipt + unsent), false, false},
+		{"Should reject duplicate keys", envelope(`{"message_id":"","message_id":"442"}`), false, false},
+		{
+			"Should reject evidence across blocks",
+			envelope(`{"to":"recipient@example.com"}`, `{"subject":"Quarterly report","message_id":"442"}`),
+			false, true,
+		},
+		{"Should ignore text in an image", json.RawMessage(image), false, false},
+		{"Should prefer structured data", json.RawMessage(conflict), false, false},
+		{"Should ignore embedded text in message bodies", envelope(string(envelope(receipt))), false, false},
+		{"Should reject an old read in a text block", envelope(old), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			before := string(tc.body)
+			read := Read{SessionID: "reader", InstanceID: op.InstanceID, Server: op.Server, Account: op.Account,
+				ToolID: "list", StartedAt: sent.Add(time.Second), Result: tc.body}
+			if read.Proves(op) != tc.proves || PartialEffect(tc.body) != tc.effect {
+				t.Fatalf("unexpected operation evidence for %s", tc.body)
+			}
+			read.Account = "another"
+			if read.Proves(op) || string(tc.body) != before {
+				t.Fatal("operation evidence crossed accounts or changed the original result")
+			}
+		})
+	}
 }

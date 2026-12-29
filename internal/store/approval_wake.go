@@ -6,7 +6,7 @@ type ApprovalWake struct {
 	SessionID, TurnID, Target, State, WakeSessionID        string
 	WorkingDirectory                                       string
 	Args, Result, Failure                                  string
-	Paused                                                 bool
+	Paused, Edited                                         bool
 }
 
 const OperationWakePrefix = "operation:"

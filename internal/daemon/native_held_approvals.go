@@ -2,9 +2,12 @@ package daemon
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"strings"
+	"time"
 
+	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -28,6 +31,16 @@ func (n *daemonNativeTools) heldCaller(
 	return nil, "", nativeCommandDependencyError(id, "Pending approvals are unavailable.")
 }
 
+type heldApprovalSummary struct {
+	ApprovalID  string       `json:"approval_id"`
+	SessionID   string       `json:"session_id"`
+	ToolID      tools.ToolID `json:"tool_id"`
+	Title       string       `json:"title"`
+	Reason      string       `json:"reason"`
+	RequestedAt time.Time    `json:"requested_at"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+}
+
 func (n *daemonNativeTools) approvalList(
 	ctx context.Context,
 	scope tools.Scope,
@@ -42,19 +55,26 @@ func (n *daemonNativeTools) approvalList(
 	if err != nil {
 		return tools.ToolResult{}, heldToolError(req.ToolID, err)
 	}
-	approvals := make([]map[string]any, 0)
+	approvals := make([]heldApprovalSummary, 0)
 	for i := range statuses {
 		status := &statuses[i]
 		if !status.Origin.Held() || status.ApprovalStatus != tools.ApprovalPending ||
 			!session.CanAccessHeldApproval(ctx, n.deps.Sessions.Status, caller, status.SessionID) {
 			continue
 		}
-		approvals = append(approvals, map[string]any{
-			daemonPayloadApprovalIDKey: status.ApprovalID,
-			daemonPayloadSessionIDKey:  status.SessionID,
-			"tool_id":                  status.Target.ToolID,
-			"expires_at":               status.ExpiresAt,
-		})
+		var detail struct {
+			Title  string `json:"title"`
+			Reason string `json:"reason"`
+		}
+		summary := heldApprovalSummary{
+			ApprovalID: status.ApprovalID, SessionID: status.SessionID, ToolID: status.Target.ToolID,
+			RequestedAt: status.RequestedAt, ExpiresAt: status.ExpiresAt,
+		}
+		if json.Unmarshal(status.Target.Payload, &detail) == nil {
+			summary.Title = actiongate.RedactText(detail.Title)
+			summary.Reason = actiongate.RedactText(detail.Reason)
+		}
+		approvals = append(approvals, summary)
 	}
 	return structuredResult(map[string]any{"approvals": approvals}, "Pending approvals")
 }

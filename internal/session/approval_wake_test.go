@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -60,10 +61,36 @@ func assertWakeState(t *testing.T, db *globaldb.GlobalDB, want, target string) {
 
 func TestApprovalWakeReceipt(t *testing.T) {
 	t.Parallel()
+	t.Run("Should omit the edit marker for an unchanged approval", func(t *testing.T) {
+		t.Parallel()
+		message, err := approvalWakeMessage(store.ApprovalWake{Origin: "hosted_tool", Decision: "approved"})
+		if err != nil || strings.Contains(message, `"edited"`) {
+			t.Fatalf("unexpected wake %q, error = %v", message, err)
+		}
+	})
+	t.Run("Should keep approval access with the requester and its creator after replacement", func(t *testing.T) {
+		t.Parallel()
+		lookup := func(_ context.Context, id string) (*Info, error) {
+			return &Info{
+				ID: id, InstanceID: "instance", ReplacedBySessionID: "successor",
+				StartedBy: store.SessionStartedBy{Kind: "session", SessionID: "creator"},
+			}, nil
+		}
+		if CanAccessHeldApproval(t.Context(), lookup, "successor", "requester") ||
+			!CanAccessHeldApproval(t.Context(), lookup, "requester", "requester") ||
+			!CanAccessHeldApproval(t.Context(), lookup, "creator", "requester") {
+			t.Fatal("replacement changed approval access")
+		}
+	})
 	t.Run("Should recover the original request across a pause and replacement", func(t *testing.T) {
 		t.Parallel()
 		h, s, db, instance := pendingWakeFixture(t)
 		ctx := t.Context()
+		if _, err := db.DB().ExecContext(ctx,
+			`UPDATE tool_approval_pending SET original_args_json='{"to":"draft@example.com"}' WHERE approval_id='apr_wake'`,
+		); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.Instances().Pause(ctx, instance, "operator"); err != nil {
 			t.Fatal(err)
 		}
@@ -72,6 +99,7 @@ func TestApprovalWakeReceipt(t *testing.T) {
 		_, entry, err := db.ApprovalWake(ctx, "apr_wake")
 		if err != nil || entry.MessageID != "approval:apr_wake" || entry.HumanIngress ||
 			strings.Contains(entry.Text, "do-not-disclose") ||
+			strings.Contains(entry.Text, "draft@example.com") || !strings.Contains(entry.Text, `"edited":true`) ||
 			!strings.Contains(entry.Text, "edited@example.com") {
 			t.Fatalf("queue entry=%+v err=%v", entry, err)
 		}

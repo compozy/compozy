@@ -229,6 +229,9 @@ func approvalWakeMessage(w store.ApprovalWake) (string, error) {
 		"decision_note":    diagnostics.Redact(w.Note),
 		"execution_status": w.Execution,
 	}
+	if w.Edited {
+		fields["edited"] = true
+	}
 	if w.WorkingDirectory != "" {
 		fields["cwd"] = diagnostics.Redact(w.WorkingDirectory)
 	}

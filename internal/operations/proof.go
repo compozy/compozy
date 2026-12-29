@@ -58,12 +58,11 @@ func (r Read) Proves(op Operation) bool {
 		strings.TrimSpace(op.Target) == "" || strings.TrimSpace(op.Content) == "" {
 		return false
 	}
-	var result any
-	if !r.Result.IsValid() || json.Unmarshal(r.Result, &result) != nil {
+	if !r.Result.IsValid() {
 		return false
 	}
 	receipt := receiptID(op.Receipt)
-	return anyRecord(result, func(row map[string]any) bool {
+	return anyRecord(operationEvidence(r.Result), func(row map[string]any) bool {
 		return provesRecord(row, op, receipt)
 	})
 }
@@ -203,12 +202,8 @@ func rowID(row map[string]any) string {
 }
 
 func receiptID(raw json.RawMessage) string {
-	var result any
-	if json.Unmarshal(raw, &result) != nil {
-		return ""
-	}
 	var id string
-	if anyRecord(result, func(row map[string]any) bool {
+	if anyRecord(operationEvidence(raw), func(row map[string]any) bool {
 		candidate := rowID(row)
 		if candidate == "" {
 			return false
