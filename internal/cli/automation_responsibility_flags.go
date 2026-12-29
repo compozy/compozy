@@ -24,7 +24,7 @@ func (f *responsibilityFlags) bind(cmd *cobra.Command, update bool) {
 	bindRequiredReads(cmd, &f.Reads)
 	flags.StringVar(&f.Timezone, "timezone", "", "IANA time zone for the schedule")
 	flags.StringVar(&f.ExpiresAt, "expires-at", "", "Expiration time in RFC3339 format")
-	flags.StringVar(&f.DeliveryMode, "delivery-mode", "", "Instance delivery mode (check or report_always)")
+	flags.StringVar(&f.DeliveryMode, "delivery-mode", "", "Instance delivery mode (act, check or report_always)")
 	flags.BoolVar(&f.IgnoreQuietWindow, "ignore-quiet-window", false, "Run this job outside active days and hours")
 	if update {
 		flags.BoolVar(&f.ClearReads, "clear-require-reads", false, "Remove all required reads")

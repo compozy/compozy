@@ -88,6 +88,8 @@ func sameJobDefinition(left Job, right Job) bool {
 		sameSchedule(left.Schedule, right.Schedule) &&
 		left.TargetInstanceScope == right.TargetInstanceScope &&
 		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
+		left.AuthoredBy == right.AuthoredBy && left.AuthorLevel == right.AuthorLevel &&
+		left.AuthorWordsJSON == right.AuthorWordsJSON && left.GrantCeiling == right.GrantCeiling &&
 		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(right) &&
 		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead) &&
 		sameJobTaskConfig(left.Task, right.Task) &&

@@ -3072,6 +3072,44 @@ func findTriggerByID(triggers []Trigger, id string) *Trigger {
 
 func TestAutomationGrantCeiling(t *testing.T) {
 	t.Parallel()
+	t.Run("Should persist only verified operator words and replace authors on executable edits", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		manager := h.newManager(t, compozyconfig.AutomationConfig{Enabled: true, Timezone: DefaultTimezone, MaxConcurrentJobs: DefaultMaxConcurrentJobs, DefaultFireLimit: DefaultFireLimitConfig()})
+		operator := workspaceaccess.WithOrigin(h.ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
+		agent := workspaceaccess.WithOrigin(h.ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, Level: "approve-reads", Ceiling: workspaceaccess.Unrestricted})
+		job := testJob(AutomationScopeWorkspace, "act-author", h.workspace.ID)
+		job.Enabled = false
+		job.TargetKind, job.DeliveryMode, job.Prompt = TargetKindAgentInstance, DeliveryModeAct, "Email Ana."
+		job.AuthoredBy, job.AuthorWordsJSON = "agent", `["forged"]`
+		created, err := manager.CreateJob(operator, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := h.db.GetJob(h.ctx, created.ID)
+		if err != nil || stored.AuthoredBy != "operator" || stored.AuthorLevel != "" || stored.AuthorWordsJSON != `["Email Ana."]` {
+			t.Fatalf("operator job: %+v %v", stored, err)
+		}
+		stored.Name = "Renamed"
+		renamed, err := manager.UpdateJob(agent, stored)
+		if err != nil || renamed.AuthoredBy != "operator" || renamed.AuthorWordsJSON != stored.AuthorWordsJSON {
+			t.Fatalf("rename: %+v %v", renamed, err)
+		}
+		renamed.Prompt = "Email Bob."
+		edited, err := manager.UpdateJob(agent, renamed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err = h.db.GetJob(h.ctx, edited.ID)
+		if err != nil || stored.AuthoredBy != "agent" || stored.AuthorLevel != "approve-reads" || stored.AuthorWordsJSON != "[]" || stored.GrantCeiling != workspaceaccess.Unrestricted {
+			t.Fatalf("agent job: %+v %v", stored, err)
+		}
+		stored.DeliveryMode = "check"
+		checked, err := manager.UpdateJob(operator, stored)
+		if err != nil || checked.AuthoredBy != "" || checked.AuthorLevel != "" || checked.AuthorWordsJSON != "" {
+			t.Fatalf("Check: %+v %v", checked, err)
+		}
+	})
 	t.Run("Should persist the author ceiling and narrow executable edits", func(t *testing.T) {
 		t.Parallel()
 		h := newManagerHarness(t)

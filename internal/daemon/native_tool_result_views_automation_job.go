@@ -9,6 +9,9 @@ import (
 )
 
 type compactJobRecord struct {
+	Warning             string                             `json:"warning,omitempty"`
+	AuthoredBy          string                             `json:"authored_by,omitempty"`
+	AuthorLevel         string                             `json:"author_level,omitempty"`
 	TargetInstanceScope string                             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                         `json:"expires_at,omitempty"`
 	DeliveryMode        string                             `json:"delivery_mode,omitempty"`
@@ -36,6 +39,9 @@ type compactJobRecord struct {
 
 func compactJob(p contract.JobPayload) compactJobRecord {
 	result := compactJobRecord{
+		Warning:             p.Warning,
+		AuthoredBy:          p.AuthoredBy,
+		AuthorLevel:         p.AuthorLevel,
 		TargetInstanceScope: p.TargetInstanceScope,
 		ExpiresAt:           p.ExpiresAt,
 		DeliveryMode:        p.DeliveryMode,

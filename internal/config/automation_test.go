@@ -702,6 +702,11 @@ require_complete = true
 				job.FailureLimit != 3 {
 				t.Fatalf("scheduled job: %+v", job)
 			}
+			acting := job
+			acting.Prompt, acting.DeliveryMode = "Write the report.", "act"
+			if err := acting.Validate("job"); err != nil {
+				t.Fatal(err)
+			}
 			for _, change := range []func(*AutomationJob){
 				func(j *AutomationJob) { j.TargetInstanceScope = "other" },
 				func(j *AutomationJob) { j.Schedule.Timezone = "No/Such_Zone" },

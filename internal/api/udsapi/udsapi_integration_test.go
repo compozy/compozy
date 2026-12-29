@@ -2780,7 +2780,7 @@ func TestUDSScheduledInstanceJob(t *testing.T) {
 			&created,
 		)
 		job := created.Job
-		if job.Schedule == nil || job.Schedule.Timezone != "America/New_York" || job.ExpiresAt == nil ||
+		if job.DeliveryMode != "check" || job.Warning != automationpkg.DeliveryModeWarning || job.Schedule == nil || job.Schedule.Timezone != "America/New_York" || job.ExpiresAt == nil ||
 			job.RespectQuietWindow == nil ||
 			!*job.RespectQuietWindow {
 			t.Fatalf("create: %+v", job)
@@ -2795,6 +2795,10 @@ func TestUDSScheduledInstanceJob(t *testing.T) {
 			t.Fatal(err)
 		}
 		var updated contract.JobResponse
+		request(http.MethodPatch, "/"+job.ID, `{"delivery_mode":"act","prompt":"Write the report."}`, http.StatusOK, &updated)
+		if updated.Job.DeliveryMode != "act" || updated.Job.AuthoredBy != "operator" || updated.Job.Warning != "" {
+			t.Fatalf("Act: %+v", updated.Job)
+		}
 		request(
 			http.MethodPatch,
 			"/"+job.ID,

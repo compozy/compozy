@@ -34,6 +34,9 @@ func (m *Manager) SyncManagedDefinitions(
 	for _, job := range desiredJobs {
 		next := cloneJob(job)
 		next.Source = source
+		if err := m.setJobAuthor(ctx, &next, false); err != nil {
+			return SyncStats{}, err
+		}
 		jobs = append(jobs, next)
 	}
 	sortJobs(jobs)
@@ -293,6 +296,7 @@ func (m *Manager) resolveConfigTrigger(ctx context.Context, raw compozyconfig.Au
 	}
 
 	trigger := Trigger{
+		DeliveryMode:     raw.DeliveryMode,
 		ID:               configTriggerID(raw.Scope, workspaceID, raw.Name),
 		ProfileID:        storepkg.DefaultProfileID,
 		Scope:            raw.Scope,

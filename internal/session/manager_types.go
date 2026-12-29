@@ -190,6 +190,7 @@ type Manager struct {
 	extensionTurnCache            map[string]cachedExtensionTurn
 	extensionTurnCacheOrder       *list.List
 	extensionTurnCacheGen         uint64
+	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration

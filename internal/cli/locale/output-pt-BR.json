@@ -4967,6 +4967,8 @@
     "automation.replay": "repetir",
     "automation.run_once_on_catchup": "executar uma vez na recuperação",
     "automation.check": "verificar",
+    "automation.act": "agir",
+    "Warning: this schedule only checks and reports. Use --delivery-mode act to run the instruction.\nThe default changes to act in v0.10.0.": "Aviso: este agendamento só verifica e informa o resultado. Use --delivery-mode act para executar a instrução.\nO padrão muda para act na v0.10.0.",
     "automation.report_always": "sempre enviar relatório",
     "automation.scheduled": "agendada",
     "automation.running": "em execução",

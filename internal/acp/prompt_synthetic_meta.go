@@ -4,6 +4,8 @@ import (
 	"strings"
 )
 
+const PromptSyntheticKindAutomationAct = "automation_act"
+
 const PromptSyntheticKindSessionReply = "session_reply"
 
 // PromptSyntheticKindMonitor attributes daemon wakes emitted by fired session monitors.

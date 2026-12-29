@@ -9,6 +9,7 @@ import (
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (h *HostAPIHandler) handleAutomationJobsGet(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -51,7 +52,11 @@ func (h *HostAPIHandler) handleAutomationJobsCreate(ctx context.Context, raw jso
 		return nil, invalidParamsRPCError(err)
 	}
 
-	return automation.CreateJob(ctx, job)
+	created, err := automation.CreateJob(extensionJobContext(ctx), job)
+	if err != nil {
+		return nil, err
+	}
+	return automationpkg.WithDeliveryDefault(job, created), nil
 }
 
 func (h *HostAPIHandler) handleAutomationJobsUpdate(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -91,7 +96,7 @@ func (h *HostAPIHandler) handleAutomationJobsUpdate(ctx context.Context, raw jso
 		return nil, invalidParamsRPCError(err)
 	}
 
-	return automation.UpdateJob(ctx, next)
+	return automation.UpdateJob(extensionJobContext(ctx), next)
 }
 
 func (h *HostAPIHandler) handleAutomationJobsDelete(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -368,4 +373,8 @@ func (h *HostAPIHandler) handleAutomationRuns(ctx context.Context, raw json.RawM
 		Status:    params.Status,
 		Limit:     params.Limit,
 	})
+}
+
+func extensionJobContext(ctx context.Context) context.Context {
+	return workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorExtension})
 }

@@ -4392,6 +4392,17 @@ func TestCancelTurn(t *testing.T) {
 // Owner: prompt lifecycle; canonical manager_prompt_contract_test.go suite.
 func TestPromptCompletionOwnership(t *testing.T) {
 	t.Parallel()
+	t.Run("Should exclude synthetic turns from schedule authorization", func(t *testing.T) {
+		t.Parallel()
+		s := &Session{currentTurnID: "turn", currentTurnSource: TurnSourceUser, currentPromptMessage: "Send the report."}
+		if s.CurrentOperatorInstruction() != "Send the report." {
+			t.Fatal("lost operator instruction")
+		}
+		s.currentPromptMeta.TurnSource = acp.PromptTurnSourceSynthetic
+		if s.CurrentOperatorInstruction() != "" {
+			t.Fatal("accepted a synthetic instruction")
+		}
+	})
 	t.Run("Should preserve a newer turn when an older completion arrives late", func(t *testing.T) {
 		t.Parallel()
 		done := make(chan struct{})

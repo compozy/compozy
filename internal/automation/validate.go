@@ -36,3 +36,7 @@ func ValidateTriggerFilter(filter map[string]string, path string) error {
 func ValidateTriggerEvent(event string, path string) error {
 	return modelpkg.ValidateTriggerEvent(event, path)
 }
+
+func ValidateTriggerDeliveryMode(mode string) error {
+	return modelpkg.ValidateTriggerDeliveryMode(mode)
+}

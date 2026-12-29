@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/resources"
 )
@@ -78,6 +79,9 @@ func (h *HostAPIHandler) handleResourcesSnapshot(ctx context.Context, raw json.R
 	drafts := make([]resources.RawDraft, 0, len(params.Records))
 	for _, record := range params.Records {
 		spec := append([]byte(nil), record.Spec...)
+		if err := automationpkg.ValidatePublicResource(record.Kind, spec); err != nil {
+			return nil, err
+		}
 		if h.resourceCodecs != nil {
 			canonical, _, err := resources.ValidateAndCanonicalizeIfRegistered(
 				ctx,
@@ -149,7 +153,7 @@ func hostAPIResourceRecordFromRaw(record resources.RawRecord) hostAPIResourceRec
 		Scope:     record.Scope,
 		Owner:     record.Owner,
 		Source:    record.Source,
-		Spec:      append(json.RawMessage(nil), record.SpecJSON...),
+		Spec:      automationpkg.PublicResourceSpec(record),
 		CreatedAt: record.CreatedAt,
 		UpdatedAt: record.UpdatedAt,
 	}

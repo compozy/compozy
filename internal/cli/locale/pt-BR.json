@@ -896,7 +896,7 @@
     "Decision: approved or denied": "Decisão: approved ou denied",
     "Agent definition name; choose either --agent or --loop": "Nome da definição do agente. Escolha --agent ou --loop",
     "Catch-up policy for recurring schedules: default, skip_missed, coalesce, replay, or run_once_on_catchup": "Política para execuções recorrentes perdidas: default, skip_missed, coalesce, replay ou run_once_on_catchup",
-    "Instance delivery mode (check or report_always)": "Modo de entrega da instância (check ou report_always)",
+    "Instance delivery mode (act, check or report_always)": "Modo de entrega da instância (act, check ou report_always)",
     "Create the job enabled or disabled": "Criar a tarefa ativada ou desativada",
     "Expiration time in RFC3339 format": "Horário de expiração em RFC3339",
     "Pause the job after this many failed runs in a row (0 keeps the job on)": "Pausar a tarefa após esta quantidade de falhas seguidas (0 mantém a tarefa ativada)",

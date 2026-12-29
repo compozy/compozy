@@ -369,8 +369,9 @@ func (m *Manager) requeueRefusedWakes(session *Session, target string, head queu
 		return
 	}
 	for _, entry := range append([]queuedInput{head}, head.batch...) {
+		kind := queuedSyntheticKind(entry.syntheticPrompt)
 		if entry.sessionGeneration != generation || !wakeWaitsForProviderReset(entry.syntheticPrompt) ||
-			queuedSyntheticKind(entry.syntheticPrompt) == subagentWakeKind ||
+			kind == subagentWakeKind || kind == acp.PromptSyntheticKindAutomationAct ||
 			strings.HasPrefix(entry.messageID, pickMessagePrefix) {
 			continue
 		}

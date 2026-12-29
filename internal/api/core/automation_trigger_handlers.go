@@ -113,7 +113,8 @@ func (h *BaseHandlers) CreateAutomationTrigger(c *gin.Context) {
 		validationTrigger.WebhookSecretRef = "vault:automation/triggers/create-validation/webhook-secret"
 	}
 	if err := validationTrigger.Validate("trigger"); err != nil {
-		h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
+		validation := NewAutomationValidationError(err)
+		h.respondError(c, StatusForAutomationError(validation), validation)
 		return
 	}
 	if err := automationpkg.ValidateTriggerAgentName(validationTrigger, "trigger"); err != nil {
@@ -248,7 +249,8 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 	default:
 		next, patchErr := contract.ApplyAutomationTriggerPatch(current, req)
 		if patchErr != nil {
-			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(patchErr))
+			validation := NewAutomationValidationError(patchErr)
+			h.respondError(c, StatusForAutomationError(validation), validation)
 			return
 		}
 		if err := automationpkg.ValidateTriggerAgentName(next, "trigger"); err != nil {

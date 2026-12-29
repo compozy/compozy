@@ -173,6 +173,9 @@ func (m *Manager) dispatchReservedPromptRequest(
 	if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
 		return nil, err
 	}
+	if err := m.admitAutomationAct(ctx, &req); err != nil {
+		return nil, err
+	}
 	turnState := newPromptRequestDispatchState(session, req, message)
 	turnState.loopRunID = ManagedRunID(ctx)
 	turnState.turnTrace = turnTrace

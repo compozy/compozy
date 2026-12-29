@@ -68,7 +68,7 @@ func (n *daemonNativeTools) automationJobsCreate(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}
-	payload := n.automationJobPayloadBestEffort(ctx, created)
+	payload := n.automationJobPayloadBestEffort(ctx, automationpkg.WithDeliveryDefault(job, created))
 	return jobRecordViews.result(req.View, payload)
 }
 

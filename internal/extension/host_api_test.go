@@ -3848,6 +3848,31 @@ func TestHostAPIHandlerAutomationInstanceSettings(t *testing.T) {
 		)
 	}
 
+	t.Run("Should return the compatibility warning and accept explicit Act mode", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		grantWrites(env)
+		params := map[string]any{"name": "legacy", "scope": "workspace", "workspace_id": env.workspace.RootDir, "target_kind": "agent_instance", "agent_name": "coder", "prompt": "Prepare the report.", "schedule": map[string]any{"mode": "every", "interval": "5m"}}
+		legacy, err := env.call(t, extName, "automation/jobs/create", params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var created automationpkg.Job
+		decodeResult(t, legacy, &created)
+		if created.DeliveryMode != "check" || created.Warning != automationpkg.DeliveryModeWarning {
+			t.Fatalf("legacy job: %+v", created)
+		}
+		params["name"], params["delivery_mode"] = "explicit", "act"
+		explicit, err := env.call(t, extName, "automation/jobs/create", params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var acting automationpkg.Job
+		decodeResult(t, explicit, &acting)
+		if acting.DeliveryMode != "act" || acting.Warning != "" {
+			t.Fatalf("Act job: %+v", acting)
+		}
+	})
 	t.Run("Should store every setting of an agent instance job", func(t *testing.T) {
 		t.Parallel()
 

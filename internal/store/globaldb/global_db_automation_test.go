@@ -85,6 +85,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"target_instance_scope",
 		"expires_at",
 		"delivery_mode",
+		"authored_by", "author_level", "author_words_json",
 		"respect_quiet_window",
 		"required_reads",
 		"failure_limit",
@@ -201,6 +202,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"payload",
 		"created_at",
 		"resolved_at",
+		"evidence_json",
 	})
 	assertIndexesPresent(
 		t,

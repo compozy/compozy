@@ -39,6 +39,27 @@ func TestAutomationResourceCodecsRejectInvalidSpecs(t *testing.T) {
 	workspaceScope := resources.ResourceScope{Kind: resources.ResourceScopeKindWorkspace, ID: "ws-resource"}
 
 	validJob := testJob(AutomationScopeWorkspace, "resource-job", "ws-resource")
+	t.Run("Should persist private author words without accepting them on a raw write", func(t *testing.T) {
+		t.Parallel()
+		job := validJob
+		job.TargetKind, job.DeliveryMode = TargetKindAgentInstance, DeliveryModeAct
+		job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = "agent", "auto", `["private instruction"]`
+		raw, err := jobCodec.Encode(job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := jobCodec.DecodeAndValidate(t.Context(), workspaceScope, raw)
+		if err != nil || got.AuthorWordsJSON != job.AuthorWordsJSON || got.AuthorLevel != job.AuthorLevel {
+			t.Fatalf("resource: %+v %v", got, err)
+		}
+		if err := ValidatePublicResource(JobResourceKind, raw); !errors.Is(err, resources.ErrValidation) {
+			t.Fatalf("forged author: %v", err)
+		}
+		public := PublicResourceSpec(resources.RawRecord{Kind: JobResourceKind, SpecJSON: raw})
+		if !json.Valid(public) || strings.Contains(string(public), "private instruction") || strings.Contains(string(mustAutomationJSON(t, got)), "private instruction") {
+			t.Fatal("public job exposed operator text")
+		}
+	})
 	jobWithScopeMismatch := validJob
 	jobWithScopeMismatch.WorkspaceID = "ws-other"
 	if _, err := jobCodec.DecodeAndValidate(

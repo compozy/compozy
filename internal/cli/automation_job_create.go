@@ -97,6 +97,9 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
+	if request.TargetKind == automationpkg.TargetKindAgentInstance && request.DeliveryMode == "" {
+		cmd.PrintErrln(commandLabel(cmd, automationpkg.DeliveryModeWarning))
+	}
 	return writeCommandOutput(cmd, automationJobBundle(created))
 }
 

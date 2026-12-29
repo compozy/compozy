@@ -146,6 +146,7 @@ func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 	}
 
 	schedulerStateByID := h.automationSchedulerStateByJobIDBestEffort(c.Request.Context(), manager, "create_job")
+	created = automationpkg.WithDeliveryDefault(job, created)
 
 	payload := JobPayloadFromJob(
 		created,

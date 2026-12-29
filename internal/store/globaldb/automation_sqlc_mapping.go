@@ -127,6 +127,7 @@ func automationJobParams(job automation.Job) (sqlcgen.InsertAutomationJobParams,
 		RequiredReads:       string(reads),
 		FailureLimit:        int64(job.FailureLimit),
 		TargetInstanceScope: job.TargetInstanceScope, ExpiresAt: nullableAutomationTime(job.ExpiresAt),
+		AuthoredBy: job.AuthoredBy, AuthorLevel: job.AuthorLevel, AuthorWordsJson: job.AuthorWordsJSON,
 		DeliveryMode: job.EffectiveDeliveryMode(), RespectQuietWindow: boolInt64(job.RespectsQuietWindow()),
 		GrantCeiling: job.GrantCeiling,
 		ProfileID:    job.ProfileID,
@@ -162,6 +163,7 @@ func automationJobUpdateParams(job automation.Job) (sqlcgen.UpdateAutomationJobP
 	}
 	return sqlcgen.UpdateAutomationJobParams{
 		TargetInstanceScope: insert.TargetInstanceScope, ExpiresAt: insert.ExpiresAt,
+		AuthoredBy: insert.AuthoredBy, AuthorLevel: insert.AuthorLevel, AuthorWordsJson: insert.AuthorWordsJson,
 		DeliveryMode: insert.DeliveryMode, RespectQuietWindow: insert.RespectQuietWindow,
 		RequiredReads: insert.RequiredReads, FailureLimit: insert.FailureLimit, GrantCeiling: insert.GrantCeiling,
 		Scope: insert.Scope, Name: insert.Name, AgentName: insert.AgentName, WorkspaceID: insert.WorkspaceID,
@@ -180,6 +182,7 @@ func automationJobFromGenerated(row *sqlcgen.AutomationJob) (automation.Job, err
 		return automation.Job{}, err
 	}
 	job := automation.Job{
+		AuthoredBy: row.AuthoredBy, AuthorLevel: row.AuthorLevel, AuthorWordsJSON: row.AuthorWordsJson,
 		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: expiry,
 		FailureLimit: int(row.FailureLimit),
 		GrantCeiling: row.GrantCeiling,
@@ -458,6 +461,7 @@ func automationJobFromHydrated(row sqlcgen.HydrateAutomationJobCatalogRow) (auto
 		return automation.Job{}, err
 	}
 	return automationJobFromGenerated(&sqlcgen.AutomationJob{
+		AuthoredBy: row.AuthoredBy, AuthorLevel: row.AuthorLevel, AuthorWordsJson: row.AuthorWordsJson,
 		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: row.ExpiresAt,
 		RequiredReads: row.RequiredReads, DeliveryMode: row.DeliveryMode, RespectQuietWindow: row.RespectQuietWindow,
 		FailureLimit: row.FailureLimit, GrantCeiling: row.GrantCeiling, ProfileID: row.ProfileID,

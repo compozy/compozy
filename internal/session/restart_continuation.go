@@ -428,6 +428,9 @@ func (m *Manager) skipRestartContinuation(
 func (m *Manager) admitRestartContinuation(
 	ctx context.Context, active *Session, checkpoint store.SessionRestartCheckpoint,
 ) (SendPromptResult, error) {
+	if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
+		return result, err
+	}
 	identity := "restart:" + checkpoint.TurnID
 	opts := SyntheticPromptOpts{
 		Message: restartContinueMessage, TurnID: "turn-" + restartEventID(checkpoint.TurnID, "continue"),

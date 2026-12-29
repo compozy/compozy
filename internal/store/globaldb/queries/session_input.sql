@@ -377,3 +377,25 @@ SELECT * FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id) AND mode = 'steer' AND status = 'canceled'
   AND origin_class = 'human' AND superseded_by IS NOT NULL AND id > sqlc.arg(after_id)
 ORDER BY id LIMIT 100;
+
+-- name: GetActQueueOwner :one
+SELECT queue_session_id, queue_message_id, turn_id FROM automation_runs
+WHERE id = sqlc.arg(id) AND status = 'running' AND job_id IS NOT NULL;
+
+-- name: GetActRunForRestart :one
+SELECT id FROM automation_runs
+WHERE queue_session_id = sqlc.narg(queue_session_id)
+  AND (turn_id = sqlc.narg(turn_id) OR turn_id = sqlc.narg(continuation_id))
+  AND queue_message_id IS NOT NULL;
+
+-- name: GetSyntheticReceiptInput :one
+SELECT * FROM session_input_queue
+WHERE session_id = sqlc.arg(session_id) AND message_id = sqlc.arg(message_id)
+  AND message_id <> '' AND owner_kind = 'synthetic'
+ORDER BY rowid DESC LIMIT 1;
+
+-- name: BindActQueueReceipt :execrows
+UPDATE automation_runs SET queue_session_id = sqlc.narg(queue_session_id),
+  queue_message_id = sqlc.narg(queue_message_id), turn_id = sqlc.narg(turn_id)
+WHERE automation_runs.id = sqlc.arg(id) AND automation_runs.status = 'running'
+  AND automation_runs.profile_id = (SELECT sessions.profile_id FROM sessions WHERE sessions.id = sqlc.narg(queue_session_id));

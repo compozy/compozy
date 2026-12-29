@@ -26,6 +26,8 @@ func public(id, removal, replacement string, files ...string) Shim {
 
 func publicShims() []Shim {
 	earlier := []Shim{
+		public("automation-delivery-mode-default", "v0.10.0", "Set delivery_mode to act, check or report_always.",
+			"internal/automation/job_author.go", "internal/cli/automation_job_create.go", "internal/api/core/automation.go", "internal/daemon/native_automation_tools.go", "internal/extension/host_api_automation.go"),
 		public(
 			"cli-local-prompt-operator",
 			"v0.8.22",
