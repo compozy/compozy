@@ -50,8 +50,7 @@ func (a heldAuthority) authorize(
 		return tools.ErrApprovalUnauthorized
 	}
 	info, err := a.actions.status(ctx, id)
-	if err != nil || info == nil || info.ID != id || info.InstanceID == "" ||
-		info.ProfileID != status.ProfileID || info.WorkspaceID != status.WorkspaceID {
+	if err != nil || invalidHeldCaller(info, id, status.ProfileID, status.WorkspaceID) {
 		return tools.ErrApprovalUnauthorized
 	}
 	instance, err := a.instance(ctx, info.InstanceID)
@@ -70,6 +69,11 @@ func (a heldAuthority) authorize(
 		return tools.ErrApprovalUnauthorized
 	}
 	return nil
+}
+
+func invalidHeldCaller(info *session.Info, id, profileID, workspaceID string) bool {
+	return info == nil || info.ID != id || info.InstanceID == "" ||
+		info.ProfileID != profileID || info.WorkspaceID != workspaceID
 }
 
 func (a heldAuthority) action(
@@ -130,7 +134,7 @@ func (a heldAuthority) action(
 		WorkspaceID: info.WorkspaceID,
 		ProfileID:   info.ProfileID,
 	}
-	action := a.bridge.boundHostedAction(ctx, scope, call, view, level)
+	action := a.bridge.boundHostedAction(ctx, scope, call, &view, level)
 	call.Input = tools.ApprovalOperationInput(view.Descriptor, call.Input)
 	action.facts.Remembered, err = a.bridge.rememberedAction(ctx, scope, call, view.Descriptor)
 	return action, err

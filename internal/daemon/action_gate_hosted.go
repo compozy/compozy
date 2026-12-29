@@ -34,7 +34,7 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 	operation := call
 	operation.Input = tools.ApprovalOperationInput(d, call.Input)
 	level := config.PermissionMode(view.Decision.SystemPermissionMode)
-	action := b.boundHostedAction(ctx, scope, call, *view, level)
+	action := b.boundHostedAction(ctx, scope, call, view, level)
 	if !action.facts.Denied && level != config.PermissionModeDenyAll {
 		remembered, err := b.rememberedAction(ctx, scope, operation, d)
 		if err != nil {
@@ -45,23 +45,13 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 		}
 	}
 	if call.ApprovedDispatch() {
-		if action.facts.Denied || action.facts.Remembered == actiongate.DecisionReject ||
-			level == config.PermissionModeDenyAll ||
-			level.Rank() < 0 ||
-			actiongate.Classify(action.call).Denied {
-			return tools.ErrApprovalNoLongerValid
-		}
-		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
-		if b.operationState == nil {
-			return tools.ErrApprovalNoLongerValid
-		}
-		return b.operationState.bindHostedOperation(ctx, scope, request, d, actiongate.Classify(action.call).Class, "")
+		return b.dispatchApprovedAction(ctx, scope, request, d, level, &action)
 	}
 	result, err := b.actions.decide(ctx, action)
 	if err != nil {
 		return err
 	}
-	if b.operationState != nil && result.record.Verdict != string(actiongate.Refuse) && request.CanHoldApproval() {
+	if b.shouldBindHostedOperation(&result, request) {
 		if err := b.operationState.bindHostedOperation(
 			ctx,
 			scope,
@@ -86,74 +76,110 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 			tools.ReasonPolicyDenied,
 		)
 	case actiongate.Run:
-		if !view.Decision.ApprovalRequired && call.ToolID != tools.ToolIDTerminalExec {
-			return nil
-		}
-		label := toolApprovalApprovedOnceLabel
-		if action.call.Inspection && level != config.PermissionModeApproveAll {
-			label = terminal.ApprovalInspection
-		} else if result.record.Reason == "remembered_allow" {
-			label = "approved_always"
-		}
-		setToolApprovalLabel(request, label)
-		b.logToolApprovalApplied(ctx, scope, *request, result.record.DecidedBy)
-		return nil
+		return b.runHosted(ctx, scope, request, view, call, level, &action, &result)
 	case actiongate.Ask:
-		remember := prompt.remember && !result.onceOnly
-		if !result.onceOnly && b.consumeReachApproval(ctx, scope, request, d.ID) {
-			return b.actions.answer(ctx, result.record, true)
-		}
-		if handled, err := b.consumeLocalToolApproval(ctx, scope, operation); handled {
-			if err != nil {
-				return err
-			}
-			setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
-			return b.actions.answer(ctx, result.record, true)
-		}
-		if b.hold != nil {
-			held, err := b.hold(ctx, scope, request, d, result.record)
-			if held || err != nil {
-				return err
-			}
-		}
-		sessions, id, err := b.approvalSession(d.ID, call.SessionID, scope.SessionID)
-		if err != nil {
-			return err
-		}
-		response, err := b.requestSessionToolApproval(
-			acp.WithHostedQuestion(ctx),
-			sessions,
-			id,
-			providerID,
-			call,
-			d,
-			view,
-			remember,
-		)
-		if err != nil {
-			return err
-		}
-		err = b.applyToolApprovalOutcome(ctx, scope, operation, d.ID, response.Outcome, remember)
-		if err == nil || errors.Is(err, errToolApprovalRejected) {
-			if recordErr := b.actions.answer(ctx, result.record, err == nil); recordErr != nil {
-				return recordErr
-			}
-		}
-		if err == nil {
-			setToolApprovalLabel(request, toolApprovalOutcomeLabel(response.Outcome))
-			b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
-		}
-		return err
+		return b.askHosted(ctx, scope, request, view, prompt, providerID, call, operation, d, &result)
 	default:
 		return tools.ErrToolDenied
 	}
+}
+
+func (b *toolApprovalBridge) shouldBindHostedOperation(result *actionResult, request *tools.CallRequest) bool {
+	return b.operationState != nil && result.record.Verdict != string(actiongate.Refuse) && request.CanHoldApproval()
+}
+
+func (b *toolApprovalBridge) runHosted(
+	ctx context.Context, scope tools.Scope, request *tools.CallRequest, view *tools.ToolView,
+	call tools.CallRequest, level config.PermissionMode, action *boundAction, result *actionResult,
+) error {
+	if !view.Decision.ApprovalRequired && call.ToolID != tools.ToolIDTerminalExec {
+		return nil
+	}
+	label := toolApprovalApprovedOnceLabel
+	if action.call.Inspection && level != config.PermissionModeApproveAll {
+		label = terminal.ApprovalInspection
+	} else if result.record.Reason == "remembered_allow" {
+		label = "approved_always"
+	}
+	setToolApprovalLabel(request, label)
+	b.logToolApprovalApplied(ctx, scope, *request, result.record.DecidedBy)
+	return nil
+}
+
+func (b *toolApprovalBridge) askHosted(
+	ctx context.Context, scope tools.Scope, request *tools.CallRequest, view *tools.ToolView,
+	prompt toolApprovalPromptPolicy, providerID string, call, operation tools.CallRequest,
+	d tools.Descriptor, result *actionResult,
+) error {
+	remember := prompt.remember && !result.onceOnly
+	if !result.onceOnly && b.consumeReachApproval(ctx, scope, request, d.ID) {
+		return b.actions.answer(ctx, result.record, true)
+	}
+	if handled, err := b.consumeLocalToolApproval(ctx, scope, operation); handled {
+		if err != nil {
+			return err
+		}
+		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
+		return b.actions.answer(ctx, result.record, true)
+	}
+	if b.hold != nil {
+		held, err := b.hold(ctx, scope, request, d, result.record)
+		if held || err != nil {
+			return err
+		}
+	}
+	sessions, id, err := b.approvalSession(d.ID, call.SessionID, scope.SessionID)
+	if err != nil {
+		return err
+	}
+	response, err := b.requestSessionToolApproval(
+		acp.WithHostedQuestion(ctx),
+		sessions,
+		id,
+		providerID,
+		call,
+		d,
+		view,
+		remember,
+	)
+	if err != nil {
+		return err
+	}
+	err = b.applyToolApprovalOutcome(ctx, scope, operation, d.ID, response.Outcome, remember)
+	if err == nil || errors.Is(err, errToolApprovalRejected) {
+		if recordErr := b.actions.answer(ctx, result.record, err == nil); recordErr != nil {
+			return recordErr
+		}
+	}
+	if err == nil {
+		setToolApprovalLabel(request, toolApprovalOutcomeLabel(response.Outcome))
+		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
+	}
+	return err
+}
+
+func (b *toolApprovalBridge) dispatchApprovedAction(
+	ctx context.Context, scope tools.Scope, request *tools.CallRequest, d tools.Descriptor,
+	level config.PermissionMode, action *boundAction,
+) error {
+	if action.facts.Denied || action.facts.Remembered == actiongate.DecisionReject ||
+		level == config.PermissionModeDenyAll ||
+		level.Rank() < 0 ||
+		actiongate.Classify(action.call).Denied {
+		return tools.ErrApprovalNoLongerValid
+	}
+	setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
+	if b.operationState == nil {
+		return tools.ErrApprovalNoLongerValid
+	}
+	return b.operationState.bindHostedOperation(ctx, scope, request, d, actiongate.Classify(action.call).Class, "")
 }
 
 func (b *toolApprovalBridge) boundHostedAction(
 	ctx context.Context,
 	scope tools.Scope,
 	call tools.CallRequest,
-	view tools.ToolView,
+	view *tools.ToolView,
 	level config.PermissionMode,
 ) boundAction {
 	d := view.Descriptor

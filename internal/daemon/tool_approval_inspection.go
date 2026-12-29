@@ -14,9 +14,7 @@ import (
 func (b *toolApprovalBridge) approveInspection(
 	ctx context.Context, scope toolspkg.Scope, call *toolspkg.CallRequest, view *toolspkg.ToolView,
 ) (bool, error) {
-	if view == nil || view.Descriptor.Source.Kind != toolspkg.SourceBuiltin ||
-		scope.RemoteCaller != nil || scope.Operator || scope.ProfileSwitchAuthorized ||
-		call.ForwardComputer != "" || call.ApprovalToken != "" || call.ToolID != view.Descriptor.ID {
+	if inspectionUnavailable(scope, call, view) {
 		return false, nil
 	}
 	if view.Decision.SystemPermissionMode == "" && b.registry != nil && call.ToolID == toolspkg.ToolIDTerminalExec {
@@ -53,6 +51,14 @@ func (b *toolApprovalBridge) approveInspection(
 	setToolApprovalLabel(call, terminalpkg.ApprovalInspection)
 	b.logToolApprovalApplied(ctx, scope, *call, terminalpkg.ApprovalInspection)
 	return true, nil
+}
+
+func inspectionUnavailable(
+	scope toolspkg.Scope, call *toolspkg.CallRequest, view *toolspkg.ToolView,
+) bool {
+	return view == nil || view.Descriptor.Source.Kind != toolspkg.SourceBuiltin ||
+		scope.RemoteCaller != nil || scope.Operator || scope.ProfileSwitchAuthorized ||
+		call.ForwardComputer != "" || call.ApprovalToken != "" || call.ToolID != view.Descriptor.ID
 }
 
 func (b *toolApprovalBridge) inspectionInput(

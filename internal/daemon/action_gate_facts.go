@@ -98,15 +98,7 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 	case c.Outside:
 		return
 	case c.Tool == string(tools.ToolIDSessionSideDelete):
-		var input struct {
-			SessionID string `json:"session_id"`
-		}
-		if state.sessions == nil || json.Unmarshal(c.Input, &input) != nil || input.SessionID == "" {
-			return
-		}
-		target, err := state.sessions.Status(ctx, input.SessionID)
-		c.Owned = err == nil && target != nil && target.ID == input.SessionID &&
-			state.actionAuthors.ownsSession(info, target)
+		collectSideDeleteFacts(ctx, state, info, c)
 	case c.Kind == actionKindExecute || c.Tool == string(tools.ToolIDTerminalExec):
 		c.MergeAllowed = c.Tool == "acp__execute" && actionMergeRule(info.PermissionRules)
 		var input struct {
@@ -124,15 +116,31 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 			return actionRepository(ctx, state, info, cwd, remote)
 		}
 	case c.Kind == "delete":
-		var input map[string]json.RawMessage
-		if json.Unmarshal(c.Input, &input) != nil || len(input) != 1 {
-			return
-		}
-		for _, key := range []string{"path", "file_path"} {
-			var path string
-			if json.Unmarshal(input[key], &path) == nil {
-				c.Owned = actionTemporaryPath(state.deps.HomePaths.SessionsDir, info.ID)(path)
-			}
+		collectDeleteFacts(state, info, c)
+	}
+}
+
+func collectSideDeleteFacts(ctx context.Context, state *bootState, info *session.Info, c *actiongate.Call) {
+	var input struct {
+		SessionID string `json:"session_id"`
+	}
+	if state.sessions == nil || json.Unmarshal(c.Input, &input) != nil || input.SessionID == "" {
+		return
+	}
+	target, err := state.sessions.Status(ctx, input.SessionID)
+	c.Owned = err == nil && target != nil && target.ID == input.SessionID &&
+		state.actionAuthors.ownsSession(info, target)
+}
+
+func collectDeleteFacts(state *bootState, info *session.Info, c *actiongate.Call) {
+	var input map[string]json.RawMessage
+	if json.Unmarshal(c.Input, &input) != nil || len(input) != 1 {
+		return
+	}
+	for _, key := range []string{"path", "file_path"} {
+		var path string
+		if json.Unmarshal(input[key], &path) == nil {
+			c.Owned = actionTemporaryPath(state.deps.HomePaths.SessionsDir, info.ID)(path)
 		}
 	}
 }
@@ -216,8 +224,14 @@ func collectJobFacts(ctx context.Context, state *bootState, info *session.Info, 
 	if state.automation == nil || input.JobID == "" {
 		return
 	}
-	job, err := state.automation.GetJob(ctx, input.JobID)
-	if err != nil || job.ID != input.JobID || job.ProfileID != info.ProfileID || job.WorkspaceID != info.WorkspaceID ||
+	collectExistingJobFacts(ctx, state, info, c, input.JobID)
+}
+
+func collectExistingJobFacts(
+	ctx context.Context, state *bootState, info *session.Info, c *actiongate.Call, jobID string,
+) {
+	job, err := state.automation.GetJob(ctx, jobID)
+	if err != nil || job.ID != jobID || job.ProfileID != info.ProfileID || job.WorkspaceID != info.WorkspaceID ||
 		job.AgentName != info.AgentName {
 		return
 	}

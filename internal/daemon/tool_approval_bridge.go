@@ -101,8 +101,7 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	call = *request
 	descriptor := toolApprovalDescriptor(call, view)
-	if b.actions != nil && !scope.Operator && scope.RemoteCaller == nil &&
-		(call.SessionID != "" || scope.SessionID != "") {
+	if b.useBoundActions(scope, &call) {
 		return b.decideHosted(ctx, scope, request, view, promptPolicy, providerToolCallID)
 	}
 	if !promptPolicy.force {
@@ -153,6 +152,11 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
 	}
 	return err
+}
+
+func (b *toolApprovalBridge) useBoundActions(scope toolspkg.Scope, call *toolspkg.CallRequest) bool {
+	return b.actions != nil && !scope.Operator && scope.RemoteCaller == nil &&
+		(call.SessionID != "" || scope.SessionID != "")
 }
 
 // consumeReachApproval applies the answer of a reach question that showed the complete action.
