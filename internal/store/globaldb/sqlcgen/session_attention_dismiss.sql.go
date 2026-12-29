@@ -166,9 +166,9 @@ ORDER BY s.id
 `
 
 type SessionAttentionTargetsParams struct {
-	ProfileID string      `json:"profile_id"`
-	Workspace interface{} `json:"workspace"`
-	Ids       interface{} `json:"ids"`
+	ProfileID string `json:"profile_id"`
+	Workspace any    `json:"workspace"`
+	Ids       any    `json:"ids"`
 }
 
 type SessionAttentionTargetsRow struct {
