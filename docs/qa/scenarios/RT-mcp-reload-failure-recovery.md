@@ -78,6 +78,9 @@ Call `ext__open_design__lint_artifact` from the resumed session. Verify that the
 3. Allow the next start. Send another message and verify a successful hosted call.
 4. Repeat with a successful replacement inside the window. Verify that the transcript contains no loss marker.
 5. Repeat after idle release, session stop, runtime replacement and daemon shutdown. Check that no delayed marker appears.
+6. Set the lab bind window to one second. Interrupt the projection stream and keep the proxy alive.
+7. Stop the proxy after the first second, before the three-second retry. Expect one loss marker.
+8. Repeat with a successful stream reconnect. Verify that hosted calls still work and no marker appears.
 
 Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
 The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.

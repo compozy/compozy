@@ -113,7 +113,7 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 		respondHostedMCPError(c, err)
 		return
 	}
-	defer h.HostedMCP.ProxyStreamClosed(bindID, peer)
+	defer h.HostedMCP.TrackProxyStream(bindID, peer)()
 	writer, err := core.PrepareSSE(c)
 	if err != nil {
 		core.RespondError(c, http.StatusInternalServerError, err, false)

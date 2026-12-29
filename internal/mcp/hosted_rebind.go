@@ -157,14 +157,38 @@ func (s *HostedService) StopHostedWatches() {
 	}
 }
 
-// ProxyStreamClosed schedules one liveness check. A stream error alone does not end a bind.
-// A killed helper closes its socket even when it cannot send a release.
-func (s *HostedService) ProxyStreamClosed(id string, peer PeerInfo) {
+// TrackProxyStream registers an authenticated stream and returns its close handler.
+// A reconnect can reach the daemon before the previous handler returns.
+func (s *HostedService) TrackProxyStream(id string, peer PeerInfo) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if record := s.binds[id]; record != nil && record.validatePeerCredentials(peer) == nil {
-		s.watchHostedProxyLocked(s.launches[record.sessionID])
+	record := s.binds[id]
+	if record == nil || !record.codex || record.validatePeerCredentials(peer) != nil {
+		return func() {}
 	}
+	record.openStreams++
+	launch := s.launches[record.sessionID]
+	if !s.hasDisconnectedProxyLocked(launch) {
+		launch.stopWatch()
+	}
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.binds[id] != record {
+			return
+		}
+		record.openStreams--
+		if record.openStreams == 0 && launch.watch == nil {
+			s.watchHostedProxyLocked(launch)
+		}
+	}
+}
+
+// A proxy can die during the retry delay with no open socket to signal its exit.
+func (s *HostedService) hasDisconnectedProxyLocked(launch *hostedLaunchRecord) bool {
+	return slices.ContainsFunc(launch.bindIDs, func(id string) bool {
+		return s.binds[id].openStreams == 0
+	})
 }
 
 func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
@@ -187,7 +211,7 @@ func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
 			loss, launch.cancelLoss = context.WithCancel(context.Background())
 			launch.projectionFailed = true
 			launch.readiness.notify(nil)
-		} else if launch.established && launch.readyBindID == "" {
+		} else if s.hasDisconnectedProxyLocked(launch) {
 			s.watchHostedProxyLocked(launch)
 		}
 		s.mu.Unlock()

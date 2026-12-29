@@ -217,6 +217,7 @@ type hostedLaunchRecord struct {
 
 type hostedBindRecord struct {
 	proxyStarted      time.Time
+	openStreams       int
 	codex             bool
 	initialToolDigest string
 	initialCatalog    tools.AdvertisedCatalog

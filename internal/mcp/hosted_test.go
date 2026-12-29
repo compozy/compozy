@@ -751,7 +751,9 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		}
 	})
 
-	for _, action := range []string{"idle release", "shutdown", "transient disconnect", "killed process"} {
+	for _, action := range []string{
+		"idle release", "shutdown", "transient disconnect", "killed process", "death during retry",
+	} {
 		t.Run("Should check Codex loss after "+action, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -765,9 +767,24 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 				if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); err != nil {
 					t.Fatal(err)
 				}
-				service.peerAlive = func(int) bool { return action != "killed process" }
-				service.ProxyStreamClosed(bound.BindID, first)
+				defer service.ReleaseSession(req.SessionID)
+				service.bindNonceTTL = time.Second
+				var alive atomic.Bool
+				alive.Store(action != "killed process")
+				service.peerAlive = func(int) bool { return alive.Load() }
+				service.TrackProxyStream(bound.BindID, first)()
 				switch action {
+				case "transient disconnect", "death during retry":
+					<-time.After(service.bindNonceTTL)
+					synctest.Wait()
+					if len(reported) != 0 {
+						t.Fatal("reported a live proxy during the retry delay")
+					}
+					if action == "death during retry" {
+						alive.Store(false)
+					} else {
+						defer service.TrackProxyStream(bound.BindID, first)()
+					}
 				case "idle release":
 					service.ReleaseBind(bound.BindID)
 					service.ReleaseSession(req.SessionID)
@@ -778,8 +795,11 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 				<-time.After(3 * service.bindNonceTTL)
 				synctest.Wait()
 				want := 0
-				if action == "killed process" {
+				if !alive.Load() {
 					want = 1
+					if _, ready := service.InitialToolDigest(req.SessionID); ready {
+						t.Fatal("dead proxy still owns readiness")
+					}
 				}
 				if len(reported) != want {
 					t.Fatalf("notices = %d, want %d", len(reported), want)
