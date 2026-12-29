@@ -19,6 +19,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -220,6 +221,7 @@ func TestInstanceCreateAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantPolicy := store.NormalizeSessionPermissionPolicy(narrow)
+			wantPolicy.WorkspacePathsMode = store.PermissionList
 			wantPolicy.MCPServersMode, wantPolicy.ToolsMode = store.PermissionList, store.PermissionList
 			wantPolicy.AncestorMCPCeiling = new([]string{"docs"})
 			if !reflect.DeepEqual(policy, wantPolicy) || got.GrantCeiling != "" || got.Depth != 1 {
@@ -1864,6 +1866,31 @@ func TestNativeInstanceListCapacity(t *testing.T) {
 	})
 }
 
+// The upgrade notice uses the level that each agent would receive at launch.
+func TestAgentReachUpgradeEligibility(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		agent compozyconfig.AgentDef
+		want  bool
+	}{
+		{name: "Should use the always-on default", agent: compozyconfig.AgentDef{Kind: compozyconfig.AgentKindAlwaysOn}},
+		{name: "Should detect explicit full access", agent: compozyconfig.AgentDef{Kind: compozyconfig.AgentKindAlwaysOn, Permissions: "approve-all"}, want: true},
+		{name: "Should use the default level for an on-demand agent", want: true},
+		{name: "Should omit a lower explicit level", agent: compozyconfig.AgentDef{Permissions: "approve-reads"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state := &bootState{agentCatalog: newResourceCatalog(cloneAgentDef)}
+			state.cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+			state.agentCatalog.Replace(1, []resources.Record[compozyconfig.AgentDef]{{Spec: tc.agent}})
+			if got := state.hasFullAccessAgent(); got != tc.want {
+				t.Fatalf("eligible = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 // Invariant: authored instance ceilings retain intent across later scope changes.
 // Owner: instance definition/admission; canonical suite: instance admission (UT-100/101).
 func TestInstancePermissionIntent(t *testing.T) {
@@ -1908,7 +1935,8 @@ func TestInstancePermissionIntent(t *testing.T) {
 			if named {
 				want = store.PermissionList
 			}
-			if policy.MCPServersMode != want || policy.ToolsMode != store.PermissionInherit {
+			if policy.ConfinedToPaths() || policy.MCPServersMode != want ||
+				policy.ToolsMode != store.PermissionInherit {
 				t.Fatalf("ceiling intent=%+v", policy)
 			}
 			cfg := testConfig(t, testHomePaths(t))

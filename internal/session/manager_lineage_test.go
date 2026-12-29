@@ -88,6 +88,7 @@ func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 				Skills:                 []string{"review", "directory"},
 				MCPServersMode:         store.PermissionInherit,
 				ToolsMode:              store.PermissionInherit,
+				WorkspacePathsMode:     store.PermissionInherit,
 				WorkspacePaths:         []string{h.workspace, additional},
 				MaterializedTools:      true,
 				MaterializedMCPServers: false,
@@ -630,6 +631,9 @@ func TestCreateUserSessionRecordsProvenanceLineage(t *testing.T) {
 		if info.Lineage == nil {
 			t.Fatal("child lineage = nil, want provenance metadata")
 		}
+		if info.Lineage.PermissionPolicy.ConfinedToPaths() {
+			t.Fatal("provenance alone restricted the child folders [UT-003]")
+		}
 		if info.Lineage.ParentSessionID != parent.ID ||
 			info.Lineage.RootSessionID != parent.ID ||
 			info.Lineage.SpawnDepth != 1 {
@@ -1159,6 +1163,54 @@ func (f lineageAuthorityFunc) EffectiveMCPAuthority(
 	id string,
 ) (store.SessionPermissionPolicy, error) {
 	return f(ctx, id)
+}
+
+// UT-003. A spawn hook can replace inherited folders with an explicit empty list.
+func TestSpawnFolderIntent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		narrow bool
+		paths  []string
+		want   store.PermissionIntent
+	}{
+		{name: "Should inherit generated folders", want: store.PermissionInherit},
+		{name: "Should store a hook restriction", narrow: true, want: store.PermissionList},
+		{name: "Should confine an explicit empty list", paths: []string{}, want: store.PermissionList},
+		{name: "Should accept a named folder outside the generated budget", paths: []string{t.TempDir()}, want: store.PermissionList},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hooks := &recordingSessionSpawnHooks{
+				preCreatePatch: func(p hookspkg.SpawnPreCreatePayload) hookspkg.SpawnPreCreatePayload {
+					if tc.narrow {
+						if len(p.ChildPermissions.WorkspacePaths) == 0 {
+							t.Fatal("missing generated paths")
+						}
+						p.ChildPermissions.WorkspacePaths = nil
+					}
+					return p
+				},
+			}
+			h := newHostedMCPHarness(t, WithHookSet(HookSet{Spawn: hooks}))
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit, WorkspacePaths: []string{h.workspace},
+			}, store.SessionSpawnBudget{MaxDepth: 1, MaxChildren: 1})
+			cleanupSessionStop(t, h, parent.ID)
+			opts := &SpawnOpts{ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
+				PermissionNarrowing: &SubagentPermissionNarrowing{WorkspacePaths: tc.paths}}
+			child, err := h.manager.Spawn(t.Context(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			policy := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+			if policy.WorkspacePathsMode != tc.want ||
+				(tc.want == store.PermissionList && !slices.Equal(policy.WorkspacePaths, tc.paths)) {
+				t.Fatalf("stored folders: %+v", policy)
+			}
+		})
+	}
 }
 
 // Invariant: spawn persists intent and ceilings once, while hooks only narrow effective authority.

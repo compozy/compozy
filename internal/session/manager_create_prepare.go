@@ -224,6 +224,15 @@ func (m *Manager) createSessionLineage(
 	lineage, err := m.normalizeCreateOptsLineage(ctx, sessionID, sessionType, workspaceID, opts)
 	if err == nil {
 		policy := &lineage.PermissionPolicy
+		if policy.WorkspacePathsMode == "" && len(policy.WorkspacePaths) > 0 {
+			policy.WorkspacePathsMode = store.PermissionList
+		}
+		policy.WorkspacePathsMode = store.EffectivePathsMode(
+			policy.WorkspacePathsMode,
+			lineage.Kind,
+			string(sessionType),
+			0,
+		)
 		if policy.MCPServersMode == "" {
 			policy.MCPServersMode = store.PermissionInherit
 			if sessionType == SessionTypeSpawned || sessionType == SessionTypeCoordinator ||

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
@@ -361,6 +362,12 @@ func initializeGlobalSQLiteSchema(
 	}
 	if err := applyGlobalMigrations(ctx, db, path, homeDir, config.migrationProgress); err != nil {
 		return err
+	}
+	// A fresh database has no agents from an earlier release.
+	if before.Version == 0 {
+		if err := recordAgentReachNotice(ctx, sqlcgen.New(db), false, time.Now().UTC()); err != nil {
+			return err
+		}
 	}
 	if before.Version < userScopeMigrationVersion ||
 		(upgradedViaCopy && plan.Version > 0 && plan.Version < userScopeMigrationVersion) {

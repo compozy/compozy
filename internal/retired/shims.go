@@ -112,6 +112,13 @@ func savedStateShims() []Shim {
 	}
 
 	return []Shim{
+		saved(
+			"workspace-paths-mode",
+			"Resolve folder limits from the session row and the instance row separately.",
+			"internal/store/session_permission_intent.go",
+			"internal/store/meta.go",
+			"internal/store/session_catalog_owner.go",
+		),
 		saved("config-upgrade", "Translate released keys at load time.",
 			"internal/config/merge.go", "internal/config/merge_session.go", "internal/config/shell.go",
 			"internal/config/supervision_compatibility.go", "internal/config/persistence_marketplace.go",

@@ -63,6 +63,10 @@ func (r *InstanceRepo) MCPProjectionCaller(
 			err,
 		)
 	}
+	// Depth supplies legacy tool defaults. It does not describe the session's folders.
+	policy.WorkspacePathsMode = store.EffectivePathsMode(
+		policy.WorkspacePathsMode, store.LineageKind(state.LineageKind), state.SessionType, 0,
+	)
 	if state.Depth > 0 {
 		policy = store.DecodeInstanceCeilingIntent(policy, int(state.Depth))
 	}

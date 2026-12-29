@@ -1327,7 +1327,8 @@ func TestInstanceCallerLineage(t *testing.T) {
 			}
 			caller, err := db.Instances().InstanceCaller(t.Context(), id)
 			expected := store.SessionPermissionPolicy{
-				MCPServersMode: store.PermissionList, ToolsMode: store.PermissionList,
+				WorkspacePathsMode: store.PermissionInherit,
+				MCPServersMode:     store.PermissionList, ToolsMode: store.PermissionList,
 				Tools:          []string{"read"},
 				Skills:         []string{"review"},
 				MCPServers:     []string{"docs"},
@@ -5604,6 +5605,60 @@ func TestInstanceSupersededAdmission(t *testing.T) {
 }
 
 func TestInstanceRotationPublication(t *testing.T) {
+	// UT-003. A rotation changes the main binding without copying the instance depth into the session.
+	for _, depth := range []int{0, 1} {
+		t.Run(fmt.Sprintf("Should preserve folder intent through rotation at depth %d", depth), func(t *testing.T) {
+			t.Parallel()
+			db := openTestGlobalDB(t)
+			ctx := t.Context()
+			workspaceID, main := registerHeartbeatWorkspaceAndSession(t, db, "folders-main", "sess-folders-main")
+			_, next := registerHeartbeatWorkspaceAndSession(t, db, "folders-next", "sess-folders-next")
+			if _, err := db.DB().
+				ExecContext(ctx, "UPDATE sessions SET workspace_id=? WHERE id=?", workspaceID, next); err != nil {
+				t.Fatal(err)
+			}
+			repo := db.Instances()
+			instance, err := repo.Adopt(ctx, agentinstance.Instance{
+				ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspaceID, Depth: depth,
+				PermissionCeiling: `{"workspace_paths":["/project"]}`, CreatedByKind: "human",
+			}, main, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertFolders := func(id string) {
+				t.Helper()
+				current, err := repo.Get(ctx, instance.ID)
+				if err != nil || current.MainSessionID != id {
+					t.Fatalf("main = %s, want %s: %v", current.MainSessionID, id, err)
+				}
+				ceiling, err := store.DecodeSessionPermissionPolicy(current.PermissionCeiling)
+				if err != nil {
+					t.Fatal(err)
+				}
+				caller, err := repo.InstanceCaller(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				effective := agentinstance.IntersectPermissions(ceiling, caller.PermissionPolicy)
+				if caller.PermissionPolicy.ConfinedToPaths() || effective.ConfinedToPaths() != (depth == 1) ||
+					!slices.Equal(effective.WorkspacePaths, []string{"/project"}) {
+					t.Fatalf("session = %+v, effective = %+v", caller.PermissionPolicy, effective)
+				}
+			}
+			assertFolders(main)
+			count, err := repo.RotationAdmissionCount(ctx, main)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.PublishRotation(ctx, agentinstance.RotationPublication{
+				InstanceID: instance.ID, PredecessorID: main, SuccessorID: next, AdmissionCount: count,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			assertFolders(next)
+		})
+	}
+
 	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "pending password request", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
 		t.Run("Should fence rotation publication for "+scenario, func(t *testing.T) {
 			t.Parallel()

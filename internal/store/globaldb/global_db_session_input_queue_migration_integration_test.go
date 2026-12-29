@@ -1309,6 +1309,11 @@ func requireSQLiteConstraintError(t *testing.T, err error) {
 // IT-010 starts at the last global migration in v0.8.20.
 func TestAgentReachMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should omit the upgrade notice on a fresh database", func(t *testing.T) {
+		t.Parallel()
+		db := openFreshTestGlobalDB(t)
+		assertAgentReachNotice(t, db, false)
+	})
 	t.Run("Should preserve local senders and deliver a watch from v0.8.20", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
@@ -1366,6 +1371,7 @@ func TestAgentReachMigration(t *testing.T) {
 		})
 		ctx := globalMigrationTestContext(t)
 		assertReachPolicies(t, db, target)
+		assertAgentReachNotice(t, db, true)
 		if status, err := store.Status(ctx, db.db, MigrationStream()); err != nil || status.Version < 281 {
 			t.Fatalf("upgrade: %+v, %v", status, err)
 		}
@@ -1409,6 +1415,33 @@ func TestAgentReachMigration(t *testing.T) {
 			t.Fatalf("wake: %+v, %v", entry, err)
 		}
 	})
+}
+
+func assertAgentReachNotice(t *testing.T, db *GlobalDB, eligible bool) {
+	t.Helper()
+	ctx := t.Context()
+	now := time.Now().UTC()
+	for _, want := range []bool{eligible, false} {
+		if err := db.RecordAgentReachNotice(ctx, true, now); err != nil {
+			t.Fatal(err)
+		}
+		notices, err := db.ListMigrationNotices(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, notice := range notices {
+			if notice.Key == store.AgentReachNoticeKey {
+				found = true
+			}
+		}
+		if found != want {
+			t.Fatalf("agent reach notice present = %t, want %t", found, want)
+		}
+		if err := db.DismissMigrationNotice(ctx, store.AgentReachNoticeKey, now); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func seedReachPolicies(t *testing.T, db *sql.DB, stamp, workspace string) {

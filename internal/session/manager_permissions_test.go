@@ -45,6 +45,7 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta := readMeta(t, created.MetaPath())
+		meta.Lineage.PermissionPolicy.WorkspacePathsMode = ""
 		meta.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
 		meta.Lineage.PermissionPolicy.MCPServersMode = store.PermissionList
 		payload, err := json.Marshal(meta)
@@ -58,7 +59,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bound.Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
+		if bound.Lineage.PermissionPolicy.ConfinedToPaths() ||
+			bound.Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
 			bound.Lineage.PermissionPolicy.MCPServersMode != store.PermissionInherit {
 			t.Fatalf("catalog intent not bound: %+v", bound.Lineage.PermissionPolicy)
 		}
@@ -70,7 +72,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resumed.Meta().Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
+		if resumed.Meta().Lineage.PermissionPolicy.ConfinedToPaths() ||
+			resumed.Meta().Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
 			resumed.Meta().Lineage.PermissionPolicy.MCPServersMode != store.PermissionInherit {
 			t.Fatal("resume lost corrected authority")
 		}
@@ -243,6 +246,92 @@ func setHarnessPermissionMode(h *harness, mode compozyconfig.PermissionMode) {
 		resolved.Config.Permissions.Mode = mode
 		h.resolver.byPath[path] = resolved
 	}
+}
+
+// UT-003. Instance launches must preserve the independent session and instance folder limits.
+func TestInstanceFolderIntent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		depth    int
+		mode     store.PermissionIntent
+		confined bool
+	}{
+		{name: "Should ignore generated folders at depth zero"},
+		{name: "Should retain an old delegated list", depth: 1, confined: true},
+		{name: "Should keep explicit inheritance at depth one", depth: 1, mode: store.PermissionInherit},
+		{name: "Should keep an authored list at depth zero", mode: store.PermissionList, confined: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dh := newDeriveHarness(t)
+			h := dh.harness
+			root := h.workspace
+			if !tc.confined {
+				root = t.TempDir()
+			}
+			raw := store.SessionPermissionPolicy{WorkspacePaths: []string{root}, WorkspacePathsMode: tc.mode}
+			reader := func(context.Context, string, string) (*InstanceCeiling, error) {
+				return &InstanceCeiling{Policy: store.DecodeInstanceCeilingIntent(raw, tc.depth), Main: true}, nil
+			}
+			assertMode := func(s *Session) {
+				t.Helper()
+				for _, policy := range []store.SessionPermissionPolicy{
+					s.Info().Lineage.PermissionPolicy, readMeta(t, s.MetaPath()).Lineage.PermissionPolicy,
+				} {
+					if policy.ConfinedToPaths() != tc.confined ||
+						!slices.Equal(policy.WorkspacePaths, raw.WorkspacePaths) {
+						t.Fatalf("unexpected session folders: %+v", policy)
+					}
+				}
+			}
+			h.manager.SetInstanceCeilingReader(reader)
+			first := createSession(t, h)
+			assertMode(first)
+			if err := h.manager.Stop(t.Context(), first.ID); err != nil {
+				t.Fatal(err)
+			}
+			dh.restartManager(t)
+			h.manager.SetInstanceCeilingReader(reader)
+			resumed, err := h.manager.Resume(t.Context(), first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
+				t.Fatal(err)
+			}
+			assertMode(resumed)
+			if err := h.manager.Stop(t.Context(), resumed.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("Should keep the spawned list under an inherited instance ceiling", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		child := store.DecodeIntent(
+			store.SessionPermissionPolicy{WorkspacePaths: []string{root}},
+			store.LineageKindSpawn,
+			"spawned",
+		)
+		instance := store.DecodeInstanceCeilingIntent(
+			store.SessionPermissionPolicy{WorkspacePaths: []string{t.TempDir()}},
+			0,
+		)
+		for _, p := range []store.SessionPermissionPolicy{
+			agentinstance.IntersectPermissions(instance, child), agentinstance.IntersectPermissions(child, instance),
+		} {
+			if !p.ConfinedToPaths() || !slices.Equal(p.WorkspacePaths, child.WorkspacePaths) {
+				t.Fatalf("lost the child list: %+v", p)
+			}
+			if err := validateInstancePaths(p, root, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateInstancePaths(p, instance.WorkspacePaths[0], nil); !errors.Is(err, ErrValidation) {
+				t.Fatalf("launch outside the child list: %v", err)
+			}
+		}
+	})
 }
 
 func TestInstancePermissionMode(t *testing.T) {

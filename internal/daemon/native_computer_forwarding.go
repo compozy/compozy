@@ -90,9 +90,7 @@ func (f *nativeComputerForwarder) sourceMayForward(
 	if err != nil || info == nil || info.State != session.StateActive || info.ID != scope.SessionID {
 		return false
 	}
-	// A root session's generated workspace paths are its delegation budget for children.
-	if lineage := info.Lineage; lineage != nil && len(lineage.PermissionPolicy.WorkspacePaths) > 0 &&
-		(lineage.ParentSessionID != "" || info.InstanceID != "") {
+	if lineage := info.Lineage; lineage != nil && lineage.PermissionPolicy.ConfinedToPaths() {
 		return false
 	}
 	decision, err := f.access.Authorize(ctx, workspaceaccess.Request{

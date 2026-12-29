@@ -105,6 +105,9 @@ func (m *Manager) instanceToolPolicy(
 		policy.MaterializedTools = stored.MaterializedTools && slices.Equal(policy.Tools, stored.Tools)
 		policy.MaterializedMCPServers = stored.MaterializedMCPServers &&
 			slices.Equal(policy.MCPServers, stored.MCPServers)
+	} else if spec.lineage != nil && spec.lineage.PermissionPolicy.WorkspacePathsMode == store.PermissionList {
+		bounded := agentinstance.IntersectPermissions(policy, spec.lineage.PermissionPolicy)
+		policy.WorkspacePathsMode, policy.WorkspacePaths = bounded.WorkspacePathsMode, bounded.WorkspacePaths
 	}
 	definitionPolicy := store.SessionPermissionPolicy{Tools: tools, ToolsMode: store.PermissionInherit}
 	if resolved.ToolPolicyEnforced || len(resolved.Tools) > 0 || len(resolved.Toolsets) > 0 {
@@ -119,7 +122,7 @@ func (m *Manager) instanceToolPolicy(
 // withManagedWorktree admits a worktree of a workspace inside the ceiling. Managed worktrees belong
 // to their workspace, yet their default root sits outside it.
 func withManagedWorktree(ceiling store.SessionPermissionPolicy, spec *sessionStartSpec) []string {
-	if spec.worktreeRoot == "" || !withinCeiling(ceiling, spec.workspace.RootDir) {
+	if spec.worktreeRoot == "" || (ceiling.ConfinedToPaths() && !withinCeiling(ceiling, spec.workspace.RootDir)) {
 		return ceiling.WorkspacePaths
 	}
 	return append(slices.Clone(ceiling.WorkspacePaths), spec.worktreeRoot)
@@ -173,6 +176,9 @@ func validateInstanceLaunch(spec *sessionStartSpec, before, after acp.StartOpts)
 // validateInstancePaths names the refused path and the allowed folders, so the calling agent can
 // correct the call instead of repeating it.
 func validateInstancePaths(ceiling store.SessionPermissionPolicy, cwd string, additionalDirs []string) error {
+	if !ceiling.ConfinedToPaths() {
+		return nil
+	}
 	for _, path := range append([]string{cwd}, additionalDirs...) {
 		if withinCeiling(ceiling, path) {
 			continue

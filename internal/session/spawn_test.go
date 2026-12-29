@@ -2116,8 +2116,9 @@ func TestManagerSpawnNamesTheRefusedPermission(t *testing.T) {
 			t.Parallel()
 
 			h := newHostedMCPHarness(t)
-			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{Tools: []string{testToolRead}},
-				store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1})
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				Tools: []string{testToolRead}, WorkspacePathsMode: store.PermissionList,
+			}, store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1})
 			cleanupSessionStop(t, h, parent.ID)
 			opts := tt.opts
 			opts.ParentSessionID, opts.AgentName, opts.TTL = parent.ID, "coder", time.Minute

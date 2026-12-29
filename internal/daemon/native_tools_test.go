@@ -10574,7 +10574,9 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 		t.Parallel()
 		info := &session.Info{
 			ID: "caller", State: session.StateActive, Lineage: &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePaths: []string{t.TempDir()}},
+				PermissionPolicy: store.SessionPermissionPolicy{
+					WorkspacePathsMode: store.PermissionInherit, WorkspacePaths: []string{t.TempDir()},
+				},
 			},
 		}
 		policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: true}}
@@ -10590,12 +10592,17 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 			t.Fatal("the root's child delegation budget restricted its own forwarding")
 		}
 		info.Lineage.ParentSessionID = "parent"
+		info.InstanceID = "instance"
+		if !forwarder.sourceMayForward(t.Context(), scope, descriptor) {
+			t.Fatal("generated folders restricted an instance session")
+		}
+		info.Lineage.PermissionPolicy.WorkspacePathsMode = store.PermissionList
 		_, err := forwarder.ResolveComputer(t.Context(), scope, descriptor, toolspkg.CallRequest{
 			ToolID: descriptor.ID, ForwardComputer: "devbox",
 		})
 		failure, ok := errors.AsType[*toolspkg.ToolError](err)
 		if !ok || failure.HTTPStatus != http.StatusForbidden || failure.Code != "tool_forward_denied" ||
-			policy.calls != 1 {
+			policy.calls != 2 {
 			t.Fatalf("workspace-confined computer call = %v, workspace policy calls = %d", err, policy.calls)
 		}
 	})

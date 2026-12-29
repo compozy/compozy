@@ -52,8 +52,13 @@ func (o SessionOwner) BindMetadata(meta *SessionMeta) error {
 	}
 	meta.WorkspaceID = o.WorkspaceID
 	meta.ProfileID = o.ProfileID
-	if o.PermissionPolicy.ToolsMode != "" || o.PermissionPolicy.MCPServersMode != "" {
+	bindPaths := meta.pathsModeMissing && o.PermissionPolicy.WorkspacePathsMode != ""
+	if bindPaths || o.PermissionPolicy.ToolsMode != "" || o.PermissionPolicy.MCPServersMode != "" {
 		meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
+	}
+	if bindPaths {
+		meta.Lineage.PermissionPolicy.WorkspacePathsMode = o.PermissionPolicy.WorkspacePathsMode
+		meta.pathsModeMissing = false
 	}
 	if o.PermissionPolicy.ToolsMode != "" {
 		meta.Lineage.PermissionPolicy.ToolsMode = o.PermissionPolicy.ToolsMode
@@ -117,9 +122,14 @@ func (entry *SessionInfo) catalogOwner(target string) SessionOwner {
 		SessionID: target, ProfileID: strings.TrimSpace(entry.ProfileID),
 		WorkspaceID: strings.TrimSpace(entry.WorkspaceID),
 	}
+	kind := LineageKindRoot
 	if entry.Lineage != nil {
+		kind = entry.Lineage.Kind
 		owner.PermissionPolicy = entry.Lineage.PermissionPolicy
 	}
+	owner.PermissionPolicy.WorkspacePathsMode = EffectivePathsMode(
+		owner.PermissionPolicy.WorkspacePathsMode, kind, entry.SessionType, 0,
+	)
 	return owner
 }
 

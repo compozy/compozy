@@ -288,6 +288,7 @@ func subagentPermissions(
 		}
 		if n.WorkspacePaths != nil {
 			policy.WorkspacePaths = n.WorkspacePaths
+			policy.WorkspacePathsMode = store.PermissionList
 		}
 	}
 	policy.MaterializedMCPServers = false

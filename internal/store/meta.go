@@ -39,6 +39,11 @@ func ReadSessionMeta(path string) (SessionMeta, error) {
 	// the same kind the catalog backfill wrote. The next lifecycle write persists it.
 	UpgradeSessionLineageKind(meta.SessionType, meta.Lineage)
 	meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
+	// A file alone cannot prove instance depth. Only a verified catalog owner can supply the mode.
+	if meta.Lineage.PermissionPolicy.WorkspacePathsMode == "" {
+		meta.pathsModeMissing = true
+		meta.Lineage.PermissionPolicy.WorkspacePathsMode = PermissionList
+	}
 	meta.Lineage.PermissionPolicy = DecodeIntent(meta.Lineage.PermissionPolicy, meta.Lineage.Kind, meta.SessionType)
 	if err := meta.validate(true); err != nil {
 		return SessionMeta{}, err
@@ -97,6 +102,13 @@ func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	}
 	if err := meta.Validate(); err != nil {
 		return err
+	}
+	// Preserve the absent marker if a lifecycle write precedes catalog binding.
+	if meta.pathsModeMissing && meta.Lineage != nil {
+		unbound := *meta
+		unbound.Lineage = CloneSessionLineage(meta.Lineage)
+		unbound.Lineage.PermissionPolicy.WorkspacePathsMode = ""
+		meta = &unbound
 	}
 	// The write below borrows the encoder buffer, so the encoder returns to the pool only after it.
 	encoder := acquireSessionMetaEncoder()

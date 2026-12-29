@@ -216,12 +216,28 @@ func IntersectPermissions(a, b store.SessionPermissionPolicy) store.SessionPermi
 	if b.AncestorMCPCeiling != nil {
 		ceiling = store.IntersectMCPCeiling(ceiling, *b.AncestorMCPCeiling)
 	}
+	paths, pathsMode := intersectPaths(a, b)
 	return store.SessionPermissionPolicy{
-		MCPServersMode: mode, ToolsMode: toolsMode, AncestorMCPCeiling: ceiling,
+		WorkspacePathsMode: pathsMode,
+		MCPServersMode:     mode, ToolsMode: toolsMode, AncestorMCPCeiling: ceiling,
 		Tools:          intersectTools(a, b),
 		Skills:         intersectAtoms(a.Skills, b.Skills),
 		MCPServers:     servers,
-		WorkspacePaths: intersectAtoms(a.WorkspacePaths, b.WorkspacePaths),
+		WorkspacePaths: paths,
+	}
+}
+
+// Keep generated paths for delegation. Only authored lists constrain the intersection.
+func intersectPaths(a, b store.SessionPermissionPolicy) ([]string, store.PermissionIntent) {
+	switch {
+	case !a.ConfinedToPaths() && !b.ConfinedToPaths():
+		return a.WorkspacePaths, store.PermissionInherit
+	case !a.ConfinedToPaths():
+		return b.WorkspacePaths, store.PermissionList
+	case !b.ConfinedToPaths():
+		return a.WorkspacePaths, store.PermissionList
+	default:
+		return intersectAtoms(a.WorkspacePaths, b.WorkspacePaths), store.PermissionList
 	}
 }
 

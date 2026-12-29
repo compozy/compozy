@@ -118,7 +118,10 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 		s.lineage = lineage
 		return nil
 	}
-	lineage.PermissionPolicy.WorkspacePaths = append([]string{s.workspace.RootDir}, s.workspace.AdditionalDirs...)
+	if policy.WorkspacePathsMode != store.PermissionList {
+		policy.WorkspacePathsMode = store.PermissionInherit
+		policy.WorkspacePaths = append([]string{s.workspace.RootDir}, s.workspace.AdditionalDirs...)
+	}
 	lineage.PermissionPolicy.Skills = nil
 	for _, skill := range s.workspace.Skills {
 		name := strings.TrimSpace(skill.Name)
