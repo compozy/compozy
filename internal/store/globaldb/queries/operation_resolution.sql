@@ -51,8 +51,8 @@ WITH RECURSIVE owners(operation_id, parent_id, owner_id) AS (
   FROM external_operations o
   JOIN sessions s ON s.id = o.session_id AND s.profile_id = sqlc.arg(profile_id)
   WHERE o.state = 'uncertain'
-    AND (sqlc.arg(instance_id) = '' OR o.instance_id = sqlc.arg(instance_id))
-    AND (sqlc.arg(operation_id) = '' OR o.id = sqlc.arg(operation_id))
+    AND (CAST(sqlc.arg(instance_id) AS TEXT) = '' OR o.instance_id = sqlc.arg(instance_id))
+    AND (CAST(sqlc.arg(operation_id) AS TEXT) = '' OR o.id = sqlc.arg(operation_id))
   UNION
   SELECT a.operation_id, s.parent_session_id, s.instance_id
   FROM owners a

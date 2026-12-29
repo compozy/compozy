@@ -177,7 +177,7 @@ func (g *OperationRepo) ListMobileUncertain(
 ) ([]operations.Operation, error) {
 	rows, err := g.readQueries.ListMobileUncertainOperations(
 		ctx,
-		sqlcgen.ListMobileUncertainOperationsParams{ProfileID: profileID, InstanceID: instanceID},
+		sqlcgen.ListMobileUncertainOperationsParams{ProfileID: profileID, InstanceID: instanceID, OperationID: ""},
 	)
 	if err != nil {
 		return nil, err
