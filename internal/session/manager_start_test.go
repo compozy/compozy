@@ -1884,6 +1884,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 		cfg.Agents.Heartbeat.TriageModels = map[string]string{"claude": "claude-haiku-4-5"}
 		spec := &sessionStartSpec{
 			sessionID:   "sess-triage-override",
+			startAction: sessionStartActionCreate,
 			agentName:   "watcher",
 			sessionType: SessionTypeTriage,
 			workspace: workspacepkg.ResolvedWorkspace{
