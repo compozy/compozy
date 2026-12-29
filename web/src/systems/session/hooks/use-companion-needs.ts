@@ -102,6 +102,29 @@ function useNeedsSources(ref: NeedsRef) {
   };
 }
 
+function pendingApprovals(
+  rows: CompanionNeeds["held"],
+  instanceId: string,
+  uncertain: readonly { approval_id?: string }[]
+) {
+  const excluded = new Set(uncertain.map(row => row.approval_id));
+  const approvals = new Map<string, ComponentToolApprovalStatus>();
+  for (const row of rows) {
+    if (row.instance_id !== instanceId || row.approval_status !== "pending") continue;
+    if (!row.approval_id || excluded.has(row.approval_id)) continue;
+    approvals.set(row.approval_id, row);
+  }
+  return [...approvals.values()];
+}
+
+function heldSuspiciousItems(rows: CompanionNeeds["suspicious"], instanceId: string) {
+  const items = new Map<string, SuspiciousItem>();
+  for (const row of rows) {
+    if (row.instance_id === instanceId && row.state === "held") items.set(row.id, row);
+  }
+  return [...items.values()];
+}
+
 export function useCompanionNeeds(
   { instance, computerId, readOnly, archived }: CompanionScope,
   uncertain: readonly { approval_id?: string }[]
@@ -113,27 +136,8 @@ export function useCompanionNeeds(
     ref,
     Boolean(instance && !readOnly && !archived)
   );
-  const excluded = new Set(uncertain.map(row => row.approval_id));
-  const held = [
-    ...new Map(
-      sources.held
-        .filter(
-          row =>
-            row.approval_status === "pending" &&
-            row.approval_id &&
-            !excluded.has(row.approval_id) &&
-            row.instance_id === ref.id
-        )
-        .map(row => [row.approval_id, row])
-    ).values(),
-  ];
-  const suspicious = [
-    ...new Map(
-      sources.suspicious
-        .filter(row => row.instance_id === ref.id && row.state === "held")
-        .map(row => [row.id, row])
-    ).values(),
-  ];
+  const held = pendingApprovals(sources.held, ref.id, uncertain);
+  const suspicious = heldSuspiciousItems(sources.suspicious, ref.id);
   const now = useRelativeTick(ref.id);
   const heldKinds = sources.kinds.filter(row => row.held_until && Date.parse(row.held_until) > now);
   return {
