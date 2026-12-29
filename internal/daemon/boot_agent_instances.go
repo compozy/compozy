@@ -52,6 +52,13 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	manager.SetInstancePauseHandler(service.AfterPause)
 	state.agentInstances = &core.AgentInstanceAPI{
 		Diagnostics: core.InstanceDiagnostics{
+			ReviewerLevel: func(ctx context.Context, id string) (string, error) {
+				info, err := manager.StoredStatusWithoutInstance(ctx, id)
+				if err != nil {
+					return "", err
+				}
+				return info.EffectivePermissions, nil
+			},
 			ReviewerReady: func(ctx context.Context, instance agentinstance.Instance) bool {
 				if !state.currentConfig().Roles.ActionReview.Enabled {
 					return false

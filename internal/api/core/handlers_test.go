@@ -10836,8 +10836,9 @@ func TestSessionTranscriptToolDetails(t *testing.T) {
 type doctorInstanceStore struct {
 	agentinstance.InstanceStore
 	followups.Store
-	owner   agentinstance.Instance
-	healthy bool
+	owner      agentinstance.Instance
+	additional []agentinstance.Instance
+	healthy    bool
 }
 
 func (s *doctorInstanceStore) List(_ context.Context, q agentinstance.ListQuery) ([]agentinstance.Instance, error) {
@@ -10854,7 +10855,7 @@ func (s *doctorInstanceStore) List(_ context.Context, q agentinstance.ListQuery)
 	if q.AfterID != "archived-099" {
 		return nil, errors.New("unexpected inventory cursor")
 	}
-	return []agentinstance.Instance{s.owner}, nil
+	return append([]agentinstance.Instance{s.owner}, s.additional...), nil
 }
 
 func (s *doctorInstanceStore) ListFollowUps(_ context.Context, f followups.Filter) ([]followups.Item, error) {
@@ -10896,6 +10897,10 @@ func (s doctorOperationStore) List(
 
 func TestDoctorAlwaysOn(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should check only Auto-review and preserve other warnings after an instance error",
+		testInstanceDoctorIsolation,
+	)
 	t.Run("Should report live scoped warnings without exposing records or repairing the index", func(t *testing.T) {
 		fixture := newHandlerFixture(
 			t,
@@ -10904,7 +10909,14 @@ func TestDoctorAlwaysOn(t *testing.T) {
 			testutil.StubWorkspaceService{},
 		)
 		stores := &doctorInstanceStore{
-			owner: agentinstance.Instance{ID: "live", ProfileID: "profile", WorkspaceID: "work", AgentName: "coder"},
+			owner: agentinstance.Instance{
+				ID:            "live",
+				State:         "active",
+				MainSessionID: "main",
+				ProfileID:     "profile",
+				WorkspaceID:   "work",
+				AgentName:     "coder",
+			},
 		}
 		key := agentmemory.Key{ProfileID: "profile", Origin: "workspace-work", Agent: "coder"}
 		memory := agentmemory.NewStore(t.TempDir())
@@ -10925,6 +10937,9 @@ func TestDoctorAlwaysOn(t *testing.T) {
 		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
 			Store: stores, Operations: doctorOperationStore{instances: stores}, FollowUps: followups.NewService(stores),
 			Diagnostics: core.InstanceDiagnostics{
+				ReviewerLevel: func(context.Context, string) (string, error) {
+					return string(compozyconfig.PermissionModeAuto), nil
+				},
 				ReviewerReady: func(context.Context, agentinstance.Instance) bool { return stores.healthy },
 				MemoryKey:     func(context.Context, agentinstance.Instance) (agentmemory.Key, error) { return key, nil },
 			},
@@ -10980,4 +10995,64 @@ func TestDoctorAlwaysOn(t *testing.T) {
 			t.Fatalf("warnings after recovery = %+v", got)
 		}
 	})
+}
+
+func testInstanceDoctorIsolation(t *testing.T) {
+	t.Parallel()
+	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, okStatusObserver(), testutil.StubWorkspaceService{})
+	stores := &doctorInstanceStore{
+		owner: agentinstance.Instance{State: "active", ID: "first", MainSessionID: "one"},
+		additional: []agentinstance.Instance{
+			{State: "active", ID: "broken", MainSessionID: "missing"},
+			{State: "active", ID: "no-session"},
+			{State: "paused", ID: "paused", MainSessionID: "paused"},
+			{State: "active", ID: "full", MainSessionID: "full"},
+			{State: "active", ID: "last", MainSessionID: "two"},
+		},
+	}
+	fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+		Store: stores,
+		Diagnostics: core.InstanceDiagnostics{
+			ReviewerLevel: func(_ context.Context, id string) (string, error) {
+				switch id {
+				case "missing":
+					return "", errors.New("private definition")
+				case "full":
+					return string(compozyconfig.PermissionModeApproveAll), nil
+				default:
+					return string(compozyconfig.PermissionModeAuto), nil
+				}
+			},
+			ReviewerReady: func(context.Context, agentinstance.Instance) bool { return false },
+		},
+	}
+	report := func() []contract.DiagnosticItem {
+		t.Helper()
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"/doctor?only=runtime.action_review",
+			http.NoBody,
+		)
+		res := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(res, req)
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "private") {
+			t.Fatalf("reviewer diagnostic = %d %s", res.Code, res.Body.String())
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, res.Body.Bytes(), &payload)
+		return payload.Items
+	}
+	items := report()
+	if len(items) != 3 {
+		t.Fatalf("reviewer warnings = %+v", items)
+	}
+	for _, id := range []string{"first", "broken", "last"} {
+		if !slices.ContainsFunc(items, func(item contract.DiagnosticItem) bool {
+			return item.ID == "runtime.action_review."+id && item.Evidence["instance_id"] == id &&
+				item.Severity == contract.SeverityWarn
+		}) {
+			t.Fatalf("missing warning for %s in %+v", id, items)
+		}
+	}
 }

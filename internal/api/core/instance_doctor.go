@@ -7,14 +7,18 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/doctor"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/operations"
 )
 
+const actionReviewProbeID = "runtime.action_review"
+
 // InstanceDiagnostics resolves the live account and memory scope without starting a turn.
 type InstanceDiagnostics struct {
+	ReviewerLevel func(context.Context, string) (string, error)
 	ReviewerReady func(context.Context, agentinstance.Instance) bool
 	MemoryKey     func(context.Context, agentinstance.Instance) (agentmemory.Key, error)
 }
@@ -32,7 +36,7 @@ func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, o
 		id, category, code, title, message string
 		count                              func(context.Context, agentinstance.Instance) (int, error)
 	}{
-		{"runtime.action_review", contract.CategoryProvider, contract.CodeModelUnavailable,
+		{actionReviewProbeID, contract.CategoryProvider, contract.CodeModelUnavailable,
 			"No action reviewer model", "Check roles.action_review and the provider for this agent.", api.missingReviewer},
 		{"runtime.uncertain_operations", contract.CategoryDaemon, contract.CodeDaemonHealthUnavailable,
 			"Uncertain operations", "Check the external result before you repeat an operation.", api.uncertainOperations},
@@ -57,22 +61,15 @@ func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, o
 						return nil, err
 					}
 					n, err := check.count(ctx, owner)
-					if err != nil {
-						return nil, err
-					}
-					if n == 0 {
+					if err == nil && n == 0 {
 						continue
 					}
-					items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{
+					spec := diagnostics.ItemSpec{
 						ID: check.id + "." + owner.ID, Category: check.category, Code: check.code,
 						Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
 						Title: check.title, Message: check.message,
-					}, diagnostics.WithEvidence(map[string]any{
-						"instance_id":  owner.ID,
-						"profile_id":   owner.ProfileID,
-						"workspace_id": owner.WorkspaceID,
-						"count":        n,
-					})))
+					}
+					items = append(items, instanceDoctorItem(spec, owner, n, err))
 				}
 				return items, nil
 			},
@@ -81,6 +78,24 @@ func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, o
 		}
 	}
 	return nil
+}
+
+func instanceDoctorItem(
+	spec diagnostics.ItemSpec, owner agentinstance.Instance, count int, err error,
+) contract.DiagnosticItem {
+	evidence := map[string]any{
+		"instance_id": owner.ID, "profile_id": owner.ProfileID, "workspace_id": owner.WorkspaceID,
+	}
+	if err == nil {
+		evidence["count"] = count
+	} else {
+		if spec.Category == contract.CategoryDaemon {
+			spec.Code = contract.CodeProbeFailed
+		}
+		spec.Title = "Instance check failed"
+		spec.Message = "Check the agent definition and workspace for this instance."
+	}
+	return diagnostics.NewItem(spec, diagnostics.WithEvidence(evidence))
 }
 
 func (api *AgentInstanceAPI) doctorInstances(ctx context.Context) ([]agentinstance.Instance, error) {
@@ -104,7 +119,15 @@ func (api *AgentInstanceAPI) doctorInstances(ctx context.Context) ([]agentinstan
 }
 
 func (api *AgentInstanceAPI) missingReviewer(ctx context.Context, owner agentinstance.Instance) (int, error) {
-	if api.Diagnostics.ReviewerReady != nil && !api.Diagnostics.ReviewerReady(ctx, owner) {
+	d := api.Diagnostics
+	if owner.State != "active" || owner.MainSessionID == "" || d.ReviewerLevel == nil || d.ReviewerReady == nil {
+		return 0, nil
+	}
+	level, err := d.ReviewerLevel(ctx, owner.MainSessionID)
+	if err != nil {
+		return 0, err
+	}
+	if level == string(compozyconfig.PermissionModeAuto) && !d.ReviewerReady(ctx, owner) {
 		return 1, nil
 	}
 	return 0, nil
