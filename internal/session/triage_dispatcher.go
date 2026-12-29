@@ -69,17 +69,7 @@ func (d *TriageDispatcher) Dispatch(
 	if err != nil {
 		return outcome, err
 	}
-	opts := triageCreateOpts(target)
-	opts.DesiredSessionID, err = d.Manager.createSessionID("")
-	if err != nil {
-		return outcome, err
-	}
-	// The occurrence owns the tool policy. Without this bind, the first catalog of the runtime
-	// denies every tool and the first prompt restarts the runtime to list them.
-	if err := bind(opts.DesiredSessionID); err != nil {
-		return outcome, err
-	}
-	child, err := d.Manager.Create(ctx, &(opts))
+	child, err := d.startBound(ctx, target, bind)
 	if err != nil {
 		if refused, ok := triageStartRefusal(err); ok {
 			return refused, nil
@@ -127,6 +117,24 @@ func (d *TriageDispatcher) Dispatch(
 		return outcome, fmt.Errorf("session: triage turn did not complete successfully")
 	}
 	return heartbeat.TriageReplyOutcome(result.Text, digest, d.MaxProposals, target.Policy.Frontmatter.Actions...), nil
+}
+
+// startBound binds the occurrence to a new session ID before the runtime starts. The occurrence owns the
+// tool policy. Without this bind, the first catalog of the runtime denies every tool and the first prompt
+// restarts the runtime to list them.
+func (d *TriageDispatcher) startBound(
+	ctx context.Context, target *heartbeat.CheckTarget, bind func(string) error,
+) (*Session, error) {
+	opts := triageCreateOpts(target)
+	id, err := d.Manager.createSessionID("")
+	if err != nil {
+		return nil, err
+	}
+	if err := bind(id); err != nil {
+		return nil, err
+	}
+	opts.DesiredSessionID = id
+	return d.Manager.Create(ctx, &opts)
 }
 
 func (d *TriageDispatcher) checkPrompt(
