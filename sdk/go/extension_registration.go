@@ -2,10 +2,26 @@ package compozysdk
 
 import (
 	"context"
-
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
+
+// ExtensionToolApproval describes payments, editable fields and an optional idempotency key.
+type ExtensionToolApproval = contracts.ExtensionToolApproval
+
+// EditableField identifies one input that a person can edit before approval.
+type EditableField = contracts.EditableField
+
+func cloneSDKApproval(src *ExtensionToolApproval) *ExtensionToolApproval {
+	if src == nil {
+		return nil
+	}
+	out := *src
+	out.Editable = slices.Clone(src.Editable)
+	return &out
+}
 
 // GetImplementedMethods returns the sorted method list advertised during initialize.
 func (e *Extension) GetImplementedMethods() []string {
@@ -52,6 +68,7 @@ func (e *Extension) GetToolDescriptors() []ExtensionToolRuntimeDescriptor {
 		descriptor.Capabilities = slices.Clone(descriptor.Capabilities)
 		descriptor.InputSchema = cloneRawMessage(descriptor.InputSchema)
 		descriptor.OutputSchema = cloneRawMessage(descriptor.OutputSchema)
+		descriptor.Approval = cloneSDKApproval(descriptor.Approval)
 		descriptor.Command = cloneSDKCommandSpec(descriptor.Command)
 		descriptors = append(descriptors, descriptor)
 	}
@@ -99,7 +116,14 @@ func (e *Extension) registerTool(
 			return err
 		}
 	}
+	if options.Approval != nil && options.Approval.Payment {
+		options.ReadOnly = false
+		if options.Risk == RiskRead {
+			options.Risk = RiskMutating
+		}
+	}
 	descriptor := ExtensionToolRuntimeDescriptor{
+		Approval:            cloneSDKApproval(options.Approval),
 		Profile:             strings.TrimSpace(options.Profile),
 		ID:                  toolID,
 		Handler:             cleanHandler,

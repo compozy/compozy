@@ -128,6 +128,50 @@ func TestToolRegistrationValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should isolate approval metadata in describe and provide_tools", func(t *testing.T) {
+		t.Parallel()
+		extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+			Name: "billing", Version: "0.1.0",
+			Subprocess: compozysdk.DescribeSubprocess{Command: "./bin"},
+		})
+		approval := &compozysdk.ExtensionToolApproval{
+			Payment: true, IdempotencyKey: "/request_id",
+			Editable: []compozysdk.EditableField{{Path: "/memo", Label: "Memo", Kind: "text"}},
+		}
+		options := compozysdk.ToolOptions{
+			InputSchema: json.RawMessage(
+				`{"type":"object","properties":{"memo":{"type":"string"},"request_id":{"type":"string"}}}`,
+			),
+			Approval: approval, ReadOnly: true, Risk: compozysdk.RiskRead,
+		}
+		if err := extension.Tool("pay", options, rawOKHandler); err != nil {
+			t.Fatal(err)
+		}
+		approval.Editable[0].Path = "/other"
+		payload, err := extension.Describe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.Tools) != 1 || payload.Tools[0].Approval == nil {
+			t.Fatalf("Describe tools = %+v", payload.Tools)
+		}
+		described := payload.Tools[0].Approval
+		if !described.Payment || described.IdempotencyKey != "/request_id" ||
+			len(described.Editable) != 1 || described.Editable[0].Path != "/memo" {
+			t.Fatalf("Unexpected approval metadata: %+v", described)
+		}
+		described.Editable[0].Path = "/changed"
+		runtime := extension.GetToolDescriptors()
+		if len(runtime) != 1 || runtime[0].Approval == nil || len(runtime[0].Approval.Editable) != 1 ||
+			runtime[0].Approval.Editable[0].Path != "/memo" || runtime[0].ReadOnly || runtime[0].Risk != compozysdk.RiskMutating {
+			t.Fatalf("Unexpected runtime descriptors: %+v", runtime)
+		}
+		runtime[0].Approval.Editable[0].Path = "/changed"
+		if extension.GetToolDescriptors()[0].Approval.Editable[0].Path != "/memo" {
+			t.Fatal("A caller changed the registered approval.")
+		}
+	})
+
 	t.Run("Should Project Typed Registration Into Describe Payload", func(t *testing.T) {
 		t.Parallel()
 

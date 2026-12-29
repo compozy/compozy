@@ -83,6 +83,7 @@ func (e *Extension) describeToolsLocked() []contracts.ExtensionToolRuntimeDescri
 	for _, registered := range e.toolHandlers {
 		descriptor := registered.descriptor
 		tools = append(tools, contracts.ExtensionToolRuntimeDescriptor{
+			Approval:            cloneSDKApproval(descriptor.Approval),
 			Profile:             descriptor.Profile,
 			ID:                  contracts.ToolID(descriptor.ID),
 			Handler:             descriptor.Handler,

@@ -351,6 +351,8 @@ export type {
   ExtensionProvideToolsResponse,
   ExtensionToolCallRequest,
   ExtensionToolCallResponse,
+  EditableField,
+  ExtensionToolApproval,
   ExtensionToolRuntimeDescriptor,
   RiskClass,
   TurnContext,
