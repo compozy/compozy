@@ -503,7 +503,13 @@ describe("Held actions", () => {
     });
     await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
     const command = screen.getByText(/^git push origin changes/);
-    expect(command).toHaveTextContent("/work/site");
+    expect(command).toHaveTextContent(
+      `git push origin changes
+{
+  "cwd": "/work/site"
+}`,
+      { normalizer: text => text }
+    );
     expect(screen.queryByText(/"command"/)).toBeNull();
   });
 
@@ -514,7 +520,18 @@ describe("Held actions", () => {
       input: { command: "git", args: ["push", { force: true }] },
     });
     await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
-    expect(screen.getByText(/"force": true/)).toHaveTextContent("git");
+    expect(screen.getByText(/"force": true/)).toHaveTextContent(
+      `{
+  "command": "git",
+  "args": [
+    "push",
+    {
+      "force": true
+    }
+  ]
+}`,
+      { normalizer: text => text }
+    );
   });
 
   it("Should name the uncertain tool in Portuguese", async () => {
