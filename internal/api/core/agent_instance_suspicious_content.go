@@ -16,7 +16,7 @@ func (h *BaseHandlers) AgentInstanceSuspiciousContent(c *gin.Context) {
 	mutation := c.Request.Method == http.MethodPost
 	if mutation && !operator {
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{
-			Code: "person_only", Error: "Only the operator can release or dismiss a held item.",
+			Code: personOnlyErrorCode, Error: "Only the operator can release or dismiss a held item.",
 		})
 		return
 	}
@@ -54,14 +54,14 @@ func (h *BaseHandlers) resolveSuspiciousContent(
 		&request,
 		json.RejectUnknownMembers(true),
 	)
-	if err != nil || (request.Decision != "release" && request.Decision != "dismiss") {
+	if err != nil || (request.Decision != "release" && request.Decision != dismissAction) {
 		c.JSON(http.StatusUnprocessableEntity, contract.ErrorPayload{
 			Code: "invalid_content_decision", Error: "Specify release or dismiss.",
 		})
 		return
 	}
 	item, err := repo.ResolveSuspiciousContent(
-		c.Request.Context(), instance.ID, c.Param("item_id"), request.Decision == "dismiss",
+		c.Request.Context(), instance.ID, c.Param("item_id"), request.Decision == dismissAction,
 	)
 	switch {
 	case errors.Is(err, contentscan.ErrNotFound):

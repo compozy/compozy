@@ -16,7 +16,7 @@ func (h *BaseHandlers) updateInstanceAutomation(c *gin.Context, request agentIns
 	if !projectOperator(c) {
 		c.JSON(
 			http.StatusForbidden,
-			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change this setting."},
+			contract.ErrorPayload{Code: personOnlyErrorCode, Error: "Only the operator can change this setting."},
 		)
 		return
 	}
@@ -28,7 +28,7 @@ func (h *BaseHandlers) updateInstanceAutomation(c *gin.Context, request agentIns
 		SetInstanceAutomation(context.Context, string, *bool, *bool) (agentinstance.Instance, error)
 	})
 	if !ok {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("Instance settings are unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, responseMessageError("Instance settings are unavailable."))
 		return
 	}
 	updated, err := repo.SetInstanceAutomation(ctx, instance.ID, request.FollowUpsEnabled, request.AutoMemoryEnabled)
@@ -50,7 +50,7 @@ func (h *BaseHandlers) updateInstanceAutomation(c *gin.Context, request agentIns
 func (h *BaseHandlers) AgentInstanceFollowUps(c *gin.Context) {
 	ctx := c.Request.Context()
 	if h.AgentInstances == nil || h.AgentInstances.FollowUps == nil {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("Follow-ups are unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, responseMessageError("Follow-ups are unavailable."))
 		return
 	}
 	service := h.AgentInstances.FollowUps
@@ -129,7 +129,7 @@ func (h *BaseHandlers) followUpError(c *gin.Context, err error) {
 	case errors.Is(err, followups.ErrForbidden):
 		c.JSON(
 			http.StatusForbidden,
-			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can dismiss a follow-up."},
+			contract.ErrorPayload{Code: personOnlyErrorCode, Error: "Only the operator can dismiss a follow-up."},
 		)
 	default:
 		h.instanceError(c, err)

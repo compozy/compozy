@@ -15,14 +15,14 @@ import (
 
 func (h *BaseHandlers) RegisterAgentMemoryRoutes(agents gin.IRouter) {
 	for _, route := range []struct{ method, path, operation string }{
-		{http.MethodGet, "/:name/memory", "read"}, {http.MethodPut, "/:name/memory", "write"},
+		{http.MethodGet, "/:name/memory", memoryOpRead}, {http.MethodPut, "/:name/memory", "write"},
 		{http.MethodPost, agentMemoryEntriesRoute, "add"}, {http.MethodPatch, agentMemoryEntriesRoute, "replace"},
 		{http.MethodDelete, agentMemoryEntriesRoute, "remove"}, {http.MethodPost, "/:name/memory/search", "search"},
 		{http.MethodPost, "/:name/memory/validate", "validate"}, {http.MethodGet, "/:name/memory/history", "history"},
 		{http.MethodPost, "/:name/memory/rollback", "rollback"},
 		{http.MethodGet, "/:name/memory/archive", "archive"},
-		{http.MethodPatch, agentMemoryEntriesRoute + "/:entry_digest", "edit"},
-		{http.MethodDelete, agentMemoryEntriesRoute + "/:entry_digest", "forget"},
+		{http.MethodPatch, agentMemoryEntriesRoute + "/:entry_digest", memoryOpEdit},
+		{http.MethodDelete, agentMemoryEntriesRoute + "/:entry_digest", memoryOpForget},
 	} {
 		agents.Handle(route.method, route.path, func(c *gin.Context) { h.agentMemoryOperation(c, route.operation) })
 	}
@@ -78,9 +78,9 @@ func (h *BaseHandlers) agentMemoryTarget(c *gin.Context) (agentmemory.Key, strin
 }
 
 func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
-	if (operation == "edit" || operation == "forget") && !projectOperator(c) {
+	if (operation == memoryOpEdit || operation == memoryOpForget) && !projectOperator(c) {
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{
-			Code: "person_only", Error: "Only the operator can edit or forget a memory entry.",
+			Code: personOnlyErrorCode, Error: "Only the operator can edit or forget a memory entry.",
 		})
 		return
 	}
@@ -89,25 +89,68 @@ func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
 		h.respondAgentMemoryError(c, err)
 		return
 	}
-	// A caller acting as the agent itself keeps the operator rules exactly as they are.
-	writer, agentCaller := h.agentMemoryWriterFor(c)
+	result, err := h.performAgentMemoryOperation(c, operation, key, source)
+	if err != nil {
+		h.respondAgentMemoryError(c, err)
+		return
+	}
+	if doc, ok := result.(agentmemory.Document); ok {
+		payload := agentMemoryDocumentPayload(doc)
+		if operation == memoryOpRead {
+			payload.SearchReady = new(h.AgentMemory.SearchReady(c.Request.Context(), key))
+		}
+		result = payload
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (h *BaseHandlers) performAgentMemoryOperation(
+	c *gin.Context, operation string, key agentmemory.Key, source string,
+) (any, error) {
+	var err error
 	var result any
 	switch operation {
-	case "read":
+	case memoryOpRead:
 		result, err = h.AgentMemory.Read(key)
 	case "archive":
 		result, err = h.AgentMemory.Archive(key)
-	case "edit":
+	case memoryOpEdit:
 		var req contract.AgentMemoryEditRequest
 		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
 			result, err = h.AgentMemory.EditEntry(key, c.Param("entry_digest"), req.Text)
 		}
-	case "forget":
+	case memoryOpForget:
 		result, err = h.AgentMemory.ForgetEntry(key, c.Param("entry_digest"))
 	case "history":
 		var revisions []agentmemory.Revision
 		revisions, err = h.AgentMemory.History(key)
 		result = agentMemoryHistoryPayload(revisions)
+	case "search":
+		var req contract.AgentMemorySearchRequest
+		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
+			var results []agentmemory.SearchResult
+			results, err = h.searchAgentMemory(c, key, req)
+			result = agentMemorySearchPayload(results)
+		}
+	case "validate":
+		var req contract.AgentMemoryValidateRequest
+		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
+			result = agentMemoryValidationPayload(req.Content)
+		}
+	default:
+		return h.writeAgentMemory(c, operation, key, source)
+	}
+	return result, err
+}
+
+func (h *BaseHandlers) writeAgentMemory(
+	c *gin.Context, operation string, key agentmemory.Key, source string,
+) (any, error) {
+	// A caller acting as the agent itself keeps the operator rules exactly as they are.
+	writer, agentCaller := h.agentMemoryWriterFor(c)
+	var result any
+	var err error
+	switch operation {
 	case "write":
 		var req contract.AgentMemoryWriteRequest
 		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
@@ -136,31 +179,8 @@ func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
 		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
 			result, err = writer.Rollback(key, req.Revision)
 		}
-	case "search":
-		var req contract.AgentMemorySearchRequest
-		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
-			var results []agentmemory.SearchResult
-			results, err = h.searchAgentMemory(c, key, req)
-			result = agentMemorySearchPayload(results)
-		}
-	case "validate":
-		var req contract.AgentMemoryValidateRequest
-		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
-			result = agentMemoryValidationPayload(req.Content)
-		}
 	}
-	if err != nil {
-		h.respondAgentMemoryError(c, err)
-		return
-	}
-	if doc, ok := result.(agentmemory.Document); ok {
-		payload := agentMemoryDocumentPayload(doc)
-		if operation == "read" {
-			payload.SearchReady = new(h.AgentMemory.SearchReady(c.Request.Context(), key))
-		}
-		result = payload
-	}
-	c.JSON(http.StatusOK, result)
+	return result, err
 }
 
 // agentMemoryWriter is the write surface shared by the operator store and its agent view.
@@ -248,7 +268,12 @@ func (e agentMemoryRouteError) Error() string          { return e.cause.Error() 
 func (e agentMemoryRouteError) Unwrap() error          { return e.cause }
 func (e agentMemoryRouteError) DiagnosticCode() string { return e.code }
 
-const agentMemoryEntriesRoute = "/:name/memory/entries"
+const (
+	agentMemoryEntriesRoute = "/:name/memory/entries"
+	memoryOpRead            = "read"
+	memoryOpEdit            = "edit"
+	memoryOpForget          = "forget"
+)
 
 func (h *BaseHandlers) agentMemoryCallerOrigin(
 	c *gin.Context,

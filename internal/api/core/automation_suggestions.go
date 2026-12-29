@@ -222,7 +222,7 @@ func respondSuggestionPersonOnly(c *gin.Context) {
 	c.JSON(
 		http.StatusForbidden,
 		contract.ErrorPayload{
-			Code:  "person_only",
+			Code:  personOnlyErrorCode,
 			Error: "Only the operator can accept a routine or edit a suggestion.",
 		},
 	)

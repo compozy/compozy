@@ -16,7 +16,9 @@ func finalizeAgentInstanceBudgetUpdateSchema(schemas openapi3.Schemas) {
 		"auto_memory_enabled",
 	}
 	absent := &openapi3.Schema{Nullable: true, Enum: []any{nil}}
-	update.Description = "Set exactly one instance setting. An empty budget removes both limits. A monthly limit of zero disables that limit. Only the operator can enable skill auto-approval or change follow-ups or automatic memory."
+	update.Description = "Set exactly one instance setting. An empty budget removes both limits. " +
+		"A monthly limit of zero disables that limit. " +
+		"Only the operator can enable skill auto-approval or change follow-ups or automatic memory."
 	update.OneOf = nil
 	for _, field := range fields {
 		branch := openapi3.NewObjectSchema().WithRequired([]string{field})
@@ -25,16 +27,17 @@ func finalizeAgentInstanceBudgetUpdateSchema(schemas openapi3.Schemas) {
 				branch.WithProperty(other, absent)
 			}
 		}
-		if field == budgetField {
+		switch field {
+		case budgetField:
 			branch.WithoutAdditionalProperties()
 			branch.Properties[field] = caps
-		} else if field == "monthly_budget" {
+		case "monthly_budget":
 			branch.WithoutAdditionalProperties()
 			branch.Properties[field] = openapi3.NewSchemaRef(
 				"#/components/schemas/AgentInstanceMonthlyBudgetInput",
 				schemas["AgentInstanceMonthlyBudgetInput"].Value,
 			)
-		} else {
+		default:
 			branch.WithProperty(field, openapi3.NewBoolSchema())
 		}
 		update.OneOf = append(update.OneOf, &openapi3.SchemaRef{Value: branch})

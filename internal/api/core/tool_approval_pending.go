@@ -13,6 +13,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const approvalEditNotAllowed = "approval_edit_not_allowed"
+
 func (h *BaseHandlers) approvalContext(c *gin.Context) (context.Context, bool) {
 	if !h.mobileActionOperator(c) {
 		return nil, false
@@ -31,7 +33,7 @@ func (h *BaseHandlers) approvalContext(c *gin.Context) (context.Context, bool) {
 func (h *BaseHandlers) canReadHeldAction(
 	ctx context.Context,
 	caller approvalCaller,
-	status toolspkg.ApprovalStatus,
+	status *toolspkg.ApprovalStatus,
 ) bool {
 	return !caller.agent || (caller.session.ID != "" && h.Sessions != nil &&
 		session.CanAccessHeldApproval(ctx, h.Sessions.Status, caller.session.ID, status.SessionID))
@@ -59,7 +61,8 @@ func (h *BaseHandlers) ListPendingToolApprovals(c *gin.Context) {
 		return
 	}
 	response := contract.ToolApprovalListResponse{Approvals: make([]contract.ToolApprovalStatusResponse, 0, len(rows))}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Origin.Held() && h.mobileApprovalVisible(ctx, row) && h.canReadHeldAction(ctx, caller, row) {
 			response.Approvals = append(response.Approvals, contract.ToolApprovalStatusFromDomain(row))
 		}
@@ -77,7 +80,7 @@ func (h *BaseHandlers) GetPendingToolApproval(c *gin.Context) {
 		h.respondPendingToolApprovalError(c, err)
 		return
 	}
-	if !h.mobileApprovalVisible(ctx, status) {
+	if !h.mobileApprovalVisible(ctx, &status) {
 		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 		return
 	}
@@ -86,12 +89,12 @@ func (h *BaseHandlers) GetPendingToolApproval(c *gin.Context) {
 		if !ok {
 			return
 		}
-		if !h.canReadHeldAction(ctx, caller, status) {
+		if !h.canReadHeldAction(ctx, caller, &status) {
 			h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 			return
 		}
 	}
-	writeApprovalLifecycle(c, status)
+	writeApprovalLifecycle(c, &status)
 }
 
 func (h *BaseHandlers) ResolvePendingToolApproval(c *gin.Context) {
@@ -131,44 +134,14 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 		h.respondPendingToolApprovalError(c, err)
 		return
 	}
-	if !h.mobileApprovalVisible(ctx, current) {
+	if !h.mobileApprovalVisible(ctx, &current) {
 		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 		return
 	}
-	cancel := request.Decision == toolspkg.ApprovalCanceled
 	if current.Origin.Held() {
-		caller, ok := h.resolveApprovalCaller(c, "tool.approvals.resolve")
-		if !ok {
+		if !h.resolveHeldAction(ctx, c, id, &current, request) {
 			return
 		}
-		resolution := toolspkg.ApprovalResolution{
-			Outcome:   request.Decision,
-			Edits:     request.Edits,
-			Note:      request.Note,
-			DecidedBy: "human",
-		}
-		if caller.agent {
-			if !cancel {
-				h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalUnauthorized)
-				return
-			}
-			if !h.canReadHeldAction(ctx, caller, current) {
-				h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
-				return
-			}
-			resolution.DecidedBy = "session:" + caller.session.ID
-		}
-		held, ok := h.ApprovalCoordinator.(toolspkg.HeldApprovalCoordinator)
-		if !ok {
-			h.respondPendingToolApprovalError(c, errors.New("held approvals are unavailable"))
-			return
-		}
-		if len(request.Edits) > 0 &&
-			(request.Decision != toolspkg.ApprovalApproved || current.Origin != toolspkg.ApprovalOriginHostedTool) {
-			respondApprovalEditDenied(c)
-			return
-		}
-		err = held.ResolveWith(ctx, id, resolution)
 	} else {
 		if request.Decision == toolspkg.ApprovalApproved && !h.requirePendingApprovalOperator(c) {
 			return
@@ -177,12 +150,73 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 			respondApprovalEditDenied(c)
 			return
 		}
-		if cancel {
+		if request.Decision == toolspkg.ApprovalCanceled {
 			err = h.ApprovalCoordinator.Cancel(ctx, id)
 		} else {
 			err = h.ApprovalCoordinator.Resolve(ctx, id, request.Decision)
 		}
+		if err != nil {
+			h.respondApprovalDecisionError(ctx, c, id, &current, false, err)
+			return
+		}
 	}
+	updated, err := h.ApprovalCoordinator.Status(ctx, id)
+	if err != nil {
+		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	if !h.mobileApprovalVisible(ctx, &updated) {
+		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
+		return
+	}
+	writeApprovalLifecycle(c, &updated)
+}
+
+func (h *BaseHandlers) resolveHeldAction(
+	ctx context.Context, c *gin.Context, id string, current *toolspkg.ApprovalStatus,
+	request contract.ResolveToolApprovalRequest,
+) bool {
+	caller, ok := h.resolveApprovalCaller(c, "tool.approvals.resolve")
+	if !ok {
+		return false
+	}
+	resolution := toolspkg.ApprovalResolution{
+		Outcome:   request.Decision,
+		Edits:     request.Edits,
+		Note:      request.Note,
+		DecidedBy: "human",
+	}
+	if caller.agent {
+		if request.Decision != toolspkg.ApprovalCanceled {
+			h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalUnauthorized)
+			return false
+		}
+		if !h.canReadHeldAction(ctx, caller, current) {
+			h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
+			return false
+		}
+		resolution.DecidedBy = "session:" + caller.session.ID
+	}
+	held, ok := h.ApprovalCoordinator.(toolspkg.HeldApprovalCoordinator)
+	if !ok {
+		h.respondPendingToolApprovalError(c, errors.New("held approvals are unavailable"))
+		return false
+	}
+	if len(request.Edits) > 0 &&
+		(request.Decision != toolspkg.ApprovalApproved || current.Origin != toolspkg.ApprovalOriginHostedTool) {
+		respondApprovalEditDenied(c)
+		return false
+	}
+	if err := held.ResolveWith(ctx, id, resolution); err != nil {
+		h.respondApprovalDecisionError(ctx, c, id, current, len(request.Edits) > 0, err)
+		return false
+	}
+	return true
+}
+
+func (h *BaseHandlers) respondApprovalDecisionError(
+	ctx context.Context, c *gin.Context, id string, current *toolspkg.ApprovalStatus, edited bool, err error,
+) {
 	if errors.Is(err, toolspkg.ErrApprovalTerminal) && current.Origin.Held() {
 		// Read the winner after the conditional update, including a concurrent expiry.
 		final, readErr := h.ApprovalCoordinator.Status(ctx, id)
@@ -190,7 +224,7 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 			h.respondPendingToolApprovalError(c, readErr)
 			return
 		}
-		if !h.mobileApprovalVisible(ctx, final) {
+		if !h.mobileApprovalVisible(ctx, &final) {
 			h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 			return
 		}
@@ -206,36 +240,23 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 				c.JSON(
 					http.StatusBadRequest,
 					contract.CmdPaletteError{
-						Error:   "approval_edit_not_allowed",
+						Error:   approvalEditNotAllowed,
 						Message: "This approval does not permit the requested changes.",
-						Fields:  map[string]string{field.Path: "approval_edit_not_allowed"},
+						Fields:  map[string]string{field.Path: approvalEditNotAllowed},
 					},
 				)
 				return
 			}
 		}
 	}
-	if len(request.Edits) > 0 && errors.Is(err, toolspkg.ErrApprovalInvalid) {
+	if edited && errors.Is(err, toolspkg.ErrApprovalInvalid) {
 		respondApprovalEditDenied(c)
 		return
 	}
-	if err != nil {
-		h.respondPendingToolApprovalError(c, err)
-		return
-	}
-	updated, err := h.ApprovalCoordinator.Status(ctx, id)
-	if err != nil {
-		h.respondPendingToolApprovalError(c, err)
-		return
-	}
-	if !h.mobileApprovalVisible(ctx, updated) {
-		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
-		return
-	}
-	writeApprovalLifecycle(c, updated)
+	h.respondPendingToolApprovalError(c, err)
 }
 
-func writeApprovalLifecycle(c *gin.Context, status toolspkg.ApprovalStatus) {
+func writeApprovalLifecycle(c *gin.Context, status *toolspkg.ApprovalStatus) {
 	if status.Origin.Held() && status.ExecutionStatus == toolspkg.ApprovalFailed {
 		var failure struct {
 			Code string `json:"code"`
@@ -258,7 +279,7 @@ func respondApprovalEditDenied(c *gin.Context) {
 	c.JSON(
 		http.StatusBadRequest,
 		contract.CmdPaletteError{
-			Error:   "approval_edit_not_allowed",
+			Error:   approvalEditNotAllowed,
 			Message: "This approval does not permit the requested changes.",
 		},
 	)
@@ -277,7 +298,7 @@ func (h *BaseHandlers) respondPendingToolApprovalError(c *gin.Context, err error
 	case errors.Is(err, toolspkg.ErrApprovalUnauthorized):
 		c.JSON(
 			http.StatusForbidden,
-			contract.CmdPaletteError{Error: "person_only", Message: "Only the operator can decide this action."},
+			contract.CmdPaletteError{Error: personOnlyErrorCode, Message: "Only the operator can decide this action."},
 		)
 	case errors.Is(err, toolspkg.ErrCannotDeferSecrets):
 		c.JSON(

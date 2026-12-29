@@ -30,7 +30,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// responseMessageError preserves the fixed sentence returned to API clients.
+type responseMessageError string
+
+func (e responseMessageError) Error() string { return string(e) }
+
 const (
+	personOnlyErrorCode            = "person_only"
 	errorsInternalServerErrorValue = "internal server error"
 	errorsUnknownErrorValue        = "unknown error"
 	// Public repairs never echo the internal error chain or provider command.

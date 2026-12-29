@@ -53,16 +53,7 @@ func (v proposalVisibility) apply(report *contract.AgentInstanceReportPayload, s
 	if report.Kind != agentinstance.ReportKindProposal || report.SkillReviewID != "" || len(report.Proposals) == 0 {
 		return fresh
 	}
-	resolved := make(map[int]bool)
-	for _, pick := range report.Picks {
-		resolved[pick.ProposalIndex] = true
-	}
-	for _, d := range report.Dispositions {
-		if d.State == agentinstance.ProposalDispositionDismissed ||
-			(d.State == agentinstance.ProposalDispositionSnoozed && d.SnoozedUntil != nil && d.SnoozedUntil.After(v.now)) {
-			resolved[d.ProposalIndex] = true
-		}
-	}
+	resolved := v.resolvedProposals(report)
 	visible := false
 	for index := range report.Proposals {
 		p := &report.Proposals[index]
@@ -84,6 +75,20 @@ func (v proposalVisibility) apply(report *contract.AgentInstanceReportPayload, s
 		}
 	}
 	return visible
+}
+
+func (v proposalVisibility) resolvedProposals(report *contract.AgentInstanceReportPayload) map[int]bool {
+	resolved := make(map[int]bool)
+	for _, pick := range report.Picks {
+		resolved[pick.ProposalIndex] = true
+	}
+	for _, d := range report.Dispositions {
+		if d.State == agentinstance.ProposalDispositionDismissed ||
+			(d.State == agentinstance.ProposalDispositionSnoozed && d.SnoozedUntil != nil && d.SnoozedUntil.After(v.now)) {
+			resolved[d.ProposalIndex] = true
+		}
+	}
+	return resolved
 }
 
 func deadlineProposal(keys []string) bool {

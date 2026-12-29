@@ -70,25 +70,7 @@ func agentMemoryOperations() []OperationSpec {
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters:  withProfileSelector(params...),
 			RequestBody: item.request,
-			Responses: []ResponseSpec{
-				{Status: 200, Description: "OK", Body: item.response},
-				{Status: 400, Description: "Invalid request or profile selection", Body: contract.ErrorPayload{}},
-				{Status: 401, Description: "Caller identity is missing or stale", Body: contract.ErrorPayload{}},
-				{Status: 403, Description: "Caller cannot access this agent memory", Body: contract.ErrorPayload{}},
-				{Status: 404, Description: "Agent, workspace or revision not found", Body: contract.ErrorPayload{}},
-				{
-					Status:      409,
-					Description: "agent_memory_conflict: reload the current digest",
-					Body:        contract.ErrorPayload{},
-				},
-				{
-					Status:      422,
-					Description: "agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input",
-					Body:        contract.ErrorPayload{},
-				},
-				{Status: 500, Description: "Memory persistence failed", Body: contract.ErrorPayload{}},
-				{Status: 503, Description: "Memory service unavailable", Body: contract.ErrorPayload{}},
-			},
+			Responses:   agentMemoryResponses(item.response),
 		})
 	}
 	return operations
@@ -96,3 +78,25 @@ func agentMemoryOperations() []OperationSpec {
 
 const agentMemoryEntriesSuffix = "/entries"
 const agentMemoryEntrySuffix = agentMemoryEntriesSuffix + "/{entry_digest}"
+
+func agentMemoryResponses(body any) []ResponseSpec {
+	return []ResponseSpec{
+		{Status: 200, Description: "OK", Body: body},
+		{Status: 400, Description: "Invalid request or profile selection", Body: contract.ErrorPayload{}},
+		{Status: 401, Description: "Caller identity is missing or stale", Body: contract.ErrorPayload{}},
+		{Status: 403, Description: "Caller cannot access this agent memory", Body: contract.ErrorPayload{}},
+		{Status: 404, Description: "Agent, workspace or revision not found", Body: contract.ErrorPayload{}},
+		{
+			Status:      409,
+			Description: "agent_memory_conflict: reload the current digest",
+			Body:        contract.ErrorPayload{},
+		},
+		{
+			Status:      422,
+			Description: "agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input",
+			Body:        contract.ErrorPayload{},
+		},
+		{Status: 500, Description: "Memory persistence failed", Body: contract.ErrorPayload{}},
+		{Status: 503, Description: "Memory service unavailable", Body: contract.ErrorPayload{}},
+	}
+}

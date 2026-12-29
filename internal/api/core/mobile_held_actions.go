@@ -31,7 +31,7 @@ func (h *BaseHandlers) mobileActionOperator(c *gin.Context) bool {
 
 // Status also serves command palette and component requests. A phone may see only
 // a held request whose session still belongs to its recorded instance.
-func (h *BaseHandlers) mobileApprovalVisible(ctx context.Context, status tools.ApprovalStatus) bool {
+func (h *BaseHandlers) mobileApprovalVisible(ctx context.Context, status *tools.ApprovalStatus) bool {
 	if !MobileRequest(ctx) {
 		return true
 	}

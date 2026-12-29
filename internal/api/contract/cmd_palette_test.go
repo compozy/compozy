@@ -16,7 +16,7 @@ func TestToolApprovalStatusFromDomain(t *testing.T) {
 	} {
 		t.Run("Should preserve the expiry on a timed out held action for "+string(origin), func(t *testing.T) {
 			t.Parallel()
-			response := ToolApprovalStatusFromDomain(tools.ApprovalStatus{
+			response := ToolApprovalStatusFromDomain(&tools.ApprovalStatus{
 				Origin: origin, ApprovalStatus: tools.ApprovalTimedOut,
 				ExpiresAt: expiry, ResolvedAt: new(expiry.Add(time.Hour)),
 			})

@@ -188,6 +188,29 @@ func (h *BaseHandlers) GetAutomationTrigger(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.TriggerResponse{Trigger: payload})
 }
 
+func (h *BaseHandlers) decodeTriggerUpdate(c *gin.Context) (contract.UpdateTriggerRequest, bool) {
+	var req contract.UpdateTriggerRequest
+	if err := decodeStrictJSONBody(c, &req); err != nil {
+		h.respondError(
+			c,
+			http.StatusBadRequest,
+			NewAutomationValidationError(
+				fmt.Errorf("%s: decode automation trigger update request: %w", h.transportName(), err),
+			),
+		)
+		return req, false
+	}
+	if !req.HasChanges() {
+		h.respondError(
+			c,
+			http.StatusBadRequest,
+			NewAutomationValidationError(errors.New("automation trigger update must include at least one field")),
+		)
+		return req, false
+	}
+	return req, true
+}
+
 // UpdateAutomationTrigger patches one automation trigger definition.
 func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 	manager, ok := h.requireAutomationManager(c)
@@ -200,26 +223,10 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 		return
 	}
 
-	var req contract.UpdateTriggerRequest
-	if err := decodeStrictJSONBody(c, &req); err != nil {
-		h.respondError(
-			c,
-			http.StatusBadRequest,
-			NewAutomationValidationError(
-				fmt.Errorf("%s: decode automation trigger update request: %w", h.transportName(), err),
-			),
-		)
+	req, ok := h.decodeTriggerUpdate(c)
+	if !ok {
 		return
 	}
-	if !req.HasChanges() {
-		h.respondError(
-			c,
-			http.StatusBadRequest,
-			NewAutomationValidationError(errors.New("automation trigger update must include at least one field")),
-		)
-		return
-	}
-
 	current, err := manager.GetTrigger(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)

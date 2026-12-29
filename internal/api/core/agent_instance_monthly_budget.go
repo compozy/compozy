@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -17,7 +16,7 @@ type monthlyBudgetStore interface {
 	ResumeMonthlyBudget(context.Context, string, string) error
 }
 
-var errMonthlyBudgetOperator = errors.New("Only the operator can change or resume a monthly budget.")
+const errMonthlyBudgetOperator = responseMessageError("Only the operator can change or resume a monthly budget.")
 
 func monthlyBudgetPayload(status agentinstance.MonthlyBudgetStatus) contract.AgentInstanceMonthlyBudget {
 	return contract.AgentInstanceMonthlyBudget{
@@ -70,7 +69,7 @@ func (h *BaseHandlers) monthlyBudgetOperator(c *gin.Context) (monthlyBudgetStore
 			return repo, true
 		}
 	}
-	h.respondError(c, http.StatusServiceUnavailable, errors.New("The monthly budget service is unavailable."))
+	h.respondError(c, http.StatusServiceUnavailable, responseMessageError("The monthly budget service is unavailable."))
 	return nil, false
 }
 
@@ -129,8 +128,8 @@ func (h *BaseHandlers) updateAgentInstanceMonthlyBudget(
 
 // Monthly holds stop autonomous turns without changing the operator's active session.
 func (h *BaseHandlers) resumeWithMonthlyBudget(
-	c *gin.Context,
 	ctx context.Context,
+	c *gin.Context,
 	instance agentinstance.Instance,
 	actor workspaceaccess.ActorRef,
 ) (agentinstance.Instance, error) {

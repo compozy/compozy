@@ -85,7 +85,7 @@ func (h *BaseHandlers) UpdateAgentInstance(c *gin.Context) {
 		h.respondError(
 			c,
 			422,
-			errors.New("Specify exactly one instance setting."),
+			responseMessageError("Specify exactly one instance setting."),
 		)
 		return
 	}

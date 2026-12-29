@@ -218,7 +218,7 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 		if verb == "unarchive" {
 			instance, err = h.AgentInstances.Service.Unarchive(ctx, instance.ID, actor)
 		} else {
-			instance, err = h.resumeWithMonthlyBudget(c, ctx, instance, actor)
+			instance, err = h.resumeWithMonthlyBudget(ctx, c, instance, actor)
 		}
 	case "ensure_main":
 		instance, err = h.AgentInstances.Service.EnsureMain(c.Request.Context(), instance.ID)

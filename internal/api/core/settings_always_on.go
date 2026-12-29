@@ -1,7 +1,6 @@
 package core
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ func allowAlwaysOnSettings(c *gin.Context) bool {
 		return true
 	}
 	c.JSON(http.StatusForbidden, contract.ErrorPayload{
-		Code: "person_only", Error: "Only the operator can access always-on settings.",
+		Code: personOnlyErrorCode, Error: "Only the operator can access always-on settings.",
 	})
 	return false
 }
@@ -55,7 +54,7 @@ func (h *BaseHandlers) UpdateSettingsAlwaysOn(c *gin.Context) {
 
 func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch, error) {
 	if p == (contract.SettingsAlwaysOnPatch{}) {
-		return nil, NewSettingsValidationError(errors.New("Specify at least one always-on setting."))
+		return nil, NewSettingsValidationError(responseMessageError("Specify at least one always-on setting."))
 	}
 	patch := &settingspkg.AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{
 		MonthlyTokenLimit:    p.MonthlyTokenLimit,
@@ -103,7 +102,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 
 func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error) {
 	if envelope.AlwaysOn == nil {
-		return nil, errors.New("The always-on settings section is missing.")
+		return nil, responseMessageError("The always-on settings section is missing.")
 	}
 	c := envelope.AlwaysOn.Config
 	patterns := make([]contract.SettingsInspectionPattern, len(envelope.AlwaysOn.Terminal.Inspection))

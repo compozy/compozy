@@ -18,7 +18,10 @@ func agentInstanceFollowUpOperations() []OperationSpec {
 		},
 		{Method: httpMethodPost, Path: path, OperationID: "addAgentInstanceFollowUp", Summary: "Add a manual follow-up",
 			Parameters: []ParameterSpec{pathParam("id", "Instance ID")}, RequestBody: contract.AddFollowUpRequest{},
-			Responses: []ResponseSpec{{Status: 201, Description: "Created", Body: contract.FollowUpResponse{}}}},
+			Responses: []ResponseSpec{
+				{Status: 201, Description: specCreatedDescription, Body: contract.FollowUpResponse{}},
+			},
+		},
 		{
 			Method:      httpMethodPatch,
 			Path:        path + "/{follow_up_id}",

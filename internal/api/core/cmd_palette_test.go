@@ -1228,7 +1228,7 @@ func TestHeldApprovalVisibility(t *testing.T) {
 	t.Run("Should hide unrelated sessions and private executor fields", func(t *testing.T) {
 		t.Parallel()
 		coordinator := &heldCoordinatorStub{
-			approvalCoordinatorStub: approvalCoordinatorStub{status: toolspkg.ApprovalStatus{
+			status: toolspkg.ApprovalStatus{
 				Origin:         toolspkg.ApprovalOriginHostedTool,
 				ApprovalID:     "apr_mine",
 				SessionID:      "mine",
@@ -1238,7 +1238,7 @@ func TestHeldApprovalVisibility(t *testing.T) {
 					Payload: json.RawMessage(`{"title":"Send email","caller_workspace":"private-binding"}`),
 				},
 				Args: json.RawMessage(`{"subject":"Report"}`),
-			}},
+			},
 		}
 		handlers := newCmdPaletteHandlers(nil, coordinator)
 		handlers.Sessions = &testutil.StubSessionManager{

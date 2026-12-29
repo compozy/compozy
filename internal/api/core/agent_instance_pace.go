@@ -31,7 +31,7 @@ func (h *BaseHandlers) AgentInstanceProposalKinds(c *gin.Context) {
 	if release && !projectOperator(c) {
 		c.JSON(
 			http.StatusForbidden,
-			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can release a proposal kind."},
+			contract.ErrorPayload{Code: personOnlyErrorCode, Error: "Only the operator can release a proposal kind."},
 		)
 		return
 	}

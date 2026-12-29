@@ -969,7 +969,7 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 			t.Fatal("new instance automation was off")
 		}
 		for _, name := range []string{"follow_ups_enabled", "auto_memory_enabled"} {
-			body := fmt.Sprintf(`{"%s":false}`, name)
+			body := fmt.Sprintf(`{%q:false}`, name)
 			for _, actor := range []string{"agent", "shell", "app"} {
 				response, failure := patch(t, own.ID, actor, body)
 				if response.Code != http.StatusForbidden || failure.Code != "person_only" {
@@ -1151,7 +1151,7 @@ func TestAgentInstanceAway(t *testing.T) {
 		}
 		for _, kind := range []string{"failure", "approval_expired"} {
 			if muted, err := api.SuppressProposalNotification(ctx, agentinstance.Report{
-				ReportInput: agentinstance.ReportInput{Kind: kind},
+				Kind: kind,
 			}); err != nil || muted {
 				t.Fatalf("%s notification %t %v", kind, muted, err)
 			}

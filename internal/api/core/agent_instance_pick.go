@@ -16,7 +16,7 @@ import (
 const (
 	instanceOperator = "operator"
 	ProposalPick     = "pick"
-	ProposalDismiss  = "dismiss"
+	ProposalDismiss  = dismissAction
 	ProposalSnooze   = "snooze"
 	ProposalUnsnooze = "unsnooze"
 )

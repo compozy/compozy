@@ -94,7 +94,7 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
 	if !projectOperator(c) {
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{
-			Code: "person_only", Error: "Only the operator can mark proposals as seen.",
+			Code: personOnlyErrorCode, Error: "Only the operator can mark proposals as seen.",
 		})
 		return
 	}

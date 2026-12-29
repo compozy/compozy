@@ -36,8 +36,7 @@ func agentInstanceOperations() []OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Proposal kinds", Body: contract.AgentInstanceProposalKindsResponse{}},
 		},
-	})
-	operations = append(operations, OperationSpec{
+	}, OperationSpec{
 		Method:      httpMethodPost,
 		Path:        "/api/agent-instances/monthly-budget/resume",
 		OperationID: "resumeGlobalMonthlyBudget",
@@ -168,7 +167,7 @@ func agentInstanceCatalogOperations() []OperationSpec {
 			Summary:     "Create an always-on agent instance",
 			RequestBody: contract.AgentInstanceCreateRequest{},
 			Responses: []ResponseSpec{
-				{Status: 201, Description: "Created", Body: contract.AgentInstanceResponse{}},
+				{Status: 201, Description: specCreatedDescription, Body: contract.AgentInstanceResponse{}},
 				{Status: 200, Description: "Existing instance", Body: contract.AgentInstanceResponse{}},
 			},
 		},
@@ -200,7 +199,9 @@ func agentInstanceCatalogOperations() []OperationSpec {
 			OperationID: "adoptAgentInstance",
 			Summary:     "Adopt a root session as an instance",
 			RequestBody: contract.AgentInstanceAdoptRequest{},
-			Responses:   []ResponseSpec{{Status: 201, Description: "Created", Body: contract.AgentInstanceResponse{}}},
+			Responses: []ResponseSpec{
+				{Status: 201, Description: specCreatedDescription, Body: contract.AgentInstanceResponse{}},
+			},
 		},
 	}
 }

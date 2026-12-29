@@ -276,7 +276,7 @@ func CmdPaletteViewFromDomain(snapshot cmdpalette.ViewSnapshot) CmdPaletteViewEn
 	}
 }
 
-func ToolApprovalStatusFromDomain(status toolspkg.ApprovalStatus) ToolApprovalStatusResponse {
+func ToolApprovalStatusFromDomain(status *toolspkg.ApprovalStatus) ToolApprovalStatusResponse {
 	response := ToolApprovalStatusResponse{
 		ApprovalStatus: status.ApprovalStatus, ExecutionStatus: status.ExecutionStatus,
 		Result: append(json.RawMessage(nil), status.Result...), Error: append(json.RawMessage(nil), status.Error...),

@@ -93,7 +93,7 @@ func (h *BaseHandlers) AgentInstanceAlwaysAsk(c *gin.Context) {
 	if write && !projectOperator(c) {
 		c.JSON(
 			http.StatusForbidden,
-			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change an always-ask rule."},
+			contract.ErrorPayload{Code: personOnlyErrorCode, Error: "Only the operator can change an always-ask rule."},
 		)
 		return
 	}
