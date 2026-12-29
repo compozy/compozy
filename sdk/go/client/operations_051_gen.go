@@ -4,11 +4,38 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// AsSessionComponentLiveClosedEvent decodes this payload as SessionComponentLiveClosedEvent.
+func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveClosedEvent() (*SessionComponentLiveClosedEvent, error) {
+	var out SessionComponentLiveClosedEvent
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StreamSessionComponentLive Stream live transcript component frames Experimental: pin the exact SDK version.
+func (c *Client) StreamSessionComponentLive(ctx context.Context, params StreamSessionComponentLiveParams) (*Stream[StreamSessionComponentLiveFrame], error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	query.Set("token", params.Token)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[StreamSessionComponentLiveFrame](ctx, c, "GET", path, nil, nil, "streamSessionComponentLive")
+}
 
 // StreamSettingsObservabilityLogTail Stream daemon log output for the observability settings screen
 func (c *Client) StreamSettingsObservabilityLogTail(ctx context.Context) (*Stream[SettingsLogTailEventPayload], error) {
@@ -420,28 +447,4 @@ type UnarchiveSubagentParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SubagentID  string  `url:"subagent_id"`
 	Profile     *string `url:"profile"`
-}
-
-// UnarchiveSubagent Restore an archived subagent
-func (c *Client) UnarchiveSubagent(ctx context.Context, params UnarchiveSubagentParams) (*SubagentPayload, error) {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SubagentPayload
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UnarchiveWorkspaceParams carries the path, query, and header parameters.
-type UnarchiveWorkspaceParams struct {
-	ID string `url:"id"`
 }

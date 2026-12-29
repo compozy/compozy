@@ -4,6 +4,30 @@ package contracts
 
 import "time"
 
+// HookMatcher narrows when a hook is eligible to run.
+type HookMatcher struct {
+	AgentName        string           `json:"agent_name,omitempty"`
+	AgentType        string           `json:"agent_type,omitempty"`
+	WorkspaceID      string           `json:"workspace_id,omitempty"`
+	WorktreeID       string           `json:"worktree_id,omitempty"`
+	WorkspaceRoot    string           `json:"workspace_root,omitempty"`
+	SessionType      string           `json:"session_type,omitempty"`
+	InputClass       string           `json:"input_class,omitempty"`
+	ACPEventType     string           `json:"acp_event_type,omitempty"`
+	TurnID           string           `json:"turn_id,omitempty"`
+	ToolID           string           `json:"tool_id,omitempty"`
+	ToolName         string           `json:"tool_name,omitempty"`
+	ToolReadOnly     *bool            `json:"tool_read_only,omitempty"`
+	DecisionClass    string           `json:"decision_class,omitempty"`
+	MessageRole      string           `json:"message_role,omitempty"`
+	MessageDeltaType string           `json:"message_delta_type,omitempty"`
+	Trigger          string           `json:"compaction_trigger,omitempty"`
+	Autonomy         *AutonomyMatcher `json:"autonomy,omitempty"`
+}
+
+// HookMode controls whether a hook runs inline or in the background.
+type HookMode string
+
 // HookRunOutcome classifies the result of one hook execution.
 type HookRunOutcome string
 
@@ -229,16 +253,3 @@ type Job struct {
 
 // JobSource identifies where a job or trigger definition originated.
 type JobSource string
-
-// JobTaskConfig preserves historical direct automation-to-task config for load-time retirement decoding.
-type JobTaskConfig struct {
-	Title       string            `json:"title,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Owner       *JobTaskOwnership `json:"owner,omitempty"`
-}
-
-// JobTaskOwnership preserves historical job.task owner metadata on decode without importing internal/task.
-type JobTaskOwnership struct {
-	Kind string `json:"kind,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-}

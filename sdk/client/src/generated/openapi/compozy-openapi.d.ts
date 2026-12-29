@@ -645,6 +645,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/{id}/suspicious-content": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List held items. Only the operator receives the redacted text. */
+    get: operations["listAgentInstanceSuspiciousContent"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/suspicious-content/{item_id}/release": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Release the stored text once or dismiss the item (operator only) */
+    post: operations["releaseAgentInstanceSuspiciousContent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}/unarchive": {
     parameters: {
       query?: never;
@@ -25112,6 +25146,7 @@ export interface components {
       check_in_max_write_calls: number;
       check_in_tools: string;
       delivery_check: boolean;
+      hold_timeout: string;
       inspection: components["schemas"]["SettingsInspectionPattern"][];
       max_active_instances: number;
       max_proposals: number;
@@ -25130,6 +25165,7 @@ export interface components {
       check_in_max_write_calls?: number | null;
       check_in_tools?: string | null;
       delivery_check?: boolean | null;
+      hold_timeout?: string | null;
       inspection?: components["schemas"]["SettingsInspectionPattern"][] | null;
       max_active_instances?: number | null;
       max_proposals?: number | null;
@@ -25568,6 +25604,8 @@ export interface components {
         | "tool.post_call"
         | "tool.post_error"
         | "permission.request"
+        | "approval.held"
+        | "approval.executed"
         | "permission.reviewed"
         | "permission.resolved"
         | "permission.denied"
@@ -25632,7 +25670,8 @@ export interface components {
         | "loop.execution.released"
         | "loop.execution.completed"
         | "loop.execution.failed"
-        | "agent.instance.follow_up.changed";
+        | "agent.instance.follow_up.changed"
+        | "agent.instance.content.held";
       /** @enum {string} */
       executor_kind?: "native" | "subprocess" | "wasm";
       matcher: components["schemas"]["HookMatcher"];
@@ -27525,6 +27564,33 @@ export interface components {
     };
     SupportBundleOperationResponse: {
       operation: components["schemas"]["SupportBundleOperationPayload"];
+    };
+    SuspiciousContentItem: {
+      /** Format: date-time */
+      cleared_at?: string | null;
+      content_digest?: string;
+      content_redacted?: string;
+      /** Format: date-time */
+      created_at: string;
+      id: string;
+      instance_id: string;
+      rule: string;
+      session_id?: string;
+      source: string;
+      source_ref?: string;
+      /** @enum {string} */
+      state: "held" | "released" | "dismissed";
+      turn_id?: string;
+    };
+    SuspiciousContentListResponse: {
+      items: components["schemas"]["SuspiciousContentItem"][];
+    };
+    SuspiciousContentReleaseRequest: {
+      /** @enum {string} */
+      decision: "release" | "dismiss";
+    };
+    SuspiciousContentReleaseResponse: {
+      item: components["schemas"]["SuspiciousContentItem"];
     };
     SwitchRuntimeRequest: {
       runtime: string;
@@ -35384,6 +35450,211 @@ export interface operations {
         };
       };
       /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentInstanceSuspiciousContent: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Held items */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SuspiciousContentListResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  releaseAgentInstanceSuspiciousContent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+        /** @description Held item ID */
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SuspiciousContentReleaseRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated item */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SuspiciousContentReleaseResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Only the operator can decide (person_only). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The instance or item does not exist (suspicious_content_not_found). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The item is no longer on hold (suspicious_content_conflict). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Specify release or dismiss (invalid_content_decision). */
       422: {
         headers: {
           [name: string]: unknown;
@@ -51501,6 +51772,8 @@ export interface operations {
           | "tool.post_call"
           | "tool.post_error"
           | "permission.request"
+          | "approval.held"
+          | "approval.executed"
           | "permission.reviewed"
           | "permission.resolved"
           | "permission.denied"
@@ -51565,7 +51838,8 @@ export interface operations {
           | "loop.execution.released"
           | "loop.execution.completed"
           | "loop.execution.failed"
-          | "agent.instance.follow_up.changed";
+          | "agent.instance.follow_up.changed"
+          | "agent.instance.content.held";
         /** @description Hook source */
         source?: "native" | "config" | "agent_definition" | "skill";
         /** @description Hook mode */
@@ -77811,6 +78085,8 @@ export interface operations {
           | "tool.post_call"
           | "tool.post_error"
           | "permission.request"
+          | "approval.held"
+          | "approval.executed"
           | "permission.reviewed"
           | "permission.resolved"
           | "permission.denied"
@@ -77875,7 +78151,8 @@ export interface operations {
           | "loop.execution.released"
           | "loop.execution.completed"
           | "loop.execution.failed"
-          | "agent.instance.follow_up.changed";
+          | "agent.instance.follow_up.changed"
+          | "agent.instance.content.held";
         /** @description Hook execution outcome */
         outcome?: "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
         /** @description Only runs recorded since this timestamp */

@@ -2,6 +2,26 @@
 
 package contracts
 
+type SessionTurnUsage struct {
+	SessionID   string `json:"session_id"`
+	TurnID      string `json:"turn_id"`
+	TotalTokens int64  `json:"total_tokens"`
+}
+
+// SessionUsage is the host-visible token aggregate for one session.
+type SessionUsage struct {
+	InputTokens      *int64   `json:"input_tokens,omitempty"`
+	OutputTokens     *int64   `json:"output_tokens,omitempty"`
+	CacheReadTokens  *int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64   `json:"cache_write_tokens,omitempty"`
+	TotalTokens      *int64   `json:"total_tokens,omitempty"`
+	TotalCost        *float64 `json:"total_cost,omitempty"`
+	CostCurrency     string   `json:"cost_currency,omitempty"`
+	CostStatus       string   `json:"cost_status,omitempty"`
+	CostSource       string   `json:"cost_source,omitempty"`
+	TurnCount        int64    `json:"turn_count"`
+}
+
 type SessionUsageRow struct {
 	SessionID string       `json:"session_id"`
 	Usage     SessionUsage `json:"usage"`
@@ -177,12 +197,3 @@ type SkillSummary struct {
 	Enabled     bool                   `json:"enabled"`
 	Activation  SkillActivationPayload `json:"activation"`
 }
-
-// SkillsListParams filters skills by workspace scope.
-type SkillsListParams struct {
-	Workspace string `json:"workspace,omitempty"`
-	ForAgent  string `json:"for_agent,omitempty"`
-}
-
-// SourceKind identifies the provenance class for a descriptor.
-type SourceKind string

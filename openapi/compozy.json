@@ -49793,6 +49793,9 @@
           "delivery_check": {
             "type": "boolean"
           },
+          "hold_timeout": {
+            "type": "string"
+          },
           "inspection": {
             "items": {
               "$ref": "#/components/schemas/SettingsInspectionPattern"
@@ -49828,6 +49831,7 @@
           "check_in_max_write_calls",
           "check_in_tools",
           "delivery_check",
+          "hold_timeout",
           "inspection",
           "max_active_instances",
           "max_proposals",
@@ -49867,6 +49871,10 @@
           "delivery_check": {
             "nullable": true,
             "type": "boolean"
+          },
+          "hold_timeout": {
+            "nullable": true,
+            "type": "string"
           },
           "inspection": {
             "items": {
@@ -51107,6 +51115,8 @@
               "tool.post_call",
               "tool.post_error",
               "permission.request",
+              "approval.held",
+              "approval.executed",
               "permission.reviewed",
               "permission.resolved",
               "permission.denied",
@@ -51171,7 +51181,8 @@
               "loop.execution.released",
               "loop.execution.completed",
               "loop.execution.failed",
-              "agent.instance.follow_up.changed"
+              "agent.instance.follow_up.changed",
+              "agent.instance.content.held"
             ],
             "type": "string"
           },
@@ -57807,6 +57818,104 @@
         },
         "required": [
           "operation"
+        ],
+        "type": "object"
+      },
+      "SuspiciousContentItem": {
+        "properties": {
+          "cleared_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "content_digest": {
+            "type": "string"
+          },
+          "content_redacted": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "held",
+              "released",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "instance_id",
+          "rule",
+          "source",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SuspiciousContentListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SuspiciousContentItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SuspiciousContentReleaseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "release",
+              "dismiss"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "type": "object"
+      },
+      "SuspiciousContentReleaseResponse": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/SuspiciousContentItem"
+          }
+        },
+        "required": [
+          "item"
         ],
         "type": "object"
       },
@@ -74157,6 +74266,284 @@
           }
         },
         "summary": "Resume an agent instance",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/suspicious-content": {
+      "get": {
+        "operationId": "listAgentInstanceSuspiciousContent",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuspiciousContentListResponse"
+                }
+              }
+            },
+            "description": "Held items"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List held items. Only the operator receives the redacted text.",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/suspicious-content/{item_id}/release": {
+      "post": {
+        "operationId": "releaseAgentInstanceSuspiciousContent",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Held item ID",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspiciousContentReleaseRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuspiciousContentReleaseResponse"
+                }
+              }
+            },
+            "description": "Updated item"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only the operator can decide (person_only)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The instance or item does not exist (suspicious_content_not_found)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The item is no longer on hold (suspicious_content_conflict)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Specify release or dismiss (invalid_content_decision)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Release the stored text once or dismiss the item (operator only)",
         "tags": [
           "agents"
         ],
@@ -96556,6 +96943,8 @@
                 "tool.post_call",
                 "tool.post_error",
                 "permission.request",
+                "approval.held",
+                "approval.executed",
                 "permission.reviewed",
                 "permission.resolved",
                 "permission.denied",
@@ -96620,7 +97009,8 @@
                 "loop.execution.released",
                 "loop.execution.completed",
                 "loop.execution.failed",
-                "agent.instance.follow_up.changed"
+                "agent.instance.follow_up.changed",
+                "agent.instance.content.held"
               ],
               "type": "string"
             }
@@ -134916,6 +135306,8 @@
                 "tool.post_call",
                 "tool.post_error",
                 "permission.request",
+                "approval.held",
+                "approval.executed",
                 "permission.reviewed",
                 "permission.resolved",
                 "permission.denied",
@@ -134980,7 +135372,8 @@
                 "loop.execution.released",
                 "loop.execution.completed",
                 "loop.execution.failed",
-                "agent.instance.follow_up.changed"
+                "agent.instance.follow_up.changed",
+                "agent.instance.content.held"
               ],
               "type": "string"
             }

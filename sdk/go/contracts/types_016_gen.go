@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// LoopsUsageResult reports measured usage for a run and its direct child runs.
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
+}
+
+// MarketplaceInputBindingPayload identifies the sole allowed materialization target.
+type MarketplaceInputBindingPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
 type MarketplaceInputPayload struct {
 	ID       string                         `json:"id"`
 	Prompt   string                         `json:"prompt"`
@@ -299,17 +317,4 @@ type ModelsListParams struct {
 	SourceID     string `json:"source_id,omitempty"`
 	Refresh      bool   `json:"refresh,omitempty"`
 	IncludeStale bool   `json:"include_stale,omitempty"`
-}
-
-// ModelsRefreshParams requests a daemon-owned model catalog refresh.
-type ModelsRefreshParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
-	SourceID   string `json:"source_id,omitempty"`
-	Force      bool   `json:"force,omitempty"`
-	RequestID  string `json:"request_id,omitempty"`
-}
-
-// ModelsStatusParams filters daemon-owned model catalog source status rows.
-type ModelsStatusParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
 }

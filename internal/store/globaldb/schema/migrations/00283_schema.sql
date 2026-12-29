@@ -386,3 +386,7 @@ BEGIN
 	DELETE FROM skill_exposures WHERE workspace_id = OLD.id;
 END;
 -- +goose StatementEnd
+-- create "session_content_marks" table
+CREATE TABLE `session_content_marks` (`session_id` text NOT NULL, `rule` text NOT NULL, PRIMARY KEY (`session_id`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+-- create "session_result_urls" table
+CREATE TABLE `session_result_urls` (`session_id` text NOT NULL, `digest` text NOT NULL, PRIMARY KEY (`session_id`, `digest`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (length(digest) = 64));

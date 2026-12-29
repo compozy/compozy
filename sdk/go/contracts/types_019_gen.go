@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type PanelSource struct {
+	Tool string `json:"tool"`
+}
+
+// PanelSourceResult is the structured result of a session panel source tool.
+type PanelSourceResult struct {
+	Tree *Panel `json:"tree"`
+	More bool   `json:"more"`
+}
+
 type PanelSpan struct {
 	Type       string   `json:"type,omitempty"`
 	Text       string   `json:"text,omitempty"`
@@ -307,23 +317,4 @@ type PermissionSet struct {
 	Skills         []string `json:"skills,omitempty"`
 	MCPServers     []string `json:"mcp_servers,omitempty"`
 	WorkspacePaths []string `json:"workspace_paths,omitempty"`
-}
-
-// PermissionToolCall carries the tool details attached to a permission request.
-type PermissionToolCall struct {
-	ID        string         `json:"id,omitempty"`
-	Kind      string         `json:"kind,omitempty"`
-	Title     string         `json:"title,omitempty"`
-	Status    string         `json:"status,omitempty"`
-	Locations []ToolLocation `json:"locations,omitempty"`
-}
-
-/*
-PersistenceHealth captures store health that later hardening tracks can extend
-without overloading unrelated API payloads.
-*/
-type PersistenceHealth struct {
-	Status             string `json:"status"`
-	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
 }

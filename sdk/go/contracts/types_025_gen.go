@@ -4,6 +4,22 @@ package contracts
 
 import "time"
 
+// SessionPromptStatusParams identifies one durable prompt admission.
+type SessionPromptStatusParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// SessionPromptStatusResult reports the state of the prompt identified by the admission.
+type SessionPromptStatusResult struct {
+	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
+	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
+	State                PromptAdmissionState `json:"state"`
+	TurnID               string               `json:"turn_id,omitempty"`
+	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
+}
+
 /*
 SessionQueueSummaryPayload exposes the daemon's current admission capacity. Entries counts every pending
 row; Cap bounds operator input, whose pool excludes agent messages and daemon wakes.
@@ -272,24 +288,4 @@ type SessionSummary struct {
 type SessionTargetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
-}
-
-type SessionTurnUsage struct {
-	SessionID   string `json:"session_id"`
-	TurnID      string `json:"turn_id"`
-	TotalTokens int64  `json:"total_tokens"`
-}
-
-// SessionUsage is the host-visible token aggregate for one session.
-type SessionUsage struct {
-	InputTokens      *int64   `json:"input_tokens,omitempty"`
-	OutputTokens     *int64   `json:"output_tokens,omitempty"`
-	CacheReadTokens  *int64   `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens *int64   `json:"cache_write_tokens,omitempty"`
-	TotalTokens      *int64   `json:"total_tokens,omitempty"`
-	TotalCost        *float64 `json:"total_cost,omitempty"`
-	CostCurrency     string   `json:"cost_currency,omitempty"`
-	CostStatus       string   `json:"cost_status,omitempty"`
-	CostSource       string   `json:"cost_source,omitempty"`
-	TurnCount        int64    `json:"turn_count"`
 }

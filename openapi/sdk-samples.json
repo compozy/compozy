@@ -2927,6 +2927,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentInstanceSuspiciousContent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceSuspiciousContent({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceSuspiciousContent(ctx, client.ListAgentInstanceSuspiciousContentParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstances": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstances();",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstances(ctx, client.ListAgentInstancesParams{})\nif err != nil { return err }\nfmt.Println(result)",
@@ -4421,6 +4428,13 @@
         "releaseAgentInstanceProposalKind": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.releaseAgentInstanceProposalKind({ path: { \"id\": \"id\", \"kind\": \"kind\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReleaseAgentInstanceProposalKind(ctx, client.ReleaseAgentInstanceProposalKindParams{ID: \"id\", Kind: \"kind\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "releaseAgentInstanceSuspiciousContent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.releaseAgentInstanceSuspiciousContent({ path: { \"id\": \"id\", \"item_id\": \"item_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReleaseAgentInstanceSuspiciousContent(ctx, client.ReleaseAgentInstanceSuspiciousContentParams{ID: \"id\", ItemID: \"item_id\"}, client.SuspiciousContentReleaseRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"

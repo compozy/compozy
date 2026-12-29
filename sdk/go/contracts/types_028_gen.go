@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+type SubagentSpawnPayload struct {
+	Isolation  string `json:"isolation"`
+	WorktreeID string `json:"worktree_id,omitempty"`
+	Title      string `json:"title"`
+	Role       string `json:"role"`
+	TaskChars  int    `json:"task_chars"`
+}
+
+type SubagentUsagePayload struct {
+	TotalTokens *int64 `json:"total_tokens,omitempty"`
+	ToolUses    *int64 `json:"tool_uses,omitempty"`
+}
+
 type SubagentWorktreePayload struct {
 	ID                string                      `json:"id"`
 	Name              string                      `json:"name"`
@@ -315,23 +328,4 @@ type TerminalLimitRejectedPayload struct {
 	Limit       string    `json:"limit"`
 	Current     int       `json:"current"`
 	Max         int       `json:"max"`
-}
-
-type TerminalObservationPatch struct{}
-
-type TerminalOpenedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	Mode        string    `json:"mode"`
-	Cwd         string    `json:"cwd"`
-	Title       string    `json:"title,omitempty"`
 }

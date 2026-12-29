@@ -8,6 +8,29 @@ import (
 	"strings"
 )
 
+// UpdateProviderAdapterParams carries the path, query, and header parameters.
+type UpdateProviderAdapterParams struct {
+	ProviderID string `url:"provider_id"`
+}
+
+// UpdateProviderAdapter Start an install of the newest adapter release for new sessions
+func (c *Client) UpdateProviderAdapter(ctx context.Context, params UpdateProviderAdapterParams) (*ProviderAdapterResponse, error) {
+	path := "/api/providers/{provider_id}/adapter/update"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	var out ProviderAdapterResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSessionLabelsParams carries the path, query, and header parameters.
+type UpdateSessionLabelsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // UpdateSessionLabels Change root assignments
 func (c *Client) UpdateSessionLabels(ctx context.Context, params UpdateSessionLabelsParams, body RootLabelChange) (*RootLabels, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/labels"
@@ -413,29 +436,4 @@ func (c *Client) ValidateAgentDefinitionSoul(ctx context.Context, params Validat
 type ValidateAgentHeartbeatParams struct {
 	Name    string  `url:"name"`
 	Profile *string `url:"profile"`
-}
-
-// ValidateAgentHeartbeat Validate a proposed HEARTBEAT.md body
-func (c *Client) ValidateAgentHeartbeat(ctx context.Context, params ValidateAgentHeartbeatParams, body HeartbeatValidateByPathRequest) (*HeartbeatPolicyPayload, error) {
-	path := "/api/agents/{name}/heartbeat/validate"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatPolicyPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ValidateAgentMemoryParams carries the path, query, and header parameters.
-type ValidateAgentMemoryParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

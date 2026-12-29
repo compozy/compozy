@@ -4,6 +4,27 @@ package contracts
 
 import "encoding/json"
 
+type PanelFinding struct {
+	ID           string `json:"id"`
+	ActorID      string `json:"actor_id"`
+	Severity     string `json:"severity"`
+	Disposition  string `json:"disposition"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary,omitempty"`
+	RepairStatus string `json:"repair_status,omitempty"`
+	Location     string `json:"location,omitempty"`
+	OverlapKey   string `json:"overlap_key,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	TimeLabel    string `json:"time_label,omitempty"`
+}
+
+// PanelFocus moves the host to a numbered feed entry in a root tab.
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
+}
+
 type PanelHostCapabilities struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Blocks          []string `json:"blocks"`
@@ -240,14 +261,4 @@ type PanelSessionContext struct {
 	Workspace  string          `json:"workspace"`
 	ProfileID  string          `json:"profile_id"`
 	Annotation PanelAnnotation `json:"annotation"`
-}
-
-type PanelSource struct {
-	Tool string `json:"tool"`
-}
-
-// PanelSourceResult is the structured result of a session panel source tool.
-type PanelSourceResult struct {
-	Tree *Panel `json:"tree"`
-	More bool   `json:"more"`
 }

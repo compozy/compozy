@@ -11,6 +11,29 @@ import (
 	"strings"
 )
 
+// MarshalJSON returns the original event payload.
+func (f StreamAccountSignInFrame) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Raw)
+}
+
+// AsAccountSignInProgress decodes this payload as AccountSignInProgress.
+func (f StreamAccountSignInFrame) AsAccountSignInProgress() (*AccountSignInProgress, error) {
+	var out AccountSignInProgress
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsAccountStatePayload decodes this payload as AccountStatePayload.
+func (f StreamAccountSignInFrame) AsAccountStatePayload() (*AccountStatePayload, error) {
+	var out AccountStatePayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // StreamAccountSignIn Stream anonymous sign-in progress
 func (c *Client) StreamAccountSignIn(ctx context.Context) (*Stream[StreamAccountSignInFrame], error) {
 	path := "/api/account/sign-in/events"
@@ -414,34 +437,4 @@ func (c *Client) StreamLogs(ctx context.Context, params StreamLogsParams) (*Stre
 		path += "?" + query.Encode()
 	}
 	return newStream[LogEventPayload](ctx, c, "GET", path, headers, nil, "streamLogs")
-}
-
-// StreamLoopRunEventsParams carries the path, query, and header parameters.
-type StreamLoopRunEventsParams struct {
-	WorkspaceID      string  `url:"workspace_id"`
-	RunID            string  `url:"run_id"`
-	AfterSequence    *string `url:"after_sequence"`
-	LastEventIDQuery *string `url:"last_event_id"`
-	LastEventID      *string `url:"Last-Event-ID"`
-	Profile          *string `url:"profile"`
-	AllProfiles      *bool   `url:"all_profiles"`
-}
-
-// StreamLoopRunEventsFrame preserves each response payload; select its variant using the event name or HTTP status.
-type StreamLoopRunEventsFrame struct {
-	Raw json.RawMessage
-}
-
-var _ json.Unmarshaler = (*StreamLoopRunEventsFrame)(nil)
-
-var _ json.Marshaler = StreamLoopRunEventsFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *StreamLoopRunEventsFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f StreamLoopRunEventsFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
 }

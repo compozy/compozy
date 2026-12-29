@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// SessionInputListResult returns pending input in daemon dispatch order.
+type SessionInputListResult struct {
+	Inputs []SessionInput `json:"inputs"`
+}
+
+// SessionInputOrigin is the public sender identity without reply routing or installation details.
+type SessionInputOrigin struct {
+	Kind       string `json:"kind"`
+	Provenance string `json:"provenance,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+}
+
 // SessionInputPromoteParams atomically promotes one queued input to fenced steering.
 type SessionInputPromoteParams struct {
 	WorkspaceID    string `json:"workspace_id"`
@@ -344,20 +356,4 @@ type SessionPromptResult struct {
 	EstimatedSendAt       *time.Time        `json:"estimated_send_at,omitempty"`
 	PreviousTurnID        string            `json:"previous_turn_id,omitempty"`
 	CanceledQueuedEntries int               `json:"canceled_queued_entries,omitempty"`
-}
-
-// SessionPromptStatusParams identifies one durable prompt admission.
-type SessionPromptStatusParams struct {
-	WorkspaceID    string `json:"workspace_id"`
-	SessionID      string `json:"session_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-}
-
-// SessionPromptStatusResult reports the state of the prompt identified by the admission.
-type SessionPromptStatusResult struct {
-	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
-	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
-	State                PromptAdmissionState `json:"state"`
-	TurnID               string               `json:"turn_id,omitempty"`
-	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
 }

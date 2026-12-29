@@ -397,6 +397,34 @@ func (c *Client) ListAgentInstanceReports(ctx context.Context, params ListAgentI
 	return &out, nil
 }
 
+// ListAgentInstanceSuspiciousContentParams carries the path, query, and header parameters.
+type ListAgentInstanceSuspiciousContentParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceSuspiciousContent List held items. Only the operator receives the redacted text.
+func (c *Client) ListAgentInstanceSuspiciousContent(ctx context.Context, params ListAgentInstanceSuspiciousContentParams) (*SuspiciousContentListResponse, error) {
+	path := "/api/agent-instances/{id}/suspicious-content"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SuspiciousContentListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentInstancesParams carries the path, query, and header parameters.
 type ListAgentInstancesParams struct {
 	Workspace     *string `url:"workspace"`

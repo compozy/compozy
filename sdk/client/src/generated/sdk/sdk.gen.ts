@@ -1255,6 +1255,9 @@ import type {
   ListAgentInstancesData,
   ListAgentInstancesErrors,
   ListAgentInstancesResponses,
+  ListAgentInstanceSuspiciousContentData,
+  ListAgentInstanceSuspiciousContentErrors,
+  ListAgentInstanceSuspiciousContentResponses,
   ListAgentMemoryHistoryData,
   ListAgentMemoryHistoryErrors,
   ListAgentMemoryHistoryResponses,
@@ -1894,6 +1897,9 @@ import type {
   ReleaseAgentInstanceProposalKindData,
   ReleaseAgentInstanceProposalKindErrors,
   ReleaseAgentInstanceProposalKindResponses,
+  ReleaseAgentInstanceSuspiciousContentData,
+  ReleaseAgentInstanceSuspiciousContentErrors,
+  ReleaseAgentInstanceSuspiciousContentResponses,
   ReleaseCheckoutData,
   ReleaseCheckoutErrors,
   ReleaseCheckoutResponses,
@@ -3469,6 +3475,56 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/resume",
       ...options,
+    });
+  }
+
+  /**
+   * List held items. Only the operator receives the redacted text.
+   */
+  public listAgentInstanceSuspiciousContent<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceSuspiciousContentData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceSuspiciousContentResponses,
+    ListAgentInstanceSuspiciousContentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceSuspiciousContentResponses,
+      ListAgentInstanceSuspiciousContentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/suspicious-content",
+      ...options,
+    });
+  }
+
+  /**
+   * Release the stored text once or dismiss the item (operator only)
+   */
+  public releaseAgentInstanceSuspiciousContent<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseAgentInstanceSuspiciousContentData, ThrowOnError>
+  ): RequestResult<
+    ReleaseAgentInstanceSuspiciousContentResponses,
+    ReleaseAgentInstanceSuspiciousContentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReleaseAgentInstanceSuspiciousContentResponses,
+      ReleaseAgentInstanceSuspiciousContentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/suspicious-content/{item_id}/release",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

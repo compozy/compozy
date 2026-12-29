@@ -4,6 +4,15 @@ package contracts
 
 import "time"
 
+// SkillsListParams filters skills by workspace scope.
+type SkillsListParams struct {
+	Workspace string `json:"workspace,omitempty"`
+	ForAgent  string `json:"for_agent,omitempty"`
+}
+
+// SourceKind identifies the provenance class for a descriptor.
+type SourceKind string
+
 // SourceRef preserves provenance without creating alternate tool identities.
 type SourceRef struct {
 	Kind            SourceKind `json:"kind"`
@@ -326,17 +335,4 @@ type SubagentSettledPayload struct {
 	ResultTruncated bool                     `json:"result_truncated"`
 	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
 	Labels          map[string]string        `json:"labels,omitempty"`
-}
-
-type SubagentSpawnPayload struct {
-	Isolation  string `json:"isolation"`
-	WorktreeID string `json:"worktree_id,omitempty"`
-	Title      string `json:"title"`
-	Role       string `json:"role"`
-	TaskChars  int    `json:"task_chars"`
-}
-
-type SubagentUsagePayload struct {
-	TotalTokens *int64 `json:"total_tokens,omitempty"`
-	ToolUses    *int64 `json:"tool_uses,omitempty"`
 }

@@ -30,6 +30,7 @@
         "checks",
         "follow-ups",
         "proposal-kinds",
-        "skill-auto-approve"
+        "skill-auto-approve",
+        "suspicious-content"
     ]
 }

@@ -241,6 +241,7 @@ type AgentHeartbeatWakePatch struct {
 type AgentInstanceObservationPatch struct{}
 
 type AgentInstancePayload struct {
+	ContentID       string    `json:"content_id,omitempty"`
 	FollowUpID      string    `json:"follow_up_id,omitempty"`
 	Actor           string    `json:"actor,omitempty"`
 	ActionID        string    `json:"action_id,omitempty"`

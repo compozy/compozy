@@ -1600,5 +1600,12 @@
     "Follow-ups": "Acompanhamentos",
     "Instance ID or @owner to resolve the instance from the follow-up": "ID da instância ou @owner para identificar a instância pelo acompanhamento",
     "Page size from 1 to 100": "Tamanho da página de 1 a 100",
-    "Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.": "Defina uma configuração da instância por vez. Um objeto daily_budget vazio remove os dois limites. Somente o operador pode ativar a aprovação automática de skills ou alterar os acompanhamentos ou a memória automática."
+    "Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.": "Defina uma configuração da instância por vez. Um objeto daily_budget vazio remove os dois limites. Somente o operador pode ativar a aprovação automática de skills ou alterar os acompanhamentos ou a memória automática.",
+    "Held item ID": "ID do item retido",
+    "Held items": "Itens retidos",
+    "Only the operator can decide (person_only).": "Somente o operador pode decidir (person_only).",
+    "Specify release or dismiss (invalid_content_decision).": "Escolha release ou dismiss (invalid_content_decision).",
+    "The instance or item does not exist (suspicious_content_not_found).": "A instância ou o item não existe (suspicious_content_not_found).",
+    "The item is no longer on hold (suspicious_content_conflict).": "O item não está mais retido (suspicious_content_conflict).",
+    "Updated item": "Item atualizado"
 }

@@ -13466,6 +13466,7 @@ export type SettingsAlwaysOnConfigPayload = {
   check_in_max_write_calls: number;
   check_in_tools: string;
   delivery_check: boolean;
+  hold_timeout: string;
   inspection: Array<SettingsInspectionPattern>;
   max_active_instances: number;
   max_proposals: number;
@@ -13483,6 +13484,7 @@ export type SettingsAlwaysOnPatch = {
   check_in_max_write_calls?: number | null;
   check_in_tools?: string | null;
   delivery_check?: boolean | null;
+  hold_timeout?: string | null;
   inspection?: Array<SettingsInspectionPattern> | null;
   max_active_instances?: number | null;
   max_proposals?: number | null;
@@ -13927,6 +13929,8 @@ export type SettingsHookDeclarationPayload = {
     | "tool.post_call"
     | "tool.post_error"
     | "permission.request"
+    | "approval.held"
+    | "approval.executed"
     | "permission.reviewed"
     | "permission.resolved"
     | "permission.denied"
@@ -13991,7 +13995,8 @@ export type SettingsHookDeclarationPayload = {
     | "loop.execution.released"
     | "loop.execution.completed"
     | "loop.execution.failed"
-    | "agent.instance.follow_up.changed";
+    | "agent.instance.follow_up.changed"
+    | "agent.instance.content.held";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -15886,6 +15891,33 @@ export type SupportBundleOperationPayload = {
 
 export type SupportBundleOperationResponse = {
   operation: SupportBundleOperationPayload;
+};
+
+export type SuspiciousContentItem = {
+  cleared_at?: string | null;
+  content_digest?: string;
+  content_redacted?: string;
+  created_at: string;
+  id: string;
+  instance_id: string;
+  rule: string;
+  session_id?: string;
+  source: string;
+  source_ref?: string;
+  state: "held" | "released" | "dismissed";
+  turn_id?: string;
+};
+
+export type SuspiciousContentListResponse = {
+  items: Array<SuspiciousContentItem>;
+};
+
+export type SuspiciousContentReleaseRequest = {
+  decision: "release" | "dismiss";
+};
+
+export type SuspiciousContentReleaseResponse = {
+  item: SuspiciousContentItem;
 };
 
 export type SwitchRuntimeRequest = {
@@ -21743,6 +21775,147 @@ export type ResumeAgentInstanceResponses = {
 
 export type ResumeAgentInstanceResponse =
   ResumeAgentInstanceResponses[keyof ResumeAgentInstanceResponses];
+
+export type ListAgentInstanceSuspiciousContentData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/suspicious-content";
+};
+
+export type ListAgentInstanceSuspiciousContentErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceSuspiciousContentError =
+  ListAgentInstanceSuspiciousContentErrors[keyof ListAgentInstanceSuspiciousContentErrors];
+
+export type ListAgentInstanceSuspiciousContentResponses = {
+  /**
+   * Held items
+   */
+  200: SuspiciousContentListResponse;
+};
+
+export type ListAgentInstanceSuspiciousContentResponse =
+  ListAgentInstanceSuspiciousContentResponses[keyof ListAgentInstanceSuspiciousContentResponses];
+
+export type ReleaseAgentInstanceSuspiciousContentData = {
+  /**
+   * JSON request body
+   */
+  body: SuspiciousContentReleaseRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Held item ID
+     */
+    item_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/suspicious-content/{item_id}/release";
+};
+
+export type ReleaseAgentInstanceSuspiciousContentErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Only the operator can decide (person_only).
+   */
+  403: ErrorPayload;
+  /**
+   * The instance or item does not exist (suspicious_content_not_found).
+   */
+  404: ErrorPayload;
+  /**
+   * The item is no longer on hold (suspicious_content_conflict).
+   */
+  409: ErrorPayload;
+  /**
+   * Specify release or dismiss (invalid_content_decision).
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ReleaseAgentInstanceSuspiciousContentError =
+  ReleaseAgentInstanceSuspiciousContentErrors[keyof ReleaseAgentInstanceSuspiciousContentErrors];
+
+export type ReleaseAgentInstanceSuspiciousContentResponses = {
+  /**
+   * Updated item
+   */
+  200: SuspiciousContentReleaseResponse;
+};
+
+export type ReleaseAgentInstanceSuspiciousContentResponse =
+  ReleaseAgentInstanceSuspiciousContentResponses[keyof ReleaseAgentInstanceSuspiciousContentResponses];
 
 export type UnarchiveAgentInstanceData = {
   body?: never;
@@ -33019,6 +33192,8 @@ export type GetHookCatalogData = {
       | "tool.post_call"
       | "tool.post_error"
       | "permission.request"
+      | "approval.held"
+      | "approval.executed"
       | "permission.reviewed"
       | "permission.resolved"
       | "permission.denied"
@@ -33083,7 +33258,8 @@ export type GetHookCatalogData = {
       | "loop.execution.released"
       | "loop.execution.completed"
       | "loop.execution.failed"
-      | "agent.instance.follow_up.changed";
+      | "agent.instance.follow_up.changed"
+      | "agent.instance.content.held";
     /**
      * Hook source
      */
@@ -52122,6 +52298,8 @@ export type GetHookRunsData = {
       | "tool.post_call"
       | "tool.post_error"
       | "permission.request"
+      | "approval.held"
+      | "approval.executed"
       | "permission.reviewed"
       | "permission.resolved"
       | "permission.denied"
@@ -52186,7 +52364,8 @@ export type GetHookRunsData = {
       | "loop.execution.released"
       | "loop.execution.completed"
       | "loop.execution.failed"
-      | "agent.instance.follow_up.changed";
+      | "agent.instance.follow_up.changed"
+      | "agent.instance.content.held";
     /**
      * Hook execution outcome
      */

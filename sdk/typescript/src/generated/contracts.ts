@@ -146,6 +146,8 @@ export type HookEvent =
   | "tool.post_call"
   | "tool.post_error"
   | "permission.request"
+  | "approval.held"
+  | "approval.executed"
   | "permission.reviewed"
   | "permission.resolved"
   | "permission.denied"
@@ -210,7 +212,8 @@ export type HookEvent =
   | "loop.execution.released"
   | "loop.execution.completed"
   | "loop.execution.failed"
-  | "agent.instance.follow_up.changed";
+  | "agent.instance.follow_up.changed"
+  | "agent.instance.content.held";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -387,6 +390,7 @@ export interface AgentHeartbeatWakePatch {
 export type AgentInstanceObservationPatch = Record<string, never>;
 
 export interface AgentInstancePayload {
+  content_id?: string;
   follow_up_id?: string;
   actor?: string;
   action_id?: string;
@@ -766,6 +770,35 @@ export interface AgentStoppedPayload {
   provider?: string;
   model?: string;
   error?: string;
+}
+
+export type ApprovalObservationPatch = Record<string, never>;
+
+export interface ApprovalObservationPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  lineage_kind?: string;
+  parent_session_id?: string;
+  profile_id?: string;
+  session_id?: string;
+  session_name?: string;
+  session_type?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  workspace?: string;
+  worktree_id?: string;
+  acp_session_id?: string;
+  state?: string;
+  soul_snapshot_id?: string;
+  soul_digest?: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  approval_id: string;
+  instance_id: string;
+  origin: string;
+  tool_id?: string;
+  approval_status: string;
+  execution_status?: string;
 }
 
 export interface ArtifactRef {
@@ -7931,6 +7964,8 @@ export interface HookPayloadByEvent {
   "tool.post_call": ToolPostCallPayload;
   "tool.post_error": ToolPostErrorPayload;
   "permission.request": PermissionRequestPayload;
+  "approval.held": ApprovalObservationPayload;
+  "approval.executed": ApprovalObservationPayload;
   "permission.reviewed": PermissionReviewedPayload;
   "permission.resolved": PermissionResolvedPayload;
   "permission.denied": PermissionDeniedPayload;
@@ -7996,6 +8031,7 @@ export interface HookPayloadByEvent {
   "loop.execution.completed": LoopExecutionTerminalPayload;
   "loop.execution.failed": LoopExecutionTerminalPayload;
   "agent.instance.follow_up.changed": AgentInstancePayload;
+  "agent.instance.content.held": AgentInstancePayload;
 }
 
 export interface HookPatchByEvent {
@@ -8045,6 +8081,8 @@ export interface HookPatchByEvent {
   "tool.post_call": ToolResultPatch;
   "tool.post_error": ToolPostErrorPatch;
   "permission.request": PermissionRequestPatch;
+  "approval.held": ApprovalObservationPatch;
+  "approval.executed": ApprovalObservationPatch;
   "permission.reviewed": PermissionReviewedPatch;
   "permission.resolved": PermissionResolvedPatch;
   "permission.denied": PermissionDeniedPatch;
@@ -8110,6 +8148,7 @@ export interface HookPatchByEvent {
   "loop.execution.completed": LoopObservationPatch;
   "loop.execution.failed": LoopObservationPatch;
   "agent.instance.follow_up.changed": AgentInstanceObservationPatch;
+  "agent.instance.content.held": AgentInstanceObservationPatch;
 }
 
 export interface HostAPIMethodMap {

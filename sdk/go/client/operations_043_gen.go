@@ -163,6 +163,32 @@ func (c *Client) ReleaseAgentInstanceProposalKind(ctx context.Context, params Re
 	return &out, nil
 }
 
+// ReleaseAgentInstanceSuspiciousContentParams carries the path, query, and header parameters.
+type ReleaseAgentInstanceSuspiciousContentParams struct {
+	ID      string  `url:"id"`
+	ItemID  string  `url:"item_id"`
+	Profile *string `url:"profile"`
+}
+
+// ReleaseAgentInstanceSuspiciousContent Release the stored text once or dismiss the item (operator only)
+func (c *Client) ReleaseAgentInstanceSuspiciousContent(ctx context.Context, params ReleaseAgentInstanceSuspiciousContentParams, body SuspiciousContentReleaseRequest) (*SuspiciousContentReleaseResponse, error) {
+	path := "/api/agent-instances/{id}/suspicious-content/{item_id}/release"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	path = strings.ReplaceAll(path, "{item_id}", url.PathEscape(params.ItemID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SuspiciousContentReleaseResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReleaseCheckoutParams carries the path, query, and header parameters.
 type ReleaseCheckoutParams struct {
 	SessionID string `url:"session_id"`
@@ -415,24 +441,4 @@ func (c *Client) RemoveSessionWorkLink(ctx context.Context, params RemoveSession
 		return nil, err
 	}
 	return &out, nil
-}
-
-// RemoveVoiceLocalModel Stop the download and delete the on-device dictation model
-func (c *Client) RemoveVoiceLocalModel(ctx context.Context) (*VoiceLocalModelResponse, error) {
-	path := "/api/voice/local-model"
-	var out VoiceLocalModelResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RemoveWorktreeParams carries the path, query, and header parameters.
-type RemoveWorktreeParams struct {
-	WorkspaceID       string  `url:"workspace_id"`
-	WorktreeID        string  `url:"worktree_id"`
-	Force             *bool   `url:"force"`
-	ConfirmSubmodules *bool   `url:"confirm_submodules"`
-	DeleteBranch      *bool   `url:"delete_branch"`
-	Profile           *string `url:"profile"`
 }

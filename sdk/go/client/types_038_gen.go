@@ -136,6 +136,37 @@ type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
 }
 
+// SuspiciousContentItem is a daemon API value.
+type SuspiciousContentItem struct {
+	ID              string     `json:"id"`
+	InstanceID      string     `json:"instance_id"`
+	SessionID       string     `json:"session_id,omitempty"`
+	TurnID          string     `json:"turn_id,omitempty"`
+	Source          string     `json:"source"`
+	SourceRef       string     `json:"source_ref,omitempty"`
+	Rule            string     `json:"rule"`
+	ContentRedacted string     `json:"content_redacted,omitempty"`
+	ContentDigest   string     `json:"content_digest,omitempty"`
+	State           string     `json:"state"`
+	CreatedAt       time.Time  `json:"created_at"`
+	ClearedAt       *time.Time `json:"cleared_at,omitempty"`
+}
+
+// SuspiciousContentListResponse is a daemon API value.
+type SuspiciousContentListResponse struct {
+	Items []SuspiciousContentItem `json:"items"`
+}
+
+// SuspiciousContentReleaseRequest is a daemon API value.
+type SuspiciousContentReleaseRequest struct {
+	Decision string `json:"decision"`
+}
+
+// SuspiciousContentReleaseResponse is a daemon API value.
+type SuspiciousContentReleaseResponse struct {
+	Item SuspiciousContentItem `json:"item"`
+}
+
 // SwitchRuntimeRequest is a daemon API value.
 type SwitchRuntimeRequest struct {
 	Runtime RuntimeKind `json:"runtime"`
@@ -415,36 +446,4 @@ type TerminalExitResponse struct {
 type TerminalForegroundPayload struct {
 	Command   string    `json:"command"`
 	StartedAt time.Time `json:"started_at"`
-}
-
-// TerminalID is a daemon API value.
-type TerminalID string
-
-// TerminalIdleRevision is a daemon API value.
-type TerminalIdleRevision string
-
-// TerminalInfoPayload is a daemon API value.
-type TerminalInfoPayload struct {
-	ID           TerminalID                  `json:"id"`
-	WorkspaceID  string                      `json:"workspace_id"`
-	ProfileID    string                      `json:"profile_id"`
-	ProfileName  string                      `json:"profile_name"`
-	Title        string                      `json:"title"`
-	Shell        string                      `json:"shell"`
-	Cwd          string                      `json:"cwd"`
-	Mode         TerminalMode                `json:"mode"`
-	State        TerminalState               `json:"state"`
-	Viewers      int                         `json:"viewers"`
-	BoundRun     *TerminalRunPayload         `json:"bound_run"`
-	Owner        *TerminalOwnerPayload       `json:"owner,omitzero"`
-	Foreground   *TerminalForegroundPayload  `json:"foreground,omitzero"`
-	Capabilities TerminalCapabilitiesPayload `json:"capabilities"`
-	CreatedAt    time.Time                   `json:"created_at"`
-	Exit         *TerminalExitPayload        `json:"exit,omitzero"`
-}
-
-// TerminalInputActorPayload is a daemon API value.
-type TerminalInputActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
 }

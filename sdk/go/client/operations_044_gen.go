@@ -9,6 +9,26 @@ import (
 	"strings"
 )
 
+// RemoveVoiceLocalModel Stop the download and delete the on-device dictation model
+func (c *Client) RemoveVoiceLocalModel(ctx context.Context) (*VoiceLocalModelResponse, error) {
+	path := "/api/voice/local-model"
+	var out VoiceLocalModelResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RemoveWorktreeParams carries the path, query, and header parameters.
+type RemoveWorktreeParams struct {
+	WorkspaceID       string  `url:"workspace_id"`
+	WorktreeID        string  `url:"worktree_id"`
+	Force             *bool   `url:"force"`
+	ConfirmSubmodules *bool   `url:"confirm_submodules"`
+	DeleteBranch      *bool   `url:"delete_branch"`
+	Profile           *string `url:"profile"`
+}
+
 // RemoveWorktree Remove a worktree
 func (c *Client) RemoveWorktree(ctx context.Context, params RemoveWorktreeParams) (*WorktreeCleanupResponse, error) {
 	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}"
@@ -421,12 +441,4 @@ func (c *Client) ReportPeerComputerMoveProgress(ctx context.Context, params Repo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// RequeueLoopNodeParams carries the path, query, and header parameters.
-type RequeueLoopNodeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	NodeID      string  `url:"node_id"`
-	Profile     *string `url:"profile"`
 }

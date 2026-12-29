@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+type WorktreeLandedIn struct {
+	SessionID  string `json:"session_id,omitempty"`
+	WorktreeID string `json:"worktree_id,omitempty"`
+}
+
+type WorktreeObservationPatch struct{}
+
 type WorktreeObservationPayload struct {
 	Event         HookEvent `json:"event"`
 	Timestamp     time.Time `json:"timestamp"`

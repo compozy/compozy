@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+type Ref struct {
+	ID     string          `json:"id"`
+	Kind   string          `json:"kind,omitempty"`
+	Script string          `json:"script,omitempty"`
+	With   json.RawMessage `json:"with,omitempty"`
+}
+
+type RemotePushObservationPatch struct{}
+
 // RemotePushPayload reports one phone notification relay. It never carries session or request text.
 type RemotePushPayload struct {
 	Event       HookEvent `json:"event"`
@@ -133,26 +142,4 @@ type ResultViewContract struct {
 type ResultViews struct {
 	Compact ResultViewContract `json:"compact"`
 	Full    ResultViewContract `json:"full"`
-}
-
-// RetentionHealth captures the operator-visible state of observability retention.
-type RetentionHealth struct {
-	Enabled                  bool       `json:"enabled"`
-	RetentionDays            int        `json:"retention_days"`
-	SweepIntervalSeconds     int64      `json:"sweep_interval_seconds"`
-	LastSweepStatus          string     `json:"last_sweep_status"`
-	LastSweepAt              *time.Time `json:"last_sweep_at,omitempty"`
-	LastCutoffAt             *time.Time `json:"last_cutoff_at,omitempty"`
-	LastSweepError           string     `json:"last_sweep_error,omitempty"`
-	DeletedEventSummaries    int64      `json:"deleted_event_summaries"`
-	DeletedTokenStats        int64      `json:"deleted_token_stats"`
-	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
-	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
-}
-
-// RetryConfig defines retry behavior for a failed automation run.
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
 }

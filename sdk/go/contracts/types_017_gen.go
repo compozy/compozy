@@ -4,6 +4,19 @@ package contracts
 
 import "encoding/json"
 
+// ModelsRefreshParams requests a daemon-owned model catalog refresh.
+type ModelsRefreshParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+	SourceID   string `json:"source_id,omitempty"`
+	Force      bool   `json:"force,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+}
+
+// ModelsStatusParams filters daemon-owned model catalog source status rows.
+type ModelsStatusParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+}
+
 // ObserveHealth is the daemon-local observability health snapshot.
 type ObserveHealth struct {
 	Status             string                  `json:"status"`
@@ -267,25 +280,4 @@ type PanelFileEdits struct {
 type PanelFilter struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-}
-
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
-}
-
-// PanelFocus moves the host to a numbered feed entry in a root tab.
-type PanelFocus struct {
-	Tab string `json:"tab"`
-	Ref int64  `json:"ref"`
 }

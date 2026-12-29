@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+// SessionAttentionObservationPatch is the no-op patch surface for attention observations.
+type SessionAttentionObservationPatch struct{}
+
+type SessionChangePending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}
+
 // SessionChangedNotification is the latest committed snapshot for an annotated session.
 type SessionChangedNotification struct {
 	SessionID         string                   `json:"session_id"`
@@ -254,16 +262,4 @@ type SessionInput struct {
 	QueueGeneration int64                          `json:"queue_generation"`
 	EnqueuedAt      time.Time                      `json:"enqueued_at"`
 	Runtime         *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-}
-
-// SessionInputListResult returns pending input in daemon dispatch order.
-type SessionInputListResult struct {
-	Inputs []SessionInput `json:"inputs"`
-}
-
-// SessionInputOrigin is the public sender identity without reply routing or installation details.
-type SessionInputOrigin struct {
-	Kind       string `json:"kind"`
-	Provenance string `json:"provenance,omitempty"`
-	SessionID  string `json:"session_id,omitempty"`
 }

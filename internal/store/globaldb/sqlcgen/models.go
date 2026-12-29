@@ -2922,6 +2922,11 @@ type SessionCheckoutWriter struct {
 	CheckoutRoot string `json:"checkout_root"`
 }
 
+type SessionContentMark struct {
+	SessionID string `json:"session_id"`
+	Rule      string `json:"rule"`
+}
+
 type SessionCreationProfile struct {
 	ProfileRef  string `json:"profile_ref"`
 	ProfileJson string `json:"profile_json"`
@@ -3364,6 +3369,11 @@ type SessionReplyMarker struct {
 	TargetSessionID string `json:"target_session_id"`
 	FiredAt         string `json:"fired_at"`
 	Content         string `json:"content"`
+}
+
+type SessionResultUrl struct {
+	SessionID string `json:"session_id"`
+	Digest    string `json:"digest"`
 }
 
 type SessionStorageConversion struct {

@@ -8,6 +8,30 @@ import (
 	"strings"
 )
 
+// UnarchiveSubagent Restore an archived subagent
+func (c *Client) UnarchiveSubagent(ctx context.Context, params UnarchiveSubagentParams) (*SubagentPayload, error) {
+	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SubagentPayload
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UnarchiveWorkspaceParams carries the path, query, and header parameters.
+type UnarchiveWorkspaceParams struct {
+	ID string `url:"id"`
+}
+
 // UnarchiveWorkspace unarchive a workspace without removing its data
 func (c *Client) UnarchiveWorkspace(ctx context.Context, params UnarchiveWorkspaceParams) (*WorkspaceResponse, error) {
 	path := "/api/workspaces/{id}/unarchive"
@@ -421,27 +445,4 @@ func (c *Client) UpdateProfile(ctx context.Context, params UpdateProfileParams, 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// UpdateProviderAdapterParams carries the path, query, and header parameters.
-type UpdateProviderAdapterParams struct {
-	ProviderID string `url:"provider_id"`
-}
-
-// UpdateProviderAdapter Start an install of the newest adapter release for new sessions
-func (c *Client) UpdateProviderAdapter(ctx context.Context, params UpdateProviderAdapterParams) (*ProviderAdapterResponse, error) {
-	path := "/api/providers/{provider_id}/adapter/update"
-	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
-	var out ProviderAdapterResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UpdateSessionLabelsParams carries the path, query, and header parameters.
-type UpdateSessionLabelsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

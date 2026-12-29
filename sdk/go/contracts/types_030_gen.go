@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+type TranscriptBlock struct {
+	Block  string         `json:"block"`
+	Root   TranscriptNode `json:"root"`
+	Footer string         `json:"footer,omitempty"`
+}
+
+type TranscriptComponent struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Description string          `json:"description,omitempty"`
+	PropsSchema json.RawMessage `json:"props_schema"`
+	Args        []string        `json:"args,omitempty"`
+	Live        bool            `json:"live,omitzero"`
+}
+
 type TranscriptConfig struct {
 	Components []TranscriptComponent `json:"components,omitempty"`
 }
@@ -293,29 +309,4 @@ type ViewFrame struct {
 	Effects     []Effect         `json:"effects,omitempty"`
 	Handlers    []string         `json:"handlers"`
 	Block       *TranscriptBlock `json:"block,omitempty"`
-}
-
-// ViewOpenRequest is the extension-facing view/open request.
-type ViewOpenRequest struct {
-	Session      *PanelSessionContext   `json:"session,omitempty"`
-	Host         *PanelHostCapabilities `json:"host,omitempty"`
-	ViewSession  string                 `json:"view_session"`
-	View         string                 `json:"view"`
-	ProfileLens  ProfileLens            `json:"profile_lens"`
-	Workspace    WorkspaceID            `json:"workspace"`
-	Client       ClientID               `json:"client"`
-	Args         map[string]any         `json:"args,omitempty"`
-	Capabilities []string               `json:"capabilities,omitempty"`
-	Surface      ViewSurface            `json:"surface,omitempty"`
-	Component    string                 `json:"component,omitempty"`
-	Props        json.RawMessage        `json:"props,omitempty"`
-	BlockID      string                 `json:"block_id,omitempty"`
-	SessionID    string                 `json:"session_id,omitempty"`
-}
-
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
 }

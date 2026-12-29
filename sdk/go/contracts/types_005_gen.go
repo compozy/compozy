@@ -4,6 +4,20 @@ package contracts
 
 import "time"
 
+// BackendRef binds a descriptor to its executable backend.
+type BackendRef struct {
+	Kind                 BackendKind `json:"kind"`
+	ExtensionID          string      `json:"extension_id,omitempty"`
+	Handler              string      `json:"handler,omitempty"`
+	MCPServer            string      `json:"mcp_server,omitempty"`
+	MCPTool              string      `json:"mcp_tool,omitempty"`
+	NativeName           string      `json:"native_name,omitempty"`
+	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
+}
+
+// Badge is the canonical user-facing session status token.
+type Badge string
+
 type BrowserActParams struct {
 	WorkspaceID string          `json:"workspace_id"`
 	TabID       string          `json:"tab_id"`
@@ -217,17 +231,4 @@ type BrowserProfilesListParams struct{}
 
 type BrowserProfilesResult struct {
 	Profiles []BrowserProfileSummary `json:"profiles"`
-}
-
-type BrowserReopenParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-}
-
-type BrowserRequestLoginParams struct {
-	WorkspaceID        string `json:"workspace_id"`
-	TabID              string `json:"tab_id"`
-	Reason             string `json:"reason"`
-	ExpectedURLPattern string `json:"expected_url_pattern,omitempty"`
-	TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
 }

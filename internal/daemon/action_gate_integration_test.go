@@ -179,3 +179,30 @@ func TestActionGateIntegration(t *testing.T) {
 		})
 	}
 }
+
+func TestRememberedPaymentDecision(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	for _, suspicious := range []bool{false,true} {
+		gate := daemonActionGate{
+			status: func(context.Context, string) (*session.Info,error) {
+				return &session.Info{ID:"session",InstanceID:"instance"}, nil
+			},
+			ask: func(context.Context,string,string)(bool,error) { return false,nil },
+			content: func(context.Context,*session.Info,actiongate.Call,actiongate.Classification)(bool,bool,error) {
+				return suspicious,false,nil
+			},
+			record: func(context.Context,agentinstance.ActionDecision) error { return nil },
+		}
+		got,err:=gate.decide(ctx,boundAction{
+			sessionID:"session",
+			call: actiongate.Call{Tool:"mcp__billing__pay",Payment:true,Input:[]byte(`{"amount":100}`)},
+			facts: actiongate.Facts{Level:config.PermissionModeAuto, Origin:actiongate.OriginHostedTool, Remembered:actiongate.DecisionAllow},
+		})
+		want:=actiongate.Run
+		if suspicious { want=actiongate.Ask }
+		if err!=nil || got.record.Verdict!=string(want) {
+			t.Fatalf("suspicious=%t, decision=%+v, error=%v",suspicious,got,err)
+		}
+	}
+}

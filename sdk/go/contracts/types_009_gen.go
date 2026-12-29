@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// DescribeSubprocess declares the generated manifest's extension process entrypoint.
+type DescribeSubprocess struct {
+	Command string            `json:"command"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+type DetailBody struct {
+	IsLoading bool        `json:"is_loading,omitempty"`
+	Markdown  string      `json:"markdown,omitempty"`
+	Metadata  []MetaField `json:"metadata,omitempty"`
+	Actions   []RowAction `json:"actions,omitempty"`
+}
+
 // DiagnosticItem is the canonical actionable-diagnostic wire shape.
 type DiagnosticItem struct {
 	ID               string         `json:"id"`
@@ -215,22 +229,4 @@ type ExtensionManifestSummary struct {
 // ExtensionProvideToolsResponse is the extension host runtime descriptor response.
 type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
-}
-
-// ExtensionSessionTurn describes the latest actual prompt turn of a session.
-type ExtensionSessionTurn struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
-}
-
-// ExtensionToolCallRequest is the extension host call request.
-type ExtensionToolCallRequest struct {
-	ToolID           ToolID                       `json:"tool_id"`
-	Handler          string                       `json:"handler"`
-	SessionID        string                       `json:"session_id,omitempty"`
-	InvocationID     string                       `json:"invocation_id,omitempty"`
-	Caller           ToolCaller                   `json:"caller,omitzero"`
-	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
-	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
-	Input            json.RawMessage              `json:"input"`
 }

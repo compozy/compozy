@@ -51,6 +51,8 @@ const (
 	HookEventToolPostCall                    HookEvent = "tool.post_call"
 	HookEventToolPostError                   HookEvent = "tool.post_error"
 	HookEventPermissionRequest               HookEvent = "permission.request"
+	HookEventApprovalHeld                    HookEvent = "approval.held"
+	HookEventApprovalExecuted                HookEvent = "approval.executed"
 	HookEventPermissionReviewed              HookEvent = "permission.reviewed"
 	HookEventPermissionResolved              HookEvent = "permission.resolved"
 	HookEventPermissionDenied                HookEvent = "permission.denied"
@@ -116,4 +118,5 @@ const (
 	HookEventLoopExecutionCompleted          HookEvent = "loop.execution.completed"
 	HookEventLoopExecutionFailed             HookEvent = "loop.execution.failed"
 	HookEventAgentInstanceFollowUpChanged    HookEvent = "agent.instance.follow_up.changed"
+	HookEventAgentInstanceContentHeld        HookEvent = "agent.instance.content.held"
 )

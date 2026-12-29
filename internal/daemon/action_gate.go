@@ -118,9 +118,6 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 			}
 		}
 	}
-	if class.Class == actiongate.ClassPersonOnly && a.facts.Remembered == actiongate.DecisionAllow {
-		a.facts.Remembered = actiongate.DecisionNone
-	}
 	if g.content != nil && !a.facts.AlwaysAsk && !a.facts.Denied && a.facts.Remembered != actiongate.DecisionReject &&
 		a.facts.Level != config.PermissionModeApproveAll && a.facts.Level != config.PermissionModeDenyAll {
 		suspicious, knownURL, err := g.content(ctx, info, a.call, class)
