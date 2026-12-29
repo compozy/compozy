@@ -405,9 +405,9 @@ func rootReaperInfo(id string, state session.State) *session.Info {
 		State:       state,
 		Lineage: &store.SessionLineage{
 			RootSessionID: id,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				Tools: []string{"read"},
-			},
+			}),
 		},
 	}
 }
@@ -444,7 +444,7 @@ func spawnedReaperInfo(id string, parentID string, ttl time.Time, autoStop bool)
 			TTLExpiresAt:     &ttl,
 			AutoStopOnParent: autoStop,
 			SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 5, MaxDepth: 1, TTLSeconds: 3600},
-			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"read"}},
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{Tools: []string{"read"}}),
 		},
 	}
 }

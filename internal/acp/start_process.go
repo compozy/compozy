@@ -134,16 +134,13 @@ func (d *Driver) configureAgentConnection(process *AgentProcess, handle Handle, 
 		process.managed = localHandle.process
 	}
 	ready := make(chan struct{})
-	logger := newConnectionLogger(newSDKLogger(process, d.logger))
+	logger := newSDKLogger(process, newConnectionLogger(d.logger))
 	input := &agentInputWriter{out: handle.Stdin()}
-	process.conn = acpsdk.NewConnectionWithOptions(
+	process.conn = acpsdk.NewConnection(
 		process.handleInbound,
 		input,
 		newAgentFrameReader(handle.Stdout(), input, ready, logger),
-		acpsdk.ConnectionOptions{
-			NotificationQueueOverflow:          acpsdk.NotificationQueueOverflowBlock,
-			WaitForNotificationsBeforeRequests: true,
-		},
+		acpsdk.WithNotificationBackpressure(),
 	)
 	process.conn.SetLogger(logger)
 	close(ready)
@@ -292,6 +289,10 @@ func (d *Driver) initializeConnection(
 			},
 			Session: &acpsdk.ClientSessionCapabilities{
 				Compaction: &acpsdk.CompactionCapabilities{},
+				ConfigOptions: &acpsdk.SessionConfigOptionsCapabilities{
+					Boolean: &acpsdk.BooleanConfigOptionCapabilities{},
+				},
+				TokenUsage: &acpsdk.TokenUsageCapabilities{},
 			},
 		},
 		ClientInfo: clientImplementation(),
@@ -309,14 +310,20 @@ func (d *Driver) initializeConnection(
 	}
 
 	process.setCaps(captureCaps(Caps{
-		SteerCapability:       captureSteerCapability(initializeResponse.Meta, process.CapsSnapshot().SteerCapability),
-		SupportsLoadSession:   initializeResponse.AgentCapabilities.LoadSession,
-		SupportsCloseSession:  initializeResponse.AgentCapabilities.SessionCapabilities.Close != nil,
-		SupportsForkSession:   initializeResponse.AgentCapabilities.SessionCapabilities.Fork != nil,
-		SupportsResumeSession: initializeResponse.AgentCapabilities.SessionCapabilities.Resume != nil,
-		PromptImage:           initializeResponse.AgentCapabilities.PromptCapabilities.Image,
-		PromptAudio:           initializeResponse.AgentCapabilities.PromptCapabilities.Audio,
-		PromptEmbeddedContext: initializeResponse.AgentCapabilities.PromptCapabilities.EmbeddedContext,
+		SteerCapability: captureSteerCapability(
+			initializeResponse.Meta,
+			process.CapsSnapshot().SteerCapability,
+		),
+		SupportsHTTPMCP:               initializeResponse.AgentCapabilities.McpCapabilities.Http,
+		SupportsLoadSession:           initializeResponse.AgentCapabilities.LoadSession,
+		SupportsCloseSession:          initializeResponse.AgentCapabilities.SessionCapabilities.Close != nil,
+		SupportsForkSession:           initializeResponse.AgentCapabilities.SessionCapabilities.Fork != nil,
+		SupportsResumeSession:         initializeResponse.AgentCapabilities.SessionCapabilities.Resume != nil,
+		supportsInitialConfigOptions:  initializeResponse.AgentCapabilities.SessionCapabilities.Options != nil,
+		supportsAdditionalDirectories: initializeResponse.AgentCapabilities.SessionCapabilities.AdditionalDirectories != nil,
+		PromptImage:                   initializeResponse.AgentCapabilities.PromptCapabilities.Image,
+		PromptAudio:                   initializeResponse.AgentCapabilities.PromptCapabilities.Audio,
+		PromptEmbeddedContext:         initializeResponse.AgentCapabilities.PromptCapabilities.EmbeddedContext,
 	}, nil, nil))
 	process.captureRuntimeIdentity(initializeResponse.AgentInfo)
 	return nil

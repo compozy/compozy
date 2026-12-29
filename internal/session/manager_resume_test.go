@@ -884,9 +884,9 @@ func providerMismatchLoadError(opts acp.StartOpts) error {
 		acp.ErrLoadSessionFailed,
 		opts.ResumeSessionID,
 		opts.AgentName,
-		&acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: map[string]any{
+		acpsdk.NewInternalError(map[string]string{
 			"details": "This chat uses openai, but your current provider is cliproxyapi. Switch to openai to continue.",
-		}},
+		}),
 	))
 }
 

@@ -6973,6 +6973,50 @@ func (p *labelPageProbe) QueryRowContext(ctx context.Context, query string, args
 
 func TestSessionLabelPopulation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep live row keys and cursor order when projecting labels", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		priority := f.label("Priority", nil)
+		f.seed("A", priority)
+		live := f.seed("B", priority)
+		f.seed("C", priority)
+		stamp := store.FormatTimestamp(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: live.ProfileID}, WorkspaceID: live.WorkspaceID,
+			Limit: 1, Folder: store.SessionCatalogRootFolder, ExcludeIDs: []string{live.SessionID},
+			Overlay: &store.SessionCatalogOverlay{LabelLive: []store.LabelLiveRow{{
+				ID: live.SessionID, Profile: live.ProfileID, Workspace: live.WorkspaceID, Match: true,
+				Badge: "running", Created: stamp, Primary: stamp, Secondary: stamp, Title: "aaa",
+			}}},
+		}
+		for _, sort := range []string{"created", "recent", "last_activity", "navigator", "attention", "name"} {
+			q.Sort = sort
+			q.After = nil
+			var ids []string
+			for range 3 {
+				q.Labels = &store.LabelQuery{Include: true, View: "rows"}
+				page, err := f.db.PageSessions(ctx, q)
+				if err != nil || page.Total != 3 || len(page.Sessions) != 1 || page.Working != 1 {
+					t.Fatalf("%s projected page=%+v error=%v", sort, page, err)
+				}
+				// All roots have this label. The owner walk must give the same cut and continuation.
+				q.Labels = &store.LabelQuery{View: "rows", Positive: []string{priority}}
+				owners, err := f.db.PageSessions(ctx, q)
+				id := page.Sessions[0].ID
+				if err != nil || len(owners.Sessions) != 1 || owners.Sessions[0].ID != id ||
+					!reflect.DeepEqual(owners.Labels.Next, page.Labels.Next) || page.Labels.Members[id].RootID != id ||
+					slices.Contains(ids, id) {
+					t.Fatalf("%s owner page=%+v projected page=%+v ids=%v error=%v", sort, owners, page, ids, err)
+				}
+				ids = append(ids, id)
+				q.After = page.Labels.Next
+			}
+			if q.After != nil || ids[0] != live.SessionID {
+				t.Fatalf("%s got %v, cursor=%v", sort, ids, q.After)
+			}
+		}
+	})
 	t.Run("Should preserve label buckets and cursors when the page omits live and durable counts", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

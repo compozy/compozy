@@ -56,6 +56,15 @@ plain `session_spawn` children keep the creator wake above. Claude's own Agent/T
 recorded too, as `origin: "provider_native"` rows with no child session; they never wake the parent and
 cannot be canceled.
 
+### Subagent admission
+
+The daemon admits three delegated starts at once and queues up to 256 more in order.
+With CPU sampling, delegated starts also wait when the working agent count reaches the logical CPU count, with a minimum of two.
+A lower `limits.max_concurrent_agents` still applies. Under CPU pressure, a delegation waits until load drops or `admission_max_wait` expires.
+The daemon then admits at most one start per sample while capacity permits. The daemon logs `subagent.start.queued` and `subagent.start.admitted`.
+
+### Subagent commands
+
 Use the CLI or the equivalent HTTP and UDS routes to manage a subagent:
 
 ```bash

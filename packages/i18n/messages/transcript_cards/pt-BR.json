@@ -40,6 +40,8 @@
     "transcript_cards_reasoning": "Raciocínio",
     "transcript_cards_tool_call_failed": "Falha na chamada de ferramenta",
     "transcript_cards_tool_title": "Título da ferramenta",
+    "transcript_cards_loading_tool_details": "Carregando detalhes da ferramenta…",
+    "transcript_cards_couldnt_load_tool_details": "Não foi possível carregar os detalhes da ferramenta",
     "transcript_cards_copy_tool_details": "Copiar detalhes da ferramenta",
     "transcript_cards_tool_details_copied": "Detalhes da ferramenta copiados",
     "transcript_cards_couldnt_copy_tool_details": "Não foi possível copiar os detalhes da ferramenta",

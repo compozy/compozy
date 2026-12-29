@@ -254,8 +254,11 @@ func (e *CallExecutor) httpClientWithAuthorization(
 		resolved.Server.Auth.Enabled() || authorizationHeader != "",
 		authorizationHeader != "" || len(headers) > 0,
 	)
+	if resolved.remoteAuth != nil {
+		authorizationHeader = ""
+	}
 	client.Transport = authorizationRoundTripper{
-		next: transport, header: authorizationHeader, headers: headers,
+		next: transport, header: authorizationHeader, headers: headers, remoteAuth: resolved.remoteAuth,
 		requireMetadata: resolved.requireResourceMetadata,
 		discoveryStatus: mcpDiscoveryHTTPStatus(ctx),
 	}
@@ -313,6 +316,7 @@ func (e *CallExecutor) resolveMCPRequestHeaders(
 }
 
 type authorizationRoundTripper struct {
+	remoteAuth      *remoteAuthorization
 	next            http.RoundTripper
 	header          string
 	headers         http.Header
@@ -328,8 +332,16 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 			cloned.Header.Add(name, value)
 		}
 	}
-	if t.header != "" {
-		cloned.Header.Set("Authorization", t.header)
+	header := t.header
+	if t.remoteAuth != nil {
+		current, err := t.remoteAuth.read(request.Method)
+		if err != nil {
+			return nil, err
+		}
+		header = current
+	}
+	if header != "" {
+		cloned.Header.Set("Authorization", header)
 	}
 	exchange := remoteCallExchangeFrom(request)
 	exchange.observeRequest()
@@ -348,9 +360,9 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 	if authErr := authorizationChallengeError(response); authErr != nil {
 		if errors.Is(authErr, ErrAuthorizationRequired) {
 			switch {
-			case t.header != "" && request.Method == http.MethodPost:
+			case header != "" && request.Method == http.MethodPost:
 				authErr = errors.Join(ErrAuthorizationRequired, mcpauth.ErrTokenRejected)
-			case t.requireMetadata && t.header == "" &&
+			case t.requireMetadata && header == "" &&
 				mcpauth.AdvertisedProtectedResourceMetadataURL(response.Header, request.URL.String()) == "":
 				authErr = errRemoteAuthenticationRejected
 			}

@@ -235,7 +235,7 @@ func (c *nativeComputerCall) callerCeiling(
 ) (remoteproto.CallerCeiling, error) {
 	policy := instance.PermissionPolicy
 	if !policy.ConfinedToPaths() && info.Lineage != nil {
-		lineage := store.DecodeIntent(info.Lineage.PermissionPolicy, info.Lineage.Kind, string(info.Type))
+		lineage := store.DecodeIntent(info.Lineage.PermissionPolicy.Thaw(), info.Lineage.Kind, string(info.Type))
 		if lineage.ConfinedToPaths() {
 			policy = lineage
 		}

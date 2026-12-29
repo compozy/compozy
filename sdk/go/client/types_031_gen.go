@@ -395,6 +395,12 @@ type SessionRewindRestoredFile struct {
 	Action string `json:"action"`
 }
 
+// SessionRowsResponse is a daemon API value.
+type SessionRowsResponse struct {
+	Sessions []SessionPayload `json:"sessions"`
+	Missing  []string         `json:"missing"`
+}
+
 // SessionRuntimePayload is a daemon API value.
 type SessionRuntimePayload struct {
 	Status            SessionRuntimeStatus           `json:"status"`
@@ -440,11 +446,4 @@ type SessionSearchChild struct {
 	SessionID     string          `json:"session_id"`
 	AgentName     string          `json:"agent_name"`
 	TitleSegments []SearchSegment `json:"title_segments"`
-}
-
-// SessionSearchFilter is a daemon API value.
-type SessionSearchFilter struct {
-	Key    string                    `json:"key"`
-	Value  string                    `json:"value"`
-	Status SessionSearchFilterStatus `json:"status"`
 }

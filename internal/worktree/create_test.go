@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -45,6 +46,15 @@ type createTestFixture struct {
 	// `git worktree add` leaves behind and reports its deadline.
 	interruptWorktreeAdd atomic.Bool
 	failCheckoutRemoval  atomic.Bool
+}
+
+type queuedReadFailureStore struct {
+	*getErrorWorktreeStore
+	pathErr error
+}
+
+func (s *queuedReadFailureStore) GetByPath(context.Context, string, string) (*Worktree, error) {
+	return nil, s.pathErr
 }
 
 // stubBootstrapList replaces the Git listing of the copy_list files.
@@ -89,12 +99,18 @@ func (b *lockedLogBuffer) String() string {
 
 func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) *createTestFixture {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve test repository: %v", err)
+	}
 	commonDir := filepath.Join(root, ".git")
 	if err := os.MkdirAll(commonDir, 0o700); err != nil {
 		t.Fatalf("create Git common directory: %v", err)
 	}
-	worktreesRoot := t.TempDir()
+	worktreesRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve test worktree root: %v", err)
+	}
 	adminGitDir := filepath.Join(commonDir, "worktrees", "created")
 	store := newMemoryWorktreeStore()
 	workspace := Workspace{ID: "ws-create", Name: "Create Workspace", Root: root}
@@ -175,7 +191,7 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{stdout: []byte("refs/heads/main \n")}
 		case strings.HasPrefix(command, "for-each-ref --format=%(refname) %(symref) refs/heads/"):
 			return gitResponse{}
-		case strings.HasPrefix(command, "for-each-ref --format=%(objectname) refs/heads/"):
+		case call.dir == root && strings.HasPrefix(command, fixture.pinnedCommand("for-each-ref --format=%(objectname) refs/heads/")):
 			return gitResponse{stdout: []byte("created-head\n")}
 		case strings.Contains(command, "worktree remove --force"):
 			if fixture.failCheckoutRemoval.Load() {
@@ -195,7 +211,7 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 				return gitResponse{err: err}
 			}
 			return gitResponse{}
-		case strings.HasPrefix(command, "update-ref -d "):
+		case call.dir == root && strings.HasPrefix(command, fixture.pinnedCommand("update-ref -d ")):
 			return gitResponse{}
 		default:
 			return gitResponse{err: errors.New("unexpected Git command: " + command)}
@@ -217,6 +233,16 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 		WithClock(func() time.Time { return time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC) }),
 	)
 	return fixture
+}
+
+func (f *createTestFixture) pinnedCommand(command string) string {
+	return "--git-dir " + f.commonDir + " " + command
+}
+
+func hasBranchDeletion(commands []string) bool {
+	return slices.ContainsFunc(commands, func(command string) bool {
+		return strings.Contains(command, "update-ref -d ")
+	})
 }
 
 // writeInterruptedCheckout mirrors what Git leaves after `worktree add` is
@@ -294,6 +320,33 @@ func worktreeListFixture(root, branch string) []byte {
 	return []byte("worktree " + root + "\x00HEAD root-head\x00branch refs/heads/" + branch + "\x00\x00")
 }
 
+// TMPDIR is process-wide. The child test gets a fresh temporary directory under the link.
+func TestCreateWithLinkedTempDir(t *testing.T) {
+	parent := t.TempDir()
+	alias := filepath.Join(parent, "temp-link")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", alias)
+	t.Run("Should cancel a recorded checkout under a symlinked temporary directory", func(t *testing.T) {
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		row := Worktree{
+			ID: "wt-linked", WorkspaceID: f.workspace.ID, Name: "linked", Branch: "linked",
+			Path: filepath.Join(f.worktreesRoot, "linked"), GitDir: f.adminGitDir,
+			State: StatePending, PendingPhase: PhaseCheckout, CreatedBranch: true, CreatedHead: "created-head",
+		}
+		if err := f.store.Insert(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.service.CancelCreate(t.Context(), row.WorkspaceID, row.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Get(t.Context(), row.WorkspaceID, row.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("canceled reservation: %v", err)
+		}
+	})
+}
+
 // Canonical suite: durable phased creation, rollback, cancellation, bootstrap, and path safety.
 func TestServiceCreate(t *testing.T) {
 	t.Parallel()
@@ -330,7 +383,10 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("failed record cause = %q, want Git stderr", stored.CreateError)
 		}
 		commands := invocationCommands(fixture.runner.invocations())
-		if !containsCommandPrefix(commands, "update-ref -d refs/heads/async-failure created-head") {
+		if !containsCommandPrefix(
+			commands,
+			fixture.pinnedCommand("update-ref -d refs/heads/async-failure created-head"),
+		) {
 			t.Fatalf("rollback Git calls = %#v, want compare-and-delete", commands)
 		}
 		if logs := fixture.logs.String(); !strings.Contains(logs, `"level":"WARN"`) ||
@@ -373,7 +429,10 @@ func TestServiceCreate(t *testing.T) {
 		removeIndex := slices.IndexFunc(commands, func(command string) bool {
 			return strings.HasSuffix(command, " worktree remove --force --force "+item.Path)
 		})
-		branchIndex := slices.Index(commands, "update-ref -d refs/heads/large-checkout created-head")
+		branchIndex := slices.Index(
+			commands,
+			fixture.pinnedCommand("update-ref -d refs/heads/large-checkout created-head"),
+		)
 		if removeIndex < 0 || branchIndex < removeIndex {
 			t.Fatalf("rollback Git calls = %#v, want locked checkout removed before branch", commands)
 		}
@@ -391,7 +450,7 @@ func TestServiceCreate(t *testing.T) {
 		if !strings.Contains(stored.CreateRollbackError, "permission denied") {
 			t.Fatalf("failed record cause = %q, want rollback stderr", stored.CreateError)
 		}
-		if containsCommandPrefix(invocationCommands(fixture.runner.invocations()), "update-ref -d ") {
+		if hasBranchDeletion(invocationCommands(fixture.runner.invocations())) {
 			t.Fatal("branch was deleted while its checkout is still registered")
 		}
 		if _, err := os.Lstat(item.Path); err != nil {
@@ -672,7 +731,7 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("Create(stuck rollback) error = %v, want rollback failure", err)
 		}
 		stored := requireFailedCreation(t, fixture, "wt-create-a", "rollback incomplete")
-		if containsCommandPrefix(invocationCommands(fixture.runner.invocations()), "update-ref -d ") {
+		if hasBranchDeletion(invocationCommands(fixture.runner.invocations())) {
 			t.Fatal("branch was deleted while its checkout is still registered")
 		}
 
@@ -695,7 +754,10 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("Lstat(leftover) error = %v, want removed on recovery", statErr)
 		}
 		if !containsCommandPrefix(
-			invocationCommands(fixture.runner.invocations()), "update-ref -d refs/heads/sync-stuck created-head",
+			invocationCommands(
+				fixture.runner.invocations(),
+			),
+			fixture.pinnedCommand("update-ref -d refs/heads/sync-stuck created-head"),
 		) {
 			t.Fatal("recovery did not compare-delete the minted branch")
 		}
@@ -742,7 +804,7 @@ func TestServiceCreate(t *testing.T) {
 				t.Fatalf("RecoverCreations() error = %v", err)
 			}
 			for _, command := range invocationCommands(fixture.runner.invocations()[before:]) {
-				if strings.Contains(command, "worktree remove") || strings.HasPrefix(command, "update-ref -d ") {
+				if strings.Contains(command, "worktree remove") || strings.Contains(command, "update-ref -d ") {
 					t.Fatalf("recovery ran %q against state it cannot attribute", command)
 				}
 			}
@@ -756,6 +818,59 @@ func TestServiceCreate(t *testing.T) {
 			if logs := fixture.logs.String(); !strings.Contains(logs, "rollback is still incomplete") ||
 				!strings.Contains(logs, testCase.wantRecovered) {
 				t.Fatalf("logs = %s, want recovery warning %q", logs, testCase.wantRecovered)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, destination string
+	}{
+		{"outside the repository", "outside"},
+		{"at the common directory", "."},
+		{"at a missing target", "missing"},
+	} {
+		t.Run("Should refuse an admin root link "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			destination := tc.destination
+			if destination == "outside" {
+				destination = t.TempDir()
+			}
+			if err := os.Symlink(destination, filepath.Join(f.commonDir, "worktrees")); err != nil {
+				t.Fatal(err)
+			}
+			row := Worktree{
+				Path: filepath.Join(f.worktreesRoot, "created"), GitDir: f.adminGitDir, PendingPhase: PhaseCopy,
+				Branch: "created", CreatedBranch: true, CreatedHead: "created-head",
+			}
+			ctx := t.Context()
+			if err := f.service.rollbackCreate(
+				ctx,
+				f.workspace,
+				f.commonDir,
+				row,
+			); !errors.Is(
+				err,
+				errCheckoutReplaced,
+			) {
+				t.Fatalf("rollback = %v, want a repository mismatch", err)
+			}
+			if err := f.service.retryCreationArtifacts(
+				ctx,
+				f.workspace,
+				f.commonDir,
+				row,
+			); !errors.Is(
+				err,
+				errCheckoutReplaced,
+			) {
+				t.Fatalf("recovery = %v, want a repository mismatch", err)
+			}
+			if calls := f.runner.invocations(); len(calls) != 0 {
+				t.Fatalf("unsafe admin root reached Git: %v", calls)
+			}
+			if err := dropCheckoutAdminEntries(f.commonDir, row.Path); err == nil {
+				t.Fatal("cleanup accepted an unsafe admin root")
 			}
 		})
 	}
@@ -834,7 +949,10 @@ func TestServiceCreate(t *testing.T) {
 		}) {
 			t.Fatalf("rollback Git calls = %#v, want forced checkout removal", commands)
 		}
-		if !containsCommandPrefix(commands, "update-ref -d refs/heads/"+item.Branch+" "+item.CreatedHead) {
+		if !containsCommandPrefix(
+			commands,
+			fixture.pinnedCommand("update-ref -d refs/heads/"+item.Branch+" "+item.CreatedHead),
+		) {
 			t.Fatalf("rollback Git calls = %#v, want compare-and-delete", commands)
 		}
 	})
@@ -991,6 +1109,342 @@ func TestServiceCreate(t *testing.T) {
 		if item := <-result; item == nil || item.State != StateReady {
 			t.Fatalf("CreateReady() = %#v, want ready row", item)
 		}
+	})
+
+	t.Run("Should apply only positive limits to concurrent checkouts", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			limit int
+			want  int64
+		}{{-1, 2}, {0, 2}, {1, 1}, {3, 3}} {
+			service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{}, WithCheckoutConcurrency(tc.limit))
+			if !service.checkoutSlots.TryAcquire(tc.want) || service.checkoutSlots.TryAcquire(1) {
+				t.Fatalf("checkout limit %d did not provide exactly %d slots", tc.limit, tc.want)
+			}
+			service.checkoutSlots.Release(tc.want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		accepted bool
+		child    bool
+	}{
+		{"Should release the repository while an accepted checkout waits", true, false},
+		{"Should release the repository while a synchronous checkout waits", false, false},
+		{"Should prevent adoption of a child that awaits checkout admission", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			f.service.locks = NewRepositoryLocks(0)
+			commonDir, err := f.service.commonDir(t.Context(), f.workspace.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("checkout slots are busy")
+				}
+				release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+				defer release()
+				opts := CreateOptions{ID: "queued", ProfileID: testWorktreeProfileID, Name: "Waiting"}
+				if tc.child {
+					opts.Branch, opts.BaseRef, opts.ExtensionOwner = "waiting", "first", "swarm"
+				}
+				done := make(chan error, 1)
+				switch {
+				case tc.accepted:
+					_, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID, opts)
+					if err != nil {
+						t.Fatal(err)
+					}
+					go func() {
+						<-op.done
+						_, err := op.result()
+						done <- err
+					}()
+				case tc.child:
+					go func() {
+						_, _, err := f.service.CreateOrAdoptChild(t.Context(), f.workspace.ID, opts)
+						done <- err
+					}()
+				default:
+					go func() {
+						_, err := f.service.Create(t.Context(), f.workspace.ID, opts)
+						done <- err
+					}()
+				}
+				synctest.Wait()
+				pending, err := f.store.Get(t.Context(), f.workspace.ID, opts.ID)
+				if err != nil || pending == nil || pending.State != StatePending ||
+					pending.PendingPhase != PhaseBranch || pending.GitDir != commonDir {
+					t.Fatalf("queued creation = %+v, %v", pending, err)
+				}
+				if tc.child {
+					if _, _, err := f.service.CreateOrAdoptChild(
+						t.Context(),
+						f.workspace.ID,
+						opts,
+					); !errors.Is(
+						err,
+						ErrOperationInProgress,
+					) {
+						t.Fatalf("concurrent adoption error = %v, want a live creation", err)
+					}
+				}
+				unlock, err := f.service.locks.Acquire(t.Context(), f.commonDir)
+				if err != nil {
+					t.Fatalf("another repository mutation could not start: %v", err)
+				}
+				defer unlock()
+				release()
+				synctest.Wait()
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("a checkout kept a slot while waiting for the repository")
+				}
+				f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+				unlock()
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				ready, err := f.store.Get(t.Context(), f.workspace.ID, opts.ID)
+				if err != nil || ready == nil || ready.State != StateReady {
+					t.Fatalf("resumed creation = %+v, %v", ready, err)
+				}
+			})
+		})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		cancel   bool
+		replace  bool
+		failPath bool
+	}{
+		{name: "Should settle a queued read failure after verifying the reservation by path"},
+		{name: "Should cancel a queued creation after verifying the reservation by path", cancel: true},
+		{name: "Should preserve a replacement found by path after a queued read failure", replace: true},
+		{name: "Should leave a queued creation for recovery when both ownership reads fail", failPath: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			synctest.Test(t, func(t *testing.T) {
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("checkout slots are busy")
+				}
+				release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+				defer release()
+				item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
+					CreateOptions{ProfileID: testWorktreeProfileID, Name: "Read"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				pending, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.replace {
+					if err := f.store.DeletePending(t.Context(), item.WorkspaceID, item.ID); err != nil {
+						t.Fatal(err)
+					}
+					pending.CreatedAt = pending.CreatedAt.Add(time.Second)
+					if err := f.store.Insert(t.Context(), *pending); err != nil {
+						t.Fatal(err)
+					}
+				}
+				readErr := errors.New("cannot read the reservation by ID")
+				pathErr := errors.New("cannot read the reservation by path")
+				failing := &getErrorWorktreeStore{memoryWorktreeStore: f.store, err: readErr}
+				f.service.store = failing
+				if tc.failPath {
+					f.service.store = &queuedReadFailureStore{getErrorWorktreeStore: failing, pathErr: pathErr}
+				}
+				if tc.cancel {
+					if err := f.service.cancelReadyCreation(t.Context(), item.WorkspaceID, item.ID, op); err != nil {
+						t.Fatal(err)
+					}
+				}
+				release()
+				<-op.done
+				canceled, resultErr := op.result()
+				if canceled != tc.cancel || (!tc.cancel && !errors.Is(resultErr, readErr)) {
+					t.Fatalf("creation result = %v, %v", canceled, resultErr)
+				}
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("the failed creation kept a checkout slot")
+				}
+				f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+				current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+				commands := invocationCommands(f.runner.invocations())
+				wantRollback := !tc.failPath && !tc.replace
+				if containsCommandPrefix(commands, "worktree add ") ||
+					hasBranchDeletion(commands) != wantRollback {
+					t.Fatalf("unexpected checkout or rollback commands: %v", commands)
+				}
+				switch {
+				case tc.cancel:
+					if !errors.Is(err, ErrNotFound) {
+						t.Fatalf("canceled reservation = %+v, %v", current, err)
+					}
+				case tc.failPath || tc.replace:
+					if err != nil || current == nil || *current != *pending ||
+						errors.Is(resultErr, errCreationOwnershipLost) != tc.replace ||
+						errors.Is(resultErr, pathErr) != tc.failPath {
+						t.Fatalf("protected reservation = %+v, %v, result = %v", current, err, resultErr)
+					}
+				default:
+					if err != nil || current == nil || current.State != StateFailed ||
+						!strings.Contains(current.CreateError, readErr.Error()) || current.CreateRollbackError != "" {
+						t.Fatalf("failed reservation = %+v, %v", current, err)
+					}
+				}
+			})
+		})
+	}
+
+	t.Run("Should leave a replacement creation untouched after the checkout wait", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+				t.Fatal("checkout slots are busy")
+			}
+			release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+			defer release()
+			item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Replace"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := f.store.DeletePending(t.Context(), item.WorkspaceID, item.ID); err != nil {
+				t.Fatal(err)
+			}
+			replacement := *item
+			replacement.PendingPhase = PhaseBranch
+			replacement.CreatedAt = replacement.CreatedAt.Add(time.Second)
+			if err := f.store.Insert(t.Context(), replacement); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			<-op.done
+			if _, err := op.result(); !errors.Is(err, ErrNotPending) {
+				t.Fatalf("replacement error = %v", err)
+			}
+			current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+			if err != nil || current == nil || *current != replacement {
+				t.Fatalf("replacement = %+v, %v", current, err)
+			}
+			commands := invocationCommands(f.runner.invocations())
+			if containsCommandPrefix(commands, "worktree add ") || hasBranchDeletion(commands) {
+				t.Fatalf("stale operation mutated the replacement: %v", commands)
+			}
+		})
+	})
+
+	t.Run("Should preserve a branch another checkout took before queued cancellation", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+				t.Fatal("checkout slots are busy")
+			}
+			defer f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+			item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Held"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			f.listOutput = append(
+				f.listOutput,
+				worktreeListFixture(filepath.Join(f.worktreesRoot, "other"), item.Branch)...)
+			if err := f.service.CancelCreate(t.Context(), item.WorkspaceID, item.ID); !errors.Is(err, ErrBranchHeld) {
+				t.Fatalf("cancellation error = %v, want a branch conflict", err)
+			}
+			commands := invocationCommands(f.runner.invocations())
+			if hasBranchDeletion(commands) || containsCommandPrefix(commands, "worktree add ") {
+				t.Fatalf("cancellation mutated a branch in use: %v", commands)
+			}
+			current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+			if err != nil || current == nil || current.State != StateFailed || current.CreateRollbackError == "" {
+				t.Fatalf("incomplete rollback = %+v, %v", current, err)
+			}
+		})
+	})
+
+	t.Run(
+		"Should cancel a queued checkout without removing a checkout and admit the next creation",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "Queued"}
+			synctest.Test(t, func(t *testing.T) {
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("checkout slots are busy")
+				}
+				defer f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+				item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if err := f.service.CancelCreate(t.Context(), f.workspace.ID, item.ID); err != nil {
+					t.Fatal(err)
+				}
+				commands := invocationCommands(f.runner.invocations())
+				if !slices.Contains(commands, f.pinnedCommand("update-ref -d refs/heads/queued created-head")) ||
+					containsCommandPrefix(
+						commands,
+						"worktree add ",
+					) || strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
+					t.Fatalf("queued cancellation changed a checkout or kept its branch: %v", commands)
+				}
+			})
+			item, err := f.service.CreateReady(t.Context(), f.workspace.ID, opts)
+			if err != nil || item.State != StateReady {
+				t.Fatalf("creation after cancellation = %+v, %v", item, err)
+			}
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+				t.Fatal("the completed checkout kept a slot")
+			}
+			f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+		},
+	)
+
+	t.Run("Should preserve a destination that appeared while the checkout waited", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+				t.Fatal("checkout slots are busy")
+			}
+			release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+			defer release()
+			item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Busy"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := os.Mkdir(item.Path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			<-op.done
+			if _, err := op.result(); !errors.Is(err, ErrPathExists) {
+				t.Fatalf("occupied destination error = %v", err)
+			}
+			if _, err := os.Stat(item.Path); err != nil {
+				t.Fatalf("occupied destination changed: %v", err)
+			}
+			if containsCommandPrefix(invocationCommands(f.runner.invocations()), "worktree add ") {
+				t.Fatal("Git started a checkout at an occupied destination")
+			}
+		})
 	})
 
 	t.Run("Should cancel and roll back CreateReady when its caller stops waiting", func(t *testing.T) {
@@ -1330,7 +1784,7 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("failed row = %#v, %v, want deleted", item, getErr)
 		}
 		commands := invocationCommands(fixture.runner.invocations())
-		if !containsCommandPrefix(commands, "update-ref -d refs/heads/retry-me created-head") {
+		if !containsCommandPrefix(commands, fixture.pinnedCommand("update-ref -d refs/heads/retry-me created-head")) {
 			t.Fatalf("rollback Git calls = %#v, want compare-and-delete", commands)
 		}
 		fixture.failWorktreeAdd.Store(false)

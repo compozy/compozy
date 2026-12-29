@@ -347,3 +347,16 @@ export const RightToLeft: Story = {
     ),
   ],
 };
+
+export const DeferredCopy: Story = {
+  args: { code: "compozy status" },
+  render: args => (
+    <CopyIconButton
+      value={() =>
+        new Promise<string>(resolve => {
+          window.setTimeout(() => resolve(args.code), 1500);
+        })
+      }
+    />
+  ),
+};

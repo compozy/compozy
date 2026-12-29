@@ -540,8 +540,8 @@ func (b *reachBridge) assertStoredCreator(child string, level config.PermissionM
 	limits, by := meta.CreatorLimits, meta.StartedBy
 	if limits == nil || limits.Level != string(level) || limits.Tools == nil || !slices.Equal(*limits.Tools, tools) ||
 		meta.EffectivePermissionsValue() != string(level) || meta.EffectiveWorkspaceAccess != "" ||
-		meta.Lineage == nil || meta.Lineage.ParentSessionID != "" || meta.Lineage.PermissionPolicy.ToolsMode != store.PermissionList ||
-		!slices.Equal(meta.Lineage.PermissionPolicy.Tools, tools) {
+		meta.Lineage == nil || meta.Lineage.ParentSessionID != "" || meta.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionList ||
+		!slices.Equal(meta.Lineage.PermissionPolicy.Thaw().Tools, tools) {
 		t.Fatalf("unexpected creator limits or effective child policy: %+v %+v", limits, meta.Lineage)
 	}
 	if by.Kind != "computer" || by.ComputerID != string(b.sourceID) || by.SessionID != b.source ||

@@ -49,6 +49,17 @@ export function isSessionRunning(session: SessionPayload): boolean {
   return hasActivePrompt(session);
 }
 
+/** Only a running session owns the activity of the current turn. */
+export function sessionRowTime(session: SessionPayload) {
+  return session.badge === "running"
+    ? (session.activity?.last_activity_at ?? session.updated_at)
+    : session.updated_at;
+}
+
+export function sessionRowTool(session: SessionPayload) {
+  return session.badge === "running" ? session.activity?.current_tool?.trim() : undefined;
+}
+
 /** The daemon's subagent summary counts a live subagent under the session. */
 function hasLiveSubagents(session: SessionPayload): boolean {
   return (session.subagent_summary?.live ?? 0) > 0;

@@ -231,7 +231,7 @@ func newManagerWithHarness(t testing.TB, h *harness, extraOpts ...Option) *Manag
 				}
 			}
 			lineage := store.NormalizeSessionLineage(id, info.Lineage)
-			policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+			policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 			names := fixtureMCPAuthorityNames(h, manager, info, policy)
 			policy.MCPServers = store.BoundMCPServers(policy, names)
 			return policy, nil
@@ -1128,8 +1128,8 @@ func (d *fakeDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProce
 	copied.MCPServers = append([]compozyconfig.MCPServer(nil), opts.MCPServers...)
 	copied.ACPOptions = acp.CloneSessionConfigOptionSelections(opts.ACPOptions)
 	d.startCalls = append(d.startCalls, copied)
-	if copied.ActivateMCPServers != nil {
-		if err := copied.ActivateMCPServers(ctx); err != nil {
+	if activate := copied.MCPStartup.Value().Activate; activate != nil {
+		if err := activate(ctx); err != nil {
 			return nil, err
 		}
 	}

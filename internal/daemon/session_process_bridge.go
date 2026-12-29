@@ -70,19 +70,19 @@ func liveProcessOwner(owner *session.ProcessOwner) sessionprocess.Owner {
 	}
 }
 
-func (b sessionProcessSource) ProcessActivity() (live bool, toolBusy bool) {
-	if activity, ok := b.state.sessions.(interface{ ProcessActivity() (bool, bool) }); ok {
+func (b sessionProcessSource) ProcessActivity() (live bool, level sessionprocess.Activity) {
+	if activity, ok := b.state.sessions.(interface {
+		ProcessActivity() (bool, sessionprocess.Activity)
+	}); ok {
 		return activity.ProcessActivity()
 	}
 	for _, info := range b.state.sessions.List() {
-		if info == nil {
-			continue
+		if info != nil && processOwner(info).Live {
+			live = true
+			level = max(level, session.ProcessActivityLevel(info.Liveness))
 		}
-		owner := processOwner(info)
-		live = live || owner.Live
-		toolBusy = toolBusy || (owner.Live && owner.ToolBusy)
 	}
-	return live, toolBusy
+	return live, level
 }
 
 func (b sessionProcessSource) Owners(ctx context.Context) ([]sessionprocess.Owner, error) {

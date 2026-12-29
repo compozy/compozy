@@ -223,8 +223,9 @@ func (p permissionPolicy) decide(
 	request acpsdk.RequestPermissionRequest,
 	providerRequest bool,
 ) (permissionDecision, bool, string) {
-	allowOutsideRoots := providerRequest && p.nativeAgyFilePermission(request.ToolCall.Kind)
-	paths, err := p.resolveRequestPathList(request.ToolCall.Locations, allowOutsideRoots)
+	allowOutsideRoots := providerRequest && p.nativeAgyFilePermission(request.ToolCall.Kind.Ptr())
+	locations, _ := request.ToolCall.Locations.Value()
+	paths, err := p.resolveRequestPathList(locations, allowOutsideRoots)
 	if err != nil || p.mode == compozyconfig.PermissionModeDenyAll {
 		return decisionRejectOnce, false, permissionSourcePolicy
 	}
@@ -243,18 +244,19 @@ func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
 }
 
 func (p permissionPolicy) levelDecision(call *acpsdk.ToolCallUpdate, paths []string) (permissionDecision, bool) {
-	kind := call.Kind
+	kind, _ := call.Kind.Value()
 	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return decisionAllowOnce, false
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
-		if kind != nil && *kind == acpsdk.ToolKindRead {
+		if kind == acpsdk.ToolKindRead {
 			return decisionAllowOnce, false
 		}
 		// An edit is approved only when every target location passed containment.
-		if kind != nil && *kind == acpsdk.ToolKindEdit && len(paths) > 0 {
+		if kind == acpsdk.ToolKindEdit && len(paths) > 0 {
+			locations, _ := call.Locations.Value()
 			for i, resolved := range paths {
-				if p.sensitiveHomeEdit(call.Locations[i].Path, resolved) {
+				if p.sensitiveHomeEdit(locations[i].Path, resolved) {
 					return decisionPending, true
 				}
 			}
@@ -262,7 +264,7 @@ func (p permissionPolicy) levelDecision(call *acpsdk.ToolCallUpdate, paths []str
 		}
 		return decisionPending, true
 	case compozyconfig.PermissionModeApproveReads:
-		if kind != nil && *kind == acpsdk.ToolKindRead {
+		if kind == acpsdk.ToolKindRead {
 			return decisionAllowOnce, false
 		}
 		return decisionPending, true

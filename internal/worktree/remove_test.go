@@ -659,7 +659,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 			t.Fatalf("RemoveKeepingBranch = (%#v, %v), state %s", refusalResult, err, f.mustItem(t).State)
 		}
 		commands := invocationCommands(f.runner.invocations())
-		if containsCommandPrefix(commands, "update-ref -d ") {
+		if hasBranchDeletion(commands) {
 			t.Fatal("the kept branch was reclaimed")
 		}
 		for _, command := range commands {
@@ -938,7 +938,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		if !hasCheckoutRemoval(commands, fixture.commonDir) {
 			t.Fatalf("Git calls = %#v, want non-force worktree removal", commands)
 		}
-		if containsCommandPrefix(commands, "update-ref -d ") {
+		if hasBranchDeletion(commands) {
 			t.Fatalf("Git calls = %#v, user branch must survive", commands)
 		}
 		if got := fixture.events.count(EventRemoved); got != 1 {
@@ -1250,6 +1250,8 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		branchPending := fixture.item
 		branchPending.ID, branchPending.Name = "wt-branch", "branch-recovery"
 		branchPending.Path = t.TempDir()
+		// The branch checkpoint precedes creation of the linked admin directory.
+		branchPending.GitDir = fixture.commonDir
 		branchPending.State, branchPending.PendingPhase = StatePending, PhaseBranch
 		branchPending.CreatedBranch, branchPending.CreatedHead = true, "base-head"
 		branchPending.Branch = "run/recover"
@@ -1287,9 +1289,9 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 			!strings.Contains(setupStored.SetupError, "daemon restart") {
 			t.Fatalf("setup recovery = %#v, %v, want usable setup failure", setupStored, setupErr)
 		}
-		if !containsCommandPrefix(
+		if !slices.Contains(
 			invocationCommands(fixture.runner.invocations()),
-			"update-ref -d refs/heads/run/recover base-head",
+			"--git-dir "+fixture.commonDir+" update-ref -d refs/heads/run/recover base-head",
 		) {
 			t.Fatal("branch-phase recovery did not compare-delete the recorded branch")
 		}
@@ -1414,7 +1416,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 				t.Fatalf("Lstat(appearing checkout) error = %v, want preserved", err)
 			}
 			for _, command := range invocationCommands(fixture.runner.invocations()) {
-				if strings.Contains(command, "worktree remove") || strings.HasPrefix(command, "update-ref -d ") {
+				if strings.Contains(command, "worktree remove") || strings.Contains(command, "update-ref -d ") {
 					t.Fatalf("recovery ran %q against a checkout that appeared meanwhile", command)
 				}
 			}
@@ -1493,7 +1495,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		if got := f.mustItem(t).State; got != StateRemoved {
 			t.Fatalf("interrupted keep-branch removal = %q, want removed", got)
 		}
-		if containsCommandPrefix(invocationCommands(f.runner.invocations()), "update-ref -d ") {
+		if hasBranchDeletion(invocationCommands(f.runner.invocations())) {
 			t.Fatal("recovery reclaimed the branch a keep-branch removal keeps")
 		}
 	})
@@ -1816,6 +1818,8 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 			if err := os.RemoveAll(adminGitDir); err != nil {
 				return gitResponse{err: err}
 			}
+			return gitResponse{}
+		case call.dir == workspace.Root && command == "--git-dir "+commonDir+" update-ref -d refs/heads/run/recover base-head":
 			return gitResponse{}
 		case strings.HasPrefix(command, "update-ref -d "):
 			return gitResponse{}

@@ -2103,6 +2103,77 @@ func TestAuthorizationTokenRequiresBaselineScopes(t *testing.T) {
 
 func TestOAuthTokenResponseLifecycleContract(t *testing.T) {
 	t.Parallel()
+	// The resource session follows the granted scopes, independently of token rotation and scope order.
+	t.Run("Should replace the credential epoch only when renewal changes the grant", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			scopes string
+			grant  uint64
+		}{{"write read", 0}, {"read", 1}, {"read write extra", 1}} {
+			t.Run("Should handle scopes "+tc.scopes, func(t *testing.T) {
+				t.Parallel()
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration":
+						writeOAuthMetadataResponse(t, w, r, false)
+					case "/token":
+						writeManagerTestResponse(
+							t,
+							w,
+							fmt.Sprintf(`{"access_token":"renewed","token_type":"Bearer","scope":%q}`, tc.scopes),
+						)
+					default:
+						http.NotFound(w, r)
+					}
+				}))
+				t.Cleanup(server.Close)
+				store := &adapterTestStore{}
+				generation := NewMutationGeneration()
+				service, cfg := newPreRegisteredTestService(t, store, server, WithMutationGeneration(generation))
+				store.token = managerBoundToken(t, cfg, "original")
+				store.token.RefreshToken = "refresh"
+				store.token.Scopes = []string{"read", "write"}
+				var phases []string
+				generation.SetCredentialHooks(
+					func(Target) { phases = append(phases, "before "+store.token.AccessToken) },
+					func(Target) { phases = append(phases, "after "+store.token.AccessToken) },
+				)
+				before, err := generation.CredentialEpoch(cfg.Target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				refreshed, err := service.Refresh(t.Context(), cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				epoch, err := generation.CredentialEpoch(cfg.Target)
+				if err != nil || epoch.Generation() != tc.grant || store.token.AccessToken != "renewed" {
+					t.Fatalf("renewal grant = %d, want %d, error %v", epoch.Generation(), tc.grant, err)
+				}
+				if current, err := before.AfterRefresh(refreshed); err != nil || current != epoch {
+					t.Fatalf("own renewal kept grant %d, want %d, error %v", current.Generation(), tc.grant, err)
+				}
+				if tc.grant != 0 {
+					other := cfg.Target
+					other.ServerName += "-other"
+					foreign, err := generation.CredentialEpoch(other)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := foreign.AfterRefresh(refreshed); !errors.Is(err, ErrTokenMutationStale) {
+						t.Fatalf("another target accepted this renewal: %v", err)
+					}
+					if _, err := before.AfterRefresh(Status{}); !errors.Is(err, ErrTokenMutationStale) {
+						t.Fatalf("a waiting request adopted another renewal: %v", err)
+					}
+				}
+				if tc.grant == 0 && len(phases) != 0 ||
+					tc.grant != 0 && !slices.Equal(phases, []string{"before original", "after renewed"}) {
+					t.Fatalf("replacement hooks ran in the wrong order: %v", phases)
+				}
+			})
+		}
+	})
 	service, err := NewService(
 		&adapterTestStore{},
 		WithNow(func() time.Time { return time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC) }),

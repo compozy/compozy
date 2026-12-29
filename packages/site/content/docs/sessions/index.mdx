@@ -934,11 +934,20 @@ Browser clients can subscribe once to
 workspace. Exactly one scope is required. The server applies the same scope to replayed and live
 events, so a workspace subscriber cannot receive another workspace's session. Each
 `session_catalog_changed` event identifies an `upserted` or `deleted` session and includes its
-authoritative `workspace_id`. The event is a wake signal, not a row delta: reconcile the counted
-catalog page after every event. The optional `activity_only: true` field marks an `upserted` event of
-a running turn that only used a tool or made progress. A client can read that row later, because a new
-state or a new request sends its own event. `Last-Event-ID` resumes from a non-negative stream
-sequence within the selected scope.
+authoritative `workspace_id`. Use `Last-Event-ID` to resume at a non-negative sequence number in the same scope.
+
+An `upserted` event with `activity_only: true` signals progress during a turn. If the daemon advertises
+`session_rows.v1`, read only the visible rows that changed. For example, use
+`GET /api/sessions/rows?workspace_id=ws-1&session_id=sess-1&session_id=sess-2`.
+You can also use `GET /api/workspaces/{workspace_id}/sessions/rows`. HTTP and UDS support both routes.
+
+- Supply 1 to 100 `session_id` values. The response lists each session once in request order.
+- Use the same workspace, profile, `include_health`, and `include_capabilities` options as the session list.
+- Keep each row in place. Preserve its `label_root_id`, `label_revision`, `session_labels`, `label_sort_key`, and `label_last_activity_at` values. The row response omits these fields.
+- Read the list again if `missing` contains an ID. This array includes unknown IDs and sessions outside your access.
+
+During progress, the web app reads each visible row at most once per second. It refreshes the order every 30 seconds.
+The app reads the full list after a reconnect or a state change. It also uses full reads with older daemons.
 
 The catalog route also accepts a WebSocket upgrade. Each text message contains one complete SSE
 frame with the same event name, JSON data, and event id. Browser clients use this transport for the

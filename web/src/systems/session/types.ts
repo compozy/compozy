@@ -44,6 +44,8 @@ export type SessionMessageItem = components["schemas"]["SessionMessagePayload"];
 export type SessionPayload = SessionsResponse["sessions"][number] & {
   /** Stamped on remote catalog/detail reads so ownership survives TanStack structural sharing. */
   computerId?: ComputerId;
+  /** The last page read owns the order across computers and profiles. */
+  catalogOrder?: { updatedAt: string; activityAt?: string | null; healthAt?: string | null };
   /**
    * Stamped where catalog pages flatten: the row came only in `ancestors`, read to hold rows of
    * the list (a parent outside the archive or the Filter). It renders as a quieter context row.
@@ -287,6 +289,8 @@ export interface UIMessage extends ToolMetadata {
   toolName?: string;
   toolTitle?: string;
   toolInput?: Record<string, unknown>;
+  /** The complete output searched by the daemon, including fields outside the selected channel. */
+  toolFieldOutput?: unknown;
   toolResult?: ToolUseResult;
   toolError?: boolean;
   thinking?: string;

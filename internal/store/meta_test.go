@@ -32,7 +32,9 @@ func TestSessionMetaFolderIntent(t *testing.T) {
 			path := filepath.Join(t.TempDir(), SessionMetaName)
 			meta := sessionCreationWitnessForTest(t)
 			meta.Lineage = NormalizeSessionLineage(meta.ID, nil)
-			meta.Lineage.PermissionPolicy.WorkspacePathsMode = tc.file
+			policy := meta.Lineage.PermissionPolicy.Thaw()
+			policy.WorkspacePathsMode = tc.file
+			meta.Lineage.PermissionPolicy = FreezePermissionPolicy(policy)
 			if err := WriteSessionMeta(path, &meta); err != nil {
 				t.Fatal(err)
 			}
@@ -54,13 +56,13 @@ func TestSessionMetaFolderIntent(t *testing.T) {
 					DatabaseOwner:    owner,
 					ProfileID:        meta.ProfileID,
 					WorkspaceID:      meta.WorkspaceID,
-					PermissionPolicy: SessionPermissionPolicy{WorkspacePathsMode: tc.row},
+					PermissionPolicy: FreezePermissionPolicy(SessionPermissionPolicy{WorkspacePathsMode: tc.row}),
 				}
 				if err := row.BindMetadata(&got); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if mode := got.Lineage.PermissionPolicy.WorkspacePathsMode; mode != tc.want {
+			if mode := got.Lineage.PermissionPolicy.Thaw().WorkspacePathsMode; mode != tc.want {
 				t.Fatalf("folder mode = %q, want %q", mode, tc.want)
 			}
 			after, err := os.ReadFile(path)

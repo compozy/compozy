@@ -19,7 +19,7 @@ require (
 	github.com/charmbracelet/x/vt v0.1.0
 	github.com/charmbracelet/x/xpty v0.1.4
 	github.com/chromedp/cdproto v0.162.2
-	github.com/coder/acp-go-sdk v0.13.5
+	github.com/coder/acp-go-sdk v0.20.1-0.20261124145003-35272678141a
 	github.com/coder/websocket v1.8.15
 	github.com/compozy/compozy-web-assets v0.0.1129
 	github.com/compozy/compozy/sdk/go v0.4.8
@@ -257,7 +257,7 @@ require (
 	k8s.io/klog/v2 v2.140.0 // indirect
 	modernc.org/libc v1.80.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
-	modernc.org/memory v1.12.1 // indirect
+	modernc.org/memory v1.13.2 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.7.3 // indirect
 )
 
@@ -265,4 +265,4 @@ tool github.com/sqlc-dev/sqlc/cmd/sqlc
 
 replace github.com/compozy/compozy/sdk/go => ./sdk/go
 
-replace github.com/coder/acp-go-sdk => github.com/compozy/acp-go-sdk v0.13.6-0.20261226000729-59cf7d1f16e0
+replace github.com/coder/acp-go-sdk => github.com/compozy/acp-go-sdk v0.13.6-0.20261229021347-f7b495c6bf9f

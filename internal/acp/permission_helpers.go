@@ -6,14 +6,10 @@ import (
 	acpsdk "github.com/coder/acp-go-sdk"
 )
 
-func permissionRequestIDFromMeta(meta any) string {
-	record, ok := meta.(map[string]any)
-	if !ok {
-		return ""
-	}
-
+func permissionRequestIDFromMeta(meta acpsdk.Meta) string {
 	for _, key := range []string{PermissionRequestIDMetaKey, "requestId", "id"} {
-		if value, ok := record[key].(string); ok && strings.TrimSpace(value) != "" {
+		var value string
+		if _, ok := meta[key]; ok && meta.Get(key, &value) == nil && strings.TrimSpace(value) != "" {
 			return strings.TrimSpace(value)
 		}
 	}
@@ -37,15 +33,11 @@ func permissionRequestName(turnID string, request acpsdk.RequestPermissionReques
 }
 
 func toolCallTitle(toolCall acpsdk.ToolCallUpdate) string {
-	if toolCall.Title == nil {
-		return ""
-	}
-	return strings.TrimSpace(*toolCall.Title)
+	title, _ := toolCall.Title.Value()
+	return strings.TrimSpace(title)
 }
 
 func toolCallKind(toolCall acpsdk.ToolCallUpdate) string {
-	if toolCall.Kind == nil {
-		return ""
-	}
-	return strings.TrimSpace(string(*toolCall.Kind))
+	kind, _ := toolCall.Kind.Value()
+	return strings.TrimSpace(string(kind))
 }

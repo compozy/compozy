@@ -9,6 +9,29 @@ import (
 	"strings"
 )
 
+// ListExtensionComponents List transcript component declarations and their status Experimental: pin the exact SDK version.
+func (c *Client) ListExtensionComponents(ctx context.Context, params ListExtensionComponentsParams) (*ExtensionComponentsResponse, error) {
+	path := "/api/extensions/components"
+	query := url.Values{}
+	if params.Extension != nil {
+		query.Set("extension", *params.Extension)
+	}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ExtensionComponentsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListExtensionEnablementParams carries the path, query, and header parameters.
 type ListExtensionEnablementParams struct {
 	Name        string  `url:"name"`
@@ -388,55 +411,4 @@ type ListLoopExecutionsAggregateParams struct {
 	Limit         *int      `url:"limit"`
 	Profile       *string   `url:"profile"`
 	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// ListLoopExecutionsAggregate List Loop executions
-func (c *Client) ListLoopExecutionsAggregate(ctx context.Context, params ListLoopExecutionsAggregateParams) (*List, error) {
-	path := "/api/loop-executions"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.RunID != nil {
-		query.Set("run_id", *params.RunID)
-	}
-	if params.NodeID != nil {
-		query.Set("node_id", *params.NodeID)
-	}
-	if params.Kind != nil {
-		for _, value := range *params.Kind {
-			query.Add("kind", value)
-		}
-	}
-	if params.Status != nil {
-		query.Set("status", *params.Status)
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out List
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

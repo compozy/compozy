@@ -62,7 +62,7 @@ func constrainTriageStart(opts StartOpts) (StartOpts, error) {
 		})
 	} else {
 		opts.MCPServers = nil
-		opts.ActivateMCPServers = nil
+		opts.MCPStartup = nil
 	}
 	return opts, nil
 }
@@ -75,8 +75,9 @@ func (p *AgentProcess) triagePermission(
 	allowReads := p.permissions.mode != compozyconfig.PermissionModeDenyAll
 	if _, hosted := p.hostedToolCall(request); allowReads && hosted {
 		decision = decisionAllowOnce
-	} else if allowReads && request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindRead {
-		if _, err := p.permissions.resolvePathList(request.ToolCall.Locations); err == nil {
+	} else if kind, _ := request.ToolCall.Kind.Value(); allowReads && kind == acpsdk.ToolKindRead {
+		locations, _ := request.ToolCall.Locations.Value()
+		if _, err := p.permissions.resolvePathList(locations); err == nil {
 			if _, err := p.interceptProviderNativePermissionRequest(ctx, request); err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil

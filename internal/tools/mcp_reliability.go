@@ -88,8 +88,8 @@ func (p *MCPProvider) listSourceDescriptorsBorrowed(
 		source,
 		profileID,
 		true,
-		func(ctx context.Context) ([]MCPToolDescriptor, error) {
-			return p.discoverSource(ctx, source, timeout)
+		func(ctx context.Context) (MCPToolListing, error) {
+			return p.discoverCatalog(ctx, source, timeout)
 		},
 	)
 	return result.descriptors, result.complete, err
@@ -106,20 +106,11 @@ func (p *MCPProvider) listSourceDescriptors(
 		source,
 		profileID,
 		false,
-		func(ctx context.Context) ([]MCPToolDescriptor, error) {
-			return p.discoverSource(ctx, source, timeout)
+		func(ctx context.Context) (MCPToolListing, error) {
+			return p.discoverCatalog(ctx, source, timeout)
 		},
 	)
 	return result.descriptors, result.complete, err
-}
-
-func (p *MCPProvider) listSourceDiscovery(
-	ctx context.Context,
-	source SourceRef,
-	profileID string,
-	discover func(context.Context) ([]MCPToolDescriptor, error),
-) (MCPSourceDiscovery, error) {
-	return p.listSourceDiscoveryMode(ctx, source, profileID, false, discover)
 }
 
 func (p *MCPProvider) listSourceDiscoveryMode(
@@ -127,7 +118,7 @@ func (p *MCPProvider) listSourceDiscoveryMode(
 	source SourceRef,
 	profileID string,
 	borrowed bool,
-	discover func(context.Context) ([]MCPToolDescriptor, error),
+	discover func(context.Context) (MCPToolListing, error),
 ) (MCPSourceDiscovery, error) {
 	cachedDescriptors := p.cachedSourceDescriptors
 	if borrowed {
@@ -143,6 +134,9 @@ func (p *MCPProvider) listSourceDiscoveryMode(
 		}
 	}
 	if cachedMCPProjection(ctx) {
+		return MCPSourceDiscovery{descriptors: cachedDescriptors(source), complete: true}, nil
+	}
+	if p.useSavedCatalog(ctx, source) {
 		return MCPSourceDiscovery{descriptors: cachedDescriptors(source), complete: true}, nil
 	}
 	key, tracked := mcpDeadEntityKey(source, profileID)
@@ -163,8 +157,16 @@ func (p *MCPProvider) listSourceDiscoveryMode(
 		}
 	}
 
+	ctx, fence := p.beginCatalogRead(ctx, source)
 	generation := p.nextDiscoveryGeneration(source, FreshMCPDiscovery(ctx))
 	discovered, err := discover(ctx)
+	if fence != nil {
+		unlock, ok := fence()
+		if !ok {
+			return MCPSourceDiscovery{}, nil
+		}
+		defer unlock()
+	}
 	p.discoveryMu.Lock()
 	defer p.discoveryMu.Unlock()
 	current := p.discoveryGenerations[source]
@@ -279,11 +281,11 @@ func (p *MCPProvider) discoverySucceeded(
 	tracked bool,
 	reliabilityState *mcpReliabilityState,
 	borrowed bool,
-	discovered []MCPToolDescriptor,
+	discovered MCPToolListing,
 ) (MCPSourceDiscovery, error) {
 	before, hadDiscovery := p.discovered.Load(source)
 	_, wasFailed := p.discoveryFailures.Load(source)
-	normalized, normalizationErr := p.normalizeDiscoveryMode(source, discovered, !borrowed)
+	normalized, normalizationErr := p.normalizeDiscoveredCatalog(source, discovered, !borrowed)
 	if normalizationErr != nil {
 		// A server that publishes an unusable tool fails alone, with a recorded source status.
 		result, err := p.discoveryFailed(
@@ -298,6 +300,7 @@ func (p *MCPProvider) discoverySucceeded(
 		result.Rejection = normalizationErr
 		return result, err
 	}
+	p.savedCatalogs.Delete(source)
 	p.discoveryFailures.Delete(source)
 	if tracked && p.reliability != nil {
 		if err := p.reliability.service.RecordSuccess(ctx, key); err != nil {

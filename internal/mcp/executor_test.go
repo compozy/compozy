@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -53,6 +55,9 @@ func (e *testMCPSecretError) Error() string {
 }
 
 func TestMCPCallExecutor(t *testing.T) {
+	t.Run("Should retain only the grant committed by the current OAuth renewal", testScopeRenewal)
+	t.Run("Should preserve remote sessions on token renewal and retire them on replacement", testRemoteGrantLifetime)
+	t.Run("Should use the live catalog before policy and input validation", testSavedCatalogLiveCall)
 	// Invariant: a bound pre-registered token reaches a Streamable HTTP peer that negotiates 2025-06-18.
 	// Owner: outbound MCP discovery; canonical suite: TestMCPCallExecutor.
 	t.Run("Should discover tools from a pre-registered OAuth peer negotiating June 2025", func(t *testing.T) {
@@ -2336,6 +2341,19 @@ func recordTestToolProjection(
 // Owning layer: internal/mcp unit cache.
 // Canonical suite: internal/mcp/executor_test.go.
 func TestMCPToolListCache(t *testing.T) {
+	t.Run("Should isolate saved MCP catalog identities", testSavedCatalogIdentity)
+	t.Run("Should hold transient secrets until deletion", testSavedCatalogSecrets)
+	t.Run("Should reject a saved read that overlaps an account change", testSavedCatalogCredentialRace)
+	// HeapAlloc measures the whole process. Keep both populations outside parallel cases.
+	t.Run("Should retain at most one tenth of the separate catalog heap across 100 bindings", func(t *testing.T) {
+		shared := retainedHostedCatalogBytes(t, true)
+		separate := retainedHostedCatalogBytes(t, false)
+		t.Logf("100 bindings, 800 tools, 2048-byte schemas: shared=%d separate=%d", shared, separate)
+		if shared == 0 || separate == 0 || shared > separate/10 {
+			t.Fatalf("shared heap = %d bytes, want at most 10%% of %d", shared, separate)
+		}
+	})
+
 	// Invariant: a failed poll is shared by callers of the same binding, with a fresh operator check still allowed.
 	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
 	t.Run("Should share failed fallback attempts without delaying an explicit check", func(t *testing.T) {
@@ -3074,30 +3092,35 @@ func TestMCPToolListCache(t *testing.T) {
 
 		executor.toolCache.mu.Lock()
 		defer executor.toolCache.mu.Unlock()
-		retained := make([]*mcpsdk.Tool, 0)
-		for _, entry := range executor.toolCache.entries {
-			retained = append(retained, entry.raw...)
-		}
-		for _, normalization := range executor.toolCache.normalizations {
-			retained = append(retained, normalization.raw...)
-		}
 		if len(executor.toolCache.entries) == 0 || len(executor.toolCache.normalizations) == 0 {
-			t.Fatalf("listing caches = %d entries, %d normalizations, want both filled",
-				len(executor.toolCache.entries), len(executor.toolCache.normalizations))
+			t.Fatal("both listing caches must retain the catalog")
 		}
-		for _, tool := range retained {
-			if _, ok := tool.InputSchema.(json.RawMessage); !ok {
-				t.Errorf("retained %s input schema has type %T, want json.RawMessage", tool.Name, tool.InputSchema)
+		check := func(listing ToolDiscovery) {
+			t.Helper()
+			if listing.catalog == nil || listing.catalog != discovery.catalog || listing.Descriptors != nil {
+				t.Fatal("cache retained a private listing")
 			}
-			if tool.Name == "no_output" {
-				if tool.OutputSchema != nil {
-					t.Errorf("retained %s output schema = %v, want none", tool.Name, tool.OutputSchema)
+			if err := listing.catalog.Verify(); err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range listing.catalog.Tools() {
+				if !json.Valid(tool.InputSchema) {
+					t.Errorf("invalid input schema for %s", tool.RawName)
 				}
-				continue
+				if tool.RawName == "no_output" {
+					if tool.OutputSchema != nil {
+						t.Errorf("unexpected output schema: %s", tool.OutputSchema)
+					}
+				} else if string(tool.InputSchema) != wantInput || !json.Valid(tool.OutputSchema) {
+					t.Errorf("invalid retained schemas for %s", tool.RawName)
+				}
 			}
-			if _, ok := tool.OutputSchema.(json.RawMessage); !ok {
-				t.Errorf("retained %s output schema has type %T, want json.RawMessage", tool.Name, tool.OutputSchema)
-			}
+		}
+		for _, entry := range executor.toolCache.entries {
+			check(entry.discovery)
+		}
+		for _, entry := range executor.toolCache.normalizations {
+			check(entry.discovery)
 		}
 	})
 
@@ -3623,9 +3646,15 @@ func TestMCPToolListCache(t *testing.T) {
 			InputSchema:  json.RawMessage(`{"type":"object"}`),
 			OutputSchema: json.RawMessage(`{"type":"string"}`),
 		}}
+		catalog, err := toolspkg.InternMCPCatalog(toolcatalog.Digest{}, descriptors)
+		if err != nil {
+			t.Fatal(err)
+		}
 		executor.cacheTools(
 			"fixture",
-			mcpToolListCacheEntry{discovery: ToolDiscovery{Descriptors: descriptors}},
+			mcpToolListCacheEntry{
+				discovery: ToolDiscovery{Descriptors: descriptors, catalog: catalog, serverName: "fixture"},
+			},
 			1_000,
 			now,
 		)
@@ -4026,6 +4055,101 @@ func (s countMCPJSONEncodes) MarshalJSON() ([]byte, error) {
 		s.beforeEncode()
 	}
 	return []byte(`{"type":"object","properties":{"query":{"type":"string"}}}`), nil
+}
+
+func retainedHostedCatalogBytes(t *testing.T, shared bool) uint64 {
+	t.Helper()
+	const sessions, toolCount, schemaBytes = 100, 800, 2048
+	type binding struct {
+		record  *hostedBindRecord
+		catalog *toolcatalog.Catalog
+		server  *mcpsdk.Server
+	}
+	live := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+		var memory runtime.MemStats
+		runtime.ReadMemStats(&memory)
+		return memory.HeapAlloc
+	}
+	source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "docs", RawServerName: "docs", Scope: "user"}
+	input := make([]toolspkg.MCPToolDescriptor, toolCount)
+	upstream := runtimeHostedCatalog{"docs": input}
+	provider, err := toolspkg.NewMCPProvider(
+		toolspkg.MCPSourceListerFunc(func(context.Context) ([]toolspkg.SourceRef, error) {
+			return []toolspkg.SourceRef{source}, nil
+		}),
+		upstream,
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := toolspkg.DefaultPolicyInputs()
+	policy.ExternalDefault = toolspkg.ExternalDefaultEnabled
+	policy.SystemPermissionMode = toolspkg.PermissionModeApproveAll
+	registry, err := toolspkg.NewRegistry(
+		toolspkg.WithProviders(provider),
+		toolspkg.WithPolicyInputs(policy, toolspkg.ToolsetCatalog{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := make([]binding, sessions)
+	defer func() {
+		for _, b := range bindings {
+			if b.server != nil {
+				hostedServerToolFingerprints.Delete(b.server)
+			}
+		}
+	}()
+	digests := make(map[string]bool)
+	before := live()
+	for i := range bindings {
+		id := fmt.Sprintf("bind-%d", i)
+		if i == 0 || !shared {
+			prefix := fmt.Sprintf(`{"type":"object","description":"Document collection %03d. `, i)
+			schema := json.RawMessage(prefix + strings.Repeat("x", schemaBytes-len(prefix)-2) + `"}`)
+			for j := range input {
+				input[j] = toolspkg.MCPToolDescriptor{
+					RawName:     fmt.Sprintf("read_%04d", j),
+					InputSchema: schema,
+					ReadOnly:    true,
+				}
+			}
+			if _, err := provider.List(t.Context(), toolspkg.Scope{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		catalog, err := toolspkg.InternMCPCatalog(toolcatalog.Digest{}, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := &hostedBindRecord{sessionID: id, bindID: id, digestMemo: new(hostedProjectionDigestMemo)}
+		ctx := toolspkg.WithCachedMCPProjection(t.Context())
+		projection, err := buildHostedProjection(registry.FreshReadContext(ctx), registry, record)
+		if err != nil || len(projection.Tools) != toolCount {
+			t.Fatalf("projected %d tools: %v", len(projection.Tools), err)
+		}
+		digests[projection.Digest] = true
+		server, _ := newHostedServer(&hostedProxyClientStub{}, HostedProxyOptions{}, HostedBindResponse{
+			BindID: id, Tools: projection.Tools, Catalog: projection.Catalog, Digest: projection.Digest,
+		}, "test", true)
+		if len(hostedToolFingerprints(server)) != toolCount {
+			t.Fatal("incomplete SDK registration")
+		}
+		bindings[i] = binding{record, catalog, server}
+	}
+	if (shared && len(digests) != 1) || (!shared && len(digests) != sessions) {
+		t.Fatalf("distinct projection digests = %d, shared=%t", len(digests), shared)
+	}
+	after := live()
+	runtime.KeepAlive(registry)
+	runtime.KeepAlive(bindings)
+	if after <= before {
+		t.Fatalf("no measured heap growth: %d -> %d", before, after)
+	}
+	return after - before
 }
 
 func syntheticMCPTools(count int) []*mcpsdk.Tool {

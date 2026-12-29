@@ -95,7 +95,7 @@ func normalizedChunks(step acpmock.Step) []string {
 	return []string{""}
 }
 
-func decodePromptMeta(raw any) (acp.PromptMeta, error) {
+func decodePromptMeta(raw acpsdk.Meta) (acp.PromptMeta, error) {
 	if raw == nil {
 		return acp.PromptMeta{}, nil
 	}
@@ -151,22 +151,6 @@ func toolStatus(raw string, fallback acpsdk.ToolCallStatus) acpsdk.ToolCallStatu
 		return fallback
 	}
 	return acpsdk.ToolCallStatus(trimmed)
-}
-
-func parseRawJSON(raw json.RawMessage) (any, bool) {
-	if len(raw) == 0 {
-		return nil, false
-	}
-	var value any
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil, false
-	}
-	return value, true
-}
-
-func mustRawJSON(raw json.RawMessage) any {
-	value, _ := parseRawJSON(raw)
-	return value
 }
 
 func pauseForDelivery(ctx context.Context) error {

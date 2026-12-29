@@ -135,8 +135,8 @@ export interface SessionTerminalFacts extends SessionTerminalEnvelopeRun {
  */
 export function readSessionTerminalFacts(message: UIMessage): SessionTerminalFacts | null {
   const result = message.toolResult;
-  const raw = readTerminalEnvelope(result?.rawOutput);
-  const terminalId = readSupervisedTerminalId(result?.rawOutput);
+  const raw = message.details ?? readTerminalEnvelope(result?.rawOutput);
+  const terminalId = message.details?.terminal_id ?? readSupervisedTerminalId(result?.rawOutput);
   if (!terminalId) return null;
   const exitCode = typeof raw.exit_code === "number" ? raw.exit_code : null;
   const signal = readTerminalSignal(raw.signal);

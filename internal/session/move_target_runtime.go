@@ -50,7 +50,7 @@ func (s *MoveService) resolveMoveRuntime(
 	lineage := &store.SessionLineage{
 		Kind:             store.LineageKindMove,
 		RootSessionID:    "move-preflight",
-		PermissionPolicy: policy,
+		PermissionPolicy: store.FreezePermissionPolicy(policy),
 	}
 	if err := store.ValidateSessionLineage("move-preflight", lineage); err != nil {
 		return MoveRuntime{}, &MoveError{Code: movePolicyUnsupportedCode, Cause: err}

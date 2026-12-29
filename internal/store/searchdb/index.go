@@ -3,6 +3,7 @@ package searchdb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -107,6 +108,10 @@ type Counts struct {
 // ApplyPage writes a page. admit runs inside the transaction after the last write, and its error
 // cancels the page.
 func (s *Store) ApplyPage(ctx context.Context, page Page, admit func() error) error {
+	entries, err := encodePage(page.Entries)
+	if err != nil {
+		return fmt.Errorf("store: encode search page: %w", err)
+	}
 	return s.write(ctx, "index session page", func(ctx context.Context, q *sqlcgen.Queries) error {
 		if page.Reset {
 			if err := q.DeleteSessionMessages(ctx, page.Session.ID); err != nil {
@@ -124,8 +129,8 @@ func (s *Store) ApplyPage(ctx context.Context, page Page, admit func() error) er
 		}); err != nil {
 			return fmt.Errorf("store: save indexed session: %w", err)
 		}
-		for index := range page.Entries {
-			if err := applyEntry(ctx, q, page.Session.ID, &page.Entries[index]); err != nil {
+		if len(page.Entries) > 0 {
+			if err := replacePageEntries(ctx, q, page.Session.ID, entries); err != nil {
 				return err
 			}
 		}
@@ -133,60 +138,88 @@ func (s *Store) ApplyPage(ctx context.Context, page Page, admit func() error) er
 	})
 }
 
-func applyEntry(ctx context.Context, q *sqlcgen.Queries, sessionID string, entry *Entry) error {
-	if entry.Content == "" {
-		if err := q.DeleteMessage(ctx, sqlcgen.DeleteMessageParams{
-			SessionID: sessionID, EntryKey: entry.Key,
-		}); err != nil {
-			return fmt.Errorf("store: delete indexed message: %w", err)
-		}
-	} else if err := q.UpsertMessage(ctx, sqlcgen.UpsertMessageParams{
-		SessionID: sessionID, EntryKey: entry.Key, Sequence: entry.Sequence,
-		Author: string(entry.Author), OccurredAt: entry.OccurredAt, Content: entry.Content,
-		SenderTitle: entry.SenderTitle,
-	}); err != nil {
-		return fmt.Errorf("store: save indexed message: %w", err)
-	}
-	return applyToolUses(ctx, q, sessionID, entry)
+type pageUse struct {
+	ToolUse
+	Sequence int64
+	UsedAt   int64
 }
 
-// applyToolUses replaces the uses of one entry, so that a second read of a changed entry never
-// counts the same use twice.
-func applyToolUses(ctx context.Context, q *sqlcgen.Queries, sessionID string, entry *Entry) error {
-	changed, err := q.ListEntryToolTargetIDs(ctx, sqlcgen.ListEntryToolTargetIDsParams{
-		SessionID: sessionID, Sequence: entry.Sequence,
-	})
+type pageEntries struct {
+	Removed   []string  `json:",omitempty"`
+	Messages  []Message `json:",omitempty"`
+	Sequences []int64   `json:",omitempty"`
+	Uses      []pageUse `json:",omitempty"`
+}
+
+func encodePage(entries []Entry) (string, error) {
+	// Messages use the entry key. Tool uses have an independent sequence key.
+	lastMessage := make(map[string]int, len(entries))
+	lastUses := make(map[int64]int, len(entries))
+	for i := range entries {
+		lastMessage[entries[i].Key] = i
+		lastUses[entries[i].Sequence] = i
+	}
+	var batch pageEntries
+	for i := range entries {
+		e := &entries[i]
+		if lastMessage[e.Key] == i {
+			if e.Content == "" {
+				batch.Removed = append(batch.Removed, e.Key)
+			} else {
+				batch.Messages = append(batch.Messages, Message{
+					EntryKey: e.Key, Sequence: e.Sequence, Author: e.Author,
+					OccurredAt: e.OccurredAt, Content: e.Content, SenderTitle: e.SenderTitle,
+				})
+			}
+		}
+		if lastUses[e.Sequence] == i {
+			batch.Sequences = append(batch.Sequences, e.Sequence)
+			for _, use := range e.Uses {
+				batch.Uses = append(batch.Uses, pageUse{ToolUse: use, Sequence: e.Sequence, UsedAt: e.OccurredAt})
+			}
+		}
+	}
+	encoded, err := json.Marshal(batch)
+	return string(encoded), err
+}
+
+func replacePageEntries(ctx context.Context, q *sqlcgen.Queries, sessionID, page string) error {
+	if err := q.DeletePageMessages(ctx, sqlcgen.DeletePageMessagesParams{
+		SessionID: sessionID, Page: page,
+	}); err != nil {
+		return fmt.Errorf("store: delete indexed messages: %w", err)
+	}
+	if err := q.UpsertPageMessages(ctx, sqlcgen.UpsertPageMessagesParams{
+		SessionID: sessionID, Page: page,
+	}); err != nil {
+		return fmt.Errorf("store: save indexed messages: %w", err)
+	}
+	old, err := q.ListPageTargetIDs(ctx, sqlcgen.ListPageTargetIDsParams{SessionID: sessionID, Page: page})
 	if err != nil {
 		return fmt.Errorf("store: read indexed tool uses: %w", err)
 	}
-	if len(changed) > 0 {
-		if err := q.DeleteEntryToolTargetUses(ctx, sqlcgen.DeleteEntryToolTargetUsesParams{
-			SessionID: sessionID, Sequence: entry.Sequence,
-		}); err != nil {
-			return fmt.Errorf("store: delete indexed tool uses: %w", err)
-		}
+	if err := q.DeletePageUses(ctx, sqlcgen.DeletePageUsesParams{SessionID: sessionID, Page: page}); err != nil {
+		return fmt.Errorf("store: delete indexed tool uses: %w", err)
 	}
-	for _, use := range entry.Uses {
-		id, err := q.EnsureToolTarget(ctx, sqlcgen.EnsureToolTargetParams{
-			SessionID: sessionID, Kind: string(use.Kind), Action: use.Action, Target: use.Target,
-		})
-		if err != nil {
-			return fmt.Errorf("store: save indexed tool target: %w", err)
-		}
-		if err := q.InsertToolTargetUses(ctx, sqlcgen.InsertToolTargetUsesParams{
-			TargetID: id, SessionID: sessionID, Sequence: entry.Sequence, Uses: use.Uses, UsedAt: entry.OccurredAt,
-		}); err != nil {
-			return fmt.Errorf("store: save indexed tool use: %w", err)
-		}
-		changed = append(changed, id)
+	current, err := q.EnsurePageTargets(ctx, sqlcgen.EnsurePageTargetsParams{SessionID: sessionID, Page: page})
+	if err != nil {
+		return fmt.Errorf("store: save indexed tool targets: %w", err)
 	}
-	for _, id := range changed {
-		if err := q.RefreshToolTarget(ctx, id); err != nil {
-			return fmt.Errorf("store: count indexed tool uses: %w", err)
-		}
-		if err := q.DeleteUnusedToolTarget(ctx, id); err != nil {
-			return fmt.Errorf("store: delete unused tool target: %w", err)
-		}
+	if err := q.InsertPageUses(ctx, sqlcgen.InsertPageUsesParams{SessionID: sessionID, Page: page}); err != nil {
+		return fmt.Errorf("store: save indexed tool uses: %w", err)
+	}
+	if len(old)+len(current) == 0 {
+		return nil
+	}
+	changed, err := jsonList(append(old, current...))
+	if err != nil {
+		return fmt.Errorf("store: encode changed target IDs: %w", err)
+	}
+	if err := q.RefreshPageTargets(ctx, changed); err != nil {
+		return fmt.Errorf("store: count indexed tool uses: %w", err)
+	}
+	if err := q.DeleteUnusedPageTargets(ctx, changed); err != nil {
+		return fmt.Errorf("store: delete unused tool targets: %w", err)
 	}
 	return nil
 }

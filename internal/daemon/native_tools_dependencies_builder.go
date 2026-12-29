@@ -16,6 +16,7 @@ func (d *Daemon) nativeToolsDeps(
 ) daemonNativeToolsDeps {
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
+		SchemaMaxBytes:          state.hostedSchemaMaxBytes,
 		AgentInstances:          func() *core.AgentInstanceAPI { return state.agentInstances },
 		CaseLedger:              nativeCaseLedger(state),
 		AgentMemory:             state.agentMemory,

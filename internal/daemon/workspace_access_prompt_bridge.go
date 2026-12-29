@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"context"
-	"encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -121,6 +121,33 @@ func (b *workspaceAccessPromptBridge) canRemember(prompt workspaceAccessPrompt, 
 	return b.grants != nil && readOnly && prompt.remember && (prompt.grant != nil || prompt.unresolvedTarget)
 }
 
+func workspaceAccessPromptRequest(
+	sessionID string,
+	call toolspkg.CallRequest,
+	toolID toolspkg.ToolID,
+	input map[string]any,
+	title string,
+) (acp.RequestPermissionRequest, error) {
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return acp.RequestPermissionRequest{}, fmt.Errorf("daemon: encode workspace access prompt: %w", err)
+	}
+	meta, err := acpsdk.NewMeta(map[string]any{acp.PermissionToolIDMetaKey: toolID.String()})
+	if err != nil {
+		return acp.RequestPermissionRequest{}, fmt.Errorf("daemon: encode workspace access metadata: %w", err)
+	}
+	return acp.RequestPermissionRequest{
+		Meta:      meta,
+		SessionId: acpsdk.SessionId(sessionID),
+		ToolCall: acpsdk.ToolCallUpdate{
+			ToolCallId: acpsdk.ToolCallId(toolApprovalCallID(call)),
+			Title:      acpsdk.PatchSet(title),
+			RawInput:   acpsdk.PatchSet(json.RawMessage(raw)),
+			Status:     acpsdk.PatchSet(acpsdk.ToolCallStatusPending),
+		},
+	}, nil
+}
+
 func (b *workspaceAccessPromptBridge) showQuestion(
 	ctx context.Context,
 	sessionID string,
@@ -145,17 +172,12 @@ func (b *workspaceAccessPromptBridge) showQuestion(
 	promptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	input, place, title := prompt.question(scope.AgentName, descriptor.ID, call)
-	response, err := sessions.RequestPermission(promptCtx, sessionID, acp.RequestPermissionRequest{
-		Meta:      map[string]any{acp.PermissionToolIDMetaKey: descriptor.ID.String()},
-		SessionId: acpsdk.SessionId(sessionID),
-		ToolCall: acpsdk.ToolCallUpdate{
-			ToolCallId: acpsdk.ToolCallId(toolApprovalCallID(call)),
-			Title:      new(title),
-			RawInput:   input,
-			Status:     acpsdk.Ptr(acpsdk.ToolCallStatusPending),
-		},
-		Options: workspaceAccessPromptOptions(remember),
-	})
+	request, err := workspaceAccessPromptRequest(sessionID, call, descriptor.ID, input, title)
+	if err != nil {
+		return "", false, err
+	}
+	request.Options = workspaceAccessPromptOptions(remember)
+	response, err := sessions.RequestPermission(promptCtx, sessionID, request)
 	if errors.Is(promptCtx.Err(), context.DeadlineExceeded) || errors.Is(err, acp.ErrPermissionExpired) ||
 		errors.Is(err, context.DeadlineExceeded) {
 		return "", false, &reachTimeout{place: place, wait: timeout}
@@ -271,7 +293,7 @@ func (prompt workspaceAccessPrompt) question(
 		agent = "This session"
 	}
 	title := agent + " wants to work in " + place
-	action := toolApprovalRawInput(call.Input)
+	action := workspaceAccessPromptAction(call.Input)
 	if args, ok := action.(map[string]any); ok {
 		if id == toolspkg.ToolIDTerminalExec {
 			var command terminalExecInput
@@ -306,4 +328,16 @@ func (prompt workspaceAccessPrompt) question(
 	input["place"] = place
 	input["agent"] = agent
 	return input, place, title
+}
+
+// workspaceAccessPromptAction decodes the tool input so that the question can show each field.
+func workspaceAccessPromptAction(input json.RawMessage) any {
+	if len(input) == 0 {
+		return map[string]any{}
+	}
+	var action any
+	if err := json.Unmarshal(input, &action); err != nil {
+		return string(input)
+	}
+	return action
 }

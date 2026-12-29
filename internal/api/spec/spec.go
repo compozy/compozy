@@ -189,6 +189,8 @@ type ParameterSpec struct {
 	TrueOnly    bool
 	Pattern     string
 	MaxLength   *uint64
+	MinItems    uint64
+	MaxItems    *uint64
 	Minimum     *float64
 	Maximum     *float64
 	Default     any

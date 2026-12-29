@@ -40,11 +40,12 @@ func ReadSessionMeta(path string) (SessionMeta, error) {
 	UpgradeSessionLineageKind(meta.SessionType, meta.Lineage)
 	meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
 	// A file alone cannot prove instance depth. Only a verified catalog owner can supply the mode.
-	if meta.Lineage.PermissionPolicy.WorkspacePathsMode == "" {
+	if policy := meta.Lineage.PermissionPolicy.canonical().policy; policy.WorkspacePathsMode == "" {
 		meta.pathsModeMissing = true
-		meta.Lineage.PermissionPolicy.WorkspacePathsMode = PermissionList
+		policy.WorkspacePathsMode = PermissionList
+		meta.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
 	}
-	meta.Lineage.PermissionPolicy = DecodeIntent(meta.Lineage.PermissionPolicy, meta.Lineage.Kind, meta.SessionType)
+	meta.Lineage.PermissionPolicy = meta.Lineage.PermissionPolicy.WithIntent(meta.Lineage.Kind, meta.SessionType)
 	if err := meta.validate(true); err != nil {
 		return SessionMeta{}, err
 	}
@@ -107,7 +108,9 @@ func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	if meta.pathsModeMissing && meta.Lineage != nil {
 		unbound := *meta
 		unbound.Lineage = CloneSessionLineage(meta.Lineage)
-		unbound.Lineage.PermissionPolicy.WorkspacePathsMode = ""
+		policy := unbound.Lineage.PermissionPolicy.canonical().policy
+		policy.WorkspacePathsMode = ""
+		unbound.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
 		meta = &unbound
 	}
 	// The write below borrows the encoder buffer, so the encoder returns to the pool only after it.

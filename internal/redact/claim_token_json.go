@@ -22,6 +22,11 @@ func ClaimTokensJSON(raw json.RawMessage) json.RawMessage {
 
 // DisplayJSON removes claim tokens and applies display protection to the same decoded document.
 func DisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
+	return DisplayJSONWithImages(raw, nil)
+}
+
+// DisplayJSONWithImages preserves verified tool images that match only the entropy rule.
+func DisplayJSONWithImages(raw json.RawMessage, decodeImage ImageDecoder) (json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if bytes.Equal(trimmed, emptyJSONObjectBytes) ||
 		bytes.Equal(trimmed, emptyJSONArrayBytes) ||
@@ -34,7 +39,7 @@ func DisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	value, claimsChanged := redactClaimTokensJSONValue(value)
 	value, displayChanged := processRedactor().walkJSON(value, nil, true, false, jsonRedaction{
-		secrets: dynamicSecrets.valuesSnapshot(),
+		snapshot: dynamicSecrets.snapshot.Load(), decodeImage: decodeImage,
 	})
 	return marshalRedactedDocument(raw, value, claimsChanged || displayChanged)
 }

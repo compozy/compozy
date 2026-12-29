@@ -121,7 +121,8 @@ func (s *Service) adoptChildUnderLock(
 		}
 		return &item, false, nil
 	}
-	if item.State == StateRemoving || s.getCreateOperation(workspace.ID, item.ID) != nil {
+	if item.State == StateRemoving || s.getCreateOperation(workspace.ID, item.ID) != nil ||
+		s.locks.checkoutQueued(commonDir, item) {
 		return nil, false, refusal(ErrOperationInProgress, "worktree is not available for adoption")
 	}
 	if item.State == StateFailed {
@@ -287,7 +288,7 @@ func (s *Service) undoChildUnderLock(
 	if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, current.Path, 0); err != nil {
 		return err
 	}
-	if err := s.rollbackCreatedBranch(ctx, workspace.Root, *current); err != nil {
+	if err := s.rollbackCreatedBranch(ctx, workspace.Root, commonDir, *current); err != nil {
 		return err
 	}
 	changed, err := s.store.CompareAndSwapState(ctx, current.WorkspaceID, current.ID,

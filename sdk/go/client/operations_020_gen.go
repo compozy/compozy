@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// GetRuntimeIdentity Get the bounded runtime identity
+func (c *Client) GetRuntimeIdentity(ctx context.Context) (*RuntimeIdentityPayload, error) {
+	path := "/api/status/identity"
+	var out RuntimeIdentityPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetScheduler Get scheduler pause state and Loop execution queue pressure
 func (c *Client) GetScheduler(ctx context.Context) (*SchedulerStatusResponse, error) {
 	path := "/api/scheduler"
@@ -437,9 +447,4 @@ func (c *Client) GetSessionHistory(ctx context.Context, params GetSessionHistory
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetSessionHistoryCleanupParams carries the path, query, and header parameters.
-type GetSessionHistoryCleanupParams struct {
-	Profile *string `url:"profile"`
 }

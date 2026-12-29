@@ -125,6 +125,62 @@ func (c *Client) ListSessionProcesses(ctx context.Context, params ListSessionPro
 	return &out, nil
 }
 
+// ListSessionRowsParams carries the path, query, and header parameters.
+type ListSessionRowsParams struct {
+	WorkspaceID         *string   `url:"workspace_id"`
+	AllWorkspaces       *bool     `url:"all_workspaces"`
+	WorkspaceIds        *[]string `url:"workspace_ids"`
+	WorkspaceMatch      *string   `url:"workspace_match"`
+	SessionID           []string  `url:"session_id"`
+	IncludeHealth       *bool     `url:"include_health"`
+	IncludeCapabilities *bool     `url:"include_capabilities"`
+	Profile             *string   `url:"profile"`
+	AllProfiles         *bool     `url:"all_profiles"`
+}
+
+// ListSessionRows Read session rows by ID
+func (c *Client) ListSessionRows(ctx context.Context, params ListSessionRowsParams) (*SessionRowsResponse, error) {
+	path := "/api/sessions/rows"
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.WorkspaceIds != nil {
+		for _, value := range *params.WorkspaceIds {
+			query.Add("workspace_ids", value)
+		}
+	}
+	if params.WorkspaceMatch != nil {
+		query.Set("workspace_match", *params.WorkspaceMatch)
+	}
+	for _, value := range params.SessionID {
+		query.Add("session_id", value)
+	}
+	if params.IncludeHealth != nil {
+		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.IncludeCapabilities != nil {
+		query.Set("include_capabilities", strconv.FormatBool(*params.IncludeCapabilities))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionRowsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListSessionSidesParams carries the path, query, and header parameters.
 type ListSessionSidesParams struct {
 	WorkspaceID string  `url:"workspace_id"`

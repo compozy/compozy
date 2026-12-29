@@ -2,8 +2,11 @@ package acp
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"math"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -55,4 +58,70 @@ func (p *AgentProcess) usageLogger() *slog.Logger {
 		return p.logger
 	}
 	return slog.Default()
+}
+
+// IsTokenUsageSnapshot identifies a full-turn count on both live and recorded events.
+func (e AgentEvent) IsTokenUsageSnapshot() bool {
+	if e.Type != EventTypeUsage || e.Usage == nil || len(e.Raw) == 0 {
+		return false
+	}
+	var envelope wireSessionUpdateEnvelope
+	return json.Unmarshal(e.Raw, &envelope) == nil && envelope.SessionUpdate == sessionUpdateTokenUsage
+}
+
+// Each token_usage accounts for new model calls. A usage_update can include a session total,
+// which must never be added to this turn. Older prompt responses still replace reported totals.
+func (p *AgentProcess) handleModelUsage(active *activePromptState, update *boundSessionUpdate) error {
+	notification, err := update.decode()
+	if err != nil {
+		return err
+	}
+	call := notification.Update.TokenUsage
+	if call == nil || active == nil {
+		return nil
+	}
+	usage, err := active.addModelUsage(call.Usage)
+	if err != nil {
+		return err
+	}
+	return p.emitSessionStateEvent(active, update.kind, AgentEvent{
+		Type: EventTypeUsage, SessionID: string(notification.SessionId), TurnID: active.id(),
+		Timestamp: usage.Timestamp, Usage: &usage, Raw: redact.ClaimTokensJSON(update.raw.Update),
+	})
+}
+
+func (a *activePromptState) addModelUsage(call acpsdk.Usage) (TokenUsage, error) {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	next := a.usage
+	first := next.TotalTokens == nil
+	for _, field := range []struct {
+		total **int64
+		delta *uint64
+	}{
+		{&next.TotalTokens, &call.TotalTokens},
+		{&next.InputTokens, call.InputTokens},
+		{&next.OutputTokens, call.OutputTokens},
+		{&next.ThoughtTokens, call.ThoughtTokens},
+		{&next.CacheReadTokens, call.CachedReadTokens},
+		{&next.CacheWriteTokens, call.CachedWriteTokens},
+	} {
+		// An incomplete breakdown cannot describe the full turn.
+		if field.delta == nil || (!first && *field.total == nil) {
+			*field.total = nil
+			continue
+		}
+		var prior int64
+		if *field.total != nil {
+			prior = **field.total
+		}
+		delta := *field.delta
+		if delta > math.MaxInt64 || prior > math.MaxInt64-int64(delta) {
+			return TokenUsage{}, fmt.Errorf("acp: the token count exceeds the range for turn %q", a.turnID)
+		}
+		*field.total = new(prior + int64(delta))
+	}
+	next.TurnID, next.Timestamp = a.turnID, timeNowUTC()
+	a.usage = next
+	return next, nil
 }

@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,12 +13,17 @@ import {
   sessionProcessesFixture,
   sessionProcessTreesFixture,
   wrapperChainTreesFixture,
+  withSessionProcessSummary,
 } from "../../mocks/process-fixtures";
 import {
   processIdentity,
   singleProcessTrees,
   sortSessionProcesses,
 } from "../../lib/session-processes";
+import * as processApi from "../../adapters/session-processes-api";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import { SessionComposerProcesses } from "../session-composer-processes";
+import { ProcessesLeftRunningHost } from "../processes-left-running-host";
 import { ProcessesLeftRunningDialog } from "../processes-left-running-dialog";
 import { SessionProcessChoiceDialog } from "../session-process-choice-dialog";
 import { SessionProcessesComposerControl } from "../session-processes-composer-control";
@@ -408,4 +414,75 @@ describe("ProcessesLeftRunningDialog", () => {
     );
     expect(screen.queryByTestId("left-running-stop-all")).not.toBeInTheDocument();
   });
+});
+
+describe("Process view refresh", () => {
+  it.each(["composer", "left running"] as const)(
+    "Should read the %s route every five seconds only while open and visible",
+    async view => {
+      // Control only the query interval. Testing Library completes each click with a zero-delay timeout.
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const user = userEvent.setup();
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      const scan = { supported: true, scanned_at: "2026-01-01T00:00:00Z" };
+      const session = vi
+        .spyOn(processApi, "fetchSessionProcesses")
+        .mockResolvedValue({ ...scan, items: [] });
+      const aggregate = vi
+        .spyOn(processApi, "fetchLeftRunningProcesses")
+        .mockResolvedValue({ ...scan, groups: [] });
+      const client = new QueryClient();
+      const read = view === "composer" ? session : aggregate;
+      const host = (open: boolean) => (
+        <QueryClientProvider client={client}>
+          <UIProvider reducedMotion="always">
+            {view === "composer" ? (
+              <SessionComposerProcesses
+                session={withSessionProcessSummary(primarySessionFixture)}
+              />
+            ) : (
+              <ProcessesLeftRunningHost open={open} onOpenChange={vi.fn()} />
+            )}
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const advance = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      const mounted = render(host(false));
+      try {
+        await advance(5_000);
+        expect(read).not.toHaveBeenCalled();
+        if (view === "composer") await user.click(screen.getByTestId("composer-processes-button"));
+        else mounted.rerender(host(true));
+        await advance(0);
+        expect(read).toHaveBeenCalledTimes(1);
+        await advance(4_999);
+        expect(read).toHaveBeenCalledTimes(1);
+        await advance(1);
+        expect(read).toHaveBeenCalledTimes(2);
+        visibility.mockReturnValue("hidden");
+        fireEvent(document, new Event("visibilitychange"));
+        await client.invalidateQueries();
+        await advance(10_000);
+        expect(read).toHaveBeenCalledTimes(2);
+        visibility.mockReturnValue("visible");
+        fireEvent(document, new Event("visibilitychange"));
+        await advance(0);
+        expect(read).toHaveBeenCalledTimes(3);
+        if (view === "composer") await user.click(screen.getByTestId("composer-processes-button"));
+        else mounted.rerender(host(false));
+        await advance(10_000);
+        expect(read).toHaveBeenCalledTimes(3);
+      } finally {
+        mounted.unmount();
+        client.clear();
+        session.mockRestore();
+        aggregate.mockRestore();
+        visibility.mockRestore();
+        vi.useRealTimers();
+      }
+    }
+  );
 });

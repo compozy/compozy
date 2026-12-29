@@ -113,7 +113,9 @@ func (p *AgentProcess) interceptCreateTerminalRequest(
 		request.Args = cloneNonEmptyStringSlice(request.Args)
 		request.Cwd = cloneStringPtr(request.Cwd)
 		request.Env = cloneNonEmptyEnvSlice(request.Env)
-		request.OutputByteLimit = cloneIntPtr(request.OutputByteLimit)
+		if request.OutputByteLimit != nil {
+			request.OutputByteLimit = new(*request.OutputByteLimit)
+		}
 		return request, nil
 	}
 

@@ -55,6 +55,7 @@ type Bridge struct {
 	token  string
 	logger *slog.Logger
 
+	direct   DirectServer
 	client   *sdkmcp.ClientSession
 	child    *stdioChild
 	server   *sdkmcp.Server
@@ -240,6 +241,65 @@ func (b *Bridge) forward(name string) sdkmcp.ToolHandler {
 	}
 }
 
+// DirectServer serves one session in the daemon. Close revokes the session and stops pending calls.
+type DirectServer interface {
+	http.Handler
+	Close() error
+}
+
+// StartDirect gives a daemon server the same authenticated endpoint and lifetime as a stdio bridge.
+func StartDirect(ctx context.Context, name string, handler DirectServer, logger *slog.Logger) (*Bridge, error) {
+	token, err := newToken()
+	if err != nil {
+		return nil, errors.Join(err, handler.Close())
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	bridge := &Bridge{
+		name: name, token: token, direct: handler,
+		logger: logger.With("mcp_server", name), serveErr: make(chan error, 1),
+	}
+	if err := bridge.listen(ctx); err != nil {
+		return nil, errors.Join(err, bridge.Close())
+	}
+	return bridge, nil
+}
+
+type httpRequestContextKey struct{}
+
+// NewStatelessHandler ties each SDK call to its own POST, including requests from older MCP clients.
+// Call it once per server, before the first request.
+func NewStatelessHandler(server *sdkmcp.Server, logger *slog.Logger) http.Handler {
+	server.AddReceivingMiddleware(cancelOnDisconnect)
+	handler := sdkmcp.NewStreamableHTTPHandler(
+		func(*http.Request) *sdkmcp.Server { return server },
+		&sdkmcp.StreamableHTTPOptions{
+			// SSE carries progress notifications while a tool runs.
+			Stateless: true, Logger: logger, PropagateRequestCancellation: true,
+		},
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(ctx, httpRequestContextKey{}, ctx)))
+	})
+}
+
+func cancelOnDisconnect(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+		// Before MCP 2026-07-28 the SDK detaches the call context from the HTTP connection.
+		source, ok := ctx.Value(httpRequestContextKey{}).(context.Context)
+		if !ok {
+			return nil, errors.New("mcpbridge: missing HTTP request context")
+		}
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(source, cancel)
+		defer stop()
+		return next(callCtx, method, req)
+	}
+}
+
 func (b *Bridge) listen(ctx context.Context) error {
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(ctx, "tcp", loopbackListenAddress)
@@ -247,15 +307,12 @@ func (b *Bridge) listen(ctx context.Context) error {
 		return fmt.Errorf("mcpbridge: listen on loopback: %w", err)
 	}
 	b.url = "http://" + listener.Addr().String() + endpointPath
-	handler := sdkmcp.NewStreamableHTTPHandler(
-		func(*http.Request) *sdkmcp.Server { return b.server },
-		&sdkmcp.StreamableHTTPOptions{
-			// SSE responses (not JSON) carry progress notifications for in-flight calls.
-			Stateless:                    true,
-			Logger:                       b.logger,
-			PropagateRequestCancellation: true,
-		},
-	)
+	var handler http.Handler = b.direct
+	if handler == nil {
+		handler = NewStatelessHandler(b.server, b.logger)
+	} else {
+		handler = directHandler(listener.Addr().String(), handler)
+	}
 	mux := http.NewServeMux()
 	mux.Handle(endpointPath, requireBearer(b.token, handler))
 	b.http = &http.Server{
@@ -263,6 +320,9 @@ func (b *Bridge) listen(ctx context.Context) error {
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(b.logger.Handler(), slog.LevelWarn),
+	}
+	if b.direct != nil {
+		b.http.ReadTimeout = handshakeTimeout
 	}
 	go func() {
 		serveErr := b.http.Serve(listener)
@@ -282,6 +342,14 @@ func (b *Bridge) Close() error {
 	}
 	b.closeOnce.Do(func() {
 		var errs []error
+		if b.direct != nil {
+			// A partial request body cannot release its handler until the socket closes.
+			if b.http != nil {
+				errs = append(errs, b.http.Close(), <-b.serveErr)
+			}
+			b.closeErr = errors.Join(append(errs, b.direct.Close())...)
+			return
+		}
 		if b.http != nil {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 			err := b.http.Shutdown(shutdownCtx)
@@ -310,6 +378,17 @@ func (b *Bridge) Close() error {
 		b.closeErr = errors.Join(errs...)
 	})
 	return b.closeErr
+}
+
+func directHandler(host string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != host || len(r.Header.Values("Authorization")) != 1 || len(r.Header.Values("Origin")) != 0 {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		r.Header.Del("Authorization")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func requireBearer(token string, next http.Handler) http.Handler {

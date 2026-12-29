@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -18,15 +20,7 @@ func TestTelemetryCleanupOptions(t *testing.T) {
 	t.Run("Should roll back only an optional row that would exceed live storage", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := db.Close(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
+		db := openActivityStore(t)
 		var before int64
 		if err := store.ExecuteWrite(ctx, db.db, func(ctx context.Context, tx *store.WriteTx) error {
 			var err error
@@ -127,6 +121,212 @@ func TestTelemetryCleanupOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTelemetryActivityBatches(t *testing.T) {
+	t.Parallel()
+
+	const plenty = 1 << 20
+	const tight = 32 << 10
+	for _, tc := range []struct {
+		name                   string
+		smallSpace, largeSpace int64
+		collide                bool
+		want                   []string
+	}{
+		{
+			name:       "Should preserve optional and required rows in order below the limit",
+			smallSpace: plenty, largeSpace: plenty,
+			want: []string{"small", "start", "large", "tail", "end"},
+		},
+		{
+			name:       "Should keep small rows on both sides of a row that crosses the limit",
+			smallSpace: tight, largeSpace: tight,
+			want: []string{"small", "start", "tail", "end"},
+		},
+		{
+			name: "Should keep required rows at the limit",
+			want: []string{"start", "end"},
+		},
+		{
+			name:       "Should apply each limit when optional rows have different limits",
+			smallSpace: plenty, largeSpace: 0,
+			want: []string{"small", "start", "tail", "end"},
+		},
+		{
+			name:       "Should retain a required row when a rejected row has the same ID",
+			smallSpace: tight, largeSpace: tight, collide: true,
+			want: []string{"small", "start", "tail", "end"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, reference := openActivityStore(t), openActivityStore(t)
+			before, err := occupiedTelemetryBytes(ctx, db.db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			batch := activityBatch(before+tc.smallSpace, before+tc.largeSpace)
+			if tc.collide {
+				batch[2].ID = batch[4].ID
+			}
+			validate := func(context.Context) error { return nil }
+			for i := range batch {
+				if err := reference.Write(ctx, batch[i:i+1], validate); err != nil {
+					t.Fatalf("row %d: %v", i, err)
+				}
+			}
+			if err := db.Write(ctx, batch, validate); err != nil {
+				t.Fatal(err)
+			}
+			got, want := readActivityLedger(t, db), readActivityLedger(t, reference)
+			if !slices.Equal(got.ids, tc.want) || !slices.Equal(got.ids, want.ids) ||
+				!slices.Equal(got.sequences, want.sequences) || !maps.Equal(got.sessions, want.sessions) ||
+				!maps.Equal(got.hooks, want.hooks) {
+				t.Fatalf("batch = %+v, row writer = %+v, want IDs %v", got, want, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should reject the entire batch when both rows with the same ID fit", func(t *testing.T) {
+		t.Parallel()
+		db := openActivityStore(t)
+		batch := activityBatch(16<<20, 16<<20)
+		batch[2].ID = batch[4].ID
+		err := db.Write(t.Context(), batch, func(context.Context) error { return nil })
+		if !store.IsSQLiteIdentityConstraint(err) {
+			t.Fatalf("Write() = %v, want a duplicate ID error", err)
+		}
+		if got := readActivityLedger(t, db); len(got.ids) != 0 {
+			t.Fatalf("failed batch left rows %v", got.ids)
+		}
+	})
+
+	t.Run("Should keep the row that fills the last page and skip later activity", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, reference := openActivityStore(t), openActivityStore(t)
+		validate := func(context.Context) error { return nil }
+		if err := reference.Write(ctx, activityBatch(0, 0)[:3], validate); err != nil {
+			t.Fatal(err)
+		}
+		limit, err := occupiedTelemetryBytes(ctx, reference.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Write(ctx, activityBatch(limit, limit), validate); err != nil {
+			t.Fatal(err)
+		}
+		if got := readActivityLedger(t, db); !slices.Equal(got.ids, []string{"small", "start", "large", "end"}) ||
+			!slices.Equal(got.sequences, []int64{1, 2, 3, 4}) {
+			t.Fatalf("ledger at the exact limit = %+v", got)
+		}
+	})
+
+	t.Run("Should measure occupied pages twice for each batch below the limit", func(t *testing.T) {
+		t.Parallel()
+		db := openActivityStore(t)
+		err := store.ExecuteWrite(t.Context(), db.db, func(ctx context.Context, tx *store.WriteTx) error {
+			for i := range 2 {
+				batch := activityBatch(16<<20, 16<<20)
+				for j := range batch {
+					batch[j].ID = fmt.Sprintf("%d-%s", i, batch[j].ID)
+				}
+				probe := &activitySizeProbe{WriteTx: tx}
+				if err := insertEventSummaries(ctx, probe, batch); err != nil {
+					return err
+				}
+				if probe.reads != 2 {
+					return fmt.Errorf("batch %d measured the size %d times, want 2", i, probe.reads)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+type activitySizeProbe struct {
+	*store.WriteTx
+	reads int
+}
+
+func (p *activitySizeProbe) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if strings.Contains(query, "pragma_page_count") {
+		p.reads++
+	}
+	return p.WriteTx.QueryRowContext(ctx, query, args...)
+}
+
+func openActivityStore(t *testing.T) *Store {
+	t.Helper()
+	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "telemetry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func activityBatch(smallLimit, largeLimit int64) []store.EventSummary {
+	batch := []store.EventSummary{
+		{ID: "small", SessionID: "a", Type: "agent_message"},
+		{ID: "start", SessionID: "a", Type: eventspkg.HookDispatchStart},
+		{ID: "large", SessionID: "b", Type: "agent_message"},
+		{ID: "tail", SessionID: "b", Type: "agent_message"},
+		{ID: "end", SessionID: "b", Type: eventspkg.HookDispatchStart},
+	}
+	for i := range batch {
+		batch[i].Timestamp = time.Date(2026, 5, 1, 12, 0, 0, i, time.UTC)
+		batch[i].ProfileID = "p1"
+	}
+	batch[0].SetActivityContent(nil, smallLimit)
+	batch[1].HookName = "summarize"
+	batch[2].SetActivityContent([]byte(`"`+strings.Repeat("x", 256<<10)+`"`), largeLimit)
+	batch[3].SetActivityContent(nil, smallLimit)
+	batch[4].HookName = "summarize"
+	return batch
+}
+
+type activityLedger struct {
+	ids             []string
+	sequences       []int64
+	sessions, hooks map[string]int
+}
+
+func readActivityLedger(t *testing.T, db *Store) activityLedger {
+	t.Helper()
+	rows, err := db.readDB.QueryContext(t.Context(),
+		"SELECT id, seq, session_id, type, hook_name FROM event_summaries ORDER BY seq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	ledger := activityLedger{sessions: make(map[string]int), hooks: make(map[string]int)}
+	for rows.Next() {
+		var id, session, kind, hook string
+		var seq int64
+		if err := rows.Scan(&id, &seq, &session, &kind, &hook); err != nil {
+			t.Fatal(err)
+		}
+		ledger.ids = append(ledger.ids, id)
+		ledger.sequences = append(ledger.sequences, seq)
+		ledger.sessions[session]++
+		if kind == eventspkg.HookDispatchStart {
+			ledger.hooks[hook]++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ledger
 }
 
 func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {

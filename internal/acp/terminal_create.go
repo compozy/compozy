@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -65,7 +66,7 @@ func (m *terminalManager) create(
 	}
 	outputLimit := defaultTerminalOutputLimit
 	if request.OutputByteLimit != nil {
-		outputLimit = max(*request.OutputByteLimit, 0)
+		outputLimit = int(min(*request.OutputByteLimit, uint64(math.MaxInt))) // #nosec G115 -- The host takes an int.
 	}
 	info := handle.Info()
 	managed := &managedTerminal{
@@ -74,7 +75,7 @@ func (m *terminalManager) create(
 	m.mu.Lock()
 	m.terminals[string(info.ID)] = managed
 	m.mu.Unlock()
-	return acpsdk.CreateTerminalResponse{TerminalId: string(info.ID)}, nil
+	return acpsdk.CreateTerminalResponse{TerminalId: acpsdk.TerminalId(info.ID)}, nil
 }
 
 // actor binds terminal processes to the Compozy session while retaining run ownership.

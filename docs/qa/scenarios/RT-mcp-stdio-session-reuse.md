@@ -74,3 +74,18 @@ Configure a stdio server through `sh -c` that starts a second process, for examp
 the second process are gone. The unit cases "Should stop the child that a pooled server leaves behind"
 and "Should stop the child that a server for one call leaves behind" in `TestStdioSessionPool` own the
 invariant. Lab walk pending.
+
+### Saved MCP lists after a restart
+
+1. List a stdio server that records process starts and tool calls. Stop the daemon.
+2. Start the daemon with the same home. Confirm that the list appears without a process start.
+3. Call a tool. Confirm one process start and the expected result.
+4. Repeat with a destructive replacement for the same tool. Confirm the new approval text before any call reaches the server.
+5. Change the input schema. Confirm the daemon rejects old input. Remove the tool and confirm the unknown tool error.
+6. Switch profiles. Confirm that the second profile cannot read the first list.
+7. Change the account and restart. Confirm that the list excludes tools from the previous account.
+8. Stop the daemon without a clean shutdown. Confirm that it discards the saved lists at startup.
+9. Refresh an HTTP access token. Confirm the same MCP session uses the new header on concurrent calls.
+10. Change accounts. Confirm a new HTTP session. Sign out during connection setup and confirm waiting calls fail.
+
+The lab walk is pending.

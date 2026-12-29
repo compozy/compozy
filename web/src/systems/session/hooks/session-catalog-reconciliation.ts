@@ -24,6 +24,7 @@ import { queryKeyHasScope } from "../lib/session-query-policy";
 import { createSessionSearchReconciler } from "../lib/session-search-removal";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
 import type { SessionCatalogEventPayload, SessionPayload } from "../types";
+import { createSessionRowReconciler } from "./session-row-reconciliation";
 import { resetSessionRootReads } from "./session-root-change";
 
 function resolvedSessionState(
@@ -348,7 +349,11 @@ export function createCatalogReconciler(
       timer = setTimeout(flush, delay || windowMs);
     }
   };
+  const rows = createSessionRowReconciler(queryClient, visible, event =>
+    wake(event.workspace_id, event)
+  );
   const onVisibility = () => {
+    rows.schedule();
     schedule();
     scheduleRenames();
   };
@@ -375,44 +380,55 @@ export function createCatalogReconciler(
         pending.add(query.queryHash);
         timer ??= setTimeout(flush, Math.max(0, windowMs - (Date.now() - lastRead)));
       });
+  function wake(workspace?: string, change?: CatalogChange) {
+    if (workspace === undefined && !change) rows.reset();
+    else if (workspace !== undefined) rows.fullRead(workspace, change?.profile_name);
+    if (change?.session_id) note(change);
+    changes.set(JSON.stringify([workspace, change?.profile_name, change?.kind]), change);
+    workspaces.add("");
+    if (workspace !== undefined) workspaces.add(workspace || "@user");
+    else {
+      everyWorkspace = true;
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: keys.lists() })) {
+        const workspaceSegment = query.queryKey[keys.lists().length];
+        if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
+      }
+    }
+    // A remote window is short, so a rename there needs no earlier read.
+    const renamedId =
+      !remote && change?.kind === "upserted" && change.name_changed === true
+        ? change.session_id
+        : undefined;
+    if (renamedId) {
+      for (const query of queryClient.getQueryCache().findAll({
+        queryKey: keys.lists(),
+        type: "active",
+        predicate: query =>
+          !renamedPages.has(query) &&
+          catalogReadAffected(query.queryKey, change, keys) &&
+          !!sessionFromCatalogPages(query.state.data, renamedId),
+      })) {
+        recordCatalogChanges(query, { whole: false, sessionIds: new Set([renamedId]) });
+        renamedPages.set(query, undefined);
+      }
+    }
+    schedule(!!renamedId);
+    scheduleRenames();
+  }
   return {
     /** Keeps a change for the next wake, when its own wake can come later and joined. */
     note,
-    wake(workspace?: string, change?: CatalogChange) {
-      if (change?.session_id) note(change);
-      changes.set(JSON.stringify([workspace, change?.profile_name, change?.kind]), change);
-      workspaces.add("");
-      if (workspace !== undefined) workspaces.add(workspace || "@user");
-      else {
-        everyWorkspace = true;
-        for (const query of queryClient.getQueryCache().findAll({ queryKey: keys.lists() })) {
-          const workspaceSegment = query.queryKey[keys.lists().length];
-          if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
-        }
-      }
-      // A remote window is short, so a rename there needs no earlier read.
-      const renamedId =
-        !remote && change?.kind === "upserted" && change.name_changed === true
-          ? change.session_id
-          : undefined;
-      if (renamedId) {
-        for (const query of queryClient.getQueryCache().findAll({
-          queryKey: keys.lists(),
-          type: "active",
-          predicate: query =>
-            !renamedPages.has(query) &&
-            catalogReadAffected(query.queryKey, change, keys) &&
-            !!sessionFromCatalogPages(query.state.data, renamedId),
-        })) {
-          recordCatalogChanges(query, { whole: false, sessionIds: new Set([renamedId]) });
-          renamedPages.set(query, undefined);
-        }
-      }
-      schedule(!!renamedId);
-      scheduleRenames();
+    wake,
+    progress(event: SessionCatalogEventPayload) {
+      const handled = rows.progress(event);
+      // A whole catalog then reads only this session when the order refresh comes.
+      if (handled) note(event);
+      if (handled && !visible()) recheck();
+      return handled;
     },
     close() {
       stopUnread?.();
+      rows.close();
       if (typeof window !== "undefined") {
         window.removeEventListener("focus", onFocus);
         window.removeEventListener("blur", onBlur);

@@ -17,10 +17,19 @@ import (
 )
 
 type UsageEventEnvelope struct {
-	Sequence int64
-	At       time.Time
-	TurnID   string
-	Usage    acp.TokenUsage
+	replaceTokenCounts bool
+	Sequence           int64
+	At                 time.Time
+	TurnID             string
+	Usage              acp.TokenUsage
+}
+
+// ContextUsageEvent preserves the update mode when the context reader replays the ledger.
+func (e UsageEventEnvelope) ContextUsageEvent() contextusage.UsageEvent {
+	return contextusage.UsageEvent{
+		Sequence: e.Sequence, At: e.At, TurnID: e.TurnID,
+		Usage: projectTokenUsage(e.TurnID, &e.Usage, e.replaceTokenCounts),
+	}
 }
 
 type DeliveryEventEnvelope struct {
@@ -82,7 +91,10 @@ func appendUsageEventsFromRows(result []UsageEventEnvelope, rows []store.Session
 		usage.Sequence = row.Sequence
 		result = append(
 			result,
-			UsageEventEnvelope{Sequence: row.Sequence, At: row.Timestamp, TurnID: row.TurnID, Usage: usage},
+			UsageEventEnvelope{
+				Sequence: row.Sequence, At: row.Timestamp, TurnID: row.TurnID, Usage: usage,
+				replaceTokenCounts: event.IsTokenUsageSnapshot(),
+			},
 		)
 	}
 	return result, nil

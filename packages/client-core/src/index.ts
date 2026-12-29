@@ -57,6 +57,11 @@ export {
   type ToolRowStatusInput,
 } from "./messages/message-parts";
 export { parseProviderFailure, type ProviderFailureText } from "./messages/provider-failure";
+export {
+  toolCardDetails,
+  type ToolCardDetails,
+  type ToolEntryRevision,
+} from "./messages/tool-details";
 export { isToolImagePayload } from "./messages/tool-images";
 export {
   PERMISSION_DECISIONS,

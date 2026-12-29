@@ -184,8 +184,12 @@ func (l *localLauncher) PrepareLaunch(
 	if err != nil {
 		return next, fmt.Errorf("acp: %w", err)
 	}
-	if adapter, args, ok := acpadapter.Match(next.Command); ok {
-		next.adapter = managedAdapter{id: adapter.ID, args: args}
+	if adapter, args, ok := acpadapter.MatchLaunch(parsed); ok {
+		next.adapter = managedAdapter{
+			id:      adapter.ID,
+			args:    args,
+			wrapped: parsed.Executable != acpadapter.NPXExecutable,
+		}
 	}
 	for _, assignment := range parsed.Environment {
 		key, value, _ := strings.Cut(assignment, "=")

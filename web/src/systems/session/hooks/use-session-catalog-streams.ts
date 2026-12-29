@@ -217,6 +217,14 @@ function openSessionCatalogStream(
     }
     if (!payload) return;
     markLive();
+    if (
+      payload.kind === "upserted" &&
+      payload.activity_only &&
+      !payload.name_changed &&
+      !payload.execution_location_changed &&
+      reconciler.progress(payload)
+    )
+      return;
     reconciler.wake(payload.workspace_id, payload);
     if (payload.kind === "layout") {
       sessionReads.wakeLayout(payload);

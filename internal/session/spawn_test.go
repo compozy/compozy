@@ -413,7 +413,7 @@ func TestManagerSpawnCreatesChildWithDurableLineageAndNarrowPermissions(t *testi
 		if info.Lineage.TTLExpiresAt == nil || !info.Lineage.TTLExpiresAt.Equal(wantTTL) {
 			t.Fatalf("child TTL = %#v, want %s", info.Lineage.TTLExpiresAt, wantTTL)
 		}
-		if got := info.Lineage.PermissionPolicy.Tools; len(got) != 1 || got[0] != testToolRead {
+		if got := info.Lineage.PermissionPolicy.Thaw().Tools; len(got) != 1 || got[0] != testToolRead {
 			t.Fatalf("child permission tools = %#v, want narrowed read", got)
 		}
 		meta := readMeta(t, child.MetaPath())
@@ -931,7 +931,7 @@ func TestManagerSpawnStoppedParentRules(t *testing.T) {
 					t.Fatalf("%s lineage = %#v, want auto_stop_on_parent=%t", source, lineage, tc.wantAutoStop)
 				}
 				if lineage.ParentSessionID != parent.ID || lineage.TTLExpiresAt == nil ||
-					!slices.Equal(lineage.PermissionPolicy.Tools, []string{testToolRead}) {
+					!slices.Equal(lineage.PermissionPolicy.Thaw().Tools, []string{testToolRead}) {
 					t.Fatalf("%s lineage lost parent, ttl, or narrowing: %#v", source, lineage)
 				}
 			}
@@ -1221,7 +1221,7 @@ func createSpawnParent(
 		Type:      SessionTypeUser,
 		Lineage: &store.SessionLineage{
 			SpawnBudget:      budget,
-			PermissionPolicy: policy,
+			PermissionPolicy: store.FreezePermissionPolicy(policy),
 		},
 	}))
 	if err != nil {
@@ -1859,7 +1859,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			cleanupSessionStop(t, h, child.ID)
-			got := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+			got := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
 			if got.ToolsMode != store.PermissionInherit || !slices.Equal(got.Tools, want) {
 				t.Fatalf("inherited tools = %v (%s), want %v (inherit)", got.Tools, got.ToolsMode, want)
 			}
@@ -1884,7 +1884,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 		}
 		cleanupSessionStop(t, h, child.ID)
 		for _, session := range []*Session{parent, child} {
-			got := session.Info().Lineage.PermissionPolicy
+			got := session.Info().Lineage.PermissionPolicy.Thaw()
 			if got.ToolsMode != store.PermissionList || len(got.Tools) != 0 {
 				t.Fatalf("authored empty list changed for %s: %+v", session.ID, got)
 			}
@@ -2009,7 +2009,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				t.Fatalf("Spawn() error = %v", err)
 			}
 			cleanupSessionStop(t, h, child.ID)
-			got := child.Info().Lineage.PermissionPolicy
+			got := child.Info().Lineage.PermissionPolicy.Thaw()
 			if want := store.NormalizeSessionPermissionPolicy(tt.want); !reflect.DeepEqual(got, want) {
 				t.Fatalf("child permission policy = %#v, want %#v", got, want)
 			}
@@ -2067,7 +2067,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 					t.Fatalf("default inheritance = %v", err)
 				}
 				cleanupSessionStop(t, h, child.ID)
-				stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+				stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
 				if stored.ToolsMode != store.PermissionList || !slices.Equal(stored.Tools, []string{testToolRead}) {
 					t.Fatalf("persisted child ceiling = %+v", stored)
 				}

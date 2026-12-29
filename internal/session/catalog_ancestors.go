@@ -20,7 +20,7 @@ func (m *Manager) decorateCatalogPage(
 	activeMatches []store.SessionInfo,
 	page *ListPage,
 ) error {
-	m.decorateMCPAuthorities(ctx, page.Sessions, nil)
+	m.decorateCatalogAuthority(ctx, page.Sessions, filter.OmitPermissionPolicy)
 	if err := m.populateCatalogRelations(
 		ctx, &filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 	); err != nil {
@@ -30,6 +30,20 @@ func (m *Manager) decorateCatalogPage(
 		return m.addCatalogAncestors(ctx, filter, query, activeByID, activeMatches, page)
 	}
 	return nil
+}
+
+func (m *Manager) decorateCatalogAuthority(ctx context.Context, infos []*Info, omitPolicy bool) {
+	if !omitPolicy {
+		m.decorateMCPAuthorities(ctx, infos, nil)
+		return
+	}
+	// The catalog owns these snapshots. A compact row never needs display-only MCP discovery.
+	for _, info := range infos {
+		if info != nil && info.Lineage != nil {
+			info.Lineage.PermissionPolicy = nil
+			info.Lineage.EffectiveMCPServers = nil
+		}
+	}
 }
 
 // addCatalogAncestors reads one batch per missing level without changing the page cursor.
@@ -55,7 +69,7 @@ func (m *Manager) addCatalogAncestors(
 	if len(ids) == 0 {
 		return nil
 	}
-	reader, ok := m.sessionCatalog.(store.SessionCatalogAncestorReader)
+	reader, ok := m.catalogReadSource().(store.SessionCatalogAncestorReader)
 	if !ok {
 		return errors.New("session: catalog ancestor reader is required")
 	}
@@ -93,7 +107,7 @@ func (m *Manager) addCatalogAncestors(
 			}
 		}
 		frontier := m.projectSessionCatalogPage(rows, activeByID)
-		m.decorateMCPAuthorities(ctx, frontier, nil)
+		m.decorateCatalogAuthority(ctx, frontier, filter.OmitPermissionPolicy)
 		if err := m.populateCatalogRelations(
 			ctx, &filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 		); err != nil {
@@ -117,14 +131,15 @@ func threadAncestorVisible(info *Info, scope *ListQuery) bool {
 
 func (query *ListQuery) threadAncestorQuery() ListQuery {
 	scope := ListQuery{
-		InstanceSignals:     query.InstanceSignals,
-		ReadScope:           query.ReadScope,
-		WorkspaceID:         query.WorkspaceID,
-		WorkspaceIDs:        query.CatalogWorkspaceIDs(),
-		AllWorkspaces:       query.AllWorkspaces,
-		Sort:                ListSortRecent,
-		ExcludeInstanceMain: query.ExcludeInstanceMain,
-		InstanceMainIDs:     query.InstanceMainIDs,
+		OmitPermissionPolicy: query.OmitPermissionPolicy,
+		InstanceSignals:      query.InstanceSignals,
+		ReadScope:            query.ReadScope,
+		WorkspaceID:          query.WorkspaceID,
+		WorkspaceIDs:         query.CatalogWorkspaceIDs(),
+		AllWorkspaces:        query.AllWorkspaces,
+		Sort:                 ListSortRecent,
+		ExcludeInstanceMain:  query.ExcludeInstanceMain,
+		InstanceMainIDs:      query.InstanceMainIDs,
 	}
 	if query.Facets != nil && query.Facets.WorkspaceMatch == store.SessionFacetIsNot {
 		scope.Facets = &store.SessionListFacets{

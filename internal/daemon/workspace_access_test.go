@@ -739,8 +739,8 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 			t.Fatalf("permission requests = %d, want one prompt per call", len(requester.requests))
 		}
 		for _, request := range requester.requests {
-			title := *request.ToolCall.Title
-			if !strings.Contains(title, "wants to work in session sess-foreign") ||
+			title, ok := request.ToolCall.Title.Value()
+			if !ok || !strings.Contains(title, "wants to work in session sess-foreign") ||
 				strings.Contains(title, foreignWorkspace) {
 				t.Fatalf("prompt title = %q, want a session label without its owner", title)
 			}
@@ -762,10 +762,8 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if len(requester.requests) != 3 {
 			t.Fatalf("permission requests = %d, want the write prompted too", len(requester.requests))
 		}
-		if title := *requester.requests[2].ToolCall.Title; !strings.Contains(
-			title,
-			"wants to work in session sess-sibling",
-		) {
+		title, ok := requester.requests[2].ToolCall.Title.Value()
+		if !ok || !strings.Contains(title, "wants to work in session sess-sibling") {
 			t.Fatalf("write prompt title = %q, want the named session", title)
 		}
 	})
@@ -1334,9 +1332,13 @@ func TestCombinedReachApproval(t *testing.T) {
 			created[0].Workspace != other {
 			t.Fatalf("requests=%d policy=%+v created=%+v", len(requester.requests), policy, created)
 		}
-		prompt, ok := requester.requests[0].ToolCall.RawInput.(map[string]any)
+		raw, _ := requester.requests[0].ToolCall.RawInput.Value()
+		var prompt map[string]any
+		if err := json.Unmarshal(raw, &prompt); err != nil {
+			t.Fatal(err)
+		}
 		action, _ := prompt["action"].(map[string]any)
-		if !ok || action["workspace"] != other || action["agent"] != "general" || prompt["target_profile"] != "target" {
+		if action["workspace"] != other || action["agent"] != "general" || prompt["target_profile"] != "target" {
 			t.Fatalf("prompt = %+v", prompt)
 		}
 		if _, ok := cache.ConsentFor(t.Context(), "caller", workspaceaccess.ScopeTarget(other, "home").PlaceKey()); ok {
@@ -1346,7 +1348,10 @@ func TestCombinedReachApproval(t *testing.T) {
 		if _, err := registry.Call(t.Context(), scope, call); err != nil {
 			t.Fatal(err)
 		}
-		if len(requester.requests) != 2 || requester.requests[1].ToolCall.Kind == nil || len(created) != 2 {
+		if len(requester.requests) != 2 || len(created) != 2 {
+			t.Fatalf("next action did not get its own tool approval: %+v", requester.requests)
+		}
+		if _, hasKind := requester.requests[1].ToolCall.Kind.Value(); !hasKind {
 			t.Fatalf("next action did not get its own tool approval: %+v", requester.requests)
 		}
 	})
@@ -1367,10 +1372,10 @@ func TestCombinedReachApproval(t *testing.T) {
 			}
 			info.EffectivePermissions = "approve-all"
 			info.Lineage = &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					WorkspacePathsMode: store.PermissionList,
 					WorkspacePaths:     []string{root},
-				},
+				}),
 			}
 			return info, nil
 		}

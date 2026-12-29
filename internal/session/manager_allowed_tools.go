@@ -66,10 +66,11 @@ func (s *sessionStartSpec) applyAllowedToolsOverride(
 	resolved.Toolsets = nil
 
 	lineage := store.NormalizeSessionLineage(s.sessionID, s.lineage)
-	lineage.PermissionPolicy.Tools = append([]string(nil), override...)
-	lineage.PermissionPolicy.MaterializedTools = false
-	lineage.PermissionPolicy.ToolsMode = store.PermissionList
-	lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	policy := lineage.PermissionPolicy.Thaw()
+	policy.Tools = override
+	policy.MaterializedTools = false
+	policy.ToolsMode = store.PermissionList
+	lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	if err := store.ValidateSessionLineage(s.sessionID, lineage); err != nil {
 		return fmt.Errorf("%w: allowed_tools override lineage policy: %w", ErrValidation, err)
 	}
@@ -98,7 +99,7 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 		return nil
 	}
 	// Detached provenance sessions can have inherited tools without a generated budget.
-	policy := &lineage.PermissionPolicy
+	policy := lineage.PermissionPolicy.Thaw()
 	inherited := policy.ToolsMode == store.PermissionInherit || (policy.ToolsMode == "" && policy.MaterializedTools)
 	missing := inherited && len(policy.Tools) == 0
 	if s.startAction == sessionStartActionResume && !missing {
@@ -114,7 +115,7 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 	}
 	// Preserve authored resource grants after the existing native-tool materialization.
 	if s.preserveDelegationPolicy {
-		lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+		lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 		s.lineage = lineage
 		return nil
 	}
@@ -123,7 +124,7 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 		policy.WorkspacePaths = append([]string{s.workspace.RootDir}, s.workspace.AdditionalDirs...)
 	}
 	policy.Skills = s.delegatedSkills(definition)
-	lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	if err := store.ValidateSessionLineage(s.sessionID, lineage); err != nil {
 		return fmt.Errorf("%w: root delegation lineage policy: %w", ErrValidation, err)
 	}
@@ -209,7 +210,7 @@ func (m *Manager) sessionCanRedirectShellWaits(s *sessionStartSpec, resolved com
 	if err != nil {
 		return false
 	}
-	narrowed := store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy).Tools
+	narrowed := lineage.PermissionPolicy.Thaw().Tools
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDTerminalExec, toolspkg.ToolIDMonitorCreate} {
 		if !slices.Contains(allowed, id.String()) {
 			return false

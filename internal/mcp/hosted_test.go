@@ -18,6 +18,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -430,6 +431,52 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		})
 	})
 
+	// A canceled bootstrap renews admission and confirmation together. The build
+	// finishes inside its original two seconds in both cases.
+	for _, admission := range []time.Duration{1750 * time.Millisecond, 2500 * time.Millisecond} {
+		t.Run("Should confirm a Codex replacement admitted at "+admission.String(), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				service, req, first, replacement := hostedCodexLaunch(t)
+				release := make(chan struct{})
+				registry := service.currentRegistry().(*hostedRegistryStub)
+				registry.releaseList = release
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { _, err := service.Bind(ctx, req, first); done <- err }()
+				synctest.Wait()
+				<-time.After(time.Second)
+				cancel()
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("original bind = %v, want canceled", err)
+				}
+				close(release)
+				synctest.Wait()
+				<-time.After(admission - time.Second)
+				bound, err := service.Bind(t.Context(), req, replacement)
+				if err != nil {
+					t.Fatal(err)
+				}
+				<-time.After(2750*time.Millisecond - admission)
+				if _, err := service.StreamProjection(
+					t.Context(),
+					bound.BindID,
+					replacement,
+					bound.Digest,
+				); err != nil {
+					t.Fatal(err)
+				}
+				if err := service.WaitForBind(t.Context(), req.SessionID); err != nil {
+					t.Fatal(err)
+				}
+				if got := registry.listCallCount(); got != 1 {
+					t.Fatalf("projection builds = %d, want one shared build", got)
+				}
+			})
+		})
+	}
+
 	// Invariant: a proxy that replaces a lost one gets the bind and its projection, and no proxy takes a live bind.
 	// Owner: hosted service bind lifecycle; canonical suite: TestHostedServiceBindNonceLifecycle.
 	t.Run("Should give the running build of a lost proxy to its replacement", func(t *testing.T) {
@@ -484,6 +531,773 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 			}
 			if err := service.WaitForBind(t.Context(), "sess-replaced"); err != nil {
 				t.Fatalf("replacement readiness = %v", err)
+			}
+		})
+	})
+
+	t.Run("Should distinguish launch refusals without disclosing the reason to the proxy", func(t *testing.T) {
+		t.Parallel()
+		executable := hostedTestExecutable(t, "compozy")
+		service := newHostedTestService(t, executable, &hostedRegistryStub{}, time.Now)
+		peer := hostedTestPeer(executable)
+		req := HostedBindRequest{SessionID: "sess-refused", Nonce: "wrong"}
+		refused := func(reason string) {
+			t.Helper()
+			_, err := service.Bind(t.Context(), req, peer)
+			if !errors.Is(err, ErrHostedNonceInvalid) || err.Error() != ErrHostedNonceInvalid.Error() ||
+				hostedBindFailureReason(err) != reason {
+				t.Fatalf(
+					"Bind() = %v, reason = %q, want invalid nonce and %q",
+					err,
+					hostedBindFailureReason(err),
+					reason,
+				)
+			}
+		}
+		refused("launch_missing")
+		server, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: req.SessionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused("nonce_mismatch")
+		req.Nonce = hostedLaunchNonce(t, server.Args)
+		refused("launch_unarmed")
+		if err := service.ArmLaunch(t.Context(), req.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Bind(t.Context(), req, peer); err != nil {
+			t.Fatal(err)
+		}
+		refused("takeover_refused")
+	})
+
+	// Startup siblings have independent builds. The first confirmation owns the session receipt.
+	t.Run("Should let a Codex sibling confirm during the initial build", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			service, req, first, second := hostedCodexLaunch(t)
+			registry := service.currentRegistry().(*hostedRegistryStub)
+			release := make(chan struct{})
+			registry.releaseList = release
+			var original HostedBindResponse
+			done := make(chan error, 1)
+			go func() {
+				var err error
+				original, err = service.Bind(ctx, req, first)
+				done <- err
+			}()
+			synctest.Wait()
+			registry.mu.Lock()
+			registry.releaseList = nil
+			registry.mu.Unlock()
+			next, err := service.Bind(ctx, req, second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.StreamProjection(ctx, next.BindID, second, next.Digest); err != nil {
+				t.Fatal(err)
+			}
+			receipt := HostedServedRequest{BindID: next.BindID, Digest: "sibling"}
+			if err := service.ReportServedCatalog(ctx, receipt, second); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.WaitForBind(ctx, req.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			close(release)
+			if err := <-done; err != nil || original.BindID == next.BindID {
+				t.Fatalf("original bind = %q, error = %v, want independent bind", original.BindID, err)
+			}
+			if _, err := service.StreamProjection(ctx, original.BindID, first, original.Digest); err != nil {
+				t.Fatal(err)
+			}
+			if got := service.ServedCatalogDigest(req.SessionID); got != receipt.Digest {
+				t.Fatalf("late confirmation displaced the first receipt: %q", got)
+			}
+			service.ReleaseBind(next.BindID)
+			if err := service.WaitForBind(ctx, req.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+
+	t.Run("Should keep the initial deadline when another Codex build fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service, req, first, second := hostedCodexLaunch(t)
+		now := service.now()
+		service.now = func() time.Time { return now }
+		original, err := service.Bind(ctx, req, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(service.bindNonceTTL / 2)
+		registry := service.currentRegistry().(*hostedRegistryStub)
+		registry.err = errors.New("sibling projection failed")
+		if _, err := service.Bind(ctx, req, second); !errors.Is(err, registry.err) {
+			t.Fatalf("sibling error = %v, want projection failure", err)
+		}
+		now = now.Add(service.bindNonceTTL / 2)
+		if err := service.WaitForBind(ctx, req.SessionID); !errors.Is(err, ErrHostedBindTimeout) {
+			t.Fatalf("first bind = %v, want original timeout", err)
+		}
+		if _, err := service.StreamProjection(
+			ctx,
+			original.BindID,
+			first,
+			original.Digest,
+		); !errors.Is(
+			err,
+			ErrHostedBindNotFound,
+		) {
+			t.Fatalf("late confirmation = %v", err)
+		}
+	})
+
+	t.Run("Should keep one daemon bind for direct Codex clients", func(t *testing.T) {
+		t.Parallel()
+		service, req, first, second := hostedCodexLaunch(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		defer service.ReleaseSession(req.SessionID)
+		service.launches[req.SessionID].direct = &hostedHTTPServer{ctx: ctx, cancel: cancel}
+		service.inspectProcess = func(int) (procutil.ScannedProcess, error) {
+			return procutil.ScannedProcess{}, procutil.ErrProcessIdentityGone
+		}
+		bound, err := service.Bind(ctx, req, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.StreamProjection(ctx, bound.BindID, first, bound.Digest); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("second daemon bind = %v", err)
+		}
+		if direct, stdio := service.HostedSessionCounts(); direct != 1 || stdio != 0 {
+			t.Fatalf("hosted sessions = %d HTTP, %d stdio", direct, stdio)
+		}
+	})
+
+	// A second Codex proxy may probe the catalog without taking ownership of a healthy connection.
+	for _, order := range []string{"call before release", "release before call", "release before bind", "probe exits"} {
+		t.Run("Should preserve the active Codex proxy on "+order, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			service, req, first, second := hostedCodexLaunch(t)
+			bind := func(peer PeerInfo, receipt string) HostedBindResponse {
+				t.Helper()
+				bound, err := service.Bind(ctx, req, peer)
+				if err != nil || len(bound.Tools) != 1 {
+					t.Fatalf("Bind() tools = %d, error = %v", len(bound.Tools), err)
+				}
+				if _, err := service.StreamProjection(ctx, bound.BindID, peer, bound.Digest); err != nil {
+					t.Fatal(err)
+				}
+				if err := service.ReportServedCatalog(
+					ctx,
+					HostedServedRequest{BindID: bound.BindID, Digest: receipt},
+					peer,
+				); err != nil {
+					t.Fatal(err)
+				}
+				return bound
+			}
+			release := func(id string, peer PeerInfo) {
+				t.Helper()
+				if err := service.ReleaseBindForPeer(ctx, id, peer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := bind(first, "first")
+			if err := service.WaitForBind(ctx, req.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			if order == "release before bind" {
+				release(old.BindID, first)
+			}
+			next := bind(second, "second")
+			if old.BindID == next.BindID {
+				t.Fatal("replacement inherited the old bind ID")
+			}
+			if err := service.BindRun(ctx, req.SessionID, "run", 9); err != nil {
+				t.Fatal(err)
+			}
+			if order == "release before call" {
+				release(old.BindID, first)
+			}
+			if order == "probe exits" {
+				release(next.BindID, second)
+				old, next, first, second = next, old, second, first
+			}
+			call := func(id string, peer PeerInfo) error {
+				_, err := service.Call(ctx, HostedCallRequest{BindID: id, ToolName: "compozy__hosted_echo"}, peer)
+				return err
+			}
+			if err := call(next.BindID, second); err != nil {
+				t.Fatal(err)
+			}
+			if order == "call before release" {
+				if err := call(old.BindID, first); err != nil {
+					t.Fatalf("original proxy after sibling call = %v", err)
+				}
+				if got := service.ServedCatalogDigest(req.SessionID); got != "first" {
+					t.Fatalf("sibling call displaced the live receipt: %q", got)
+				}
+				release(old.BindID, first)
+			}
+			if err := call(old.BindID, first); !errors.Is(err, ErrHostedBindNotFound) {
+				t.Fatalf("retired proxy call = %v", err)
+			}
+			if err := service.ReleaseBindForPeer(ctx, old.BindID, first); !errors.Is(err, ErrHostedBindNotFound) {
+				t.Fatalf("late release = %v", err)
+			}
+			if _, err := service.Projection(ctx, next.BindID, first); !errors.Is(err, ErrHostedPeerInvalid) {
+				t.Fatalf("foreign projection = %v", err)
+			}
+			if _, err := service.Bind(ctx, req, first); !errors.Is(err, ErrHostedNonceInvalid) {
+				t.Fatalf("retired proxy replay = %v", err)
+			}
+			if err := call(next.BindID, second); err != nil {
+				t.Fatal(err)
+			}
+			scope, _ := service.currentRegistry().(*hostedRegistryStub).lastCall(t)
+			if scope.RunID != "run" || scope.Generation != 9 {
+				t.Fatalf("call scope = %+v", scope)
+			}
+			want := "second"
+			if order == "probe exits" {
+				want = "first"
+			}
+			if got := service.ServedCatalogDigest(req.SessionID); got != want {
+				t.Fatalf("served digest = %q, want %q", got, want)
+			}
+			if got, ok := service.InitialToolDigest(req.SessionID); !ok || got != next.Catalog.Digest {
+				t.Fatalf("ready digest = %q, %v", got, ok)
+			}
+		})
+	}
+
+	t.Run("Should keep three Codex proxies callable across later turns", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service, req, first, second := hostedCodexLaunch(t)
+		now := service.now()
+		service.now = func() time.Time { return now }
+		bind := func(peer PeerInfo, receipt string) string {
+			t.Helper()
+			bound, err := service.Bind(ctx, req, peer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(service.bindNonceTTL / 2)
+			if _, err := service.StreamProjection(ctx, bound.BindID, peer, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.ReportServedCatalog(
+				ctx,
+				HostedServedRequest{BindID: bound.BindID, Digest: receipt},
+				peer,
+			); err != nil {
+				t.Fatal(err)
+			}
+			return bound.BindID
+		}
+		third := second
+		third.PID++
+		peers := []PeerInfo{first, second, third}
+		ids := []string{bind(first, "main")}
+		now = now.Add(5 * time.Minute)
+		ids = append(ids, bind(second, "child"))
+		now = now.Add(5 * time.Minute)
+		ids = append(ids, bind(third, "refresh"))
+		if err := service.BindRun(ctx, req.SessionID, "next", 10); err != nil {
+			t.Fatal(err)
+		}
+		for _, index := range []int{1, 0, 2, 0, 1, 2} {
+			_, err := service.Call(
+				ctx,
+				HostedCallRequest{BindID: ids[index], ToolName: "compozy__hosted_echo"},
+				peers[index],
+			)
+			if err != nil {
+				t.Fatalf("proxy %d call = %v", index, err)
+			}
+		}
+		service.ReleaseRun(req.SessionID, "next", 10)
+		for i, receipt := range []string{"main", "child", "refresh"} {
+			if got := service.ServedCatalogDigest(req.SessionID); got != receipt {
+				t.Fatalf("receipt = %q, want %q", got, receipt)
+			}
+			if _, ready := service.InitialToolDigest(req.SessionID); !ready {
+				t.Fatalf("proxy %d lost readiness", i)
+			}
+			record, err := service.recordForBind(ctx, ids[i], peers[i])
+			if err != nil || record.runID != "" || record.lastRunID != "next" {
+				t.Fatalf("proxy %d did not release its run: %+v, %v", i, record, err)
+			}
+			if err := service.ReleaseBindForPeer(ctx, ids[i], peers[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		now = now.Add(time.Hour)
+		third.PID++
+		bind(third, "reconnect")
+		if got := service.ServedCatalogDigest(req.SessionID); got != "reconnect" {
+			t.Fatalf("late reconnect receipt = %q", got)
+		}
+	})
+
+	t.Run("Should require the captured run only for run-bound Codex calls", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service, req, peer, _ := hostedCodexLaunch(t)
+		bound, err := service.Bind(ctx, req, peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.BindRun(ctx, req.SessionID, "origin", 1); err != nil {
+			t.Fatal(err)
+		}
+		record, err := service.recordForBind(ctx, bound.BindID, peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service.ReleaseRun(req.SessionID, "origin", 1)
+		call := HostedCallRequest{BindID: bound.BindID, ToolName: tools.ToolIDTerminalList.String()}
+		if _, err := service.callRecord(ctx, record, call); !errors.Is(err, ErrHostedRunRequired) {
+			t.Fatalf("stale terminal call = %v", err)
+		}
+		call.ToolName = "compozy__hosted_echo"
+		if _, err := service.callRecord(ctx, record, call); err != nil {
+			t.Fatalf("run-independent call = %v", err)
+		}
+		service.ReleaseBind(bound.BindID)
+		if _, err := service.callRecord(ctx, record, call); !errors.Is(err, ErrHostedBindNotFound) {
+			t.Fatalf("released proxy call = %v", err)
+		}
+	})
+
+	t.Run("Should expire only the unconfirmed Codex proxy", func(t *testing.T) {
+		t.Parallel()
+		service, req, first, second := hostedCodexLaunch(t)
+		now := service.now()
+		service.now = func() time.Time { return now }
+		owner, err := service.Bind(t.Context(), req, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.StreamProjection(t.Context(), owner.BindID, first, owner.Digest); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+		pending, err := service.Bind(t.Context(), req, second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(service.bindNonceTTL)
+		if _, err := service.StreamProjection(
+			t.Context(),
+			pending.BindID,
+			second,
+			pending.Digest,
+		); !errors.Is(
+			err,
+			ErrHostedBindNotFound,
+		) {
+			t.Fatalf("late confirmation = %v", err)
+		}
+		if _, err := service.Projection(t.Context(), owner.BindID, first); err != nil {
+			t.Fatalf("original projection = %v", err)
+		}
+	})
+
+	t.Run("Should bound concurrent Codex proxies and reuse a released slot", func(t *testing.T) {
+		t.Parallel()
+		service, req, peer, _ := hostedCodexLaunch(t)
+		var id string
+		for range maxHostedCodexProxies {
+			bound, err := service.Bind(t.Context(), req, peer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id = bound.BindID
+			if _, err := service.StreamProjection(t.Context(), id, peer, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			peer.PID++
+		}
+		if _, err := service.Bind(t.Context(), req, peer); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("bind beyond the cap = %v", err)
+		}
+		service.ReleaseBind(id)
+		if _, err := service.Bind(t.Context(), req, peer); err != nil {
+			t.Fatalf("bind with a free slot = %v", err)
+		}
+	})
+
+	for _, action := range []string{
+		"idle release", "shutdown", "transient disconnect", "killed process", "death during retry",
+	} {
+		t.Run("Should check Codex loss after "+action, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				service, req, first, _ := hostedCodexLaunch(t)
+				reported := make(chan string, 2)
+				service.projectionFailed = func(_ context.Context, id string) { reported <- id }
+				bound, err := service.Bind(t.Context(), req, first)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); err != nil {
+					t.Fatal(err)
+				}
+				defer service.ReleaseSession(req.SessionID)
+				service.bindNonceTTL = time.Second
+				var alive atomic.Bool
+				alive.Store(action != "killed process")
+				service.peerAlive = func(int) bool { return alive.Load() }
+				service.TrackProxyStream(bound.BindID, first)()
+				switch action {
+				case "transient disconnect", "death during retry":
+					<-time.After(service.bindNonceTTL)
+					synctest.Wait()
+					if len(reported) != 0 {
+						t.Fatal("reported a live proxy during the retry delay")
+					}
+					if action == "death during retry" {
+						alive.Store(false)
+					} else {
+						defer service.TrackProxyStream(bound.BindID, first)()
+					}
+				case "idle release":
+					service.ReleaseBind(bound.BindID)
+					service.ReleaseSession(req.SessionID)
+				case "shutdown":
+					service.ReleaseBind(bound.BindID)
+					if err := service.StopHostedWatches(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				<-time.After(3 * service.bindNonceTTL)
+				synctest.Wait()
+				want := 0
+				if !alive.Load() {
+					want = 1
+					if _, ready := service.InitialToolDigest(req.SessionID); ready {
+						t.Fatal("dead proxy still owns readiness")
+					}
+				}
+				if len(reported) != want {
+					t.Fatalf("notices = %d, want %d", len(reported), want)
+				}
+				if launch := service.launches[req.SessionID]; launch != nil && launch.watch != nil {
+					t.Fatal("disconnect check left a permanent timer")
+				}
+			})
+		})
+	}
+
+	t.Run("Should keep an unreadable Codex process but retire a zombie before the parent reaps it", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, req, peer, _ := hostedCodexLaunch(t)
+			defer service.ReleaseSession(req.SessionID)
+			var reports atomic.Int32
+			service.projectionFailed = func(context.Context, string) { reports.Add(1) }
+			bound, err := service.Bind(t.Context(), req, peer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, peer, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			receipt := HostedServedRequest{BindID: bound.BindID, Digest: "served"}
+			if err := service.ReportServedCatalog(t.Context(), receipt, peer); err != nil {
+				t.Fatal(err)
+			}
+			// Signal zero succeeds in both cases. The zombie has no usable start time.
+			var zombie atomic.Bool
+			service.inspectProcess = func(pid int) (procutil.ScannedProcess, error) {
+				if !zombie.Load() {
+					return procutil.ScannedProcess{}, os.ErrPermission
+				}
+				return procutil.ScannedProcess{PID: pid, Zombie: true}, nil
+			}
+			service.TrackProxyStream(bound.BindID, peer)()
+			<-time.After(service.bindNonceTTL)
+			synctest.Wait()
+			_, ready := service.InitialToolDigest(req.SessionID)
+			if !ready || service.ServedCatalogDigest(req.SessionID) != receipt.Digest || reports.Load() != 0 {
+				t.Fatal("an inspection failure retired a live proxy")
+			}
+			zombie.Store(true)
+			<-time.After(service.bindNonceTTL)
+			synctest.Wait()
+			_, ready = service.InitialToolDigest(req.SessionID)
+			if ready || service.ServedCatalogDigest(req.SessionID) != "" || reports.Load() != 1 {
+				t.Fatal("expected the zombie to lose readiness and its receipt, with one loss report")
+			}
+		})
+	})
+
+	t.Run("Should replace a dead Codex proxy before the first tools list", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service, req, first, second := hostedCodexLaunch(t)
+		old, err := service.Bind(ctx, req, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.StreamProjection(ctx, old.BindID, first, old.Digest); err != nil {
+			t.Fatal(err)
+		}
+		service.peerAlive = func(pid int) bool { return pid == second.PID }
+		next, err := service.Bind(ctx, req, second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ready := service.InitialToolDigest(req.SessionID); ready {
+			t.Fatal("replacement inherited readiness")
+		}
+		if _, err := service.StreamProjection(ctx, next.BindID, second, next.Digest); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.ReportServedCatalog(
+			ctx,
+			HostedServedRequest{BindID: old.BindID, Digest: "old"},
+			first,
+		); !errors.Is(
+			err,
+			ErrHostedBindNotFound,
+		) {
+			t.Fatalf("late receipt = %v", err)
+		}
+		if err := service.WaitForBind(ctx, req.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		if got := service.ServedCatalogDigest(req.SessionID); got != "" {
+			t.Fatalf("unexpected receipt = %q", got)
+		}
+	})
+
+	t.Run("Should refuse replacements when the first Codex parent was unreadable", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service, req, first, second := hostedCodexLaunch(t)
+		inspect := service.inspectProcess
+		service.inspectProcess = func(int) (procutil.ScannedProcess, error) {
+			return procutil.ScannedProcess{}, os.ErrPermission
+		}
+		bound, err := service.Bind(ctx, req, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service.inspectProcess = inspect
+		if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("unverified sibling = %v", err)
+		}
+		if _, err := service.StreamProjection(ctx, bound.BindID, first, bound.Digest); err != nil {
+			t.Fatal(err)
+		}
+		service.ReleaseBind(bound.BindID)
+		if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("unverified replacement = %v", err)
+		}
+	})
+
+	t.Run("Should reject other Codex runtimes before and after release", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service, req, first, second := hostedCodexLaunch(t)
+		bound, err := service.Bind(ctx, req, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.StreamProjection(ctx, bound.BindID, first, bound.Digest); err != nil {
+			t.Fatal(err)
+		}
+		child, err := service.inspectProcess(first.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original := service.proxyParent(child.PPID, child.StartedAt)
+		for _, parent := range []hostedParent{{}, {pid: original.pid + 1, started: original.started},
+			{pid: original.pid, started: original.started.Add(time.Second)}} {
+			service.inspectProcess = hostedTestInspector(parent, child.StartedAt)
+			if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
+				t.Fatalf("Bind(parent=%v) = %v", parent, err)
+			}
+		}
+		service.ReleaseBind(bound.BindID)
+		if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("Bind(reused parent PID) = %v", err)
+		}
+		service.inspectProcess = hostedTestInspector(original, child.StartedAt)
+		wrong := req
+		wrong.Nonce = "wrong"
+		if _, err := service.Bind(ctx, wrong, second); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("Bind(wrong nonce) = %v", err)
+		}
+		if _, err := service.Launch(ctx, HostedLaunchRequest{SessionID: req.SessionID, Codex: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.ArmLaunch(ctx, req.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Bind(ctx, req, second); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("Bind(replaced launch) = %v", err)
+		}
+	})
+
+	t.Run("Should admit a new process that reused a retired Codex PID", func(t *testing.T) {
+		t.Parallel()
+		service, req, peer, _ := hostedCodexLaunch(t)
+		first, err := service.Bind(t.Context(), req, peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.StreamProjection(t.Context(), first.BindID, peer, first.Digest); err != nil {
+			t.Fatal(err)
+		}
+		service.ReleaseBind(first.BindID)
+		if _, err := service.Bind(t.Context(), req, peer); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("retired proxy replay = %v", err)
+		}
+		child, err := service.inspectProcess(peer.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent := service.proxyParent(child.PPID, child.StartedAt)
+		service.inspectProcess = hostedTestInspector(parent, child.StartedAt.Add(time.Second))
+		next, err := service.Bind(t.Context(), req, peer)
+		if err != nil || next.BindID == first.BindID {
+			t.Fatalf("bind with reused PID = %q, %v", next.BindID, err)
+		}
+		if _, retained := service.launchRecord(req.SessionID).retired[peer.PID]; retained {
+			t.Fatal("the previous process identity was retained after PID reuse")
+		}
+	})
+
+	t.Run("Should cancel a delayed loss notice when Codex reconnects", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, req, first, second := hostedCodexLaunch(t)
+			defer service.ReleaseSession(req.SessionID)
+			report := make(chan context.Context)
+			resume := make(chan struct{})
+			defer close(resume)
+			service.projectionFailed = func(ctx context.Context, _ string) {
+				report <- ctx
+				<-resume
+			}
+			confirm := func(peer PeerInfo) string {
+				t.Helper()
+				bound, err := service.Bind(t.Context(), req, peer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := service.StreamProjection(t.Context(), bound.BindID, peer, bound.Digest); err != nil {
+					t.Fatal(err)
+				}
+				return bound.BindID
+			}
+			service.ReleaseBind(confirm(first))
+			notice := <-report
+			confirm(second)
+			if !errors.Is(notice.Err(), context.Canceled) {
+				t.Fatal("delayed loss callback still owns a healthy launch")
+			}
+		})
+	})
+
+	t.Run("Should join a running Codex loss report at shutdown", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, req, peer, _ := hostedCodexLaunch(t)
+			type launchKey struct{}
+			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), launchKey{}, req.SessionID))
+			defer cancel()
+			server, err := service.Launch(
+				ctx,
+				HostedLaunchRequest{SessionID: req.SessionID, Codex: true, EagerTools: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+			req.Nonce = hostedLaunchNonce(t, server.Args)
+			if err := service.ArmLaunch(t.Context(), req.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			started := make(chan context.Context, 1)
+			finish := make(chan struct{})
+			service.projectionFailed = func(ctx context.Context, _ string) {
+				started <- ctx
+				<-finish
+			}
+			bound, err := service.Bind(t.Context(), req, peer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, peer, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			service.ReleaseBind(bound.BindID)
+			report := <-started
+			if report.Value(launchKey{}) != req.SessionID || report.Err() != nil {
+				t.Error("loss report did not retain the detached launch context")
+			}
+			shutdown, stop := context.WithTimeout(t.Context(), time.Second)
+			defer stop()
+			if err := service.StopHostedWatches(shutdown); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("shutdown with a blocked callback = %v, want deadline exceeded", err)
+			}
+			if !errors.Is(report.Err(), context.Canceled) {
+				t.Error("shutdown did not cancel the report")
+			}
+			stopped := make(chan error, 1)
+			go func() { stopped <- service.StopHostedWatches(t.Context()) }()
+			synctest.Wait()
+			select {
+			case err := <-stopped:
+				close(finish)
+				t.Fatalf("shutdown returned before the report finished: %v", err)
+			default:
+			}
+			close(finish)
+			if err := <-stopped; err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+
+	t.Run("Should report a lost Codex connection only after the reconnect window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, req, first, _ := hostedCodexLaunch(t)
+			reported := make(chan string, 1)
+			service.projectionFailed = func(_ context.Context, id string) { reported <- id }
+			bound, err := service.Bind(t.Context(), req, first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			service.ReleaseBind(bound.BindID)
+			synctest.Wait()
+			if len(reported) != 0 {
+				t.Fatal("reported loss before reconnect deadline")
+			}
+			select {
+			case id := <-reported:
+				if id != req.SessionID {
+					t.Fatalf("reported session = %q", id)
+				}
+			case <-time.After(2 * service.bindNonceTTL):
+				t.Fatal("no loss notification")
 			}
 		})
 	})
@@ -3769,6 +4583,17 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 		) {
 			t.Fatalf("Launch(disabled) error = %v, want ErrHostedDisabled", err)
 		}
+		for _, limit := range []int{-1, maxHostedCodexProxies + 1} {
+			if _, err := NewHostedService(
+				&HostedConfig{ExpectedBinary: executable, MaxCodexProxies: limit},
+			); err == nil || !strings.Contains(err.Error(), "MaxCodexProxies must be between 0 and 16") {
+				t.Fatalf("proxy limit %d returned %v, want the proxy limit validation error", limit, err)
+			}
+		}
+		limited, err := NewHostedService(&HostedConfig{ExpectedBinary: executable, MaxCodexProxies: 2})
+		if err != nil || limited.maxCodexProxies != 2 {
+			t.Fatalf("expected a limit of two proxies, got error %v", err)
+		}
 		if _, err := NewHostedService(&HostedConfig{Enabled: true}); err == nil {
 			t.Fatal("NewHostedService(blank expected binary) error = nil, want error")
 		}
@@ -3926,6 +4751,39 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 			t.Fatalf("Call input = %s, want {}", call.Input)
 		}
 	})
+}
+
+func hostedTestInspector(parent hostedParent, started time.Time) func(int) (procutil.ScannedProcess, error) {
+	return func(pid int) (procutil.ScannedProcess, error) {
+		if pid == parent.pid {
+			return procutil.ScannedProcess{PID: pid, StartedAt: parent.started}, nil
+		}
+		return procutil.ScannedProcess{PID: pid, PPID: parent.pid, StartedAt: started}, nil
+	}
+}
+
+func hostedCodexLaunch(t *testing.T) (*HostedService, HostedBindRequest, PeerInfo, PeerInfo) {
+	t.Helper()
+	executable := hostedTestExecutable(t, "compozy")
+	registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView("compozy__hosted_echo")}}
+	service := newHostedTestService(t, executable, registry, time.Now)
+	service.inspectProcess = hostedTestInspector(hostedParent{pid: 42, started: time.Unix(100, 0)}, time.Unix(101, 0))
+	req := HostedBindRequest{SessionID: "sess-codex"}
+	server, err := service.Launch(
+		t.Context(),
+		HostedLaunchRequest{SessionID: req.SessionID, EagerTools: true, Codex: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Nonce = hostedLaunchNonce(t, server.Args)
+	if err := service.ArmLaunch(t.Context(), req.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	first := hostedTestPeer(executable)
+	second := first
+	second.PID++
+	return service, req, first, second
 }
 
 func newHostedTestService(

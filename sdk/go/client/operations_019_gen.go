@@ -11,6 +11,21 @@ import (
 	"strings"
 )
 
+// GetMobileRuntimeOptions List the providers and models a phone can select for a session
+func (c *Client) GetMobileRuntimeOptions(ctx context.Context) (*MobileRuntimeOptionsResponse, error) {
+	path := "/api/mobile/runtime-options"
+	var out MobileRuntimeOptionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetMobileSessionOptionsParams carries the path, query, and header parameters.
+type GetMobileSessionOptionsParams struct {
+	WorkspaceID *string `url:"workspace_id"`
+}
+
 // GetMobileSessionOptions List the workspaces and agents a phone can pick for a new session
 func (c *Client) GetMobileSessionOptions(ctx context.Context, params GetMobileSessionOptionsParams) (*MobileSessionOptionsResponse, error) {
 	path := "/api/mobile/session-options"
@@ -427,16 +442,6 @@ func (c *Client) GetRole(ctx context.Context, params GetRoleParams) (*RoleStatus
 		path += "?" + query.Encode()
 	}
 	var out RoleStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetRuntimeIdentity Get the bounded runtime identity
-func (c *Client) GetRuntimeIdentity(ctx context.Context) (*RuntimeIdentityPayload, error) {
-	path := "/api/status/identity"
-	var out RuntimeIdentityPayload
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

@@ -26,7 +26,7 @@ func (m *Manager) catalogFacets(
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
 	}
-	reader, ok := m.sessionCatalog.(store.SessionCatalogFacetReader)
+	reader, ok := m.catalogReadSource().(store.SessionCatalogFacetReader)
 	if !ok {
 		return store.SessionCatalogFacetResult{}, errors.New("session: metadata catalog facets are required")
 	}

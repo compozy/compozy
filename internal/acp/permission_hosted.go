@@ -58,11 +58,8 @@ func (p *AgentProcess) hostedToolCall(request acpsdk.RequestPermissionRequest) (
 	case identity.claude:
 		return claudeHostedToolCall(request)
 	case identity.codex:
-		if call, ok := codexHostedToolCall(request.ToolCall.RawInput); ok {
-			return call, true
-		}
-		if request.ToolCall.RawInput != nil {
-			return hostedToolCall{}, false
+		if raw, supplied := request.ToolCall.RawInput.Value(); supplied {
+			return codexHostedToolCall(raw)
 		}
 		return p.hostedAnnounced.lookup(string(request.ToolCall.ToolCallId))
 	default:
@@ -83,11 +80,7 @@ func (p *AgentProcess) setHostedToolIdentity(opts StartOpts) {
 		claude: providerexec.IsClaudeAgentBridge(opts.Command),
 		codex:  providerexec.IsCodexAgentBridge(opts.Command),
 	}
-	for _, server := range opts.MCPServers {
-		if server.Name == toolmeta.HostedServerName && slices.Contains(server.Args, toolmeta.HostedBindNonceFlag) {
-			identity.launched = true
-		}
-	}
+	identity.launched = HostedMCPServerIndex(opts.MCPServers) >= 0
 	p.sessionMCPMu.Lock()
 	p.hostedIdentity = identity
 	p.sessionMCPMu.Unlock()
@@ -108,24 +101,33 @@ func (p *AgentProcess) observeHostedToolCall(update acpsdk.SessionUpdate) {
 	}
 	var (
 		id       acpsdk.ToolCallId
-		rawInput any
+		rawInput json.RawMessage
 	)
 	switch {
 	case update.ToolCall != nil:
 		id, rawInput = update.ToolCall.ToolCallId, update.ToolCall.RawInput
 	case update.ToolCallUpdate != nil:
-		id, rawInput = update.ToolCallUpdate.ToolCallId, update.ToolCallUpdate.RawInput
+		id = update.ToolCallUpdate.ToolCallId
+		var supplied bool
+		rawInput, supplied = update.ToolCallUpdate.RawInput.Value()
+		if !supplied {
+			// An omitted or null patch preserves the previous input.
+			return
+		}
 	default:
 		return
 	}
-	if call, ok := codexHostedToolCall(rawInput); ok && strings.TrimSpace(string(id)) != "" {
-		p.hostedAnnounced.record(string(id), call)
+	if strings.TrimSpace(string(id)) == "" {
+		return
 	}
+	call, _ := codexHostedToolCall(rawInput)
+	p.hostedAnnounced.record(string(id), call)
 }
 
 func claudeHostedToolCall(request acpsdk.RequestPermissionRequest) (hostedToolCall, bool) {
-	claude, ok := permissionRequestMetaMap(request.ToolCall.Meta)["claudeCode"].(map[string]any)
-	if !ok {
+	meta, _ := request.ToolCall.Meta.Value()
+	var claude map[string]any
+	if meta.Get("claudeCode", &claude) != nil {
 		return hostedToolCall{}, false
 	}
 	server, ok := claude["mcpServer"].(map[string]any)
@@ -137,12 +139,13 @@ func claudeHostedToolCall(request acpsdk.RequestPermissionRequest) (hostedToolCa
 	if !ok || strings.TrimSpace(toolID) == "" {
 		return hostedToolCall{}, false
 	}
-	return newHostedToolCall(toolID, request.ToolCall.RawInput)
+	raw, _ := request.ToolCall.RawInput.Value()
+	return newHostedToolCall(toolID, raw)
 }
 
-func codexHostedToolCall(rawInput any) (hostedToolCall, bool) {
-	input, ok := rawInput.(map[string]any)
-	if !ok || stringMapValue(input, "server") != toolmeta.HostedServerName {
+func codexHostedToolCall(rawInput json.RawMessage) (hostedToolCall, bool) {
+	var input map[string]any
+	if !decodePermissionJSON(rawInput, &input) || stringMapValue(input, "server") != toolmeta.HostedServerName {
 		return hostedToolCall{}, false
 	}
 	toolID := stringMapValue(input, "tool")
@@ -169,15 +172,15 @@ func newHostedToolCall(toolID string, arguments any) (hostedToolCall, bool) {
 // canonicalHostedArguments encodes decoded JSON arguments with sorted keys, so
 // the provider gate and the daemon gate compare the same call byte for byte.
 func canonicalHostedArguments(arguments any) ([]byte, bool) {
-	if arguments == nil {
-		arguments = map[string]any{}
-	}
 	if raw, ok := arguments.(json.RawMessage); ok {
-		var decoded any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
+		if raw == nil {
+			arguments = nil
+		} else if !decodePermissionJSON(raw, &arguments) {
 			return nil, false
 		}
-		arguments = decoded
+	}
+	if arguments == nil {
+		arguments = map[string]any{}
 	}
 	encoded, err := json.Marshal(arguments)
 	if err != nil {
@@ -228,6 +231,16 @@ type hostedAnnouncements struct {
 func (a *hostedAnnouncements) record(id string, call hostedToolCall) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// A replacement input can revoke a previously announced hosted identity.
+	if call.toolID == "" {
+		if _, exists := a.calls[id]; exists {
+			delete(a.calls, id)
+			if index := slices.Index(a.order, id); index >= 0 {
+				a.order = slices.Delete(a.order, index, index+1)
+			}
+		}
+		return
+	}
 	if a.calls == nil {
 		a.calls = make(map[string]hostedToolCall)
 	}
@@ -278,7 +291,7 @@ func (a *hostedApprovals) consume(call hostedToolCall, now time.Time) bool {
 	a.pruneLocked(now)
 	for index, entry := range a.entries {
 		if entry.call.toolID == call.toolID && sameHostedArguments(entry.call.arguments, call.arguments) {
-			a.entries = append(a.entries[:index], a.entries[index+1:]...)
+			a.entries = slices.Delete(a.entries, index, index+1)
 			return true
 		}
 	}
@@ -294,7 +307,7 @@ func sameHostedArguments(approved, requested []byte) bool {
 		return true
 	}
 	var before, after any
-	if json.Unmarshal(approved, &before) != nil || json.Unmarshal(requested, &after) != nil {
+	if !decodePermissionJSON(approved, &before) || !decodePermissionJSON(requested, &after) {
 		return false
 	}
 	stripBoundWorkspace(before, after)
@@ -328,6 +341,7 @@ func (a *hostedApprovals) pruneLocked(now time.Time) {
 			kept = append(kept, entry)
 		}
 	}
+	clear(a.entries[len(kept):])
 	a.entries = kept
 }
 
@@ -351,9 +365,13 @@ func (p *AgentProcess) attributedPermission(
 	if !call.routed {
 		return request, approval
 	}
-	request.ToolCall.Title = new(call.toolID)
-	request.ToolCall.RawInput = json.RawMessage(call.arguments)
-	request.Meta = map[string]any{PermissionToolIDMetaKey: call.toolID}
+	var meta acpsdk.Meta
+	if err := meta.Set(PermissionToolIDMetaKey, call.toolID); err != nil {
+		return request, approval
+	}
+	request.ToolCall.Title = acpsdk.PatchSet(call.toolID)
+	request.ToolCall.RawInput = acpsdk.PatchSet(json.RawMessage(call.arguments))
+	request.Meta = meta
 	return request, approval
 }
 
@@ -366,11 +384,12 @@ func (p *AgentProcess) consumeHostedApproval(request acpsdk.RequestPermissionReq
 		// terminal command); a provider dialog never answers it.
 		return false
 	}
-	toolID, ok := request.Meta[PermissionToolIDMetaKey].(string)
-	if !ok {
+	toolID := permissionToolID(request)
+	if toolID == "" {
 		return false
 	}
-	call, ok := newHostedToolCall(toolID, request.ToolCall.RawInput)
+	raw, _ := request.ToolCall.RawInput.Value()
+	call, ok := newHostedToolCall(toolID, raw)
 	if !ok || call.toolID == "" {
 		return false
 	}

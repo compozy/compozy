@@ -129,6 +129,7 @@ type GetGlobalSessionInheritedTranscriptParams struct {
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
 	ToolImages     *string `url:"tool_images"`
+	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -146,6 +147,9 @@ func (c *Client) GetGlobalSessionInheritedTranscript(ctx context.Context, params
 	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -245,6 +249,7 @@ type GetGlobalSessionTranscriptParams struct {
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
 	ToolImages     *string `url:"tool_images"`
+	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -262,6 +267,9 @@ func (c *Client) GetGlobalSessionTranscript(ctx context.Context, params GetGloba
 	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -425,26 +433,4 @@ type GetLoopParams struct {
 	Name        string  `url:"name"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetLoop Inspect one Loop definition
-func (c *Client) GetLoop(ctx context.Context, params GetLoopParams) (*LoopResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loops/{name}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

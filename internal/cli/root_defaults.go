@@ -10,6 +10,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/store"
@@ -123,13 +124,28 @@ func (d commandDeps) withMCPRunnerDefaults() commandDeps {
 	return d
 }
 
+func hostedProxyClient(socket string, timeout time.Duration) (mcppkg.HostedProxyClient, error) {
+	client, err := newClientWithTimeout(LocalClientTarget(socket), timeout)
+	if err != nil {
+		return nil, err
+	}
+	proxy, ok := client.(mcppkg.HostedProxyClient)
+	if !ok {
+		return nil, cliErrorf("cli: daemon client does not support hosted MCP")
+	}
+	return proxy, nil
+}
+
 func defaultDaemonFactory(
 	homeOverride string,
 	resolveHome func() (compozyconfig.HomePaths, error),
 ) func() (daemonRunner, error) {
 	return func() (daemonRunner, error) {
 		if homeOverride == "" {
-			return compozydaemon.New(compozydaemon.WithProcessLogger())
+			return compozydaemon.New(
+				compozydaemon.WithProcessLogger(),
+				compozydaemon.WithHostedProxyClient(hostedProxyClient),
+			)
 		}
 		var (
 			homePaths compozyconfig.HomePaths
@@ -143,7 +159,8 @@ func defaultDaemonFactory(
 		if err != nil {
 			return nil, err
 		}
-		return compozydaemon.New(compozydaemon.WithHomePaths(homePaths), compozydaemon.WithProcessLogger())
+		return compozydaemon.New(compozydaemon.WithHomePaths(homePaths), compozydaemon.WithProcessLogger(),
+			compozydaemon.WithHostedProxyClient(hostedProxyClient))
 	}
 }
 

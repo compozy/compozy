@@ -1,9 +1,10 @@
 package acp
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
+
+	acpsdk "github.com/coder/acp-go-sdk"
 )
 
 const (
@@ -66,60 +67,70 @@ func (m PromptMeta) IsZero() bool {
 }
 
 // ToMap converts normalized prompt metadata to the ACP SDK extensibility map.
-func (m PromptMeta) ToMap() (map[string]any, error) {
-	normalized := m.Normalize()
-	if normalized.IsZero() {
-		return nil, nil
+func (m PromptMeta) ToMap() (acpsdk.Meta, error) {
+	return m.Normalize().sdkMeta()
+}
+
+func (m PromptMeta) sdkMeta() (acpsdk.Meta, error) {
+	fields := make(map[string]any, 5)
+	if m.Origin != nil {
+		fields["origin"] = m.Origin.DisplayOrigin()
 	}
-	normalized.Origin = normalized.Origin.DisplayOrigin()
-	encoded, err := json.Marshal(normalized)
-	if err != nil {
-		return nil, fmt.Errorf("acp: encode prompt metadata: %w", err)
+	if m.TurnSource != "" {
+		fields["turn_source"] = m.TurnSource
 	}
-	var decoded map[string]any
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		return nil, fmt.Errorf("acp: decode prompt metadata map: %w", err)
+	if m.Synthetic != nil {
+		fields["synthetic"] = m.Synthetic
 	}
-	return decoded, nil
+	if m.Judge != nil {
+		fields["judge"] = m.Judge
+	}
+	if m.System != nil {
+		fields["system"] = m.System
+	}
+	return acpsdk.NewMeta(fields)
 }
 
 // Validate ensures the metadata shape is internally consistent.
 func (m PromptMeta) Validate() error {
-	normalized := m.Normalize()
-	if normalized.System != nil {
-		if err := normalized.System.Validate(); err != nil {
+	return m.Normalize().validateNormalized()
+}
+
+func (m PromptMeta) validateNormalized() error {
+	if m.System != nil {
+		if err := m.System.Validate(); err != nil {
 			return err
 		}
 	}
-	if normalized.Judge != nil {
-		if err := normalized.Judge.Validate(); err != nil {
+	if m.Judge != nil {
+		if err := m.Judge.Validate(); err != nil {
 			return err
 		}
 	}
-	if normalized.Origin != nil {
-		if err := normalized.Origin.Validate(); err != nil {
+	if m.Origin != nil {
+		if err := m.Origin.Validate(); err != nil {
 			return err
 		}
-		if normalized.TurnSource == PromptTurnSourceSynthetic {
+		if m.TurnSource == PromptTurnSourceSynthetic {
 			return invalidPromptMetadata("acp: synthetic prompt cannot include origin")
 		}
 	}
-	switch normalized.TurnSource {
+	switch m.TurnSource {
 	case "", PromptTurnSourceUser:
-		if normalized.Synthetic != nil {
+		if m.Synthetic != nil {
 			return invalidPromptMetadata("acp: user prompt metadata cannot include synthetic fields")
 		}
 		return nil
 	case PromptTurnSourceSynthetic:
-		if normalized.Judge != nil {
+		if m.Judge != nil {
 			return invalidPromptMetadata("acp: synthetic prompt metadata cannot include judge fields")
 		}
-		if normalized.Synthetic == nil {
+		if m.Synthetic == nil {
 			return invalidPromptMetadata("acp: synthetic prompt metadata requires synthetic fields")
 		}
-		return normalized.Synthetic.Validate()
+		return m.Synthetic.Validate()
 	default:
-		return invalidPromptMetadata(fmt.Sprintf("acp: invalid prompt turn source %q", normalized.TurnSource))
+		return invalidPromptMetadata(fmt.Sprintf("acp: invalid prompt turn source %q", m.TurnSource))
 	}
 }
 

@@ -66,7 +66,10 @@ export function catalogReadAffected(
   )
     return false;
   if (labelCatalog) return true;
-  return !scope.workspace_ids?.length || scope.workspace_ids.includes(workspace);
+  return (
+    !scope.workspace_ids?.length ||
+    scope.workspace_ids.includes(workspace) !== (scope.workspace_match === "is_not")
+  );
 }
 
 /**

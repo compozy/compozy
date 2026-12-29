@@ -247,6 +247,44 @@ type ToolCallEventPayload struct {
 	ResultRedactionPaths []string          `json:"result_redaction_paths,omitempty"`
 }
 
+// ToolCardDetails is a daemon API value.
+type ToolCardDetails struct {
+	UpdatedSequence int64          `json:"updated_sequence,omitzero"`
+	Omitted         bool           `json:"omitted"`
+	Bytes           int            `json:"bytes"`
+	Outcome         string         `json:"outcome"`
+	InputShortened  []string       `json:"input_shortened,omitempty"`
+	Additions       *int           `json:"additions,omitempty"`
+	Deletions       *int           `json:"deletions,omitempty"`
+	Files           []ToolCardFile `json:"files,omitempty"`
+	Page            *ToolCardPage  `json:"page,omitempty"`
+	ExitCode        *int           `json:"exit_code,omitempty"`
+	TerminalID      string         `json:"terminal_id,omitempty"`
+	DurationMS      *float64       `json:"duration_ms,omitempty"`
+	Signal          string         `json:"signal,omitempty"`
+	StillRunning    *bool          `json:"still_running,omitempty"`
+	Error           string         `json:"error,omitempty"`
+	Images          []ToolImageRef `json:"images,omitempty"`
+	Expandable      bool           `json:"expandable"`
+}
+
+// ToolCardFile is a daemon API value.
+type ToolCardFile struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+// ToolCardPage is a daemon API value.
+type ToolCardPage struct {
+	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ArtifactID     string `json:"artifact_id,omitempty"`
+	Ephemeral      bool   `json:"ephemeral,omitzero"`
+	BrowserProfile string `json:"browser_profile,omitempty"`
+}
+
 // ToolContent is a daemon API value.
 type ToolContent struct {
 	Type     string                     `json:"type"`
@@ -286,6 +324,16 @@ type ToolDescriptorPayload struct {
 	SearchHints         []string              `json:"search_hints,omitempty"`
 }
 
+// ToolDetail is a daemon API value.
+type ToolDetail struct {
+	EntryID             string        `json:"entry_id"`
+	Epoch               int64         `json:"epoch"`
+	Generation          int64         `json:"generation"`
+	UpdatedSequence     int64         `json:"updated_sequence"`
+	PartUpdatedSequence int64         `json:"part_updated_sequence"`
+	Part                UIMessagePart `json:"part"`
+}
+
 // ToolErrorPayload is a daemon API value.
 type ToolErrorPayload struct {
 	InputSchema     json.RawMessage            `json:"input_schema,omitempty"`
@@ -308,6 +356,13 @@ type ToolErrorResponse struct {
 
 // ToolID is a daemon API value.
 type ToolID string
+
+// ToolImageRef is a daemon API value.
+type ToolImageRef struct {
+	MIME   string `json:"mime"`
+	Digest string `json:"digest"`
+	Bytes  int    `json:"bytes"`
+}
 
 // ToolInvokeMetadata is a daemon API value.
 type ToolInvokeMetadata struct {
@@ -387,62 +442,4 @@ type ToolResult struct {
 	Bytes      int64                      `json:"bytes"`
 	DurationMS int64                      `json:"duration_ms"`
 	Trust      ResultTrust                `json:"trust,omitempty"`
-}
-
-// ToolSearchRequest is a daemon API value.
-type ToolSearchRequest struct {
-	Offset      int    `json:"offset,omitzero"`
-	Query       string `json:"query"`
-	Limit       int    `json:"limit,omitzero"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-}
-
-// ToolSourceRefPayload is a daemon API value.
-type ToolSourceRefPayload struct {
-	Kind            SourceKind `json:"kind"`
-	Owner           string     `json:"owner"`
-	RawServerName   string     `json:"raw_server_name,omitempty"`
-	RawToolName     string     `json:"raw_tool_name,omitempty"`
-	ResourceID      string     `json:"resource_id,omitempty"`
-	ResourceVersion string     `json:"resource_version,omitempty"`
-	WorkspaceID     string     `json:"workspace_id,omitempty"`
-	Scope           string     `json:"scope,omitempty"`
-}
-
-// ToolsErrorCode is a daemon API value.
-type ToolsErrorCode string
-
-// ToolsResponse is a daemon API value.
-type ToolsResponse struct {
-	Tools      []ToolPayload `json:"tools"`
-	Offset     int           `json:"offset,omitzero"`
-	Count      int           `json:"count"`
-	Total      int           `json:"total"`
-	NextOffset int           `json:"next_offset,omitzero"`
-	HasMore    bool          `json:"has_more"`
-}
-
-// ToolsetID is a daemon API value.
-type ToolsetID string
-
-// ToolsetPayload is a daemon API value.
-type ToolsetPayload struct {
-	ID            ToolsetID    `json:"id"`
-	Tools         []string     `json:"tools,omitempty"`
-	Toolsets      []ToolsetID  `json:"toolsets,omitempty"`
-	ExpandedTools []ToolID     `json:"expanded_tools,omitempty"`
-	Status        string       `json:"status"`
-	ReasonCodes   []ReasonCode `json:"reason_codes,omitempty"`
-}
-
-// ToolsetResponse is a daemon API value.
-type ToolsetResponse struct {
-	Toolset ToolsetPayload `json:"toolset"`
-}
-
-// ToolsetsResponse is a daemon API value.
-type ToolsetsResponse struct {
-	Toolsets []ToolsetPayload `json:"toolsets"`
 }

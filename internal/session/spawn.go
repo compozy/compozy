@@ -76,6 +76,9 @@ type SpawnOpts struct {
 	// resolvedParentAuthority carries a parent ceiling already computed by the caller
 	// (such as subagent delegation) so prepareSpawn does not recompute it.
 	resolvedParentAuthority *store.SessionPermissionPolicy
+	// Only a reserved delegation can outlive the turn that requested it.
+	queuedGrant          *subagentStartGrant
+	subagentSlotReserved bool
 }
 
 const workspacePathsPermission = "workspace_paths"
@@ -227,7 +230,7 @@ func (m *Manager) prepareSpawnWithPolicies(
 			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 		}
 	}
-	if err := ValidatePermissionSubset(parentPolicy, childPolicy); err != nil {
+	if err := normalized.validateSpawnAuthority(parentPolicy, childPolicy); err != nil {
 		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 	}
 
@@ -251,7 +254,7 @@ func (m *Manager) prepareSpawnWithPolicies(
 		if err != nil {
 			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 		}
-		if err := ValidatePermissionSubset(parentPolicy, childPolicy); err != nil {
+		if err := normalized.validateSpawnAuthority(parentPolicy, childPolicy); err != nil {
 			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 		}
 	}
@@ -422,9 +425,13 @@ func (m *Manager) spawnLineage(
 	parentLineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
 	if opts.SpawnRole == store.SubagentSpawnRole {
 		return store.NormalizeSessionLineage("", &store.SessionLineage{
-			ParentSessionID: parent.ID, RootSessionID: parentLineage.RootSessionID,
-			SpawnDepth: parentLineage.SpawnDepth + 1, SpawnRole: opts.SpawnRole,
-			AutoStopOnParent: true, NotifyCreator: false, PermissionPolicy: opts.PermissionPolicy,
+			ParentSessionID:  parent.ID,
+			RootSessionID:    parentLineage.RootSessionID,
+			SpawnDepth:       parentLineage.SpawnDepth + 1,
+			SpawnRole:        opts.SpawnRole,
+			AutoStopOnParent: true,
+			NotifyCreator:    false,
+			PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
 		}), nil
 	}
 	budget := m.effectiveSpawnBudget(parentLineage.SpawnBudget)
@@ -475,6 +482,6 @@ func (m *Manager) spawnLineage(
 		AutoStopOnParent: opts.AutoStopOnParent,
 		NotifyCreator:    opts.NotifyCreator,
 		SpawnBudget:      budget,
-		PermissionPolicy: opts.PermissionPolicy,
+		PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
 	}), nil
 }

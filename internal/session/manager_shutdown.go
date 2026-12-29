@@ -12,11 +12,17 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	defer m.bindMessageReceipts(nil)
+	m.catalogWorker.stop()
+	var shutdownErr error
+	if watches, ok := m.hostedMCP.(interface{ StopHostedWatches(context.Context) error }); ok {
+		if err := watches.StopHostedWatches(ctx); err != nil {
+			shutdownErr = fmt.Errorf("session: stop hosted MCP watches: %w", err)
+		}
+	}
 	m.stopProviderAuthRecovery()
 	m.closeProviderLimits()
 	m.stopAttentionReconciliation()
 	m.deletedSessions.stop()
-	var shutdownErr error
 	if err := m.shutdownHistoryCleanup(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down history cleanup: %w", err))
 	}

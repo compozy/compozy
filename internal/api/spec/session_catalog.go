@@ -20,6 +20,8 @@ const (
 func sessionCatalogOperations() []OperationSpec {
 	return append(sessionLabelOperations(), []OperationSpec{
 		sessionCatalogListOperation(),
+		sessionRowsOperation(false),
+		sessionRowsOperation(true),
 		sessionCatalogFacetsOperation(),
 		sessionCatalogStreamOperation(),
 		sessionMessagesOperation(),

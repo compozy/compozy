@@ -1,4 +1,4 @@
-// Package sse provides shared server-sent event decoding helpers.
+// Package sse provides shared server-sent event decoding and frame pacing.
 package sse
 
 import (

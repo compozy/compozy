@@ -65,7 +65,7 @@ func (s *workspaceAccessModeSource) SessionFacts(
 	}
 	var policy store.SessionPermissionPolicy
 	if info.Lineage != nil {
-		policy = info.Lineage.PermissionPolicy
+		policy = info.Lineage.PermissionPolicy.Thaw()
 	}
 	return workspaceaccess.SessionFacts{
 		Confined:        policy.WorkspacePathsMode == store.PermissionList,

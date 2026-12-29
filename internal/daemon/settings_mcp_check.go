@@ -54,12 +54,12 @@ func (s *settingsRuntimeSurface) checkPublishedMCPRuntime(
 	result, err := provider.CheckMCPSource(
 		ctx,
 		source,
-		func(ctx context.Context) ([]toolspkg.MCPToolDescriptor, error) {
+		func(ctx context.Context) (toolspkg.MCPToolListing, error) {
 			probeCtx, cancel := context.WithTimeout(ctx, s.mcpStatusTimeoutOrDefault())
 			defer cancel()
 			probed = true
 			discovery, probeErr = executor.DiscoverTools(probeCtx, source)
-			return discovery.Descriptors, probeErr
+			return discovery.Listing(), probeErr
 		},
 	)
 	if err != nil {

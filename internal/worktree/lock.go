@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+
+	"golang.org/x/sync/semaphore"
 )
 
 type repositoryLock struct {
 	token   chan struct{}
 	refs    int
 	waiters int
+	queued  map[string]struct{}
 }
 
 type RepositoryLocks struct {
@@ -48,6 +51,60 @@ func (l *RepositoryLocks) Acquire(ctx context.Context, commonDir string) (func()
 		entry.token <- struct{}{}
 		l.release(key, entry)
 	}), nil
+}
+
+// waitForCheckout requires the caller to hold the canonical repository lock.
+// Keep its reference until the caller finishes, including cancellation cleanup.
+// Neither resource is held while waiting for the other.
+func (l *RepositoryLocks) waitForCheckout(ctx context.Context, commonDir, key string, slots *semaphore.Weighted) error {
+	l.mu.Lock()
+	entry := l.entries[commonDir]
+	l.mu.Unlock()
+	if entry == nil {
+		return ErrOperationInProgress
+	}
+	// Only the current token holder reads and writes queued.
+	if entry.queued == nil {
+		entry.queued = make(map[string]struct{})
+	}
+	entry.queued[key] = struct{}{}
+	defer delete(entry.queued, key)
+	for {
+		entry.token <- struct{}{}
+		err := slots.Acquire(ctx, 1)
+		if err == nil {
+			select {
+			case <-entry.token:
+				return nil
+			default:
+				slots.Release(1)
+			}
+		}
+		// Resume the existing mutation even when new waiters cannot enter.
+		<-entry.token
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if slots.TryAcquire(1) {
+			return nil
+		}
+	}
+}
+
+// checkoutQueued distinguishes a suspended creation from an interrupted one.
+// The caller holds the repository token.
+func (l *RepositoryLocks) checkoutQueued(commonDir string, item Worktree) bool {
+	l.mu.Lock()
+	entry := l.entries[commonDir]
+	l.mu.Unlock()
+	if entry == nil {
+		return false
+	}
+	_, queued := entry.queued[createOperationKey(item.WorkspaceID, item.ID)]
+	return queued
 }
 
 func (l *RepositoryLocks) reserve(key string) (*repositoryLock, bool, error) {

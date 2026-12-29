@@ -43,7 +43,7 @@ export function togetherSortKey(
     rank: sort === "attention" ? attentionRank(row.session, locale) : 0,
     created: sort === "created" ? parseTimestampNanos(row.session.created_at) : 0n,
     title: sort === "name" ? getSessionDisplayTitle(row.session, undefined, locale) : "",
-    updated: parseTimestampNanos(row.session.updated_at),
+    updated: parseTimestampNanos(row.session.catalogOrder?.updatedAt ?? row.session.updated_at),
     computerId: row.computerId,
     sessionId: row.session.id,
   };

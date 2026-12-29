@@ -276,12 +276,13 @@ func TestPromptMetaToMap(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ToMap() error = %v", err)
 		}
-		if metaMap["turn_source"] != PromptTurnSourceSynthetic {
-			t.Fatalf("ToMap() turn_source = %#v", metaMap["turn_source"])
+		var source string
+		if err := metaMap.Get("turn_source", &source); err != nil || source != PromptTurnSourceSynthetic {
+			t.Fatalf("ToMap() turn_source = %q, error = %v", source, err)
 		}
-		synthetic, ok := metaMap["synthetic"].(map[string]any)
-		if !ok || synthetic["reason"] != "wake" {
-			t.Fatalf("ToMap() synthetic = %#v", metaMap["synthetic"])
+		var synthetic map[string]any
+		if err := metaMap.Get("synthetic", &synthetic); err != nil || synthetic["reason"] != "wake" {
+			t.Fatalf("ToMap() synthetic = %#v, error = %v", synthetic, err)
 		}
 	})
 

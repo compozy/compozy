@@ -1959,6 +1959,24 @@ func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send the installed projection digest for a list refresh", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), httpClient: &http.Client{
+			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				query := req.URL.Query()
+				if req.URL.Path != "/api/internal/hosted-mcp/projection" || query.Get("bind_id") != "bind-current" ||
+					query.Get("installed_digest") != "current" || query.Has("stream_snapshot") {
+					t.Fatalf("unexpected projection request: %s", req.URL)
+				}
+				return newHTTPResponse(http.StatusOK, `{"digest":"current"}`), nil
+			}),
+		}}
+		response, err := client.RefreshHostedMCPProjection(t.Context(), "bind-current", "current")
+		if err != nil || response.Digest != "current" || response.Tools != nil {
+			t.Fatalf("refresh=%+v, %v", response, err)
+		}
+	})
+
 	t.Run("Should fetch a complete large catalog after a projection notification", func(t *testing.T) {
 		t.Parallel()
 		projection := mcppkg.HostedProjectionResponse{

@@ -27,16 +27,19 @@ export interface SessionComposerProcessesProps {
  * keep running.
  */
 export function SessionComposerProcesses({ session }: SessionComposerProcessesProps) {
-  const locale = useLocale();
-
-  const [open, setOpen] = useState(false);
   const count = sessionRunningProcesses(session);
-  // The control unmounts at zero without reporting a close, so the read follows the count too.
+  if (count === 0) return null;
+  return <RunningProcesses key={session.id} session={session} count={count} />;
+}
+
+function RunningProcesses({ session, count }: SessionComposerProcessesProps & { count: number }) {
+  const locale = useLocale();
+  const [open, setOpen] = useState(false);
   const model = useSessionProcesses(
     session.workspace_id ?? "",
     session.id,
     session.profile_name,
-    open && count > 0
+    open
   );
   const stop = (request: SessionProcessStopRequest) => {
     // One stop at a time; the popover locks every Stop while one is in flight.

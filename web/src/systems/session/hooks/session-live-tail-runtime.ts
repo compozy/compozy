@@ -12,8 +12,9 @@ import {
 } from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { buildSessionStreamUrl, fetchSessionTranscript } from "../adapters/session-api";
+import type { ComputerId } from "@/lib/computer-scope";
+import { readTranscriptTail } from "../lib/session-tool-details";
+import { buildSessionStreamUrl } from "../adapters/session-api";
 import { normalizeTranscriptEntries } from "../lib/message-schemas";
 import { sessionKeys } from "../lib/query-keys";
 import {
@@ -68,6 +69,7 @@ import {
 } from "./session-stream-source";
 
 interface CreateSessionLiveTailRuntimeOptions {
+  referenceTools?: boolean;
   computerId?: ComputerId;
   eventSourceFactory: SessionStreamEventSourceFactory;
   queryClient: QueryClient;
@@ -84,12 +86,6 @@ interface CreateSessionLiveTailRuntimeOptions {
 
 /** The catalog-stream wake's own throttle: the drawer's board rereads no more often than it. */
 export const SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS = 5_000;
-
-function normalizeEntries(
-  entries: TranscriptSnapshotPayload["entries"] | TranscriptDeltaPayload["entries"]
-): Promise<NormalizedSessionTranscriptEntry[]> {
-  return normalizeTranscriptEntries(entries);
-}
 
 interface NormalizedFrames {
   /** Normalized entries for the in-order prefix of frames that normalized. */
@@ -125,7 +121,7 @@ async function normalizeFrames(frames: readonly SessionLiveTailFrame[]): Promise
     const entries: NormalizedSessionTranscriptEntry[][] = [];
     for (const frame of frames) {
       try {
-        entries.push(await normalizeEntries(frame.payload.entries));
+        entries.push(await normalizeTranscriptEntries(frame.payload.entries));
       } catch (error) {
         return { entries, failure: { error, index: entries.length } };
       }
@@ -141,6 +137,7 @@ function reportInvalidationFailure(surface: string, error: unknown): void {
 export function createSessionLiveTailRuntime({
   computerId,
   eventSourceFactory,
+  referenceTools,
   queryClient,
   sessionId,
   workspaceId,
@@ -180,9 +177,13 @@ export function createSessionLiveTailRuntime({
   };
 
   const refreshTranscript = async (signal: AbortSignal): Promise<void> => {
-    const response = isRemoteComputerId(computerId)
-      ? await fetchSessionTranscript(workspaceId, sessionId, {}, signal, computerId)
-      : await fetchSessionTranscript(workspaceId, sessionId, {}, signal);
+    const response = await readTranscriptTail(
+      queryClient,
+      workspaceId,
+      sessionId,
+      signal,
+      computerId
+    );
     if (signal.aborted) return;
     const tail = transcriptPageFromResponse(response);
     queryClient.setQueryData<SessionTranscriptData>(transcriptQueryKey, existing =>
@@ -308,8 +309,9 @@ export function createSessionLiveTailRuntime({
   const openStream = (handlers: SessionLiveTailStreamHandlers) => {
     updateSubagentRoster(markSubagentRosterStale);
     const streamCursor = transcriptStreamCursor(readTranscript());
+    const mode = referenceTools ? { tool_details: "reference" as const } : {};
     const source = eventSourceFactory(
-      buildSessionStreamUrl(workspaceId, sessionId, streamCursor, computerId)
+      buildSessionStreamUrl(workspaceId, sessionId, streamCursor, computerId, mode)
     );
     recordSessionDebugEvent(SESSION_DEBUG_EVENTS.sseOpen, {
       cursor: streamCursor.afterSequence ?? 0,

@@ -121,7 +121,7 @@ func (r *nativeToolPolicyResolver) planMCPAuthority(ctx context.Context, id stri
 		}
 	}
 	lineage := store.NormalizeSessionLineage(id, info.Lineage)
-	policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+	policy := lineage.PermissionPolicy.WithIntent(lineage.Kind, string(info.Type)).Thaw()
 	policy.MCPServers = store.BoundMCPServers(policy, base.names)
 	root := lineage.Kind != store.LineageKindSpawn &&
 		info.Type != session.SessionTypeSpawned && info.Type != session.SessionTypeCoordinator

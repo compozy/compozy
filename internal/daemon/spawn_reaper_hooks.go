@@ -59,7 +59,7 @@ func (r *spawnReaper) spawnLifecyclePayload(
 		SpawnRole:        lineage.SpawnRole,
 		TTLSeconds:       lineage.SpawnBudget.TTLSeconds,
 		AutoStopOnParent: lineage.AutoStopOnParent,
-		ChildPermissions: spawnReaperPermissionSet(lineage.PermissionPolicy),
+		ChildPermissions: spawnReaperPermissionSet(lineage.PermissionPolicy.Thaw()),
 		StopReason:       candidate.reason,
 		ReapReason:       candidate.reason,
 	}
@@ -81,7 +81,7 @@ func (r *spawnReaper) spawnLifecyclePayload(
 			payload.ParentSoulDigest = candidate.parent.SoulDigest
 		}
 		if candidate.parent.Lineage != nil {
-			payload.ParentPermissions = spawnReaperPermissionSet(candidate.parent.Lineage.PermissionPolicy)
+			payload.ParentPermissions = spawnReaperPermissionSet(candidate.parent.Lineage.PermissionPolicy.Thaw())
 		}
 	}
 	if reapErr != nil {

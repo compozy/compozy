@@ -61,7 +61,7 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Accept == nil || response.Accept.Action != elicitationOutcomeAccept {
 			t.Fatalf("response = %+v, want accept", response)
 		}
@@ -95,7 +95,7 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Accept == nil {
 			t.Fatalf("response = %+v, want accept", response)
 		}
@@ -119,8 +119,8 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["question_0"] != "Sync now" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["question_0"]) != "Sync now" {
 			t.Fatalf("response = %+v, want the chosen answer delivered despite callback failure", response)
 		}
 	})

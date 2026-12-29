@@ -32,6 +32,9 @@ func TestToolsConfigDefaults(t *testing.T) {
 		if got, want := cfg.Tools.HostedMCP.BindNonceTTLSeconds, DefaultHostedMCPBindNonceTTLSeconds; got != want {
 			t.Fatalf("DefaultWithHome() Tools.HostedMCP.BindNonceTTLSeconds = %d, want %d", got, want)
 		}
+		if got := cfg.Tools.HostedMCP.SchemaMaxBytes; got != 5000 {
+			t.Fatalf("default schema limit = %d, want 5000", got)
+		}
 		if got := cfg.Tools.HostedMCP.ToolListThreshold; got != 0 {
 			t.Fatalf("default tool list threshold = %d, want disabled (0)", got)
 		}
@@ -139,6 +142,16 @@ func TestToolsConfigValidation(t *testing.T) {
 				cfg.Tools.HostedMCP.BindNonceTTLSeconds = MaxHostedMCPBindNonceTTLSeconds + 1
 			},
 			wantErr: "tools.hosted_mcp.bind_nonce_ttl_seconds",
+		},
+		{
+			name:    "Should reject a small schema limit",
+			mutate:  func(cfg *Config) { cfg.Tools.HostedMCP.SchemaMaxBytes = 10 },
+			wantErr: "tools.hosted_mcp.schema_max_bytes must be 0 or between 1000 and 1000000, got 10",
+		},
+		{
+			name:    "Should reject an excessive schema limit",
+			mutate:  func(cfg *Config) { cfg.Tools.HostedMCP.SchemaMaxBytes = 1000001 },
+			wantErr: "tools.hosted_mcp.schema_max_bytes must be 0 or between 1000 and 1000000, got 1000001",
 		},
 		{
 			name: "Should reject negative hosted MCP tool list threshold",
@@ -309,12 +322,15 @@ trusted_sources = ["mcp:github", "extension:linear"]
 		cfg := defaultTestConfig(t)
 		cfg.Tools.HostedMCP.ToolListThreshold = 40
 		overlay := filepath.Join(t.TempDir(), "overlay.toml")
-		writeFile(t, overlay, "[tools.hosted_mcp]\ntool_list_threshold = 0\n")
+		writeFile(t, overlay, "[tools.hosted_mcp]\ntool_list_threshold = 0\nschema_max_bytes = 0\n")
 		if err := ApplyConfigOverlayFile(overlay, &cfg); err != nil {
 			t.Fatal(err)
 		}
 		if got := cfg.Tools.HostedMCP.ToolListThreshold; got != 0 {
 			t.Fatalf("overlaid tool list threshold = %d, want 0", got)
+		}
+		if got := cfg.Tools.HostedMCP.SchemaMaxBytes; got != 0 {
+			t.Fatalf("overlaid schema limit = %d, want 0", got)
 		}
 	})
 }

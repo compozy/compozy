@@ -35,14 +35,27 @@ func registerMainSession(
 	policy store.SessionPermissionPolicy,
 ) error {
 	info := &store.SessionInfo{
-		ID: story.MainID, ProfileID: store.DefaultProfileID, InstanceID: instanceID,
-		Name: story.MainName, AgentName: story.Agent, Provider: story.Provider, Model: story.Model,
+		ID:              story.MainID,
+		ProfileID:       store.DefaultProfileID,
+		InstanceID:      instanceID,
+		Name:            story.MainName,
+		AgentName:       story.Agent,
+		Provider:        story.Provider,
+		Model:           story.Model,
 		ReasoningEffort: sessionEffort(sessionStory{Model: story.Model}),
-		WorkspaceID:     record.ID, SessionType: string(session.SessionTypeUser),
-		State: string(session.StateStopped), RuntimeStatus: store.SessionRuntimeUnbound,
-		StopReason: store.StopShutdown, CreatedAt: story.CreatedAt, UpdatedAt: story.CreatedAt,
-		InitiatorKind: initiatorDaemon, InitiatorID: instanceID,
-		Lineage: &store.SessionLineage{RootSessionID: story.MainID, PermissionPolicy: policy},
+		WorkspaceID:     record.ID,
+		SessionType:     string(session.SessionTypeUser),
+		State:           string(session.StateStopped),
+		RuntimeStatus:   store.SessionRuntimeUnbound,
+		StopReason:      store.StopShutdown,
+		CreatedAt:       story.CreatedAt,
+		UpdatedAt:       story.CreatedAt,
+		InitiatorKind:   initiatorDaemon,
+		InitiatorID:     instanceID,
+		Lineage: &store.SessionLineage{
+			RootSessionID:    story.MainID,
+			PermissionPolicy: store.FreezePermissionPolicy(policy),
+		},
 	}
 	if _, err := db.RegisterInstanceSession(ctx, info, instanceID, nil); err != nil {
 		return fmt.Errorf("demo seed: register main session for %q: %w", story.Agent, err)
@@ -53,14 +66,26 @@ func registerMainSession(
 func writeMainSessionMeta(dir string, record workspaceRecord, run *instanceRun, updatedAt time.Time) error {
 	story := run.story
 	meta := store.SessionMeta{
-		ID: story.MainID, Name: story.MainName, AgentName: story.Agent, Provider: story.Provider,
-		ProfileID: store.DefaultProfileID, Model: story.Model, WorkspaceID: record.ID,
+		ID:              story.MainID,
+		Name:            story.MainName,
+		AgentName:       story.Agent,
+		Provider:        story.Provider,
+		ProfileID:       store.DefaultProfileID,
+		Model:           story.Model,
+		WorkspaceID:     record.ID,
 		ReasoningEffort: sessionEffort(sessionStory{Model: story.Model}),
-		SessionType:     string(session.SessionTypeUser), State: string(session.StateStopped),
-		RuntimeStatus: store.SessionRuntimeUnbound, StopReason: new(store.StopShutdown),
-		CreatedAt: story.CreatedAt, UpdatedAt: updatedAt,
-		InitiatorKind: initiatorDaemon, InitiatorID: run.instance.ID,
-		Lineage: &store.SessionLineage{RootSessionID: story.MainID, PermissionPolicy: run.policy},
+		SessionType:     string(session.SessionTypeUser),
+		State:           string(session.StateStopped),
+		RuntimeStatus:   store.SessionRuntimeUnbound,
+		StopReason:      new(store.StopShutdown),
+		CreatedAt:       story.CreatedAt,
+		UpdatedAt:       updatedAt,
+		InitiatorKind:   initiatorDaemon,
+		InitiatorID:     run.instance.ID,
+		Lineage: &store.SessionLineage{
+			RootSessionID:    story.MainID,
+			PermissionPolicy: store.FreezePermissionPolicy(run.policy),
+		},
 	}
 	meta.SetCWD(record.RootDir)
 	meta.SetEffectivePermissions(run.agent.Permissions)

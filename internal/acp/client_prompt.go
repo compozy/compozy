@@ -86,8 +86,20 @@ func (d *Driver) runPrompt(ctx context.Context, proc *AgentProcess, active *acti
 	proc.emitPromptEvent(doneEvent)
 }
 
+// Prompt and steer only need scalar capabilities. Keep the model catalog on the process.
+func (p *AgentProcess) promptCaps() Caps {
+	p.capsMu.RLock()
+	defer p.capsMu.RUnlock()
+	return Caps{
+		SteerCapability:       p.caps.SteerCapability,
+		PromptImage:           p.caps.PromptImage,
+		PromptAudio:           p.caps.PromptAudio,
+		PromptEmbeddedContext: p.caps.PromptEmbeddedContext,
+	}
+}
+
 func buildWirePromptRequest(proc *AgentProcess, req PromptRequest) (acpsdk.PromptRequest, DeliveryManifest, error) {
-	attachmentBlocks, err := attachmentContentBlocks(req.Attachments, proc.CapsSnapshot())
+	attachmentBlocks, err := attachmentContentBlocks(req.Attachments, proc.promptCaps())
 	if err != nil {
 		return acpsdk.PromptRequest{}, DeliveryManifest{}, err
 	}
@@ -100,7 +112,11 @@ func buildWirePromptRequest(proc *AgentProcess, req PromptRequest) (acpsdk.Promp
 	mentionBlocks := mentionContentBlocks(req)
 	prompt := make([]acpsdk.ContentBlock, 0, 1+len(mentionBlocks)+len(attachmentBlocks))
 	if promptText != "" {
-		prompt = append(prompt, textBlockWithPromptCacheControl(promptText, proc.promptCacheControl))
+		block, err := textBlockWithPromptCacheControl(promptText, proc.promptCacheControl)
+		if err != nil {
+			return acpsdk.PromptRequest{}, DeliveryManifest{}, err
+		}
+		prompt = append(prompt, block)
 	}
 	// Business Rule 12: prompt text, session references, resource links, attachments.
 	prompt = append(prompt, mentionBlocks...)
@@ -118,15 +134,14 @@ func buildWirePromptRequest(proc *AgentProcess, req PromptRequest) (acpsdk.Promp
 			PromptDelivery: string(promptDelivery),
 		}
 	}
-	if !meta.IsZero() {
-		if err := meta.Validate(); err != nil {
+	if meta != (PromptMeta{}) {
+		if err := meta.validateNormalized(); err != nil {
 			return acpsdk.PromptRequest{}, DeliveryManifest{}, err
 		}
-		metaMap, err := meta.ToMap()
+		promptRequest.Meta, err = meta.sdkMeta()
 		if err != nil {
 			return acpsdk.PromptRequest{}, DeliveryManifest{}, err
 		}
-		promptRequest.Meta = metaMap
 	}
 	manifest := promptDeliveryManifest(req, spans, attachmentBlocks, startup, promptDelivery)
 	return promptRequest, manifest, nil

@@ -392,8 +392,8 @@ wait. An absent key or `0` sets no limit. An agent counts from its start until t
 an idle session does not count. At the limit:
 
 - New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
-- `compozy__session_spawn` and `compozy__subagent_delegate` wait up to 20 seconds. Then they fail with
-  `agent_limit_reached`. The caller also counts. Wait until an agent ends its turn, then retry.
+- `compozy__session_spawn` waits up to 20 seconds. Then it fails with `agent_limit_reached`. The caller also counts.
+- `compozy__subagent_delegate` queues the request until capacity returns. Use async mode so the parent can release its slot.
 - The scheduled check of an always-on agent stays due.
 - A session that the user starts goes through, and the daemon log gets `session.start.over_agent_limit`.
 
@@ -547,6 +547,8 @@ manual automation runs are never delayed. Read the live state from the `runtime.
 `compozy doctor -o json` (`pressured`, `normalized_load`, `waiting`, `deferred_total`). All three keys
 are restart-required.
 
+See [subagent admission](runtime-operations-subagents.md#subagent-admission) for queue limits and CPU pressure.
+
 ## Stdio MCP Server Processes
 
 The daemon keeps one stdio MCP server process per MCP target and launch definition, shared by tool
@@ -602,6 +604,8 @@ profile config only (workspace layers are rejected), applies live, and defaults 
   `defaults.provider` first. Re-enabling removes the key and an emptied `[providers.<id>]` block.
 
 ## Runtime MCP Switch And External Tool Policy
+
+See [listed schemas](native-tools-discovery.md#listed-schemas) for `tools.hosted_mcp.schema_max_bytes`.
 
 `[tools.hosted_mcp].tool_list_threshold` is experimental and read at daemon startup. The default
 `0` keeps the full MCP listing. Set a positive count to defer tools from external servers above

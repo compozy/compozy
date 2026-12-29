@@ -27,6 +27,10 @@ func (r *RuntimeRegistry) dispatch(
 	scope Scope,
 	req CallRequest,
 ) (result ToolResult, callErr error) {
+	ctx, callErr = r.ensureLiveCatalog(ctx, scope, req.ToolID)
+	if callErr != nil {
+		return ToolResult{}, callErr
+	}
 	ctx, _ = withCallScopeAccess(ctx)
 	handlerCtx := ctx
 	ctx = r.ReadContext(EnsureProjectionListings(ctx))

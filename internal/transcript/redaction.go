@@ -74,7 +74,7 @@ func RedactAgentEvent(event acp.AgentEvent) acp.AgentEvent {
 	redacted.Usage = redactTokenUsage(event.Usage)
 	redacted.Compaction = redactCompactionObservation(event.Compaction)
 	redacted = redacted.WithNativeTask(redactNativeTaskObservation(event.NativeTask()))
-	redacted.Raw = redactRawMessage(event.Raw)
+	redacted.Raw = redactToolEventRaw(event.Type, event.Raw)
 	return redacted
 }
 
@@ -115,7 +115,7 @@ func redactCanonicalPayload(payload *canonicalEventPayload) {
 	payload.Runtime = redactRuntimeActivity(payload.Runtime)
 	payload.Delivery = redactDeliveryManifest(payload.Delivery)
 	payload.Usage = redactTokenUsage(payload.Usage)
-	payload.Raw = redactRawMessage(payload.Raw)
+	payload.Raw = redactToolEventRaw(payload.Type, payload.Raw)
 }
 
 func redactEventAttachments(attachments []acp.EventAttachment) []acp.EventAttachment {
@@ -163,7 +163,7 @@ func redactTranscriptToolResult(result *ToolResult) *ToolResult {
 	redacted.Content = redactDisplayString(redacted.Content)
 	redacted.StructuredPatch = redactRawMessage(redacted.StructuredPatch)
 	redacted.Error = redactDisplayString(redacted.Error)
-	redacted.RawOutput = redactRawMessage(redacted.RawOutput)
+	redacted.RawOutput = redactJSONWithImages(redacted.RawOutput, DecodeDeclaredToolImage)
 	return &redacted
 }
 
@@ -218,11 +218,22 @@ func redactRuntimeActivity(activity *acp.RuntimeActivity) *acp.RuntimeActivity {
 	return redacted
 }
 
+func redactToolEventRaw(kind string, raw json.RawMessage) json.RawMessage {
+	if kind == acp.EventTypeToolResult || kind == acp.EventTypeToolCall {
+		return redactJSONWithImages(raw, DecodeDeclaredToolImage)
+	}
+	return redactRawMessage(raw)
+}
+
 func redactRawMessage(raw json.RawMessage) json.RawMessage {
+	return redactJSONWithImages(raw, nil)
+}
+
+func redactJSONWithImages(raw json.RawMessage, decodeImage redactpkg.ImageDecoder) json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
-	if result, err := redactpkg.DisplayJSON(raw); err == nil {
+	if result, err := redactpkg.DisplayJSONWithImages(raw, decodeImage); err == nil {
 		return result
 	}
 	redacted := diagnostics.Redact(string(raw))

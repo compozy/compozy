@@ -95,6 +95,34 @@ func (s *Service) commonDir(ctx context.Context, root string) (string, error) {
 	return fileutil.CanonicalExistingDirectory(strings.TrimSpace(string(stdout)))
 }
 
+// worktreeAdminRoot resolves the admin root below the canonical common directory.
+// Git can remove the last entry and its parent. A dangling link is not an absent root.
+func worktreeAdminRoot(commonDir string) (string, error) {
+	path := filepath.Join(commonDir, "worktrees")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return path, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("worktree: inspect Git admin root: %w", err)
+	}
+	if info.IsDir() {
+		return path, nil
+	}
+	root, err := fileutil.CanonicalExistingDirectoryExact(path)
+	if err != nil {
+		return "", fmt.Errorf("worktree: resolve Git admin root: %w", err)
+	}
+	contained, err := fileutil.PathWithinRoot(commonDir, root)
+	if err != nil || !contained || root == commonDir {
+		return "", fmt.Errorf(
+			"worktree: Git admin root must stay below the common directory: %w",
+			fileutil.ErrPathOutsideRoot,
+		)
+	}
+	return root, nil
+}
+
 func (s *Service) resolveGitDir(ctx context.Context, root string) (string, error) {
 	stdout, stderr, err := s.runner.Run(ctx, root, "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {

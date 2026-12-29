@@ -2944,6 +2944,13 @@ func (daemonSessionStopACPAgent) CloseSession(
 	return acpsdk.CloseSessionResponse{}, nil
 }
 
+func (daemonSessionStopACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
+}
+
 func (daemonSessionStopACPAgent) ListSessions(
 	context.Context,
 	acpsdk.ListSessionsRequest,
@@ -3379,7 +3386,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 				}
 			}
 			db := d.registry.(*globaldb.GlobalDB)
-			policy := main.Info().Lineage.PermissionPolicy
+			policy := main.Info().Lineage.PermissionPolicy.Thaw()
 			policy.MaterializedTools, policy.MaterializedMCPServers = false, false
 			ceiling, err := json.Marshal(policy)
 			if err != nil {
@@ -3425,7 +3432,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 					t.Fatalf("idle main prompt: %+v", event)
 				}
 			}
-			idlePolicy := idle.Info().Lineage.PermissionPolicy
+			idlePolicy := idle.Info().Lineage.PermissionPolicy.Thaw()
 			idlePolicy.MaterializedTools, idlePolicy.MaterializedMCPServers = false, false
 			idleCeiling, err := json.Marshal(idlePolicy)
 			if err != nil {

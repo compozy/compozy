@@ -18,9 +18,7 @@ import (
 
 const (
 	sessionSQLiteStmtCacheLimit = 64
-	// sessionSQLiteCacheKB holds the pages that the file mapping cannot serve: WAL frames and
-	// the pages of an open write transaction. A private page costs about twice its size in the
-	// SQLite allocator, and the allocator keeps its high-water mark for the life of the process.
+	// sessionSQLiteCacheKB holds the pages that the file mapping cannot serve: WAL frames and active writes.
 	sessionSQLiteCacheKB = -1024
 )
 

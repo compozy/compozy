@@ -32,6 +32,15 @@
   Both site locales cover the changed behavior. See `.release-notes/agent-reach.md` and `docs/qa/scenarios/ET-web-sessions-map.md`.
   CI owns automated evidence. No manual walk for this change.
 
+## ACP scheduling, schema 1.39.1 and daemon performance — 2026-12-29
+
+- **Native tools.** A queued `compozy__subagent_delegate` can return before child creation. The delegation ID remains stable. Terminal starts can wait under CPU pressure.
+- **Extension and configuration.** Hosted tools retain the same authorization, hooks and UDS service. The wrapper flag is optional. The live key `tools.hosted_mcp.schema_max_bytes` controls listed schemas. Calls still use full validation.
+- **Isolation.** Recheck the parent, runtime generation, workspace, profile, worktree and permission ceiling at admission. Revoke each hosted binding separately.
+- **Data and public contracts.** Existing SQLite rows remain readable. Add scoped session rows and tool detail reads over HTTP and UDS. Inline details remain the default. Extend doctor evidence and tool information.
+- **Web and documentation.** The app reconciles visible rows and requests large tool results on demand. Both site locales and the official skill describe the behavior and settings.
+- **QA.** Cover hosted MCP, adapter startup, delegation, terminal limits, checkpoint recovery, worktrees, host pressure, ACP bursts and usage. Exercise list, board, transcript, search, memory and process journeys. See [ACP performance](../performance/acp-harness.md) and [daemon performance](../performance/daemon-performance.md).
+
 ## Spec delivery through Swarm (spec `spec-cycle-on-swarm`) — 2026-12-28
 
 - **Delivery.** The spec conductor leads one Swarm. Each ready slice has a separate checkout. Reviewers share integration. Git trailers identify integrated slices after interruption.

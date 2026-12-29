@@ -181,7 +181,7 @@ func (m *Manager) resolveRebuildReplayContext(
 		}
 		options.historyAvailable = resolved.SessionMCP && m.hostedMCP != nil &&
 			slices.Contains(tools, toolspkg.ToolIDSessionHistory.String())
-		policy := store.NormalizeSessionLineage(meta.ID, meta.Lineage).PermissionPolicy
+		policy := store.NormalizeSessionLineage(meta.ID, meta.Lineage).PermissionPolicy.Thaw()
 		if len(policy.Tools) > 0 {
 			options.historyAvailable = options.historyAvailable &&
 				slices.Contains(policy.Tools, toolspkg.ToolIDSessionHistory.String())

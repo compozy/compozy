@@ -103,13 +103,11 @@ func addTranscriptPartPatches(t *testing.T, baseline, current map[string]any) {
 	}
 }
 
-// addTranscriptToolImages declares the optional tool_images parameter of the transcript reads. The
-// document comparison reads only the schema of a parameter, so the helper also pins its name, its
-// place in the request and its optional state.
-func addTranscriptToolImages(t *testing.T, baseline, current map[string]any) {
+// Pin the optional query and its default before comparison with the earlier contract.
+func addTranscriptToolMode(t *testing.T, baseline, current map[string]any, name string) {
 	t.Helper()
 	want := map[string]any{
-		"name": "tool_images", "in": "query",
+		"name": name, "in": "query",
 		"schema": map[string]any{"type": "string", "default": "inline", "enum": []any{"inline", "reference"}},
 	}
 	for _, path := range []string{
@@ -120,15 +118,15 @@ func addTranscriptToolImages(t *testing.T, baseline, current map[string]any) {
 	} {
 		parameters, _ := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
 		index := slices.IndexFunc(parameters, func(parameter any) bool {
-			return parameter.(map[string]any)["name"] == "tool_images"
+			return parameter.(map[string]any)["name"] == name
 		})
 		if index < 0 {
-			t.Fatalf("%s: tool_images parameter is missing", path)
+			t.Fatalf("%s: %s parameter is missing", path, name)
 		}
 		actual := maps.Clone(parameters[index].(map[string]any))
 		delete(actual, "description")
 		if !reflect.DeepEqual(actual, want) {
-			t.Fatalf("%s: tool_images parameter = %#v, want %#v", path, actual, want)
+			t.Fatalf("%s: %s parameter = %#v, want %#v", path, name, actual, want)
 		}
 		operation := nodeAt(t, baseline, "paths", path, "get")
 		historical, _ := operation["parameters"].([]any)

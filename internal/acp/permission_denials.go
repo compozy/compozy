@@ -66,16 +66,23 @@ func (d *PermissionDenials) Clear() {
 
 func permissionRequestDigest(request acpsdk.RequestPermissionRequest) string {
 	if request.Meta != nil {
-		if digest, ok := request.Meta["compozy_input_digest"].(string); ok && digest != "" {
+		var digest string
+		if request.Meta.Get("compozy_input_digest", &digest) == nil && digest != "" {
 			return permissionToolID(request) + ":" + digest
 		}
+	}
+	locations, _ := request.ToolCall.Locations.Value()
+	raw, provided := request.ToolCall.RawInput.Value()
+	var input any
+	if provided && !decodePermissionJSON(raw, &input) {
+		return ""
 	}
 	data, err := json.Marshal(struct {
 		Kind      *acpsdk.ToolKind
 		Title     *string
 		Locations []acpsdk.ToolCallLocation
 		Input     any
-	}{request.ToolCall.Kind, request.ToolCall.Title, request.ToolCall.Locations, request.ToolCall.RawInput})
+	}{request.ToolCall.Kind.Ptr(), request.ToolCall.Title.Ptr(), locations, input})
 	if err != nil {
 		return ""
 	}

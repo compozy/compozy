@@ -15,9 +15,9 @@ func policyInfoWithPaths(id string, paths ...string) *Info {
 	return &Info{
 		ID: id,
 		Lineage: &store.SessionLineage{
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				WorkspacePaths: paths,
-			},
+			}),
 		},
 	}
 }

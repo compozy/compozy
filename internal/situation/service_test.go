@@ -969,13 +969,14 @@ func TestAugmentCompactsRepeatedSituationSections(t *testing.T) {
 		t.Parallel()
 		service := NewService(Deps{Now: fixedNow, SectionLimit: 2})
 		sess := newSituationCompactionSession()
-		sess.Lineage = &store.SessionLineage{}
+		policy := store.SessionPermissionPolicy{}
 		for i := range 330 {
-			sess.Lineage.PermissionPolicy.Tools = append(
-				sess.Lineage.PermissionPolicy.Tools,
+			policy.Tools = append(
+				policy.Tools,
 				fmt.Sprintf("compozy__representative_tool_%03d", i),
 			)
 		}
+		sess.Lineage = &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policy)}
 		first, err := service.Augment(t.Context(), sess, "first")
 		if err != nil {
 			t.Fatal(err)
@@ -994,7 +995,8 @@ func TestAugmentCompactsRepeatedSituationSections(t *testing.T) {
 		if !strings.Contains(second, "Renamed") {
 			t.Fatal("volatile session update was lost")
 		}
-		sess.Lineage.PermissionPolicy.Tools = append(sess.Lineage.PermissionPolicy.Tools, "compozy__new_tool")
+		policy.Tools = append(policy.Tools, "compozy__new_tool")
+		sess.Lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 		changed, err := service.Augment(t.Context(), sess, "changed")
 		if err != nil {
 			t.Fatal(err)
@@ -1241,7 +1243,9 @@ func newSituationCompactionSession() *session.Session {
 	return &session.Session{
 		ID: "sess-compact",
 		Lineage: &store.SessionLineage{
-			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_status"}},
+			PermissionPolicy: store.FreezePermissionPolicy(
+				store.SessionPermissionPolicy{Tools: []string{"compozy__session_status"}},
+			),
 		},
 		Name:         "Compaction Session",
 		AgentName:    "coder",

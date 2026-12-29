@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+// GetSessionHistoryCleanupParams carries the path, query, and header parameters.
+type GetSessionHistoryCleanupParams struct {
+	Profile *string `url:"profile"`
+}
+
 // GetSessionHistoryCleanup Get the selected profile's running or most recent archived-history cleanup
 func (c *Client) GetSessionHistoryCleanup(ctx context.Context, params GetSessionHistoryCleanupParams) (*SessionHistoryCleanupRunResponse, error) {
 	path := "/api/sessions/history-cleanup"
@@ -33,6 +38,7 @@ type GetSessionInheritedTranscriptParams struct {
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
 	ToolImages     *string `url:"tool_images"`
+	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -51,6 +57,9 @@ func (c *Client) GetSessionInheritedTranscript(ctx context.Context, params GetSe
 	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -315,6 +324,7 @@ type GetSessionTranscriptParams struct {
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
 	ToolImages     *string `url:"tool_images"`
+	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -333,6 +343,9 @@ func (c *Client) GetSessionTranscript(ctx context.Context, params GetSessionTran
 	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -416,32 +429,4 @@ type GetSessionUsageTurnsParams struct {
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetSessionUsageTurns Get per-turn session usage and native compaction markers
-func (c *Client) GetSessionUsageTurns(ctx context.Context, params GetSessionUsageTurnsParams) (*SessionUsageTurnsResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/usage/turns"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionUsageTurnsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSettingsAttentionParams carries the path, query, and header parameters.
-type GetSettingsAttentionParams struct {
-	Scope   *string `url:"scope"`
-	Profile *string `url:"profile"`
 }

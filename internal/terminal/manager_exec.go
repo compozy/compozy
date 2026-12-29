@@ -59,6 +59,9 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err != nil {
 		return nil, err
 	}
+	if err := m.commandPace.wait(ctx, request.Actor); err != nil {
+		return nil, err
+	}
 	cwd, workspaceID, releaseWorktree, err := m.resolveOpenWorkspace(
 		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor,
 	)

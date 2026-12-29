@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { APIResponse, Locator, Page, Request, Route } from "@playwright/test";
+import type { APIResponse, Locator, Page, Request, Route, TestInfo } from "@playwright/test";
 
 import type { SessionPayload } from "@/systems/session/types";
 
@@ -174,6 +175,207 @@ async function expectColumnCounts(frame: Locator, counts: Record<BoardColumn, nu
     await expect(frame.getByRole("region", { name: label })).toBeVisible();
   }
 }
+
+async function captureSessionRows(
+  page: Page,
+  info: TestInfo,
+  surface: "board" | "list",
+  target: Locator
+) {
+  for (const width of [2560, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+    if (width === 320 && surface === "list") {
+      const toggle = page.getByTestId("session-sidebar-toggle");
+      await expect(toggle).toBeVisible();
+      await expect(target).toBeHidden();
+      await toggle.click();
+    }
+    await expect(target).toBeVisible();
+    await target.scrollIntoViewIfNeeded();
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(async value => {
+        document.documentElement.classList.toggle("dark", value === "dark");
+        document.documentElement.dataset.theme = value;
+        await document.fonts.ready;
+      }, theme);
+      if (surface === "board") {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        await expect(target.getByText("Background task", { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+        await expect(target.getByText("Review notes", { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+      }
+      await page.screenshot({
+        animations: "disabled",
+        path: info.outputPath(`session-rows-${surface}-${theme}-${width}.png`),
+      });
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+}
+
+test.describe("Session progress", () => {
+  const message = "Inspect ten files";
+  test.use({
+    viewport: { width: 1600, height: 1000 },
+    runtimeOptions: async ({ browserName: _browserName }, use, info) => {
+      const fixturePath = info.outputPath("session-rows.json");
+      const tools = Array.from({ length: 10 }, (_, index) => [
+        {
+          kind: "tool_call",
+          tool_call_id: `file-${index}`,
+          title: `Inspect file ${index + 1}`,
+          tool_kind: "read",
+        },
+        { kind: "driver_control", driver_control: { action: "delay", delay_ms: 1_200 } },
+      ]).flat();
+      // Start the ten tools only after both running cards and their counts have loaded.
+      const turns = [
+        {
+          name: "background",
+          match: { turn_source: "user", user_text: "Hold the other row" },
+          steps: [
+            {
+              kind: "tool_call",
+              tool_call_id: "background",
+              title: "Review notes",
+              tool_kind: "read",
+            },
+            { kind: "driver_control", driver_control: { action: "block_until_cancel" } },
+          ],
+        },
+        {
+          name: "progress",
+          match: { turn_source: "user", user_text: message },
+          steps: [
+            { kind: "driver_control", driver_control: { action: "wait_for_steer" } },
+            ...tools,
+            {
+              kind: "native_tool_call",
+              tool_id: "compozy__clarify",
+              tool_call_id: "review",
+              raw_input: { question: "Which file should I edit?", choices: ["First", "Last"] },
+            },
+          ],
+        },
+      ];
+      await writeFile(
+        fixturePath,
+        JSON.stringify({
+          version: 2,
+          agents: [
+            {
+              name: agentName,
+              provider: "acpmock",
+              permissions: "approve-all",
+              // Release the driver without a second user-message event during the measured turn.
+              steer_outcome: "pending_injection",
+              turns,
+            },
+          ],
+        })
+      );
+      await use({ seed: { mockAgents: [{ fixturePath, fixtureAgent: agentName }] } });
+    },
+  });
+
+  test("E2E-001: ten tools refresh the row in place and a question changes the Needs you count", async ({
+    page,
+    runtime,
+  }, info) => {
+    const workspace = await resolveWorkspace(runtime);
+    const host = await createLiveSession(runtime, workspace.id, "Background task");
+    const target = await createLiveSession(runtime, workspace.id, "Review changes");
+    const api = (id: string) => `/api/workspaces/${workspace.id}/sessions/${id}`;
+    const prompt = (id: string, text: string) =>
+      fetch(runtime.url(`${api(id)}/prompt`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          message_id: randomUUID(),
+          idempotency_key: randomUUID(),
+        }),
+      });
+    const { frame } = await openBoardPage(page, runtime, host);
+    await switchToKanban(frame);
+    const background = await prompt(host, "Hold the other row");
+    expect(background.ok).toBe(true);
+    const working = column(frame, "working");
+    await expect(working.getByTestId(`session-board-card-${host}`)).toBeVisible();
+    const reads = { full: [] as string[], rows: 0 };
+    const countRead = (request: Request) => {
+      const url = new URL(request.url());
+      if (request.method() !== "GET") return;
+      if (/^\/api\/(?:workspaces\/[^/]+\/)?sessions\/?$/.test(url.pathname))
+        reads.full.push(url.pathname + url.search);
+      if (
+        url.pathname === "/api/sessions/rows" &&
+        url.searchParams.getAll("session_id").includes(target)
+      )
+        reads.rows++;
+    };
+    const response = await prompt(target, message);
+    expect(response.ok).toBe(true);
+    try {
+      const status = working.getByTestId(`session-board-card-status-${target}`);
+      const positions = () =>
+        working
+          .locator("[data-board-column][data-session-id]")
+          .evaluateAll(cards => cards.map(card => card.getAttribute("data-session-id")));
+      await expect(working.getByTestId(`session-board-card-${target}`)).toBeVisible();
+      const before = await boardFacets(runtime, workspace.id, "exclude");
+      await expectColumnCounts(frame, before);
+      const order = await positions();
+      expect(order).toEqual(expect.arrayContaining([host, target]));
+      // A turn starts with a lifecycle refresh. Count every list request from the first tool to the last.
+      page.on("request", countRead);
+      await runtime.requestJSON(`${api(target)}/steer`, {
+        method: "POST",
+        body: JSON.stringify({
+          text: "Start the inspection",
+          message_id: randomUUID(),
+          idempotency_key: randomUUID(),
+        }),
+      });
+      await expect(status).toHaveText(/^Inspect file [1-9]$/);
+      expect(await positions()).toEqual(order);
+      await expect(status).toHaveText("Inspect file 10");
+      expect(await positions()).toEqual(order);
+      page.off("request", countRead);
+      expect(reads.rows).toBeGreaterThan(0);
+      expect(reads.full.length, JSON.stringify(reads.full)).toBeLessThanOrEqual(2);
+      const needsYou = column(frame, "needs_you");
+      await expect(needsYou.getByTestId(`session-board-card-status-${target}`)).toHaveText("Input");
+      const after = await boardFacets(runtime, workspace.id, "exclude");
+      expect(after.needs_you).toBe(before.needs_you + 1);
+      await expectColumnCounts(frame, after);
+      const hostCard = working.getByTestId(`session-board-card-${host}`);
+      await expect(hostCard.getByTestId(`session-board-card-status-${host}`)).toHaveText(
+        "Review notes"
+      );
+      // The notification covers the working row in the narrow viewport until it leaves.
+      await expect(page.getByTestId("os-attention-toast-needs-you")).toBeHidden();
+      await captureSessionRows(page, info, "board", hostCard);
+      await frame
+        .getByRole("group", { name: "View" })
+        .getByRole("button", { name: "List" })
+        .click();
+      const row = page.getByTestId(`session-sidebar-session-${host}`);
+      await expect(row).toHaveAccessibleName(/Review notes/);
+      await expect(page.getByTestId(`session-sidebar-session-${target}`)).toHaveAttribute(
+        "data-status",
+        "waiting-for-input"
+      );
+      await captureSessionRows(page, info, "list", row);
+    } finally {
+      page.off("request", countRead);
+      await Promise.all([response.body?.cancel(), background.body?.cancel()]);
+    }
+  });
+});
 
 test("E2E-005: operator switches to Kanban, opens a card in the drawer over the board, and keeps both across reloads", async ({
   page: appPage,

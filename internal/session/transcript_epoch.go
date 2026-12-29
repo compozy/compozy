@@ -9,7 +9,15 @@ import (
 )
 
 func (m *Manager) storedTranscriptEpoch(ctx context.Context, sessionID string) (int64, error) {
-	if m == nil || m.transcriptEpochStore == nil {
+	if m == nil {
+		return 0, nil
+	}
+	if m.transcriptEpochStore == nil {
+		if active, ok := m.Get(sessionID); ok {
+			active.mu.RLock()
+			defer active.mu.RUnlock()
+			return active.TranscriptEpoch, nil
+		}
 		return 0, nil
 	}
 	epoch, err := m.transcriptEpochStore.SessionTranscriptEpoch(ctx, sessionID)
@@ -39,6 +47,10 @@ func (m *Manager) ensureTranscriptEpoch(
 	sessionID string,
 	target int64,
 ) (int64, error) {
+	// The history commit precedes epoch persistence, even when persistence needs recovery.
+	if m != nil {
+		defer m.historyCache.Forget(sessionID)
+	}
 	if m != nil && m.transcriptEpochStore != nil {
 		epoch, err := m.transcriptEpochStore.EnsureSessionTranscriptEpoch(ctx, store.SessionTranscriptEpochUpdate{
 			SessionID: sessionID,

@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// SessionSearchFilter is a daemon API value.
+type SessionSearchFilter struct {
+	Key    string                    `json:"key"`
+	Value  string                    `json:"value"`
+	Status SessionSearchFilterStatus `json:"status"`
+}
+
 // SessionSearchFilterStatus is a daemon API value.
 type SessionSearchFilterStatus string
 
@@ -440,9 +447,3 @@ type SettingsApplyFailurePayload struct {
 	Subsystem  string         `json:"subsystem"`
 	Diagnostic DiagnosticItem `json:"diagnostic"`
 }
-
-// SettingsApplyLifecycle is a daemon API value.
-type SettingsApplyLifecycle string
-
-// SettingsApplyNextAction is a daemon API value.
-type SettingsApplyNextAction string

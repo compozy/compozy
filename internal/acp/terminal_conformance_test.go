@@ -8,6 +8,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,7 +23,7 @@ import (
 
 func TestTerminalBehavioralConformance(t *testing.T) {
 	t.Run("Should preserve the polled terminal lifecycle [IT-011]", assertTerminalLifecycleHandlers)
-	t.Run("Should retain a UTF-8-safe 64 KiB output window [IT-011]", assertTerminalOutputWindow)
+	assertTerminalOutputWindow(t)
 	t.Run("Should apply the terminal permission gate [IT-011]", assertTerminalPermissionGate)
 	t.Run("Should bound detached terminal lifecycle work", assertBoundedTerminalLifecycleContext)
 	t.Run("Should reject canceled kill output and release before host access", assertCanceledTerminalRequests)
@@ -66,62 +67,84 @@ func assertBoundedTerminalLifecycleContext(t *testing.T) {
 }
 
 func assertTerminalOutputWindow(t *testing.T) {
-	t.Parallel()
+	t.Helper()
 
+	tail := strings.Repeat("x", defaultTerminalOutputLimit-3)
+	for _, tc := range []struct {
+		name      string
+		payload   string
+		limit     *uint64
+		want      string
+		truncated bool
+	}{
+		{
+			name:    "Should retain a UTF-8-safe 64 KiB output window [IT-011]",
+			payload: "a€b" + tail, want: "b" + tail, truncated: true,
+		},
+		{
+			name:    "Should omit a partial UTF-8 character at the configured limit",
+			payload: "a€b", limit: new(uint64(3)), want: "b", truncated: true,
+		},
+		{
+			name:    "Should preserve complete output at the maximum unsigned limit",
+			payload: "output", limit: new(uint64(math.MaxUint64)), want: "output",
+		},
+		{
+			name:    "Should truncate all output at an explicit zero limit",
+			payload: "output", limit: new(uint64(0)), want: "", truncated: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			output := terminalOutputForLimit(t, tc.payload, tc.limit)
+			if output.Truncated != tc.truncated {
+				t.Fatalf("TerminalOutput.Truncated = %t, want %t", output.Truncated, tc.truncated)
+			}
+			if !utf8.ValidString(output.Output) {
+				t.Fatalf(
+					"TerminalOutput.Output begins inside a UTF-8 rune: %q",
+					output.Output[:min(len(output.Output), 8)],
+				)
+			}
+			if output.Output != tc.want {
+				t.Fatalf(
+					"terminal output = %q (%d bytes), want %q (%d bytes)",
+					output.Output[:min(len(output.Output), 8)],
+					len(output.Output),
+					tc.want[:min(len(tc.want), 8)],
+					len(tc.want),
+				)
+			}
+		})
+	}
+}
+
+func terminalOutputForLimit(t *testing.T, payload string, limit *uint64) acpsdk.TerminalOutputResponse {
+	t.Helper()
 	proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
 	beginACPTestRun(t, proc, "turn-output-window")
-	run := func(payload string, limit *int) acpsdk.TerminalOutputResponse {
-		create, err := proc.handleCreateTerminal(t.Context(), acpsdk.CreateTerminalRequest{
-			SessionId:       "sess-direct",
-			Command:         "printf",
-			Args:            []string{"%s", payload},
-			Cwd:             new(proc.Cwd),
-			OutputByteLimit: limit,
-		})
-		if err != nil {
-			t.Fatalf("handleCreateTerminal() error = %v", err)
-		}
-		if _, err := proc.handleWaitForTerminalExit(t.Context(), acpsdk.WaitForTerminalExitRequest{
-			SessionId: "sess-direct", TerminalId: create.TerminalId,
-		}); err != nil {
-			t.Fatalf("handleWaitForTerminalExit() error = %v", err)
-		}
-		output, err := proc.handleTerminalOutput(t.Context(), acpsdk.TerminalOutputRequest{
-			SessionId: "sess-direct", TerminalId: create.TerminalId,
-		})
-		if err != nil {
-			t.Fatalf("handleTerminalOutput() error = %v", err)
-		}
-		return output
+	create, err := proc.handleCreateTerminal(t.Context(), acpsdk.CreateTerminalRequest{
+		SessionId:       "sess-direct",
+		Command:         "printf",
+		Args:            []string{"%s", payload},
+		Cwd:             new(proc.Cwd),
+		OutputByteLimit: limit,
+	})
+	if err != nil {
+		t.Fatalf("handleCreateTerminal() error = %v", err)
 	}
-
-	payload := "a€b" + strings.Repeat("x", defaultTerminalOutputLimit-3)
-	output := run(payload, nil)
-	if !output.Truncated {
-		t.Fatal("TerminalOutput.Truncated = false, want true")
+	if _, err := proc.handleWaitForTerminalExit(t.Context(), acpsdk.WaitForTerminalExitRequest{
+		SessionId: "sess-direct", TerminalId: create.TerminalId,
+	}); err != nil {
+		t.Fatalf("handleWaitForTerminalExit() error = %v", err)
 	}
-	if !utf8.ValidString(output.Output) {
-		t.Fatalf("TerminalOutput.Output begins inside a UTF-8 rune: %q", output.Output[:min(len(output.Output), 8)])
+	output, err := proc.handleTerminalOutput(t.Context(), acpsdk.TerminalOutputRequest{
+		SessionId: "sess-direct", TerminalId: create.TerminalId,
+	})
+	if err != nil {
+		t.Fatalf("handleTerminalOutput() error = %v", err)
 	}
-	if got, want := len(output.Output), defaultTerminalOutputLimit-2; got != want {
-		t.Fatalf("len(TerminalOutput.Output) = %d, want %d", got, want)
-	}
-	if !strings.HasPrefix(output.Output, "b") || !strings.HasSuffix(output.Output, "x") {
-		t.Fatalf(
-			"TerminalOutput.Output boundaries = %q…%q, want b…x",
-			output.Output[:1],
-			output.Output[len(output.Output)-1:],
-		)
-	}
-
-	configured := run("a€b", new(3))
-	if configured.Output != "b" || !configured.Truncated {
-		t.Fatalf("configured TerminalOutput = %#v, want UTF-8-safe truncated b", configured)
-	}
-	zero := run("output", new(0))
-	if zero.Output != "" || !zero.Truncated {
-		t.Fatalf("zero-limit TerminalOutput = %#v, want empty truncated output", zero)
-	}
+	return output
 }
 
 func assertCanceledTerminalRequests(t *testing.T) {

@@ -59,6 +59,10 @@ func (e *Engine) applyAdditiveHeuristics(redacted string) string {
 	if e == nil || !e.heuristicsEnabled {
 		return redacted
 	}
+	return redactEntropyCandidates(redactProviderCredentials(redacted))
+}
+
+func redactProviderCredentials(redacted string) string {
 	if strings.Contains(redacted, privateKeyBlockEnd) {
 		redacted = privateKeyBlockPattern.ReplaceAllString(redacted, Marker)
 	}
@@ -75,7 +79,7 @@ func (e *Engine) applyAdditiveHeuristics(redacted string) string {
 			}
 		}
 	}
-	return redactEntropyCandidates(redacted)
+	return redacted
 }
 
 // SnapshotEnabled freezes the process-wide additive heuristic setting. Later

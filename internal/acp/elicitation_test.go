@@ -373,7 +373,7 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			if reqErr != nil {
 				t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 			}
-			response := result.(acpsdk.UnstableCreateElicitationResponse)
+			response := result.(acpsdk.CreateElicitationResponse)
 			if response.Accept == nil {
 				t.Fatalf("response = %+v, want accept", response)
 			}
@@ -413,7 +413,7 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				t.Fatalf("content = %#v, want %#v", response.Accept.Content, tt.want)
 			}
 			for key, want := range tt.want {
-				if response.Accept.Content[key] != want {
+				if elicitationScalar(t, response.Accept.Content[key]) != want {
 					t.Fatalf("content[%q] = %#v, want %#v", key, response.Accept.Content[key], want)
 				}
 			}
@@ -480,7 +480,7 @@ func TestElicitationWithoutAnAnswerNamesTheCause(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			answer := func(params string) acpsdk.UnstableCreateElicitationResponse {
+			answer := func(params string) acpsdk.CreateElicitationResponse {
 				t.Helper()
 				proc := newElicitationTestProcess(t)
 				proc.elicitationAsker = tt.asker
@@ -488,14 +488,14 @@ func TestElicitationWithoutAnAnswerNamesTheCause(t *testing.T) {
 				if reqErr != nil {
 					t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 				}
-				return result.(acpsdk.UnstableCreateElicitationResponse)
+				return result.(acpsdk.CreateElicitationResponse)
 			}
-			assertCause := func(meta map[string]any) {
+			assertCause := func(meta acpsdk.Meta) {
 				t.Helper()
-				if meta["reason"] != tt.wantReason {
+				if elicitationMetaText(t, meta, "reason") != tt.wantReason {
 					t.Fatalf("reason = %v, want %q", meta["reason"], tt.wantReason)
 				}
-				message, _ := meta["error"].(string)
+				message := elicitationMetaText(t, meta, "error")
 				if !strings.Contains(message, tt.wantError) {
 					t.Fatalf("error = %q, want %q", message, tt.wantError)
 				}
@@ -535,7 +535,7 @@ func TestElicitationApprovalForm(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Decline == nil || response.Decline.Meta != nil {
 			t.Fatalf("response = %+v, want the operator's plain decline", response)
 		}
@@ -564,7 +564,7 @@ func TestElicitationIgnoresPermissionTimeout(t *testing.T) {
 	if reqErr != nil {
 		t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 	}
-	if response := result.(acpsdk.UnstableCreateElicitationResponse); response.Accept == nil {
+	if response := result.(acpsdk.CreateElicitationResponse); response.Accept == nil {
 		t.Fatalf("response = %+v, want accepted answer", response)
 	}
 }
@@ -600,7 +600,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Cancel == nil {
 			t.Fatalf("response = %+v, want cancel", response)
 		}
@@ -625,7 +625,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Cancel == nil || response.Cancel.Action != "cancel" {
 			t.Fatalf("response = %+v, want cancel", response)
 		}
@@ -686,14 +686,15 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Accept == nil || response.Accept.Action != "accept" {
 			t.Fatalf("response = %+v, want accept", response)
 		}
 		if asked != 1 {
 			t.Fatalf("asked = %d, want 1 (no extra note card)", asked)
 		}
-		if len(response.Accept.Content) != 1 || response.Accept.Content["question_0"] != "Sync now" {
+		if len(response.Accept.Content) != 1 ||
+			elicitationScalar(t, response.Accept.Content["question_0"]) != "Sync now" {
 			t.Fatalf("content = %#v, want only question_0", response.Accept.Content)
 		}
 
@@ -717,7 +718,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if secondErr != nil {
 			t.Fatalf("handleCreateElicitation(already-canceled prompt) error = %+v", secondErr)
 		}
-		if resp := second.(acpsdk.UnstableCreateElicitationResponse); resp.Accept == nil {
+		if resp := second.(acpsdk.CreateElicitationResponse); resp.Accept == nil {
 			t.Fatalf("already-canceled async response = %+v, want accept", resp)
 		}
 	})
@@ -765,8 +766,9 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			if len(seen) != 1 || !seen[0].ChoicesOnly {
 				t.Fatalf("questions = %+v, want single choices-only select card", seen)
 			}
-			resp := result.(acpsdk.UnstableCreateElicitationResponse)
-			if resp.Accept == nil || len(resp.Accept.Content) != 1 || resp.Accept.Content["question_0"] != "prod" {
+			resp := result.(acpsdk.CreateElicitationResponse)
+			if resp.Accept == nil || len(resp.Accept.Content) != 1 ||
+				elicitationScalar(t, resp.Accept.Content["question_0"]) != "prod" {
 				t.Fatalf("choice-only response = %+v, want only question_0=prod", resp)
 			}
 
@@ -782,9 +784,10 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			if reqErr != nil {
 				t.Fatalf("handleCreateElicitation(choice+note) error = %+v", reqErr)
 			}
-			withNoteResp := withNoteRes.(acpsdk.UnstableCreateElicitationResponse)
-			if withNoteResp.Accept == nil || withNoteResp.Accept.Content["question_0"] != "prod" ||
-				withNoteResp.Accept.Content["question_0_note"] != "deploy after checks" {
+			withNoteResp := withNoteRes.(acpsdk.CreateElicitationResponse)
+			if withNoteResp.Accept == nil ||
+				elicitationScalar(t, withNoteResp.Accept.Content["question_0"]) != "prod" ||
+				elicitationScalar(t, withNoteResp.Accept.Content["question_0_note"]) != "deploy after checks" {
 				t.Fatalf("choice+note response = %+v, want both question_0 and question_0_note", withNoteResp)
 			}
 
@@ -800,7 +803,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			if reqErr != nil {
 				t.Fatalf("handleCreateElicitation(text-only) error = %+v", reqErr)
 			}
-			if textRes.(acpsdk.UnstableCreateElicitationResponse).Decline == nil ||
+			if textRes.(acpsdk.CreateElicitationResponse).Decline == nil ||
 				!strings.Contains(logs.String(), "reason=invalid_answer") {
 				t.Fatalf("text-only response = %+v logs = %q, want decline invalid_answer", textRes, logs.String())
 			}
@@ -841,10 +844,10 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		accept := res.(acpsdk.UnstableCreateElicitationResponse).Accept
+		accept := res.(acpsdk.CreateElicitationResponse).Accept
 		if accept == nil || asked != 1 ||
-			accept.Content["question_0"] != "None of the above" ||
-			accept.Content["question_0_note"] != "custom approach" {
+			elicitationScalar(t, accept.Content["question_0"]) != "None of the above" ||
+			elicitationScalar(t, accept.Content["question_0_note"]) != "custom approach" {
 			t.Fatalf("custom text result = %#v (asked=%d)", accept, asked)
 		}
 
@@ -862,10 +865,10 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		accept2 := res2.(acpsdk.UnstableCreateElicitationResponse).Accept
+		accept2 := res2.(acpsdk.CreateElicitationResponse).Accept
 		if accept2 == nil || len(prompts) != 2 || prompts[1] != "Additional answer or note" ||
-			accept2.Content["question_0"] != "None of the above" ||
-			accept2.Content["question_0_note"] != "my note" {
+			elicitationScalar(t, accept2.Content["question_0"]) != "None of the above" ||
+			elicitationScalar(t, accept2.Content["question_0_note"]) != "my note" {
 			t.Fatalf("none-of-the-above result = %#v prompts=%#v", accept2, prompts)
 		}
 	})
@@ -904,11 +907,11 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		accept := res.(acpsdk.UnstableCreateElicitationResponse).Accept
+		accept := res.(acpsdk.CreateElicitationResponse).Accept
 		if accept == nil || len(prompts) != 1 || len(prompts[0].Questions) != 2 ||
 			!prompts[0].Questions[0].ChoicesOnly ||
-			accept.Content["decision"] != "approve" ||
-			accept.Content["decision_note"] != "All checks green" {
+			elicitationScalar(t, accept.Content["decision"]) != "approve" ||
+			elicitationScalar(t, accept.Content["decision_note"]) != "All checks green" {
 			t.Fatalf("generic form result = %#v prompts=%#v", accept, prompts)
 		}
 	})
@@ -955,6 +958,16 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 				"elicitationId":"elicit-1"
 			}`,
 			wantReason: "unsupported_mode",
+		},
+		{
+			name:       "Should cancel a non-object form without requesting approval",
+			params:     `{"sessionId":"sess-direct","mode":"form","message":"Deploy?","requestedSchema":{"type":"array"}}`,
+			wantReason: "unsupported_form",
+		},
+		{
+			name:       "Should cancel a form with an undefined required field",
+			params:     `{"sessionId":"sess-direct","mode":"form","message":"Deploy?","requestedSchema":{"required":["stage"]}}`,
+			wantReason: "unsupported_form",
 		},
 		{
 			name: "Should cancel a generic array field",
@@ -1041,11 +1054,11 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 			if reqErr != nil {
 				t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 			}
-			response := result.(acpsdk.UnstableCreateElicitationResponse)
+			response := result.(acpsdk.CreateElicitationResponse)
 			if response.Cancel == nil {
 				t.Fatalf("response = %+v, want cancel", response)
 			}
-			if response.Cancel.Meta["reason"] != tt.wantReason {
+			if elicitationMetaText(t, response.Cancel.Meta, "reason") != tt.wantReason {
 				t.Fatalf("cancel meta = %#v, want reason %q", response.Cancel.Meta, tt.wantReason)
 			}
 			if !strings.Contains(logs.String(), "level=WARN") ||
@@ -1080,7 +1093,7 @@ func TestElicitationDeclinesUnlistedFreeText(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Decline == nil {
 			t.Fatalf("response = %+v, want decline", response)
 		}
@@ -1114,7 +1127,7 @@ func TestElicitationCancelsForeignSession(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		if result.(acpsdk.UnstableCreateElicitationResponse).Cancel == nil {
+		if result.(acpsdk.CreateElicitationResponse).Cancel == nil {
 			t.Fatalf("response = %+v, want cancel", result)
 		}
 		if dropped := proc.foreignSessionTrafficDropped(); dropped != 1 {
@@ -1171,6 +1184,16 @@ func TestElicitationDispatchWireEnvelope(t *testing.T) {
 
 func TestElicitationRejectsMalformedParams(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should reject a missing form schema before asking for approval", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		_, reqErr := proc.handleInbound(t.Context(), acpsdk.ClientMethodElicitationCreate,
+			json.RawMessage(`{"sessionId":"sess-direct","mode":"form","message":"Deploy?"}`))
+		if reqErr == nil || reqErr.Code != -32602 {
+			t.Fatalf("request error = %+v, want invalid params", reqErr)
+		}
+	})
 
 	t.Run("Should reject malformed params as invalid params", func(t *testing.T) {
 		t.Parallel()
@@ -1233,7 +1256,7 @@ func TestAgyInteractionPermissionAsksOperator(t *testing.T) {
 	title := "Which package manager should I use?"
 	request := acpsdk.RequestPermissionRequest{
 		SessionId: "sess-direct",
-		ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "interaction_7", Title: &title},
+		ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "interaction_7", Title: acpsdk.PatchSet(title)},
 		Options: []acpsdk.PermissionOption{
 			{OptionId: "npm", Name: "npm", Kind: acpsdk.PermissionOptionKindAllowOnce},
 			{OptionId: "bun", Name: "bun", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -1409,12 +1432,12 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if strings.Join(asked.Choices, ",") != "Fiscal 2027,Self-hosted,Audit trail" {
 			t.Fatalf("choices = %#v", asked.Choices)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Accept == nil {
 			t.Fatalf("response = %+v, want accept", response)
 		}
-		selected, ok := response.Accept.Content["q5"].([]string)
-		if !ok || strings.Join(selected, ",") != "A1,A2" {
+		selected := response.Accept.Content["q5"].StringArray
+		if selected == nil || strings.Join(*selected, ",") != "A1,A2" {
 			t.Fatalf("content[q5] = %#v, want [A1 A2]", response.Accept.Content["q5"])
 		}
 	})
@@ -1433,9 +1456,9 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		selected, ok := response.Accept.Content["q5"].([]string)
-		if !ok || strings.Join(selected, ",") != "A1,A3" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		selected := response.Accept.Content["q5"].StringArray
+		if selected == nil || strings.Join(*selected, ",") != "A1,A3" {
 			t.Fatalf("content[q5] = %#v, want [A1 A3]", response.Accept.Content["q5"])
 		}
 	})
@@ -1468,12 +1491,12 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		selected, ok := response.Accept.Content["q5"].([]string)
-		if !ok || strings.Join(selected, ",") != "A2" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		selected := response.Accept.Content["q5"].StringArray
+		if selected == nil || strings.Join(*selected, ",") != "A2" {
 			t.Fatalf("content[q5] = %#v, want [A2]", response.Accept.Content["q5"])
 		}
-		if response.Accept.Content["q5_custom"] != "and more" {
+		if elicitationScalar(t, response.Accept.Content["q5_custom"]) != "and more" {
 			t.Fatalf("content[q5_custom] = %#v, want and more", response.Accept.Content["q5_custom"])
 		}
 	})
@@ -1509,8 +1532,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q1"]) != "ledger" {
 			t.Fatalf("response = %+v, want the supported answer", response)
 		}
 	})
@@ -1532,14 +1555,14 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Cancel == nil {
 			t.Fatalf("response = %+v, want cancel", response)
 		}
-		if response.Cancel.Meta["reason"] != "unsupported_form" {
+		if elicitationMetaText(t, response.Cancel.Meta, "reason") != "unsupported_form" {
 			t.Fatalf("cancel meta = %#v, want a named unsupported_form cause", response.Cancel.Meta)
 		}
-		message, _ := response.Cancel.Meta["error"].(string)
+		message := elicitationMetaText(t, response.Cancel.Meta, "error")
 		if !strings.Contains(message, "no renderable properties") {
 			t.Fatalf("cancel error = %q, want the dropped-field cause", message)
 		}
@@ -1585,8 +1608,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if len(asked.Choices) != 8 || asked.TruncatedChoices != 1 {
 			t.Fatalf("asked = %#v, want 8 choices with 1 dropped", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q0"] != "r8" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q0"]) != "r8" {
 			t.Fatalf("response = %+v, want the eighth option", response)
 		}
 	})
@@ -1627,8 +1650,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if len(asked.Choices) != 8 || asked.TruncatedChoices != 0 {
 			t.Fatalf("asked = %#v, want 8 choices with nothing dropped", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q0"] != "r8" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q0"]) != "r8" {
 			t.Fatalf("response = %+v, want the eighth option", response)
 		}
 	})
@@ -1666,8 +1689,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q1"]) != "ledger" {
 			t.Fatalf("response = %+v, want the supported answer", response)
 		}
 	})
@@ -1705,8 +1728,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q1"]) != "ledger" {
 			t.Fatalf("response = %+v, want the supported answer", response)
 		}
 	})
@@ -1740,8 +1763,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if asked.Multiple || len(asked.Choices) != 0 {
 			t.Fatalf("asked = %#v, want a single free-text question", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q0"] != "typed" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q0"]) != "typed" {
 			t.Fatalf("response = %+v, want the typed answer", response)
 		}
 	})
@@ -1779,8 +1802,8 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+		response := result.(acpsdk.CreateElicitationResponse)
+		if response.Accept == nil || elicitationScalar(t, response.Accept.Content["q1"]) != "ledger" {
 			t.Fatalf("response = %+v, want the supported answer", response)
 		}
 	})
@@ -1821,7 +1844,7 @@ func TestElicitationTenQuestions(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range questions {
-			if content[questions[i].key] != fmt.Sprintf("Answer %d", i) {
+			if elicitationScalar(t, content[questions[i].key]) != fmt.Sprintf("Answer %d", i) {
 				t.Fatalf("content = %+v", content)
 			}
 		}
@@ -1872,4 +1895,26 @@ func TestElicitationConditionalNoteOutcome(t *testing.T) {
 			}
 		})
 	}
+}
+
+func elicitationScalar(t testing.TB, value acpsdk.ElicitationContentValue) any {
+	t.Helper()
+	switch {
+	case value.String != nil:
+		return string(*value.String)
+	case value.Boolean != nil:
+		return bool(*value.Boolean)
+	default:
+		t.Fatalf("expected a string or boolean answer, got %+v", value)
+		return nil
+	}
+}
+
+func elicitationMetaText(t testing.TB, meta acpsdk.Meta, key string) string {
+	t.Helper()
+	var value string
+	if err := meta.Get(key, &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
 }

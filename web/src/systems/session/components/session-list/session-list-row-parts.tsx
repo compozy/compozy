@@ -19,7 +19,7 @@ import { SessionListPinnedSectionContext } from "../../lib/session-list-pinned";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import type { RowMeta } from "../../lib/session-row-meta";
 import { sessionRowLocationText, type SessionRowLocation } from "../../lib/session-row-location";
-import { hasRunningDescendant } from "../../lib/session-running";
+import { hasRunningDescendant, sessionRowTime } from "../../lib/session-running";
 import { sessionCheckboxGesture } from "../../lib/session-selection-gesture";
 import { sessionIsUnrestricted } from "../../lib/session-unrestricted";
 import type { SessionPayload } from "../../types";
@@ -80,7 +80,7 @@ export function SessionRowTarget({
   const host = computer?.offline
     ? m.session_sidebar_name_offline({ name: computer.name }, { locale })
     : computer?.name;
-  const updated = useAbsoluteTime(session.updated_at, locale);
+  const updated = useAbsoluteTime(sessionRowTime(session), locale);
   return (
     <button
       type="button"
@@ -267,7 +267,7 @@ export function SessionRowEndSlot({
   return (
     <span className={cn(SESSION_ROW_END_SLOT_FRAME, "pointer-coarse:flex pointer-coarse:gap-1")}>
       <Time
-        iso={session.updated_at}
+        iso={sessionRowTime(session)}
         mode="compact"
         className={cn(
           "text-eyebrow text-subtle tabular-nums transition-opacity duration-fast motion-reduce:transition-none",

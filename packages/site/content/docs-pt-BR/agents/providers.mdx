@@ -101,6 +101,19 @@ Um login válido não garante que o seletor integrado de modelos do adaptador do
 
 `auth_acp_method` exige `harness = "acp"` e `auth_mode = "native_cli"`. Quando você muda um provider integrado para `pi_acp`, um método vazio ou omitido deixa de herdar o método ACP integrado. O sistema ainda rejeita um método explícito não vazio com `pi_acp`. A troca de adaptador mantém a responsabilidade pela autenticação.
 
+### Ferramentas hospedadas em sessões locais do Codex e do Claude
+
+Quando o adapter ACP local anuncia suporte a HTTP, o daemon pode servir as ferramentas diretamente por loopback.
+Isso elimina um processo auxiliar por sessão compatível. Cada sessão tem um endpoint e um token bearer próprios.
+O daemon verifica as permissões das ferramentas e o acesso ao workspace em cada chamada.
+Se o catálogo de ferramentas mudar, a sessão atualiza a lista no próximo turno.
+
+Defina `session_mcp_transport = "stdio"` para manter o processo auxiliar.
+Sessões remotas, wrappers personalizados e adapters com proxy configurado mantêm o transporte do provider.
+Um valor positivo de `tool_list_threshold` também exige o processo auxiliar. Os demais servidores MCP mantêm a ordem.
+Se as ferramentas hospedadas não ficarem disponíveis por HTTP, a inicialização falha.
+O daemon usa o processo auxiliar nas próximas inicializações com o mesmo comando até o daemon reiniciar.
+
 ### Como configurar e consultar o login nativo
 
 `auth_login_command` é um campo de configuração que só pode ser gravado. Defina-o em `config.toml`, pela CLI do operador ou pela ferramenta nativa `compozy__config_set`. Veja o exemplo abaixo.
@@ -563,7 +576,27 @@ Use `globalconfig` no arquivo do usuário para selecionar o arquivo global. A va
 Sem essa configuração, o adaptador lê `<prefix>/etc/npmrc`. A variável de ambiente `npm_config_prefix` tem prioridade sobre o `prefix` do usuário.
 Use `proxy=null` ou `node-options=` sem valor em um arquivo posterior para remover um valor anterior.
 
-Um provider com `command` próprio não tem adaptador gerenciado. O mesmo vale para o comando integrado com versão fixa, argumento extra ou configuração do npm ou do Node antes dele, como `npm_config_registry=…`. O CompozyOS executa esses comandos sem alterações. Um prefixo que só seleciona a conta, como `CLAUDE_CONFIG_DIR=…`, mantém o adaptador gerenciado.
+Por padrão, um provider com `command` próprio não tem adaptador gerenciado. O mesmo vale para o comando integrado com versão fixa, argumento extra ou configuração do npm ou do Node antes dele, como `npm_config_registry=…`. O CompozyOS executa esses comandos sem alterações. Um prefixo que só seleciona a conta, como `CLAUDE_CONFIG_DIR=…`, mantém o adaptador gerenciado.
+
+Para preparar a conta antes de iniciar um adaptador gerenciado, use um wrapper que aceite `--compozy-acp`.
+Mantenha o comando integrado exato após o marcador. Este exemplo configura o Codex no arquivo `config.toml`.
+
+```toml
+[providers.codex]
+command = "/opt/bin/account-setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest"
+```
+
+Mantenha a preparação da conta no wrapper. Termine o wrapper com estas linhas.
+
+```sh
+[ "${1-}" = --compozy-acp ] || exit 64
+shift
+exec "$@"
+```
+
+No Unix, o CompozyOS envia um comando após o marcador. Execute o comando sem alterações.
+Após a preparação da conta, o comando adiciona os executáveis do projeto e as configurações do npm. O Node inicia no mesmo processo.
+Se o adaptador ou a substituição do processo estiver indisponível, o wrapper recebe o comando `npx` original.
 
 ```bash
 compozy provider adapter status claude

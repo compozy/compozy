@@ -120,7 +120,15 @@ that checkout. Refusals return HTTP 409 with a `session_move_to_profile_*` code:
 
 ## Catalog Lists And Streams
 
-The session catalog is counted and workspace-scoped. Internal auto-title sessions never appear in catalog results. HTTP and UDS clients can filter exact public session type with `type=user|system|spawned` (historical `coordinator` sessions remain readable by direct ID); the CLI exposes the same filter as `--type`. Browser integrations should subscribe once to `/api/sessions/catalog-stream`, route each wake signal by its authoritative `workspace_id`, and refetch that workspace's catalog page instead of incrementing local counters.
+The session catalog is counted and workspace-scoped. Internal auto-title sessions never appear in catalog results. HTTP and UDS clients can filter exact public session type with `type=user|system|spawned` (historical `coordinator` sessions remain readable by direct ID); the CLI exposes the same filter as `--type`. Subscribe once to `/api/sessions/catalog-stream` with the list scope. Use each event's `workspace_id` to select the catalog to read. A full read supplies the counts.
+
+If the daemon advertises `session_rows.v1`, use `GET /api/sessions/rows` for `activity_only: true` events.
+Supply the list scope and 1 to 100 repeated `session_id` parameters for visible rows.
+HTTP and UDS also accept `GET /api/workspaces/{workspace_id}/sessions/rows`.
+The route supports the same profile, `include_health`, and `include_capabilities` options as the list.
+The response contains each row once in request order. Preserve each list's order and five label fields.
+Use a full read if `missing` contains unknown or inaccessible IDs, after reconnects, or for other events.
+During progress, refresh the order every 30 seconds. Use full reads on older daemons.
 
 Both list routes and `/api/sessions/facets` accept repeatable `kind`, `agents`, and `model` selectors.
 Use `kind` for `root`, `child`, `subagent`, or `always_on`. Use `agents` for exact definition names, or keep using

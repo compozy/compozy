@@ -111,6 +111,8 @@ func (e SessionEvent) Validate() error {
 type EventQuery struct {
 	// ReplayShape selects only the fields needed to count and locate canonical replay messages.
 	ReplayShape bool
+	// ToolBoundariesOnly keeps tool attribution without the inputs or results.
+	ToolBoundariesOnly bool
 	// Forward selects the next bounded page even when AfterSequence is zero.
 	Forward        bool
 	ID             string
@@ -235,6 +237,8 @@ func (q HookRunQuery) Validate() error {
 
 // TokenUsage captures per-turn usage data reported by an ACP provider.
 type TokenUsage struct {
+	// ReplaceTokenCounts treats missing counts as unknown. Context and costs remain partial updates.
+	ReplaceTokenCounts bool `json:"-"`
 	TurnID             string
 	InputTokens        *int64
 	OutputTokens       *int64

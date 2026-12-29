@@ -25,11 +25,16 @@ var (
 
 func (r *cachedSQLiteRows) Columns() []string { return r.rows.Columns() }
 
-func (r *cachedSQLiteRows) Next(dest []driver.Value) error { return r.rows.Next(dest) }
+func (r *cachedSQLiteRows) Next(dest []driver.Value) error {
+	err := r.rows.Next(dest)
+	r.cache.publish()
+	return err
+}
 
 func (c *stmtCacheConn) queryRows(
 	timing statementTiming, entry *cachedStmtEntry, rows driver.Rows, err error,
 ) (driver.Rows, error) {
+	c.publish()
 	if err != nil {
 		if entry != nil {
 			c.release(entry, true)
@@ -104,6 +109,7 @@ func (r *cachedSQLiteRows) HasNextResultSet() bool {
 
 func (r *cachedSQLiteRows) NextResultSet() error {
 	if typed, ok := r.rows.(driver.RowsNextResultSet); ok {
+		defer r.cache.publish()
 		return typed.NextResultSet()
 	}
 	return io.EOF

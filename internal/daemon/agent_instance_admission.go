@@ -146,7 +146,7 @@ func (a *instanceAdmission) intersectCreateAuthority(
 		pending := &session.Info{
 			ID: req.Actor.SessionID + "/pending-instance", ProfileID: req.Profile, WorkspaceID: req.Workspace,
 			AgentName: req.Agent, Type: session.SessionTypeSystem,
-			Lineage: &store.SessionLineage{PermissionPolicy: policy},
+			Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policy)},
 		}
 		var err error
 		candidate, err = a.authority.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, pending), pending.ID)
@@ -229,7 +229,7 @@ func (a *instanceAdmission) validateAdoptionAuthority(
 		}
 		pending := &session.Info{ID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
 			AgentName: info.AgentName, Type: session.Type(info.SessionType),
-			Lineage: &store.SessionLineage{PermissionPolicy: ceiling}}
+			Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(ceiling)}}
 		ceiling, err = a.authority.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, pending), info.ID)
 		if err != nil {
 			return err

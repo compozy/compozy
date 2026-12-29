@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SettingsApplyLifecycle is a daemon API value.
+type SettingsApplyLifecycle string
+
+// SettingsApplyNextAction is a daemon API value.
+type SettingsApplyNextAction string
+
 // SettingsApplyResponse is a daemon API value.
 type SettingsApplyResponse struct {
 	Section          SettingsApplyTargetName       `json:"section,omitempty"`
@@ -437,13 +443,4 @@ type SettingsMCPAuthBeginRequest struct {
 	Mode                   SettingsMCPAuthBeginMode `json:"mode"`
 	ApprovedScopes         []string                 `json:"approved_scopes,omitempty"`
 	ApproveScopeEscalation bool                     `json:"approve_scope_escalation,omitzero"`
-}
-
-// SettingsMCPAuthBeginResponse is a daemon API value.
-type SettingsMCPAuthBeginResponse struct {
-	AuthorizationURL string    `json:"authorization_url"`
-	State            string    `json:"state"`
-	ExpiresAt        time.Time `json:"expires_at"`
-	CallbackURL      string    `json:"callback_url"`
-	ManualSupported  bool      `json:"manual_supported"`
 }

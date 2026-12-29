@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -39,6 +40,7 @@ type remoteSessionSlot struct {
 	key remoteSessionKey
 	// opening admits one caller, because two MCP sessions for one key would split the state of the server.
 	opening chan struct{}
+	done    chan struct{}
 	// users counts the calls that wait for the session or use it. The idle timer runs without users.
 	users     int
 	idleSince time.Time
@@ -50,6 +52,7 @@ type remoteSessionSlot struct {
 }
 
 type remoteSession struct {
+	auth     *remoteAuthorization
 	client   *mcpsdk.ClientSession
 	progress *toolProgressRouter
 	// binding identifies the definition and the credentials with which the session was opened.
@@ -115,14 +118,14 @@ func (c *managedMCPClient) observeRemoteSession(ctx context.Context, exchange *r
 
 // remoteSessionBinding identifies the definition and the credentials of an MCP session. A change of one of
 // them opens a new session.
-func remoteSessionBinding(resolved *ResolvedServer, authorizationHeader string) string {
+func remoteSessionBinding(resolved *ResolvedServer) string {
 	hash := sha256.New()
 	write := func(value string) {
 		_, _ = fmt.Fprintf(hash, "%d:%s", len(value), value)
 	}
 	write(strings.TrimSpace(resolved.Server.URL))
 	write(strings.TrimSpace(resolved.Server.CatalogEntry))
-	write(authorizationHeader)
+	write(strconv.FormatUint(resolved.credentialEpoch.Generation(), 10))
 	write(strconv.FormatBool(resolved.Server.Auth.Enabled()))
 	write(strconv.FormatBool(resolved.requireResourceMetadata))
 	for _, name := range slices.Sorted(maps.Keys(resolved.requestHeaders)) {
@@ -148,25 +151,39 @@ func NewRemoteSessionPool(idle time.Duration, logger *slog.Logger) *RemoteSessio
 // acquire returns the MCP session of key and opens it when necessary. The caller closes the client, which
 // returns a pooled session to the pool.
 func (p *RemoteSessionPool) acquire(
-	ctx context.Context, key remoteSessionKey, binding string, open func() (*managedMCPClient, error),
+	ctx context.Context,
+	key remoteSessionKey,
+	binding string,
+	auth *remoteAuthorization,
+	open func() (*managedMCPClient, error),
 ) (*managedMCPClient, error) {
 	slot := p.enter(key)
 	if slot == nil {
-		return open()
+		return nil, errors.New("mcp: remote session pool closed")
 	}
-	client, stateless := p.lease(slot, binding)
+	client, stateless := p.lease(slot, binding, auth)
 	if client == nil && !stateless {
 		select {
 		case slot.opening <- struct{}{}:
+		case <-slot.done:
+			p.leave(slot)
+			return nil, mcpauth.ErrTokenMutationStale
 		case <-ctx.Done():
 			p.leave(slot)
 			return nil, context.Cause(ctx)
 		}
-		client, stateless = p.lease(slot, binding)
+		client, stateless = p.lease(slot, binding, auth)
 		if client == nil && !stateless {
 			var err error
 			if client, err = open(); err == nil {
-				client = p.adopt(slot, binding, client)
+				unlock, current := auth.epoch.LockCurrent()
+				if current {
+					client = p.adopt(slot, binding, client, auth)
+					unlock()
+				} else {
+					err = errors.Join(mcpauth.ErrTokenMutationStale, closeMCPClient(client))
+					client = nil
+				}
 			}
 			<-slot.opening
 			if err != nil || client.pooled == nil {
@@ -192,7 +209,7 @@ func (p *RemoteSessionPool) enter(key remoteSessionKey) *remoteSessionSlot {
 	}
 	slot := p.slots[key]
 	if slot == nil {
-		slot = &remoteSessionSlot{key: key, opening: make(chan struct{}, 1)}
+		slot = &remoteSessionSlot{key: key, opening: make(chan struct{}, 1), done: make(chan struct{})}
 		p.slots[key] = slot
 	}
 	if slot.timer != nil {
@@ -232,12 +249,18 @@ func (p *RemoteSessionPool) expire(slot *remoteSessionSlot) {
 }
 
 // lease returns the open session when it has the same binding. It also reports a server without sessions.
-func (p *RemoteSessionPool) lease(slot *remoteSessionSlot, binding string) (*managedMCPClient, bool) {
+func (p *RemoteSessionPool) lease(
+	slot *remoteSessionSlot,
+	binding string,
+	auth *remoteAuthorization,
+) (*managedMCPClient, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if slot.current == nil || slot.current.binding != binding {
 		return nil, slot.stateless == binding
 	}
+	value := auth.current.Load()
+	slot.current.auth.update(value.header, value.revision)
 	return p.leaseLocked(slot, true), false
 }
 
@@ -253,7 +276,7 @@ func (p *RemoteSessionPool) leaseLocked(slot *remoteSessionSlot, reused bool) *m
 
 // adopt keeps a new session for the next calls. It replaces a session of an earlier definition or sign-in.
 func (p *RemoteSessionPool) adopt(
-	slot *remoteSessionSlot, binding string, opened *managedMCPClient,
+	slot *remoteSessionSlot, binding string, opened *managedMCPClient, auth *remoteAuthorization,
 ) *managedMCPClient {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -262,11 +285,11 @@ func (p *RemoteSessionPool) adopt(
 		slot.stateless = binding
 		return opened
 	}
-	if p.closed {
+	if p.closed || slot.closed {
 		return opened
 	}
 	session := &remoteSession{
-		client: opened.session, progress: opened.progress, binding: binding, end: make(chan struct{}),
+		client: opened.session, progress: opened.progress, binding: binding, end: make(chan struct{}), auth: auth,
 	}
 	slot.current, slot.stateless = session, ""
 	p.wg.Go(func() {
@@ -305,6 +328,7 @@ func (p *RemoteSessionPool) retireLocked(slot *remoteSessionSlot) {
 func (p *RemoteSessionPool) removeLocked(slot *remoteSessionSlot) {
 	delete(p.slots, slot.key)
 	slot.closed = true
+	close(slot.done)
 	if slot.timer != nil {
 		slot.timer.Stop()
 	}

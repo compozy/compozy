@@ -63,6 +63,7 @@ func (d *Daemon) bootRuntimeServices(
 	if err := d.bootSessionRuntime(ctx, state, cleanup); err != nil {
 		return err
 	}
+	state.runtimeWorkers.runtimeMemory.bindSessionMemory(state.sessions, state.hostedMCP)
 	// Login recovery publishes attention changes through the session manager.
 	d.reconcileBrowserTabs(ctx, state)
 	state.runtimeWorkers.archivedTerminals = attachArchivedSessionTerminals(ctx, state)

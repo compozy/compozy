@@ -840,7 +840,7 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			if id != "sess-a" || query.Limit != 2 || query.BeforeSequence != 9 {
 				t.Fatalf("TranscriptPage() call = %q %#v, want bounded backward page", id, query)
 			}
-			return transcript.Page{Entries: []transcript.Entry{{
+			return transcript.Page{Epoch: 1, Entries: []transcript.Entry{{
 				StartSequence: 1,
 				Sequence:      1,
 				Message: transcript.UIMessage{
@@ -1922,10 +1922,10 @@ func TestBaseHandlersSessionReadsOmitToolImagesForPhones(t *testing.T) {
 			return []store.TurnHistory{{TurnID: "turn-1", Events: events}}, nil
 		},
 		TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
-			return transcript.Page{Entries: entries, Generation: 4, MaxSequence: 6}, nil
+			return transcript.Page{Epoch: 2, Entries: entries, Generation: 4, MaxSequence: 6}, nil
 		},
 		TranscriptChangesFn: func(context.Context, string, transcript.ChangeQuery) (transcript.ChangePage, error) {
-			return transcript.ChangePage{Entries: entries, Generation: 4, MaxSequence: 6, NextAfter: 6}, nil
+			return transcript.ChangePage{Epoch: 2, Entries: entries, Generation: 4, MaxSequence: 6, NextAfter: 6}, nil
 		},
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
@@ -3078,10 +3078,10 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	info.ACPCaps = acp.Caps{SupportsLoadSession: true}
 	info.Lineage = &store.SessionLineage{
 		RootSessionID: "sess-root", ParentSessionID: "sess-root", SpawnDepth: 1,
-		PermissionPolicy: store.SessionPermissionPolicy{
+		PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 			Tools: []string{"read_file"}, Skills: []string{"review"},
 			MCPServers: []string{"docs"}, WorkspacePaths: []string{"/workspace"},
-		},
+		}),
 	}
 	manager := &testutil.StubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) { return []*session.Info{info}, nil },
@@ -3156,6 +3156,36 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should keep negotiated runtime values when the client omits catalogs", func(t *testing.T) {
+		t.Parallel()
+		row := *info
+		row.Provider, row.RuntimeStatus, row.ReasoningEffort = "claude", session.RuntimeStatusReady, "low"
+		row.ACPCaps.ConfigOptions = []acp.SessionConfigOption{{
+			ID: "effort", Kind: acp.SessionConfigOptionKindSelect, CurrentValueID: "high",
+		}}
+		row.Lineage = store.CloneSessionLineage(info.Lineage)
+		row.Lineage.EffectiveMCPServers = []string{"effective"}
+		omit := false
+		catalog := newHandlerFixture(t, &testutil.StubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				omit = query.OmitPermissionPolicy
+				return session.ListPage{Sessions: []*session.Info{&row}, Total: 1, Limit: 1}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		reply := performRequest(
+			t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true&include_capabilities=false", nil,
+		)
+		if reply.Code != http.StatusOK {
+			t.Fatalf("compact page status=%d body=%s", reply.Code, reply.Body)
+		}
+		got := list(t, reply.Body.Bytes())
+		if !omit || got.Runtime.Effective == nil || got.Runtime.Effective.ReasoningEffort != "high" ||
+			got.Runtime.ACPCaps != nil || got.Lineage == nil || len(got.Lineage.PermissionPolicy.MCPServers) != 0 ||
+			!slices.Equal(row.Lineage.EffectiveMCPServers, []string{"effective"}) {
+			t.Fatalf("compact row=%+v omit=%t", got, omit)
+		}
+	})
 
 	t.Run("Should slim the rows and the ancestors only when a reader declines the capabilities", func(t *testing.T) {
 		t.Parallel()
@@ -4512,7 +4542,7 @@ func TestBaseHandlersStreamingAndObserveEndpoints(t *testing.T) {
 				if id != "sess-a" || query.Limit <= 0 || query.BeforeSequence != 0 {
 					t.Fatalf("TranscriptPage() call = %q %#v, want bounded tail read", id, query)
 				}
-				return transcript.Page{
+				return transcript.Page{Epoch: 3,
 					Entries: []transcript.Entry{{
 						StartSequence: 7,
 						Sequence:      7,
@@ -4628,7 +4658,7 @@ func TestBaseHandlersStreamingAndObserveEndpoints(t *testing.T) {
 				if id != "sess-a" || query.AfterSequence != 3 || query.Limit <= 0 {
 					t.Fatalf("TranscriptChanges() call = %q %#v, want changes after 3", id, query)
 				}
-				return transcript.ChangePage{
+				return transcript.ChangePage{Epoch: 2,
 					Entries: []transcript.Entry{{
 						StartSequence: 2,
 						Sequence:      6,
@@ -10394,5 +10424,407 @@ func assertCredentialSourceCallers(
 	router.ServeHTTP(response, request)
 	if response.Code != 403 {
 		t.Error("remote reset", response.Code)
+	}
+}
+
+type transcriptToolSessions struct {
+	testutil.StubSessionManager
+	db *sessiondb.SessionDB
+}
+
+func (s *transcriptToolSessions) TranscriptToolDetail(
+	ctx context.Context,
+	id, entryID, callID string,
+) (transcript.ToolDetail, bool, error) {
+	if id != "sess-tools" {
+		return transcript.ToolDetail{}, false, session.ErrSessionNotFound
+	}
+	detail, found, err := s.db.TranscriptToolDetail(ctx, entryID, callID)
+	detail.Epoch = 3
+	return detail, found, err
+}
+
+func newToolTranscript(t *testing.T, workspace string) (handlerFixture, *transcriptToolSessions) {
+	t.Helper()
+	db, err := sessiondb.OpenSessionDB(
+		t.Context(),
+		// Global sessions retain the workspace identity of their original events.db.
+		store.SessionDBOwner{SessionID: "sess-tools", WorkspaceID: cmp.Or(workspace, "ws-created")},
+		filepath.Join(t.TempDir(), "events.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	manager := &transcriptToolSessions{db: db}
+	manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+		info := testutil.NewSessionInfo(id)
+		info.State, info.TranscriptEpoch, info.WorkspaceID = session.StateStopped, 3, workspace
+		return info, nil
+	}
+	manager.TranscriptPageFn = func(ctx context.Context, _ string, query transcript.PageQuery) (transcript.Page, error) {
+		page, err := db.TranscriptPage(ctx, query)
+		page.Epoch = 3
+		return page, err
+	}
+	manager.TranscriptChangesFn = func(ctx context.Context, _ string, query transcript.ChangeQuery) (transcript.ChangePage, error) {
+		page, err := db.TranscriptChanges(ctx, query)
+		page.Epoch = 3
+		return page, err
+	}
+	fixture := newHandlerFixture(
+		t,
+		&manager.StubSessionManager,
+		testutil.StubObserver{},
+		testutil.StubWorkspaceService{},
+	)
+	fixture.Handlers.Sessions = manager
+	fixture.Handlers.Profiles = sessionProfileServiceStub{}
+	return fixture, manager
+}
+
+func (s *transcriptToolSessions) recordToolEvent(t *testing.T, turn, kind, fields string) {
+	t.Helper()
+	if err := s.db.Record(t.Context(), store.SessionEvent{
+		TurnID:    turn,
+		Type:      kind,
+		AgentName: "coder",
+		Content: fmt.Sprintf(
+			`{"schema":%q,"type":%q,"turn_id":%q,%s}`,
+			transcript.CanonicalSchema,
+			kind,
+			turn,
+			fields,
+		),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func toolTranscriptPage(t *testing.T, fixture handlerFixture, path string) contract.SessionTranscriptResponse {
+	t.Helper()
+	response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+	var page contract.SessionTranscriptResponse
+	if err := json.Unmarshal(
+		response.Body.Bytes(),
+		&page,
+	); err != nil || response.Code != http.StatusOK ||
+		len(page.Entries) == 0 {
+		t.Fatalf("GET %s = %d %s, %v", path, response.Code, response.Body, err)
+	}
+	return page
+}
+
+func TestSessionTranscriptToolDetails(t *testing.T) {
+	t.Parallel()
+	const root = "/workspaces/ws-workspace/sessions/sess-tools/"
+	for _, tc := range []struct{ name, path, message string }{
+		{"Should reject an unknown page mode", "transcript?tool_details=short", `invalid tool_details query: "short"; use inline or reference`},
+		{"Should reject an unknown stream mode", "stream?tool_details=short", `invalid tool_details query: "short"; use inline or reference`},
+		{"Should reject raw frames", "stream?frames=raw&tool_details=reference", "tool_details=reference is not supported for raw frames; use frames=transcript"},
+		{"Should reject inherited references", "transcript/inherited?tool_details=reference", "tool_details=reference is not supported for the inherited transcript"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newHandlerFixture(
+				t,
+				testSessionManager("ws-workspace", "sess-tools"),
+				testutil.StubObserver{},
+				testutil.StubWorkspaceService{},
+			)
+			response := performRequest(t, fixture.Engine, http.MethodGet, root+tc.path, nil)
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(
+				response.Body.Bytes(),
+				&payload,
+			); err != nil || response.Code != http.StatusBadRequest || payload.Error != tc.message ||
+				payload.Code != "" {
+				t.Fatalf("GET %s = %d %s, %v", tc.path, response.Code, response.Body, err)
+			}
+		})
+	}
+	for _, mode := range []string{"inline", "reference"} {
+		t.Run("Should preserve closed cards in pages and stream frames with images "+mode, func(t *testing.T) {
+			t.Parallel()
+			fixture, manager := newToolTranscript(t, "ws-workspace")
+			manager.recordToolEvent(t, "turn", acp.EventTypeUserMessage, `"message_id":"prompt","text":"inspect"`)
+			const image = `{"type":"image","mimeType":"image/png","data":"c2NyZWVuc2hvdC1ieXRlcw=="}`
+			result := func(id string, size int) string {
+				return fmt.Sprintf(
+					`"tool_call_id":%q,"tool_result":{"stdout":%q,"raw_output":%s}`,
+					id,
+					strings.Repeat("o", size),
+					image,
+				)
+			}
+			for _, id := range []string{"small", "large", "running"} {
+				manager.recordToolEvent(t, "turn", acp.EventTypeToolCall, fmt.Sprintf(
+					`"tool_call_id":%q,"tool_name":"Read","tool_input":{"path":"a.png","image":%s},"raw":{"rawInput":{"path":"a.png"}}`,
+					id,
+					image,
+				))
+				if id == "small" {
+					manager.recordToolEvent(t, "turn", acp.EventTypeToolResult, result(id, 10))
+				}
+				if id == "large" {
+					manager.recordToolEvent(t, "turn", acp.EventTypeToolResult, result(id, 8192))
+				}
+			}
+			query := "tool_images=" + mode
+			full := toolTranscriptPage(t, fixture, root+"transcript?"+query)
+			reference := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference&"+query)
+			if len(full.Entries) != 2 || len(reference.Entries) != 2 {
+				t.Fatalf("full and reference counts = %d, %d", len(full.Entries), len(reference.Entries))
+			}
+			want := reference.Entries[1]
+			if len(want.Message.Parts) != 6 {
+				t.Fatalf("unexpected parts: %+v", want.Message.Parts)
+			}
+			for i, part := range want.Message.Parts {
+				inline := full.Entries[1].Message.Parts[i]
+				switch part.ToolCallID {
+				case "small", "running":
+					if part.Details != nil || !reflect.DeepEqual(part, inline) {
+						t.Fatalf("incomplete part: %+v", part)
+					}
+				case "large":
+					if part.Details == nil || len(part.Details.Images) != 1 || part.Details.Images[0].Bytes != 16 ||
+						len(part.Output)+len(part.RawInput)+len(part.Data) != 0 {
+						t.Fatalf("invalid card: %+v", part)
+					}
+				default:
+					if !bytes.Contains(inline.Data, []byte(`"raw"`)) || bytes.Contains(part.Data, []byte(`"raw"`)) {
+						t.Fatalf("event retained raw or control lacked raw: %s / %s", part.Data, inline.Data)
+					}
+				}
+			}
+			detailPath := root + "transcript/tools/large?entry_id=" + url.QueryEscape(want.Message.ID) + "&" + query
+			detail := performRequest(t, fixture.Engine, http.MethodGet, detailPath, nil)
+			var got transcript.ToolDetail
+			if err := json.Unmarshal(
+				detail.Body.Bytes(),
+				&got,
+			); err != nil || detail.Code != http.StatusOK || detail.Header().Get("Cache-Control") != "no-store" ||
+				got.EntryID != want.Message.ID || got.Epoch != reference.Epoch || got.Generation != reference.Generation ||
+				got.UpdatedSequence != want.Sequence ||
+				got.PartUpdatedSequence <= 0 || got.PartUpdatedSequence >= got.UpdatedSequence ||
+				want.Message.Parts[2].Details == nil ||
+				got.PartUpdatedSequence != want.Message.Parts[2].Details.UpdatedSequence ||
+				!reflect.DeepEqual(got.Part, full.Entries[1].Message.Parts[2]) {
+				t.Fatalf("detail = %d %s, %v", detail.Code, detail.Body, err)
+			}
+
+			path := root + "stream?tool_details=reference&" + query
+			snapshot := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var seed contract.TranscriptSnapshotPayload
+			for _, frame := range testutil.ParseSSE(t, snapshot.Body.String()) {
+				if frame.Event == contract.SessionStreamEventTranscriptSnapshot {
+					testutil.DecodeSSEData(t, frame, &seed)
+				}
+			}
+			if snapshot.Code != http.StatusOK || !reflect.DeepEqual(seed.Entries, reference.Entries) {
+				t.Fatalf("snapshot = %d %s", snapshot.Code, snapshot.Body)
+			}
+			changes := manager.TranscriptChangesFn
+			manager.TranscriptChangesFn = func(ctx context.Context, id string, q transcript.ChangeQuery) (transcript.ChangePage, error) {
+				page, err := changes(ctx, id, q)
+				if q.AfterSequence == 1 && err == nil {
+					manager.recordToolEvent(t, "turn", acp.EventTypeToolResult, result("running", 8192))
+					page.HasMore = true
+				}
+				return page, err
+			}
+			path += fmt.Sprintf("&after_sequence=1&epoch=3&generation=%d&parts_patch=true", reference.Generation)
+			delta := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var frames []transcript.Entry
+			for _, frame := range testutil.ParseSSE(t, delta.Body.String()) {
+				if frame.Event == contract.SessionStreamEventTranscriptDelta {
+					var body contract.TranscriptDeltaPayload
+					testutil.DecodeSSEData(t, frame, &body)
+					frames = append(frames, body.Entries...)
+				}
+			}
+			if delta.Code != http.StatusOK || len(frames) != 2 || !reflect.DeepEqual(frames[0], want) {
+				t.Fatalf("delta = %d %s", delta.Code, delta.Body)
+			}
+			patch := frames[1]
+			after := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference&"+query)
+			if patch.PartsPatch == nil || !slices.Equal(patch.PartsPatch.Indexes, []int{4}) ||
+				len(patch.Message.Parts) != 1 ||
+				patch.Message.Parts[0].Details == nil ||
+				patch.Message.Parts[0].Details.UpdatedSequence != patch.Sequence ||
+				!reflect.DeepEqual(want.Message.Parts[2], after.Entries[1].Message.Parts[2]) ||
+				!reflect.DeepEqual(patch.Message.Parts[0], after.Entries[1].Message.Parts[4]) {
+				t.Fatalf("patch = %+v", patch)
+			}
+		})
+	}
+	t.Run("Should keep a tool revision across text updates and replace it after a new result", func(t *testing.T) {
+		t.Parallel()
+		fixture, manager := newToolTranscript(t, "ws-workspace")
+		manager.recordToolEvent(
+			t,
+			"turn",
+			acp.EventTypeToolCall,
+			`"tool_call_id":"call","tool_name":"Bash","tool_input":{"command":"pwd"}`,
+		)
+		result := func(value string) {
+			t.Helper()
+			manager.recordToolEvent(t, "turn", acp.EventTypeToolResult,
+				`"tool_call_id":"call","tool_result":{"stdout":"`+strings.Repeat(value, 8192)+`"}`)
+		}
+		read := func() (*transcript.Entry, int64) {
+			t.Helper()
+			page := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference")
+			entry := page.Entries[0]
+			if len(page.Entries) != 1 || len(entry.Message.Parts) == 0 || entry.Message.Parts[0].Details == nil {
+				t.Fatalf("missing reference in page: %+v", page)
+			}
+			return &entry, page.Generation
+		}
+		result("a")
+		first, generation := read()
+		path := root + "transcript/tools/call?entry_id=" + url.QueryEscape(first.Message.ID)
+		checkDetail := func(entry *transcript.Entry, sequence int64, value string) {
+			t.Helper()
+			response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var got transcript.ToolDetail
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || response.Code != http.StatusOK ||
+				got.EntryID != first.Message.ID || got.UpdatedSequence != entry.Sequence ||
+				got.PartUpdatedSequence != sequence || entry.Message.Parts[0].Details.UpdatedSequence != sequence ||
+				!bytes.Contains(got.Part.Output, []byte(strings.Repeat(value, 8192))) {
+				t.Fatalf("invalid tool revision: %d %s, %v", response.Code, response.Body, err)
+			}
+		}
+		manager.recordToolEvent(t, "turn", acp.EventTypeAgentMessage, `"text":"Still working"`)
+		text, _ := read()
+		if text.Sequence <= first.Sequence || !reflect.DeepEqual(text.Message.Parts[0], first.Message.Parts[0]) {
+			t.Fatal("text changed the closed tool card or failed to advance the entry")
+		}
+		checkDetail(text, first.Sequence, "a")
+
+		// The content changes even though the size and all other card facts stay equal.
+		result("b")
+		updated, _ := read()
+		manager.recordToolEvent(t, "turn", acp.EventTypeAgentMessage, `"text":"Done"`)
+		latest, _ := read()
+		if updated.Sequence <= text.Sequence || latest.Sequence <= updated.Sequence {
+			t.Fatalf("entry revisions = %d, %d, %d", text.Sequence, updated.Sequence, latest.Sequence)
+		}
+		checkDetail(latest, updated.Sequence, "b")
+		// A slow viewer receives both text events and the new tool output in one patch.
+		changes, err := manager.db.TranscriptChanges(t.Context(), transcript.ChangeQuery{
+			Details:       transcript.DetailReference,
+			AfterSequence: first.Sequence,
+			PatchBase: &transcript.PatchBase{
+				Generation:    generation,
+				StartSequence: first.StartSequence,
+				Sequence:      first.Sequence,
+				PartCount:     len(first.Message.Parts),
+			},
+		})
+		if err != nil || len(changes.Entries) != 1 {
+			t.Fatalf("tool update: %+v, %v", changes, err)
+		}
+		patch := &changes.Entries[0]
+		if patch.PartsPatch == nil || len(patch.PartsPatch.Indexes) == 0 || patch.PartsPatch.Indexes[0] != 0 ||
+			len(patch.Message.Parts) == 0 || patch.Sequence != latest.Sequence ||
+			!reflect.DeepEqual(patch.Message.Parts[0], latest.Message.Parts[0]) {
+			t.Fatalf("tool patch differs from the latest page: %+v", patch)
+		}
+	})
+	for _, workspace := range []string{"ws-workspace", ""} {
+		t.Run("Should scope reused calls and rewinds to the entry in "+cmp.Or(workspace, "Global"), func(t *testing.T) {
+			t.Parallel()
+			fixture, manager := newToolTranscript(t, workspace)
+			base := root + "transcript"
+			if workspace == "" {
+				base = "/sessions/sess-tools/transcript"
+			}
+			for _, turn := range []string{"alpha", "beta"} {
+				manager.recordToolEvent(
+					t,
+					turn,
+					acp.EventTypeUserMessage,
+					`"message_id":"prompt-`+turn+`","text":"run"`,
+				)
+				manager.recordToolEvent(
+					t,
+					turn,
+					acp.EventTypeToolCall,
+					`"tool_call_id":"same","tool_name":"Bash","title":"Run `+turn+`","tool_input":{"command":"`+turn+`"}`,
+				)
+				manager.recordToolEvent(
+					t,
+					turn,
+					acp.EventTypeToolResult,
+					`"tool_call_id":"same","tool_error":true,"tool_result":{"error":"failed `+turn+`","stderr":"`+strings.Repeat(
+						turn,
+						1500,
+					)+`"}`,
+				)
+			}
+			page := toolTranscriptPage(t, fixture, base)
+			if len(page.Entries) != 4 {
+				t.Fatalf("page has %d entries", len(page.Entries))
+			}
+			call := base + "/tools/same"
+			for _, index := range []int{1, 3} {
+				entry := page.Entries[index]
+				response := performRequest(
+					t,
+					fixture.Engine,
+					http.MethodGet,
+					call+"?entry_id="+url.QueryEscape(entry.Message.ID),
+					nil,
+				)
+				var got transcript.ToolDetail
+				if err := json.Unmarshal(
+					response.Body.Bytes(),
+					&got,
+				); err != nil || response.Code != http.StatusOK ||
+					got.EntryID != entry.Message.ID ||
+					!reflect.DeepEqual(got.Part, entry.Message.Parts[0]) {
+					t.Fatalf("detail = %d %s, %v", response.Code, response.Body, err)
+				}
+			}
+			second := call + "?entry_id=" + url.QueryEscape(page.Entries[3].Message.ID)
+			refused := func(path string, status int, code string) {
+				t.Helper()
+				response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+				var failure contract.ErrorPayload
+				if err := json.Unmarshal(
+					response.Body.Bytes(),
+					&failure,
+				); err != nil || response.Code != status || failure.Error == "" ||
+					failure.Code != code {
+					t.Fatalf("GET %s = %d %s, %v", path, response.Code, response.Body, err)
+				}
+			}
+			refused(call, http.StatusBadRequest, "entry_id_required")
+			refused(call+"?entry_id=absent", http.StatusNotFound, "tool_call_not_found")
+			refused(
+				base+"/tools/other?entry_id="+url.QueryEscape(page.Entries[3].Message.ID),
+				http.StatusNotFound,
+				"tool_call_not_found",
+			)
+			refused(second+"&profile=marketing", http.StatusNotFound, "")
+			if _, err := manager.db.RewindConversation(t.Context(), store.ConversationRewindRequest{
+				MessageID:           "prompt-beta",
+				IdempotencyKey:      "rewind",
+				RequestHash:         "rewind-hash",
+				ExpectedGeneration:  page.Generation,
+				ExpectedMaxSequence: page.MaxSequence,
+				TranscriptEpoch:     4,
+				BaselineJSON:        "[]",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			refused(second, http.StatusNotFound, "tool_call_not_found")
+		})
 	}
 }

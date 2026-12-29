@@ -105,9 +105,11 @@ or unavailable.
    hook denial returns `capability_denied`; creation/setup failure returns `isolation_failed`.
    The first prompt names the isolated branch and delivery command. `spawn.pre_create` exposes
    read-only `subagent.isolation` and `subagent.worktree_id`.
-3. Prefer `mode: "async"` (default): the call returns `status: "running"` with `subagent_id` and
-   `child_session_id`. Keep working on steps that do not need the result; end your turn only when
-   every remaining step waits on a registered subagent or monitor. Do not poll or wait in loops.
+3. Prefer `mode: "async"` (default). A running child has a `subagent_id` and a `child_session_id`.
+   A `queued` request has a `subagent_id` and no child session yet. Keep its ID. Do not submit it again.
+   The daemon checks permissions again at launch. A launch failure after queue admission wakes the parent.
+   Continue independent work. End your turn when all remaining steps need a registered subagent or monitor.
+   Do not poll or wait in loops.
 4. When the subagent settles, CompozyOS wakes you once per batch with a pointer message:
    `Subagent "<title>" (<subagent_id>) finished: <status>.` lines followed by
    `Call compozy__subagent_status to read its result.` (one subagent) or `… to read each result.`
@@ -129,7 +131,8 @@ or unavailable.
 ## Subagent Results And Statuses
 
 `mode: "wait"` blocks until the result or `timeout_ms` (default 600,000, clamped to 1,000–3,600,000).
-A timeout returns `wait_timed_out: true`, never cancels the subagent, and switches it to a normal wake.
+A timeout returns `wait_timed_out: true`, keeps the subagent, and enables a normal wake.
+If waiting parents occupy every slot, the last caller receives `queued` with a normal wake. End the turn to release capacity.
 Use wait only for short tasks; some providers abort long tool calls.
 
 Statuses are `queued`, `running`, `waiting` (the child needs approval or input), `completed`, `failed`,

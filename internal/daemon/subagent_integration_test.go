@@ -52,6 +52,76 @@ import (
 // Invariant: real daemon wiring reserves, launches ACP, persists a result and delivers one wake.
 // Owner: daemon orchestration; canonical suite for the new subagent journey (IT-001/IT-013 queue and replay halves).
 func TestSubagentDaemonIntegration(t *testing.T) {
+	t.Run("Should start a queued delegation once after another session releases its slot", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Limits.MaxConcurrentAgents = 2
+		})
+		parent, caller := startSubagentIntegrationParent(t, manager, workspace)
+		other, _ := startSubagentIntegrationParent(t, manager, workspace)
+		req := session.SubagentRequest{Caller: caller, Task: "child work", IdempotencyKey: "queued-child"}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		row, err := d.SubagentService().Delegate(ctx, req)
+		cancel()
+		if err != nil || row.Status != store.SubagentStatusQueued || row.ChildSessionID != nil {
+			t.Fatalf("queued delegation = %+v, %v", row, err)
+		}
+		replay, err := d.SubagentService().Delegate(t.Context(), req)
+		if err != nil || replay.ID != row.ID || replay.Status != store.SubagentStatusQueued {
+			t.Fatalf("queued replay = %+v, %v", replay, err)
+		}
+		if err := manager.Stop(t.Context(), other.ID); err != nil {
+			t.Fatal(err)
+		}
+		db := d.registry.(store.SubagentStore)
+		waitForRuntimeCondition(t, "queued child completes after capacity returns", 15*time.Second, func() bool {
+			stored, err := db.GetSubagent(t.Context(), workspace, row.ID)
+			return err == nil && stored.Status == store.SubagentStatusCompleted && stored.ChildSessionID != nil &&
+				stored.Result != nil && *stored.Result == "child answer" && stored.WakeMessageID != nil
+		})
+		page, err := db.ListSubagents(
+			t.Context(),
+			store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: parent.ID, Limit: 10},
+		)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != row.ID || page.Items[0].PendingTask != nil {
+			t.Fatalf("expected one admitted delegation, got %+v, %v", page, err)
+		}
+	})
+
+	t.Run("Should release a completed delegate and load its ACP session for a later prompt", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Session.Supervision.IdleReleaseAfter = time.Hour
+		})
+		parent, caller := startSubagentIntegrationParent(t, manager, workspace)
+		row, err := d.SubagentService().Delegate(t.Context(), session.SubagentRequest{
+			Caller: caller, Task: "child work", Mode: "wait", Timeout: 10 * time.Second,
+		})
+		if err != nil || row.ChildSessionID == nil || row.Status != store.SubagentStatusCompleted ||
+			row.Result == nil || *row.Result != "child answer" {
+			t.Fatalf("completed delegate = %+v, %v", row, err)
+		}
+		id := *row.ChildSessionID
+		waitForRuntimeCondition(t, "completed delegate releases its process", 15*time.Second, func() bool {
+			info, err := manager.StoredStatus(t.Context(), id)
+			if err != nil || info.State != session.StateActive || info.RuntimeStatus != session.RuntimeStatusUnbound {
+				return false
+			}
+			return info.ACPSessionID != "" && info.Liveness != nil && info.Liveness.SubprocessPID == 0
+		})
+		before := len(idleReleaseLifecycle(t, d, id))
+		runIdleReleaseTurn(t, manager, id, "user one")
+		if got := idleReleaseLifecycle(t, d, id)[before:]; !slices.Equal(got, []string{"session_load"}) {
+			t.Fatalf("ACP lifecycle after completion = %q, want one session_load", got)
+		}
+		stored, err := d.registry.(store.SubagentStore).GetSubagent(t.Context(), workspace, row.ID)
+		if err != nil || stored.Status != store.SubagentStatusCompleted || stored.Result == nil ||
+			*stored.Result != "child answer" || stored.WakeMessageID != nil || !parent.IsPrompting() {
+			t.Fatalf("delegation after a later prompt = %+v, %v", stored, err)
+		}
+	})
+
 	// Invariant: an agent-only target launches and persists the selected runtime through ACP.
 	t.Run("Should persist the named agent runtime on the delegation and its child", func(t *testing.T) {
 		t.Parallel()
@@ -1431,7 +1501,7 @@ func startSubagentIntegrationParent(
 	t.Helper()
 	opts := session.CreateOpts{AgentName: "subagent-test", Workspace: workspace}
 	if len(policies) > 0 {
-		opts.Lineage = &store.SessionLineage{PermissionPolicy: policies[0]}
+		opts.Lineage = &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policies[0])}
 	}
 	parent, err := manager.Create(t.Context(), &(opts))
 	if err != nil {
@@ -5196,7 +5266,11 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(parent.Info().Lineage.PermissionPolicy.Tools) <= len(childInfo.Lineage.PermissionPolicy.Tools) {
+			if len(
+				parent.Info().Lineage.PermissionPolicy.Thaw().Tools,
+			) <= len(
+				childInfo.Lineage.PermissionPolicy.Thaw().Tools,
+			) {
 				t.Fatal("child is not narrower than root")
 			}
 			type createOutcome struct {
@@ -5269,8 +5343,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := session.ValidatePermissionSubset(
-				childInfo.Lineage.PermissionPolicy,
-				info.Lineage.PermissionPolicy,
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+				info.Lineage.PermissionPolicy.Thaw(),
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -5282,13 +5356,13 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if callerErr != nil {
 				t.Fatal(callerErr)
 			}
-			if !reflect.DeepEqual(info.Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) ||
-				!reflect.DeepEqual(persistedCaller.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
+			if !reflect.DeepEqual(info.Lineage.PermissionPolicy.Thaw(), childInfo.Lineage.PermissionPolicy.Thaw()) ||
+				!reflect.DeepEqual(persistedCaller.PermissionPolicy, childInfo.Lineage.PermissionPolicy.Thaw()) {
 				t.Fatalf(
 					"instance lost child ceiling: runtime=%#v stored=%#v child=%#v",
-					info.Lineage.PermissionPolicy,
+					info.Lineage.PermissionPolicy.Thaw(),
 					persistedCaller.PermissionPolicy,
-					childInfo.Lineage.PermissionPolicy,
+					childInfo.Lineage.PermissionPolicy.Thaw(),
 				)
 			}
 
@@ -5330,12 +5404,15 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatalf("replacement failed: %#v %v", replacement, err)
 			}
 			if err := session.ValidatePermissionSubset(
-				childInfo.Lineage.PermissionPolicy,
-				cleared.Info().Lineage.PermissionPolicy,
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+				cleared.Info().Lineage.PermissionPolicy.Thaw(),
 			); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(cleared.Info().Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
+			if !reflect.DeepEqual(
+				cleared.Info().Lineage.PermissionPolicy.Thaw(),
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+			) {
 				t.Fatal("replacement changed child ceiling")
 			}
 			if got := cleared.Info().EffectivePermissions; got != string(compozyconfig.PermissionModeApproveReads) {

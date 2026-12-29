@@ -73,15 +73,15 @@ func (e *CallExecutor) finishToolList(key string) {
 func (e *CallExecutor) publishToolList(key, pollKey string, attempt mcpListAttempt, fresh bool,
 	listing mcpToolListCacheEntry, ttlMs int,
 	projectionKey string, stdio, background bool, subscribed func() bool, owner *catalogNotificationStream,
-) {
+) bool {
 	e.toolCache.publicationMu.Lock()
 	defer e.toolCache.publicationMu.Unlock()
 	if owner != nil && owner.revoked.Load() {
-		return
+		return false
 	}
 	current := e.toolCache.attempts[key]
 	if current.check != attempt.check || (!fresh && current.list != attempt.list) {
-		return
+		return false
 	}
 	if fresh {
 		current.list++
@@ -100,6 +100,7 @@ func (e *CallExecutor) publishToolList(key, pollKey string, attempt mcpListAttem
 	if background || e.catalogHTTP != nil || e.hasCatalogPoll(pollKey) {
 		e.recordCatalogListing(key, pollKey, fallbackTTL, ttlMs != mcpSubscribedListTTL, now)
 	}
+	return true
 }
 
 func (e *CallExecutor) pruneStdioCatalogRevisions(key string) {
@@ -165,7 +166,6 @@ func (e *CallExecutor) dropToolListingLocked(key string) {
 type mcpToolListCacheEntry struct {
 	source    toolspkg.SourceRef
 	discovery ToolDiscovery
-	raw       []*mcpsdk.Tool
 	expiresAt time.Time
 	listedAt  time.Time
 }
@@ -179,7 +179,11 @@ type mcpToolProjectionState struct {
 
 func (e *CallExecutor) cachedTools(key string, now time.Time) (ToolDiscovery, bool) {
 	entry, ok := e.cachedToolListing(key, now)
-	return entry.discovery.clone(), ok
+	if !ok {
+		return ToolDiscovery{}, false
+	}
+	discovery, err := entry.discovery.forSource(entry.source)
+	return discovery, err == nil
 }
 
 func (e *CallExecutor) cachedToolListing(key string, now time.Time) (mcpToolListCacheEntry, bool) {
@@ -218,7 +222,7 @@ func (e *CallExecutor) cacheTools(
 		e.dropToolListingLocked(oldest)
 		delete(e.toolCache.normalizations, oldest)
 	}
-	listing.discovery = listing.discovery.clone()
+	listing.discovery.Descriptors = nil
 	listing.expiresAt = toolListExpiry(now, ttl)
 	listing.listedAt = now
 	e.toolCache.entries[key] = listing
@@ -244,6 +248,13 @@ func (e *CallExecutor) RetainCatalogSources(sources []toolspkg.SourceRef) {
 	for _, source := range sources {
 		active[source] = true
 	}
+	e.owners.entries.Range(func(source, _ any) bool {
+		ref, ok := source.(toolspkg.SourceRef)
+		if !ok || !active[toolspkg.MCPDeclarationSource(ref)] {
+			e.owners.entries.Delete(source)
+		}
+		return true
+	})
 	e.toolCache.mu.Lock()
 	defer e.toolCache.mu.Unlock()
 	for key, entry := range e.toolCache.entries {
@@ -473,7 +484,7 @@ func (e *CallExecutor) cachedPooledStdioTools(
 	if !ok {
 		return ToolDiscovery{}, false
 	}
-	discovery, err := e.normalizeToolListing(key, source, resolved, protocolVersion, entry.raw)
+	discovery, err := entry.discovery.forSource(source)
 	return discovery, err == nil
 }
 

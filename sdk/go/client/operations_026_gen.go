@@ -9,6 +9,23 @@ import (
 	"strings"
 )
 
+// ListAppTokens List app tokens without their bearer secrets Experimental: pin the exact SDK version.
+func (c *Client) ListAppTokens(ctx context.Context, params ListAppTokensParams) (*AppTokensResponse, error) {
+	path := "/api/app-tokens"
+	query := url.Values{}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AppTokensResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAttentionNotificationsParams carries the path, query, and header parameters.
 type ListAttentionNotificationsParams struct {
 	ReceiptProfile *string `url:"receipt_profile"`
@@ -421,19 +438,4 @@ func (c *Client) ListAutomationTriggers(ctx context.Context, params ListAutomati
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAvailableComputers List linked computers available to add
-func (c *Client) ListAvailableComputers(ctx context.Context) (*AvailableComputersResponse, error) {
-	path := "/api/computers/available"
-	var out AvailableComputersResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListBrowserPeersParams carries the path, query, and header parameters.
-type ListBrowserPeersParams struct {
-	DPoP string `url:"DPoP"`
 }

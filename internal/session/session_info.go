@@ -157,7 +157,7 @@ func (s *Session) IdentityInfo() *Info {
 	links := store.SessionLineage{}
 	if s.Lineage != nil {
 		links = *s.Lineage
-		links.PermissionPolicy = store.SessionPermissionPolicy{}
+		links.PermissionPolicy = nil
 	}
 	return &Info{
 		StartedBy:                s.creator.StartedBy,

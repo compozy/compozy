@@ -12,6 +12,7 @@ import type { HighlightedCodeToken } from "../../lib/shiki-highlighter";
 import { cn } from "../../lib/utils";
 import { writeClipboard } from "../../lib/write-clipboard";
 import { Button } from "../button";
+import { Spinner } from "../spinner";
 import { Eyebrow } from "./eyebrow";
 import { useCodeBlock } from "./hooks/use-code-block";
 import { useOverflowFocus } from "./hooks/use-overflow-focus";
@@ -54,10 +55,10 @@ export interface CopyIconButtonProps extends Omit<
   copyFailedToastLabel?: string;
   copyLabel?: string;
   /** The text to copy. Pass a function for text that costs time to build: it runs on each copy. */
-  value: string | (() => string);
+  value: string | (() => string | Promise<string>);
 }
 
-type CopyState = "idle" | "copied" | "failed";
+type CopyState = "idle" | "pending" | "copied" | "failed";
 
 const COPY_FEEDBACK_MS = 1500;
 const EMPTY_LINE = "\u00A0";
@@ -315,6 +316,7 @@ function CopyIconButton({
   const [copyState, setCopyState] = React.useState<CopyState>("idle");
   const copyFeedbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyRequestRef = React.useRef(0);
+  const pending = React.useRef(false);
 
   React.useEffect(
     () => () => {
@@ -333,14 +335,27 @@ function CopyIconButton({
   };
 
   const handleCopy = async () => {
+    if (pending.current) return;
     const requestID = copyRequestRef.current + 1;
     copyRequestRef.current = requestID;
     if (copyFeedbackTimerRef.current) {
       clearTimeout(copyFeedbackTimerRef.current);
       copyFeedbackTimerRef.current = null;
     }
-    const copied = await writeClipboard(typeof value === "function" ? value() : value);
+    let copied = false;
+    try {
+      const text = typeof value === "function" ? value() : value;
+      if (typeof text !== "string") {
+        pending.current = true;
+        setCopyState("pending");
+      }
+      copied = await writeClipboard(text);
+    } catch {
+      // A value factory can fail before the browser receives a write.
+      copied = false;
+    }
     if (requestID !== copyRequestRef.current) return;
+    pending.current = false;
     const nextState: CopyState = copied ? "copied" : "failed";
     setCopyState(nextState);
     if (copied) {
@@ -361,6 +376,8 @@ function CopyIconButton({
       variant={variant}
       size={size}
       aria-label={ariaLabel}
+      aria-busy={copyState === "pending" || props["aria-busy"]}
+      disabled={copyState === "pending" || props.disabled}
       aria-live="polite"
       data-slot="code-block-copy"
       data-copy-state={copyState}
@@ -371,7 +388,9 @@ function CopyIconButton({
       }}
       className={className}
     >
-      {copyState === "copied" ? (
+      {copyState === "pending" ? (
+        <Spinner className="size-3" aria-hidden="true" />
+      ) : copyState === "copied" ? (
         <CheckIcon className="size-3" data-slot="copy-success-icon" />
       ) : copyState === "failed" ? (
         <AlertTriangleIcon className="size-3" data-slot="copy-failed-icon" />

@@ -23,7 +23,7 @@ type SessionOwner struct {
 	WorkspaceID      string
 	DatabaseOwner    SessionDBOwner
 	CreationIdentity *SessionCreationIdentity
-	PermissionPolicy SessionPermissionPolicy
+	PermissionPolicy *FrozenPermissionPolicy
 }
 
 // BindMetadata proves the immutable owner before applying migrated catalog scope
@@ -52,19 +52,22 @@ func (o SessionOwner) BindMetadata(meta *SessionMeta) error {
 	}
 	meta.WorkspaceID = o.WorkspaceID
 	meta.ProfileID = o.ProfileID
-	bindPaths := meta.pathsModeMissing && o.PermissionPolicy.WorkspacePathsMode != ""
-	if bindPaths || o.PermissionPolicy.ToolsMode != "" || o.PermissionPolicy.MCPServersMode != "" {
+	intent := o.PermissionPolicy.canonical().policy
+	bindPaths := meta.pathsModeMissing && intent.WorkspacePathsMode != ""
+	if bindPaths || intent.ToolsMode != "" || intent.MCPServersMode != "" {
 		meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
-	}
-	if bindPaths {
-		meta.Lineage.PermissionPolicy.WorkspacePathsMode = o.PermissionPolicy.WorkspacePathsMode
-		meta.pathsModeMissing = false
-	}
-	if o.PermissionPolicy.ToolsMode != "" {
-		meta.Lineage.PermissionPolicy.ToolsMode = o.PermissionPolicy.ToolsMode
-	}
-	if o.PermissionPolicy.MCPServersMode != "" {
-		meta.Lineage.PermissionPolicy.MCPServersMode = o.PermissionPolicy.MCPServersMode
+		policy := meta.Lineage.PermissionPolicy.canonical().policy
+		if bindPaths {
+			policy.WorkspacePathsMode = intent.WorkspacePathsMode
+			meta.pathsModeMissing = false
+		}
+		if intent.ToolsMode != "" {
+			policy.ToolsMode = intent.ToolsMode
+		}
+		if intent.MCPServersMode != "" {
+			policy.MCPServersMode = intent.MCPServersMode
+		}
+		meta.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
 	}
 	return nil
 }
@@ -127,9 +130,10 @@ func (entry *SessionInfo) catalogOwner(target string) SessionOwner {
 		kind = entry.Lineage.Kind
 		owner.PermissionPolicy = entry.Lineage.PermissionPolicy
 	}
-	owner.PermissionPolicy.WorkspacePathsMode = EffectivePathsMode(
-		owner.PermissionPolicy.WorkspacePathsMode, kind, entry.SessionType, 0,
-	)
+	if policy := owner.PermissionPolicy.canonical().policy; policy.WorkspacePathsMode == "" {
+		policy.WorkspacePathsMode = EffectivePathsMode("", kind, entry.SessionType, 0)
+		owner.PermissionPolicy = freezeCanonicalPolicy(policy)
+	}
 	return owner
 }
 

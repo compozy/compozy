@@ -16,6 +16,7 @@ import (
 
 const (
 	sessionPassiveCheckpointEvery = 128
+	sessionCacheIdle              = 2 * time.Minute
 	// sessionWALTruncateBytes bounds a live session WAL. PASSIVE checkpoints never shrink the
 	// file, and frequent readers keep SQLite from restarting it, so it otherwise grows for the
 	// whole session.
@@ -111,12 +112,20 @@ func (s *SessionDB) writerLoop() {
 // in a checkpoint. Foreground writes and idle truncation do not use these slots.
 var sessionCheckpointSlots = make(chan struct{}, 4)
 
-func (s *SessionDB) passiveCheckpointLoop() {
+func (s *SessionDB) passiveCheckpointLoop(idle <-chan time.Time, stopIdle func()) {
 	defer close(s.checkpointDone)
+	defer stopIdle()
 	for {
 		select {
 		case <-s.writerCtx.Done():
 			return
+		case <-idle:
+			if s.state.Load() == sessionStateOpen {
+				if err := store.ShrinkIdleSQLiteCaches(s.writerCtx, s.db); err != nil && s.writerCtx.Err() == nil {
+					slog.Default().WarnContext(s.writerCtx, "store: cannot release the session page cache",
+						"session_id", s.owner.SessionID, "error", err)
+				}
+			}
 		case <-s.checkpointWake:
 			if err := profiling.Operation(
 				s.writerCtx,

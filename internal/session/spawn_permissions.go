@@ -155,9 +155,15 @@ func (m *Manager) effectiveSpawnAuthority(
 		workspaceID = ""
 	}
 	child := &Info{
-		ID: parent.ID + "/pending-spawn", ProfileID: parent.ProfileID, WorkspaceID: workspaceID,
-		AgentName: opts.AgentName, Type: SessionTypeSpawned,
-		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, PermissionPolicy: opts.PermissionPolicy},
+		ID:          parent.ID + "/pending-spawn",
+		ProfileID:   parent.ProfileID,
+		WorkspaceID: workspaceID,
+		AgentName:   opts.AgentName,
+		Type:        SessionTypeSpawned,
+		Lineage: &store.SessionLineage{
+			Kind:             store.LineageKindSpawn,
+			PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
+		},
 	}
 	return m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, child), child.ID)
 }

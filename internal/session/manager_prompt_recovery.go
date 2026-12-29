@@ -391,11 +391,7 @@ func (m *Manager) startPromptRecoveryCandidate(
 	}
 
 	plan.spec.acpSessionID = ""
-	startOpts, prepareErr := m.prepareSessionLaunch(ctx, &plan.spec, session, runtime, nil)
-	if prepareErr != nil {
-		return nil, errors.Join(err, prepareErr)
-	}
-	candidate, fallbackErr := m.startBoundAgentProcess(ctx, session, &plan.spec, startOpts)
+	candidate, fallbackErr := m.launchPromptRuntimeReplay(ctx, session, plan, runtime)
 	if fallbackErr != nil {
 		return nil, errors.Join(err, fallbackErr)
 	}

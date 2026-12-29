@@ -29,16 +29,18 @@ func (s *Service) persistReplacementTokenAtGeneration(
 	token TokenRecord,
 	generation uint64,
 ) (Status, error) {
-	committed, err := s.generation.CommitAndAdvanceIfCurrent(cfg.Target, generation, func() error {
+	epoch, err := s.generation.replaceGrant(cfg.Target, generation, func() error {
 		return s.store.SaveMCPAuthToken(ctx, token)
 	})
 	if err != nil {
 		return Status{}, fmt.Errorf("mcp auth: persist replacement token for %q: %w", cfg.Target.ServerName, err)
 	}
-	if !committed {
+	if epoch.target == nil {
 		return Status{}, ErrTokenMutationStale
 	}
-	return statusFromToken(cfg, &token, s.now()), nil
+	status := statusFromToken(cfg, &token, s.now())
+	status.replacementEpoch = epoch
+	return status, nil
 }
 
 func (s *Service) exchangeToken(ctx context.Context, state *LoginState, callbackURL string) (TokenRecord, error) {
@@ -169,6 +171,9 @@ func (s *Service) renewToken(
 			return s.rejectRefresh(ctx, cfg, generation, failure, err)
 		}
 		return Status{}, err
+	}
+	if !scopesCover(current.Scopes, refreshed.Scopes) || !scopesCover(refreshed.Scopes, current.Scopes) {
+		return s.persistReplacementTokenAtGeneration(ctx, cfg, refreshed, generation)
 	}
 	return s.persistTokenAtGeneration(ctx, cfg, refreshed, generation, true)
 }
@@ -402,11 +407,10 @@ func (s *Service) DeleteAuthorizationState(ctx context.Context, target Target) e
 }
 
 func (s *Service) deleteAuthorizationState(ctx context.Context, target Target) error {
-	if _, err := s.generation.Advance(target); err != nil {
-		return err
-	}
-	if err := s.store.DeleteMCPAuthorizationState(ctx, target); err != nil {
-		return fmt.Errorf("mcp auth: delete authorization state: %w", err)
-	}
-	return s.generation.forgetRefreshFailure(target)
+	return s.generation.deleteGrant(target, func() error {
+		if err := s.store.DeleteMCPAuthorizationState(ctx, target); err != nil {
+			return fmt.Errorf("mcp auth: delete authorization state: %w", err)
+		}
+		return nil
+	})
 }

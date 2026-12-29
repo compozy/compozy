@@ -53,20 +53,14 @@ func (m *Manager) nextPromptPumpEventWithPendingChunk(
 	loop *promptPumpLoopState,
 	coalescer *promptChunkCoalescer,
 ) (acp.AgentEvent, bool, bool, bool) {
-	if !coalescer.hasPending() {
-		event, runtimeEvent, ok := nextPromptPumpEvent(ctx, loop)
-		return event, runtimeEvent, ok, false
+	due, flush := coalescer.pending.wait(len(loop.source))
+	if flush {
+		return acp.AgentEvent{}, false, false, true
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, promptChunkCoalesceInterval)
-	defer cancel()
-	event, runtimeEvent, ok := nextPromptPumpEvent(waitCtx, loop)
-	if ok {
-		return event, runtimeEvent, true, false
-	}
-	if ctx.Err() != nil || !loop.active() || loop.turnEnded {
-		return acp.AgentEvent{}, false, false, false
-	}
-	return acp.AgentEvent{}, false, false, true
+	loop.chunkDue = due
+	event, runtimeEvent, ok := nextPromptPumpEvent(ctx, loop)
+	loop.chunkDue = nil
+	return event, runtimeEvent, ok, !ok && due != nil && ctx.Err() == nil && loop.active() && !loop.turnEnded
 }
 
 func (m *Manager) flushPromptChunkCoalescer(
@@ -172,6 +166,8 @@ func nextPromptPumpEvent(
 			}
 		}
 		select {
+		case <-loop.chunkDue:
+			return acp.AgentEvent{}, false, false
 		case <-ctx.Done():
 			return acp.AgentEvent{}, false, false
 		case event, ok := <-loop.source:
@@ -352,7 +348,7 @@ func (m *Manager) preparePromptPumpEventForDelivery(
 	}
 	attachDiagnostics := true
 	if isFatalPromptFailureEvent(normalized) || recoveryConfigurationFailed(normalized, recoveryFailure) {
-		attachDiagnostics = m.prepareFatalPromptFailureEvent(ctx, session, normalized, fatal)
+		attachDiagnostics = m.prepareFatalPromptFailureEvent(ctx, session, &normalized, fatal)
 	}
 	if attachDiagnostics {
 		normalized = m.attachPromptFailureDiagnostics(ctx, session, normalized)

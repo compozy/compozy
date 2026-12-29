@@ -1483,6 +1483,9 @@ import type {
   ListSessionProcessesData,
   ListSessionProcessesErrors,
   ListSessionProcessesResponses,
+  ListSessionRowsData,
+  ListSessionRowsErrors,
+  ListSessionRowsResponses,
   ListSessionsData,
   ListSessionsErrors,
   ListSessionSidesData,
@@ -1542,6 +1545,9 @@ import type {
   ListWindowManagerLayoutProfilesResponses,
   ListWorkspacesData,
   ListWorkspacesErrors,
+  ListWorkspaceSessionRowsData,
+  ListWorkspaceSessionRowsErrors,
+  ListWorkspaceSessionRowsResponses,
   ListWorkspaceSessionsData,
   ListWorkspaceSessionsErrors,
   ListWorkspaceSessionsResponses,
@@ -1771,6 +1777,9 @@ import type {
   ReadGlobalSessionTranscriptImageData,
   ReadGlobalSessionTranscriptImageErrors,
   ReadGlobalSessionTranscriptImageResponses,
+  ReadGlobalSessionTranscriptToolData,
+  ReadGlobalSessionTranscriptToolErrors,
+  ReadGlobalSessionTranscriptToolResponses,
   ReadLoopExecutionResultData,
   ReadLoopExecutionResultErrors,
   ReadLoopExecutionResultResponses,
@@ -1789,6 +1798,9 @@ import type {
   ReadSessionTranscriptImageData,
   ReadSessionTranscriptImageErrors,
   ReadSessionTranscriptImageResponses,
+  ReadSessionTranscriptToolData,
+  ReadSessionTranscriptToolErrors,
+  ReadSessionTranscriptToolResponses,
   ReadTerminalData,
   ReadTerminalErrors,
   ReadTerminalResponses,
@@ -13935,6 +13947,24 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read session rows by ID
+   */
+  public listSessionRows<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionRowsData, ThrowOnError>
+  ): RequestResult<ListSessionRowsResponses, ListSessionRowsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListSessionRowsResponses,
+      ListSessionRowsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/rows",
+      ...options,
+    });
+  }
+
+  /**
    * Search sessions by title and by the text of their messages
    */
   public searchSessions<ThrowOnError extends boolean = true>(
@@ -14520,6 +14550,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read one complete tool call and its transcript revision for a Global session
+   */
+  public readGlobalSessionTranscriptTool<ThrowOnError extends boolean = true>(
+    options: Options<ReadGlobalSessionTranscriptToolData, ThrowOnError>
+  ): RequestResult<
+    ReadGlobalSessionTranscriptToolResponses,
+    ReadGlobalSessionTranscriptToolErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadGlobalSessionTranscriptToolResponses,
+      ReadGlobalSessionTranscriptToolErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/transcript/tools/{tool_call_id}",
+      ...options,
+    });
+  }
+
+  /**
    * Report whether composer dictation is configured
    */
   public getVoiceStatus<ThrowOnError extends boolean = true>(
@@ -14842,6 +14895,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session rows by ID
+   */
+  public listWorkspaceSessionRows<ThrowOnError extends boolean = true>(
+    options: Options<ListWorkspaceSessionRowsData, ThrowOnError>
+  ): RequestResult<
+    ListWorkspaceSessionRowsResponses,
+    ListWorkspaceSessionRowsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListWorkspaceSessionRowsResponses,
+      ListWorkspaceSessionRowsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/rows",
       ...options,
     });
   }
@@ -16708,6 +16784,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one complete tool call and its transcript revision
+   */
+  public readSessionTranscriptTool<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionTranscriptToolData, ThrowOnError>
+  ): RequestResult<
+    ReadSessionTranscriptToolResponses,
+    ReadSessionTranscriptToolErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadSessionTranscriptToolResponses,
+      ReadSessionTranscriptToolErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}",
       ...options,
     });
   }

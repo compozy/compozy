@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -237,16 +238,11 @@ func (s *subagentService) finalizeAvailable(
 		status = store.SubagentStatusFailed
 		failure = &turn.Error
 	}
-	result := turn.Text
-	runes := []rune(result)
 	limit, err := s.resultLimit(ctx, row.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	truncated := limit > 0 && len(runes) > limit
-	if truncated {
-		result = string(runes[:limit])
-	}
+	result, truncated := limitSubagentResult(turn.Text, limit)
 	activity := store.SubagentChildActivityIdle
 	if child.Info.State == StateStopped {
 		activity = store.SubagentChildActivityStopped
@@ -273,10 +269,30 @@ func (s *subagentService) finalizeAvailable(
 	defer cancel()
 	// Terminal publication precedes delivery transitions and happens only for the winning finalizer.
 	s.publishTerminal(settleCtx, &settled)
+	if settled.Origin == store.SubagentOriginDelegated && settled.Status == store.SubagentStatusCompleted &&
+		child.Info.State == StateActive && turn.Completed && turn.TurnID != "" {
+		id, turnID, generation := *row.ChildSessionID, turn.TurnID, child.Info.RuntimeGeneration
+		s.launch(func() {
+			s.logError(s.ctx, "release_completed", s.runtime.ReleaseCompleted(s.ctx, id, turnID, generation))
+		})
+	}
 	if err := s.planDelivery(settleCtx, &settled); err != nil {
 		return err
 	}
 	return s.settleParent(settleCtx, row.ParentSessionID)
+}
+
+func limitSubagentResult(text string, limit int) (string, bool) {
+	if limit <= 0 || len(text) <= limit {
+		return text, false
+	}
+	for offset := range text {
+		if limit == 0 {
+			return strings.Clone(text[:offset]), true
+		}
+		limit--
+	}
+	return text, false
 }
 
 func (s *subagentService) settleParent(ctx context.Context, parent string) error {

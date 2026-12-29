@@ -11,6 +11,11 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const (
+	editToolName  = "Edit"
+	writeToolName = "Write"
+)
+
 func buildToolResult(toolName string, failed bool, contentText string, rawOutput any) *ToolResult {
 	result := &ToolResult{}
 
@@ -206,7 +211,7 @@ func rawMessageIsEmptyObject(value json.RawMessage) bool {
 }
 
 func projectEditToolResult(payload *canonicalEventPayload, raw map[string]any) {
-	if payload.ToolName != "Edit" && payload.ToolName != "Write" {
+	if payload.ToolName != editToolName && payload.ToolName != writeToolName {
 		return
 	}
 	var input map[string]any

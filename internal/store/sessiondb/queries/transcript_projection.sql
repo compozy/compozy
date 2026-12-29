@@ -94,7 +94,7 @@ ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET
     updated_sequence = excluded.updated_sequence;
 
 -- name: ListTranscriptEntryParts :many
-SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+SELECT part_index, field, content, content_encoding, updated_sequence FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key)
 ORDER BY part_index, field, sequence;
 
@@ -102,7 +102,7 @@ ORDER BY part_index, field, sequence;
 -- Fetch the header and fields of each changed part, plus only its new text.
 -- An inline entry has no rows at the delivered revision. Its first materialized
 -- text includes the earlier prefix, so the reader must return a full entry.
-SELECT p.part_index, p.field, p.content, p.content_encoding FROM transcript_entry_parts AS p
+SELECT p.part_index, p.field, p.content, p.content_encoding, p.updated_sequence FROM transcript_entry_parts AS p
 WHERE p.entry_key = sqlc.arg(entry_key) AND EXISTS (
     SELECT 1 FROM transcript_entry_parts AS prior
     WHERE prior.entry_key = sqlc.arg(entry_key) AND prior.updated_sequence <= sqlc.arg(after_sequence)
@@ -114,7 +114,7 @@ ORDER BY p.part_index, p.field, p.sequence;
 
 -- name: ListTranscriptEntryPartResult :many
 -- The other parts of a long turn stay unread.
-SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+SELECT part_index, field, content, content_encoding, updated_sequence FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key) AND part_index = sqlc.arg(part_index)
   AND field IN (sqlc.arg(output_field), sqlc.arg(error_field))
 ORDER BY field;
@@ -361,3 +361,14 @@ WHERE e.complete = 1 AND e.kind IN ('user', 'assistant')
     LIMIT sqlc.arg(sequence_limit)
   )
 ORDER BY e.updated_sequence ASC, e.start_sequence ASC;
+
+-- name: GetTranscriptDetailEntry :one
+SELECT entry_key, start_sequence, updated_sequence, message_json, part_count
+FROM transcript_entries
+WHERE message_id = CAST(sqlc.arg(message_id) AS TEXT) AND message_json IS NOT NULL;
+
+-- name: ListTranscriptDetailFields :many
+SELECT part_index, field, content, content_encoding, updated_sequence
+FROM transcript_entry_parts
+WHERE entry_key = sqlc.arg(entry_key) AND part_index = sqlc.arg(part_index)
+ORDER BY field, sequence;

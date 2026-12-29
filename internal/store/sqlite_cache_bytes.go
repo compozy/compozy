@@ -7,15 +7,7 @@ import (
 	"modernc.org/sqlite"
 )
 
-var (
-	sampleSQLiteCache atomic.Bool
-	sqliteCacheTotal  atomic.Int64
-)
-
-// SetSQLiteCacheSampling enables page cache measurements on connection reuse.
-func SetSQLiteCacheSampling(enabled bool) {
-	sampleSQLiteCache.Store(enabled)
-}
+var sqliteCacheTotal atomic.Int64
 
 // SQLiteCacheBytes sums the last page cache sample of each open wrapped connection.
 func SQLiteCacheBytes() int64 {
@@ -23,8 +15,10 @@ func SQLiteCacheBytes() int64 {
 }
 
 type sqliteCacheSample struct {
-	last  time.Time
-	bytes int64
+	pool        *trackedSQLitePool
+	maintenance bool
+	last        time.Time
+	bytes       int64
 }
 
 // database/sql grants exclusive access during ResetSession and Close.
@@ -32,6 +26,10 @@ func (c *stmtCacheConn) sampleCache(now time.Time) {
 	if now.Sub(c.sample.last) < 15*time.Second {
 		return
 	}
+	c.measureCache(now)
+}
+
+func (c *stmtCacheConn) measureCache(now time.Time) {
 	c.sample.last = now
 	status, ok := c.inner.(sqlite.DBStatus)
 	if !ok {

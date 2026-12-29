@@ -106,25 +106,16 @@ func buildPermissionEventRaw(
 		})
 	}
 
-	var toolInput json.RawMessage
-	if request.ToolCall.RawInput != nil {
-		if marshaled, err := json.Marshal(request.ToolCall.RawInput); err == nil {
-			toolInput = marshaled
-		}
-	}
-
+	toolInput, _ := request.ToolCall.RawInput.Value()
+	locations, _ := request.ToolCall.Locations.Value()
+	kind, _ := request.ToolCall.Kind.Value()
+	status, _ := request.ToolCall.Status.Value()
 	toolCall := permissionToolCallRaw{
 		ID:        strings.TrimSpace(string(request.ToolCall.ToolCallId)),
-		Locations: append([]acpsdk.ToolCallLocation(nil), request.ToolCall.Locations...),
-	}
-	if request.ToolCall.Kind != nil {
-		toolCall.Kind = string(*request.ToolCall.Kind)
-	}
-	if request.ToolCall.Title != nil {
-		toolCall.Title = strings.TrimSpace(*request.ToolCall.Title)
-	}
-	if request.ToolCall.Status != nil {
-		toolCall.Status = string(*request.ToolCall.Status)
+		Locations: locations,
+		Title:     toolCallTitle(request.ToolCall),
+		Kind:      string(kind),
+		Status:    string(status),
 	}
 
 	payload := permissionEventRaw{
@@ -149,8 +140,8 @@ func permissionToolID(request acpsdk.RequestPermissionRequest) string {
 	if request.Meta == nil {
 		return ""
 	}
-	value, ok := request.Meta[PermissionToolIDMetaKey].(string)
-	if !ok {
+	var value string
+	if request.Meta.Get(PermissionToolIDMetaKey, &value) != nil {
 		return ""
 	}
 	return strings.TrimSpace(value)

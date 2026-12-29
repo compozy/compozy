@@ -81,7 +81,7 @@ func creatorPolicy(ctx context.Context, reader any, info *Info) (store.SessionPe
 		return live.CreatorPolicy(WithMCPAuthoritySession(ctx, info), info.ID)
 	}
 	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
-	return store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type)), nil
+	return store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type)), nil
 }
 
 func limitsFromPolicy(level, grant string, policy store.SessionPermissionPolicy) *store.CreatorLimits {
@@ -158,7 +158,7 @@ func (m *Manager) applyCreatorLimits(spec *sessionStartSpec, resolved *compozyco
 		level = lowerLevel(level, spec.permissions)
 	}
 	spec.permissions = level
-	policy := intersectCreatorPolicy(spec.lineage.PermissionPolicy, limits)
+	policy := intersectCreatorPolicy(spec.lineage.PermissionPolicy.Thaw(), limits)
 	if policy.ToolsMode == store.PermissionList {
 		tools, err := concreteDelegationTools(*resolved, m.toolsetCatalog, m.toolUniverse)
 		if err != nil {
@@ -173,7 +173,7 @@ func (m *Manager) applyCreatorLimits(spec *sessionStartSpec, resolved *compozyco
 		resolved.Tools = slices.Clone(policy.Tools)
 		resolved.Toolsets = nil
 	}
-	spec.lineage.PermissionPolicy = policy
+	spec.lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	return nil
 }
 
@@ -189,5 +189,5 @@ func validateCreatorLaunch(
 	if level.Rank() < 0 || level.Rank() > spec.permissions.Rank() {
 		return fmt.Errorf("%w: the session exceeds the creator permission level", ErrValidation)
 	}
-	return validateInstancePaths(spec.lineage.PermissionPolicy, cwd, dirs)
+	return validateInstancePaths(spec.lineage.PermissionPolicy.Thaw(), cwd, dirs)
 }

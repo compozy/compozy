@@ -33,7 +33,7 @@ func TestHostAPIIntegrationChildSessionIdentity(t *testing.T) {
 		}
 		if !created.Created || created.ParentSessionID != parent || info.Lineage.ParentSessionID != parent ||
 			info.Type != session.SessionTypeUser || info.Lineage.Kind != store.LineageKindProvenance ||
-			info.Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit || info.Name != params.Name ||
+			info.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionInherit || info.Name != params.Name ||
 			info.Annotation == nil || *info.Annotation != store.SessionAnnotation(params.Annotation) {
 			t.Fatalf("unexpected created session: result=%#v info=%#v", created, info)
 		}
@@ -309,7 +309,11 @@ func TestHostAPIIntegrationChildSessionParentCeilings(t *testing.T) {
 		}},
 		{"Should refuse an instance parent", func(info *session.Info) { info.InstanceID = "instance" }},
 		{"Should refuse an enforced tool list", func(info *session.Info) {
-			info.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
+			{
+				changedPolicy := info.Lineage.PermissionPolicy.Thaw()
+				changedPolicy.ToolsMode = store.PermissionList
+				info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+			}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

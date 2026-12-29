@@ -12889,6 +12889,11 @@ export type SessionRewindRestoredFile = {
   path: string;
 };
 
+export type SessionRowsResponse = {
+  missing: Array<string>;
+  sessions: Array<SessionPayload>;
+};
+
 export type SessionRuntimeMCP = {
   runtime_mcp: string;
   servers: Array<RuntimeMCPRow>;
@@ -16610,6 +16615,41 @@ export type ToolCallEventPayload = {
   workspace_id?: string;
 };
 
+export type ToolCardDetails = {
+  additions?: number | null;
+  bytes: number;
+  deletions?: number | null;
+  duration_ms?: number | null;
+  error?: string;
+  exit_code?: number | null;
+  expandable: boolean;
+  files?: Array<ToolCardFile>;
+  images?: Array<ToolImageRef>;
+  input_shortened?: Array<string>;
+  omitted: boolean;
+  outcome: string;
+  page?: ToolCardPage | null;
+  signal?: string;
+  still_running?: boolean | null;
+  terminal_id?: string;
+  updated_sequence?: number;
+};
+
+export type ToolCardFile = {
+  additions: number;
+  deletions: number;
+  path: string;
+};
+
+export type ToolCardPage = {
+  artifact_id?: string;
+  browser_profile?: string;
+  ephemeral?: boolean;
+  tab_id: string;
+  title?: string;
+  url?: string;
+};
+
 export type ToolContent = {
   data?: unknown;
   metadata?: {
@@ -16647,6 +16687,15 @@ export type ToolDescriptorPayload = {
   tool_id: string;
   toolsets?: Array<string>;
   visibility: "internal" | "operator" | "session" | "model";
+};
+
+export type ToolDetail = {
+  entry_id: string;
+  epoch: number;
+  generation: number;
+  part: UIMessagePart;
+  part_updated_sequence: number;
+  updated_sequence: number;
 };
 
 export type ToolErrorPayload = {
@@ -16825,6 +16874,12 @@ export type ToolErrorPayload = {
 
 export type ToolErrorResponse = {
   error: ToolErrorPayload;
+};
+
+export type ToolImageRef = {
+  bytes: number;
+  digest: string;
+  mime: string;
 };
 
 export type ToolInvokeMetadata = {
@@ -17359,6 +17414,7 @@ export type UIMessage = {
 export type UIMessagePart = {
   canonicalToolId?: string;
   data?: unknown;
+  details?: ToolCardDetails | null;
   errorText?: string;
   filename?: string;
   id?: string;
@@ -39605,6 +39661,88 @@ export type ListSessionMessagesResponses = {
 export type ListSessionMessagesResponse =
   ListSessionMessagesResponses[keyof ListSessionMessagesResponses];
 
+export type ListSessionRowsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Workspace ID or path
+     */
+    workspace_id?: string;
+    /**
+     * Read sessions across workspaces
+     */
+    all_workspaces?: boolean;
+    /**
+     * Select projects or @user with all_workspaces=true
+     */
+    workspace_ids?: Array<string>;
+    /**
+     * Project match mode for workspace_ids
+     */
+    workspace_match?: "is" | "is_not";
+    /**
+     * Repeat this parameter for each session. The first occurrence determines the order.
+     */
+    session_id: Array<string>;
+    /**
+     * Include session health
+     */
+    include_health?: boolean;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/rows";
+};
+
+export type ListSessionRowsErrors = {
+  /**
+   * Invalid scope or session IDs (session_ids_required or session_ids_limit)
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Workspace root is missing
+   */
+  410: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session rows are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionRowsError = ListSessionRowsErrors[keyof ListSessionRowsErrors];
+
+export type ListSessionRowsResponses = {
+  /**
+   * Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions.
+   */
+  200: SessionRowsResponse;
+};
+
+export type ListSessionRowsResponse = ListSessionRowsResponses[keyof ListSessionRowsResponses];
+
 export type SearchSessionsData = {
   body?: never;
   path?: never;
@@ -40847,6 +40985,10 @@ export type GetGlobalSessionTranscriptData = {
      */
     tool_images?: "inline" | "reference";
     /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -40980,6 +41122,10 @@ export type GetGlobalSessionInheritedTranscriptData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Inherited tools retain all content
+     */
+    tool_details?: "inline";
     /**
      * Read one profile's rows by name
      */
@@ -41141,6 +41287,71 @@ export type SearchGlobalSessionTranscriptResponses = {
 
 export type SearchGlobalSessionTranscriptResponse =
   SearchGlobalSessionTranscriptResponses[keyof SearchGlobalSessionTranscriptResponses];
+
+export type ReadGlobalSessionTranscriptToolData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Tool call ID from the transcript part
+     */
+    tool_call_id: string;
+  };
+  query: {
+    /**
+     * Message ID of the transcript entry
+     */
+    entry_id: string;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/transcript/tools/{tool_call_id}";
+};
+
+export type ReadGlobalSessionTranscriptToolErrors = {
+  /**
+   * Missing entry ID or invalid image mode
+   */
+  400: ErrorPayload;
+  /**
+   * Session, entry or tool call not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadGlobalSessionTranscriptToolError =
+  ReadGlobalSessionTranscriptToolErrors[keyof ReadGlobalSessionTranscriptToolErrors];
+
+export type ReadGlobalSessionTranscriptToolResponses = {
+  /**
+   * OK
+   */
+  200: ToolDetail;
+};
+
+export type ReadGlobalSessionTranscriptToolResponse =
+  ReadGlobalSessionTranscriptToolResponses[keyof ReadGlobalSessionTranscriptToolResponses];
 
 export type TriggerSettingsRestartData = {
   body?: never;
@@ -54291,6 +54502,79 @@ export type ListWorkspaceSessionsResponses = {
 export type ListWorkspaceSessionsResponse =
   ListWorkspaceSessionsResponses[keyof ListWorkspaceSessionsResponses];
 
+export type ListWorkspaceSessionRowsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+  };
+  query: {
+    /**
+     * Repeat this parameter for each session. The first occurrence determines the order.
+     */
+    session_id: Array<string>;
+    /**
+     * Include session health
+     */
+    include_health?: boolean;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/rows";
+};
+
+export type ListWorkspaceSessionRowsErrors = {
+  /**
+   * Invalid scope or session IDs (session_ids_required or session_ids_limit)
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Workspace root is missing
+   */
+  410: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session rows are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListWorkspaceSessionRowsError =
+  ListWorkspaceSessionRowsErrors[keyof ListWorkspaceSessionRowsErrors];
+
+export type ListWorkspaceSessionRowsResponses = {
+  /**
+   * Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions.
+   */
+  200: SessionRowsResponse;
+};
+
+export type ListWorkspaceSessionRowsResponse =
+  ListWorkspaceSessionRowsResponses[keyof ListWorkspaceSessionRowsResponses];
+
 export type CreateCredentialRequestData = {
   /**
    * JSON request body
@@ -60064,6 +60348,10 @@ export type GetSessionTranscriptData = {
      */
     tool_images?: "inline" | "reference";
     /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -60205,6 +60493,10 @@ export type GetSessionInheritedTranscriptData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Inherited tools retain all content
+     */
+    tool_details?: "inline";
     /**
      * Read one profile's rows by name
      */
@@ -60374,6 +60666,75 @@ export type SearchSessionTranscriptResponses = {
 
 export type SearchSessionTranscriptResponse =
   SearchSessionTranscriptResponses[keyof SearchSessionTranscriptResponses];
+
+export type ReadSessionTranscriptToolData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Tool call ID from the transcript part
+     */
+    tool_call_id: string;
+  };
+  query: {
+    /**
+     * Message ID of the transcript entry
+     */
+    entry_id: string;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}";
+};
+
+export type ReadSessionTranscriptToolErrors = {
+  /**
+   * Missing entry ID or invalid image mode
+   */
+  400: ErrorPayload;
+  /**
+   * Session, entry or tool call not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadSessionTranscriptToolError =
+  ReadSessionTranscriptToolErrors[keyof ReadSessionTranscriptToolErrors];
+
+export type ReadSessionTranscriptToolResponses = {
+  /**
+   * OK
+   */
+  200: ToolDetail;
+};
+
+export type ReadSessionTranscriptToolResponse =
+  ReadSessionTranscriptToolResponses[keyof ReadSessionTranscriptToolResponses];
 
 export type UnarchiveSessionData = {
   body?: never;

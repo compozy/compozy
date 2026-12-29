@@ -64,7 +64,7 @@ func TestBaseHandlersAgentSpawnMapsRequestAndDefaultsAutoStop(t *testing.T) {
 					AutoStopOnParent: opts.AutoStopOnParent,
 					NotifyCreator:    notifyCreator,
 					SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 5, MaxDepth: 1, TTLSeconds: 60},
-					PermissionPolicy: opts.PermissionPolicy,
+					PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
 				},
 			}, nil
 		}
@@ -305,10 +305,10 @@ func agentSpawnCallerInfo() *session.Info {
 		State: session.StateActive,
 		Lineage: &store.SessionLineage{
 			RootSessionID: "sess-parent",
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				Tools:  []string{"read"},
 				Skills: []string{"go"},
-			},
+			}),
 		},
 	}
 }

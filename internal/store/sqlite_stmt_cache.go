@@ -14,6 +14,7 @@ const (
 )
 
 type stmtCacheConnector struct {
+	observer SQLiteWriteObserver
 	driver.Connector
 	limit    int
 	database string
@@ -24,7 +25,7 @@ func (c *stmtCacheConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return WrapSQLiteConnWithStatementCache(conn, c.limit, c.database), nil
+	return c.wrap(conn)
 }
 
 // WrapSQLiteConnWithStatementCache wraps a SQLite driver connection with a
@@ -73,20 +74,21 @@ type cachedStmtEntry struct {
 }
 
 type stmtCacheConn struct {
-	sample   sqliteCacheSample
-	rows     cachedSQLiteRows
-	database string
-	inner    driver.Conn
-	preparer driver.ConnPrepareContext
-	queryer  driver.QueryerContext
-	execer   driver.ExecerContext
-	limit    int
-	mu       sync.Mutex
-	closed   bool
-	entries  map[string]*cachedStmtEntry
-	aliases  map[string]*cachedStmtEntry
-	head     *cachedStmtEntry
-	tail     *cachedStmtEntry
+	writeHooks SQLiteWriteHooks
+	sample     sqliteCacheSample
+	rows       cachedSQLiteRows
+	database   string
+	inner      driver.Conn
+	preparer   driver.ConnPrepareContext
+	queryer    driver.QueryerContext
+	execer     driver.ExecerContext
+	limit      int
+	mu         sync.Mutex
+	closed     bool
+	entries    map[string]*cachedStmtEntry
+	aliases    map[string]*cachedStmtEntry
+	head       *cachedStmtEntry
+	tail       *cachedStmtEntry
 }
 
 func (c *stmtCacheConn) pushFrontLocked(entry *cachedStmtEntry) {
@@ -146,15 +148,15 @@ func (c *stmtCacheConn) PrepareContext(ctx context.Context, query string) (drive
 
 func (c *stmtCacheConn) Begin() (driver.Tx, error) {
 	//nolint:staticcheck // Forward driver.Conn.Begin for interface compliance.
-	return c.inner.Begin()
+	return c.observeTx(c.inner.Begin())
 }
 
 func (c *stmtCacheConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	if txer, ok := c.inner.(driver.ConnBeginTx); ok {
-		return txer.BeginTx(ctx, opts)
+		return c.observeTx(txer.BeginTx(ctx, opts))
 	}
 	//nolint:staticcheck // Fallback when inner lacks ConnBeginTx.
-	return c.inner.Begin()
+	return c.observeTx(c.inner.Begin())
 }
 
 func (c *stmtCacheConn) Ping(ctx context.Context) error {
@@ -165,9 +167,7 @@ func (c *stmtCacheConn) Ping(ctx context.Context) error {
 }
 
 func (c *stmtCacheConn) ResetSession(ctx context.Context) error {
-	if sampleSQLiteCache.Load() {
-		c.sampleCache(time.Now())
-	}
+	c.sampleCache(time.Now())
 	if resetter, ok := c.inner.(driver.SessionResetter); ok {
 		return resetter.ResetSession(ctx)
 	}
@@ -181,6 +181,7 @@ func (c *stmtCacheConn) IsValid() bool {
 	if closed {
 		return false
 	}
+	c.sample.returned()
 	if validator, ok := c.inner.(driver.Validator); ok {
 		return validator.IsValid()
 	}
@@ -188,6 +189,7 @@ func (c *stmtCacheConn) IsValid() bool {
 }
 
 func (c *stmtCacheConn) Close() error {
+	defer c.publish()
 	if c.sample.bytes != 0 {
 		sqliteCacheTotal.Add(-c.sample.bytes)
 		c.sample.bytes = 0
@@ -210,7 +212,7 @@ func (c *stmtCacheConn) ExecContext(
 	if entry != nil {
 		if stmtExec, ok := entry.stmt.(driver.StmtExecContext); ok {
 			timing := statementTiming{started, entry.id, entry.key}
-			res, err := stmtExec.ExecContext(ctx, args)
+			res, err := c.execSingle(ctx, stmtExec, args)
 			c.release(entry, err != nil)
 			c.finishStatement(timing, false)
 			return res, err

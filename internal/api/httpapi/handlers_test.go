@@ -449,6 +449,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/roles",
 		"GET /api/roles/:role",
 		"GET /api/sessions",
+		"GET /api/sessions/rows",
 		"GET /api/sessions/agent-choices",
 		"GET /api/sessions/attention-summary",
 		"GET /api/sessions/facets",
@@ -472,6 +473,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/release-checkout/preview",
 		"POST /api/sessions/:session_id/release-checkout",
 		"GET /api/workspaces/:workspace_id/sessions",
+		"GET /api/workspaces/:workspace_id/sessions/rows",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/subagents",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/monitors",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/monitors/:monitor_id/cancel",
@@ -532,10 +534,12 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/stream",
 		"GET /api/sessions/:session_id/transcript/search",
 		"GET /api/sessions/:session_id/transcript/images/:digest",
+		"GET /api/sessions/:session_id/transcript/tools/:tool_call_id",
 		"GET /api/sessions/:session_id/transcript/outline",
 		"GET /api/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/tools/:tool_call_id",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
@@ -2034,7 +2038,14 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 		}
 		var capabilities []string
 		if err := json.Unmarshal(response["capabilities"], &capabilities); err != nil ||
-			!slices.Equal(capabilities, []string{contract.CapabilityCredentials}) {
+			!slices.Equal(
+				capabilities,
+				[]string{
+					contract.CapabilityCredentials,
+					contract.CapabilitySessionRows,
+					contract.CapabilityToolDetails,
+				},
+			) {
 			t.Fatalf("identity capabilities = %v, error = %v", capabilities, err)
 		}
 		var daemon contract.DaemonIdentityPayload
@@ -3713,7 +3724,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 	manager := &stubSessionManager{
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			info := apitestutil.NewSessionInfo(id)
-			info.TranscriptEpoch = 5
+			info.TranscriptEpoch = 4
 			return info, nil
 		},
 		TranscriptPageFn: func(_ context.Context, id string, query transcript.PageQuery) (transcript.Page, error) {
@@ -3721,6 +3732,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 				t.Fatalf("TranscriptPage() call = %q %#v, want bounded default tail", id, query)
 			}
 			return transcript.Page{
+				Epoch: 5,
 				Entries: []transcript.Entry{{
 					StartSequence: 1,
 					Sequence:      1,

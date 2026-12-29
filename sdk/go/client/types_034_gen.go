@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SettingsMCPAuthBeginResponse is a daemon API value.
+type SettingsMCPAuthBeginResponse struct {
+	AuthorizationURL string    `json:"authorization_url"`
+	State            string    `json:"state"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	CallbackURL      string    `json:"callback_url"`
+	ManualSupported  bool      `json:"manual_supported"`
+}
+
 // SettingsMCPAuthConfigPayload is a daemon API value.
 type SettingsMCPAuthConfigPayload struct {
 	Registration    string   `json:"registration,omitempty"`

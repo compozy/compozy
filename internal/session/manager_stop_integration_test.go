@@ -303,8 +303,8 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 							SessionId: acpsdk.SessionId(target.Info().ACPSessionID),
 							ToolCall: acpsdk.ToolCallUpdate{
 								ToolCallId: "permission-lifetime",
-								Title:      new("Session Stop"),
-								Kind:       new(acpsdk.ToolKindExecute),
+								Title:      acpsdk.PatchSet("Session Stop"),
+								Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
 							},
 							Options: []acpsdk.PermissionOption{
 								{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -779,7 +779,7 @@ func TestManagerIntegrationCreateAndResumeWithWorkspaceResolver(t *testing.T) {
 					}
 				}
 				lineage := store.NormalizeSessionLineage(id, info.Lineage)
-				policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+				policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 				policy.MCPServers = store.BoundMCPServers(policy, nil)
 				return policy, nil
 			}),
@@ -1208,8 +1208,8 @@ func (a *permissionLifetimeACPAgent) Prompt(
 		SessionId: req.SessionId,
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: "provider-permission",
-			Title:      new("Run operation"),
-			Kind:       new(acpsdk.ToolKindExecute),
+			Title:      acpsdk.PatchSet("Run operation"),
+			Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
 		},
 		Options: []acpsdk.PermissionOption{
 			{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -1259,6 +1259,13 @@ func (sessionStopACPAgent) CloseSession(
 	acpsdk.CloseSessionRequest,
 ) (acpsdk.CloseSessionResponse, error) {
 	return acpsdk.CloseSessionResponse{}, nil
+}
+
+func (sessionStopACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
 }
 
 func (sessionStopACPAgent) ListSessions(

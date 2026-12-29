@@ -142,6 +142,48 @@ func hostedProjectionFailureRequest(
 func TestHostedMCPProjectionStreamGenerationCache(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should refresh a bound list while the stream remains paused", func(t *testing.T) {
+		t.Parallel()
+		base, err := toolspkg.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := &switchingHostedMCPRegistry{Registry: base}
+		registry.setTool("compozy__alpha")
+		router, service, peer := newHostedMCPRouteTestHarnessWithRegistry(t, registry)
+		bind := launchAndBindHostedMCP(t, service, peer, "sess-list-refresh")
+		refresh := func(digest string) mcppkg.HostedProjectionResponse {
+			t.Helper()
+			path := "/api/internal/hosted-mcp/projection?bind_id=" + bind.BindID + "&installed_digest=" + digest
+			request := httptest.NewRequestWithContext(
+				mcppkg.ContextWithPeerInfo(t.Context(), peer, nil),
+				http.MethodGet,
+				path,
+				http.NoBody,
+			)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			var result mcppkg.HostedProjectionResponse
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil ||
+				result.Digest == "" {
+				t.Fatalf("refresh status=%d body=%s", response.Code, response.Body.String())
+			}
+			return result
+		}
+		first := refresh("")
+		if len(first.Tools) != 1 || first.Tools[0].Descriptor.ID != "compozy__alpha" {
+			t.Fatalf("first = %+v", first)
+		}
+		if same := refresh(first.Digest); same.Digest != first.Digest || same.Tools != nil {
+			t.Fatalf("unchanged = %+v", same)
+		}
+		registry.setTool("compozy__beta")
+		after := refresh(first.Digest)
+		if after.Digest == first.Digest || len(after.Tools) != 1 || after.Tools[0].Descriptor.ID != "compozy__beta" {
+			t.Fatalf("refresh = %+v", after)
+		}
+	})
+
 	t.Run("Should reuse one registry projection across stable stream polls", func(t *testing.T) {
 		t.Parallel()
 

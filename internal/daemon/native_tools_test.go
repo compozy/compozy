@@ -10782,9 +10782,9 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 		t.Parallel()
 		info := &session.Info{
 			ID: "caller", State: session.StateActive, Lineage: &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					WorkspacePathsMode: store.PermissionInherit, WorkspacePaths: []string{t.TempDir()},
-				},
+				}),
 			},
 		}
 		info.ProfileID, info.EffectivePermissions = "profile", "approve-all"
@@ -10812,7 +10812,9 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 		if err := check(); err != nil {
 			t.Fatal(err)
 		}
-		info.Lineage.PermissionPolicy.WorkspacePathsMode = store.PermissionList
+		confined := info.Lineage.PermissionPolicy.Thaw()
+		confined.WorkspacePathsMode = store.PermissionList
+		info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(confined)
 		err := check()
 		failure, ok := errors.AsType[*toolspkg.ToolError](err)
 		if !ok || failure.HTTPStatus != http.StatusForbidden || failure.Code != "tool_forward_denied" ||
@@ -11113,9 +11115,7 @@ func TestNativeAggregateReach(t *testing.T) {
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionCleanup, toolspkg.ToolIDSessionArchiveStopped, toolspkg.ToolIDWorkspaceFolderCreate} {
 		t.Run("Should enforce folder limits at Full access for "+id.String()+" [UT-023]", func(t *testing.T) {
 			t.Parallel()
-			policy := &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
-			}
+			policy := &store.SessionLineage{}
 			stub := apitest.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 				return &session.Info{
 					ID:                   id,
@@ -11146,7 +11146,9 @@ func TestNativeAggregateReach(t *testing.T) {
 			registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
 			scope := toolspkg.Scope{SessionID: "source", WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
 			for _, mode := range []store.PermissionIntent{store.PermissionInherit, store.PermissionList} {
-				policy.PermissionPolicy.WorkspacePathsMode = mode
+				policy.PermissionPolicy = store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{WorkspacePathsMode: mode},
+				)
 				_, err := registry.Call(
 					t.Context(),
 					scope,
@@ -11257,8 +11259,46 @@ func openDaemonTestToolArtifactStore(t *testing.T) *toolspkg.FilesystemToolArtif
 	return store
 }
 
+func bootSavedCatalogDaemon(t *testing.T, home compozyconfig.HomePaths, cfg *compozyconfig.Config) (*Daemon, func()) {
+	t.Helper()
+	d := newTestDaemon(t, home, cfg)
+	d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) { return &fakeSessionManager{}, nil }
+	d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) { return &fakeObserver{}, nil }
+	d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "http"}, nil }
+	d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "uds"}, nil }
+	if err := d.boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	closeDaemon := sync.OnceFunc(func() {
+		if err := d.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(closeDaemon)
+	return d, closeDaemon
+}
+
 func TestDaemonBootToolRegistry(t *testing.T) {
 	t.Parallel()
+	t.Run("Should discard an interrupted MCP cache and mark only a clean shutdown", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		directory := filepath.Join(home.HomeDir, "cache", "mcp-catalogs")
+		stale := filepath.Join(directory, "stale.json")
+		writeDaemonFile(t, stale, "{}")
+		cfg := testConfig(t, home)
+		_, closeDaemon := bootSavedCatalogDaemon(t, home, &cfg)
+		marker := filepath.Join(directory, "clean")
+		for _, path := range []string{stale, marker} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected file at boot: %q, %v", path, err)
+			}
+		}
+		closeDaemon()
+		if data, err := os.ReadFile(marker); err != nil || len(data) != 0 {
+			t.Fatalf("shutdown marker: %v, size %d", err, len(data))
+		}
+	})
 
 	t.Run("Should retain the early artifact store through boot and both transport handlers", func(t *testing.T) {
 		t.Parallel()
@@ -11593,9 +11633,9 @@ func TestDaemonBootToolRegistry(t *testing.T) {
 		state.sessions = &fakeSessionManager{infos: []*session.Info{{
 			ID: "sess-approval", ProfileID: store.DefaultProfileID, WorkspaceID: workspace.ID,
 			State: session.StateActive,
-			Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{
+			Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				ToolsMode: store.PermissionList, Tools: []string{toolspkg.ToolIDWorkspaceInfo.String()},
-			}},
+			})},
 		}}}
 		daemon := &Daemon{homePaths: homePaths}
 		cleanup := &bootCleanup{}
@@ -11788,11 +11828,19 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		}
 		ctx := resolver.PolicyReadContext(t.Context(), false)
 		info := &session.Info{ID: "pending", Type: session.SessionTypeSpawned,
-			Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn,
-				PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionList}}}
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn,
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{MCPServersMode: store.PermissionList},
+				),
+			}}
 		ctx = session.WithMCPAuthoritySession(ctx, info)
 		for _, name := range []string{"alpha", "beta", "alpha"} {
-			info.Lineage.PermissionPolicy.MCPServers = []string{name}
+			{
+				changedPolicy := info.Lineage.PermissionPolicy.Thaw()
+				changedPolicy.MCPServers = []string{name}
+				info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+			}
 			policy, err := resolver.EffectiveMCPAuthority(ctx, info.ID)
 			if err != nil || !slices.Equal(policy.MCPServers, []string{name}) {
 				t.Fatalf("candidate %s authority = %+v, %v", name, policy, err)
@@ -11812,10 +11860,10 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ProfileID: store.DefaultProfileID,
 			Lineage: &store.SessionLineage{
 				Kind: store.LineageKindRoot,
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					ToolsMode:      store.PermissionInherit,
 					MCPServersMode: store.PermissionInherit,
-				},
+				}),
 			},
 		}
 		resolver, err := newNativeToolPolicyResolver(
@@ -11850,8 +11898,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		if got := provider.calls.Load(); got != 1 {
 			t.Fatalf("listings=%d, want one through dynamic authority", got)
 		}
-		info.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
-		info.Lineage.PermissionPolicy.Tools = nil
+		{
+			changedPolicy := info.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.ToolsMode = store.PermissionList
+			changedPolicy.Tools = nil
+			info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		inputs, err := resolver.Resolve(ctx, scope)
 		if err != nil || len(inputs.Session.Tools) != 0 || !inputs.Session.Enforced {
 			t.Fatalf("live restricted policy=%+v, %v", inputs.Session, err)
@@ -11955,8 +12007,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				{Name: "sentry", Command: "test"},
 			}
 			info := &session.Info{
-				ID: "upgraded", Type: tc.typ,
-				Lineage: &store.SessionLineage{Kind: tc.kind, PermissionPolicy: tc.policy},
+				ID:   "upgraded",
+				Type: tc.typ,
+				Lineage: &store.SessionLineage{
+					Kind:             tc.kind,
+					PermissionPolicy: store.FreezePermissionPolicy(tc.policy),
+				},
 			}
 			resolver, err := newNativeToolPolicyResolver(nativeToolPolicyResolverDeps{
 				Config: &cfg, Sessions: &nativeToolPolicySessionStub{info: info},
@@ -12099,11 +12155,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				AgentName: "restricted",
 				Lineage: &store.SessionLineage{
 					Kind: store.LineageKindRoot,
-					PermissionPolicy: store.SessionPermissionPolicy{
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 						ToolsMode:      mode,
 						MCPServersMode: store.PermissionInherit,
 						Tools:          []string{"compozy__session_list", "compozy__session_stop", "compozy__removed"},
-					},
+					}),
 				},
 			}
 			got, err := resolver.EffectiveMCPAuthority(session.WithMCPAuthoritySession(t.Context(), info), info.ID)
@@ -12132,11 +12188,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 					Lineage: &store.SessionLineage{
 						Kind:            store.LineageKindSpawn,
 						ParentSessionID: "root",
-						PermissionPolicy: store.SessionPermissionPolicy{
+						PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 							ToolsMode:      store.PermissionInherit,
 							MCPServersMode: store.PermissionInherit,
 							Tools:          got.Tools,
-						},
+						}),
 					},
 				}
 				childAuthority, err := resolver.EffectiveMCPAuthority(
@@ -12191,7 +12247,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				Type:        session.SessionTypeUser,
 				WorkspaceID: workspace,
 				Lineage: &store.SessionLineage{
-					PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+					PermissionPolicy: store.FreezePermissionPolicy(
+						store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+					),
 				},
 			}
 			got, err := resolver.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, info), info.ID)
@@ -12236,12 +12294,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 					Kind:            tc.kind,
 					ParentSessionID: "unreadable-parent",
 					RootSessionID:   "deleted-root",
-					PermissionPolicy: store.SessionPermissionPolicy{
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 						MCPServersMode:     tc.mode,
 						ToolsMode:          store.PermissionList,
 						MCPServers:         tc.stored,
 						AncestorMCPCeiling: tc.ancestor,
-					},
+					}),
 				},
 			}
 			before, err := json.Marshal(info.Lineage)
@@ -12322,8 +12380,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			return views, nil
 		}
 		ctx := session.WithMCPAuthoritySession(t.Context(), &session.Info{
-			ID: "child", Type: session.SessionTypeSpawned,
-			Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, PermissionPolicy: stored},
+			ID:   "child",
+			Type: session.SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind:             store.LineageKindSpawn,
+				PermissionPolicy: store.FreezePermissionPolicy(stored),
+			},
 		})
 		got, err := resolver.EffectiveMCPAuthority(ctx, "child")
 		if err != nil || !slices.Equal(got.Tools, []string{"compozy__session_list", "mcp__linear__read"}) {
@@ -12362,7 +12424,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ProfileID: store.DefaultProfileID,
 			Type:      session.SessionTypeUser,
 			Lineage: &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+				),
 			},
 		})
 		got, err := resolver.EffectiveMCPAuthority(ctx, "user")
@@ -12408,7 +12472,7 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 					Lineage: &store.SessionLineage{
 						Kind:             store.LineageKindSpawn,
 						ParentSessionID:  "deleted",
-						PermissionPolicy: tc.policy,
+						PermissionPolicy: store.FreezePermissionPolicy(tc.policy),
 					},
 				}
 				resolver, err := newNativeToolPolicyResolver(
@@ -12670,9 +12734,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ParentSessionID: "parent-1",
 			RootSessionID:   "root-1",
 			SpawnDepth:      1,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				Tools: []string{toolspkg.ToolIDToolInfo.String()},
-			},
+			}),
 		}
 		views, err = registry.SessionProjection(ctx, scope)
 		if err != nil {
@@ -12723,8 +12787,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				}
 				if tc.sessionType == session.SessionTypeSpawned {
 					info.Lineage = &store.SessionLineage{
-						ParentSessionID: "parent-1", RootSessionID: "root-1", SpawnDepth: 1,
-						PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_create"}},
+						ParentSessionID: "parent-1",
+						RootSessionID:   "root-1",
+						SpawnDepth:      1,
+						PermissionPolicy: store.FreezePermissionPolicy(
+							store.SessionPermissionPolicy{Tools: []string{"compozy__session_create"}},
+						),
 					}
 				}
 				resolver, err := newNativeToolPolicyResolver(nativeToolPolicyResolverDeps{
@@ -13093,11 +13161,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 								ParentSessionID: "sess-root",
 								RootSessionID:   "sess-root",
 								SpawnDepth:      1,
-								PermissionPolicy: store.SessionPermissionPolicy{
+								PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 									Tools: []string{
 										toolspkg.ToolIDSessionDescribe.String(),
 									},
-								},
+								}),
 							},
 						}, nil
 					case "sess-foreign":
@@ -13291,12 +13359,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ParentSessionID: "sess-root",
 			RootSessionID:   "sess-root",
 			SpawnDepth:      1,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				Tools: []string{
 					toolspkg.ToolIDSessionStatus.String(),
 					"compozy__memory_show",
 				},
-			},
+			}),
 		}
 		childScope := toolspkg.Scope{SessionID: "sess-child"}
 		childViews, err := registry.SessionProjection(ctx, childScope)
@@ -15141,10 +15209,10 @@ func TestNativeSubagentPermissionBoundary(t *testing.T) {
 					return &session.Info{
 						EffectivePermissions: "approve-reads",
 						Lineage: &store.SessionLineage{
-							PermissionPolicy: store.SessionPermissionPolicy{
+							PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 								Tools:  []string{"compozy__session_history"},
 								Skills: []string{"review"},
-							},
+							}),
 						},
 					}, nil
 				}},
@@ -16404,8 +16472,14 @@ func TestDaemonNativeSessionSpawnOrchestration(t *testing.T) {
 			ID: "sess-child", AgentName: opts.AgentName, WorkspaceID: workspaceID, WorktreeID: opts.IsolatedWorktreeID,
 			State: session.StateActive, Type: session.SessionTypeSpawned,
 			Lineage: &store.SessionLineage{
-				ParentSessionID: callerID, RootSessionID: callerID, SpawnDepth: 1, SpawnRole: "worker",
-				TTLExpiresAt: &ttl, PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__read"}},
+				ParentSessionID: callerID,
+				RootSessionID:   callerID,
+				SpawnDepth:      1,
+				SpawnRole:       "worker",
+				TTLExpiresAt:    &ttl,
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{"compozy__read"}},
+				),
 			},
 		}
 	}
@@ -18967,12 +19041,12 @@ func TestNativeSessionResultViews(t *testing.T) {
 						ParentSessionID: "sess-parent",
 						RootSessionID:   "sess-parent",
 						TTLExpiresAt:    &now,
-						PermissionPolicy: store.SessionPermissionPolicy{
+						PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 							Tools:          policy.Tools,
 							Skills:         policy.Skills,
 							MCPServers:     policy.MCPServers,
 							WorkspacePaths: policy.WorkspacePaths,
-						},
+						}),
 					},
 					StopReason: "failed",
 					StopDetail: "provider failed",
@@ -19620,10 +19694,10 @@ func nativeRootToolLineage() *store.SessionLineage {
 	for _, descriptor := range builtintools.NativeDescriptors() {
 		ids = append(ids, descriptor.ID.String())
 	}
-	return &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{
+	return &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 		MCPServersMode: store.PermissionInherit, ToolsMode: store.PermissionInherit,
 		Tools: ids, MaterializedTools: true,
-	}}
+	})}
 }
 
 // nativePolicyCountingProvider models a dynamic listing behind the real authority resolver.
@@ -19864,7 +19938,7 @@ func TestDaemonHostedMCPAuthoritySharing(t *testing.T) {
 			}
 			info := &session.Info{ID: fmt.Sprintf("hosted-%d", i), Type: session.SessionTypeUser,
 				Lineage: &store.SessionLineage{Kind: store.LineageKindRoot,
-					PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: mode}}}
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{ToolsMode: mode})}}
 			var inputs toolspkg.PolicyInputs
 			if err := resolver.applyEffectiveSessionToolPolicy(ctx, &inputs, info); err != nil ||
 				!slices.Equal(inputs.Session.Tools, want) {

@@ -58,7 +58,7 @@ func TestPromptCrashBundleProcessEvidence(t *testing.T) {
 					},
 				}
 				fatal := &promptPumpFatal{}
-				if !h.manager.prepareFatalPromptFailureEvent(t.Context(), sess, event, fatal) {
+				if !h.manager.prepareFatalPromptFailureEvent(t.Context(), sess, &event, fatal) {
 					result <- barrierResult{event: event, fatal: fatal}
 					return
 				}

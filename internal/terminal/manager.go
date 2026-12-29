@@ -66,6 +66,7 @@ type Service struct {
 	activityProbeTimeout time.Duration
 	closeProbeTimeout    time.Duration
 	agentNiceness        int
+	commandPace          *commandPace
 	accountShell         AccountShellResolver
 	sessionHome          SessionHomeResolver
 	inspectProcess       func(pid int) (procutil.ScannedProcess, error)

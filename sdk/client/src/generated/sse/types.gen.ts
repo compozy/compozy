@@ -1674,6 +1674,47 @@ export type ToastEffect = {
   tone: string;
 };
 
+export type ToolCardDetails = {
+  additions?: number | null;
+  bytes: number;
+  deletions?: number | null;
+  duration_ms?: number | null;
+  error?: string;
+  exit_code?: number | null;
+  expandable: boolean;
+  files?: Array<ToolCardFile>;
+  images?: Array<ToolImageRef>;
+  input_shortened?: Array<string>;
+  omitted: boolean;
+  outcome: string;
+  page?: ToolCardPage | null;
+  signal?: string;
+  still_running?: boolean | null;
+  terminal_id?: string;
+  updated_sequence?: number;
+};
+
+export type ToolCardFile = {
+  additions: number;
+  deletions: number;
+  path: string;
+};
+
+export type ToolCardPage = {
+  artifact_id?: string;
+  browser_profile?: string;
+  ephemeral?: boolean;
+  tab_id: string;
+  title?: string;
+  url?: string;
+};
+
+export type ToolImageRef = {
+  bytes: number;
+  digest: string;
+  mime: string;
+};
+
 export type ToolPresentationPart = {
   label?: string;
   preview?: string;
@@ -1730,6 +1771,7 @@ export type UIMessage = {
 export type UIMessagePart = {
   canonicalToolId?: string;
   data?: unknown;
+  details?: ToolCardDetails | null;
   errorText?: string;
   filename?: string;
   id?: string;
@@ -2600,6 +2642,10 @@ export type StreamGlobalSessionData = {
      */
     tool_images?: "inline" | "reference";
     /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2887,6 +2933,10 @@ export type StreamSessionData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */

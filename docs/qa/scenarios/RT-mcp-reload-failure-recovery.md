@@ -70,3 +70,37 @@ Write different HTML to `docs/design/example/index.html` in each checkout. Recor
 Release the idle runtime. Force the next native load to fail and let the session replay its history.
 Check the worktree ID at creation, native load and replay. Each launch must use the same worktree and a new nonce.
 Call `ext__open_design__lint_artifact` from the resumed session. Verify that the output contains only the worktree digest.
+
+### Direct HTTP readiness
+
+1. Prevent the local Codex adapter from binding its hosted HTTP endpoint before the deadline.
+2. Confirm that startup fails and the daemon records one `hosted_mcp.transport_fallback` event.
+3. Remove the fault. Start the same command again and verify that it uses the helper process.
+4. Start Claude and verify that it still uses direct HTTP. Cancel a start before readiness.
+5. Confirm that the cancellation leaves the next Claude start on HTTP.
+6. Restart the daemon. Verify that Codex uses direct HTTP with a new bearer.
+7. Stop and replace the runtime during a pending call. Verify cancellation and rejection of requests to the old endpoint.
+
+### Loss after a successful Codex start (#2625)
+
+Select `stdio` for hosted tools. Direct HTTP uses one daemon bind for all clients.
+
+1. Confirm a hosted call. Stop only the lab proxy and prevent a replacement for the configured bind window.
+2. Check the Web transcript and session history for the existing tools-unavailable marker.
+3. Allow the next start. Send another message and verify a successful hosted call.
+4. Repeat with a successful replacement inside the window. Verify that the transcript contains no loss marker.
+5. Repeat after idle release, session stop, runtime replacement and daemon shutdown. Check that no delayed marker appears.
+6. Set the lab bind window to one second. Interrupt the projection stream and keep the proxy alive.
+7. Stop the proxy after the first second, before the three-second retry. Expect one loss marker.
+8. Repeat with a successful stream reconnect. Verify that hosted calls still work and no marker appears.
+9. On Linux, let the last proxy exit. Delay the parent process wait until after the reconnect window.
+10. While the proxy is a zombie, verify that readiness and the served receipt clear. Expect one loss marker.
+
+Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
+The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.
+
+### Projection failure before activation
+
+1. Use an ACP fixture that starts without waiting for hosted tools.
+2. Fail the first hosted projection before the fixture returns its session ID.
+3. Let startup finish. Verify that the session is active and its transcript contains one tools-unavailable marker.

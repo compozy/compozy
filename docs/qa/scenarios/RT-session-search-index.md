@@ -59,3 +59,12 @@ Owning automated coverage: `internal/store/searchdb/store_test.go`, `internal/se
 `internal/remotehost/mobile_gate_test.go`.
 
 QA impact 2026-12-23 (session search): all steps are new and are not walked.
+
+## Atomic page writes
+
+1. Record the results of a search for a message, a file and a command.
+2. Restart the isolated daemon during a rebuild. Wait for the index to report `ready`.
+3. Compare the messages, target names and use counts with the recorded results.
+
+The search database suite checks both FTS5 indexes after inserts, replacements, empty messages and resets.
+A page with 200 new entries adds one segment to each index. A refused page leaves the previous index and progress intact.

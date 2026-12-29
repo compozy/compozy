@@ -189,7 +189,8 @@ func writeAgentReach(builder *strings.Builder, startup session.StartupPromptCont
 		return
 	}
 	builder.WriteString("Reach (" + string(startup.Permissions) + "). ")
-	confined := startup.Lineage != nil && startup.Lineage.PermissionPolicy.WorkspacePathsMode == store.PermissionList
+	confined := startup.Lineage != nil &&
+		startup.Lineage.PermissionPolicy.Thaw().WorkspacePathsMode == store.PermissionList
 	wide := startup.EffectiveWorkspaceAccess == workspaceaccess.Unrestricted ||
 		startup.Permissions == compozyconfig.PermissionModeApproveAll
 	switch {
