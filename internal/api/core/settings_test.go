@@ -5855,6 +5855,18 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 	}
 }
 
+func TestRoleSettingsAuthority(t *testing.T) {
+	t.Parallel()
+	fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/api/settings/roles", nil)
+	req.Header.Set("X-Compozy-Shell-Session", "caller")
+	response := httptest.NewRecorder()
+	fixture.Engine.ServeHTTP(response, req)
+	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
+		t.Fatalf("agent role update: %d %s", response.Code, response.Body)
+	}
+}
+
 func TestAlwaysOnSettingsAuthority(t *testing.T) {
 	t.Parallel()
 	const path = "/api/settings/always-on"
@@ -5863,9 +5875,9 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 		status                     int
 		want                       string
 	}{
-		{"Should deny agent reads", http.MethodGet, "X-Compozy-Session-ID", "", 403, "agent_scope_denied"},
-		{"Should deny shell writes", http.MethodPatch, "X-Compozy-Shell-Session", "{}", 403, "agent_scope_denied"},
-		{"Should deny agent writes before decoding", http.MethodPatch, "X-Compozy-Session-ID", "{", 403, "agent_scope_denied"},
+		{"Should deny agent reads", http.MethodGet, "X-Compozy-Session-ID", "", 403, "person_only"},
+		{"Should deny shell writes", http.MethodPatch, "X-Compozy-Shell-Session", "{}", 403, "person_only"},
+		{"Should deny agent writes before decoding", http.MethodPatch, "X-Compozy-Session-ID", "{", 403, "person_only"},
 		{"Should reject an empty patch", http.MethodPatch, "", "{}", 400, "Specify at least one"},
 		{"Should reject a malformed duration", http.MethodPatch, "", `{"config":{"approval_timeout":"never"}}`, 400, "approval_timeout"},
 		{"Should expose inspection commands", http.MethodGet, "", "", 200, `"git branch --list"`},

@@ -28,7 +28,7 @@ func (api *AgentInstanceAPI) ProposalKinds(
 
 func (h *BaseHandlers) AgentInstanceProposalKinds(c *gin.Context) {
 	release := c.Request.Method == http.MethodPost
-	if release && hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+	if release && !projectOperator(c) {
 		c.JSON(
 			http.StatusForbidden,
 			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can release a proposal kind."},
@@ -47,7 +47,7 @@ func (h *BaseHandlers) AgentInstanceProposalKinds(c *gin.Context) {
 			return
 		}
 		if err := repo.ReleaseProposalKind(ctx, instance.ID, c.Param("kind")); err != nil {
-			h.instanceError(c, err)
+			h.proposalMutationError(c, err)
 			return
 		}
 	}

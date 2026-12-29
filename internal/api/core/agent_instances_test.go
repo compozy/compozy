@@ -937,6 +937,8 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 		case "agent":
 			request.Header.Set(agentidentity.HeaderSessionID, "caller")
 			request.Header.Set(agentidentity.HeaderAgent, "coder")
+		case "shell":
+			request.Header.Set(agentidentity.HeaderShellSession, "caller")
 		case "app":
 			request = request.WithContext(core.ContextWithAppToken(request.Context(), apptoken.Token{}))
 		}
@@ -963,7 +965,7 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 		}
 		for _, name := range []string{"follow_ups_enabled", "auto_memory_enabled"} {
 			body := fmt.Sprintf(`{"%s":false}`, name)
-			for _, actor := range []string{"agent", "app"} {
+			for _, actor := range []string{"agent", "shell", "app"} {
 				response, failure := patch(t, own.ID, actor, body)
 				if response.Code != http.StatusForbidden || failure.Code != "person_only" {
 					t.Fatalf("%s %s = %d %s", actor, name, response.Code, response.Body.String())
@@ -1313,6 +1315,13 @@ func TestAgentInstanceAway(t *testing.T) {
 		}
 		fixture.Engine.GET("/instances/:id/away", fixture.Handlers.GetAgentInstanceAway)
 		fixture.Engine.POST("/instances/:id/away", fixture.Handlers.MarkAgentInstanceSeen)
+		denied := httptest.NewRecorder()
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/instances/"+instance.ID+"/away", nil)
+		request.Header.Set("X-Compozy-Shell-Session", "caller")
+		fixture.Engine.ServeHTTP(denied, request)
+		if denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "person_only") || updates != 0 {
+			t.Fatalf("agent mark seen: %d %s, updates=%d", denied.Code, denied.Body, updates)
+		}
 		for _, method := range []string{"GET", "POST", "GET"} {
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(

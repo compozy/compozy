@@ -13,10 +13,7 @@ import (
 
 func (h *BaseHandlers) updateInstanceAutomation(c *gin.Context, request agentInstanceUpdateBody) {
 	ctx := c.Request.Context()
-	if _, app := AppTokenFromContext(
-		ctx,
-	); app ||
-		hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+	if !projectOperator(c) {
 		c.JSON(
 			http.StatusForbidden,
 			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change this setting."},
@@ -111,8 +108,7 @@ func (h *BaseHandlers) AgentInstanceFollowUps(c *gin.Context) {
 			h.respondError(c, http.StatusBadRequest, err)
 			return
 		}
-		_, app := AppTokenFromContext(ctx)
-		agent := app || hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c))
+		agent := !projectOperator(c)
 		item, err := service.Update(ctx, input.Input(id, c.Param("follow_up_id"), agent))
 		if err != nil {
 			h.followUpError(c, err)

@@ -57,6 +57,12 @@ func (h *BaseHandlers) GetSettingsRoles(c *gin.Context) {
 
 // UpdateSettingsRoles persists the background-role routing settings section.
 func (h *BaseHandlers) UpdateSettingsRoles(c *gin.Context) {
+	if !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: "person_only", Error: "Only the operator can change role settings.",
+		})
+		return
+	}
 	req, err := parseUpdateSettingsRolesRequest(c)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)

@@ -90,7 +90,7 @@ func (api *AgentInstanceAPI) AlwaysAsk(
 
 func (h *BaseHandlers) AgentInstanceAlwaysAsk(c *gin.Context) {
 	write := c.Request.Method != http.MethodGet
-	if write && hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+	if write && !projectOperator(c) {
 		c.JSON(
 			http.StatusForbidden,
 			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change an always-ask rule."},

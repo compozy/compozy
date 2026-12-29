@@ -18,7 +18,7 @@ func allowAlwaysOnSettings(c *gin.Context) bool {
 		return true
 	}
 	c.JSON(http.StatusForbidden, contract.ErrorPayload{
-		Code: operatorScopeDeniedCode, Error: "Only the operator can access always-on settings.",
+		Code: "person_only", Error: "Only the operator can access always-on settings.",
 	})
 	return false
 }

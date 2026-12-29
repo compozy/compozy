@@ -92,7 +92,10 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 
 // MarkAgentInstanceSeen commits acknowledgement before scheduling projection publication.
 func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
-	if !h.requireOperatorSurface(c, "instance mark seen") {
+	if !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: "person_only", Error: "Only the operator can mark proposals as seen.",
+		})
 		return
 	}
 	instance, ok := h.instanceTarget(c, "reports")
@@ -120,7 +123,7 @@ func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
 				return
 			}
 			if err := repo.SeeProposals(c.Request.Context(), instance.ID, req.Items); err != nil {
-				h.instanceError(c, err)
+				h.proposalMutationError(c, err)
 				return
 			}
 		}
