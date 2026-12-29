@@ -1,4 +1,13 @@
 {
+    "Time": "Hora",
+    "From": "De",
+    "To": "Para",
+    "answer": "resposta",
+    "another session": "outra sessão",
+    "Message receipts are unavailable.": "Os recibos de mensagens estão indisponíveis.",
+    "--since requires a duration or an RFC 3339 time": "Informe uma duração ou um horário RFC 3339 em --since",
+    "--since accepts at most 7 days": "--since aceita no máximo 7 dias",
+    "--limit must be between 1 and 500": "--limit deve estar entre 1 e 500",
     "--token-stdin is required": "Informe --token-stdin",
     "Supply the service account token on standard input.": "Forneça o token da conta de serviço pela entrada padrão.",
     "Disconnected from 1Password.": "Conexão com o 1Password removida.",

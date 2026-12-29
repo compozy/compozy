@@ -29,6 +29,7 @@ const (
 var sessionTools = sync.OnceValue(func() []toolspkg.Descriptor {
 	return []toolspkg.Descriptor{
 		sessionListDescriptor(),
+		sessionMessagesDescriptor(),
 		commandListDescriptor(),
 		sessionChangesDescriptor(),
 		sessionArchiveDescriptor(true),

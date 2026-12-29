@@ -1,4 +1,8 @@
 {
+    "List messages received by sessions without message text": "Listar mensagens recebidas pelas sessões sem mostrar o texto",
+    "List messages across all workspaces": "Listar mensagens de todos os workspaces",
+    "Start time or duration up to 7 days (default 1h)": "Horário inicial ou duração de até 7 dias (padrão 1h)",
+    "Messages per page (1-500)": "Mensagens por página (1-500)",
     "Manage the 1Password connection": "Gerenciar a conexão com o 1Password",
     "Connect or replace a 1Password service account": "Conectar ou substituir uma conta de serviço do 1Password",
     "Read the service account token from standard input": "Ler o token da conta de serviço pela entrada padrão",

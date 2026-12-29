@@ -3973,6 +3973,21 @@
     "single_result_reason": "caller_bounded"
   },
   {
+    "tool_id": "compozy__session_messages",
+    "native_name": "session_messages",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "fcdc46f06eb3373359b3f096b87bac23b78654a9032a0ca9785786daa216f2fe",
+    "output_schema_digest": "623a534f55c0e368f75a0c8bdaff74f64239039790b76037e915e5f799db4ccf",
+    "result_contract": "single",
+    "single_result_reason": "caller_bounded"
+  },
+  {
     "tool_id": "compozy__session_move",
     "native_name": "session_move",
     "toolsets": [

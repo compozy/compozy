@@ -8748,3 +8748,24 @@ func TestSessionGoalErrorLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionMessages(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject a duration over seven days with exit status two", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "session", "messages", "--since", "30d")
+		if usage, ok := errors.AsType[*cliUsageError](err); !ok || usage.cliExitCode() != 2 {
+			t.Fatalf("usage error = %v", err)
+		}
+	})
+	t.Run("Should accept a whole week or an RFC 3339 timestamp", func(t *testing.T) {
+		t.Parallel()
+		now := func() time.Time { return fixedTestNow }
+		for _, value := range []string{"7d", "168h", fixedTestNow.Add(-store.SessionMessageRetention).Format(time.RFC3339Nano)} {
+			got, err := messageStart(value, now)
+			if err != nil || !got.Equal(fixedTestNow.Add(-store.SessionMessageRetention)) {
+				t.Fatalf("since %s = %v, %v", value, got, err)
+			}
+		}
+	})
+}

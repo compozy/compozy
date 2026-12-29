@@ -11,6 +11,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	defer m.bindMessageReceipts(nil)
 	m.stopProviderAuthRecovery()
 	m.closeProviderLimits()
 	m.stopAttentionReconciliation()

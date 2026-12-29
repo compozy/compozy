@@ -130,6 +130,11 @@ func (g *SessionRepo) ResolveSessionSteer(
 		if err != nil {
 			return err
 		}
+		if status == store.SessionInputQueueStatusSent {
+			if err := g.recordQueueReceipt(ctx, exec, &entry, now); err != nil {
+				return err
+			}
+		}
 		return resolveSessionSteerAdmission(ctx, queries, &entry, now)
 	})
 	return entry, err

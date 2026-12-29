@@ -1,0 +1,50 @@
+---
+title: "compozy session messages"
+description: "Listar mensagens recebidas pelas sessões sem mostrar o texto"
+---
+
+## compozy session messages
+
+Listar mensagens recebidas pelas sessões sem mostrar o texto
+
+```
+compozy session messages [flags]
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Listar mensagens de todos os workspaces
+      --cursor string      Continuar a partir de um next_cursor opaco
+  -h, --help               ajuda para messages
+      --limit int          Mensagens por página (1-500) (padrão 100)
+      --since string       Horário inicial ou duração de até 7 dias (padrão 1h)
+      --workspace string   Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session messages -o json
+```

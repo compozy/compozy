@@ -152,6 +152,9 @@ func (g *SessionRepo) updateSessionInputTerminal(
 		if status == store.SessionInputQueueStatusFailed {
 			return markQueuedPromptAdmissionIndeterminate(ctx, exec, &entry, strings.TrimSpace(detail), nowRaw)
 		}
+		if err := g.recordQueueReceipt(ctx, exec, &entry, now); err != nil {
+			return err
+		}
 		recordCaseQueueTurn(ctx, exec, &entry, detail, now)
 		return completeQueuedPromptAdmissionDispatch(ctx, exec, &entry, nowRaw)
 	})

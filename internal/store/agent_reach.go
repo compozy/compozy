@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 	"time"
 )
 
@@ -95,3 +96,10 @@ type SessionMessageReceiptQuery struct {
 	AfterSeq      int64
 	Limit         int
 }
+
+// SessionAnswerReceiptID identifies one wake, including an interim answer.
+func SessionAnswerReceiptID(watch string, revision int64) string {
+	return SessionMessageReceiptID("ans:" + watch + ":" + strconv.FormatInt(revision, 10))
+}
+
+const SessionMessageRetention = 7 * 24 * time.Hour

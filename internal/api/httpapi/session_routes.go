@@ -27,6 +27,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessions := sessionOperations.Group("/sessions")
 	sessions.GET("", handlers.ListSessions)
 	sessions.GET("/facets", handlers.ListSessionFacets)
+	sessions.GET("/messages", handlers.ListSessionMessages)
 	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
 	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)

@@ -11,6 +11,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(
 		newSessionCreateCommand(deps),
 		newSessionListCommand(deps),
+		newSessionMessagesCommand(deps),
 		newSessionSubagentsCommand(deps),
 		newSessionInteractionsCommand(deps),
 		newSessionPendingCommand(deps),

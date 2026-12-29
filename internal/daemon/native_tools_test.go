@@ -21226,3 +21226,88 @@ func TestInstanceReachBeforeOwnership(t *testing.T) {
 		})
 	}
 }
+||||||| e0e22ae483
+
+
+type messageCatalogManager struct {
+	*apitest.StubSessionManager
+	receipt store.SessionMessageReceipt
+}
+
+func (m *messageCatalogManager) ListSessionMessageReceipts(
+	_ context.Context,
+	q store.SessionMessageReceiptQuery,
+) ([]store.SessionMessageReceipt, error) {
+	if !q.AllWorkspaces || q.Scope.ProfileID != store.DefaultProfileID || q.Limit != 2 || q.Since.IsZero() {
+		return nil, fmt.Errorf("unexpected message query %+v", q)
+	}
+	return []store.SessionMessageReceipt{m.receipt}, nil
+}
+
+// IT-012 shares the native session transport harness.
+func TestSessionMessageTransportParity(t *testing.T) {
+	t.Parallel()
+	manager := &messageCatalogManager{
+		StubSessionManager: nativeTestSessionManager("ws-target"),
+		receipt: store.SessionMessageReceipt{
+			Seq:                 1,
+			ItemID:              store.SessionMessageReceiptID("msg:target:original"),
+			Kind:                "file",
+			CreatedAt:           time.Now().UTC(),
+			ReceiverSessionID:   "target",
+			ReceiverWorkspaceID: "ws-target",
+			SenderKind:          "computer",
+			SenderComputerID:    "cmp_other",
+			SenderSessionID:     "source",
+			SenderKey:           "dev_secret",
+		},
+	}
+	ws := nativeTestWorkspaceServiceWithRoot(t, t.TempDir())
+	registry := newDaemonNativeRegistry(
+		t,
+		&daemonNativeToolsDeps{
+			Sessions:   manager,
+			Workspaces: ws,
+			Config:     compozyconfig.DefaultWithHome(compozyconfig.HomePaths{}),
+		},
+		toolspkg.DefaultPolicyInputs(),
+	)
+	result, err := registry.Call(
+		t.Context(),
+		toolspkg.Scope{Operator: true},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionMessages,
+			Input:  json.RawMessage(`{"scope":"all","limit":1}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want contract.SessionMessagesResponse
+	if err := json.Unmarshal(
+		result.Structured,
+		&want,
+	); err != nil || len(want.Messages) != 1 || want.Messages[0].ID != manager.receipt.ItemID || want.Messages[0].From.SessionID != "source" ||
+		bytes.Contains(result.Structured, []byte("dev_secret")) {
+		t.Fatalf("native messages = %s, %v", result.Structured, err)
+	}
+	for _, handler := range sideLifecycleRouters(t, manager, ws) {
+		res := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			contract.SessionMessagesPath+"?all_workspaces=true&limit=1",
+			nil,
+		)
+		req.Host = "127.0.0.1:2123"
+		handler.ServeHTTP(res, req)
+		var got contract.SessionMessagesResponse
+		if err := json.Unmarshal(
+			res.Body.Bytes(),
+			&got,
+		); err != nil || res.Code != 200 || !reflect.DeepEqual(got, want) ||
+			strings.Contains(res.Body.String(), "dev_secret") {
+			t.Fatalf("messages = %d %s, %v", res.Code, res.Body, err)
+		}
+	}
+}

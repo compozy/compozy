@@ -17,7 +17,17 @@ func (g *SessionRepo) InsertSessionMessageReceiptTx(
 	tx store.DBTX,
 	r store.SessionMessageReceipt,
 ) (int64, error) {
-	seq, err := sqlcgen.New(tx).InsertSessionMessageReceipt(ctx, sqlcgen.InsertSessionMessageReceiptParams{
+	q := sqlcgen.New(tx)
+	// Read the receiver in the same transaction. Queue entries have no workspace column.
+	owner, err := q.GetAgentSkillEvidenceSession(ctx, r.ReceiverSessionID)
+	if err != nil {
+		return 0, err
+	}
+	if r.ReceiverWorkspaceID != "" && r.ReceiverWorkspaceID != owner.WorkspaceID {
+		return 0, errors.New("store: message receiver workspace mismatch")
+	}
+	r.ReceiverWorkspaceID = owner.WorkspaceID
+	seq, err := q.InsertSessionMessageReceipt(ctx, sqlcgen.InsertSessionMessageReceiptParams{
 		ItemID: r.ItemID, Kind: r.Kind, CreatedAt: store.FormatTimestamp(r.CreatedAt),
 		ReceiverSessionID: r.ReceiverSessionID, ReceiverWorkspaceID: r.ReceiverWorkspaceID,
 		SenderKind: r.SenderKind, SenderKey: r.SenderKey, SenderComputerID: r.SenderComputerID,
@@ -26,6 +36,10 @@ func (g *SessionRepo) InsertSessionMessageReceiptTx(
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
+	}
+	if commit, ok := tx.(*outboxSignalExecutor); ok && err == nil && seq > 0 {
+		r.Seq = seq
+		commit.messages = append(commit.messages, messageCommit{profile: owner.ProfileID, receipt: r})
 	}
 	return seq, err
 }

@@ -390,6 +390,9 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if _, err := insertSessionInputQueueEntry(ctx, exec, entry); err != nil {
 			return err
 		}
+		if err := g.recordReplyReceipt(ctx, exec, &watch); err != nil {
+			return err
+		}
 		delivered = true
 		return nil
 	})

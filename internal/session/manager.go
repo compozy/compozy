@@ -134,6 +134,7 @@ func NewManager(opts ...Option) (*Manager, error) {
 		return nil, err
 	}
 
+	manager.bindMessageReceipts(manager.publishMessageReceipt)
 	return manager, nil
 }
 

@@ -63,6 +63,7 @@ func (n *daemonNativeTools) sessionToolBindings(
 	runtimeAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	bindings := map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionMessages: {call: n.sessionMessages, availability: catalogAvailability},
 		toolspkg.ToolIDSessionList: {
 			call:         n.sessionList,
 			availability: catalogAvailability,

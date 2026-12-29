@@ -3878,6 +3878,17 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 		if len(origins) != 4 {
 			t.Fatalf("user messages = %v, want the four admitted prompts", origins)
 		}
+		// IT-012: the CLI reads the same receipt that the UDS catalog exposes.
+		out := mustExecuteRoot(t, h.deps, "session", "messages", "--all-workspaces", "--limit", "1", "--json")
+		var page contract.SessionMessagesResponse
+		if err := json.Unmarshal(
+			[]byte(out),
+			&page,
+		); err != nil || len(page.Messages) != 1 || page.NextCursor != "" || page.Messages[0].Kind != "answer" ||
+			page.Messages[0].From.SessionID != sender.ID || page.Messages[0].To.SessionID != target.ID ||
+			strings.Contains(out, "from inside the sender") {
+			t.Fatalf("session messages = %s, %v", out, err)
+		}
 		stamped := origins["from inside the sender"]
 		if stamped == nil || stamped.SessionID != sender.ID || stamped.Hop != 1 || stamped.InReplyTo != "msg-question" {
 			t.Fatalf("inside origin = %+v, want sender %s at hop 1 replying to msg-question", stamped, sender.ID)

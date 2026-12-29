@@ -2025,6 +2025,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_inputs_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDSessionMessages, risk: toolspkg.RiskRead, readOnly: true},
 		{id: "compozy__session_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_label_catalog", risk: toolspkg.RiskRead, readOnly: true},

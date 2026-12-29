@@ -84,6 +84,7 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork,
 		toolspkg.ToolIDSessionReparent, toolspkg.ToolIDSessionMove, toolspkg.ToolIDSessionMoveToProfile,
 		toolspkg.ToolIDSessionLabelCatalog,
+		toolspkg.ToolIDSessionMessages,
 		toolspkg.ToolIDSessionLabelManage,
 		toolspkg.ToolIDSessionLabelsGet,
 		toolspkg.ToolIDSessionLabelsUpdate,
