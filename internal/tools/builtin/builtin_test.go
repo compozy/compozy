@@ -3851,6 +3851,8 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			!slices.Contains(sessions, toolspkg.ToolIDMonitorCancel) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionSpawn) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionStop) ||
+			!slices.Contains(sessions, toolspkg.ToolIDApprovalList) ||
+			!slices.Contains(sessions, toolspkg.ToolIDApprovalCancel) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionApprove) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionClarifyAnswer) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionPromptCancel) {
@@ -3871,6 +3873,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentHeartbeatSources,
 			toolspkg.ToolIDAgentHeartbeatStatus,
 			toolspkg.ToolIDAgentHeartbeatWake,
+			toolspkg.ToolIDAgentInstanceAlwaysAsk,
 			toolspkg.ToolIDAgentInstanceArchive,
 			toolspkg.ToolIDAgentInstanceAway,
 			toolspkg.ToolIDAgentInstanceCheck,
@@ -3878,6 +3881,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceChecks,
 			toolspkg.ToolIDAgentInstanceClearMain,
 			toolspkg.ToolIDAgentInstanceCreate,
+			toolspkg.ToolIDAgentInstanceDecisions,
 			toolspkg.ToolIDAgentInstanceEnsureMain,
 			toolspkg.ToolIDAgentInstanceGet,
 			toolspkg.ToolIDAgentInstanceList,
@@ -3885,10 +3889,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceOccurrence,
 			toolspkg.ToolIDAgentInstancePause,
 			toolspkg.ToolIDAgentInstanceProposalDismiss,
-			toolspkg.ToolIDAgentInstanceDecisions,
-			toolspkg.ToolIDAgentInstanceAlwaysAsk,
 			toolspkg.ToolIDAgentInstanceProposalKinds,
-
 			toolspkg.ToolIDAgentInstanceProposalPick,
 			toolspkg.ToolIDAgentInstanceProposalSnooze,
 			toolspkg.ToolIDAgentInstanceProposalUnsnooze,
@@ -4238,9 +4239,9 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__agent_memory_remove",
 			"compozy__agent_memory_replace",
 			"compozy__agent_skill_propose",
+			"compozy__approval_cancel",
 			"compozy__browser_close",
 			"compozy__browser_control",
-			"compozy__browser_open",
 			"compozy__browser_reopen",
 			"compozy__browser_request_login",
 			"compozy__browser_save_screenshot",
@@ -4251,6 +4252,8 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__desktop_reorder",
 			"compozy__desktop_switch",
 			"compozy__desktop_update",
+			"compozy__follow_up_add",
+			"compozy__follow_up_update",
 			"compozy__goal_control",
 			"compozy__goal_report",
 			"compozy__layout_arrange",
@@ -4261,6 +4264,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__monitor_cancel",
 			"compozy__monitor_create",
 			"compozy__notify",
+			"compozy__operation_resolve",
 			"compozy__session_compact",
 			"compozy__session_computer_move_propose",
 			"compozy__session_continue",
@@ -4332,6 +4336,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got []string
+		var inspections []toolspkg.ToolID
 		for _, descriptor := range descriptors {
 			if descriptor.Risk == toolspkg.RiskRead {
 				continue
@@ -4340,9 +4345,23 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			view := toolspkg.ToolView{Descriptor: descriptor, Decision: decision}
+			if view.AllowsInspection(t.Context()) {
+				inspections = append(inspections, descriptor.ID)
+			}
 			if decision.Callable && !decision.ApprovalRequired {
 				got = append(got, descriptor.ID.String())
 			}
+		}
+		// The daemon checks the bound URL or command before it permits an inspection.
+		slices.Sort(inspections)
+		wantInspections := []toolspkg.ToolID{
+			toolspkg.ToolIDBrowserNavigate,
+			toolspkg.ToolIDBrowserOpen,
+			toolspkg.ToolIDTerminalExec,
+		}
+		if !slices.Equal(inspections, wantInspections) {
+			t.Fatalf("inspection candidates = %v, want %v", inspections, wantInspections)
 		}
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
@@ -4417,6 +4436,8 @@ func TestCheckInWritableInventory(t *testing.T) {
 	t.Run("Should confine native check-in writes to operator notifications [UT-005]", func(t *testing.T) {
 		t.Parallel()
 		classified := map[toolspkg.ToolID]bool{
+			toolspkg.ToolIDFollowUpAdd:                        false,
+			toolspkg.ToolIDFollowUpUpdate:                     false,
 			toolspkg.ToolIDOperationResolve:                   false,
 			toolspkg.ToolIDMCPAllow:                           false,
 			toolspkg.ToolIDMCPImport:                          false,
