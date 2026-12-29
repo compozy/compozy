@@ -59,7 +59,11 @@ func (m *Manager) automaticChildWake(ctx context.Context, info *Info) (bool, err
 	if !childWakeParentMatches(parent, info) {
 		return false, nil
 	}
-	rows, err := m.Events(ctx, parent.ID, store.EventQuery{ID: childWatchEventID(info.ID), Limit: 1})
+	return m.childWakeRegistered(ctx, parent.ID, info.ID)
+}
+
+func (m *Manager) childWakeRegistered(ctx context.Context, parentID, childID string) (bool, error) {
+	rows, err := m.Events(ctx, parentID, store.EventQuery{ID: childWatchEventID(childID), Limit: 1})
 	return len(rows) > 0, err
 }
 

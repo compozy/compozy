@@ -821,13 +821,18 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 			strings.Count(logs.String(), "enrollment unavailable") != 1 {
 			t.Fatal("failed enrollment was delivered or did not log its cause once")
 		}
-		// Missing historical fixtures are not retained in the pending set after the failed pass.
+		// Only the real child's pending wake remains. A periodic retry must query its exact enrollment.
+		h.manager.retryChildSettleWakes(t.Context())
+		if recorder.reads.Load() != 2 || recorder.historyReads.Load() != 1 || status.reads.Load() != 2 {
+			t.Fatalf("periodic retry read %d total, %d history, and %d status records, want 2, 1, 2",
+				recorder.reads.Load(), recorder.historyReads.Load(), status.reads.Load())
+		}
 		recorder.unavailable.Store(false)
 		for range 2 {
 			h.manager.recoverAndRetryChildSettleWakes(t.Context(), infos)
 		}
-		if recorder.reads.Load() != 4 || status.reads.Load() != 3 || authorityReads.Load() != 0 {
-			t.Fatalf("parent reads = %d event, %d status, %d authority, want 4, 3, 0",
+		if recorder.reads.Load() != 5 || status.reads.Load() != 4 || authorityReads.Load() != 0 {
+			t.Fatalf("parent reads = %d event, %d status, %d authority, want 5, 4, 0",
 				recorder.reads.Load(), status.reads.Load(), authorityReads.Load())
 		}
 		if _, wakes := notifier.calls(); len(wakes) != before+1 || wakes[before].WakeEventID != wakes[0].WakeEventID {
@@ -871,12 +876,17 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 type childWakeRecoveryRecorder struct {
 	EventRecorder
 	idempotentSessionEventAppender
-	reads       atomic.Int64
-	unavailable atomic.Bool
+	reads        atomic.Int64
+	historyReads atomic.Int64
+	unavailable  atomic.Bool
 }
 
 func (r *childWakeRecoveryRecorder) Query(ctx context.Context, query store.EventQuery) ([]store.SessionEvent, error) {
-	if slices.Contains(query.Types, childWakeRegisteredEvent) || strings.HasPrefix(query.ID, "child-watch:") ||
+	loadHistory := slices.Contains(query.Types, childWakeRegisteredEvent)
+	if loadHistory {
+		r.historyReads.Add(1)
+	}
+	if loadHistory || strings.HasPrefix(query.ID, "child-watch:") ||
 		strings.HasSuffix(query.ID, ":covered") {
 		r.reads.Add(1)
 		if r.unavailable.Load() {
