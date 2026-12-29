@@ -837,6 +837,23 @@ func (r triageTestReports) RecentReports(
 
 func TestTriagePromptStatesProposalLimits(t *testing.T) {
 	t.Parallel()
+	t.Run("Should request the same evidence on the original and repair turns", func(t *testing.T) {
+		for _, target := range []*heartbeat.CheckTarget{
+			{}, {Preview: true}, {RequiredReads: []heartbeat.RequiredReadSpec{{ID: "read"}}},
+		} {
+			first, err := triagePrompt(nil, nil, "", agentinstance.TriageDispositions{}, target)
+			want := target.Preview || len(target.RequiredReads) != 0
+			if err != nil || strings.Contains(first, "read_evidence") != want ||
+				strings.Contains(repairPrompt(target), "read_evidence") != want {
+				t.Fatalf(
+					"repair evidence mismatch: preview=%v reads=%d err=%v",
+					target.Preview,
+					len(target.RequiredReads),
+					err,
+				)
+			}
+		}
+	})
 	t.Run("Should confine dismissed and snoozed proposal summaries to untrusted data", func(t *testing.T) {
 		t.Parallel()
 		d := agentinstance.TriageDispositions{

@@ -1737,6 +1737,51 @@ func TestCheckInActivityReports(t *testing.T) {
 }
 
 func TestInstanceProposalPicks(t *testing.T) {
+	t.Run("Should count an operator action before its visibility event once", func(t *testing.T) {
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		instance := adoptCheckedInstance(t, db, "early-action")
+		repo := db.Instances()
+		report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+			Kind: "proposal", SourceKey: "occ:early-action",
+			Payload: []byte(`{"proposals":[
+				{"title":"First","body":"Inspect","kind":"inspect","item_keys":["one"]},
+				{"title":"Second","body":"Inspect","kind":"inspect","item_keys":["two"]},
+				{"title":"Third","body":"Inspect","kind":"inspect","item_keys":["three"]},
+				{"title":"Hidden","body":"Inspect","kind":"inspect","item_keys":["four"]}
+			]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refs []agentinstance.ProposalRef
+		for index := range 2 {
+			refs = append(refs, agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: index})
+			if _, err := repo.SetProposalDisposition(ctx, agentinstance.ProposalDispositionRequest{
+				InstanceID: instance.ID, ReportID: report.ID, ProposalIndex: index, Actor: "operator",
+				State: agentinstance.ProposalDispositionDismissed,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		kinds, err := repo.ProposalKinds(ctx, instance.ID)
+		if err != nil || len(kinds) != 1 || kinds[0].Seen != 2 || kinds[0].HeldUntil == nil {
+			t.Fatalf("early dismissals: %+v, %v", kinds, err)
+		}
+		if _, err := repo.PickProposal(ctx, agentinstance.PickRequest{
+			InstanceID: instance.ID, ReportID: report.ID, ProposalIndex: 2, Actor: "operator", QueueCap: 10,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: 2})
+		if err := repo.SeeProposals(ctx, instance.ID, refs); err != nil {
+			t.Fatal(err)
+		}
+		kinds, err = repo.ProposalKinds(ctx, instance.ID)
+		if err != nil || len(kinds) != 1 || kinds[0].Seen != 3 || kinds[0].Picked != 1 || kinds[0].HeldUntil != nil {
+			t.Fatalf("early pick: %+v, %v", kinds, err)
+		}
+	})
 	// This subtest owns the global telemetry provider and must run serially.
 	t.Run("Should export each committed proposal outcome once", func(t *testing.T) {
 		db := openTestGlobalDB(t)

@@ -173,19 +173,25 @@ func (m *proposalMetrics) recordProposalOutcome(
 	if kind == "" {
 		return nil
 	}
-	rows, err := q.RecordProposalOutcome(ctx, sqlcgen.RecordProposalOutcomeParams{
-		InstanceID:    key.InstanceID,
-		ReportID:      key.ReportID,
-		ProposalIndex: key.ProposalIndex,
-		Kind:          kind,
-		Outcome:       outcome,
-		At:            now.UnixMicro(),
-	})
-	if err == nil && rows > 0 {
-		*m = append(*m, proposalMetric{kind: kind, result: outcome})
+	// An explicit operator action can arrive before the visibility event.
+	outcomes := []string{outcome}
+	if outcome == "picked" || outcome == "dismissed" {
+		outcomes = []string{"seen", outcome}
 	}
-	if err != nil || outcome == "seen" {
-		return err
+	for _, result := range outcomes {
+		rows, err := q.RecordProposalOutcome(ctx, sqlcgen.RecordProposalOutcomeParams{
+			InstanceID: key.InstanceID, ReportID: key.ReportID, ProposalIndex: key.ProposalIndex,
+			Kind: kind, Outcome: result, At: now.UnixMicro(),
+		})
+		if err != nil {
+			return err
+		}
+		if rows > 0 {
+			*m = append(*m, proposalMetric{kind: kind, result: result})
+		}
+	}
+	if outcome == "seen" {
+		return nil
 	}
 	if err := q.PruneProposalOutcomes(
 		ctx,

@@ -67,7 +67,8 @@ func (d *TriageDispatcher) Dispatch(
 	}
 	var deniedCalls int64
 	defer func() { outcome.DeniedCalls = deniedCalls }()
-	prompt, err := d.checkPrompt(ctx, followUpPromptTarget(target), digest.Items)
+	promptTarget := followUpPromptTarget(target)
+	prompt, err := d.checkPrompt(ctx, promptTarget, digest.Items)
 	if err != nil {
 		return outcome, err
 	}
@@ -111,7 +112,7 @@ func (d *TriageDispatcher) Dispatch(
 	return heartbeat.ReviewTriageReply(reply, digest, d.MaxProposals, target.Policy.Frontmatter.Actions,
 		func(keys []string) (string, error) {
 			child.triageRepair.Store(true)
-			text, denied, repairErr := d.repairProposals(ctx, child.ID, keys)
+			text, denied, repairErr := d.repairProposals(ctx, child.ID, keys, promptTarget)
 			deniedCalls += denied
 			return text, repairErr
 		}), nil
@@ -325,7 +326,7 @@ func triagePrompt(
 			writes = "Use only read tools. Propose all writes for operator review. "
 		}
 	}
-	evidence := target.Preview || len(target.RequiredReads) > 0
+	evidence := needsTriageEvidence(target)
 	output := "Return exactly NOTHING_TO_REPORT or one JSON object with proposals containing title, body and item_keys. "
 	final := "Your final message must contain only the output object or NOTHING_TO_REPORT. "
 	if evidence {
