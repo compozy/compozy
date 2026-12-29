@@ -185,6 +185,11 @@ export async function answerSessionAsk(
         : notSent(error);
     }
   }
-  void rereadSessionMutationQueries(queryClient, session.workspace_id ?? "", [session.id], computerId);
+  void rereadSessionMutationQueries(
+    queryClient,
+    session.workspace_id ?? "",
+    [session.id],
+    computerId
+  );
   return result;
 }
