@@ -66,29 +66,9 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 	if err := r.collectProposalMetrics(ctx, profileID, workspaceID, &result); err != nil {
 		return result, err
 	}
-	previews, err := r.readQueries.CountScopedReadPreviews(ctx, sqlcgen.CountScopedReadPreviewsParams{
-		ProfileID: profileID, WorkspaceID: workspaceID,
-	})
-	if err != nil {
+	if err := r.collectReadMetrics(ctx, profileID, workspaceID, &result); err != nil {
 		return result, err
 	}
-	result.ReadPreviews = map[string]int64{}
-	for _, row := range previews {
-		result.ReadPreviews[row.ReadStatus] = row.Count
-	}
-	incomplete, err := r.readQueries.CountScopedIncompleteReads(ctx, sqlcgen.CountScopedIncompleteReadsParams{
-		ProfileID: profileID, WorkspaceID: workspaceID,
-	})
-	if err != nil {
-		return result, err
-	}
-	result.RepeatStops, err = r.readQueries.CountScopedRepeatStops(ctx, sqlcgen.CountScopedRepeatStopsParams{
-		ProfileID: profileID, WorkspaceID: workspaceID,
-	})
-	if err != nil {
-		return result, err
-	}
-	result.IncompleteReads = incomplete + result.ReadPreviews[heartbeat.ReasonIncompleteRead]
 	followUpCounts, err := r.readQueries.CountFollowUps(
 		ctx,
 		sqlcgen.CountFollowUpsParams{ProfileID: profileID, WorkspaceID: workspaceID},
@@ -161,5 +141,34 @@ func (r *InstanceRepo) collectProposalMetrics(
 	for _, row := range dispositions {
 		result.Dispositions[row.State] = row.Count
 	}
+	return nil
+}
+
+func (r *InstanceRepo) collectReadMetrics(
+	ctx context.Context, profileID, workspaceID string, result *agentinstance.Metrics,
+) error {
+	previews, err := r.readQueries.CountScopedReadPreviews(ctx, sqlcgen.CountScopedReadPreviewsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return err
+	}
+	result.ReadPreviews = map[string]int64{}
+	for _, row := range previews {
+		result.ReadPreviews[row.ReadStatus] = row.Count
+	}
+	incomplete, err := r.readQueries.CountScopedIncompleteReads(ctx, sqlcgen.CountScopedIncompleteReadsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return err
+	}
+	result.RepeatStops, err = r.readQueries.CountScopedRepeatStops(ctx, sqlcgen.CountScopedRepeatStopsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return err
+	}
+	result.IncompleteReads = incomplete + result.ReadPreviews[heartbeat.ReasonIncompleteRead]
 	return nil
 }

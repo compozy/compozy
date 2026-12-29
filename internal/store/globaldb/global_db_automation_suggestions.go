@@ -77,44 +77,18 @@ func (g *AutomationRepo) CreateSuggestion(
 				return err
 			}
 		}
-		pending, countErr := queries.CountPendingAutomationSuggestions(
+		if err := checkSuggestionCapacity(ctx, queries, &normalized, pendingCap); err != nil {
+			return err
+		}
+		if err := persistPendingSuggestion(
 			ctx,
-			sqlcgen.CountPendingAutomationSuggestionsParams{
-				ProfileID: normalized.ProfileID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
-			},
-		)
-		if countErr != nil {
-			return fmt.Errorf("store: count pending automation suggestions: %w", countErr)
-		}
-		if pending >= int64(pendingCap) {
-			return automation.ErrSuggestionPendingCap
-		}
-		if lookupErr == nil {
-			n, err := queries.ReopenAutomationSuggestion(ctx, sqlcgen.ReopenAutomationSuggestionParams{
-				ProfileID:    normalized.ProfileID,
-				WorkspaceID:  nullableAutomationString(normalized.WorkspaceID),
-				ID:           normalized.ID,
-				CreatedAt:    store.FormatTimestamp(normalized.CreatedAt),
-				Payload:      payloadJSON,
-				EvidenceJson: string(evidence),
-			})
-			if err != nil {
-				return fmt.Errorf("store: reopen suggestion: %w", err)
-			}
-			if n != 1 {
-				return automation.ErrSuggestionResolved
-			}
-			created = normalized
-			return nil
-		}
-		if insertErr := queries.InsertAutomationSuggestion(ctx, sqlcgen.InsertAutomationSuggestionParams{
-			ProfileID: normalized.ProfileID,
-			ID:        normalized.ID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
-			Source: string(normalized.Source), EvidenceJson: string(evidence),
-			DedupKey: normalized.DedupKey, Status: string(normalized.Status), Payload: payloadJSON,
-			CreatedAt: store.FormatTimestamp(normalized.CreatedAt), ResolvedAt: nullableAutomationTime(nil),
-		}); insertErr != nil {
-			return fmt.Errorf("store: insert automation suggestion %q: %w", normalized.ID, insertErr)
+			queries,
+			&normalized,
+			payloadJSON,
+			evidence,
+			lookupErr == nil,
+		); err != nil {
+			return err
 		}
 		created = normalized
 		return nil
@@ -438,4 +412,59 @@ func canReopenSuggestion(previous *automation.Suggestion, source automation.Sugg
 	return previous.Source == automation.SuggestionSourceUsage && source == previous.Source &&
 		previous.Status == automation.SuggestionStatusDismissed && previous.ResolvedAt != nil &&
 		!now.Before(previous.ResolvedAt.Add(30*24*time.Hour))
+}
+
+func persistPendingSuggestion(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	normalized *automation.Suggestion,
+	payloadJSON string,
+	evidence []byte,
+	reopen bool,
+) error {
+	if reopen {
+		n, err := queries.ReopenAutomationSuggestion(ctx, sqlcgen.ReopenAutomationSuggestionParams{
+			ProfileID:    normalized.ProfileID,
+			WorkspaceID:  nullableAutomationString(normalized.WorkspaceID),
+			ID:           normalized.ID,
+			CreatedAt:    store.FormatTimestamp(normalized.CreatedAt),
+			Payload:      payloadJSON,
+			EvidenceJson: string(evidence),
+		})
+		if err != nil {
+			return fmt.Errorf("store: reopen suggestion: %w", err)
+		}
+		if n != 1 {
+			return automation.ErrSuggestionResolved
+		}
+		return nil
+	}
+	if insertErr := queries.InsertAutomationSuggestion(ctx, sqlcgen.InsertAutomationSuggestionParams{
+		ProfileID: normalized.ProfileID,
+		ID:        normalized.ID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
+		Source: string(normalized.Source), EvidenceJson: string(evidence),
+		DedupKey: normalized.DedupKey, Status: string(normalized.Status), Payload: payloadJSON,
+		CreatedAt: store.FormatTimestamp(normalized.CreatedAt), ResolvedAt: nullableAutomationTime(nil),
+	}); insertErr != nil {
+		return fmt.Errorf("store: insert automation suggestion %q: %w", normalized.ID, insertErr)
+	}
+	return nil
+}
+
+func checkSuggestionCapacity(
+	ctx context.Context, queries *sqlcgen.Queries, normalized *automation.Suggestion, pendingCap int,
+) error {
+	pending, countErr := queries.CountPendingAutomationSuggestions(
+		ctx,
+		sqlcgen.CountPendingAutomationSuggestionsParams{
+			ProfileID: normalized.ProfileID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
+		},
+	)
+	if countErr != nil {
+		return fmt.Errorf("store: count pending automation suggestions: %w", countErr)
+	}
+	if pending >= int64(pendingCap) {
+		return automation.ErrSuggestionPendingCap
+	}
+	return nil
 }

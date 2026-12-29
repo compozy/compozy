@@ -69,21 +69,7 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 	if err := validateWakeAdmission(&req); err != nil {
 		return false, err
 	}
-	manual := 0
-	if req.ManualCheck {
-		manual = 1
-	}
-	params := sqlcgen.AdmitInstanceWakeParams{
-		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
-		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
-		ExpectedDue:          req.ExpectedDue,
-		InstanceID:           req.InstanceID,
-		OccurrenceID:         req.OccurrenceID,
-		Now:                  store.FormatTimestamp(req.Now),
-		NextWakeAt:           store.FormatTimestamp(req.NextWakeAt),
-		ManualCheck:          manual,
-		MaxConcurrent:        int64(req.MaxConcurrent),
-	}
+	params := wakeAdmissionParams(&req)
 	ids, err := json.Marshal(req.EventIDs)
 	if err != nil {
 		return false, err
@@ -270,4 +256,22 @@ func validateWakeAdmission(req *heartbeat.AdmitRequest) error {
 		return errors.New("invalid wake admission")
 	}
 	return nil
+}
+
+func wakeAdmissionParams(req *heartbeat.AdmitRequest) sqlcgen.AdmitInstanceWakeParams {
+	manual := 0
+	if req.ManualCheck {
+		manual = 1
+	}
+	return sqlcgen.AdmitInstanceWakeParams{
+		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
+		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
+		ExpectedDue:          req.ExpectedDue,
+		InstanceID:           req.InstanceID,
+		OccurrenceID:         req.OccurrenceID,
+		Now:                  store.FormatTimestamp(req.Now),
+		NextWakeAt:           store.FormatTimestamp(req.NextWakeAt),
+		ManualCheck:          manual,
+		MaxConcurrent:        int64(req.MaxConcurrent),
+	}
 }
