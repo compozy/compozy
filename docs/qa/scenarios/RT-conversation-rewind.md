@@ -180,8 +180,9 @@ that sending replaces this message and later replies without undoing files or to
    text and the files. The second Escape cancels the edit. An Escape that ends an input method
    composition also keeps the edit. During an active turn, Escape cancels the edit and not the turn.
    Outside an edit, Escape in the composer never stops a running turn (#2588). Start a long turn and
-   press Escape in the composer, also with a `/` or `@` menu open. The menu closes, the agent keeps
-   running, and no cancel reaches the daemon. Only **Stop** stops the turn.
+   press Escape in the composer, also with a `/` or `@` menu open. The menu closes, the transcript
+   keeps streaming, the **Stop** control stays, and no cancel reaches the daemon. Only **Stop** stops
+   the turn. Escape outside a menu then returns the focus to the desktop, as in an idle composer.
    Send a message with text, an image and a PDF, then select its Edit action. Both files return to the
    composer in their order. Send stays disabled until they are saved. Remove one, change the text and
    send: the replacement carries the text and the file that you kept. If a file is no longer stored,
