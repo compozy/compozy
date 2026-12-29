@@ -414,7 +414,8 @@ The daemon saves a ZIP file with mode 0600 under `$COMPOZY_HOME/captures`.
 It includes a CPU profile for the next `seconds` (1–120) and a recent execution trace if available.
 Set `heap = true` to include a heap snapshot.
 The recorder rotates trace windows every `sustained` interval and limits each window to 32 MiB.
-It discards a window if it exceeds the limit and logs a warning with `limit_bytes` and `observed_bytes`.
+After a scheduled rotation, snapshots use the preceding complete trace for the first half of the new window.
+The recorder discards windows that exceed the limit and logs a warning with `limit_bytes` and `observed_bytes`.
 If no recent complete trace is available, the ZIP contains only the profiles.
 The daemon ignores new triggers during capture and for `cooldown` after each attempt.
 It removes the oldest archives to meet both limits and rejects a single archive larger than `max_bytes`.

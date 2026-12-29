@@ -377,6 +377,7 @@ O daemon salva um ZIP com modo 0600 em `$COMPOZY_HOME/captures`.
 Ele inclui um perfil de CPU dos próximos `seconds` segundos (1 a 120) e um trace recente de execução, se disponível.
 Use `heap = true` para incluir um snapshot do heap.
 O recorder renova a janela de trace a cada intervalo de `sustained` e limita cada janela a 32 MiB.
+Após uma renovação programada, os snapshots usam o trace completo anterior durante a primeira metade da nova janela.
 Se uma janela exceder o limite, o recorder a descarta e registra um aviso com `limit_bytes` e `observed_bytes`.
 Se não houver um trace recente completo, o ZIP contém apenas os perfis.
 O daemon ignora novos gatilhos durante a captura e por `cooldown` após cada tentativa.

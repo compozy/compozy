@@ -63,6 +63,31 @@ func TestExecutionTrace(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep the preceding trace after a scheduled rotation", func(t *testing.T) {
+		fr, err := StartFlightRecorder(t.Context(), time.Hour, maxTraceBytes, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fr.Stop()
+		const before = "before-scheduled-rotation"
+		const after = "after-scheduled-rotation"
+		rotate := func() {
+			traceSession.Lock()
+			fr.rotate(true)
+			traceSession.Unlock()
+		}
+
+		trace.Log(t.Context(), "message", before)
+		rotate()
+		trace.Log(t.Context(), "message", after)
+		if got := fr.Snapshot(); !bytes.Contains(got, []byte(before)) || bytes.Contains(got, []byte(after)) {
+			t.Fatal("snapshot did not preserve the preceding trace")
+		}
+		rotate()
+		if got := fr.Snapshot(); !bytes.Contains(got, []byte(after)) {
+			t.Fatal("snapshot interrupted the active trace")
+		}
+	})
 	t.Run("Should discard writes beyond the flight window limit", func(t *testing.T) {
 		t.Parallel()
 		w := flightWindow{limit: 5}

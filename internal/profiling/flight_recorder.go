@@ -60,15 +60,16 @@ func (s *traceSessionState) resume() {
 
 // FlightRecorder keeps a bounded recent execution trace for automatic captures.
 type FlightRecorder struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	logger   *slog.Logger
-	period   time.Duration
-	window   flightWindow
-	previous []byte
-	savedAt  time.Time
-	active   bool
+	ctx         context.Context
+	cancel      context.CancelFunc
+	done        chan struct{}
+	logger      *slog.Logger
+	period      time.Duration
+	window      flightWindow
+	previous    []byte
+	savedAt     time.Time
+	savedOnTick bool
+	active      bool
 }
 
 func StartFlightRecorder(
@@ -106,14 +107,14 @@ func (r *FlightRecorder) run() {
 		select {
 		case <-r.ctx.Done():
 			traceSession.Lock()
-			r.finish()
+			r.finish(false)
 			traceSession.recorder = nil
 			r.previous, r.window.data = nil, nil
 			traceSession.Unlock()
 			return
 		case <-ticker.C:
 			traceSession.Lock()
-			r.rotate()
+			r.rotate(true)
 			traceSession.Unlock()
 		}
 	}
@@ -124,11 +125,14 @@ func (r *FlightRecorder) Stop() {
 	<-r.done
 }
 
-// Snapshot returns a complete trace from the most recent usable window, if available.
+// Snapshot returns a recent complete execution trace, if available.
 func (r *FlightRecorder) Snapshot() []byte {
 	traceSession.Lock()
 	defer traceSession.Unlock()
-	r.rotate()
+	// Keep the preceding history until the new window contains at least half its target interval.
+	if !r.savedOnTick || time.Since(r.savedAt) >= r.period/2 {
+		r.rotate(false)
+	}
 	if time.Since(r.savedAt) > r.period {
 		return nil
 	}
@@ -136,9 +140,9 @@ func (r *FlightRecorder) Snapshot() []byte {
 }
 
 // The trace session lock serializes rotations, snapshots, shutdown and manual captures.
-func (r *FlightRecorder) rotate() {
+func (r *FlightRecorder) rotate(scheduled bool) {
 	if r.ctx.Err() == nil && !traceSession.manual {
-		r.finish()
+		r.finish(scheduled)
 		traceSession.resume()
 	}
 }
@@ -154,7 +158,7 @@ func (r *FlightRecorder) start() error {
 	return nil
 }
 
-func (r *FlightRecorder) finish() {
+func (r *FlightRecorder) finish(scheduled bool) {
 	if !r.active {
 		return
 	}
@@ -169,6 +173,7 @@ func (r *FlightRecorder) finish() {
 	} else {
 		r.previous, r.window.data = r.window.data, r.previous
 		r.savedAt = time.Now()
+		r.savedOnTick = scheduled
 	}
 	r.window.data = r.window.data[:0]
 	r.window.rejected = 0

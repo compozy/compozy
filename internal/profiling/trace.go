@@ -50,7 +50,7 @@ func captureTrace(ctx context.Context, dst io.Writer, seconds int) error {
 		return ErrBusy
 	}
 	if recorder := traceSession.recorder; recorder != nil {
-		recorder.finish()
+		recorder.finish(false)
 	}
 	if err := trace.Start(w); err != nil {
 		traceSession.resume()

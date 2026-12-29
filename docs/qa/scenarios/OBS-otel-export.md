@@ -353,3 +353,4 @@ Walk status is pending. Use an isolated daemon and local collector.
 The daemon CI suite exercises the trace limit with a small byte budget and a fixed set of trace events.
 Check that the first archive has CPU and heap profiles and that the structured warning reports the byte limit.
 Check that the next archive includes a readable execution trace with the event recorded after the limit.
+The profiling CI suite checks that a snapshot after a scheduled rotation retains the preceding trace.
