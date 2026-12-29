@@ -13,7 +13,7 @@ import {
 import { describeSchedule, type AutomationJob } from "@/systems/automation";
 
 import type { SessionPayload } from "../../../types";
-import { activeProposalDisposition } from "../../../lib/session-report";
+import { activeProposalDisposition, webLink } from "../../../lib/session-report";
 
 export interface CompanionScope {
   session?: Pick<SessionPayload, "id" | "effective_permissions" | "workspace_id" | "activity">;
@@ -72,6 +72,11 @@ export interface CompanionProposalItem {
   state: CompanionProposalState;
   snoozedUntil?: string;
   autoAcceptNote?: string;
+  actionText?: string;
+  fact?: string;
+  source?: string;
+  sourceURL?: string;
+  groupKey?: string;
 }
 
 export interface CompanionSkillReviewItem {
@@ -135,6 +140,7 @@ export function extractCompanionProposals(
   locale: Locale
 ): CompanionProposalItem[] {
   const items: CompanionProposalItem[] = [];
+  const seen = new Set<string>();
   for (const report of reports) {
     if (report.kind !== "proposal" || report.skill_review_id) continue;
     const proposals = report.proposals ?? [];
@@ -143,6 +149,10 @@ export function extractCompanionProposals(
     const picksTracked = report.picks_tracked === true;
 
     proposals.forEach((proposal, index) => {
+      const id = report.id + ":" + index;
+      if (seen.has(id) || (proposal.held_until && Date.parse(proposal.held_until) > nowMs)) return;
+      seen.add(id);
+      const source = proposal.sources?.find(row => webLink(row.url)) ?? proposal.sources?.[0];
       const autoPicked =
         picks.some(pick => pick.proposal_index === index && pick.actor === "auto_accept") ||
         proposal.auto_accept_status === "picked";
@@ -168,7 +178,12 @@ export function extractCompanionProposals(
 
       const autoAcceptNote = AUTO_ACCEPT_NOTES(locale)[proposal.auto_accept_status ?? ""];
       items.push({
-        id: `${report.id}:${index}`,
+        id,
+        source: source?.source_ref || source?.source_id || source?.kind,
+        sourceURL: webLink(source?.url),
+        fact: proposal.fact,
+        groupKey: proposal.group_key,
+        actionText: proposal.action_text || proposal.action?.title,
         reportId: report.id,
         index,
         title: proposal.title,

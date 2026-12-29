@@ -1,0 +1,157 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
+import type { components } from "@compozy/client";
+import * as m from "@compozy/i18n/messages/session_background";
+import { useRelativeTick } from "@compozy/ui";
+import { useLocale } from "@compozy/i18n/react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { agentKeys, markAgentInstanceSeen, releaseProposalKind } from "@/systems/agent";
+
+import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
+import {
+  decideSuspicious,
+  type SuspiciousItem,
+  type ContentDecision,
+  type NeedsRef,
+} from "../adapters/companion-needs-api";
+import type {
+  CompanionScope,
+  CompanionProposalItem,
+} from "../components/always-on/companion/always-on-companion-types";
+import { companionNeedsOptions } from "../lib/companion-needs-query-options";
+
+export interface CompanionNeeds {
+  ref: NeedsRef;
+  held: readonly ComponentToolApprovalStatus[];
+  suspicious: readonly SuspiciousItem[];
+  heldKinds: readonly components["schemas"]["ProposalKind"][];
+  loading: boolean;
+  error?: string;
+  busy?: boolean;
+  pendingCount: number;
+  onRetry: () => void;
+  onSeen?: (item: CompanionProposalItem) => void;
+  onReleaseKind?: (kind: string) => void;
+  onDecideSuspicious?: (id: string, decision: ContentDecision) => void;
+  renderHeld?: (approval: ComponentToolApprovalStatus) => ReactNode;
+}
+
+type Decision = { kind: string } | { id: string; decision: ContentDecision };
+
+function useNeedsActions(ref: NeedsRef, canWrite: boolean) {
+  const client = useQueryClient();
+  const options = companionNeedsOptions(ref);
+  const mutation = useMutation({
+    mutationFn: async (action: Decision) => {
+      if ("kind" in action) {
+        const result = await releaseProposalKind(ref, action.kind, ref.computerId);
+        client.setQueryData(options.kinds.queryKey, result);
+        return;
+      }
+      await decideSuspicious(ref, action.id, action.decision);
+      client.setQueryData(options.suspicious.queryKey, rows =>
+        rows?.filter(item => item.id !== action.id)
+      );
+    },
+    retry: false,
+    onSettled: (_data, _error, action) => {
+      if ("kind" in action) {
+        void client.invalidateQueries({ queryKey: options.kinds.queryKey });
+        void client.invalidateQueries({
+          queryKey: agentKeys.forComputer(ref.computerId).instanceProjectedReports(ref.id),
+        });
+      } else void client.invalidateQueries({ queryKey: options.suspicious.queryKey });
+    },
+  });
+  const seen = useMutation({
+    mutationFn: (item: CompanionProposalItem) =>
+      markAgentInstanceSeen(ref, ref.computerId, [
+        { report_id: item.reportId, proposal_index: item.index },
+      ]),
+    retry: false,
+    onSuccess: () => void client.invalidateQueries({ queryKey: options.kinds.queryKey }),
+  });
+  return {
+    busy: mutation.isPending,
+    failed: mutation.isError || seen.isError,
+    reset: () => {
+      if (mutation.isError) mutation.reset();
+      if (canWrite && seen.isError && seen.variables) seen.mutate(seen.variables);
+    },
+    onSeen: canWrite ? seen.mutate : undefined,
+    onReleaseKind: canWrite ? (kind: string) => mutation.mutate({ kind }) : undefined,
+    onDecideSuspicious: canWrite
+      ? (id: string, decision: ContentDecision) => mutation.mutate({ id, decision })
+      : undefined,
+  };
+}
+
+function useNeedsSources(ref: NeedsRef) {
+  const options = companionNeedsOptions(ref);
+  const held = useWindowQuery(options.held);
+  const suspicious = useWindowQuery(options.suspicious);
+  const kinds = useWindowQuery(options.kinds);
+  const queries = [held, suspicious, kinds];
+  return {
+    held: held.data ?? [],
+    suspicious: suspicious.data ?? [],
+    kinds: kinds.data?.kinds ?? [],
+    loading: queries.some(query => query.isLoading),
+    failed: queries.some(query => query.isError),
+    retry: () => queries.forEach(query => void query.refetch()),
+  };
+}
+
+export function useCompanionNeeds(
+  { instance, computerId, readOnly, archived }: CompanionScope,
+  uncertain: readonly { approval_id?: string }[]
+): CompanionNeeds {
+  const locale = useLocale();
+  const ref = { computerId, id: instance?.id ?? "", profile_name: instance?.profile_name ?? "" };
+  const sources = useNeedsSources(ref);
+  const { failed, reset, ...actions } = useNeedsActions(
+    ref,
+    Boolean(instance && !readOnly && !archived)
+  );
+  const excluded = new Set(uncertain.map(row => row.approval_id));
+  const held = [
+    ...new Map(
+      sources.held
+        .filter(
+          row =>
+            row.approval_status === "pending" &&
+            row.approval_id &&
+            !excluded.has(row.approval_id) &&
+            row.instance_id === ref.id
+        )
+        .map(row => [row.approval_id, row])
+    ).values(),
+  ];
+  const suspicious = [
+    ...new Map(
+      sources.suspicious
+        .filter(row => row.instance_id === ref.id && row.state === "held")
+        .map(row => [row.id, row])
+    ).values(),
+  ];
+  const now = useRelativeTick(ref.id);
+  const heldKinds = sources.kinds.filter(row => row.held_until && Date.parse(row.held_until) > now);
+  return {
+    ref,
+    held,
+    suspicious,
+    heldKinds,
+    ...actions,
+    pendingCount: held.length + suspicious.length,
+    loading: sources.loading,
+    error: sources.failed
+      ? m.session_background_needs_partial({}, { locale })
+      : failed
+        ? m.session_background_needs_failed({}, { locale })
+        : undefined,
+    onRetry: () => {
+      reset();
+      sources.retry();
+    },
+  };
+}

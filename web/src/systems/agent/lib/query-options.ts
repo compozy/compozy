@@ -110,10 +110,10 @@ export function agentInstanceCheckInsOptions(ref: AgentInstanceRef, computerId?:
   });
 }
 
-export function proposalKindsOptions(ref: AgentInstanceRef) {
+export function proposalKindsOptions(ref: AgentInstanceRef, computerId?: ComputerId) {
   return queryOptions({
-    queryKey: agentKeys.proposalKinds(ref.id, ref.profile_name),
-    queryFn: ({ signal }) => fetchProposalKinds(ref, signal),
+    queryKey: agentKeys.forComputer(computerId).proposalKinds(ref.id, ref.profile_name),
+    queryFn: ({ signal }) => fetchProposalKinds(ref, signal, computerId),
     retry: false,
     staleTime: 0,
     refetchInterval: 60_000,

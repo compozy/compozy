@@ -1,3 +1,4 @@
+import type { components } from "@compozy/client";
 import type { AgentAppearance } from "@compozy/client-core/identity";
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
@@ -249,7 +250,10 @@ export type AgentInstanceProposalPick = OperationResponse<"pickAgentInstanceProp
 /** `none`, `picked`, `limit`, `queue_full` or `unapproved`. */
 export type AutoAcceptStatus = string;
 
-export interface AgentInstanceReportProposal {
+export interface AgentInstanceReportProposal extends Pick<
+  components["schemas"]["AgentInstanceProposal"],
+  "action_text" | "fact" | "sources" | "held_until" | "group_key"
+> {
   title: string;
   body: string;
   action?: { id: string; title: string; auto_accept: boolean } | null;

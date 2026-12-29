@@ -442,9 +442,11 @@ export async function fetchAgentInstanceAway(
 
 export async function markAgentInstanceSeen(
   ref: AgentInstanceRef,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  items?: { report_id: string; proposal_index: number }[]
 ): Promise<void> {
   await request<void>(instancePath(ref, "/away"), {
+    body: items ? { items } : undefined,
     method: "POST",
     fallback: m.agent_couldnt_mark_the_agent_as_seen({}, { locale: getLocale() }),
     computerId,

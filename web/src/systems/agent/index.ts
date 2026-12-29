@@ -420,6 +420,7 @@ export { useHeartbeatSourceCatalog } from "./hooks/use-heartbeat-sources";
 export { checkInSourceRefTitle } from "./lib/agent-check-in-sources";
 export { agentFromOrphanInstance } from "./lib/agent-instance-wire";
 export {
+  proposalKindsOptions,
   agentInstanceAwayOptions,
   agentInstanceCheckInsOptions,
   agentInstanceOccurrenceOptions,
@@ -495,3 +496,4 @@ export {
 export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
 export { checkInReason } from "./lib/agent-check-in-activity";
 export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";
+export { releaseProposalKind } from "./adapters/agent-check-in-controls";

@@ -38,6 +38,9 @@ import {
 } from "../companion/always-on-companion-follow-ups";
 import { companionFollowUpsFixture } from "../../../mocks/companion-follow-ups";
 import { partitionFollowUps, type CompanionFollowUps } from "../../../lib/companion-follow-ups";
+import { companionNeedsFixture } from "../../../mocks/companion-needs";
+import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
+import { extractCompanionProposals } from "../companion/always-on-companion-types";
 import { AlwaysOnCompanionPanel } from "../companion/always-on-companion-panel";
 import { AlwaysOnCompanionPanelView } from "../companion/always-on-companion-panel-view";
 import type {
@@ -1146,5 +1149,158 @@ describe("Companion follow-ups (UT-024)", () => {
     expect(
       screen.queryByRole("button", { name: "Opções de acompanhamento" })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Needs you decisions [UT-024]", () => {
+  function requests() {
+    return {
+      needs: {
+        ...companionNeedsFixture,
+        onDecideSuspicious: vi.fn(),
+        onReleaseKind: vi.fn(),
+        onSeen: vi.fn(),
+      },
+      handlers: { onPick: vi.fn(), onSnooze: vi.fn(), onUnsnooze: vi.fn(), onDismiss: vi.fn() },
+      readOnly: false,
+      skillReviews: [],
+      unsatisfiedReads: [],
+      proposals: [],
+    };
+  }
+
+  it("Should require confirmation and show external text without HTML before release", async () => {
+    const props = requests();
+    const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
+    const item = companionNeedsFixture.suspicious[0]!;
+    expect(screen.getByText("Mail · Weekly update")).toBeVisible();
+    expect(screen.getByText(/asks the agent to ignore instructions/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Give it to the agent" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(item.content_redacted!)).toBeVisible();
+    expect(dialog.querySelector("b")).toBeNull();
+    expect(props.needs.onDecideSuspicious).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Give it to the agent" }));
+    expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith(item.id, "release");
+    view.unmount();
+  });
+
+  it("Should discard without release and let the operator resume one held kind", () => {
+    const props = requests();
+    const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith("mail-28", "dismiss");
+    expect(screen.getByText("Stale sessions: paused for 24 hours.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show again" }));
+    expect(props.needs.onReleaseKind).toHaveBeenCalledWith("stale_sessions");
+    view.rerender(
+      <LocaleProvider locale="pt-BR">
+        <CompanionNeedsYouSection {...props} readOnly />
+      </LocaleProvider>
+    );
+    expect(screen.getByText("Sessões inativas em pausa por 24 horas.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
+  });
+
+  it("Should keep the original pick index and group released proposals with safe sources", () => {
+    const props = requests();
+    const row: AgentInstanceReport = {
+      id: "mixed",
+      kind: "proposal",
+      state: "delivered",
+      picks_tracked: true,
+      created_at: TRACKED_PROPOSAL.createdAt,
+      proposals: [
+        { title: "Hidden", body: "", held_until: "2026-12-19T15:00:00Z" },
+        {
+          title: "Quote",
+          body: "",
+          fact: "Ana wrote yesterday.",
+          action_text: "Draft the reply",
+          group_key: "mail:1",
+          sources: [
+            {
+              kind: "mail",
+              event_id: "event",
+              run_id: "run",
+              trigger_id: "trigger",
+              received_at: TRACKED_PROPOSAL.createdAt,
+              url: "https://example.org/mail",
+              source_ref: "Inbox",
+            },
+          ],
+        },
+        {
+          title: "Review",
+          body: "",
+          group_key: "mail:1",
+          sources: [
+            {
+              kind: "mail",
+              event_id: "event-2",
+              run_id: "run",
+              trigger_id: "trigger",
+              received_at: TRACKED_PROPOSAL.createdAt,
+              url: "javascript:alert(1)",
+            },
+          ],
+        },
+      ],
+    };
+    const proposals = extractCompanionProposals(
+      [row, row],
+      Date.parse(TRACKED_PROPOSAL.createdAt),
+      "en"
+    );
+    render(<CompanionNeedsYouSection {...props} proposals={proposals} />, { wrapper: Wrapper });
+    expect(screen.queryByText("Hidden")).toBeNull();
+    const group = within(screen.getByTestId("companion-released-group"));
+    expect(group.getByText("Ana wrote yesterday.")).toBeVisible();
+    expect(group.getByText("Review")).toBeVisible();
+    expect(group.getByRole("link")).toHaveAttribute("href", "https://example.org/mail");
+    fireEvent.click(group.getByRole("button", { name: "Draft the reply" }));
+    expect(props.handlers.onPick).toHaveBeenCalledWith(
+      expect.objectContaining({ reportId: "mixed", index: 1 })
+    );
+  });
+
+  it("Should record only a visible proposal after the operator expands the list", () => {
+    const props = requests();
+    const observers = new Map<Element, (visible: boolean) => void>();
+    class Observer {
+      private callback: (entries: Partial<IntersectionObserverEntry>[]) => void;
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+        this.callback = callback;
+      }
+      observe(node: Element) {
+        observers.set(node, visible =>
+          this.callback([{ isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }])
+        );
+      }
+      unobserve(node: Element) {
+        observers.delete(node);
+      }
+      disconnect() {}
+    }
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.stubGlobal("IntersectionObserver", Observer);
+    try {
+      const proposals = Array.from({ length: 4 }, (_, index) => ({
+        ...TRACKED_PROPOSAL,
+        index,
+        id: "visible-" + index,
+      }));
+      render(<CompanionNeedsYouSection {...props} proposals={proposals} />, { wrapper: Wrapper });
+      expect(screen.queryByTestId("companion-proposal-visible-3")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+      const observe = observers.get(screen.getByTestId("companion-proposal-visible-3"))!;
+      observe(false);
+      expect(props.needs.onSeen).not.toHaveBeenCalled();
+      observe(true);
+      expect(props.needs.onSeen).toHaveBeenCalledExactlyOnceWith(proposals[3]);
+    } finally {
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

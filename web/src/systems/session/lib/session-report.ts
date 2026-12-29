@@ -251,7 +251,7 @@ function eventSource(value: unknown): ReportEventSource | undefined {
   return { triggerName: triggerName ?? "", event: event ?? "", summary: text(raw.summary) };
 }
 
-function webLink(value: unknown) {
+export function webLink(value: unknown) {
   const url = text(value);
   if (!url) return undefined;
   try {
