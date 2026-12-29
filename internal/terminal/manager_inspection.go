@@ -13,7 +13,7 @@ const ApprovalInspection = "inspection"
 func ClassifyExec(request ExecRequest, roots []string, patterns [][]string) CommandClassification {
 	argv := append([]string{strings.TrimSpace(request.Command)}, request.Args...)
 	classification := ClassifyArgv(argv, nil)
-	if classification.Reason != commandReasonApprovalRequired || len(roots) == 0 || request.Cwd == "" ||
+	if classification.Verdict != CommandVerdictPrompt || len(roots) == 0 || request.Cwd == "" ||
 		len(request.Env) != 0 || len(request.Credentials) != 0 {
 		return classification
 	}

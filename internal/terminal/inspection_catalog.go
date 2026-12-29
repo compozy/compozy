@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	grepExecutable   = "grep"
 	gitExecutable    = "git"
 	headExecutable   = "head"
 	tailExecutable   = "tail"
@@ -48,7 +49,7 @@ var inspectionCatalog = map[string]inspectionFlags{
 			"--glob -t --type -e --regexp",
 		"-A -B -C -m --max-count --max-depth --context --before-context --after-context",
 	},
-	"grep": {
+	grepExecutable: {
 		"abcilnoshvwxEFHIqrz",
 		"--recursive --line-number --ignore-case --fixed-strings --extended-regexp --invert-match " +
 			"--count --files-with-matches --word-regexp --no-filename --with-filename --color=never -e " +
@@ -114,7 +115,7 @@ var inspectionCatalog = map[string]inspectionFlags{
 }
 
 var versionExecutables = map[string][]string{
-	"-V": {gitExecutable, "rg", "grep", "jq", "python", "python3", "rustc", "cargo"},
+	"-V": {gitExecutable, "rg", grepExecutable, "jq", "python", "python3", "rustc", "cargo"},
 	"-v": {"node", "npm", "bun", "ruby"},
 	versionFlag: {
 		gitExecutable,
@@ -185,7 +186,7 @@ func inspectionShape(name string, argv []string, extra [][]string) bool {
 			return false
 		}
 	case "gh":
-		return inspectionGH(args)
+		return inspectionGH(argv, extra)
 	case "jq":
 		for _, arg := range args {
 			if strings.Contains(arg, "import") || strings.Contains(arg, "include") {
@@ -196,16 +197,14 @@ func inspectionShape(name string, argv []string, extra [][]string) bool {
 	if flags, ok := inspectionCatalog[key]; ok {
 		return inspectionOptions(key, args, flags)
 	}
-	if name == gitExecutable {
-		return false
-	}
 	return matchesExtraInspection(argv, extra)
 }
 
-func inspectionGH(args []string) bool {
+func inspectionGH(argv []string, extra [][]string) bool {
+	args := argv[1:]
 	if len(args) < 2 || !slices.Contains(ghSubjects, args[0]) ||
 		!slices.Contains(ghActions, args[1]) {
-		return false
+		return matchesExtraInspection(argv, extra)
 	}
 	return inspectionOptions(
 		"gh",
@@ -222,6 +221,12 @@ func inspectionGH(args []string) bool {
 func matchesExtraInspection(argv []string, extra [][]string) bool {
 	for _, pattern := range extra {
 		if len(pattern) == 0 || pattern[0] != argv[0] || !matchArgvPattern(argv, pattern) {
+			continue
+		}
+		// A wildcard operand must not select a Git or GitHub command.
+		if (argv[0] == gitExecutable || argv[0] == "gh") &&
+			(len(pattern) < 2 || strings.HasPrefix(pattern[1], "-") || pattern[1] == "*" ||
+				len(pattern) > 2 && pattern[2] == "*") {
 			continue
 		}
 		match := true
@@ -288,4 +293,49 @@ func inspectionShortOption(key, arg string, flags inspectionFlags) bool {
 func inspectionNumber(value string) bool {
 	_, err := strconv.ParseUint(value, 10, 32)
 	return err == nil
+}
+
+// Search patterns are literal data, not filenames or shell programs. Keep every
+// option and path intact for the normal classification and containment checks.
+func inspectionOperands(name string, argv []string) []string {
+	if name != "rg" && name != grepExecutable {
+		return argv
+	}
+	flags := inspectionCatalog[name]
+	checked := slices.Clone(argv)
+	first := 0
+	explicit := false
+	for i := 1; i < len(argv); i++ {
+		arg := argv[i]
+		switch {
+		case arg == "--files":
+			return argv
+		case arg == "--":
+			if first == 0 && i+1 < len(argv) {
+				first = i + 1
+			}
+			i = len(argv)
+		case slices.Contains(strings.Fields(flags.numbers), arg):
+			i++
+		case slices.Contains([]string{"-g", "--glob", "-t", "--type", "-e", "--regexp"}, arg):
+			i++
+			if i >= len(argv) || !literalSearchPattern(argv[i]) {
+				return argv
+			}
+			if arg == "-e" || arg == "--regexp" {
+				checked[i] = "."
+				explicit = true
+			}
+		case first == 0 && (!strings.HasPrefix(arg, "-") || arg == "-"):
+			first = i
+		}
+	}
+	if !explicit && first > 0 && literalSearchPattern(argv[first]) {
+		checked[first] = "."
+	}
+	return checked
+}
+
+func literalSearchPattern(value string) bool {
+	return !strings.HasPrefix(value, "-") && !strings.ContainsAny(value, "\x00\r\n")
 }

@@ -1,6 +1,9 @@
 package actiongate
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type pushRequest struct {
 	remote   string
@@ -18,11 +21,11 @@ func (p *pushRequest) option(args []string) (skip int, allowed bool) {
 		p.forced = true
 	case arg == "-o" || arg == "--push-option" || arg == "--receive-pack" || arg == "--exec":
 		return 1, true
-	case arg == "--repo" && len(args) > 1:
+	case arg == repoFlag && len(args) > 1:
 		p.remote = args[1]
 		return 1, true
-	case strings.HasPrefix(arg, "--repo="):
-		p.remote = strings.TrimPrefix(arg, "--repo=")
+	case strings.HasPrefix(arg, repoFlag+"="):
+		p.remote = strings.TrimPrefix(arg, repoFlag+"=")
 	}
 	return 0, true
 }
@@ -90,4 +93,155 @@ func pushClass(c Call, args []string) (Class, string) {
 		}
 	}
 	return ClassOutward, target
+}
+
+// Identify the remote operation before looking at positional data such as a comment body.
+func githubAction(c Call, result Classification, args []string) Classification {
+	cmd := githubCommand(args)
+	if len(cmd) < 2 {
+		return result
+	}
+	resource := cmd[0]
+	action := githubCommand(cmd[1:])
+	if len(action) == 0 {
+		return result
+	}
+	verb := action[0]
+	class := ClassOutward
+	target := repositoryArgument(args)
+	switch {
+	case resource == "api":
+		var writes bool
+		class, target, writes = githubAPI(c, cmd[1:])
+		if !writes {
+			return result
+		}
+	case verb == "delete", verb == "delete-asset", verb == mergeVerb && resource == "pr" && !c.MergeAllowed:
+		class = ClassPersonOnly
+	case verb == "comment" && slices.Contains(action, "--delete-last"):
+		class = ClassPersonOnly
+	case githubAccess(resource, verb, action[1:]):
+		class = ClassPersonOnly
+	case !githubPublication(resource, verb):
+		return result
+	}
+	result.Class, result.Target, result.External = class, target, true
+	return result
+}
+
+func githubCommand(args []string) []string {
+	for len(args) > 0 {
+		switch {
+		case (args[0] == "-R" || args[0] == repoFlag) && len(args) > 1:
+			args = args[2:]
+		case strings.HasPrefix(args[0], repoFlag+"="), strings.HasPrefix(args[0], "-R"):
+			args = args[1:]
+		default:
+			return args
+		}
+	}
+	return args
+}
+
+func githubAccess(resource, verb string, args []string) bool {
+	switch resource {
+	case "auth":
+		return slices.Contains([]string{"login", "logout", "refresh", "switch", "token", "setup-git"}, verb)
+	case "secret", "ssh-key", "gpg-key":
+		return verb == "set" || verb == "add"
+	case "repo":
+		return verb == "transfer" || verb == "edit" && slices.ContainsFunc(args, func(arg string) bool {
+			return arg == "--visibility" || strings.HasPrefix(arg, "--visibility=")
+		})
+	}
+	return false
+}
+
+func githubPublication(resource, verb string) bool {
+	switch resource {
+	case "pr", "issue", "release", "gist", "repo", "project", "discussion":
+		return slices.Contains([]string{"comment", "create", "edit", "review", uploadVerb, mergeVerb, "fork"}, verb)
+	}
+	return false
+}
+
+func githubAPI(c Call, args []string) (Class, string, bool) {
+	method, endpoint, body := apiRequest(args)
+	path := strings.Trim(normalizeTarget(endpoint), "/")
+	switch strings.ToUpper(method) {
+	case "GET", "HEAD":
+		return "", "", false
+	case "":
+		if !body {
+			return "", "", false
+		}
+	case "DELETE":
+		return ClassPersonOnly, path, true
+	}
+	if strings.Contains(path, "/pulls/") && strings.HasSuffix(path, "/merge") && !c.MergeAllowed {
+		return ClassPersonOnly, path, true
+	}
+	parts := strings.Split(path, "/")
+	// Repository owner and name are identifiers, not API resources.
+	if len(parts) >= 3 && parts[0] == "repos" {
+		parts = parts[3:]
+	}
+	for _, part := range parts {
+		if slices.Contains([]string{"collaborators", "permissions", "secrets", "keys", "memberships"}, part) {
+			return ClassPersonOnly, path, true
+		}
+	}
+	return ClassOutward, path, true
+}
+
+func apiRequest(args []string) (string, string, bool) {
+	method, endpoint := "", ""
+	body := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case (arg == "-X" || arg == "--method") && i+1 < len(args):
+			i++
+			method = args[i]
+		case strings.HasPrefix(arg, "-X"):
+			method = strings.TrimPrefix(arg, "-X")
+		case strings.HasPrefix(arg, "--method="):
+			method = strings.TrimPrefix(arg, "--method=")
+		case arg == "-f" || arg == "-F" || arg == "--field" || arg == "--raw-field" || arg == "--input":
+			body = true
+			i++
+		case strings.HasPrefix(arg, "-f"), strings.HasPrefix(arg, "-F"), strings.HasPrefix(arg, "--field="),
+			strings.HasPrefix(arg, "--raw-field="), strings.HasPrefix(arg, "--input="):
+			body = true
+		case slices.Contains([]string{
+			"--hostname", "--cache", "-H", "--header", "-q", "--jq", "-t", "--template", "-p", "--preview",
+		}, arg):
+			i++
+		case !strings.HasPrefix(arg, "-"):
+			endpoint, _, _ = strings.Cut(arg, "?")
+		}
+	}
+	return method, endpoint, body
+}
+
+func infrastructureDeletion(exe string, args []string) bool {
+	switch exe {
+	case "kubectl":
+		for i := 0; i < len(args); i++ {
+			switch args[i] {
+			case "-n", "--namespace", "--context", "--cluster", "--kubeconfig", "--user", "--server", "-s":
+				i++
+			default:
+				if !strings.HasPrefix(args[i], "-") {
+					return args[i] == "delete"
+				}
+			}
+		}
+	case "terraform":
+		if len(args) > 0 && strings.HasPrefix(args[0], "-chdir=") {
+			args = args[1:]
+		}
+		return len(args) > 0 && args[0] == "destroy"
+	}
+	return false
 }

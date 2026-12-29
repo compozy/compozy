@@ -84,7 +84,7 @@ func inspectionLiteral(word *syntax.Word) (string, bool) {
 	for _, part := range word.Parts {
 		switch v := part.(type) {
 		case *syntax.Lit:
-			if strings.ContainsAny(v.Value, "\\*?[]{}~$") {
+			if strings.ContainsAny(v.Value, "\\*?[]{}$") || strings.HasPrefix(v.Value, "~") {
 				return "", false
 			}
 			out.WriteString(v.Value)
@@ -113,7 +113,15 @@ func inspectionLiteral(word *syntax.Word) (string, bool) {
 
 // ClassifyInspectionArgv keeps structured arguments separate from shell syntax.
 func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][]string) (bool, string) {
-	if c := ClassifyArgv(argv, nil); c.Reason != commandReasonApprovalRequired {
+	if len(argv) == 0 || isBlockedIrreversibleArgv(argv) {
+		return false, ClassifyArgv(argv, nil).Reason
+	}
+	name := filepath.Base(argv[0])
+	if runtime.GOOS == terminalWindowsOS {
+		name = strings.TrimSuffix(name, ".exe")
+	}
+	checked := inspectionOperands(name, argv)
+	if c := ClassifyArgv(checked, nil); c.Reason != commandReasonApprovalRequired {
 		return false, c.Reason
 	}
 	if !filepath.IsAbs(cwd) || len(roots) == 0 {
@@ -123,14 +131,10 @@ func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][
 	if err != nil || !inspectionPath(cwd, cwd, roots) {
 		return false, "inspection_cwd"
 	}
-	name := filepath.Base(argv[0])
-	if runtime.GOOS == terminalWindowsOS {
-		name = strings.TrimSuffix(name, ".exe")
-	}
 	if !inspectionShape(name, argv, extra) {
 		return false, "inspection_arguments"
 	}
-	for _, arg := range argv[1:] {
+	for _, arg := range checked[1:] {
 		if !inspectionPath(arg, cwd, roots) {
 			return false, "inspection_path"
 		}

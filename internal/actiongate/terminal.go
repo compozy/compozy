@@ -13,6 +13,10 @@ import (
 
 const (
 	gitExecutable = "git"
+	commandToken  = "command"
+	repoFlag      = "--repo"
+	mergeVerb     = "merge"
+	uploadVerb    = "upload"
 	dynamicWord   = "$dynamic"
 )
 
@@ -23,9 +27,9 @@ func classifyTerminal(c Call, input map[string]json.RawMessage) Classification {
 	}
 	argv := c.Argv
 	if len(argv) == 0 && c.Command == "" {
-		c.Command = field(input, "command", "cmd")
+		c.Command = field(input, commandToken, "cmd")
 		if c.Command == "" {
-			if json.Unmarshal(input["command"], &argv) != nil {
+			if json.Unmarshal(input[commandToken], &argv) != nil {
 				argv = nil
 			}
 		} else if raw, ok := input["args"]; ok {
@@ -52,20 +56,33 @@ func classifyScript(c Call, result Classification, script string, depth int) Cla
 	stages := 0
 	var subjects []string
 	syntax.Walk(file, func(node syntax.Node) bool {
+		if decl, ok := node.(*syntax.DeclClause); ok && changesLookup(decl.Args) {
+			clearLocation(&c)
+		}
 		call, ok := node.(*syntax.CallExpr)
-		if !ok || len(call.Args) == 0 {
+		if !ok {
+			return true
+		}
+		stage := c
+		if changesLookup(call.Assigns) {
+			clearLocation(&stage)
+			if len(call.Args) == 0 {
+				clearLocation(&c)
+			}
+		}
+		if len(call.Args) == 0 {
 			return true
 		}
 		stages++
-		if stages > 1 || len(call.Assigns) != 0 {
-			c.Cwd = ""
-		}
 		argv := make([]string, len(call.Args))
 		for i, word := range call.Args {
 			argv[i] = staticWord(word)
 		}
 		result.Subject = ""
-		result = classifyStage(c, result, argv, depth)
+		result = classifyStage(stage, result, argv, depth)
+		if changesLocation(argv) {
+			clearLocation(&c)
+		}
 		if result.Subject != "" && !slices.Contains(subjects, result.Subject) {
 			subjects = append(subjects, result.Subject)
 		}
@@ -79,6 +96,45 @@ func classifyScript(c Call, result Classification, script string, depth int) Cla
 		result.Target = ""
 	}
 	return result
+}
+
+func clearLocation(c *Call) {
+	c.Cwd, c.TaskBranch, c.DefaultBranch = "", "", ""
+	c.Owned = false
+}
+
+func changesLookup(assigns []*syntax.Assign) bool {
+	for _, a := range assigns {
+		if a.Name == nil || a.Name.Value == "PATH" || strings.HasPrefix(a.Name.Value, "GIT_") {
+			return true
+		}
+	}
+	return false
+}
+
+// A later stage cannot use repository facts from before a shell or checkout change.
+func changesLocation(argv []string) bool {
+	args, ok := terminal.UnwrapCommandArgv(argv)
+	if !ok || len(args) == 0 {
+		return true
+	}
+	for len(args) > 0 && (args[0] == commandToken || args[0] == "builtin") {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return false
+	}
+	switch filepath.Base(args[0]) {
+	case "cd", "pushd", "popd", "source", ".", "eval", dynamicWord:
+		return true
+	case gitExecutable:
+		cmd := gitSubcommand(args[1:])
+		return len(cmd) > 0 && slices.Contains([]string{"checkout", "switch", "symbolic-ref", dynamicWord}, cmd[0])
+	case "gh":
+		cmd := githubCommand(args[1:])
+		return len(cmd) > 1 && cmd[0] == "pr" && cmd[1] == "checkout"
+	}
+	return false
 }
 
 func staticWord(word *syntax.Word) string {
@@ -113,7 +169,7 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	original := len(argv)
 	argv, ok := terminal.UnwrapCommandArgv(argv)
 	if len(argv) != original {
-		c.Cwd = ""
+		clearLocation(&c)
 	}
 	if !ok || len(argv) == 0 {
 		return result
@@ -126,8 +182,7 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	if exe == gitExecutable {
 		args = gitSubcommand(args)
 		if len(args) != len(argv)-1 {
-			c.Cwd = ""
-			c.TaskBranch = ""
+			clearLocation(&c)
 		}
 	}
 	verb := ""
@@ -201,10 +256,6 @@ func removesFiles(exe, verb string, args []string) bool {
 		exe == "find" && slices.Contains(args, "-delete")
 }
 
-func pullRequestAction(exe, verb string, args []string, action string) bool {
-	return exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == action
-}
-
 func mergeNeedsPerson(c Call) bool {
 	// HEAD is the destination. The argument names the source of the merge.
 	branch, base := c.TaskBranch, c.DefaultBranch
@@ -221,32 +272,27 @@ func changesAccess(exe, verb string) bool {
 }
 
 func sendsData(exe, verb string, args []string) bool {
-	return verb == "publish" || verb == "upload" || exe == "scp" || exe == "sftp" || exe == "curl" && curlWrites(args)
+	return verb == "publish" || verb == uploadVerb || exe == "scp" || exe == "sftp" || exe == "curl" && curlWrites(args)
 }
 
 func classifyStageEffect(c Call, result Classification, exe, verb string, args []string) Classification {
 	switch {
 	case removesFiles(exe, verb, args):
-		if !c.Owned {
-			result.Class = ClassPersonOnly
+		if c.Owned || exe == "rm" && terminal.GeneratedRemoval(append([]string{exe}, args...), c.Cwd, c.Roots, false) {
+			return result
 		}
+		result.Class = ClassPersonOnly
 	case exe == gitExecutable && verb == "push":
 		result.External = true
 		result.Class, result.Target = pushClass(c, args[1:])
-	case exe == gitExecutable && verb == "merge":
+	case exe == gitExecutable && verb == mergeVerb:
 		if mergeNeedsPerson(c) {
 			result.Class = ClassPersonOnly
 		}
-	case pullRequestAction(exe, verb, args, "merge"):
-		result.Class = ClassPersonOnly
-		if c.MergeAllowed {
-			result.Class = ClassOutward
-		}
-		result.External = true
-		result.Target = repositoryArgument(args[2:])
-	case pullRequestAction(exe, verb, args, "create"):
-		result.Class = ClassOutward
-		result.Target = repositoryArgument(args[2:])
+	case exe == "gh":
+		result = githubAction(c, result, args)
+	case infrastructureDeletion(exe, args):
+		result.Class, result.External = ClassPersonOnly, true
 	case exe == "chmod":
 		if !workspaceChmod(c, args) {
 			result.Class, result.External = ClassPersonOnly, true
@@ -275,10 +321,10 @@ func gitSubcommand(args []string) []string {
 
 func repositoryArgument(args []string) string {
 	for i, arg := range args {
-		if (arg == "--repo" || arg == "-R") && i+1 < len(args) {
+		if (arg == repoFlag || arg == "-R") && i+1 < len(args) {
 			return normalizeTarget(args[i+1])
 		}
-		if repo, ok := strings.CutPrefix(arg, "--repo="); ok {
+		if repo, ok := strings.CutPrefix(arg, repoFlag+"="); ok {
 			return normalizeTarget(repo)
 		}
 	}

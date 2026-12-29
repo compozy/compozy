@@ -14,13 +14,13 @@ import (
 	"golang.org/x/sys/execabs"
 )
 
-// GeneratedRemoval verifies each recursive removal against the worktree and its index.
+// GeneratedRemoval verifies each output directory against the worktree and its index.
 func GeneratedRemoval(argv []string, cwd string, roots []string, owned bool) bool {
 	if len(argv) < 2 || normalizedExecutable(argv[0]) != "rm" || !filepath.IsAbs(cwd) {
 		return false
 	}
-	recursive, force, targets := destructiveRemoveShape(argv[1:])
-	if !recursive || !force || len(targets) == 0 || destructiveRemoveTargetsRoot(argv[1:]) {
+	_, _, targets := destructiveRemoveShape(argv[1:])
+	if len(targets) == 0 || destructiveRemoveTargetsRoot(argv[1:]) {
 		return false
 	}
 	if !validRemovalArguments(argv[1:]) {

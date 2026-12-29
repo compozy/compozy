@@ -7385,6 +7385,58 @@ func TestInspectionCatalog(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should accept specific operator commands without expanding their verbs", func(t *testing.T) {
+		t.Parallel()
+		patterns := [][]string{
+			{"git", "stash", "list"}, {"gh", "repo", "view", "*"}, {"git", "*"}, {"gh", "pr", "*"},
+		}
+		for _, command := range []string{"git stash list", "gh repo view org/project"} {
+			argv := strings.Fields(command)
+			if inspectionShape(argv[0], argv, nil) || !inspectionShape(argv[0], argv, patterns) {
+				t.Errorf("operator pattern did not enable %q", command)
+			}
+		}
+		for _, command := range []string{
+			"git push", "git stash drop", "git stash list --bad", "gh pr merge", "gh repo view --web",
+		} {
+			argv := strings.Fields(command)
+			if inspectionShape(argv[0], argv, patterns) {
+				t.Errorf("operator pattern enabled %q", command)
+			}
+		}
+	})
+	t.Run("Should distinguish literal search patterns from file operands", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		roots := []string{root}
+		for _, command := range []string{`grep "foo|bar" src`, `grep 'func \w+' internal`, "git diff HEAD~1"} {
+			if ok, reason := ClassifyInspection(command, root, roots, nil); !ok {
+				t.Errorf("rejected %q: %s", command, reason)
+			}
+		}
+		request := ExecRequest{Command: "grep", Cwd: root, Args: []string{"-E", "foo|bar", "src"}}
+		if got := ClassifyExec(request, roots, nil); got.Reason != ApprovalInspection {
+			t.Fatalf("structured search: %+v", got)
+		}
+		for _, argv := range [][]string{
+			{"rg", "foo|bar", "src"}, {"rg", `func \w+`, "internal"}, {"rg", "-g", "*.go", "-e", "a|b", "src"},
+		} {
+			operands := inspectionOperands("rg", argv)
+			if !inspectionShape("rg", argv, nil) ||
+				ClassifyArgv(operands, nil).Reason != commandReasonApprovalRequired ||
+				operands[len(operands)-1] != argv[len(argv)-1] {
+				t.Fatalf("search operands: %q became %q", argv, operands)
+			}
+		}
+		for _, command := range []string{
+			`grep "foo|bar" ../outside`, `grep -e 'func \w+' .env`, "grep /etc/passwd -e foo",
+			"grep needle $(pwd)", "grep needle | bash", "git diff ~/outside",
+		} {
+			if ok, _ := ClassifyInspection(command, root, roots, nil); ok {
+				t.Errorf("accepted %q", command)
+			}
+		}
+	})
 	t.Run("Should require a contained read at every stage", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()

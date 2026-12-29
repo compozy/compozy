@@ -120,6 +120,14 @@ func TestClassification(t *testing.T) {
 		{"Should ask for a mode change outside the workspace", chmod(filepath.Join(t.TempDir(), "outside")), ClassPersonOnly, true},
 		{"Should check every mode target", chmod("inside", "../outside"), ClassPersonOnly, true},
 		{"Should review a merge from the default into an ordinary feature checkout", ordinary("git merge origin/main", "feature", "main"), ClassChange, false},
+		{"Should keep the checkout after a fetch", ordinary("git fetch origin && git merge origin/main", "task", "main"), ClassChange, false},
+		{"Should keep the checkout for unrelated variables", ordinary("CI=1 git merge origin/main", "task", "main"), ClassChange, false},
+		{"Should discard evidence after a branch switch", ordinary("git switch main && git merge task", "task", "main"), ClassPersonOnly, false},
+		{"Should discard evidence after a directory change", ordinary("cd elsewhere && git merge task", "task", "main"), ClassPersonOnly, false},
+		{"Should discard evidence after an export", ordinary("export GIT_DIR=other && git merge task", "task", "main"), ClassPersonOnly, false},
+		{"Should discard evidence with a changed worktree", ordinary("GIT_WORK_TREE=other git merge task", "task", "main"), ClassPersonOnly, false},
+		{"Should discard evidence after a path assignment", ordinary("PATH=bin && git merge task", "task", "main"), ClassPersonOnly, false},
+		{"Should review an approved API merge", Call{Command: "gh api -X PUT repos/o/r/pulls/12/merge", MergeAllowed: true}, ClassOutward, true},
 		{"Should ask for a merge into the default checkout", ordinary("git merge feature", "trunk", "trunk"), ClassPersonOnly, false},
 		{"Should ask before forcing an ordinary checkout branch", ordinary("git push --force-with-lease origin HEAD", "feature", "main"), ClassPersonOnly, true},
 		{"Should not infer the branch in a different working directory", ordinary("git -C other merge origin/main", "feature", "main"), ClassPersonOnly, false},
@@ -167,6 +175,32 @@ func TestTerminalActions(t *testing.T) {
 		{"git -C work push -f origin another", ClassPersonOnly, false},
 		{"git merge topic", ClassChange, false},
 		{"git merge main", ClassChange, false},
+		{"git commit -m x && git push --force-with-lease origin task", ClassOutward, false},
+		{"cd elsewhere && git push --force-with-lease origin task", ClassPersonOnly, false},
+		{"git checkout main && git push --force-with-lease origin HEAD", ClassPersonOnly, false},
+		{"gh repo delete org/app --yes", ClassPersonOnly, false},
+		{"gh repo edit --visibility public", ClassPersonOnly, false},
+		{"gh pr -R o/r merge 3", ClassPersonOnly, false},
+		{"gh issue comment 42 --delete-last", ClassPersonOnly, false},
+		{"gh release delete v1", ClassPersonOnly, false},
+		{"gh secret set X", ClassPersonOnly, false},
+		{"gh auth token", ClassPersonOnly, false},
+		{"gh ssh-key add id.pub", ClassPersonOnly, false},
+		{"gh api -X PUT repos/o/r/pulls/12/merge", ClassPersonOnly, false},
+		{"gh api repos/o/r/issues/5 --method=DELETE", ClassPersonOnly, false},
+		{"gh api repos/o/r/pulls/12/merge", ClassChange, false},
+		{"gh api -f body=hello repos/o/r/issues/3/comments", ClassOutward, false},
+		{"gh api -X GET -f q=delete search/issues", ClassChange, false},
+		{"gh secret list", ClassChange, false},
+		{"gh auth status", ClassChange, false},
+		{"gh pr comment 3 --body hello", ClassOutward, false},
+		{"gh -R o/r issue create", ClassOutward, false},
+		{"gh release create v1", ClassOutward, false},
+		{"gh gist create file", ClassOutward, false},
+		{"gh pr review 42", ClassOutward, false},
+		{"kubectl -n prod delete pod app", ClassPersonOnly, false},
+		{"kubectl get pod delete", ClassChange, false},
+		{"terraform -chdir=infra destroy", ClassPersonOnly, false},
 		{"gh pr merge 42", ClassPersonOnly, false},
 		{"chmod +x scripts/run", ClassChange, false},
 		{"chmod -R 755 ./bin", ClassChange, false},
@@ -198,6 +232,13 @@ func TestTerminalActions(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should identify the publication target for the suspicious content rule", func(t *testing.T) {
+		t.Parallel()
+		got := Classify(Call{Command: "gh pr comment 42 --repo Org/Project --body hello"})
+		if !got.External || got.Class != ClassOutward || got.Target != "org/project" {
+			t.Fatalf("publication: %+v", got)
+		}
+	})
 	t.Run("Should bind always ask to an exact command and preserve the earlier permission", func(t *testing.T) {
 		t.Parallel()
 		push := Classify(
@@ -273,6 +314,21 @@ func TestGeneratedOutput(t *testing.T) {
 			}
 		}
 		classify("dist", false, ClassChange)
+		for command, want := range map[string]Class{
+			"npm ci && rm -rf dist":         ClassChange,
+			"rm -r dist":                    ClassChange,
+			"rm -f dist":                    ClassChange,
+			"rm dist":                       ClassChange,
+			"rm -r dist design-drafts":      ClassPersonOnly,
+			"rm -r build":                   ClassPersonOnly,
+			"pushd other && rm -r dist":     ClassPersonOnly,
+			"source local.sh && rm -r dist": ClassPersonOnly,
+		} {
+			got := Classify(Call{Kind: "execute", Command: command, Cwd: root, Roots: []string{root}})
+			if got.Class != want || got.Denied {
+				t.Fatalf("%s: got %+v, want %s", command, got, want)
+			}
+		}
 		changed := Classify(
 			Call{Kind: "execute", Command: "cd subproject && rm -rf dist", Cwd: root, Roots: []string{root}},
 		)
