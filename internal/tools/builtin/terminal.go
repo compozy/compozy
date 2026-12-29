@@ -208,7 +208,7 @@ const terminalIDInputSchema = `{"type":"object","required":["terminal_id"],"addi
 
 const terminalIDOutputSchema = `{"type":"object","required":["terminal_id"],"additionalProperties":false,"properties":{"terminal_id":` + terminalIDPropertySchema + `}}`
 
-const terminalWorkspaceProperty = `"workspace":{"type":"string","minLength":1,"description":"Use the workspace of the caller by default. Specify a workspace on another computer."}`
+const terminalWorkspaceProperty = `"workspace":{"type":"string","minLength":1,"description":"Use a project name or ID. Local calls default to your workspace. Remote calls require workspace. Use compozy__workspace_list on the target."}`
 
 const terminalRemoteOwnerProperty = `"remote":{"type":"object","additionalProperties":false,"properties":{"computer_id":{"type":"string"},"computer_name":{"type":"string"},"agent_name":{"type":"string"},"session_id":{"type":"string"},"title":{"type":"string"}}}`
 

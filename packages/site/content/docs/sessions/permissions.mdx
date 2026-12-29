@@ -44,13 +44,13 @@ CompozyOS never raises the level on your behalf.
 
 CompozyOS supports five ordered permission levels:
 
-| Level           | Backend behavior                                                                                                                                                                  | Cross-workspace requests                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `deny-all`      | No automatic tool approvals; rejects ACP permission requests.                                                                                                                     | Denied without a prompt.                                 |
-| `approve-reads` | Reads are allowed; edits and commands require approval.                                                                                                                           | Asks at the native-tool boundary; other boundaries deny. |
-| `approve-edits` | Reads, workspace file edits and CompozyOS coordination tools are allowed; shell commands, destructive or open-world tools and changes to CompozyOS's own config require approval. | Same boundary as `approve-reads`.                        |
-| `auto`          | Requests the provider's declared reviewer mode; CompozyOS keeps the `approve-edits` boundary.                                                                                     | Same boundary as `approve-reads`.                        |
-| `approve-all`   | Automatically approves operations within the session's existing authority.                                                                                                        | Allowed without asking.                                  |
+| Level           | Backend behavior                                                                                                                                                                  | Cross-workspace requests              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `deny-all`      | No automatic tool approvals; rejects ACP permission requests.                                                                                                                     | Denied without a prompt.              |
+| `approve-reads` | Reads are allowed; edits and commands require approval.                                                                                                                           | Asks before access to each new place. |
+| `approve-edits` | Reads, workspace file edits and CompozyOS coordination tools are allowed; shell commands, destructive or open-world tools and changes to CompozyOS's own config require approval. | Same boundary as `approve-reads`.     |
+| `auto`          | Requests the provider's declared reviewer mode; CompozyOS keeps the `approve-edits` boundary.                                                                                     | Same boundary as `approve-reads`.     |
+| `approve-all`   | Automatically approves operations within the session's existing authority.                                                                                                        | Allowed without asking.               |
 
 `auto` falls back to effective `approve-edits` with `permission_mode_degraded` when the reviewer is
 undeclared, unavailable, or not selected by the adapter. It never falls back to full access.
@@ -69,7 +69,7 @@ Permissions** for the global mode, the **Permissions** page of an agent (open th
 | `approve-reads` | Ask before changes      | Reading is automatic. Changes and commands still ask.                                          |
 | `approve-edits` | Accept edits            | Edits files and runs its own coordination. Commands, deletions and settings changes still ask. |
 | `auto`          | Auto-review             | The provider's AI reviewer approves routine work and stops risky actions.                      |
-| `approve-all`   | Full access             | Acts without asking. For agents you trust.                                                     |
+| `approve-all`   | Full access             | Works in every project and profile and on every connected computer without asking.             |
 
 The labels changed in v0.5.1: **Accept edits** was "Edit on its own", **Auto-review** was "Let a
 reviewer decide", and **Full access** was "Never ask". The values are unchanged, so files, config,
@@ -244,40 +244,32 @@ operating-system permissions.
 
 ## Cross-workspace access
 
-A session belongs to one scope: a workspace, or the [User scope](/docs/user-scope) of its profile.
-When an agent asks for a different one — a native tool call that names another `workspace` (or
-`@user` from a project), an agent identity lookup, a spawn, or a workspace
-coordination command — the daemon sends that request through a single policy. The same workspace
-under another profile counts as a different scope too. Unless the agent holds the
-[unrestricted grant](#the-unrestricted-grant), the session's own permission mode decides it:
+**Full access** lets the agent read and change work in every project, User scope and profile.
+This includes [All projects](/docs/all-projects) and every linked, enabled computer.
+Use this level only if you trust the agent with that work.
 
-| Session mode                             | Cross-workspace outcome                                                                        |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `approve-all`                            | Allowed. The session crosses without being asked.                                              |
-| `approve-reads`, `approve-edits`, `auto` | Asks at the native-tool boundary when the session is running; every other boundary denies.     |
-| `deny-all`                               | Denied at every boundary, including the native-tool one. CompozyOS never prompts for crossing. |
+**After an upgrade**, CompozyOS shows one notice if any agent has Full access.
+Select **Review agents**. Select an intermediate level under **Setup → Permissions** to require a question.
+Also remove `workspace_access: unrestricted` if present. The upgrade preserves agent files, grants, saved approvals and layouts.
 
-The same table covers reading another profile (`profile`, `all_profiles`) and the
-[All projects](/docs/all-projects) aggregates, so an `approve-all` session reads sessions in any
-workspace, the User scope, and any profile, as you would. Changing another profile, or writing
-through an aggregate route, still needs the [unrestricted grant](#the-unrestricted-grant).
+- At `approve-reads`, `approve-edits` or `auto`, the agent asks before it leaves its project.
+- At `deny-all`, it stays in its project or User scope without a question.
+- Only you can grant [wider access](/docs/user-scope/unrestricted-agents). This skips the reach question even at `deny-all`.
+- An always-on agent defaults to Accept edits. Its check-in must leave changes elsewhere to the main session.
 
-A session tool called with only a `session_id`, such as `compozy__session_status`, is checked
-against the workspace and profile of that session, not the caller's. You don't need to pass
-`workspace` to read a session somewhere else.
+### Folder limits
 
-The same target-based check applies to `session_wait`, `session_stop`, `session_approve`,
-`session_clarify_answer`, `session_prompt_cancel`, and `session_compact`. A session monitor checks
-each target as a read when it is registered, then rechecks before returning retained results or
-delivering a wake. If access is revoked, the target's name and observed state are hidden and the
-result reports `access_denied`.
+A folder list from you or a parent session takes priority over Full access and wider access.
+The root of another project must be inside a listed folder.
+The list blocks other computers, User scope and aggregate destinations. An empty list blocks every other place.
+Folders that CompozyOS selects automatically impose no such limit.
 
-Process diagnostics (`session_processes_*`), terminals, and pull request monitors stay in the
-caller's workspace and profile. Reparenting uses the selected workspace and the caller's profile;
-both sessions must share that scope. Moving a session to another profile still needs the
-unrestricted grant. Global definition writes, workspace folder changes, and cleanup across all
-workspaces also retain their unrestricted or operator requirement. Agent memory requires
-the owning always-on agent's main session; a permission mode cannot grant that identity.
+The creator's limits and explicit tool lists still apply. Device scopes and the destination policy can refuse a call.
+Only a person can perform an operator-only action. See [Remote Computers](/docs/computers) for commands and replies.
+
+A session ID selects the target workspace and profile. A refusal does not reveal whether the session exists.
+A session monitor checks access again before delivery. If access ends, the result reports `unknown` and `access_denied`.
+Process diagnostics and pull request monitors use the caller's workspace. Agent memory requires the owning main session.
 
 ### Redaction outside the agent's own scope
 
@@ -292,50 +284,26 @@ Operators are not governed by this policy — it applies to agent sessions. Exte
 and the daemon itself keep the behavior they have today; a permissive mode never
 widens them.
 
-`deny-all` reads differently on each axis, and that is deliberate. For tool risk it means "auto-allow
-nothing, ask instead". For the workspace boundary it means "never cross, never ask". `deny-all` is
-the lockdown setting for a session that must stay inside its own workspace.
-
-The trade-off is that one mode now governs both axes. An `approve-all` session is open on tools and
-open across workspaces; there is no separate setting for permissive tools with an isolated
-workspace. The built-in default is `approve-all`, so set `[permissions] mode` — or the agent's
-`permissions` field — to `approve-reads` or `deny-all` when a session should stay in its workspace.
-
 ### Denials
 
-A denied request keeps the error shape it has today. Native tool denials carry the
-`workspace_access_denied` reason code, and the message says which setting denied the call and what
-would allow it: `deny-all`, an `approve-reads` request nobody answered, a rejected request, or a
-write to another profile that needs the unrestricted grant. The message never names the target, so
-a session that is denied gets the same answer whether the session it asked for exists or not. Other
-boundaries keep this hint:
-
-```text
-access could not be authorized for the caller workspace and profile; ask the operator to inspect the session identity and workspace access policy
-```
+Check the reason before a retry. For a folder limit, ask the parent or operator for a session with the necessary access.
+For a level restriction, review the agent's permissions. A rejection applies only to that place in that session.
 
 ### The cross-workspace prompt
 
-In `approve-reads`, `approve-edits` or `auto`, a cross-workspace native tool call from a running session becomes a pending
-permission request instead of an immediate denial. CompozyOS computes the option set:
+Open the approval in the bell. Check the agent, destination and action.
+One destination means a project or User scope in one profile, an aggregate such as All projects, or one computer.
+The source asks once for both the destination and the displayed action. The destination can refuse without another question.
 
-| Option ID        | Label                   | Effect                                                                                                                                             |
-| ---------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `allow_once`     | Allow once              | Allows this request only. The next crossing asks again.                                                                                            |
-| `allow_always`   | Always allow            | Reads only. Allows this read and remembers it for the same agent, tool and target project or profile, in every later session, until you revoke it. |
-| `allow_session`  | Allow for this session  | Writes only. Allows this request and every later crossing by that session, at every boundary.                                                      |
-| `reject_once`    | Reject once             | Denies this request only. The next crossing asks again.                                                                                            |
-| `reject_session` | Reject for this session | Denies this request and every later crossing by that session, at every boundary.                                                                   |
+| Choice                 | Decision        | Effect                                                                     |
+| ---------------------- | --------------- | -------------------------------------------------------------------------- |
+| Allow once             | `allow-once`    | Run this call. The next call asks again.                                   |
+| Allow for this session | `allow-session` | Allow this destination for the session. Approve the displayed action once. |
+| Reject                 | `reject-always` | Refuse pending and later calls to this destination for the session.        |
+| Always allow           | `allow-always`  | Remember an eligible local read for this agent, tool and destination.      |
 
-A read prompt offers `allow_always` in place of `allow_session`; a write prompt keeps `allow_session`.
-Answer it like any other pending permission — the approvals bell in Web, `compozy session approve`,
-or the approve route. The `allow-once`, `allow-always`, `reject-once`, and `reject-always` decisions
-map onto the four options of the prompt in that order. The wait is bounded by
-`[tools.policy] approval_timeout_seconds`; a timeout, a transport failure, or an answer outside the
-option set denies the request and stores no answer.
-
-Crossings at every other boundary are denied outright in `approve-reads` — they never raise a
-prompt. Once a session has answered `allow_session`, those boundaries start allowing.
+Concurrent calls share the destination question. Each additional action still needs its own tool approval when applicable.
+If the question expires or the session stops, no pending call runs. A timeout saves no answer.
 
 ### Remembered reads
 
@@ -346,32 +314,25 @@ profile, the tool and the target scope, not to the session id or the call input,
 of the same agent reading the same project with the same tool does not ask again. Another tool,
 another target, another agent or any write still asks. The grant appears under Settings → Tool
 approvals and in `compozy tool approvals list`; revoking it brings the prompt back. User-scope agents also retain these grants; list or revoke them with `--workspace @user`. The approval row names the target profile so grants for different profiles can be distinguished. The permission
-mode still applies first: `deny-all` or a `reject_session` answer denies even with a remembered read.
+mode still applies first: `deny-all` or a rejection for this place denies even with a remembered read.
 An always-on agent answering another session's prompt cannot leave this grant: its `allow-always`
 is narrowed to `allow-once`.
 
 ### Session answers do not outlive the session
 
-`allow_session` and `reject_session` are held in daemon memory, keyed by session ID. They apply to
-every boundary for the rest of that session and disappear when the session stops or the daemon
-restarts. Nothing is written to disk, and there is no list or revoke surface: stopping the session is
-how you clear the answer. Persisted audit events show how later policy evaluations were decided.
+The daemon keeps session permissions and rejections in memory by session and destination. Stopping the session or restarting the daemon clears these answers.
 
 ### The unrestricted grant
 
-An agent definition with `workspace_access: unrestricted` skips this table: its sessions reach every
-workspace, the User scope, and every profile without a prompt, for reads and writes, and can read
-[All projects](/docs/all-projects) aggregates whatever their permission mode. Only you can set the field, and it does not loosen tool
-approvals — the permission mode still decides risky tools. Each allowed crossing is audited with
-decision source `agent_grant`. See
-[Give an agent access to everything](/docs/user-scope/unrestricted-agents).
+`workspace_access: unrestricted` adds no reach at Full access. At lower levels it removes the reach question.
+Tool approvals still apply. See [Wider access](/docs/user-scope/unrestricted-agents).
 
 ### Audit
 
 Each policy evaluation attempts a best-effort audit append — `workspace.access_granted` for an allow
 or `workspace.access_denied` for a deny, including a prompt-eligible deny — scoped to the actor's own
 workspace. The payload carries the actor and target profiles, the target kind (`workspace`, `user`,
-`aggregate`, or `unresolved` for a session id that matches no session), the target workspace, boundary, decision source, and resolved mode.
+`aggregate`, `computer`, or `unresolved` for a session id that matches no session), the target workspace, boundary, decision source, and resolved mode.
 An audit write failure is logged and does not change the access decision. Read persisted events with
 `compozy logs --type <event-type>` or `GET /api/logs`.
 
@@ -409,6 +370,7 @@ The native Antigravity read and edit exception applies under `approve-all`.
 The approval request body accepts these decisions:
 
 - `allow-once`
+- `allow-session` (only when the reach question offers it)
 - `allow-always`
 - `reject-once`
 - `reject-always`

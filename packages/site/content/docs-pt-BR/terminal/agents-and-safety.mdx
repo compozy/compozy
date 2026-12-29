@@ -65,6 +65,13 @@ Use `limit` para restringir as linhas. Consulte `omitted` para ver a contagem po
 A versão compacta retorna `title_preview` para títulos com mais de 80 caracteres.
 Use `result_view: "full"` para ver os títulos completos e os detalhes de execução.
 
+## Outro projeto ou computador
+
+Informe `workspace` para executar o comando na raiz de outro projeto.
+Para abrir, executar ou listar terminais em outro computador, informe também `computer`.
+O destino mostra o agente e o computador que abriram o terminal. Parar a sessão de origem mantém o terminal remoto.
+Feche o terminal no destino quando terminar. Consulte [comandos remotos e regras para comandos irreversíveis](/docs/computers).
+
 ## Diretório da worktree da sessão
 
 Quando uma sessão está vinculada a uma worktree gerenciada, as operações `open` e `exec` do terminal usam essa worktree por padrão. Os pipes ACP iniciados por agentes seguem o mesmo vínculo. Os pipes do sistema mantêm as raízes preparadas para eles. A worktree deve pertencer ao perfil da sessão. O daemon resolve valores relativos de `cwd` dentro dela. Após resolver links simbólicos, caminhos absolutos devem permanecer na mesma worktree pronta. O checkout pai, as demais worktrees e os `add_dirs` do workspace não ampliam esse limite de inicialização. O daemon determina o vínculo pela sessão e pela execução ativas. Quem faz a chamada não pode fornecer outra raiz de execução. Em `terminal_open`, especificar uma `worktree` diferente da vinculada resulta em `invalid_cwd`. Uma sessão sem worktree pode passar `worktree` para `terminal_open` e iniciar em uma worktree pronta do seu workspace e perfil. Nos demais casos, sessões sem worktree e terminais iniciados por pessoas seguem as regras de diretório do workspace. A validação restringe o diretório inicial, sem criar uma sandbox no sistema de arquivos nem mudar o acesso compartilhado ao terminal.

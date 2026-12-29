@@ -400,7 +400,7 @@ policy store.
 
 ## Native caller scope
 
-`compozy__terminal_*` and `monitor_create` with `kind=terminal` use the caller's workspace and
-profile. They have no cross-workspace selector; `approve-all` and an unrestricted grant do not
-rebind a terminal ID. Pull-request monitors likewise resolve the repository from the caller
-workspace. Run work in a session bound to the intended workspace to use these capabilities there.
+For `compozy__terminal_exec`, `compozy__terminal_open` and `compozy__terminal_list`, set `workspace` to the project name or ID.
+Local calls default to your workspace. Remote calls require `computer` and `workspace`.
+Use the same `computer` and the returned `terminal_id` for later calls and terminal monitors.
+Read `references/agent-reach.md` for examples and refusals. Pull request monitors use your local repository.

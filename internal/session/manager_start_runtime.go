@@ -230,6 +230,8 @@ func (m *Manager) assembleAcceptedStartupDefinition(
 ) error {
 	agentDef := compozyconfig.CloneAgentDef(runtime.agentDef)
 	startupCtx := spec.startupPromptContext(updatedAt)
+	startupCtx.Permissions = m.startPermissions(startSpecPermissions(spec, runtime.agent.Permissions))
+	startupCtx.EffectiveWorkspaceAccess = spec.effectiveWorkspaceAccess
 	if err := m.populateStartupInstanceIdentity(ctx, &startupCtx); err != nil {
 		return err
 	}

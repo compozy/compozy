@@ -339,7 +339,7 @@ const sessionPromptInputSchema = `{
 	"type":"object",
 	"required":["message_id","idempotency_key"],
 	"properties":{
-		"workspace":{"type":"string"},
+		"workspace":{"type":"string","description":"Use the target project name or ID. With session_id, omit workspace to use the session's project."},
 		"session_id":{"type":"string","minLength":1},
  "agent":{"type":"string","minLength":1,
  "description":"Always-on agent name in the selected workspace, resolved to its current main when admitted. ` +
@@ -355,16 +355,16 @@ const sessionPromptInputSchema = `{
 	`Omitted means session.busy_input.default_mode (steer by default)."},
 		"expected_turn_id":{"type":"string","minLength":1},
 		"notify_on_complete":{"type":"boolean","default":false,
- "description":"Wake when the consuming turn settles. If the receiver has a monitor, delegation, ` +
-	`scheduled wait, or reply pending from a session other than yours, including wakes in the queue or in a turn, ` +
-	`the wake is interim. Once no awaited work is left, the follow-up carries the target's latest top-level answer ` +
-	`after the interim reply. Intermediate turns do not wake you. A long-lived pull_request monitor, ` +
-	`for example one that stays armed until merge or timeout, keeps the follow-up pending until the wait ends ` +
-	`or the reply watch expires. If the interim text answers your request, act on it and keep working. ` +
-	`End your turn to await the follow-up only when you still need it. An accepted newer watched message to the ` +
-	`same session supersedes the follow-up. Pair with compozy__monitor_create kind=session for an independent ` +
-	`lifecycle or timeout wake. ` +
-	`Requires an agent session."},
+ "description":"Set true to receive the answer when the target finishes its turn. Only an agent session can request this. ` +
+	`Keep the returned message_id for remote messages. A computer_offline error means the message did not enter the queue. ` +
+	`After acceptance, a pending answer can wait for reconnection until the watch expires. ` +
+	`The answer is interim if the target still awaits other work. ` +
+	`This includes monitors, delegations, scheduled waits and replies from other sessions except yours. ` +
+	`Queued wakes and wakes in progress also count. The next wake carries the latest top-level answer after that work ends. ` +
+	`Intermediate turns do not wake you. A pull_request monitor can delay the answer until merge, timeout or watch expiry. ` +
+	`Use an interim answer immediately if sufficient. End your turn to wait only if you need the final answer. ` +
+	`A newer accepted watched message to the same session replaces the pending follow-up. ` +
+	`Use compozy__monitor_create with kind=session for an independent lifecycle or timeout wake."},
 		"in_reply_to":{"type":"string","minLength":1,"maxLength":200,"pattern":"^\\S+$",
  "description":"Message id this message answers (shown on the received message). ` +
 	`A reply keeps the hop instead of adding one. It never releases the sender's reply watch: ` +

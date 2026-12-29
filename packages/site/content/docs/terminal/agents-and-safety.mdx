@@ -70,6 +70,13 @@ Set `limit` to restrict the number of rows. Read `omitted` for counts by filter.
 The compact view returns `title_preview` for titles longer than 80 characters.
 Use `result_view: "full"` for complete titles and run details.
 
+## Another project or computer
+
+Set `workspace` to run the command at the root of another project.
+To open, run or list terminals remotely, also set `computer`.
+The destination shows the agent and computer that opened the terminal. Stopping the source session leaves the remote terminal open.
+Close the terminal on the destination when work ends. See [remote commands and irreversible command rules](/docs/computers).
+
 ## Session worktree directory
 
 When your session is bound to a managed worktree, terminal `open` and `exec` default to that

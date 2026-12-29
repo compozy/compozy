@@ -10,6 +10,74 @@ Por padrão, a lista mostra uma seção por computador. O Kanban mostra uma faix
 
 Sessões, prompts, arquivos e transcrições ficam no computador que executa o agente. O Compozy Cloud coordena apenas o login, os recursos do plano e a negociação das conexões entre os dispositivos.
 
+## Envie trabalho para outro computador
+
+1. [Adicione o computador](/docs/computers/controller). Atualize os dois computadores antes de enviar trabalho.
+2. Peça ao agente que liste os computadores vinculados com `compozy__computer_list`.
+3. Peça que liste os projetos com `compozy__workspace_list` no computador de destino.
+4. Escolha o projeto e a sessão em `compozy__session_list` com `computer` e `workspace` do destino.
+
+Confira as [permissões do agente](/docs/sessions/permissions#cross-workspace-access) antes de aprovar a ação.
+O Acesso total inclui outros perfis e computadores vinculados. O destino ainda verifica os escopos do dispositivo e a política de ferramentas.
+O agente pode gerenciar outros agentes sempre ativos dentro do seu alcance. Só você pode retomar uma pausa protegida ou liberar uma parada por orçamento.
+
+### Solicite uma resposta
+
+Peça ao agente que use `compozy__session_prompt`. Substitua o computador e o ID da sessão pelos seus.
+
+```json
+{
+  "computer": "studio",
+  "session_id": "sess-9f21c04be7d3a610",
+  "message": "Informe o resultado dos checks da release.",
+  "message_id": "release-1",
+  "idempotency_key": "release-1",
+  "notify_on_complete": true
+}
+```
+
+O ID da sessão identifica o projeto. O destinatário vê a sessão e o computador de origem.
+O sistema trata `interrupt` de um agente como `steer`. Comandos com barra permanecem como texto.
+O destino atribui outro ID à mensagem. Guarde o valor de `prompt.message_id` que a chamada retorna.
+A resposta reativa a sessão de origem mesmo que só a origem tenha vínculo com o destino. Uma resposta provisória mantém o acompanhamento ativo.
+
+Se o destino estiver offline, o envio falha imediatamente. Restabeleça a conexão antes de enviar novamente.
+Se a conexão cair após o aceite, a resposta pode aguardar a reconexão até o prazo expirar.
+Parar a sessão de origem não para uma sessão filha em outro computador.
+
+Execute `compozy session messages --computer studio --since 1h` para consultar entregas às sessões de studio.
+A lista mostra horário, tipo, remetente e destinatário de mensagens, respostas e arquivos. Ela omite o texto e oculta remetentes sem acesso de leitura.
+O intervalo padrão é uma hora. O máximo é sete dias.
+
+Um destino antigo pode aceitar leituras, mas recusa gravações de agentes com `computer_update_required`.
+Mensagens de uma origem antiga podem aparecer como entradas do operador até você atualizar a origem.
+
+### Execute um comando
+
+Peça ao agente que use `compozy__terminal_exec` com o ID do projeto remoto.
+
+```json
+{
+  "computer": "studio",
+  "workspace": "ws_studio_app",
+  "command": "git",
+  "args": ["status", "--short"]
+}
+```
+
+Para abrir, executar ou listar terminais remotos, informe `workspace`. Chamadas locais usam o projeto atual por padrão.
+Nas operações seguintes, use o mesmo computador e o `terminal_id` recebido.
+Se `still_running` for verdadeiro, registre um [monitor de terminal](/docs/sessions/monitors).
+
+### Comandos irreversíveis
+
+As mesmas regras de terminal valem em ambos os computadores, inclusive com Acesso total.
+
+- O CompozyOS bloqueia o padrão de fork bomb e o `rm` recursivo forçado na raiz, em `.`, `..`, `$HOME` ou `~`.
+- Outros usos de `rm` recursivo forçado exigem aprovação. Isso vale para `shred`, `wipe`, `format`, `format.com` e `cipher /w`, inclusive com destinos `/w:`.
+- Os comandos de disco que exigem aprovação incluem `mkfs`, `mkfs.*`, `mkntfs`, `fdisk`, `sfdisk`, `cfdisk`, `gdisk`, `sgdisk` e `parted`.
+- A mesma regra vale para `dd` com `of=/dev/…` e `diskutil` com `eraseDisk`, `zeroDisk` ou `secureErase`.
+
 ## Planos
 
 | Plano        | O que inclui                                                                                                                                                                                                   |

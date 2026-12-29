@@ -58,7 +58,9 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 		),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionApprove, "session_approve", "Session Approve",
-			"Resolve one pending permission request on another session authorized by workspace access policy.",
+			"Resolve one pending permission request on an authorized session. Use only the offered decisions. "+
+				"For a reach question, allow-session covers one place. It approves the displayed action once. "+
+				"Rejection blocks that place for the requesting session. A timeout stores no decision.",
 			sessionApproveInputSchema, sessionApproveOutputSchema, toolspkg.RiskMutating, false, false,
 		),
 		orchestrationDescriptor(

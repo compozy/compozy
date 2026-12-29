@@ -11,7 +11,10 @@ func controllerComputerDescriptors() []toolspkg.Descriptor {
 		controllerComputerDescriptor(
 			toolspkg.ToolIDComputerList,
 			"List computers",
-			"List added computers on this controller and its local execution settings.",
+			"List linked computers and local execution settings. On supported tools, set computer to a linked name or ID. "+
+				"Omit computer for local calls. For computer_not_found, select a listed name. "+
+				"For computer_not_added, use compozy__computer_add with operator authorization. "+
+				"For computer_update_required, ask the operator to update the destination.",
 			emptyInputSchema,
 			computerListOutput,
 			toolspkg.RiskRead,
