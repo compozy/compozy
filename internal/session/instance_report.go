@@ -16,15 +16,16 @@ import (
 )
 
 type InstanceReportEvent struct {
-	NotificationPayload jsontext.Value `json:"-"`
-	WritesDone          int64          `json:"-"`
-	WritesMaybe         int64          `json:"-"`
-	Republished         bool           `json:"-"`
-	ID                  string         `json:"report_id"`
-	InstanceID          string         `json:"instance_id"`
-	Kind                string         `json:"kind"`
-	Payload             jsontext.Value `json:"payload"`
-	CreatedAt           time.Time      `json:"created_at"`
+	SuppressNotification bool           `json:"-"`
+	NotificationPayload  jsontext.Value `json:"-"`
+	WritesDone           int64          `json:"-"`
+	WritesMaybe          int64          `json:"-"`
+	Republished          bool           `json:"-"`
+	ID                   string         `json:"report_id"`
+	InstanceID           string         `json:"instance_id"`
+	Kind                 string         `json:"kind"`
+	Payload              jsontext.Value `json:"payload"`
+	CreatedAt            time.Time      `json:"created_at"`
 }
 
 func (m *Manager) PublishInstanceReport(
@@ -93,6 +94,9 @@ func (m *Manager) PublishInstanceReport(
 }
 
 func instanceReportNotification(report InstanceReportEvent) (string, string, error) {
+	if report.SuppressNotification {
+		return "", "", nil
+	}
 	if len(report.NotificationPayload) > 0 {
 		report.Payload = report.NotificationPayload
 	}

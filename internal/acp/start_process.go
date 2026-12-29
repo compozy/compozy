@@ -101,6 +101,9 @@ func launchPermissionPolicy(normalized StartOpts) (permissionPolicy, error) {
 		return permissionPolicy{}, err
 	}
 
+	if normalized.PermissionPolicy != nil {
+		policy.inspectionPatterns = normalized.PermissionPolicy.InspectionPatterns
+	}
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
 	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
 	policy.requireToolGateway = normalized.PermissionPolicy != nil && normalized.PermissionPolicy.RequireToolGateway

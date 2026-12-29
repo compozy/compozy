@@ -84,6 +84,10 @@ func (api *AgentInstanceAPI) ReportsPage(
 	query agentinstance.ReportQuery,
 ) (contract.AgentInstanceReportsResponse, error) {
 	result := contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{}}
+	view, err := api.proposalVisibility(ctx, query.InstanceID)
+	if err != nil {
+		return result, err
+	}
 	rows, err := api.Reports.ListReports(ctx, query)
 	if err != nil {
 		return result, err
@@ -104,6 +108,7 @@ func (api *AgentInstanceAPI) ReportsPage(
 		if occurrence, ok := strings.CutPrefix(report.SourceKey, "occ:"); ok {
 			payload.OccurrenceID = occurrence
 		}
+		view.apply(&payload, nil)
 		result.Reports = append(result.Reports, payload)
 	}
 	if len(rows) == query.Limit {

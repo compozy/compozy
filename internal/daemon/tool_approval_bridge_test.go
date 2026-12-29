@@ -892,6 +892,77 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 
 	view := toolApprovalTestView()
 
+	for _, tc := range []struct {
+		name   string
+		id     toolspkg.ToolID
+		input  string
+		mode   toolspkg.PermissionMode
+		reject bool
+		ask    bool
+	}{
+		{
+			name: "Should inspect a terminal read", id: toolspkg.ToolIDTerminalExec,
+			input: `{"command":"pwd"}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: false,
+		},
+		{
+			name: "Should ask at the read level", id: toolspkg.ToolIDTerminalExec,
+			input: `{"command":"pwd"}`, mode: toolspkg.PermissionModeApproveReads, reject: false, ask: true,
+		},
+		{
+			name: "Should ask for custom environment", id: toolspkg.ToolIDTerminalExec,
+			input: `{"command":"pwd","env":{"X":"1"}}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: true,
+		},
+		{
+			name: "Should respect a rejected read", id: toolspkg.ToolIDTerminalExec,
+			input: `{"command":"pwd"}`, mode: toolspkg.PermissionModeAuto, reject: true, ask: false,
+		},
+		{
+			name: "Should open a public URL", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"https://1.1.1.1"}`, mode: toolspkg.PermissionModeApproveEdits, reject: false, ask: false,
+		},
+		{
+			name: "Should navigate to a public URL", id: toolspkg.ToolIDBrowserNavigate,
+			input: `{"tab_id":"tab","url":"http://1.1.1.1"}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: false,
+		},
+		{
+			name: "Should ask for a local URL", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://127.0.0.1"}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: true,
+		},
+		{
+			name: "Should ask for a file URL", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"file:///tmp/page"}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			current := toolApprovalTestView()
+			current.Descriptor.ID = tc.id
+			current.Decision.SystemPermissionMode = string(tc.mode)
+			requester := selectedPermissionRequester(toolApprovalAllowOnceID)
+			grants := &recordingApprovalGrantStore{}
+			if tc.reject {
+				grants.lookupGrant = &toolspkg.ApprovalGrant{Decision: toolspkg.ApprovalGrantReject}
+			}
+			bridge := newToolApprovalBridge(func() sessionPermissionRequester { return requester }, time.Second, nil, grants, nil)
+			root := t.TempDir()
+			bridge.inspectExec = func(_ context.Context, request terminalpkg.ExecRequest) bool {
+				request.Cwd = root
+				return terminalpkg.ClassifyExec(request, &terminalpkg.Settings{}).Reason == terminalpkg.ApprovalInspection
+			}
+			scope := toolspkg.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}
+			call := toolApprovalTestCall(tc.id, scope.WorkspaceID)
+			call.Input = json.RawMessage(tc.input)
+			err := bridge.RequestToolApproval(t.Context(), scope, &call, &current)
+			if tc.reject && !errors.Is(err, errToolApprovalRejected) || !tc.reject && err != nil {
+				t.Fatalf("approval error = %v, want rejection = %v", err, tc.reject)
+			}
+			if (len(requester.requests) != 0) != tc.ask || call.ApprovalGranted == tc.reject ||
+				(call.ApprovalLabel == terminalpkg.ApprovalInspection) != (!tc.ask && !tc.reject) {
+				t.Fatalf("questions = %d, granted = %v, label = %q", len(requester.requests), call.ApprovalGranted, call.ApprovalLabel)
+			}
+		})
+	}
+
 	t.Run("Should prompt for replacement despite a tool-wide Continue grant", func(t *testing.T) {
 		t.Parallel()
 		view := toolApprovalTestView()
@@ -1681,10 +1752,12 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name        string
+		inspect     bool
 		inactive    bool
 		run         string
 		wantMessage string
 	}{
+		{name: "Should pass a bound inspection to the terminal without a question", inspect: true, run: "run-a"},
 		{name: "Should execute after allow once for the same active run", run: "run-a"},
 		{name: "Should explain an inactive run after allow once", inactive: true, wantMessage: "terminal action requires an active prompt run"},
 		{name: "Should explain a replaced run after allow once", run: "run-b", wantMessage: "terminal action belongs to a different prompt run"},
@@ -1744,6 +1817,17 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 			}
 			policy := nativeApproveAllPolicyInputs()
 			policy.SystemPermissionMode = toolspkg.PermissionModeApproveReads
+			input := json.RawMessage(`{"command":"echo","args":["sensitive-command-argument"]}`)
+			if tc.inspect {
+				policy.SystemPermissionMode = toolspkg.PermissionModeApproveEdits
+				input = json.RawMessage(`{"command":"pwd"}`)
+				root := t.TempDir()
+				bridge.inspectExec = func(_ context.Context, request terminalpkg.ExecRequest) bool {
+					request.Cwd = root
+					return request.WS == "workspace-a" && request.Actor.RunID == "run-a" &&
+						terminalpkg.ClassifyExec(request, &terminalpkg.Settings{}).Reason == terminalpkg.ApprovalInspection
+				}
+			}
 			registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, deps,
 				toolspkg.NewStaticPolicyInputResolver(policy), nil, toolspkg.WithApprovalBridge(bridge),
 				toolspkg.WithToolEventSink(&daemonToolEventSink{writer: writer}))
@@ -1754,7 +1838,15 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 				AgentName:   "agent-a",
 				RunID:       "run-a",
 				Generation:  1,
-			}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDTerminalExec, ToolCallID: "call-a", Input: []byte(`{"command":"echo","args":["sensitive-command-argument"]}`)})
+			}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDTerminalExec, ToolCallID: "call-a", Input: input})
+			if tc.inspect {
+				if err != nil || approved || len(requester.requests) != 0 || manager.execCalls != 1 ||
+					manager.execRequest.Approval != terminalpkg.ApprovalInspection {
+					t.Fatalf("questions=%d exec calls=%d label=%q err=%v",
+						len(requester.requests), manager.execCalls, manager.execRequest.Approval, err)
+				}
+				return
+			}
 			if !approved || len(requester.requests) != 1 {
 				t.Fatalf("approval calls = %d, want one accepted allow once", len(requester.requests))
 			}

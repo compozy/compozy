@@ -82,7 +82,11 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err := m.admit(ctx, workspaceID, request.Actor); err != nil {
 		return nil, err
 	}
-	request, err = m.authorizeExec(ctx, request, argv)
+	settings, err := m.execSettings(ctx, &request)
+	if err != nil {
+		return nil, err
+	}
+	request, err = m.authorizeExec(ctx, request, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -92,10 +96,6 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	releaseMove = sync.OnceFunc(releaseMove)
 	defer releaseMove()
-	settings, err := m.execSettings(ctx, &request)
-	if err != nil {
-		return nil, err
-	}
 	releaseAdmission, err := m.admitExec(ctx, request, settings)
 	if err != nil {
 		return nil, err
@@ -186,11 +186,11 @@ func (m *Service) startExecLifecycle(run *execRun, request ExecRequest, argv []s
 	run.item.start()
 }
 
-func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv []string) (ExecRequest, error) {
+func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, settings Settings) (ExecRequest, error) {
 	if !request.Actor.IsAgent() {
 		return request, nil
 	}
-	classification := ClassifyArgv(argv, nil)
+	classification := ClassifyExec(request, &settings)
 	if classification.Verdict == CommandVerdictDenied {
 		return ExecRequest{}, fmt.Errorf(
 			"terminal command is blocked by the irreversible-operation policy: %w",
@@ -198,6 +198,11 @@ func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv [
 		)
 	}
 	switch strings.TrimSpace(request.Approval) {
+	case ApprovalInspection:
+		if classification.Reason == ApprovalInspection {
+			return request, nil
+		}
+		request.Approval = ""
 	case "approved_once", "approved_always", "allowlisted":
 		return request, nil
 	case ApprovalOnSource:
@@ -214,7 +219,7 @@ func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv [
 		return ExecRequest{}, err
 	}
 	request.Approval = strings.TrimSpace(approval)
-	if request.Approval == "" {
+	if request.Approval == "" || request.Approval == ApprovalInspection && classification.Reason != ApprovalInspection {
 		return ExecRequest{}, fmt.Errorf("agent terminal execution requires approval: %w", ErrApprovalRequired)
 	}
 	return request, nil
@@ -300,6 +305,9 @@ func (m *Service) startExec(
 			release()
 		}
 	}()
+	if request.Approval == ApprovalInspection {
+		ApplyInspectionEnvironment(&spec)
+	}
 	delivery, err := m.prepareCredentials(ctx, request, id, &spec)
 	if err != nil {
 		return nil, err
@@ -469,15 +477,6 @@ func (m *Service) recordExecRow(
 		row.TerminalID = &id
 	}
 	return m.journal.RecordQueued(ctx, info, row)
-}
-
-func terminalApprovalLabel(value string) string {
-	switch strings.TrimSpace(value) {
-	case "approved_once", "approved_always", "allowlisted", ApprovalOnSource:
-		return strings.TrimSpace(value)
-	default:
-		return "none"
-	}
 }
 
 func (r *execRun) settlePublication() {

@@ -33,6 +33,17 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
     WHERE receipt.report_id = r.id AND receipt.proposal_index = proposal.key)
    AND r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
    AND r.source_key NOT LIKE 'skill_review:%' AND json_type(r.payload, '$.proposals') = 'array'
+   AND NOT EXISTS (
+     SELECT 1 FROM agent_proposal_kinds pace
+     WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(sqlc.arg(pace_time) AS INTEGER)
+       AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
+         SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
+         FROM json_each(proposal.value, '$.item_keys') k
+         WHERE k.value GLOB 'source:[^:]*' LIMIT 1
+       ))
+       AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
+                       WHERE due.value GLOB 'source:follow_ups:*')
+   )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
@@ -51,6 +62,17 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
   SELECT 1 FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
   WHERE r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
    AND r.source_key NOT LIKE 'skill_review:%' AND json_type(r.payload, '$.proposals') = 'array'
+   AND NOT EXISTS (
+     SELECT 1 FROM agent_proposal_kinds pace
+     WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(sqlc.arg(pace_time) AS INTEGER)
+       AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
+         SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
+         FROM json_each(proposal.value, '$.item_keys') k
+         WHERE k.value GLOB 'source:[^:]*' LIMIT 1
+       ))
+       AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
+                       WHERE due.value GLOB 'source:follow_ups:*')
+   )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d

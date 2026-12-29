@@ -50,9 +50,13 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 		return response, err
 	}
 	response.QuietCheckIns = int(quiet)
+	view, err := api.proposalVisibility(ctx, id)
+	if err != nil {
+		return response, err
+	}
 	query := agentinstance.ReportQuery{InstanceID: id, Limit: 100}
 	if seen != nil {
-		query.AfterCreatedAt = *seen
+		query.AfterCreatedAt = view.after(*seen)
 	}
 	for {
 		reports, err := api.Reports.ListReports(ctx, query)
@@ -65,7 +69,7 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 					return response, err
 				}
 			}
-			if seen != nil && !report.CreatedAt.After(*seen) {
+			if seen != nil && !report.CreatedAt.After(*seen) && report.Kind != agentinstance.ReportKindProposal {
 				continue
 			}
 			var payload contract.AgentInstanceReportPayload
@@ -74,7 +78,9 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 			}
 			payload.ReadAudit = readAuditPayload(payload.ReadAudit)
 			payload.ID, payload.Kind, payload.State, payload.CreatedAt = report.ID, report.Kind, report.State, report.CreatedAt
-			response.Reports = append(response.Reports, payload)
+			if view.apply(&payload, seen) {
+				response.Reports = append(response.Reports, payload)
+			}
 		}
 		if len(reports) < query.Limit {
 			return response, nil

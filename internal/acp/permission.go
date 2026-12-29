@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,10 +15,11 @@ import (
 )
 
 const (
-	permissionSourcePolicy  = "policy"
-	permissionSourceRule    = "rule"
-	permissionActorProvider = "provider"
-	permissionActorTimeout  = "timeout"
+	permissionSourcePolicy     = "policy"
+	permissionSourceRule       = "rule"
+	permissionSourceInspection = "inspection"
+	permissionActorProvider    = "provider"
+	permissionActorTimeout     = "timeout"
 	// permissionActorSystem marks daemon-originated Compozy tool approvals.
 	permissionActorSystem = "system"
 	// PermissionRequestIDMetaKey pins the externally addressable permission request ID in ACP metadata.
@@ -43,6 +45,7 @@ var (
 )
 
 type permissionPolicy struct {
+	inspectionPatterns func(context.Context) [][]string
 	rules              []compozyconfig.PermissionRule
 	mode               compozyconfig.PermissionMode
 	root               string
@@ -207,7 +210,7 @@ func (p permissionPolicy) permissionDecision(request acpsdk.RequestPermissionReq
 func (p permissionPolicy) permissionDecisionSource(
 	request acpsdk.RequestPermissionRequest,
 ) (permissionDecision, bool, string) {
-	return p.decide(request, true)
+	return p.decide(context.Background(), request, true)
 }
 
 // daemonPermissionDecisionSource decides a daemon-originated Compozy tool
@@ -216,10 +219,11 @@ func (p permissionPolicy) permissionDecisionSource(
 func (p permissionPolicy) daemonPermissionDecisionSource(
 	request acpsdk.RequestPermissionRequest,
 ) (permissionDecision, bool, string) {
-	return p.decide(request, false)
+	return p.decide(context.Background(), request, false)
 }
 
 func (p permissionPolicy) decide(
+	ctx context.Context,
 	request acpsdk.RequestPermissionRequest,
 	providerRequest bool,
 ) (permissionDecision, bool, string) {
@@ -232,6 +236,9 @@ func (p permissionPolicy) decide(
 	if providerRequest {
 		if decision, matched := p.ruleDecision(request, paths); matched {
 			return decision, false, permissionSourceRule
+		}
+		if p.inspection(ctx, &request.ToolCall) {
+			return decisionAllowOnce, false, permissionSourceInspection
 		}
 	}
 	decision, interactive := p.levelDecision(&request.ToolCall, paths)

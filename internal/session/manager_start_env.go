@@ -91,7 +91,19 @@ func (m *Manager) startPermissionPolicy(
 	session *Session,
 	resolved compozyconfig.ResolvedAgent,
 ) *acp.StartPermissionPolicy {
+	workspaceID, profileID := s.workspace.ID, s.profileID
+	patterns := s.workspace.Config.Tools.Terminal.Patterns()
 	policy := &acp.StartPermissionPolicy{
+		InspectionPatterns: func(ctx context.Context) [][]string {
+			if resolver, ok := m.workspace.(currentConfigResolver); ok && workspaceID != "" {
+				resolved, err := resolveConfigForProfile(ctx, resolver, m.profileNames, workspaceID, profileID)
+				if err != nil {
+					return nil
+				}
+				return resolved.Config.Tools.Terminal.Patterns()
+			}
+			return patterns
+		},
 		Rules:   configuredPermissionRules(s.permissionRules),
 		Denials: session.permissionDenialsState(),
 		// Provider questions and tool approvals share one session operator.

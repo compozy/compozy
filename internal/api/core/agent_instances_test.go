@@ -909,6 +909,90 @@ func (m *idleMainManager) MarkAttentionSeenWithOptions(
 }
 
 func TestAgentInstanceAway(t *testing.T) {
+	t.Run("Should preserve indices and group unseen held work across a visit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		now := time.Date(2026, 11, 12, 15, 0, 0, 0, time.UTC)
+		clock := func() time.Time { return now }
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "pace.db"), globaldb.WithClock(clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", PermissionCeiling: "{}", CreatedByKind: "human",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := instance.CreatedAt.Add(-time.Hour).UnixMicro()
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_proposal_outcomes
+		(report_id,proposal_index,instance_id,kind,outcome,at) VALUES
+		('first',0,?1,'source/mail','seen',?2), ('first',0,?1,'source/mail','dismissed',?2+1),
+		('second',0,?1,'source/mail','seen',?2+2), ('second',0,?1,'source/mail','dismissed',?2+3)`,
+			instance.ID, start); err != nil {
+			t.Fatal(err)
+		}
+		api := &core.AgentInstanceAPI{Store: repo, Reports: db.InstanceReports(), Clock: clock}
+		appendReport := func(key, body string) agentinstance.Report {
+			t.Helper()
+			row, err := api.Reports.AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+				SourceKey: "occ:" + key, Kind: "proposal", Payload: []byte(body),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return row
+		}
+		first := appendReport("held", `{"proposals":[{"title":"A","body":"A","item_keys":["source:mail:1"]}]}`)
+		now = now.Add(time.Minute)
+		mixed := appendReport("mixed", `{"proposals":[
+		{"title":"B","body":"B","kind":"source/mail"},
+		{"title":"Due","body":"Due","kind":"source/mail","item_keys":["source:follow_ups:due"]}]}`)
+		if muted, err := api.SuppressProposalNotification(ctx, first); err != nil || !muted {
+			t.Fatalf("held notification %t %v", muted, err)
+		}
+		if muted, err := api.SuppressProposalNotification(ctx, mixed); err != nil || muted {
+			t.Fatalf("deadline notification %t %v", muted, err)
+		}
+		for _, kind := range []string{"failure", "approval_expired"} {
+			if muted, err := api.SuppressProposalNotification(ctx, agentinstance.Report{
+				ReportInput: agentinstance.ReportInput{Kind: kind},
+			}); err != nil || muted {
+				t.Fatalf("%s notification %t %v", kind, muted, err)
+			}
+		}
+		away, err := api.Away(ctx, instance.ID)
+		if err != nil || len(away.Reports) != 1 || away.Reports[0].ID != mixed.ID ||
+			len(away.Reports[0].Proposals) != 2 || away.Reports[0].Proposals[0].HeldUntil == nil ||
+			away.Reports[0].Proposals[1].HeldUntil != nil {
+			t.Fatalf("mixed report lost original proposal indices: %+v %v", away, err)
+		}
+		page, err := api.ReportsPage(ctx, agentinstance.ReportQuery{InstanceID: instance.ID, Limit: 10})
+		if err != nil || len(page.Reports) != 2 || page.Reports[0].Proposals[0].HeldUntil == nil {
+			t.Fatalf("history did not preserve held report: %+v %v", page, err)
+		}
+		if _, err := repo.MarkSeen(ctx, instance.ID, agentinstance.LocalOperator, mixed.CreatedAt); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+		if err := repo.ReleaseProposalKind(ctx, instance.ID, "source/mail"); err != nil {
+			t.Fatal(err)
+		}
+		away, err = api.Away(ctx, instance.ID)
+		if err != nil || len(away.Reports) != 2 {
+			t.Fatalf("released reports %+v %v", away, err)
+		}
+		key := away.Reports[0].Proposals[0].GroupKey
+		if key == "" || away.Reports[1].Proposals[0].GroupKey != key || away.Reports[1].Proposals[1].GroupKey != "" {
+			t.Fatalf("released group = %+v", away.Reports)
+		}
+	})
 	t.Run("Should require explicit acknowledgement for an approval on a child of an idle main", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

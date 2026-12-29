@@ -136,6 +136,13 @@ type AgentInstanceReportsResponse struct {
 }
 
 type AgentInstanceProposal struct {
+	Kind             string                        `json:"kind,omitempty"`
+	Fact             string                        `json:"fact,omitempty"`
+	ActionText       string                        `json:"action_text,omitempty"`
+	NextStep         string                        `json:"next_step,omitempty"`
+	Confidence       string                        `json:"confidence,omitempty"`
+	HeldUntil        *time.Time                    `json:"held_until,omitempty"`
+	GroupKey         string                        `json:"group_key,omitempty"`
 	Action           *AgentInstanceProposalAction  `json:"action,omitempty"`
 	AutoAcceptStatus AutoAcceptStatus              `json:"auto_accept_status"`
 	Sources          []AgentInstanceProposalSource `json:"sources,omitempty"`

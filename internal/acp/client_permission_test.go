@@ -839,13 +839,46 @@ func TestTriagePolicy(t *testing.T) {
 
 func TestEditLevelPermissionRequests(t *testing.T) {
 	t.Parallel()
-	// Invariant (rule 12, SEC-4, SEC-7): approve-edits and auto approve reads and contained edits,
-	// and every other request, including an edit without locations or an unknown kind, asks.
+	// Approve reads, contained edits and inspections. Unknown operations still need a decision.
 	// Owning layer: ACP permission level decision; canonical suite: TestEditLevelPermissionRequests.
 	for _, mode := range []compozyconfig.PermissionMode{
 		compozyconfig.PermissionModeApproveEdits,
 		compozyconfig.PermissionModeAuto,
 	} {
+		for _, tc := range []struct {
+			name  string
+			kind  acpsdk.ToolKind
+			input string
+			allow bool
+		}{
+			{"Should inspect one public page", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/"}`, true},
+			{"Should ask for a private page", acpsdk.ToolKindFetch, `{"url":"http://10.0.0.1/"}`, false},
+			{"Should ask for a body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":"data"}`, false},
+			{"Should allow search", acpsdk.ToolKindSearch, `{"query":"docs"}`, true},
+			{"Should inspect a shell pipeline", acpsdk.ToolKindExecute, `{"command":"pwd | head"}`, true},
+			{"Should inspect an argument list", acpsdk.ToolKindExecute, `{"command":["pwd"]}`, true},
+			{"Should ask for an environment override", acpsdk.ToolKindExecute, `{"command":"pwd","env":{"A":"B"}}`, false},
+			{"Should ask for a mixed command", acpsdk.ToolKindExecute, `{"command":"pwd && rm build"}`, false},
+		} {
+			t.Run(tc.name+" at "+string(mode), func(t *testing.T) {
+				t.Parallel()
+				policy, err := newPermissionPolicy(mode, t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+					Kind: acpsdk.PatchSet(tc.kind), RawInput: acpsdk.PatchSet(json.RawMessage(tc.input)),
+				}}
+				decision, ask := policy.permissionDecision(request)
+				if tc.allow && (decision != decisionAllowOnce || ask) ||
+					!tc.allow && (decision != decisionPending || !ask) {
+					t.Fatalf("decision = %q, ask = %v, want allow = %v", decision, ask, tc.allow)
+				}
+				if _, ask, _ := policy.daemonPermissionDecisionSource(request); !ask {
+					t.Fatal("a daemon request bypassed the hosted tool decision")
+				}
+			})
+		}
 		for _, tc := range []struct {
 			name     string
 			kind     *acpsdk.ToolKind

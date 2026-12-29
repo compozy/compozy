@@ -159,6 +159,7 @@ func terminalManagerOptions(
 
 func browserTerminalSettings(cfg *compozyconfig.Config, home string) terminalpkg.Settings {
 	settings := terminalSettings(cfg.Terminal)
+	settings.Inspection = cfg.Tools.Terminal.Patterns()
 	if cfg.Browser.Enabled && cfg.Browser.TerminalOpen {
 		settings.BrowserOpenHome = home
 	}

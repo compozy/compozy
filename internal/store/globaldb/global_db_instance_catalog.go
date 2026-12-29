@@ -29,8 +29,10 @@ func (r *InstanceRepo) InstanceCatalog(
 	if details {
 		limit = -1
 	}
+	now := r.now()
 	rows, err := r.readQueries.ReadInstanceCatalog(ctx, sqlcgen.ReadInstanceCatalogParams{
-		InstanceIds: raw, SignalLimit: limit, Now: sql.NullString{String: store.FormatTimestamp(r.now()), Valid: true},
+		InstanceIds: raw, SignalLimit: limit, PaceTime: now.UnixMicro(),
+		Now: sql.NullString{String: store.FormatTimestamp(now), Valid: true},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: read instance catalog: %w", err)

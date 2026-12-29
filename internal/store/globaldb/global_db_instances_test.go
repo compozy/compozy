@@ -6959,6 +6959,44 @@ func assertRotationMetadata(
 
 func TestInstanceCatalogAttention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep held kinds unseen and deliver deadlines until the hold expires", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		until := now.Add(time.Hour)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_proposal_kinds
+	(instance_id,kind,held_until,updated_at) VALUES (?, 'source/mail', ?, ?)`,
+			main.ID, until.UnixMicro(), now.UnixMicro()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_reports
+	(id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+	VALUES ('actions',?,'occ:checks','proposal','{"proposals":[
+	{"kind":"source/mail"},
+	{"item_keys":["other","source:mail:legacy"]},
+	{"kind":"source/mail","item_keys":["source:follow_ups:deadline"]}
+	]}',?,1)`, main.ID, store.FormatTimestamp(now)); err != nil {
+			t.Fatal(err)
+		}
+		check := func(count int64, alert bool) {
+			t.Helper()
+			rows, err := repo.InstanceCatalog(ctx, []string{main.ID}, true)
+			if err != nil || len(rows) != 1 || rows[0].Summary.PendingProposalsCount != count ||
+				(rows[0].Signal.Column == store.SessionBoardNeedsYou) != alert {
+				t.Fatalf("catalog = %+v, %v, want count %d alert %t", rows, err, count, alert)
+			}
+		}
+		check(1, true)
+		if _, err := repo.MarkMainSeen(ctx, main.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		check(1, false)
+		now = until
+		check(3, true)
+	})
 	t.Run("Should restore a snoozed proposal at expiry and keep the alert after the wake", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

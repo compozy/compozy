@@ -290,7 +290,10 @@ func (p *AgentProcess) resolvePermissionRequest(
 	if err != nil {
 		return acpsdk.RequestPermissionResponse{}, err
 	}
-	decision, interactive, resolvedBy := resolveHostPermissionDecision(host, request, cancellationActor)
+	decision, interactive, resolvedBy := resolveHostPermissionDecision(ctx, host, request, cancellationActor)
+	if resolvedBy == permissionSourceInspection && p.permissionDenials.Contains(permissionRequestDigest(request)) {
+		decision, interactive, resolvedBy = decisionRejectOnce, false, "repeat_denied"
+	}
 	if interactive && p.answeredByHostedToolGate(request, cancellationActor, resolvedBy) {
 		// The native tool policy decides this call (or the operator already did),
 		// so no prompt and no second receipt for the same call.

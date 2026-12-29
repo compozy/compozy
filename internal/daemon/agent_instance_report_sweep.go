@@ -20,13 +20,14 @@ func sweepInstanceReports(ctx context.Context, state *bootState) error {
 	if !ok {
 		return nil
 	}
-	var project func(context.Context, string, *agentinstance.Report) error
+	writerAdapter := instanceReportEventWriter{sessions: writer}
 	if state.agentInstances != nil {
-		project = state.agentInstances.ProjectReport
+		writerAdapter.project = state.agentInstances.ProjectReport
+		writerAdapter.suppress = state.agentInstances.SuppressProposalNotification
 	}
 	publisher := agentinstance.ReportPublisher{
 		Store:     provider.InstanceReports(),
-		Writer:    instanceReportEventWriter{sessions: writer, project: project},
+		Writer:    writerAdapter,
 		BatchSize: 100,
 	}
 	return publisher.Sweep(ctx)

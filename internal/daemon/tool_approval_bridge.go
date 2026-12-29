@@ -41,6 +41,8 @@ type sessionPermissionRequester interface {
 }
 
 type toolApprovalBridge struct {
+	inspectExec            func(context.Context, terminalpkg.ExecRequest) bool
+	registry               toolspkg.Registry
 	permissionWaitResolver acp.PermissionWaitResolver
 	sessions               func() sessionPermissionRequester
 	timeout                time.Duration
@@ -95,6 +97,11 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	call = *request
 	descriptor := toolApprovalDescriptor(call, view)
+	if !promptPolicy.force {
+		if handled, err := b.approveInspection(ctx, scope, request, view); handled {
+			return err
+		}
+	}
 	operationCall := call
 	operationCall.Input = toolspkg.ApprovalOperationInput(descriptor, call.Input)
 	// An operator call without a token already has its answer when the reach question showed this action.
@@ -191,7 +198,7 @@ func terminalApprovalPromptPolicy(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
-	classification := terminalpkg.ClassifyArgv(append([]string{input.Command}, input.Args...), nil)
+	classification := terminalpkg.ClassifyExec(input.execRequest(), nil)
 	if classification.Verdict == terminalpkg.CommandVerdictDenied {
 		return toolApprovalPromptPolicy{}, nativeCommandToolError(
 			toolspkg.ErrorCodeDenied,
