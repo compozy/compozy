@@ -1562,5 +1562,16 @@
     "Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes.": "Marked inclui as sessões silenciadas. Failures inclui attention_changed. Uma simulação prevê as contagens sem gravar.",
     "invalid_request or profile_selection_conflict": "invalid_request ou profile_selection_conflict",
     "Workspace or session not found": "Workspace ou sessão não encontrado",
-    "attention_requires_action or attention_changed": "attention_requires_action ou attention_changed"
+    "attention_requires_action or attention_changed": "attention_requires_action ou attention_changed",
+    "Acknowledgement accepted": "Confirmação aceita",
+    "Agent reach capability": "Capacidade de alcance do agente",
+    "Continuation cursor from the previous page": "Cursor de continuação da página anterior",
+    "Include all readable workspaces": "Incluir todos os projetos com permissão de leitura",
+    "Invalid range or cursor": "Intervalo ou cursor inválido",
+    "Message deliveries": "Entregas de mensagens",
+    "Page size from 1 to 500. The default is 100.": "Tamanho da página, de 1 a 500. O padrão é 100.",
+    "Reply watch identity": "Identidade da espera por resposta",
+    "Revisions after each cursor": "Revisões depois de cada cursor",
+    "Start time within the last seven days. The default is one hour ago.": "Hora inicial dentro dos últimos sete dias. O padrão é uma hora atrás.",
+    "Workspace ID or path": "ID ou caminho do projeto"
 }
