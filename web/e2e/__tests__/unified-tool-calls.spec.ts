@@ -497,7 +497,13 @@ test("E2E-004 switches languages in place across settled work and a running call
   await expect(live).toHaveCount(0);
 });
 
-async function captureDetailState(page: Page, info: TestInfo, state: string, target: Locator) {
+async function captureDetailState(
+  page: Page,
+  info: TestInfo,
+  state: string,
+  target: Locator,
+  scrollTarget: Locator = target
+) {
   const root = page.locator("html");
   for (const viewport of [
     { width: 2560, height: 1440 },
@@ -509,11 +515,12 @@ async function captureDetailState(page: Page, info: TestInfo, state: string, tar
     for (const theme of ["dark", "light"]) {
       if ((await root.getAttribute("data-theme")) !== theme) await toggle.click();
       await expect(root).toHaveAttribute("data-theme", theme);
-      await target.scrollIntoViewIfNeeded();
-      await expect(target).toBeVisible();
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
+      await scrollTarget.scrollIntoViewIfNeeded();
+      await expect(target).toBeVisible();
+      await expect(target).toBeInViewport();
       await page.screenshot({
         animations: "disabled",
         path: info.outputPath(`tool-details-${state}-${theme}-${viewport.width}.png`),
@@ -612,7 +619,9 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
   const spinner = edit.getByLabel("Loading tool details…");
   try {
     await expect(spinner).toBeVisible();
-    await captureDetailState(page, info, "loading", spinner);
+    // The spinner rotates continuously. Its enclosing body has stable bounds for scrolling.
+    const body = edit.locator('[data-slot="tool-call-row-body"]');
+    await captureDetailState(page, info, "loading", spinner, body);
   } finally {
     release();
   }
