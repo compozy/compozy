@@ -98,6 +98,11 @@ func (n *daemonNativeTools) followUpCall(
 }
 
 func nativeFollowUpResult(toolID toolspkg.ToolID, item followups.Item, err error) (toolspkg.ToolResult, error) {
+	if errors.Is(err, followups.ErrEvidenceRequired) {
+		missing := toolspkg.NewToolError("follow_up_evidence_required", toolID, followups.EvidenceRequiredMessage, err)
+		missing.HTTPStatus, missing.PublicMessage = 400, missing.Message
+		return toolspkg.ToolResult{}, missing
+	}
 	if errors.Is(err, followups.ErrForbidden) {
 		denied := toolspkg.NewToolError("person_only", toolID, "Only the operator can dismiss a follow-up.", err)
 		denied.HTTPStatus, denied.PublicMessage = 403, denied.Message

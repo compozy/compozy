@@ -36,6 +36,7 @@ type heldApprovalSummary struct {
 	SessionID   string       `json:"session_id"`
 	ToolID      tools.ToolID `json:"tool_id"`
 	Title       string       `json:"title"`
+	Subject     string       `json:"subject,omitempty"`
 	Reason      string       `json:"reason"`
 	RequestedAt time.Time    `json:"requested_at"`
 	ExpiresAt   time.Time    `json:"expires_at"`
@@ -63,14 +64,18 @@ func (n *daemonNativeTools) approvalList(
 			continue
 		}
 		var detail struct {
-			Title  string `json:"title"`
-			Reason string `json:"reason"`
+			Title   string `json:"title"`
+			Subject string `json:"subject"`
+			Reason  string `json:"reason"`
 		}
 		summary := heldApprovalSummary{
 			ApprovalID: status.ApprovalID, SessionID: status.SessionID, ToolID: status.Target.ToolID,
 			RequestedAt: status.RequestedAt, ExpiresAt: status.ExpiresAt,
 		}
 		if json.Unmarshal(status.Target.Payload, &detail) == nil {
+			if actiongate.ValidSubject(detail.Subject) {
+				summary.Subject = actiongate.RedactText(detail.Subject)
+			}
 			summary.Title = actiongate.RedactText(detail.Title)
 			summary.Reason = actiongate.RedactText(detail.Reason)
 		}

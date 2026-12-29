@@ -17,14 +17,17 @@ const (
 	stateSnoozed   = "snoozed"
 	stateDone      = "done"
 	stateDismissed = "dismissed"
+
+	EvidenceRequiredMessage = "Provide evidence to mark a follow-up as done."
 )
 
 var (
-	ErrInvalid      = errors.New("invalid follow-up")
-	ErrForbidden    = errors.New("this follow-up change requires the operator or evidence")
-	ErrConflict     = errors.New("the follow-up changed")
-	ErrNotFound     = errors.New("follow-up not found")
-	ErrQuoteMissing = errors.New("follow_up_quote_missing")
+	ErrInvalid          = errors.New("invalid follow-up")
+	ErrForbidden        = errors.New("this follow-up change requires the operator or evidence")
+	ErrEvidenceRequired = errors.Join(ErrForbidden, errors.New("follow_up_evidence_required"))
+	ErrConflict         = errors.New("the follow-up changed")
+	ErrNotFound         = errors.New("follow-up not found")
+	ErrQuoteMissing     = errors.New("follow_up_quote_missing")
 )
 
 type Item struct {
@@ -179,7 +182,10 @@ func validateChange(state string, in UpdateInput) error {
 	if state != stateOpen && state != stateSnoozed {
 		return ErrConflict
 	}
-	if in.Agent && (in.State == stateDismissed || in.State == stateDone && strings.TrimSpace(in.Evidence) == "") {
+	if in.Agent && in.State == stateDone && strings.TrimSpace(in.Evidence) == "" {
+		return ErrEvidenceRequired
+	}
+	if in.Agent && in.State == stateDismissed {
 		return ErrForbidden
 	}
 	if len(in.Evidence) > 2000 || in.DueAt != nil && in.ClearDue || in.State != stateSnoozed && in.SnoozedUntil != nil {

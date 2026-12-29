@@ -275,7 +275,9 @@ const approvalListOutputSchema = `{
 			"required":["approval_id","session_id","tool_id","expires_at"],
 			"properties":{
 				"approval_id":{"type":"string"},"session_id":{"type":"string"},
-				"tool_id":{"type":"string"},"expires_at":{"type":"string"}
+				"tool_id":{"type":"string"},"expires_at":{"type":"string"},
+				"title":{"type":"string"},"reason":{"type":"string"},
+				"subject":{"type":"string"},"requested_at":{"type":"string"}
 			}
 		}}
 	}

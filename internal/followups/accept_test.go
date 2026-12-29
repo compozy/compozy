@@ -180,8 +180,12 @@ func TestFollowUpEvidence(t *testing.T) {
 			t.Fatal(got)
 		}
 		for _, state := range []string{"dismissed", "done"} {
-			if _, err := change(i, UpdateInput{State: state, Agent: true}, now); !errors.Is(err, ErrForbidden) {
+			_, err := change(i, UpdateInput{State: state, Agent: true}, now)
+			if !errors.Is(err, ErrForbidden) {
 				t.Fatal(err)
+			}
+			if errors.Is(err, ErrEvidenceRequired) != (state == "done") {
+				t.Fatalf("change to %s: %v", state, err)
 			}
 		}
 	})

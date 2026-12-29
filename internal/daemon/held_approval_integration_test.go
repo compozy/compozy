@@ -77,7 +77,8 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 				Kind:   tools.ApprovalTargetProviderAction,
 				ToolID: "acp__edit",
 				Payload: []byte(
-					`{"kind":"edit","title":"Edit notes","reason":"Review Bearer private-note","call_id":"private-call"}`,
+					`{"kind":"edit","title":"Edit notes","reason":"Review Bearer private-note",
+					"subject":"acp__edit","call_id":"private-call"}`,
 				),
 			}
 			request.Args = []byte(`{"path":"private-target.txt"}`)
@@ -180,7 +181,7 @@ func assertHeldApprovalSummary(t *testing.T, raw []byte, id string) {
 		if item.ApprovalID != id {
 			continue
 		}
-		if item.Title != "Edit notes" || item.Reason != "Review Bearer [REDACTED]" ||
+		if item.Subject != "acp__edit" || item.Title != "Edit notes" || item.Reason != "Review Bearer [REDACTED]" ||
 			item.RequestedAt.IsZero() || !item.RequestedAt.Before(item.ExpiresAt) {
 			t.Fatal("approval list lost the redacted action description or request time")
 		}

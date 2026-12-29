@@ -126,6 +126,10 @@ func (h *BaseHandlers) followUpError(c *gin.Context, err error) {
 		h.respondError(c, http.StatusConflict, err)
 	case errors.Is(err, followups.ErrNotFound):
 		h.respondError(c, http.StatusNotFound, err)
+	case errors.Is(err, followups.ErrEvidenceRequired):
+		c.JSON(http.StatusBadRequest, contract.ErrorPayload{
+			Code: "follow_up_evidence_required", Error: followups.EvidenceRequiredMessage,
+		})
 	case errors.Is(err, followups.ErrForbidden):
 		c.JSON(
 			http.StatusForbidden,
