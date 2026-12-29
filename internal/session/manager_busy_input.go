@@ -195,6 +195,9 @@ func (m *Manager) prepareSendPrompt(
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if err := req.bindMessageSender(ctx, &opts); err != nil {
+		return sendPromptPreparation{}, nil, err
+	}
 	mode, err = prepareSendPromptOrigin(&req, opts, mode)
 	if err != nil {
 		return sendPromptPreparation{}, nil, err

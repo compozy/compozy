@@ -99,6 +99,7 @@ func (n *daemonNativeTools) sessionInputReplace(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = session.WithToolActor(ctx, scope)
 	updated, err := n.deps.Sessions.ReplacePendingInput(ctx, sessionID, entryID, session.ReplacePendingInputOpts{
 		Text: text, MessageID: messageID, IdempotencyKey: idempotencyKey,
 	})
@@ -124,7 +125,7 @@ func (n *daemonNativeTools) sessionInputCancel(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	result, err := n.deps.Sessions.CancelQueuedPrompt(ctx, sessionID, entryID)
+	result, err := n.deps.Sessions.CancelQueuedPrompt(session.WithToolActor(ctx, scope), sessionID, entryID)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -166,7 +167,7 @@ func (n *daemonNativeTools) sessionInputPromote(
 		return toolspkg.ToolResult{}, err
 	}
 	result, err := n.deps.Sessions.PromotePendingInputToSteer(
-		ctx,
+		session.WithToolActor(ctx, scope),
 		sessionID,
 		entryID,
 		session.PromotePendingInputOpts{

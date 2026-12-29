@@ -255,6 +255,7 @@ func claimSessionPromptAdmission(
 		return store.SessionPromptAdmission{}, false, err
 	}
 	admission, err := sessionPromptAdmissionFromGenerated(&created)
+	admission.ReplyRequestID = req.ReplyRequestID
 	if err == nil {
 		err = registerAdmissionReplyWatch(ctx, exec, admission)
 	}

@@ -242,6 +242,10 @@ func (n *daemonNativeTools) sendSessionPrompt(
 		return toolspkg.ToolResult{}, err
 	}
 	sessionID, message, messageID, idempotencyKey := ids.sessionID, ids.message, ids.messageID, ids.idempotencyKey
+	if remote := scope.RemoteCaller; remote != nil {
+		ctx = session.WithToolActor(ctx, scope)
+		messageID, idempotencyKey = session.RemoteMessageIDs(remote, messageID, idempotencyKey)
+	}
 	mode := session.BusyInputMode(strings.TrimSpace(input.Mode))
 	expectedTurnID := strings.TrimSpace(input.ExpectedTurnID)
 	resolved, err := n.nativeSessionPromptWorkspace(ctx, scope, req.ToolID, input)
@@ -300,7 +304,7 @@ func (n *daemonNativeTools) sendSessionPrompt(
 		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 			return toolspkg.ToolResult{}, core.NativeToolError(req.ToolID, replaced)
 		}
-		return toolspkg.ToolResult{}, err
+		return toolspkg.ToolResult{}, nativeSessionMessageError(req.ToolID, err)
 	}
 	logSessionMessageSent(ctx, origin, sessionID, messageID, mode)
 	return n.finishNativeSessionPrompt(ctx, &result, input.Wait)

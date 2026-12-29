@@ -38,6 +38,9 @@ func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryI
 	} else {
 		target = session.ID
 	}
+	if err := m.requireQueueOwner(ctx, target, queueEntryID); err != nil {
+		return SendPromptResult{}, err
+	}
 	entry, err := m.inputQueue.Cancel(ctx, target, queueEntryID)
 	if err != nil {
 		return SendPromptResult{}, err

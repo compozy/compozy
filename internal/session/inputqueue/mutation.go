@@ -104,7 +104,7 @@ func (s *Service) mutate(
 		spec.mode,
 		spec.delivery,
 		spec.targetTurnID,
-		spec.skillInvocations,
+		spec.skillInvocations, spec.admission.SenderKey,
 	); err != nil || ok {
 		return replayed, false, err
 	}
@@ -112,11 +112,15 @@ func (s *Service) mutate(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
+	origin := existing.Origin
+	if len(spec.admission.Origin) > 0 {
+		origin = spec.admission.Origin
+	}
 	attachments := append([]store.SessionInputAttachment(nil), existing.Attachments...)
 	replacement, err := s.newInsert(insertSpec{
 		sessionID:              targetSessionID,
 		text:                   spec.text,
-		origin:                 existing.Origin,
+		origin:                 origin,
 		mode:                   spec.mode,
 		delivery:               spec.delivery,
 		targetTurnID:           spec.targetTurnID,
@@ -132,6 +136,7 @@ func (s *Service) mutate(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
+	replacement.OriginSenderKey = spec.admission.SenderKey
 	replacement.ID = mutationID
 	replacement.MessageID = strings.TrimSpace(spec.messageID)
 	replacement.IdempotencyKey = strings.TrimSpace(spec.idempotencyKey)
@@ -148,6 +153,7 @@ func (s *Service) ReplayPromotion(
 	messageID string,
 	idempotencyKey string,
 	skillInvocations []commandpkg.Invocation,
+	senderKey string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	entry, found, err := s.replayMutation(
 		ctx,
@@ -159,7 +165,7 @@ func (s *Service) ReplayPromotion(
 		store.SessionInputQueueModeSteer,
 		store.SessionInputDeliveryInterruptThenPrompt,
 		targetTurnID,
-		skillInvocations,
+		skillInvocations, senderKey,
 	)
 	if err != nil || !found {
 		return entry, found, err
@@ -187,6 +193,7 @@ func (s *Service) replayMutation(
 	delivery string,
 	targetTurnID string,
 	skillInvocations []commandpkg.Invocation,
+	senderKey string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	entry, err := s.store.GetSessionInputQueueEntry(ctx, sessionID, mutationID)
 	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
@@ -195,7 +202,9 @@ func (s *Service) replayMutation(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
-	if !sameMutation(
+	wrongSender := senderKey != "" && senderKey != entry.OriginSenderKey &&
+		entry.OriginClass != store.SessionInputOriginClassHuman
+	if wrongSender || !sameMutation(
 		&entry, text, messageID, idempotencyKey, mode, delivery, targetTurnID, skillInvocations,
 	) {
 		return store.SessionInputQueueEntry{}, false, fmt.Errorf(
@@ -230,8 +239,9 @@ func sameMutation(
 	// compared: they derive from the compared text plus filesystem state, and the replayed row keeps the
 	// mentions verified when the mutation was first applied.
 	editable, promotable := entry.OriginMutationPermissions()
+	preservedID := !editable && promotable && entry.OriginClass == store.SessionInputOriginClassHuman
 	return entry.Text == store.NormalizeSessionInputText(text, entry.Origin) &&
-		(entry.MessageID == strings.TrimSpace(messageID) || !editable && promotable) &&
+		(entry.MessageID == strings.TrimSpace(messageID) || preservedID) &&
 		entry.IdempotencyKey == strings.TrimSpace(idempotencyKey) &&
 		entry.Mode == mode &&
 		entry.MatchesRequestedDelivery(delivery) &&

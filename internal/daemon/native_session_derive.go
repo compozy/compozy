@@ -71,7 +71,7 @@ func (n *daemonNativeTools) sessionContinue(
 			return toolspkg.ToolResult{}, nativeSelfTargetError(req.ToolID)
 		}
 	}
-	result, err := deriver.ContinueSession(ctx, session.ContinueSessionOpts{
+	result, err := deriver.ContinueSession(session.WithToolActor(ctx, scope), session.ContinueSessionOpts{
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,
 		ProfileID:       scope.ProfileID,
@@ -128,7 +128,7 @@ func (n *daemonNativeTools) sessionFork(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	result, err := deriver.ForkSession(ctx, session.ForkSessionOpts{
+	result, err := deriver.ForkSession(session.WithToolActor(ctx, scope), session.ForkSessionOpts{
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,
 		ProfileID:       scope.ProfileID,

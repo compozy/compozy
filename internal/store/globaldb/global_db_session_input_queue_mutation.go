@@ -167,8 +167,18 @@ func (g *SessionRepo) replacePendingSessionInput(
 		existing, getErr := getSessionInputQueueEntry(ctx, exec, target, entryID)
 		replayed, replayErr := getSessionInputQueueEntry(ctx, exec, target, replacement.ID)
 		editable, promotable := existing.OriginMutationPermissions()
+		remote := strings.HasPrefix(replacement.OriginSenderKey, "cmp:") ||
+			strings.HasPrefix(replacement.OriginSenderKey, "dev:")
+		if remote {
+			if existing.OriginSenderKey != replacement.OriginSenderKey ||
+				existing.OriginClass != store.SessionInputOriginClassAgent {
+				return store.ErrSessionInputProtected
+			}
+			editable = true
+		}
 		if replayErr == nil && (editable || promote && promotable) {
-			if !sameSessionInputMutation(&replayed, replacement) {
+			if remote && replayed.OriginSenderKey != replacement.OriginSenderKey ||
+				!sameSessionInputMutation(&replayed, replacement) {
 				return fmt.Errorf("%w: %s", store.ErrSessionInputMutationConflict, replacement.ID)
 			}
 			entry = replayed
@@ -181,7 +191,14 @@ func (g *SessionRepo) replacePendingSessionInput(
 			return getErr
 		}
 		queries := sqlcgen.New(exec)
-		if err := validateSessionInputMutation(ctx, queries, &existing, replacement.Text, promote); err != nil {
+		if err := validateSessionInputMutation(
+			ctx,
+			queries,
+			&existing,
+			replacement.Text,
+			promote,
+			editable,
+		); err != nil {
 			return err
 		}
 
@@ -224,6 +241,9 @@ func inheritReplacedSessionInput(
 	editable bool,
 ) store.SessionInputQueueInsert {
 	replacement.SessionGeneration = existing.SessionGeneration
+	if editable && replacement.OriginSenderKey != "" {
+		return replacement
+	}
 	replacement.Origin = append(json.RawMessage(nil), existing.Origin...)
 	if editable {
 		return replacement
@@ -242,8 +262,9 @@ func sameSessionInputMutation(
 	// Mentions are excluded: they derive from the compared text plus filesystem state at
 	// admission, so a replay may re-resolve differently while the stored row keeps its mentions.
 	editable, promotable := entry.OriginMutationPermissions()
+	preservedID := !editable && promotable && entry.OriginClass == store.SessionInputOriginClassHuman
 	return entry.SessionID == replacement.SessionID &&
-		(entry.MessageID == replacement.MessageID || !editable && promotable) &&
+		(entry.MessageID == replacement.MessageID || preservedID) &&
 		entry.IdempotencyKey == replacement.IdempotencyKey &&
 		entry.TargetTurnID == replacement.TargetTurnID &&
 		entry.Mode == replacement.Mode &&
@@ -283,7 +304,7 @@ func validateSessionInputMutation(
 	queries *sqlcgen.Queries,
 	existing *store.SessionInputQueueEntry,
 	text string,
-	promote bool,
+	promote, editable bool,
 ) error {
 	if existing.OwnerKind == goalPromptOwnerKind {
 		return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, existing.ID)
@@ -291,7 +312,7 @@ func validateSessionInputMutation(
 	if existing.Status != store.SessionInputQueueStatusQueued {
 		return &store.SessionInputNotQueuedError{EntryID: existing.ID, Status: existing.Status, Text: text}
 	}
-	editable, promotable := existing.OriginMutationPermissions()
+	_, promotable := existing.OriginMutationPermissions()
 	if !promotable {
 		return store.ErrSessionInputProtected
 	}

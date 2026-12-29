@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/attachments"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -124,6 +125,9 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	defer func() { m.logDeriveTiming(ctx, spec, "derive", &timing, retErr) }()
 	if err := validateDeriveSpec(spec); err != nil {
 		return DeriveResult{}, err
+	}
+	if sender := remoteSenderKey(ctx); sender != "" {
+		spec.key = remoteproto.RemoteID(sender, spec.key)
 	}
 	ctx, releaseMove, err := m.guardDeriveMove(ctx, spec)
 	if err != nil {

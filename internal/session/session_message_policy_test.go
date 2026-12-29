@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 type sessionMessageFixture struct {
@@ -397,4 +399,408 @@ func TestSessionMessageReplyAuthority(t *testing.T) {
 			}
 		})
 	}
+}
+
+// UT-008. The session ledger and queue must isolate identical session IDs on different computers.
+func TestRemoteSessionMessagePolicy(t *testing.T) {
+	t.Parallel()
+	t.Run("Should commit a direct device receipt without a public computer address", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		c := remoteMessageCaller("")
+		result := f.remoteSend(t, c, "one", BusyInputModeQueue, false)
+		if result.Events == nil {
+			t.Fatalf("expected a direct prompt, got %v", result.Status)
+		}
+		for range result.Events {
+			continue
+		}
+		if err := f.h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		item := store.SessionMessageReceiptID("msg:" + f.sender.ID + ":" + result.MessageID)
+		got, err := f.db.GetSessionMessageReceipt(t.Context(), item)
+		if err != nil || got.SenderKey != c.SenderKey() || got.SenderKind != "device" || got.SenderComputerID != "" ||
+			got.SenderComputerName != c.DisplayName ||
+			got.SenderSessionID != c.SessionID {
+			t.Fatalf("device receipt = %+v, %v", got, err)
+		}
+	})
+	t.Run("Should retain the sender across admission, replay, budget and proof", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.SessionMessagingConfig{RateLimitMessages: 1, RateLimitWindow: 10 * time.Minute}
+		f := newSessionMessageFixture(t, WithSessionMessagingConfig(cfg))
+		a, b := remoteMessageCaller("a"), remoteMessageCaller("b")
+		f.driveTurn(t, acp.PromptMeta{})
+		first := f.remoteSend(t, a, "one", BusyInputModeQueue, false)
+		other := f.remoteSend(t, b, "one", BusyInputModeQueue, false)
+		if first.MessageID == other.MessageID || first.IdempotencyKey == other.IdempotencyKey ||
+			first.QueueEntryID == other.QueueEntryID {
+			t.Fatalf("shared admission %v / %v", first, other)
+		}
+		retry := f.remoteSend(t, a, "one", BusyInputModeQueue, false)
+		if !retry.Replayed || retry.QueueEntryID != first.QueueEntryID {
+			t.Fatalf("retry = %+v", retry)
+		}
+		if _, err := f.tryRemoteSend(
+			t,
+			a,
+			"two",
+			BusyInputModeQueue,
+			false,
+		); !errors.Is(
+			err,
+			ErrSessionMessageRateLimited,
+		) {
+			t.Fatalf("budget = %v", err)
+		}
+		raw, found, err := f.db.LookupSessionPromptAdmissionByMessageID(
+			t.Context(), f.h.workspaceID, f.sender.ID, first.MessageID,
+		)
+		if err != nil || !found || raw.OriginSenderKey != a.SenderKey() || raw.HumanIngress {
+			t.Fatalf("admission = %+v, %v", raw, err)
+		}
+		for _, tc := range []struct {
+			computer, session, extra string
+			allowed                  bool
+		}{
+			{"a", a.SessionID, "", true},
+			{"a", a.SessionID, `,"mode":"steer"`, true}, {"a", a.SessionID, `,"mode":"queue"`, true},
+			{"b", a.SessionID, "", false}, {"a", "other", "", false}, {"a", a.SessionID, `,"attachments":[]`, false},
+			{"a", a.SessionID, `,"runtime":{}`, false}, {"a", a.SessionID, `,"mode":"interrupt"`, false},
+			{"a", a.SessionID, `,"mode":null`, false},
+			{"a", a.SessionID, `,"wait":false`, false}, {"a", a.SessionID, `,"workspace":"other"`, false},
+		} {
+			input := fmt.Sprintf(
+				`{"session_id":%q,"message":"ok","message_id":"m","idempotency_key":"k","in_reply_to":%q%s}`,
+				tc.session,
+				first.MessageID,
+				tc.extra,
+			)
+			ok, err := f.h.manager.CanReplyToRemoteSession(t.Context(), f.sender.ID, tc.computer, []byte(input))
+			if err != nil || ok != tc.allowed {
+				t.Fatalf("proof for %+v = %v, %v", tc, ok, err)
+			}
+		}
+		if ok, err := f.h.manager.CanReplyToSession(
+			t.Context(),
+			f.sender.ID,
+			a.SessionID,
+			first.MessageID,
+		); err != nil ||
+			ok {
+			t.Fatalf("local proof = %v, %v", ok, err)
+		}
+	})
+	t.Run("Should pass the verified watch identity only to the admission transaction", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		c := remoteMessageCaller("studio")
+		c.ReplyRequestID = "private-request"
+		c.Hop = 3
+		ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
+		origin, err := RemoteMessageOrigin(&c, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, key := RemoteMessageIDs(&c, "message", "key")
+		prep, _, err := f.h.manager.preparePromptIngress(ctx, f.sender.ID, SendPromptOpts{
+			Origin: origin, Message: "report", MessageID: id, IdempotencyKey: key, NotifyOnComplete: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := f.h.manager.newPromptAdmissionRequest(
+			f.h.workspaceID, prep.request, store.SessionPromptOperationPrompt, prep.mode,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frozen, err := decodePromptOrigin(req.Origin)
+		if err != nil || !frozen.IsSessionMessage() || frozen.Hop != 4 ||
+			frozen.ReplyWatchID != store.ReplyWatchID(f.sender.ID, id) ||
+			req.OriginSenderKey != c.SenderKey() || req.ReplyRequestID != c.ReplyRequestID ||
+			!req.RemoteVerifiedAt.Equal(c.VerifiedAt) ||
+			strings.Contains(
+				string(req.Origin),
+				c.ReplyRequestID,
+			) || strings.Contains(string(req.Origin), c.SenderKey()) {
+			t.Fatalf("watch origin = %+v, %v", frozen, err)
+		}
+	})
+	t.Run("Should refuse a new admission after the verification window", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		f.driveTurn(t, acp.PromptMeta{})
+		c := remoteMessageCaller("a")
+		c.VerifiedAt = time.Now().Add(-3 * time.Minute)
+		if _, err := f.tryRemoteSend(
+			t,
+			c,
+			"late",
+			BusyInputModeQueue,
+			false,
+		); !errors.Is(
+			err,
+			context.DeadlineExceeded,
+		) {
+			t.Fatalf("late admission = %v", err)
+		}
+	})
+	t.Run("Should stop forwarding at hop eight and address only the proved sender", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		c := remoteMessageCaller("a")
+		c.Hop = 7
+		c.SessionID = f.peer.ID
+		origin, err := RemoteMessageOrigin(&c, "", false)
+		if err != nil || origin.Hop != 8 {
+			t.Fatalf("origin = %+v, %v", origin, err)
+		}
+		f.driveTurn(t, acp.PromptMeta{Origin: origin})
+		if _, err := f.send(t, f.peer, ""); !errors.Is(err, ErrSessionMessageHopLimit) {
+			t.Fatalf("local alias = %v", err)
+		}
+		for computer, want := range map[string]int{"a": 7, "b": 8} {
+			got, err := f.h.manager.RemoteMessageBaseHop(t.Context(), f.sender.ID, computer, c.SessionID, "")
+			if err != nil || got != want {
+				t.Fatalf("base hop for %s = %d, %v", computer, got, err)
+			}
+		}
+		c.Hop = 8
+		if _, err := RemoteMessageOrigin(&c, "", false); !errors.Is(err, ErrSessionMessageHopLimit) {
+			t.Fatalf("hop nine = %v", err)
+		}
+	})
+	t.Run("Should keep a slash command as text and show only a proved address", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		for _, computer := range []string{"a", ""} {
+			c := remoteMessageCaller(computer)
+			ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
+			origin, err := RemoteMessageOrigin(&c, "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, key := RemoteMessageIDs(&c, "one", "retry")
+			prep, result, err := f.h.manager.preparePromptIngress(ctx, f.sender.ID, SendPromptOpts{
+				Origin: origin, Message: "/goal stop",
+				Mode: BusyInputModeInterrupt, MessageID: id, IdempotencyKey: key,
+			})
+			if err != nil || result != nil || prep.mode != BusyInputModeSteer || prep.request.humanIngress ||
+				prep.request.authoredMessage != "/goal stop" || len(prep.request.skillInvocations) > 0 {
+				t.Fatalf("ingress mode %q, result %+v, error %v", prep.mode, result, err)
+			}
+			header := promptOriginMessage(originWithMessageID(origin, id), prep.request.authoredMessage)
+			if !strings.Contains(header, c.DisplayName) || !strings.Contains(header, id) ||
+				strings.Contains(header, c.DeviceID) ||
+				strings.Contains(header, "in_reply_to") != (computer != "") ||
+				strings.Contains(header, "direct reply is not possible") != (computer == "") {
+				t.Fatalf("header = %s", header)
+			}
+			continuation, err := f.h.manager.prepareInteractionContinuation(ctx, store.PendingInteraction{
+				SessionID: f.sender.ID, Title: "Continue?",
+			}, "yes")
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored, err := decodePromptOrigin(continuation.Origin)
+			if err != nil || !restored.IsSessionMessage() || restored.ComputerID != computer || restored.Hop != 1 ||
+				continuation.MessageID == "" || continuation.OriginSenderKey != c.SenderKey() || strings.Contains(string(continuation.Origin), c.DeviceID) {
+				t.Fatalf("answer origin = %+v, %v", restored, err)
+			}
+		}
+	})
+}
+
+func remoteMessageCaller(computer string) toolspkg.RemoteCaller {
+	return toolspkg.RemoteCaller{
+		ComputerID: computer, DeviceID: "private-device", DisplayName: "Studio", SessionID: "same-session",
+		AgentName: "worker", Title: "Build", ProfileID: "profile", VerifiedAt: time.Now(),
+	}
+}
+
+func (f sessionMessageFixture) tryRemoteSend(
+	t *testing.T, c toolspkg.RemoteCaller, id string, mode BusyInputMode, supersede bool,
+) (SendPromptResult, error) {
+	t.Helper()
+	ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
+	origin, err := RemoteMessageOrigin(&c, "", false)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	messageID, key := RemoteMessageIDs(&c, id, "retry-"+id)
+	return f.h.manager.SendPrompt(ctx, f.sender.ID, SendPromptOpts{
+		Origin: origin, Message: "text " + id, MessageID: messageID, IdempotencyKey: key,
+		Mode: mode, Supersede: supersede,
+	})
+}
+
+func (f sessionMessageFixture) remoteSend(
+	t *testing.T, c toolspkg.RemoteCaller, id string, mode BusyInputMode, supersede bool,
+) SendPromptResult {
+	t.Helper()
+	result, err := f.tryRemoteSend(t, c, id, mode, supersede)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestRemoteSessionQueueOwnership(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep separate steer slots and supersede only the same sender", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		f.driveTurn(t, acp.PromptMeta{})
+		a, b := remoteMessageCaller("a"), remoteMessageCaller("b")
+		first := f.remoteSend(t, a, "one", BusyInputModeQueue, false)
+		other := f.remoteSend(t, b, "one", BusyInputModeQueue, false)
+		latest := f.remoteSend(t, a, "two", BusyInputModeQueue, true)
+		if latest.CanceledQueuedEntries != 1 {
+			t.Fatalf("superseded %d entries", latest.CanceledQueuedEntries)
+		}
+		for id, want := range map[string]string{
+			first.QueueEntryID: store.SessionInputQueueStatusCanceled,
+			other.QueueEntryID: store.SessionInputQueueStatusQueued,
+		} {
+			entry, err := f.db.GetSessionInputQueueEntry(t.Context(), f.sender.ID, id)
+			if err != nil || entry.Status != want {
+				t.Fatalf("entry %s = %s, %v", id, entry.Status, err)
+			}
+		}
+		for _, c := range []toolspkg.RemoteCaller{a, b} {
+			// Stop at reservation. A provider without injection converts a delivered steer to a queue entry.
+			ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
+			origin, err := RemoteMessageOrigin(&c, "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, key := RemoteMessageIDs(&c, "steer", "steer")
+			prep, _, err := f.h.manager.preparePromptIngress(ctx, f.sender.ID, SendPromptOpts{
+				Message: "steer", MessageID: id, IdempotencyKey: key, Origin: origin, Mode: BusyInputModeInterrupt,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, err := f.h.manager.newPromptAdmissionRequest(
+				f.h.workspaceID, prep.request, store.SessionPromptOperationPrompt, prep.mode,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, entry, created, err := f.h.manager.inputQueue.StageAdmittedSteer(
+				ctx, req, f.sender.CurrentTurnID(), first.QueueGeneration, false,
+			)
+			if err != nil || !created || entry.OriginSenderKey != c.SenderKey() ||
+				entry.Mode != store.SessionInputQueueModeSteer {
+				t.Fatalf("steer = %+v, %v", entry, err)
+			}
+		}
+	})
+	t.Run("Should preserve agent attribution on replace and promote", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		f.driveTurn(t, acp.PromptMeta{})
+		c := remoteMessageCaller("a")
+		ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &c})
+		original := f.remoteSend(t, c, "one", BusyInputModeQueue, false)
+		replaced, err := f.h.manager.ReplacePendingInput(
+			ctx,
+			f.sender.ID,
+			original.QueueEntryID,
+			ReplacePendingInputOpts{
+				Text: "edit", MessageID: "edit", IdempotencyKey: "edit",
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		promoted, err := f.h.manager.PromotePendingInputToSteer(ctx, f.sender.ID, replaced.ID, PromotePendingInputOpts{
+			Text: "priority", MessageID: "priority", IdempotencyKey: "priority",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{replaced.ID, promoted.QueueEntryID} {
+			entry, err := f.db.GetSessionInputQueueEntry(t.Context(), f.sender.ID, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			origin, err := decodePromptOrigin(entry.Origin)
+			if err != nil || !origin.IsSessionMessage() || origin.ComputerID != c.ComputerID ||
+				entry.OriginSenderKey != c.SenderKey() || entry.OriginClass != store.SessionInputOriginClassAgent ||
+				entry.HumanIngress {
+				t.Fatalf("mutation = %+v, %v", entry, err)
+			}
+		}
+	})
+	t.Run("Should keep operator and peer entries dispatchable after a remote clear", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		m := f.h.manager
+		a, b := remoteMessageCaller("a"), remoteMessageCaller("b")
+		ctx := WithToolActor(t.Context(), toolspkg.Scope{Operator: true, RemoteCaller: &a})
+		var kept []string
+		var receiptID string
+		f.runTurn(t, "busy", acp.PromptMeta{}, func() {
+			own := f.remoteSend(t, a, "one", BusyInputModeQueue, false)
+			other := f.remoteSend(t, b, "one", BusyInputModeQueue, false)
+			operator, err := m.SendPrompt(t.Context(), f.sender.ID, SendPromptOpts{
+				Message: "operator",
+				Mode:    BusyInputModeQueue,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			receiptID = store.SessionMessageReceiptID("msg:" + f.sender.ID + ":" + other.MessageID)
+			kept = []string{operator.QueueEntryID, other.QueueEntryID}
+			for _, id := range kept {
+				if _, err := m.CancelQueuedPrompt(
+					ctx,
+					f.sender.ID,
+					id,
+				); !errors.Is(
+					err,
+					store.ErrSessionInputProtected,
+				) {
+					t.Fatalf("cancel = %v", err)
+				}
+				if _, err := m.ReplacePendingInput(ctx, f.sender.ID, id, ReplacePendingInputOpts{
+					Text: "edit", MessageID: "edit", IdempotencyKey: "edit",
+				}); !errors.Is(err, store.ErrSessionInputProtected) {
+					t.Fatalf("replace = %v", err)
+				}
+				if _, err := m.PromotePendingInputToSteer(ctx, f.sender.ID, id, PromotePendingInputOpts{
+					Text: "edit", MessageID: "edit", IdempotencyKey: "edit",
+				}); !errors.Is(err, store.ErrSessionInputProtected) {
+					t.Fatalf("promote = %v", err)
+				}
+			}
+			result, err := m.ClearPendingInputs(
+				ctx,
+				f.sender.ID,
+				PromptCaller{Kind: "agent", ID: a.AgentName, Source: "test"},
+			)
+			if err != nil || result.ClearedCount != 1 || result.QueueGeneration != own.QueueGeneration ||
+				len(result.Inputs) != 1 || result.Inputs[0].ID != own.QueueEntryID {
+				t.Fatalf("clear = %+v, %v", result, err)
+			}
+		})
+		m.startNextQueuedInputPrompt(f.sender.ID)
+		waitForCondition(t, "preserved inputs sent", func() bool {
+			for _, id := range kept {
+				entry, err := f.db.GetSessionInputQueueEntry(t.Context(), f.sender.ID, id)
+				if err != nil || entry.Status != store.SessionInputQueueStatusSent {
+					return false
+				}
+			}
+			return true
+		})
+		got, err := f.db.GetSessionMessageReceipt(t.Context(), receiptID)
+		if err != nil || got.SenderKey != b.SenderKey() || got.SenderKind != "computer" ||
+			got.SenderComputerID != b.ComputerID || got.SenderSessionID != b.SessionID {
+			t.Fatalf("queue receipt = %+v, %v", got, err)
+		}
+	})
 }

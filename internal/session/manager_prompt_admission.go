@@ -29,6 +29,10 @@ func (m *Manager) submitAdmittedSteerCommand(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	sender := promptBudgetSender(req)
+	if sender != "" {
+		defer m.lockMessageBudget(workspaceID, session.ID, sender)()
+	}
 	unlock := m.lockPromptAdmission(workspaceID, session.ID, admissionReq.IdempotencyKey)
 	defer unlock()
 	replayed, found, err := m.replayPromptAdmission(ctx, admissionReq)
@@ -39,6 +43,11 @@ func (m *Manager) submitAdmittedSteerCommand(
 		return *replayed, nil
 	}
 	if !found {
+		if sender != "" {
+			if err := m.checkSessionMessageBudget(ctx, sender, session.ID); err != nil {
+				return SendPromptResult{}, err
+			}
+		}
 		if err := m.canonicalizeAdmissionPromptAttachments(
 			ctx,
 			workspaceID,
@@ -131,8 +140,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	req := preparation.request
 	sender := promptBudgetSender(req)
 	if sender != "" {
-		budgetKey := strings.Join([]string{"", "sender", target.workspaceID, req.target, sender}, "\x00")
-		defer m.lockPromptKey(budgetKey)()
+		defer m.lockMessageBudget(target.workspaceID, req.target, sender)()
 	}
 	unlock := m.lockPromptAdmission(target.workspaceID, preparation.request.target, admissionReq.IdempotencyKey)
 	defer unlock()
@@ -168,9 +176,16 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	return m.dispatchAdmittedPrompt(ctx, &target, preparation, admissionReq, queuedInstance)
 }
 
+func (m *Manager) lockMessageBudget(workspaceID, target, sender string) func() {
+	return m.lockPromptKey(strings.Join([]string{"", "sender", workspaceID, target, sender}, "\x00"))
+}
+
 func promptBudgetSender(req promptRequest) string {
 	if req.meta.Synthetic != nil {
 		return ""
+	}
+	if req.remoteSenderKey != "" {
+		return req.remoteSenderKey
 	}
 	return req.meta.Origin.DeliverySessionID()
 }

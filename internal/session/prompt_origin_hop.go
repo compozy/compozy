@@ -48,7 +48,7 @@ func (h *turnHopState) raiseFloor(hop int) {
 
 func (h *turnHopState) recordMeta(meta acp.PromptMeta) {
 	if meta.Origin != nil && meta.Origin.Hop > 0 {
-		h.recordSenderHop(meta.Origin.DeliverySessionID(), meta.Origin.Hop)
+		h.recordSenderHop(originAddress(meta.Origin), meta.Origin.Hop)
 	}
 	if meta.Synthetic != nil && meta.Synthetic.Kind == acp.PromptSyntheticKindSessionReply && meta.Synthetic.Hop > 0 {
 		h.recordSenderHop(meta.Synthetic.ChildSessionID, meta.Synthetic.Hop)

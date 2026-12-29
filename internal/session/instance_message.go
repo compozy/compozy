@@ -43,6 +43,21 @@ func (m *Manager) enqueueNamedInstancePrompt(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	if sender := promptBudgetSender(req); sender != "" {
+		defer m.lockMessageBudget(target.WorkspaceID, req.target, sender)()
+		replay, found, err := m.replayPromptAdmission(ctx, admission)
+		if err != nil {
+			return SendPromptResult{}, err
+		}
+		if replay != nil {
+			return *replay, nil
+		}
+		if !found {
+			if err := m.checkSessionMessageBudget(ctx, sender, req.target); err != nil {
+				return SendPromptResult{}, err
+			}
+		}
+	}
 	admission.InstanceTarget = &target
 	admission.Mode = string(BusyInputModeQueue)
 	if err := m.canonicalizeAdmissionPromptAttachments(

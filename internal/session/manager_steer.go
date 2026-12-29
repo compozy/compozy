@@ -380,7 +380,8 @@ func (m *Manager) injectedSteerInputRequest(
 	if err != nil {
 		return promptRequest{}, err
 	}
-	meta, turnSource := acp.PromptMeta{TurnSource: acp.PromptTurnSourceUser, Origin: origin}, TurnSourceUser
+	meta := acp.PromptMeta{TurnSource: acp.PromptTurnSourceUser, Origin: originWithMessageID(origin, entry.MessageID)}
+	turnSource := TurnSourceUser
 	if entry.SyntheticPrompt != nil {
 		// A promoted wake stays a daemon wake in the transcript instead of reading as operator input.
 		synthetic, err := syntheticPromptMeta(entry.SyntheticPrompt)

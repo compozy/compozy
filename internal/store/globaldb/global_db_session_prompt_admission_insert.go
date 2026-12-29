@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
@@ -16,6 +17,10 @@ func insertPromptAdmissionClaim(
 	queries *sqlcgen.Queries,
 	req *store.SessionPromptAdmissionRequest,
 ) error {
+	// Check inside the write transaction, after any wait for the writer lock.
+	if !req.RemoteVerifiedAt.IsZero() && time.Since(req.RemoteVerifiedAt) > 2*time.Minute {
+		return fmt.Errorf("%w: remote prompt verification expired", context.DeadlineExceeded)
+	}
 	nowRaw := store.FormatTimestamp(req.Now)
 	skillInvocations := append([]commandpkg.Invocation{}, req.SkillInvocations...)
 	skillInvocationsJSON, err := json.Marshal(skillInvocations)

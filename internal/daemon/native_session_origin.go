@@ -22,7 +22,14 @@ func (n *daemonNativeTools) sessionPromptOrigin(
 	target string,
 	input sessionPromptInput,
 ) (*acp.PromptOriginMeta, error) {
-	if scope.Operator || strings.TrimSpace(scope.SessionID) == "" {
+	if remote := scope.RemoteCaller; remote != nil {
+		origin, err := session.RemoteMessageOrigin(remote, input.InReplyTo, input.NotifyOnComplete)
+		if err != nil {
+			return nil, nativeSessionMessageError(toolID, err)
+		}
+		return origin, nil
+	}
+	if scope.HumanOperator() || strings.TrimSpace(scope.SessionID) == "" {
 		if input.NotifyOnComplete {
 			return nil, toolspkg.NewToolError(
 				toolspkg.ErrorCodeInvalidRequest,
@@ -86,7 +93,9 @@ func nativeSessionMessageError(toolID toolspkg.ToolID, err error) error {
 
 func nativeSessionPromptCaller(scope toolspkg.Scope, toolID toolspkg.ToolID) session.PromptCaller {
 	kind, id := "agent", firstNonEmpty(scope.AgentName, scope.SessionID)
-	if nativeHumanOperator(scope) {
+	if remote := scope.RemoteCaller; remote != nil {
+		id = firstNonEmpty(remote.AgentName, remote.SessionID)
+	} else if nativeHumanOperator(scope) {
 		kind, id = "human", nativeOperatorActor
 	}
 	return session.PromptCaller{Kind: kind, ID: id, Source: toolID.String()}
@@ -135,7 +144,7 @@ func (n *daemonNativeTools) sessionPromptReplayOrigin(
 	workspaceID, target, messageID, idempotencyKey, inReplyTo string,
 	refusal error,
 ) (*acp.PromptOriginMeta, error) {
-	if scope.Operator || strings.TrimSpace(scope.SessionID) == "" {
+	if scope.HumanOperator() || scope.SenderKey() == "" {
 		return nil, refusal
 	}
 	reader, ok := n.deps.Sessions.(nativeSessionReplayReader)
@@ -146,7 +155,11 @@ func (n *daemonNativeTools) sessionPromptReplayOrigin(
 	if err != nil {
 		return nil, err
 	}
-	if !found || (origin != nil && origin.SessionID != scope.SessionID) {
+	if !found || (scope.RemoteCaller != nil && !origin.IsSessionMessage()) {
+		return nil, refusal
+	}
+	if scope.RemoteCaller == nil && origin != nil &&
+		(origin.SessionID != scope.SessionID || origin.ComputerName != "") {
 		return nil, refusal
 	}
 	if origin != nil {

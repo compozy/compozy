@@ -22,13 +22,9 @@ func (n *daemonNativeTools) sessionInputsClear(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	actorKind, actorID := "agent", firstNonEmpty(scope.AgentName, scope.SessionID)
-	if scope.Operator {
-		actorKind, actorID = "human", nativeOperatorActor
-	}
-	result, err := n.deps.Sessions.ClearPendingInputs(ctx, sessionID, session.PromptCaller{
-		Kind: actorKind, ID: actorID, Source: req.ToolID.String(),
-	})
+	result, err := n.deps.Sessions.ClearPendingInputs(
+		session.WithToolActor(ctx, scope), sessionID, nativeSessionPromptCaller(scope, req.ToolID),
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}

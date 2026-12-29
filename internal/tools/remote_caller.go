@@ -2,12 +2,14 @@ package tools
 
 import (
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 // RemoteCaller identifies the verified source of a tool call. Only a proved computer has a ComputerID.
 type RemoteCaller struct {
+	VerifiedAt                              time.Time `json:"-"`
 	Kind, ComputerID, DeviceID, DisplayName string
 	SessionID, WorkspaceID, ProfileID       string
 	AgentName, Title, TurnID, ToolCallID    string

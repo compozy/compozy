@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	commandpkg "github.com/compozy/compozy/internal/command"
@@ -14,6 +15,9 @@ import (
 )
 
 type promptRequest struct {
+	remoteSenderKey          string
+	replyRequestID           string
+	remoteVerifiedAt         time.Time
 	extensionReplayBinding   *string
 	delivery                 PromptDelivery
 	turnID                   string

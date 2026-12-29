@@ -67,6 +67,16 @@ func (m *Manager) prepareDerive(
 	profileID := deriveChildProfileID(spec.childProfileID(), meta)
 	now := m.now().UTC()
 	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
+	if firstPrompt.AdmissionKey != "" {
+		firstPrompt.Origin, err = m.interactionAnswerOrigin(ctx)
+		if err != nil {
+			return preparedDerive{}, err
+		}
+		if remote := ActingRemoteCaller(ctx); remote != nil {
+			firstPrompt.OriginSenderKey = remote.SenderKey()
+			firstPrompt.RemoteVerifiedAt = remote.VerifiedAt
+		}
+	}
 	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
 	switch {
 	case snapshot.sealedMove != nil:

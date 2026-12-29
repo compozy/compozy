@@ -75,6 +75,7 @@ type SessionPromptAdmissionResult struct {
 
 // SessionPromptAdmission is the durable command receipt for one external prompt or steer request.
 type SessionPromptAdmission struct {
+	ReplyRequestID     string `json:"-"`
 	OriginSenderKey    string `json:"-"`
 	ID                 string
 	WorkspaceID        string
@@ -110,8 +111,10 @@ type SessionPromptAdmission struct {
 
 // SessionPromptAdmissionRequest carries immutable command identity and request material.
 type SessionPromptAdmissionRequest struct {
-	OriginSenderKey string `json:"-"`
-	ToolGrantPlan   PromptToolGrantPlan
+	ReplyRequestID   string    `json:"-"`
+	RemoteVerifiedAt time.Time `json:"-"`
+	OriginSenderKey  string    `json:"-"`
+	ToolGrantPlan    PromptToolGrantPlan
 	// InstanceTarget fences a named send against the current main inside admission.
 	InstanceTarget *InstancePromptTarget
 	// HumanSpawnOrigin inherits dispatch class only, never human permission or mention authority.

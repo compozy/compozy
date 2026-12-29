@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -99,21 +98,19 @@ func resolvedByFromContext(ctx context.Context, fallback string) string {
 // provenance for a child it spawns. Only an operator answer, with no acting session, stays human input.
 func (m *Manager) interactionAnswerOrigin(ctx context.Context) (json.RawMessage, error) {
 	if remote := ActingRemoteCaller(ctx); remote != nil {
-		return encodePromptOrigin(&acp.PromptOriginMeta{
-			Kind: acp.PromptOriginKindSession, SessionID: remote.SessionID, WorkspaceID: remote.WorkspaceID,
-			AgentName: remote.AgentName, Hop: remote.Hop + 1,
-		})
+		origin, err := RemoteMessageOrigin(remote, "", false)
+		if err != nil {
+			return nil, err
+		}
+		return encodePromptOrigin(origin)
 	}
 	actorID := actingSessionID(ctx)
 	if actorID == "" {
 		return nil, nil
 	}
-	actor, err := m.Status(ctx, actorID)
+	origin, err := m.localActionOrigin(ctx, actorID)
 	if err != nil {
 		return nil, err
 	}
-	return encodePromptOrigin(&acp.PromptOriginMeta{
-		Kind: acp.PromptOriginKindSession, SessionID: actor.ID, WorkspaceID: actor.WorkspaceID,
-		AgentName: actor.AgentName, Hop: 1,
-	})
+	return encodePromptOrigin(origin)
 }

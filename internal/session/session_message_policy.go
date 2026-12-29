@@ -149,7 +149,7 @@ func (m *Manager) repliesToTargetMessage(
 	if err != nil {
 		return false, err
 	}
-	return origin != nil && origin.SessionID == target, nil
+	return origin.IsSessionMessage() && admission.OriginSenderKey == target && originAddress(origin) == target, nil
 }
 
 func (m *Manager) messagingConfig() compozyconfig.SessionMessagingConfig {
@@ -180,6 +180,11 @@ func (m *Manager) messageOriginBaseHop(
 	hop := turn.hop
 	for turnSenderID, senderHop := range turn.senderHops {
 		if senderHop <= hop {
+			continue
+		}
+		// A remote sender cannot be a local subordinate, even if the session IDs match.
+		if strings.HasPrefix(turnSenderID, "cmp:") {
+			hop = max(hop, senderHop)
 			continue
 		}
 		var turnSenderInfo *Info
@@ -260,7 +265,7 @@ func (m *Manager) checkSessionMessageBudgetForTarget(
 	}
 	m.logger.WarnContext(
 		ctx, "session.message.rejected", "reason", "rate_limited",
-		"sender_session_id", sender, "target_session_id", target, "count", window.Count,
+		"target_session_id", target, "count", window.Count,
 	)
 	return &MessageRateLimitError{
 		TargetSessionID: target, Limit: cfg.RateLimitMessages, Window: cfg.RateLimitWindow, RetryAfter: retryAfter,

@@ -66,7 +66,7 @@ func (n *daemonNativeTools) sessionSideOpen(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	result, err := manager.OpenSide(
-		ctx,
+		session.WithToolActor(ctx, scope),
 		session.OpenSideOpts{
 			SourceSessionID: strings.TrimSpace(input.SessionID),
 			WorkspaceID:     workspaceID,

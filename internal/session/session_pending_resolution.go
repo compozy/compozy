@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -422,6 +423,10 @@ func (m *Manager) prepareInteractionContinuation(
 	})
 	if err != nil {
 		return nil, err
+	}
+	if key := remoteSenderKey(ctx); key != "" {
+		insert.OriginSenderKey = key
+		insert.MessageID = remoteproto.RemoteID(key, insert.ID)
 	}
 	if insert.Origin, err = m.interactionAnswerOrigin(ctx); err != nil {
 		return nil, err

@@ -43,20 +43,26 @@ func (g *SessionRepo) ClearSessionInputs(
 			return store.ErrSessionInputQueueChanged
 		}
 		now := store.FormatTimestamp(req.Now)
-		affected, err := queries.AdvanceSessionInputGeneration(ctx, sqlcgen.AdvanceSessionInputGenerationParams{
-			ID: req.SessionID, UpdatedAt: now,
-		})
-		if err != nil {
-			return err
-		}
-		if affected != 1 {
-			return fmt.Errorf("%w: %s", store.ErrSessionNotFound, req.SessionID)
+		if req.OnlySenderKey == "" {
+			affected, err := queries.AdvanceSessionInputGeneration(ctx, sqlcgen.AdvanceSessionInputGenerationParams{
+				ID: req.SessionID, UpdatedAt: now,
+			})
+			if err != nil {
+				return err
+			}
+			if affected != 1 {
+				return fmt.Errorf("%w: %s", store.ErrSessionNotFound, req.SessionID)
+			}
 		}
 		result.Generation, err = queries.GetSessionInputGeneration(ctx, req.SessionID)
 		if err != nil {
 			return err
 		}
 		for index := range rows {
+			if req.OnlySenderKey != "" && (rows[index].OriginSenderKey != req.OnlySenderKey ||
+				rows[index].OriginClass != store.SessionInputOriginClassAgent) {
+				continue
+			}
 			entry, err := sessionInputQueueFromGenerated(&rows[index])
 			if err != nil {
 				return err
@@ -70,6 +76,9 @@ func (g *SessionRepo) ClearSessionInputs(
 				entry.SessionGeneration = result.Generation
 			}
 			result.Inputs = append(result.Inputs, entry)
+		}
+		if req.OnlySenderKey != "" {
+			return nil
 		}
 		return queries.RebasePreservedSessionInputs(ctx, sqlcgen.RebasePreservedSessionInputsParams{
 			SessionID: req.SessionID, Generation: result.Generation, PreviousGeneration: result.Generation - 1,

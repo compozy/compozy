@@ -125,7 +125,12 @@ func (m *Manager) sendDeriveFirstMessage(ctx context.Context, spec deriveSpec, c
 	})
 	deliveryCtx, cancelDelivery := context.WithCancel(ctx)
 	defer cancelDelivery()
+	var first *store.SessionFirstPrompt
+	if meta.Derivation != nil {
+		first = &meta.Derivation.FirstPrompt
+	}
 	_, err = m.SendPrompt(ctx, childID, SendPromptOpts{
+		firstPrompt:     first,
 		Message:         spec.message,
 		Attachments:     attachmentMetaFromStore(spec.firstAttachments),
 		MessageID:       deriveFirstMessageID(spec.workspaceID, spec.key),

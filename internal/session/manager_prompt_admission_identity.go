@@ -131,6 +131,9 @@ func (m *Manager) newPromptAdmissionRequest(
 		toolGrantPlan = *req.toolGrantPlan
 	}
 	return store.SessionPromptAdmissionRequest{
+		OriginSenderKey:          req.remoteSenderKey,
+		ReplyRequestID:           req.replyRequestID,
+		RemoteVerifiedAt:         req.remoteVerifiedAt,
 		HumanSpawnOrigin:         req.humanSpawnOrigin,
 		ToolGrantPlan:            toolGrantPlan,
 		ID:                       admissionID,
@@ -220,7 +223,11 @@ func promptAdmissionFingerprintVersion(
 				req.meta.Origin.InvocationSessionID,
 			)
 		case req.meta.Origin.IsSessionMessage():
-			canonical.Actor = req.meta.Origin.Kind + ":" + req.meta.Origin.SessionID
+			sender := req.remoteSenderKey
+			if sender == "" {
+				sender = req.meta.Origin.SessionID
+			}
+			canonical.Actor = req.meta.Origin.Kind + ":" + sender
 		default:
 			canonical.Actor = "operator"
 		}
@@ -266,7 +273,7 @@ func bindPromptAdmissionRequest(req promptRequest, admission store.SessionPrompt
 	if err != nil {
 		return req, err
 	}
-	req.meta.Origin = origin
+	req.meta.Origin = originWithMessageID(origin, admission.MessageID)
 	req.turnID = admission.TurnID
 	req.eventID = admission.EventID
 	req.messageID = admission.MessageID

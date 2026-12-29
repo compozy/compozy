@@ -15,6 +15,20 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: steer prompt context is required")
 	}
+	var sender SendPromptOpts
+	if remote := ActingRemoteCaller(ctx); remote != nil {
+		origin, err := RemoteMessageOrigin(remote, "", false)
+		if err != nil {
+			return SendPromptResult{}, err
+		}
+		if strings.TrimSpace(opts.MessageID) == "" || strings.TrimSpace(opts.IdempotencyKey) == "" {
+			return SendPromptResult{}, errors.New("session: a remote steer requires both message identifiers")
+		}
+		sender.Origin = origin
+		opts.MessageID, opts.IdempotencyKey = RemoteMessageIDs(remote, opts.MessageID, opts.IdempotencyKey)
+		opts.AllowCommands = false
+		opts.Caller = PromptCaller{Kind: "agent", ID: remote.SessionID, Source: "steer"}
+	}
 	operation := moveWrite
 	if humanPromptCaller(opts.Caller) && !opts.Caller.AppIngress {
 		operation = moveHumanPrompt
@@ -33,6 +47,10 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	if err := req.bindMessageSender(ctx, &sender); err != nil {
+		return SendPromptResult{}, err
+	}
+	req.meta.Origin = sender.Origin
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
