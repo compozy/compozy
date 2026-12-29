@@ -74,7 +74,7 @@ func validToolImageFile(data []byte, mediaType string) bool {
 	case attachments.MIMEImageJPEG:
 		return bytes.HasSuffix(data, []byte{0xff, 0xd9})
 	case attachments.MIMEImageWebP:
-		return len(data) >= 12 && uint64(binary.LittleEndian.Uint32(data[4:8])) == uint64(len(data)-8)
+		return len(data) >= 12 && int64(binary.LittleEndian.Uint32(data[4:8])) == int64(len(data))-8
 	default:
 		return false
 	}

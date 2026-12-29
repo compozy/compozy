@@ -27,13 +27,7 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 		return false
 	}
 
-	// Preserve advertised commands before stop can detach their source.
-	if native, ok := proc.native.(*acp.AgentProcess); ok && native != nil && native.AbortAsyncResume(event.TurnID) {
-		if err := m.applyLatestAdvertisedCommands(session, proc); err != nil {
-			m.sessionLogger(session).Error("session: apply advertised commands failed", "error", err)
-		}
-	}
-
+	m.preserveCommandsBeforeFatalStop(session, proc, event.TurnID)
 	summary := firstTrimmedNonEmpty(
 		failureSummary(event.Failure, event.Error),
 		strings.TrimSpace(event.Error),
@@ -85,6 +79,17 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 	session.setStopCause(fatalPromptStopCause(event.Failure))
 	fatal.ownFinalization(errors.Join(typedFailure, waitErr))
 	return true
+}
+
+// Preserve advertised commands before stop can detach their source.
+func (m *Manager) preserveCommandsBeforeFatalStop(session *Session, proc *AgentProcess, turnID string) {
+	native, ok := proc.native.(*acp.AgentProcess)
+	if !ok || native == nil || !native.AbortAsyncResume(turnID) {
+		return
+	}
+	if err := m.applyLatestAdvertisedCommands(session, proc); err != nil {
+		m.sessionLogger(session).Error("session: apply advertised commands failed", "error", err)
+	}
 }
 
 func (m *Manager) logFatalPromptBarrierFailure(
