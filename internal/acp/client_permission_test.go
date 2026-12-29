@@ -1140,71 +1140,75 @@ func TestPermissionRuleDecisions(t *testing.T) {
 	t.Run("Should use the same tool identity for a permission and its event", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
+			scenario          string
 			kind              acpsdk.ToolKind
 			name, title, want string
 		}{
-			{acpsdk.ToolKindRead, "read_file", "Read", providerNativeToolIDRead},
-			{acpsdk.ToolKindEdit, "apply_patch", "Edit source", providerNativeToolIDWrite},
-			{acpsdk.ToolKindExecute, "run_task", "Run", "run_task"},
-			{acpsdk.ToolKindExecute, "", "", providerNativeToolIDBash},
+			{"Should map read_file to the read tool", acpsdk.ToolKindRead, "read_file", "Read", providerNativeToolIDRead},
+			{"Should map apply_patch to the write tool", acpsdk.ToolKindEdit, "apply_patch", "Edit source", providerNativeToolIDWrite},
+			{"Should retain the named command", acpsdk.ToolKindExecute, "run_task", "Run", "run_task"},
+			{"Should use Bash for an unnamed command", acpsdk.ToolKindExecute, "", "", providerNativeToolIDBash},
 		} {
-			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-			active := beginObservedPrompt(t, proc)
-			proc.toolGateway = toolExecutionGatewayFunc(
-				func(_ context.Context, req ToolExecutionRequest) (ToolExecutionRequest, error) {
-					if req.ToolID != tc.want {
-						t.Fatalf("%s permission tool = %q, want %q", tc.kind, req.ToolID, tc.want)
-					}
-					return req, nil
-				},
-			)
-			input := json.RawMessage(`{"path":"file.txt"}`)
-			request := acpsdk.RequestPermissionRequest{
-				SessionId: "sess-direct",
-				ToolCall: acpsdk.ToolCallUpdate{
-					ToolCallId: "call",
-					Kind:       acpsdk.PatchSet(tc.kind),
-					Name:       acpsdk.PatchSet(tc.name),
-					Title:      acpsdk.PatchSet(tc.title),
-					RawInput:   acpsdk.PatchSet(input),
-				},
-			}
-			if ok, err := proc.interceptProviderNativePermissionRequest(t.Context(), request); err != nil || !ok {
-				t.Fatalf("%s permission intercepted = %t, err = %v", tc.kind, ok, err)
-			}
-			update := map[string]any{
-				"sessionUpdate": "tool_call", "toolCallId": "call", "title": tc.title,
-				"name": tc.name, "kind": acpsdk.ToolKindRead, "rawInput": input,
-			}
-			if tc.kind == acpsdk.ToolKindRead {
-				update["kind"] = acpsdk.ToolKindEdit
-			}
-			other := AgentEvent{
-				Type:       EventTypeToolCall,
-				ToolCallID: "call",
-				TurnID:     active.turnID,
-				Raw:        mustSDKJSON(t, update),
-			}
-			if proc.markToolEventPrechecked(other).ToolPrechecked() {
-				t.Fatalf("a different kind consumed the %s permission", tc.kind)
-			}
-			update["kind"] = tc.kind
-			other.ToolCallID = "other"
-			update["toolCallId"] = other.ToolCallID
-			other.Raw = mustSDKJSON(t, update)
-			if proc.markToolEventPrechecked(other).ToolPrechecked() {
-				t.Fatalf("a different call consumed the %s permission", tc.kind)
-			}
-			update["toolCallId"] = "call"
-			params := mustSDKJSON(t, map[string]any{"sessionId": "sess-direct", "update": update})
-			if err := proc.handleSessionUpdate(params); err != nil {
-				t.Fatal(err)
-			}
-			got := drainObservedPrompt(proc, active)
-			if len(got) != 1 || !got[0].ToolPrechecked() || got[0].ProviderToolName() != tc.name ||
-				got[0].Title != tc.title {
-				t.Fatalf("%s event = %#v, want one prechecked call with the provider name and title", tc.kind, got)
-			}
+			t.Run(tc.scenario, func(t *testing.T) {
+				t.Parallel()
+				proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+				active := beginObservedPrompt(t, proc)
+				proc.toolGateway = toolExecutionGatewayFunc(
+					func(_ context.Context, req ToolExecutionRequest) (ToolExecutionRequest, error) {
+						if req.ToolID != tc.want {
+							t.Fatalf("%s permission tool = %q, want %q", tc.kind, req.ToolID, tc.want)
+						}
+						return req, nil
+					},
+				)
+				input := json.RawMessage(`{"path":"file.txt"}`)
+				request := acpsdk.RequestPermissionRequest{
+					SessionId: "sess-direct",
+					ToolCall: acpsdk.ToolCallUpdate{
+						ToolCallId: "call",
+						Kind:       acpsdk.PatchSet(tc.kind),
+						Name:       acpsdk.PatchSet(tc.name),
+						Title:      acpsdk.PatchSet(tc.title),
+						RawInput:   acpsdk.PatchSet(input),
+					},
+				}
+				if ok, err := proc.interceptProviderNativePermissionRequest(t.Context(), request); err != nil || !ok {
+					t.Fatalf("%s permission intercepted = %t, err = %v", tc.kind, ok, err)
+				}
+				update := map[string]any{
+					"sessionUpdate": "tool_call", "toolCallId": "call", "title": tc.title,
+					"name": tc.name, "kind": acpsdk.ToolKindRead, "rawInput": input,
+				}
+				if tc.kind == acpsdk.ToolKindRead {
+					update["kind"] = acpsdk.ToolKindEdit
+				}
+				other := AgentEvent{
+					Type:       EventTypeToolCall,
+					ToolCallID: "call",
+					TurnID:     active.turnID,
+					Raw:        mustSDKJSON(t, update),
+				}
+				if proc.markToolEventPrechecked(other).ToolPrechecked() {
+					t.Fatalf("a different kind consumed the %s permission", tc.kind)
+				}
+				update["kind"] = tc.kind
+				other.ToolCallID = "other"
+				update["toolCallId"] = other.ToolCallID
+				other.Raw = mustSDKJSON(t, update)
+				if proc.markToolEventPrechecked(other).ToolPrechecked() {
+					t.Fatalf("a different call consumed the %s permission", tc.kind)
+				}
+				update["toolCallId"] = "call"
+				params := mustSDKJSON(t, map[string]any{"sessionId": "sess-direct", "update": update})
+				if err := proc.handleSessionUpdate(params); err != nil {
+					t.Fatal(err)
+				}
+				got := drainObservedPrompt(proc, active)
+				if len(got) != 1 || !got[0].ToolPrechecked() || got[0].ProviderToolName() != tc.name ||
+					got[0].Title != tc.title {
+					t.Fatalf("%s event = %#v, want one prechecked call with the provider name and title", tc.kind, got)
+				}
+			})
 		}
 	})
 
