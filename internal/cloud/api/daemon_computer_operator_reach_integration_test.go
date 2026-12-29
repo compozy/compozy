@@ -68,8 +68,8 @@ func (setup reachSetup) start(
 		reserveDaemonLab(t)
 	}
 	b := &reachBridge{
-		operatorBridge: operatorBridge{t: t},
-		cloud:          newAuthFixtureWithReplica(t, remotetest.StartLocalReplica),
+		t:     t,
+		cloud: newAuthFixtureWithReplica(t, remotetest.StartLocalReplica),
 	}
 	root := t.TempDir()
 	sourceHome, targetHome := filepath.Join(root, "source"), filepath.Join(root, "target")
