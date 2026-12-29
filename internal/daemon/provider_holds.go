@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -54,6 +55,7 @@ func bindProviderHolds(state *bootState, coordinator tools.ApprovalCoordinator) 
 
 type providerRequest struct {
 	input   acp.ProviderAction
+	reason  string
 	hold    *acp.ProviderHold
 	waiting bool
 }
@@ -97,7 +99,7 @@ func (g *daemonActionGate) prepareProviderHold(
 	if instanceID == "" {
 		return false, nil
 	}
-	request, err := providerApproval(info, instanceID, a, subject)
+	request, err := providerApproval(info, instanceID, a)
 	if err != nil {
 		return false, nil
 	}
@@ -115,6 +117,10 @@ func (g *daemonActionGate) prepareProviderHold(
 	}
 	p.hold.Begin = func(ctx context.Context) (func(), error) {
 		if !p.waiting {
+			request.Target.Payload, err = providerHoldPayload(a, request.ExecutorKey, subject, p.reason)
+			if err != nil {
+				return nil, err
+			}
 			request.InvocationID = uuid.NewV4().String()
 			request.ExpiresAt = h.now().Add(h.timeout())
 			ticket, err = h.coordinator.Begin(tools.WithApprovalProfile(ctx, info.ProfileID), request)
@@ -146,7 +152,6 @@ func providerApproval(
 	info *session.Info,
 	instanceID string,
 	input acp.ProviderAction,
-	subject string,
 ) (tools.ApprovalRequest, error) {
 	tool := "acp__" + cmp.Or(input.Kind, "other")
 	// The provider can reuse input for different tools. The scope includes the provider and the actual paths.
@@ -166,24 +171,6 @@ func providerApproval(
 	if err != nil {
 		return tools.ApprovalRequest{}, err
 	}
-	payload, err := json.Marshal(map[string]any{
-		"kind":              input.Kind,
-		"inspection":        input.Inspection,
-		"escalated":         input.Escalated,
-		"contained_edit":    input.ContainedEdit,
-		"turn_id":           input.TurnID,
-		"call_id":           actiongate.RedactText(input.CallID),
-		daemonPayloadCwdKey: actiongate.RedactText(input.Cwd),
-		"tool_name": actiongate.RedactText(
-			cmp.Or(input.ToolName, tool),
-		),
-		daemonPayloadTitleKey: actiongate.RedactText(cmp.Or(input.Title, tool)),
-		"reason":              "The provider needs permission for this action.",
-		"subject":             actiongate.RedactText(subject),
-	})
-	if err != nil {
-		return tools.ApprovalRequest{}, err
-	}
 	return tools.ApprovalRequest{
 		Origin:        tools.ApprovalOriginProviderRequest,
 		ProfileID:     info.ProfileID,
@@ -194,9 +181,41 @@ func providerApproval(
 		ExecutorKey:   tool,
 		Args:          input.Input,
 		Target: tools.ApprovalTarget{
-			Kind:    tools.ApprovalTargetProviderAction,
-			ToolID:  tools.ToolID(tool),
-			Payload: payload,
+			Kind:   tools.ApprovalTargetProviderAction,
+			ToolID: tools.ToolID(tool),
 		},
 	}, nil
+}
+
+func providerHoldPayload(input acp.ProviderAction, tool, subject, reason string) (json.RawMessage, error) {
+	paths := make([]string, 0, len(input.Locations))
+	unavailable := false
+	for _, location := range input.Locations {
+		path := location.Path
+		if !filepath.IsAbs(path) && len(input.Roots) > 0 {
+			path = filepath.Join(input.Roots[0], path)
+		}
+		if !filepath.IsAbs(path) || actiongate.RedactText(path) != path {
+			unavailable = true
+			break
+		}
+		paths = append(paths, path)
+	}
+	return json.Marshal(map[string]any{
+		"kind":              input.Kind,
+		"inspection":        input.Inspection,
+		"escalated":         input.Escalated,
+		"contained_edit":    input.ContainedEdit,
+		"paths":             paths,
+		"paths_unavailable": unavailable,
+		"turn_id":           input.TurnID,
+		"call_id":           actiongate.RedactText(input.CallID),
+		daemonPayloadCwdKey: actiongate.RedactText(input.Cwd),
+		"tool_name": actiongate.RedactText(
+			cmp.Or(input.ToolName, tool),
+		),
+		daemonPayloadTitleKey: actiongate.RedactText(cmp.Or(input.Title, tool)),
+		"reason":              actiongate.RedactText(reason),
+		"subject":             actiongate.RedactText(subject),
+	})
 }

@@ -1568,6 +1568,33 @@ func TestProviderActionGate(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should use the caller's rules and roots for a held provider action", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)
+		proc.permissions.rules = []compozyconfig.PermissionRule{
+			{Kind: "execute", Decision: "deny"},
+			{Kind: "edit", Path: "private/**", Decision: "deny"},
+		}
+		action := ProviderAction{Kind: "edit", Level: compozyconfig.PermissionModeAuto, ContainedEdit: true}
+		for _, tc := range []struct {
+			path              string
+			denied, contained bool
+		}{
+			{filepath.Join(proc.Cwd, "file.go"), false, true},
+			{filepath.Join(proc.Cwd, "private", "file.go"), true, false},
+			{filepath.Join(t.TempDir(), "file.go"), true, false},
+		} {
+			got, err := proc.CheckHeldProviderAction(t.Context(), action, []string{tc.path})
+			if err != nil || got.Denied != tc.denied || got.ContainedEdit != tc.contained || len(got.Roots) != 1 {
+				t.Fatalf("path=%q decision=%+v err=%v", tc.path, got, err)
+			}
+		}
+		action.Kind = "execute"
+		action.Level = compozyconfig.PermissionModeApproveAll
+		if got, err := proc.CheckHeldProviderAction(t.Context(), action, nil); err != nil || !got.Denied {
+			t.Fatalf("explicit denial=%+v err=%v", got, err)
+		}
+	})
 	t.Run("Should apply the bound decision before a read can return", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)

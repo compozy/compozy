@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -29,4 +30,19 @@ func CanAccessHeldApproval(
 	}
 	return target.Lineage != nil && target.Lineage.ParentSessionID == callerID &&
 		(target.Lineage.Kind == store.LineageKindSpawn || target.Type == SessionTypeSpawned)
+}
+
+// CheckHeldProviderAction uses the active caller's roots, inspection rules and permission rules.
+func (m *Manager) CheckHeldProviderAction(
+	ctx context.Context, input acp.ProviderAction, paths []string,
+) (acp.ProviderAction, error) {
+	caller, ok := m.Get(input.SessionID)
+	if !ok {
+		return acp.ProviderAction{}, ErrSessionNotActive
+	}
+	process := caller.nativeACPProcess()
+	if process == nil {
+		return acp.ProviderAction{}, ErrSessionNotActive
+	}
+	return process.CheckHeldProviderAction(ctx, input, paths)
 }

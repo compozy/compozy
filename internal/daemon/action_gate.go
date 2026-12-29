@@ -379,23 +379,10 @@ func (g *daemonActionGate) answer(ctx context.Context, d agentinstance.ActionDec
 }
 
 func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderAction) (acp.ProviderActionResult, error) {
-	remembered := actiongate.DecisionNone
-	if input.Permitted {
-		remembered = actiongate.DecisionAllow
-	}
 	provider := &providerRequest{input: input}
-	result, err := g.decide(ctx, boundAction{
-		provider:  provider,
-		sessionID: input.SessionID, turnID: input.TurnID,
-		facts: actiongate.Facts{
-			Level: input.Level, Origin: actiongate.OriginProviderRequest, Denied: input.Denied,
-			Remembered: remembered, ProviderEscalated: input.Escalated,
-		},
-		call: actiongate.Call{
-			Tool: "acp__" + cmp.Or(input.Kind, "other"), Kind: input.Kind, Input: input.Input,
-			Inspection: input.Inspection, ContainedEdit: input.ContainedEdit, Cwd: input.Cwd, Roots: input.Roots,
-		},
-	})
+	action := boundProviderAction(input)
+	action.provider = provider
+	result, err := g.decide(ctx, action)
 	if err != nil {
 		return acp.ProviderActionResult{}, err
 	}
@@ -411,10 +398,29 @@ func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderActio
 		out.Decision = acp.PermissionDecisionRejectOnce
 	case actiongate.Ask:
 		out.Decision = acp.PermissionDecisionPending
+		provider.reason = result.record.Reason
 		out.Hold = provider.hold
 		out.Answered = func(ctx context.Context, allow bool) error { return g.answer(ctx, result.record, allow) }
 	default:
 		return out, errors.New("unknown action decision")
 	}
 	return out, nil
+}
+
+func boundProviderAction(input acp.ProviderAction) boundAction {
+	remembered := actiongate.DecisionNone
+	if input.Permitted {
+		remembered = actiongate.DecisionAllow
+	}
+	return boundAction{
+		sessionID: input.SessionID, turnID: input.TurnID,
+		facts: actiongate.Facts{
+			Level: input.Level, Origin: actiongate.OriginProviderRequest, Denied: input.Denied,
+			Remembered: remembered, ProviderEscalated: input.Escalated,
+		},
+		call: actiongate.Call{
+			Tool: "acp__" + cmp.Or(input.Kind, "other"), Kind: input.Kind, Input: input.Input,
+			Inspection: input.Inspection, ContainedEdit: input.ContainedEdit, Cwd: input.Cwd, Roots: input.Roots,
+		},
+	}
 }

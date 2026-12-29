@@ -326,9 +326,10 @@ func TestDelegatedActionGate(t *testing.T) {
 				ask:    func(context.Context, string, string) (bool, error) { return false, nil },
 				record: func(context.Context, agentinstance.ActionDecision) error { return nil },
 			}
-			authority := heldAuthority{actions: gate, instance: func(context.Context, string) (agentinstance.Instance, error) {
-				return agentinstance.Instance{ID: "owner", MainSessionID: "main"}, nil
-			}}
+			authority := heldAuthority{recheck: allowHeldProviderCheck, actions: gate,
+				instance: func(context.Context, string) (agentinstance.Instance, error) {
+					return agentinstance.Instance{ID: "owner", MainSessionID: "main"}, nil
+				}}
 			status := tools.ApprovalStatus{
 				ProfileID: "p", WorkspaceID: "ws", InstanceID: "owner", SessionID: "child",
 				Origin: tools.ApprovalOriginProviderRequest, ExecutorKey: "acp__send",

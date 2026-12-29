@@ -145,3 +145,34 @@ func offersAllowOnce(options []acpsdk.PermissionOption) bool {
 		func(o acpsdk.PermissionOption) bool { return o.Kind == acpsdk.PermissionOptionKindAllowOnce },
 	)
 }
+
+// CheckHeldProviderAction evaluates a child's original locations under the caller's current ACP policy.
+func (p *AgentProcess) CheckHeldProviderAction(
+	ctx context.Context, a ProviderAction, paths []string,
+) (ProviderAction, error) {
+	policy := p.permissions
+	policy.mode = a.Level
+	// Native provider exceptions belong to the process that executes the action.
+	policy.nativeAgy = false
+	for _, path := range paths {
+		a.Locations = append(a.Locations, acpsdk.ToolCallLocation{Path: path})
+	}
+	if a.Cwd != "" && a.Kind == "execute" {
+		cwd, err := policy.resolvePath(a.Cwd)
+		if err != nil {
+			return ProviderAction{}, err
+		}
+		a.Cwd = cwd
+	}
+	req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+		Kind: acpsdk.PatchSet(acpsdk.ToolKind(a.Kind)), Locations: acpsdk.PatchSet(a.Locations),
+		RawInput: acpsdk.PatchSet(a.Input),
+	}}
+	decision, _, source := policy.decide(ctx, req, true)
+	a.Roots = slices.Clone(policy.roots)
+	a.Denied = decision == decisionRejectOnce || decision == decisionRejectAlways
+	a.Permitted = source == permissionSourceRule && decision == decisionAllowOnce
+	a.Inspection = source == permissionSourceInspection
+	a.ContainedEdit = a.Kind == string(acpsdk.ToolKindEdit) && decision == decisionAllowOnce
+	return a, nil
+}

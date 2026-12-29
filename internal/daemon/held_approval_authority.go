@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/config"
@@ -14,6 +15,7 @@ import (
 )
 
 type heldAuthority struct {
+	recheck  func(context.Context, acp.ProviderAction, []string) (acp.ProviderAction, error)
 	actions  *daemonActionGate
 	bridge   *toolApprovalBridge
 	instance func(context.Context, string) (agentinstance.Instance, error)
@@ -28,6 +30,9 @@ func bindHeldAuthorizer(state *bootState, coordinator tools.ApprovalCoordinator)
 		return
 	}
 	auth := heldAuthority{actions: state.actions, bridge: state.heldApprovalBridge, instance: provider.Instances().Get}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		auth.recheck = manager.CheckHeldProviderAction
+	}
 	setter.SetHeldAuthorizer(auth.authorize)
 }
 
@@ -84,30 +89,7 @@ func (a heldAuthority) action(
 ) (boundAction, error) {
 	level := config.PermissionMode(info.EffectivePermissions)
 	if status.Origin == tools.ApprovalOriginProviderRequest {
-		var payload struct {
-			Kind          string `json:"kind"`
-			Inspection    bool   `json:"inspection"`
-			Escalated     bool   `json:"escalated"`
-			ContainedEdit bool   `json:"contained_edit"`
-			Cwd           string `json:"cwd"`
-		}
-		if json.Unmarshal(status.Target.Payload, &payload) != nil ||
-			status.Target.Kind != tools.ApprovalTargetProviderAction ||
-			status.Target.ToolID.String() != "acp__"+cmp.Or(payload.Kind, "other") ||
-			status.ExecutorKey != status.Target.ToolID.String() {
-			return boundAction{}, tools.ErrApprovalUnauthorized
-		}
-		return boundAction{
-			sessionID: info.ID,
-			turnID:    info.ActiveTurnID,
-			facts: actiongate.Facts{
-				Origin:            actiongate.OriginProviderRequest,
-				Level:             level,
-				ProviderEscalated: payload.Escalated,
-			},
-			call: actiongate.Call{Tool: status.Target.ToolID.String(), Kind: payload.Kind, Input: status.Args,
-				Inspection: payload.Inspection, ContainedEdit: payload.ContainedEdit, Cwd: payload.Cwd},
-		}, nil
+		return a.providerAction(ctx, info, status, level)
 	}
 	if a.bridge == nil || a.bridge.registry == nil || status.Target.Kind != tools.ApprovalTargetTool ||
 		status.ExecutorKey != status.Target.ToolID.String() {
@@ -135,8 +117,42 @@ func (a heldAuthority) action(
 		WorkspaceID: info.WorkspaceID,
 		ProfileID:   info.ProfileID,
 	}
+	prompt, err := terminalApprovalPromptPolicy(call, status.Target.ToolID)
+	if err != nil {
+		return boundAction{}, tools.ErrApprovalUnauthorized
+	}
 	action := a.bridge.boundHostedAction(ctx, scope, call, &view, level)
 	call.Input = tools.ApprovalOperationInput(view.Descriptor, call.Input)
 	action.facts.Remembered, err = a.bridge.rememberedAction(ctx, scope, call, view.Descriptor)
+	if prompt.force && action.facts.Remembered == actiongate.DecisionAllow {
+		action.facts.Remembered = actiongate.DecisionNone
+	}
 	return action, err
+}
+
+func (a heldAuthority) providerAction(
+	ctx context.Context, info *session.Info, status *tools.ApprovalStatus, level config.PermissionMode,
+) (boundAction, error) {
+	var payload struct {
+		Kind             string   `json:"kind"`
+		ToolName         string   `json:"tool_name"`
+		Escalated        bool     `json:"escalated"`
+		Cwd              string   `json:"cwd"`
+		Paths            []string `json:"paths"`
+		PathsUnavailable bool     `json:"paths_unavailable"`
+	}
+	if a.recheck == nil || json.Unmarshal(status.Target.Payload, &payload) != nil ||
+		payload.PathsUnavailable || status.Target.Kind != tools.ApprovalTargetProviderAction ||
+		status.Target.ToolID.String() != "acp__"+cmp.Or(payload.Kind, "other") ||
+		status.ExecutorKey != status.Target.ToolID.String() {
+		return boundAction{}, tools.ErrApprovalUnauthorized
+	}
+	checked, err := a.recheck(ctx, acp.ProviderAction{
+		SessionID: info.ID, TurnID: info.ActiveTurnID, Level: level, Kind: payload.Kind, ToolName: payload.ToolName,
+		Cwd: payload.Cwd, Input: status.Args, Escalated: payload.Escalated,
+	}, payload.Paths)
+	if err != nil {
+		return boundAction{}, tools.ErrApprovalUnauthorized
+	}
+	return boundProviderAction(checked), nil
 }

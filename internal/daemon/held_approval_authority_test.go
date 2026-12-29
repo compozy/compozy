@@ -5,11 +5,16 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
 )
+
+func allowHeldProviderCheck(_ context.Context, input acp.ProviderAction, _ []string) (acp.ProviderAction, error) {
+	return input, nil
+}
 
 func TestHeldApprovalAuthority(t *testing.T) {
 	t.Parallel()
@@ -54,7 +59,7 @@ func TestHeldApprovalAuthority(t *testing.T) {
 				}
 				return info, nil
 			}
-			authority := heldAuthority{
+			authority := heldAuthority{recheck: allowHeldProviderCheck,
 				actions: &daemonActionGate{
 					status: lookup,
 					ask:    func(context.Context, string, string) (bool, error) { return false, nil },

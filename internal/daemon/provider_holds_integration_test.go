@@ -209,6 +209,16 @@ func TestProviderHoldIntegration(t *testing.T) {
 				t.Fatalf("missing input = %+v", got)
 			}
 			id := transfer(input)
+			stored, err := db.GetApproval(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload struct {
+				Reason string `json:"reason"`
+			}
+			if err := json.Unmarshal(stored.Target.Payload, &payload); err != nil || payload.Reason != "approval_required" {
+				t.Fatalf("held reason=%q err=%v", payload.Reason, err)
+			}
 			input.Input = json.RawMessage(`{"args":["build"],"command":"go"}`)
 			input.CallID = "repeat"
 			if got := transfer(input); got != id {
