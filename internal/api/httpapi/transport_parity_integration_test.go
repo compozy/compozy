@@ -65,6 +65,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 	profile := store.DefaultProfileID
 	for _, transport := range []string{"http", "uds"} {
 		id := "routine-" + transport
+		name := "Report " + transport
 		now := time.Now().UTC()
 		s := automationpkg.Suggestion{
 			ID:          id,
@@ -86,7 +87,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 				TargetInstanceScope: h.WorkspaceID,
 				AgentName:           "coder",
 				DeliveryMode:        automationpkg.DeliveryModeAct,
-				Name:                "Report",
+				Name:                name,
 				Prompt:              "Prepare the report for " + transport,
 				Enabled:             true,
 				Schedule: &automationpkg.ScheduleSpec{
@@ -104,7 +105,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 		}
 		path := base + "/" + id + "/accept"
 		body := []byte(
-			`{"job":{"name":"Report","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
+			`{"job":{"name":"` + name + `","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
 		)
 		p := autonomyParity{t, h}
 		p.both(
@@ -142,6 +143,9 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			accepted.Job.AuthoredBy != "operator" ||
 			accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
 			t.Fatalf("%s %d %s, %v", transport, response.StatusCode, raw, err)
+		}
+		if accepted.Job.Name != name {
+			t.Fatalf("%s job name = %q, want %q", transport, accepted.Job.Name, name)
 		}
 		p.both("POST", path, string(body), nil, 409, "already resolved")
 	}
