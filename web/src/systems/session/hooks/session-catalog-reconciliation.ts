@@ -1,5 +1,6 @@
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { documentInUse } from "@/lib/document-in-use";
 import { notificationKeys } from "@/systems/notifications";
 
@@ -155,6 +156,8 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
   };
 }
 
+type ComputerSessionKeys = ReturnType<typeof sessionKeys.forComputer>;
+
 interface CatalogChange {
   workspace_id: string;
   profile_name?: string;
@@ -179,9 +182,13 @@ function labelCatalogReadAffected(family: unknown, scope: CatalogReadScope | und
   return scope.include_labels === true || isLabeledCatalogQuery(scope);
 }
 
-function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): boolean {
-  if (!change || !queryKeyHasScope(key, sessionKeys.lists())) return true;
-  const listsBase = sessionKeys.lists().length;
+function catalogReadAffected(
+  key: QueryKey,
+  change: CatalogChange | undefined,
+  keys: ComputerSessionKeys
+): boolean {
+  if (!change || !queryKeyHasScope(key, keys.lists())) return true;
+  const listsBase = keys.lists().length;
   const labelCatalog = change.kind === "label_catalog";
   const workspace = change.workspace_id || "@user";
   const keyedWorkspace = typeof key[listsBase] === "string" ? key[listsBase] : "";
@@ -217,13 +224,14 @@ const STREAM_COVERED_INTERACTIONS: ReadonlySet<unknown> = new Set(["descendants"
 
 function isStreamCoveredInteractionRead(
   key: QueryKey,
+  keys: ComputerSessionKeys,
   workspaces: ReadonlySet<string>,
   everyWorkspace: boolean
 ): boolean {
-  const base = sessionKeys.all.length;
+  const base = keys.all.length;
   const workspaceKey = key[base + 1];
   return (
-    queryKeyHasScope(key, sessionKeys.all) &&
+    queryKeyHasScope(key, keys.all) &&
     key[base] === "workspace" &&
     key[base + 2] === "detail" &&
     key[base + 4] === "interactions" &&
@@ -241,7 +249,16 @@ function hasRecentCatalogError(query: Query): boolean {
 // One wake window per stream, independent of the number of lifecycle/attention frames.
 // An in-flight read is allowed to finish; cancelling it on every frame amplified
 // one background transition into repeated full-catalog walks.
-export function createCatalogReconciler(queryClient: QueryClient) {
+// A linked computer has its own reconciler, which reaches only the queries of that computer.
+export function createCatalogReconciler(
+  queryClient: QueryClient,
+  {
+    computerId = LOCAL_COMPUTER_ID,
+    windowMs = 5_000,
+  }: { computerId?: ComputerId; windowMs?: number } = {}
+) {
+  const remote = isRemoteComputerId(computerId);
+  const keys = sessionKeys.forComputer(computerId);
   const workspaces = new Set<string>();
   const pending = new Set<string>();
   const changes = new Map<string, CatalogChange | undefined>();
@@ -255,9 +272,10 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
   // A blur says only that the focus left this window. It can be in a page that the window embeds.
   let focused = true;
+  // The poll that a remote wake replaces also runs in a window that is on screen without focus.
   const visible = () =>
     typeof document === "undefined" ||
-    (document.visibilityState !== "hidden" && (focused || documentInUse()));
+    (document.visibilityState !== "hidden" && (remote || focused || documentInUse()));
   // The focus can also come back directly to an embedded page, and this window then gets no event.
   // While a wake waits in a window that is on screen, look again.
   const recheck = () => {
@@ -305,12 +323,13 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     const affected = [...changes.values()];
     changes.clear();
     const matches = (query: { queryKey: QueryKey }) =>
-      affected.some(change => catalogReadAffected(query.queryKey, change));
+      affected.some(change => catalogReadAffected(query.queryKey, change, keys));
     const hashes = new Set(pending);
     pending.clear();
     const prefixes = [
-      ...Array.from(workspaces, workspace => sessionKeys.workspaceLists(workspace)),
-      ...(workspaces.size > 0
+      ...Array.from(workspaces, workspace => keys.workspaceLists(workspace)),
+      // These families have no remote read, and a remote change does not reach the local ones.
+      ...(workspaces.size > 0 && !remote
         ? [
             sessionKeys.attentionSummary(),
             notificationKeys.attentionRoot(),
@@ -324,7 +343,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     workspaces.clear();
     const coveredInteraction = ({ queryKey }: { queryKey: QueryKey }) =>
       wokenWorkspaces.size > 0 &&
-      isStreamCoveredInteractionRead(queryKey, wokenWorkspaces, wokeEveryWorkspace);
+      isStreamCoveredInteractionRead(queryKey, keys, wokenWorkspaces, wokeEveryWorkspace);
     // Only pending reads can overlap this wake. Their hashes already identify them.
     for (const hash of hashes) {
       const query = queryClient.getQueryCache().get(hash);
@@ -340,8 +359,9 @@ export function createCatalogReconciler(queryClient: QueryClient) {
       const blocked =
         query.getObserversCount() > 0 &&
         (query.state.fetchStatus === "fetching" || hasRecentCatalogError(query));
-      if (blocked) pending.add(query.queryHash);
-      else renamedPages.delete(query);
+      if (!blocked) renamedPages.delete(query);
+      // A failed remote read keeps its own poll, so only a read in flight needs a trailing one.
+      else if (!remote || query.state.fetchStatus === "fetching") pending.add(query.queryHash);
       return !blocked;
     };
     for (const queryKey of prefixes) {
@@ -367,13 +387,13 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   const schedule = (renameOnly = false) => {
     if (workspaces.size === 0 && pending.size === 0) return;
     if (!visible()) return recheck();
-    const delay = Math.max(0, 5_000 - (Date.now() - lastRead));
+    const delay = Math.max(0, windowMs - (Date.now() - lastRead));
     if (delay === 0 && !renameOnly) {
       if (timer !== undefined) clearTimeout(timer);
       flush();
     } else if (timer === undefined) {
       // After an idle period, a rename still gives visible pages the first read.
-      timer = setTimeout(flush, delay || 5_000);
+      timer = setTimeout(flush, delay || windowMs);
     }
   };
   const onVisibility = () => {
@@ -399,22 +419,23 @@ export function createCatalogReconciler(queryClient: QueryClient) {
       if (workspace !== undefined) workspaces.add(workspace || "@user");
       else {
         everyWorkspace = true;
-        for (const query of queryClient
-          .getQueryCache()
-          .findAll({ queryKey: sessionKeys.lists() })) {
-          const workspaceSegment = query.queryKey[sessionKeys.lists().length];
+        for (const query of queryClient.getQueryCache().findAll({ queryKey: keys.lists() })) {
+          const workspaceSegment = query.queryKey[keys.lists().length];
           if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
         }
       }
+      // A remote window is short, so a rename there needs no earlier read.
       const renamedId =
-        change?.kind === "upserted" && change.name_changed === true ? change.session_id : undefined;
+        !remote && change?.kind === "upserted" && change.name_changed === true
+          ? change.session_id
+          : undefined;
       if (renamedId) {
         for (const query of queryClient.getQueryCache().findAll({
-          queryKey: sessionKeys.lists(),
+          queryKey: keys.lists(),
           type: "active",
           predicate: query =>
             !renamedPages.has(query) &&
-            catalogReadAffected(query.queryKey, change) &&
+            catalogReadAffected(query.queryKey, change, keys) &&
             !!sessionFromCatalogPages(query.state.data, renamedId),
         })) {
           renamedPages.set(query, undefined);

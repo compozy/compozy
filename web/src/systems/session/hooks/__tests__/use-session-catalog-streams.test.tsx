@@ -14,7 +14,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { createDeferred } from "@/test/event-recorder";
+import { computerRegistryKeys } from "@/systems/computers/lib/query-keys";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+import type { ComputerPayload } from "@/systems/computers/types";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
@@ -40,6 +44,7 @@ import {
   sessionTranscriptOptions,
 } from "../../lib/query-options";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
+import type { fetchSessionFacets } from "../../adapters/session-catalog-api";
 import type {
   NormalizedSessionTranscriptResponse,
   SessionMessage,
@@ -2761,5 +2766,271 @@ describe("useSessionCatalogStreams", () => {
 
     unmount();
     queryClient.clear();
+  });
+});
+
+// UT-020. Invariant: a linked computer keeps its catalog reads live through one stream of its own,
+// at most one read each second, and polls each 15 s only while that stream is not live.
+describe("useSessionCatalogStreams for linked computers", () => {
+  const COMPUTER_A = "cmp_a";
+  const COMPUTER_B = "cmp_b";
+  const upserted = (session: string, extra: object = {}) => ({
+    kind: "upserted",
+    workspace_id: "ws_remote",
+    session_id: session,
+    profile_id: "prf_1",
+    profile_name: "default",
+    ...extra,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetProfileViews();
+  });
+
+  function linkedComputer(id: string, change: Partial<ComputerPayload> = {}): ComputerPayload {
+    return { ...DEFAULT_COMPUTERS_LIST.computers[0]!, id, name: id, ...change };
+  }
+
+  const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  /** The app shell with the facets read of this computer and of two linked computers. */
+  async function mountShell() {
+    const client = createQueryClient();
+    const setComputers = (computers: ComputerPayload[]) =>
+      client.setQueryData(computerRegistryKeys.list(), { ...DEFAULT_COMPUTERS_LIST, computers });
+    setComputers([linkedComputer(COMPUTER_A), linkedComputer(COMPUTER_B)]);
+
+    const sources: FakeCatalogEventSource[] = [];
+    const eventSourceFactory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+    const readTimes: Record<string, number[]> = { local: [], [COMPUTER_A]: [], [COMPUTER_B]: [] };
+    const facets = (computerId: string) => ({
+      ...sessionFacetsOptions({ all_profiles: true }, computerId),
+      queryFn: async () => {
+        readTimes[computerId]!.push(Date.now());
+        return {} as Awaited<ReturnType<typeof fetchSessionFacets>>;
+      },
+    });
+    const onSessionMessage = vi.fn();
+    const onOperatorNotification = vi.fn();
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory, onSessionMessage, onOperatorNotification });
+        useQuery(facets("local"));
+        useQuery(facets(COMPUTER_A));
+        useQuery(facets(COMPUTER_B));
+      },
+      { wrapper: wrapper(client) }
+    );
+    await settle(1);
+    return {
+      client,
+      sources,
+      setComputers,
+      unmount,
+      onSessionMessage,
+      onOperatorNotification,
+      reads: (computerId: string) => readTimes[computerId]!.length,
+      readTimes: (computerId: string) => readTimes[computerId]!,
+      /** Every stream this computer has had, in order. */
+      streams: (computerId: string) =>
+        sources.filter(source => source.url.startsWith(`/c/${computerId}/`)),
+    };
+  }
+
+  it("Should read at most one time each second in a burst of 50, and only the computer that changed", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    act(() => {
+      stream!.emit("open");
+      shell.streams(COMPUTER_B)[0]!.emit("open");
+    });
+    await settle(2_000);
+    const before = shell.reads(COMPUTER_A);
+    const otherReads = { local: shell.reads("local"), b: shell.reads(COMPUTER_B) };
+
+    // Fifty changes at one moment: one read now, and one that follows the last change.
+    act(() => {
+      for (let index = 0; index < 50; index += 1) {
+        stream!.emit("session_catalog_changed", upserted(`sess_${index}`));
+      }
+    });
+    await settle(1);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 1);
+    await settle(1_500);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 2);
+
+    // Fifty changes across five seconds.
+    for (let index = 0; index < 50; index += 1) {
+      act(() => stream!.emit("session_catalog_changed", upserted(`sess_${index}`)));
+      await settle(100);
+    }
+    await settle(1_500);
+    const times = shell.readTimes(COMPUTER_A).slice(before);
+    expect(times.length).toBeGreaterThan(5);
+    for (const [index, time] of times.slice(1).entries()) {
+      expect(time - times[index]!).toBeGreaterThanOrEqual(1_000);
+    }
+
+    expect(shell.reads("local")).toBe(otherReads.local);
+    expect(shell.reads(COMPUTER_B)).toBe(otherReads.b);
+    shell.unmount();
+    shell.client.clear();
+  });
+
+  it("Should join the progress wakes of a running turn, and read a state change at once", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    act(() => stream!.emit("open"));
+    await settle(2_000);
+    const before = shell.reads(COMPUTER_A);
+
+    for (let index = 0; index < 4; index += 1) {
+      act(() =>
+        stream!.emit("session_catalog_changed", upserted("sess_run", { activity_only: true }))
+      );
+      await settle(1_000);
+    }
+    expect(shell.reads(COMPUTER_A)).toBe(before);
+    act(() => stream!.emit("session_catalog_changed", upserted("sess_run")));
+    await settle(1);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 1);
+    // The joined progress read comes at the end of its own window.
+    await settle(2_000);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 2);
+    shell.unmount();
+    shell.client.clear();
+  });
+
+  it("Should poll each 15 seconds only while the stream is not live", async () => {
+    const shell = await mountShell();
+    const live = renderHook(() => useSessionCatalogStreamLive("default"), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={shell.client}>
+          <ComputerScopeContext.Provider value={COMPUTER_A}>
+            {children}
+          </ComputerScopeContext.Provider>
+        </QueryClientProvider>
+      ),
+    });
+    const [stream] = shell.streams(COMPUTER_A);
+
+    // The stream has not opened yet.
+    expect(live.result.current).toBe(false);
+    let count = shell.reads(COMPUTER_A);
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 1);
+
+    act(() => stream!.emit("open"));
+    await settle(1_000);
+    expect(live.result.current).toBe(true);
+    count = shell.reads(COMPUTER_A);
+    await settle(60_000);
+    expect(shell.reads(COMPUTER_A)).toBe(count);
+
+    // Stream lost: one read covers the lost time, then the 15-second read runs.
+    act(() => stream!.emit("error"));
+    await settle(10_100);
+    expect(live.result.current).toBe(false);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 1);
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 2);
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 3);
+
+    // Stream back: the read stops.
+    act(() => stream!.emit("open"));
+    await settle(1_000);
+    expect(live.result.current).toBe(true);
+    count = shell.reads(COMPUTER_A);
+    await settle(60_000);
+    expect(shell.reads(COMPUTER_A)).toBe(count);
+
+    live.unmount();
+    shell.unmount();
+    shell.client.clear();
+  });
+
+  it.each([
+    ["disconnects", [linkedComputer(COMPUTER_A, { status: "offline" })]],
+    ["is disabled", [linkedComputer(COMPUTER_A, { enabled: false })]],
+    ["loses the session permission", [linkedComputer(COMPUTER_A, { scopes: ["files:read"] })]],
+    ["leaves the list", []],
+  ])("Should close only the stream of a computer that %s", async (_reason, computerA) => {
+    const shell = await mountShell();
+    expect(shell.sources).toHaveLength(3);
+    const [first] = shell.streams(COMPUTER_A);
+    const [other] = shell.streams(COMPUTER_B);
+    expect(first!.url).toBe(
+      `/c/${COMPUTER_A}/api/sessions/catalog-stream?all_workspaces=true&all_profiles=true`
+    );
+    act(() => {
+      first!.emit("open");
+      other!.emit("open");
+    });
+    await settle(1_000);
+
+    act(() => void shell.setComputers([...computerA, linkedComputer(COMPUTER_B)]));
+    await settle(1);
+    expect(first!.closed).toBe(true);
+    expect(other!.closed).toBe(false);
+    expect(shell.sources).toHaveLength(3);
+    // The reads of the closed stream go back to their poll. The other stream still covers its own.
+    const counts = { a: shell.reads(COMPUTER_A), b: shell.reads(COMPUTER_B) };
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(counts.a + 1);
+    expect(shell.reads(COMPUTER_B)).toBe(counts.b);
+
+    act(() => void shell.setComputers([linkedComputer(COMPUTER_A), linkedComputer(COMPUTER_B)]));
+    await settle(1);
+    expect(shell.streams(COMPUTER_A)).toHaveLength(2);
+    expect(shell.streams(COMPUTER_B)).toHaveLength(1);
+
+    shell.unmount();
+    expect(shell.sources.every(source => source.closed)).toBe(true);
+    shell.client.clear();
+  });
+
+  it("Should hand a session message to its handler and ignore unknown events without a read", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    act(() => stream!.emit("open"));
+    await settle(2_000);
+    const before = shell.reads(COMPUTER_A);
+    const message = {
+      id: "msg_1",
+      kind: "message",
+      created_at: "2026-12-28T12:00:00Z",
+      from: { session_id: "sess_sender", title: "Sender" },
+      to: { session_id: "sess_receiver", workspace_id: "ws_remote" },
+    };
+
+    act(() => {
+      stream!.emit("session.future", upserted("sess_1"));
+      stream!.emit("session.message", { id: "msg_without_receiver" });
+      stream!.emit("session.message", message);
+      // The computer that owns the session shows its own notices.
+      stream!.emit("operator_notification", {
+        notification_id: "ntf_1",
+        session_id: "sess_1",
+        workspace_id: "ws_remote",
+        title: "Done",
+        at: "2026-12-28T12:00:00Z",
+      });
+    });
+    await settle(10_000);
+    expect(shell.onSessionMessage.mock.calls).toEqual([[message, COMPUTER_A]]);
+    expect(shell.onOperatorNotification).not.toHaveBeenCalled();
+    expect(shell.reads(COMPUTER_A)).toBe(before);
+    shell.unmount();
+    shell.client.clear();
   });
 });

@@ -866,6 +866,13 @@ describe("session read invalidation", () => {
   }
 });
 
+/** The poll that a read asks for after it succeeded. */
+function settledReadInterval({ refetchInterval }: { refetchInterval?: unknown }): unknown {
+  return typeof refetchInterval === "function"
+    ? refetchInterval({ state: { status: "success" } })
+    : refetchInterval;
+}
+
 describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () => {
   it("Should prefix remote folder, layout, facets, board and descendant keys with ['computer', id] and poll remote facets/pages at 15 s", () => {
     const folders = sessionFoldersOptions(
@@ -883,11 +890,12 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 
     const facets = sessionFacetsOptions({ all_profiles: true }, "cmp_dev");
     expect(facets.queryKey.slice(0, 2)).toEqual(["computer", "cmp_dev"]);
-    expect(facets.refetchInterval).toBe(REMOTE_SESSION_REFETCH_MS);
+    // No catalog stream of cmp_dev is live here, so both reads poll.
+    expect(settledReadInterval(facets)).toBe(REMOTE_SESSION_REFETCH_MS);
     expect(sessionFacetsOptions({ all_profiles: true }).refetchInterval).toBeUndefined();
 
     const page = sessionCatalogOptions({ all_profiles: true }, "cmp_dev");
-    expect(page.refetchInterval).toBe(REMOTE_SESSION_REFETCH_MS);
+    expect(settledReadInterval(page)).toBe(REMOTE_SESSION_REFETCH_MS);
     expect(sessionCatalogOptions({ all_profiles: true }).refetchInterval).toBeUndefined();
 
     const board = sessionBoardPageOptions({ board_column: ["working"] }, "cmp_dev");
