@@ -547,10 +547,7 @@ manual automation runs are never delayed. Read the live state from the `runtime.
 `compozy doctor -o json` (`pressured`, `normalized_load`, `waiting`, `deferred_total`). All three keys
 are restart-required.
 
-The daemon admits three delegated starts at once and queues up to 256 more in order.
-With CPU sampling, delegated starts also wait when the working agent count reaches the logical CPU count, with a minimum of two.
-A lower `limits.max_concurrent_agents` still applies. Under CPU pressure, a delegation waits until load drops or `admission_max_wait` expires.
-The daemon then admits at most one start per sample while capacity permits. The daemon logs `subagent.start.queued` and `subagent.start.admitted`.
+See [subagent admission](runtime-operations-subagents.md#subagent-admission) for queue limits and CPU pressure.
 
 ## Stdio MCP Server Processes
 

@@ -55,8 +55,8 @@ func TestTokenUsageParsing(t *testing.T) {
 		if err := send(
 			"sess-direct",
 			`{"sessionUpdate":"token_usage","usage":{"totalTokens":9223372036854775807}}`,
-		); err == nil {
-			t.Fatal("accepted an overflow")
+		); err == nil || !strings.Contains(err.Error(), `token count exceeds the range for turn "token-turn"`) {
+			t.Fatalf("expected a token count overflow for token-turn, got %v", err)
 		}
 		if got := active.snapshotUsage(); !reflect.DeepEqual(got, *after) {
 			t.Fatalf("overflow changed the usage to %+v", got)
