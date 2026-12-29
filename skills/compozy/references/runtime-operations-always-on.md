@@ -94,12 +94,12 @@ See [always-on settings](configuration.md#always-on-agents) for shared limits an
 
 Set these positive limits in the home configuration. Restart the daemon after a change.
 
-| Key | Default | Constraint |
-| --- | --- | --- |
-| `agents.heartbeat.max_concurrent_triage` | `2` | At least one check |
-| `agents.heartbeat.max_interval` | `"24h"` | At least `quiet_backoff_cap` |
-| `agents.always_on.max_proposals` | `2` | At most 20 proposals |
-| `agents.always_on.triage_timeout` | `"10m"` | Positive duration |
+| Key                                      | Default | Constraint                   |
+| ---------------------------------------- | ------- | ---------------------------- |
+| `agents.heartbeat.max_concurrent_triage` | `2`     | At least one check           |
+| `agents.heartbeat.max_interval`          | `"24h"` | At least `quiet_backoff_cap` |
+| `agents.always_on.max_proposals`         | `2`     | At most 20 proposals         |
+| `agents.always_on.triage_timeout`        | `"10m"` | Positive duration            |
 
 Version 0.5.1 renamed the table to `[agents.always_on]`. The loader migrates a saved table with the previous name.
 Since 0.5.3, old paths return errors that name the replacement under `agents.always_on.*`.
@@ -173,13 +173,13 @@ The operator must approve each script hash even when scripts are enabled.
 
 Set these keys under `[agents.always_on]`.
 
-| Key | Default | Range or effect |
-| --- | --- | --- |
-| `check_in_tools` | `"enabled"` | `"disabled"` removes hosted tools from triage |
-| `check_in_max_tool_calls` | `25` | 1–100 attempts |
-| `check_in_max_write_calls` | `5` | 0–50 permitted writes |
-| `check_in_audit_retention` | `"720h"` | 24h–8760h |
-| `auto_accept_per_day` | `20` | 0–200 automatic picks per instance in a rolling 24 hours |
+| Key                        | Default     | Range or effect                                          |
+| -------------------------- | ----------- | -------------------------------------------------------- |
+| `check_in_tools`           | `"enabled"` | `"disabled"` removes hosted tools from triage            |
+| `check_in_max_tool_calls`  | `25`        | 1–100 attempts                                           |
+| `check_in_max_write_calls` | `5`         | 0–50 permitted writes                                    |
+| `check_in_audit_retention` | `"720h"`    | 24h–8760h                                                |
+| `auto_accept_per_day`      | `20`        | 0–200 automatic picks per instance in a rolling 24 hours |
 
 Listing tools consumes no calls. The daemon removes expired audit rows daily.
 Operator MCP declarations can use raw tool names in `read_only_tools`.
