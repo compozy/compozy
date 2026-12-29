@@ -193,8 +193,9 @@ func (m *Manager) executeTurnStop(ctx context.Context, run *turnStopRun, cause S
 	run.err = errors.Join(err, result.observationErr)
 	run.session.mu.Lock()
 	if run.session.turnStop == run {
+		wasPrompting := run.session.isPromptingLocked()
 		run.session.turnStopPending = err != nil
-		run.session.publishPromptSettlementLocked()
+		run.session.publishPromptOwnershipEdgeLocked(wasPrompting)
 	}
 	close(run.done)
 	run.session.mu.Unlock()

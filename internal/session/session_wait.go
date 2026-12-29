@@ -314,20 +314,29 @@ func (m *Manager) publishWaitBadgeEdge(info *Info, badge Badge) {
 	if m == nil || m.waitRegistry == nil || info == nil {
 		return
 	}
-	// Activity can clear before the turn releases its prompt slot.
-	if info.Prompting && badgeForInfo(info, true) != badge {
-		return
+	if badgeForInfo(info, true) != badge {
+		// A settled snapshot can predate a newer prompt. Order its publication against admission.
+		if live, ok := m.Get(info.ID); ok {
+			live.mu.RLock()
+			defer live.mu.RUnlock()
+			if live.isPromptingLocked() {
+				return
+			}
+		}
 	}
 	m.waitRegistry.publish(strings.TrimSpace(info.ID), waitEdgeForBadge(info, badge))
 }
 
-// publishPromptSettlementLocked records settlement before another turn can claim the slot.
-func (s *Session) publishPromptSettlementLocked() {
-	if s.waitRegistry == nil || s.isPromptingLocked() || s.State != StateActive {
+// publishPromptOwnershipEdgeLocked orders wait edges with the prompt slot transition.
+func (s *Session) publishPromptOwnershipEdgeLocked(wasPrompting bool) {
+	prompting := s.isPromptingLocked()
+	if s.waitRegistry == nil || prompting == wasPrompting || s.State != StateActive {
 		return
 	}
 	info := s.infoSummaryLocked()
-	s.waitRegistry.publish(info.ID, waitEdgeForBadge(info, BadgeForInfo(info)))
+	if badge := badgeForInfo(info, prompting); badgeForInfo(info, wasPrompting) != badge {
+		s.waitRegistry.publish(info.ID, waitEdgeForBadge(info, badge))
+	}
 }
 
 func (m *Manager) publishWaitSessionGone(info *Info) {

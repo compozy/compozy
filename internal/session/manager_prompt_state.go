@@ -102,8 +102,8 @@ func clearPromptState(session *Session, turnID string) bool {
 	defer session.mu.Unlock()
 	wasPrompting := session.isPromptingLocked()
 	released := session.clearPromptStateLocked(turnID)
-	if released && wasPrompting {
-		session.publishPromptSettlementLocked()
+	if released {
+		session.publishPromptOwnershipEdgeLocked(wasPrompting)
 	}
 	return released
 }

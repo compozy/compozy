@@ -46,11 +46,24 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			dispatcher := &spyHookDispatcher{}
 			h, session, clock := newWaitTestHarness(t, WithHookSet(fullHookSet(dispatcher)))
 			req := WaitRequest{SessionID: session.ID, Until: tc.until, Timeout: time.Minute}
+			runningReq := WaitRequest{SessionID: session.ID, Until: []Badge{BadgeRunning}, Timeout: time.Minute}
+			beforeSetup := session.Info()
+			runningWait := startBadgeWait(t, h.manager, runningReq)
+			awaitWaitTimerCount(t, clock, 1)
 			var setupWait <-chan waitCallResult
 			dispatcher.dispatchTurnStartFn = func(ctx context.Context, payload hookspkg.TurnStartPayload) (hookspkg.TurnStartPayload, error) {
 				assertWaitPromptActivity(ctx, t, h.manager, session, false)
+				for _, result := range []<-chan waitCallResult{runningWait, startBadgeWait(t, h.manager, runningReq)} {
+					got := awaitWaitCall(t, result)
+					if got.err != nil || got.outcome.Outcome != WaitResultStateReached ||
+						got.outcome.State != BadgeRunning {
+						t.Fatalf("WaitForBadge() = %#v, error = %v, want running during setup", got.outcome, got.err)
+					}
+				}
 				setupWait = startBadgeWait(t, h.manager, req)
 				awaitWaitTimerCount(t, clock, 1)
+				h.manager.publishWaitBadgeEdge(beforeSetup, BadgeIdle)
+				assertWaitsPending(t, h.manager.waitRegistry, session.ID, 1)
 				if tc.reject {
 					return payload, setupErr
 				}
@@ -100,6 +113,7 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			assertWaitPromptActivity(t.Context(), t, h.manager, session, false)
 			endWait := startBadgeWait(t, h.manager, req)
 			awaitWaitTimerCount(t, clock, 3)
+			assertWaitsPending(t, h.manager.waitRegistry, session.ID, 3)
 			unblockEnd()
 			collectEvents(t, output)
 			for _, result := range []<-chan waitCallResult{setupWait, activeWait, endWait} {
@@ -161,6 +175,24 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 		unblockReceipt()
 		assertWaitReachedIdle(t, result)
 	})
+}
+
+func assertWaitsPending(t *testing.T, registry *sessionWaitRegistry, sessionID string, want int) {
+	t.Helper()
+
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	waits := registry.bySession[sessionID]
+	if len(waits) != want {
+		t.Fatalf("pending wait registrations = %d, want %d", len(waits), want)
+	}
+	for _, wait := range waits {
+		for _, edge := range wait.edges {
+			if edge.gone || waitEdgeMatches(wait.until, edge) {
+				t.Fatalf("wait has a matching edge before the turn ends: %#v", edge)
+			}
+		}
+	}
 }
 
 func assertWaitPromptActivity(

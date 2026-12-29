@@ -155,6 +155,9 @@ func badgeForInfo(info *Info, promptInFlight bool) Badge {
 		return BadgeUnknown
 	}
 	if info.CatalogInstance != nil {
+		if promptInFlight && catalogInstanceColumn(info) != BoardNeedsYou {
+			return BadgeRunning
+		}
 		return catalogInstanceBadge(info)
 	}
 	return CanonicalBadge(BadgeInputs{

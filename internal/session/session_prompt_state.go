@@ -48,6 +48,7 @@ func (s *Session) beginPromptSetupAfter(
 	if s.sideDeleteReserved {
 		return nil, ErrSessionNotActive
 	}
+	wasPrompting := s.isPromptingLocked()
 	if predecessor != "" {
 		if !s.canResumeAfterLocked(predecessor) {
 			return nil, ErrPromptInProgress
@@ -56,9 +57,7 @@ func (s *Session) beginPromptSetupAfter(
 	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {
-		if predecessor != "" {
-			s.publishPromptSettlementLocked()
-		}
+		s.publishPromptOwnershipEdgeLocked(wasPrompting)
 		return nil, err
 	}
 	s.currentTurnID = turnID
@@ -75,6 +74,7 @@ func (s *Session) beginPromptSetupAfter(
 	if s.currentPromptDone == nil {
 		s.currentPromptDone = make(chan struct{})
 	}
+	s.publishPromptOwnershipEdgeLocked(wasPrompting)
 	return proc, nil
 }
 
