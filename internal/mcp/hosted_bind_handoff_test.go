@@ -336,11 +336,11 @@ func TestHostedToolsLoss(t *testing.T) {
 	}
 }
 
-// Invariant: a loss marker cannot commit after recovery or launch replacement.
+// Invariant: a loss marker cannot commit after proxy admission, recovery or launch replacement.
 // Owner: hosted tool loss reporting; store.ExecuteWrite exercises the transcript commit guard.
 func TestHostedToolsLossCommit(t *testing.T) {
 	t.Parallel()
-	for _, change := range []string{"no change", "recovery", "replacement"} {
+	for _, change := range []string{"no change", "proxy admission", "recovery", "replacement"} {
 		t.Run("Should fence a loss report during "+change, func(t *testing.T) {
 			t.Parallel()
 			service, request, first, second := newHostedHandoffFixture(t)
@@ -430,6 +430,8 @@ func applyHostedLossTestChange(
 	t.Helper()
 	defer close(proceed)
 	switch change {
+	case "proxy admission":
+		bindHostedHandoff(t, service, request, peer)
 	case "recovery":
 		fresh := bindHostedHandoff(t, service, request, peer)
 		serveHostedHandoff(t, service, fresh, peer, "new-catalog")

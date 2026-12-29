@@ -11,6 +11,7 @@ import (
 
 type hostedToolsReport struct {
 	cancel             context.CancelFunc
+	canceled           <-chan struct{}
 	commitDone         chan struct{} // HostedService.mu guards this field and releaseAfterCommit.
 	releaseAfterCommit bool
 }
@@ -107,7 +108,7 @@ func (s *HostedService) releaseRevokedLaunch(previous revokedHostedLaunch) {
 
 func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(launch.lossBase)
-	report := &hostedToolsReport{cancel: cancel}
+	report := &hostedToolsReport{cancel: cancel, canceled: ctx.Done()}
 	launch.toolsReport = report
 	// Serialize this report's durable commit with recovery and launch removal.
 	ctx = store.ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
@@ -126,6 +127,11 @@ func (s *HostedService) startToolsReportCommit(
 	defer unlock()
 	if s.launches[launch.sessionID] != launch || launch.toolsReport != report {
 		return nil, context.Canceled
+	}
+	select {
+	case <-report.canceled:
+		return nil, context.Canceled
+	default:
 	}
 	report.commitDone = make(chan struct{})
 	return func() { s.finishToolsReportCommit(launch, report) }, nil
@@ -165,7 +171,18 @@ func (s *HostedService) lockToolsTransition(ctx context.Context, sessionID strin
 	}
 }
 
-func (s *HostedService) deliverToolsLoss(ctx context.Context, sessionID string) {
+// A canceled report can restart loss tracking only after its commit guard releases.
+func (s *HostedService) resumeToolsWatch(launch *hostedLaunchRecord, report *hostedToolsReport) {
+	unlock := s.lockToolsTransition(context.WithoutCancel(launch.lossBase), launch.sessionID, launch)
+	defer unlock()
+	if s.launches[launch.sessionID] != launch || launch.toolsReport != report {
+		return
+	}
+	launch.toolsReport = nil
+	s.watchHostedProxyLocked(launch)
+}
+
+func (s *HostedService) deliverToolsLoss(ctx context.Context, sessionID string) bool {
 	var deliver func(context.Context) error
 	backoff := s.toolsLossGrace
 	for ctx.Err() == nil {
@@ -179,7 +196,7 @@ func (s *HostedService) deliverToolsLoss(ctx context.Context, sessionID string) 
 		}
 		cancel()
 		if err == nil {
-			return
+			return true
 		}
 		if ctx.Err() == nil && s.logger != nil {
 			s.logger.Warn("mcp: record unavailable tools", "session_id", sessionID, "error", err)
@@ -188,9 +205,10 @@ func (s *HostedService) deliverToolsLoss(ctx context.Context, sessionID string) 
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return
+			return false
 		case <-timer.C:
 		}
 		backoff = min(2*backoff, max(s.toolsLossGrace, s.bindNonceTTL))
 	}
+	return false
 }

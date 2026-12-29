@@ -338,9 +338,12 @@ func (s *HostedService) checkProxyLossLocked(launch *hostedLaunchRecord) func() 
 		s.watchHostedProxyLocked(launch)
 	default:
 		loss, cancel := s.beginToolsReportLocked(launch)
+		report := launch.toolsReport
 		return func() {
 			defer cancel()
-			s.deliverToolsLoss(loss, launch.sessionID)
+			if !s.deliverToolsLoss(loss, launch.sessionID) {
+				s.resumeToolsWatch(launch, report)
+			}
 		}
 	}
 	return nil

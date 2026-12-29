@@ -110,6 +110,8 @@ Select `stdio` for hosted tools. Direct HTTP uses one daemon bind for all client
 8. Repeat with a successful stream reconnect. Verify that hosted calls still work and no marker appears.
 9. On Linux, let the last proxy exit. Delay the parent process wait until after the reconnect window.
 10. While the proxy is a zombie, verify that readiness and the served receipt clear. Expect one loss marker.
+11. Hold the transcript writer until a loss notice retries. Admit a replacement, then release the writer.
+12. Keep the replacement pending until its bind expires. Expect one notice after expiry and the loss grace.
 
 Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
 The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.

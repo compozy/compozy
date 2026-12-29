@@ -107,6 +107,9 @@ func (s *HostedService) registerBindLocked(launch *hostedLaunchRecord, record *h
 			launch.cancelLoss()
 			launch.cancelLoss = nil
 		}
+		if report := launch.toolsReport; report != nil {
+			report.cancel()
+		}
 		launch.toolsMissingAt = time.Time{}
 		s.watchHostedProxyLocked(launch)
 	}
