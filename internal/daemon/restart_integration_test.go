@@ -1198,6 +1198,38 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			t.Fatalf("retry at %v", at)
 		}
 	})
+	t.Run("Should skip a synthetic turn without waiting for agent text", func(t *testing.T) {
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if !slices.Contains(q.Types, acp.EventTypeSyntheticReentry) {
+				return nil, nil
+			}
+			return []store.SessionEvent{{Type: acp.EventTypeSyntheticReentry}}, nil
+		}
+		if _, ok, err := readOperatorTurn(t.Context(), read, "session", "scheduled", time.Now()); ok || err != nil {
+			t.Fatalf("synthetic turn admitted=%v, error=%v", ok, err)
+		}
+	})
+	t.Run("Should preserve operator evidence across a full page of streamed text", func(t *testing.T) {
+		event := func(kind, text string, seq int64) store.SessionEvent {
+			t.Helper()
+			payload, err := transcript.MarshalAgentEvent(acp.AgentEvent{Type: kind, Text: text})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return store.SessionEvent{Type: kind, Content: payload, Sequence: seq}
+		}
+		rows := []store.SessionEvent{event(acp.EventTypeUserMessage, "I will call Ana", 1)}
+		for seq := int64(2); seq <= 501; seq++ {
+			rows = append(rows, event(acp.EventTypeAgentMessage, "a ", seq))
+		}
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			return rows[q.AfterSequence:min(len(rows), int(q.AfterSequence)+q.Limit)], nil
+		}
+		got, ok, err := readOperatorTurn(t.Context(), read, "session", "long", time.Now())
+		if err != nil || !ok || got.Operator != "I will call Ana" || got.Reply != strings.Repeat("a ", 500) {
+			t.Fatalf("long turn admitted=%v, reply length=%d, error=%v", ok, len(got.Reply), err)
+		}
+	})
 	t.Run("Should retry independent extractors after a restart and persist each result once", func(t *testing.T) {
 		ctx := t.Context()
 		home := t.TempDir()
@@ -1384,10 +1416,23 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		w.read = func(context.Context, string, string, time.Time) (operatorTurn, bool, error) {
 			return operatorTurn{}, false, errOperatorTranscriptPending
 		}
+		w.resolve = func(context.Context, string) (agentmemory.Key, bool, error) {
+			return agentmemory.Key{}, false, errors.New("catalog unavailable")
+		}
 		record()
+		if !strings.Contains(logs.String(), "catalog unavailable") {
+			t.Fatal("missing deferred owner warning")
+		}
+		logs.Reset()
 		due := turn.At.Add(memoryIdle)
 		restart()
 		step(due, 1, 1)
+		pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+		if err != nil || !slices.ContainsFunc(pending, func(b globaldb.ExtractionBatch) bool {
+			return b.Extractor == globaldb.ExtractMemory && len(b.Turns) == 1 && b.Turns[0].Key == key
+		}) {
+			t.Fatalf("deferred owner did not persist: %+v, %v", pending, err)
+		}
 		check(globaldb.ExtractMemory, false)
 		check(globaldb.ExtractFollowUp, false)
 		if strings.Contains(logs.String(), secret) || !strings.Contains(logs.String(), "model unavailable") ||

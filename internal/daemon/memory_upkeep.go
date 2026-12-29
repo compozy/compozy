@@ -93,7 +93,7 @@ func startMemoryUpkeep(
 		repo:    env.instances,
 		logger:  state.logger,
 		read: func(ctx context.Context, sessionID, turnID string, at time.Time) (operatorTurn, bool, error) {
-			return readOperatorTurn(ctx, env.sessions, sessionID, turnID, at)
+			return readOperatorTurn(ctx, env.sessions.Events, sessionID, turnID, at)
 		},
 		followUp: func(ctx context.Context, id string, turn operatorTurn) error {
 			return extractInstanceFollowUps(ctx, env, state.backgroundModel, records, id, turn)

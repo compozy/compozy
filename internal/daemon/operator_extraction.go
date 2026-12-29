@@ -202,5 +202,15 @@ func (w *memoryUpkeep) extractBatch(ctx context.Context, batch *globaldb.Extract
 		return nil
 	}
 	first := batch.Turns[0]
+	if first.Key.Origin == "" {
+		key, enabled, err := w.resolve(ctx, first.InstanceID)
+		if err != nil || !enabled {
+			return err
+		}
+		if err := w.repo.BindExtractionOrigin(ctx, batch, key); err != nil {
+			return err
+		}
+		first.Key = key
+	}
 	return w.extract(ctx, memoryOwner{first.InstanceID, first.Key}, now, turns)
 }

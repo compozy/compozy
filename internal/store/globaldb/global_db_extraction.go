@@ -126,3 +126,21 @@ func (r *InstanceRepo) ExtractionCursor(ctx context.Context, instanceID, extract
 	})
 	return row.SessionID, row.TurnID, err
 }
+
+// BindExtractionOrigin fixes the first resolved memory scope before any model call.
+func (r *InstanceRepo) BindExtractionOrigin(ctx context.Context, batch *ExtractionBatch, key agentmemory.Key) error {
+	first := batch.Turns[0]
+	return r.executeWriteQuery(ctx, "bind extraction origin", func(ctx context.Context, q *sqlcgen.Queries) error {
+		n, err := q.BindExtractionOrigin(ctx, sqlcgen.BindExtractionOriginParams{
+			Origin: key.Origin, InstanceID: first.InstanceID, ProfileID: key.ProfileID, AgentName: key.Agent,
+			FirstSeq: first.seq, LastSeq: batch.Turns[len(batch.Turns)-1].seq,
+		})
+		if err != nil {
+			return err
+		}
+		if n != int64(len(batch.Turns)) {
+			return errors.New("store: extraction owner changed")
+		}
+		return nil
+	})
+}

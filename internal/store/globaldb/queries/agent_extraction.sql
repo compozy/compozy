@@ -35,3 +35,9 @@ WHERE excluded.last_seq > agent_extraction_cursors.last_seq;
 -- name: GetExtractionCursor :one
 SELECT session_id, turn_id FROM agent_extraction_cursors
 WHERE instance_id = ? AND extractor = ?;
+
+-- name: BindExtractionOrigin :execrows
+UPDATE agent_extraction_turns SET origin = ?
+WHERE instance_id = ? AND extractor = 'memory' AND state = 'pending'
+  AND profile_id = ? AND agent_name = ? AND origin = ''
+  AND seq >= sqlc.arg(first_seq) AND seq <= sqlc.arg(last_seq);

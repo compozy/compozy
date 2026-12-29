@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/followups"
@@ -104,7 +105,8 @@ func (w *memoryUpkeep) recordOperatorTurn(
 		owner.key, memory, err = w.resolve(ctx, instance.ID)
 		if err != nil {
 			w.warn(ctx, "Turn memory update failed", instance.ID, err)
-			memory = false
+			owner.key = agentmemory.Key{ProfileID: instance.ProfileID, Agent: instance.AgentName}
+			memory = true
 		}
 	}
 	return w.queue(ctx, owner, turn, memory, instance.FollowUpsEnabled)
@@ -134,43 +136,46 @@ func extractInstanceFollowUps(
 
 func readOperatorTurn(
 	ctx context.Context,
-	manager *session.Manager,
+	events func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error),
 	sessionID, turnID string, at time.Time,
 ) (operatorTurn, bool, error) {
 	t := operatorTurn{SessionID: sessionID, TurnID: turnID, At: at}
-	rows, err := manager.Events(
-		ctx,
-		sessionID,
-		store.EventQuery{
-			TurnID:       turnID,
-			Types:        []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage},
-			TopLevelOnly: true,
-			Forward:      true,
-			Limit:        500,
-		},
-	)
-	if err != nil || len(rows) == 500 {
-		return t, false, err
-	}
-	if len(rows) == 0 {
-		return t, false, errOperatorTranscriptPending
+	query := store.EventQuery{
+		TurnID: turnID, TopLevelOnly: true, Forward: true, Limit: 500,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeAgentMessage},
 	}
 	var operator, reply strings.Builder
-	for _, row := range rows {
-		e, err := transcript.UnmarshalAgentEvent(row.Content)
-		if err != nil || e.Synthetic != nil {
+	for {
+		rows, err := events(ctx, sessionID, query)
+		if err != nil {
 			return t, false, err
 		}
-		switch row.Type {
-		case acp.EventTypeUserMessage:
-			if origin := e.PromptOrigin(); origin != nil && origin.Kind != acp.PromptOriginKindOperator &&
-				!origin.IsComponent() {
+		if len(rows) == 0 && query.AfterSequence == 0 {
+			return t, false, errOperatorTranscriptPending
+		}
+		for _, row := range rows {
+			if row.Type == acp.EventTypeSyntheticReentry {
 				return t, false, nil
 			}
-			operator.WriteString(e.Text)
-		case acp.EventTypeAgentMessage:
-			reply.WriteString(e.Text)
+			e, err := transcript.UnmarshalAgentEvent(row.Content)
+			if err != nil || e.Synthetic != nil {
+				return t, false, err
+			}
+			switch row.Type {
+			case acp.EventTypeUserMessage:
+				if origin := e.PromptOrigin(); origin != nil && origin.Kind != acp.PromptOriginKindOperator &&
+					!origin.IsComponent() {
+					return t, false, nil
+				}
+				operator.WriteString(e.Text)
+			case acp.EventTypeAgentMessage:
+				reply.WriteString(e.Text)
+			}
 		}
+		if len(rows) < query.Limit {
+			break
+		}
+		query.AfterSequence = rows[len(rows)-1].Sequence
 	}
 	t.Operator, t.Reply = diagnostics.Redact(operator.String()), diagnostics.Redact(reply.String())
 	return t, strings.TrimSpace(t.Operator) != "" && !t.At.IsZero(), nil
