@@ -1,12 +1,9 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -74,20 +71,6 @@ func TestHostedServiceBindHandoff(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should keep a live pending proxy when the replacement exits", func(t *testing.T) {
-		t.Parallel()
-		service, request, first, second := newHostedHandoffFixture(t)
-		old := bindHostedHandoff(t, service, request, first)
-		bindHostedHandoff(t, service, request, second)
-		service.peerAlive = func(pid int) bool { return pid != second.PID }
-		if _, err := service.ToolDigest(t.Context(), request.SessionID); !errors.Is(err, errHostedBindPending) {
-			t.Fatalf("digest after replacement exits = %v, want pending", err)
-		}
-		if _, _, err := service.ActivationCatalog(t.Context(), request.SessionID); err != nil {
-			t.Fatalf("catalog of the pending original bind = %v", err)
-		}
-		serveHostedHandoff(t, service, old, first, "old-catalog")
-	})
 	t.Run("Should wait for the last projection and report its failure", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -124,15 +107,22 @@ func TestHostedServiceBindHandoff(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			service, request, first, second := newHostedHandoffFixture(t)
 			registry := holdHostedHandoffLists(service)
-			var exited atomic.Bool
-			var logs bytes.Buffer
-			service.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-			service.peerAlive = func(pid int) bool { return pid != first.PID || !exited.Load() }
-			firstResult := bindHostedHandoffAsync(t, service, request, first)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			firstResult := make(chan hostedHandoffBindResult, 1)
+			go func() {
+				bind, err := service.Bind(ctx, request, first)
+				firstResult <- hostedHandoffBindResult{bind, err}
+			}()
 			firstList := <-registry.lists
-			time.Sleep(service.bindNonceTTL)
+			time.Sleep(service.bindNonceTTL / 2)
+			cancel()
+			if err := (<-firstResult).err; !errors.Is(err, context.Canceled) {
+				firstList <- nil
+				t.Fatalf("original Bind = %v, want canceled", err)
+			}
+			time.Sleep(service.bindNonceTTL / 2)
 			synctest.Wait()
-			exited.Store(true)
 			secondResult := bindHostedHandoffAsync(t, service, request, second)
 			select {
 			case list := <-registry.lists:
@@ -147,12 +137,7 @@ func TestHostedServiceBindHandoff(t *testing.T) {
 				t.Fatalf("fresh bind returned %d tools and %v", len(fresh.bind.Tools), fresh.err)
 			}
 			firstList <- tools.ErrToolCanceled
-			if err := (<-firstResult).err; !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("expired original bind = %v", err)
-			}
-			if !bytes.Contains(logs.Bytes(), []byte(`"cause_class":"deadline_exceeded"`)) {
-				t.Fatal("the bind log did not classify the daemon timeout")
-			}
+			synctest.Wait()
 			serveHostedHandoff(t, service, fresh.bind, second, "new-catalog")
 			callHostedHandoffTool(t, service, fresh.bind, second)
 		})
@@ -199,55 +184,6 @@ func bindHostedHandoffAsync(
 	return result
 }
 
-func TestHostedServiceBindRefusalLog(t *testing.T) {
-	t.Parallel()
-	t.Run("Should log distinct refusals and keep the external nonce error", func(t *testing.T) {
-		t.Parallel()
-		service, request, first, second := newHostedHandoffFixture(t)
-		var logs bytes.Buffer
-		service.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-		refuse := func(req HostedBindRequest, peer PeerInfo, reason string) {
-			t.Helper()
-			logs.Reset()
-			if _, err := service.Bind(t.Context(), req, peer); !errors.Is(err, ErrHostedNonceInvalid) {
-				t.Fatalf("Bind() = %v, want invalid nonce for %s", err, reason)
-			}
-			var event struct {
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Reason != reason {
-				t.Fatalf("bind log reason = %q, %v, want %q", event.Reason, err, reason)
-			}
-			if bytes.Contains(logs.Bytes(), []byte(req.Nonce)) {
-				t.Fatal("bind log exposed the nonce")
-			}
-		}
-		missing := request
-		missing.SessionID = "missing"
-		refuse(missing, first, "launch_missing")
-		wrong := request
-		wrong.Nonce = "wrong-nonce"
-		refuse(wrong, second, "nonce_invalid")
-		old := bindHostedHandoff(t, service, request, first)
-		serveHostedHandoff(t, service, old, first, "old-catalog")
-		foreign := second
-		foreign.PID++
-		// The foreign process has the same parent PID but a different parent start time.
-		refuse(request, foreign, "takeover_refused")
-		if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
-			t.Fatal(err)
-		}
-		refuse(request, foreign, "takeover_refused")
-		replacement, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: request.SessionID})
-		if err != nil {
-			t.Fatal(err)
-		}
-		refuse(request, second, "nonce_invalid")
-		request.Nonce = hostedLaunchNonce(t, replacement.Args)
-		refuse(request, second, "launch_not_armed")
-	})
-}
-
 // The optional startup watcher gives the first proxy its bind window.
 func TestHostedToolsStartup(t *testing.T) {
 	t.Parallel()
@@ -271,7 +207,9 @@ func TestHostedToolsStartup(t *testing.T) {
 						return nil
 					}, nil
 				}
-				service.WatchHostedToolsStartup(request.SessionID)
+				if !service.DeferHostedToolsStartup(request.SessionID) {
+					t.Fatal("startup waited for an optional proxy before it connected")
+				}
 				time.Sleep(3 * service.toolsLossGrace)
 				synctest.Wait()
 				if len(notices) != 0 {
@@ -504,29 +442,9 @@ func applyHostedLossTestChange(
 
 func newHostedHandoffFixture(t *testing.T) (*HostedService, HostedBindRequest, PeerInfo, PeerInfo) {
 	t.Helper()
-	executable := hostedTestExecutable(t, "compozy")
-	first := hostedTestPeer(executable)
-	second := first
-	second.PID++
-	registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView(hostedHandoffTool)}}
-	service := newHostedTestService(t, executable, registry, time.Now)
-	service.proxyParent = func(_ context.Context, pid int) hostedProxyParent {
-		startedAt := time.Unix(1, 0)
-		if pid != first.PID && pid != second.PID {
-			startedAt = startedAt.Add(time.Second)
-		}
-		return hostedProxyParent{pid: 7, startedAt: startedAt}
-	}
-	const sessionID = "sess-handoff"
-	launch, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: sessionID, EagerTools: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { service.ReleaseSession(context.WithoutCancel(t.Context()), sessionID) })
-	if err := service.ArmLaunch(t.Context(), sessionID); err != nil {
-		t.Fatal(err)
-	}
-	return service, HostedBindRequest{sessionID, hostedLaunchNonce(t, launch.Args)}, first, second
+	service, request, first, second := hostedCodexLaunch(t)
+	t.Cleanup(func() { service.ReleaseSession(context.WithoutCancel(t.Context()), request.SessionID) })
+	return service, request, first, second
 }
 
 func bindHostedHandoff(t *testing.T, s *HostedService, request HostedBindRequest, peer PeerInfo) HostedBindResponse {

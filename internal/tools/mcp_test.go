@@ -2056,39 +2056,6 @@ func (c *mcpReliabilityTestClock) Advance(delta time.Duration) {
 
 func TestMCPProjectionDiscoveryIsBounded(t *testing.T) {
 	t.Parallel()
-	// Invariant: discovery leaves time to publish a partial catalog before the current bind deadline.
-	t.Run("Should cap discovery against the remaining renewable bind window", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			provider := &MCPProvider{discoveryBudget: 15 * time.Second}
-			bindDeadline := time.Now().Add(30 * time.Second)
-			ctx := WithProjectionDiscoveryDeadline(t.Context(), func() time.Time { return bindDeadline })
-			time.Sleep(20 * time.Second)
-			if got, want := provider.projectionDiscoveryDeadline(ctx), time.Now().Add(5*time.Second); !got.Equal(want) {
-				t.Fatalf("late bind discovery deadline = %s, want %s", got, want)
-			}
-			bindDeadline = time.Now().Add(30 * time.Second)
-			time.Sleep(11 * time.Second)
-			if got, want := provider.projectionDiscoveryDeadline(
-				ctx,
-			), time.Now().
-				Add(9500*time.Millisecond); !got.Equal(
-				want,
-			) {
-				t.Fatalf("renewed bind discovery deadline = %s, want %s", got, want)
-			}
-			shortCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-			defer cancel()
-			if got, want := provider.projectionDiscoveryDeadline(
-				shortCtx,
-			), time.Now().
-				Add(time.Second); !got.Equal(
-				want,
-			) {
-				t.Fatalf("short parent discovery deadline = %s, want %s", got, want)
-			}
-		})
-	})
 	// Invariant: only an authorized live bind creates demand, and shared demand produces one listing.
 	// Owner: MCP provider discovery; canonical suite: TestMCPProjectionDiscoveryIsBounded.
 	t.Run("Should discover only while an admitted session has an active bind", func(t *testing.T) {

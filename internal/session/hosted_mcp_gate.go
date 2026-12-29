@@ -14,9 +14,12 @@ import (
 const hostedToolsUnavailableSummary = "CompozyOS tools did not load. " +
 	"The agent works without them until your next message."
 
-// hostedMCPBindState reports whether an agent already connects its tools.
+var errHostedToolsProcessPending = errors.New("session: hosted tools process installation is pending")
+var errHostedToolsProcessStopped = errors.New("session: hosted tools process is no longer active")
+
+// hostedMCPBindState tracks agents that can connect after startup.
 type hostedMCPBindState interface {
-	BindStarted(sessionID string) bool
+	DeferHostedToolsStartup(sessionID string) bool
 }
 
 // The daemon forgets failed commands on restart. Store fingerprints because commands can include secrets.
@@ -72,8 +75,8 @@ func connectsToolsAtStart(provider string) bool {
 func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate hostedMCPGate) error {
 	if !gate.required {
 		state, ok := m.hostedMCP.(hostedMCPBindState)
-		if !ok || !state.BindStarted(session.ID) {
-			m.recordHostedToolsUnavailable(ctx, session)
+		if !ok || state.DeferHostedToolsStartup(session.ID) {
+			session.setHostedToolsReported(false)
 			return nil
 		}
 	}
@@ -103,12 +106,19 @@ func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate
 		logger.Warn("hosted_mcp.transport_fallback", "reason", "readiness_failed")
 	}
 	if gate.required || !unavailable {
-		m.hostedMCP.CancelLaunch(session.ID)
+		m.hostedMCP.CancelLaunch(ctx, session.ID)
 		return err
 	}
 	logger.Warn("session: agent starts without CompozyOS tools", "error", err)
-	m.recordHostedToolsUnavailable(ctx, session)
+	m.reportStartupHostedToolsUnavailable(ctx, session)
 	return nil
+}
+
+func (m *Manager) reportStartupHostedToolsUnavailable(ctx context.Context, session *Session) {
+	if err := m.recordHostedToolsUnavailable(ctx, session); err != nil {
+		session.setHostedToolsReported(false)
+		m.sessionLogger(session).Warn("session: report unavailable tools", "error", err)
+	}
 }
 
 // ReportHostedToolsUnavailable tells the reader of a session that the tools of its running agent did not load.
@@ -118,7 +128,9 @@ func (m *Manager) ReportHostedToolsUnavailable(ctx context.Context, sessionID st
 	if err != nil || m.daemonShutdown.Load() != nil || !session.canReportHostedLoss() {
 		return
 	}
-	m.recordHostedToolsUnavailable(ctx, session)
+	if err := m.recordHostedToolsUnavailable(ctx, session); err != nil {
+		m.sessionLogger(session).Warn("session: report unavailable tools", "error", err)
+	}
 }
 
 // PrepareHostedToolsLost prepares one marker for serial delivery attempts while the provider runs.
@@ -127,17 +139,19 @@ func (m *Manager) PrepareHostedToolsLost(ctx context.Context, sessionID string) 
 		return nil, err
 	}
 	session, err := m.lookup(sessionID)
-	if err != nil {
+	if err != nil || m.daemonShutdown.Load() != nil || !session.canReportHostedLoss() {
 		return nil, nil
 	}
+	run := m.sessionStartRun(sessionID)
 	process := session.processHandle()
 	if process == nil {
+		if run != nil && run.ctx.Err() == nil {
+			return nil, errHostedToolsProcessPending
+		}
 		return nil, nil
 	}
-	select {
-	case <-process.Done():
+	if !session.hostedToolsProcessActive(process) {
 		return nil, nil
-	default:
 	}
 	return m.prepareHostedToolsLossDelivery(session, process)
 }
@@ -167,10 +181,20 @@ func (m *Manager) prepareHostedToolsLossDelivery(
 	// Keep the first encoded event. Run context and agent metadata can change between delivery attempts.
 	var frozen, recovered store.SessionEvent
 	var published bool
+	checkProcess := func(context.Context) error {
+		if !session.hostedToolsProcessActive(process) {
+			return errHostedToolsProcessStopped
+		}
+		return nil
+	}
 	write := func(ctx context.Context, recorder EventRecorder, candidate store.SessionEvent) (store.SessionEvent, error) {
+		if err := checkProcess(ctx); err != nil {
+			return store.SessionEvent{}, err
+		}
 		if frozen.ID == "" {
 			frozen = candidate
 		}
+		ctx = store.ContextWithMutationCommitGuardCheck(ctx, checkProcess)
 		persisted, err := recordIdentifiedSessionEventIfAbsent(ctx, recorder, frozen)
 		if errors.Is(err, errIdentifiedEventRecorded) {
 			recovered = persisted
@@ -178,15 +202,14 @@ func (m *Manager) prepareHostedToolsLossDelivery(
 		return persisted, err
 	}
 	return func(ctx context.Context) error {
-		if published || session.processHandle() != process {
+		if published || !session.hostedToolsProcessActive(process) {
 			return nil
 		}
-		select {
-		case <-process.Done():
+		err := m.recordEventWithWriter(ctx, session, event, "", write)
+		if errors.Is(err, errHostedToolsProcessStopped) {
 			return nil
-		default:
 		}
-		if err := m.recordEventWithWriter(ctx, session, event, "", write); err != nil {
+		if err != nil {
 			return err
 		}
 		if recovered.ID != "" {
@@ -199,25 +222,34 @@ func (m *Manager) prepareHostedToolsLossDelivery(
 	}, nil
 }
 
-func (m *Manager) recordHostedToolsUnavailable(ctx context.Context, session *Session) {
+func (s *Session) hostedToolsProcessActive(process *AgentProcess) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.process != process || s.State != StateActive || s.RuntimeStatus == RuntimeStatusUnbound {
+		return false
+	}
+	select {
+	case <-process.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+func (m *Manager) recordHostedToolsUnavailable(ctx context.Context, session *Session) error {
 	if ctx.Err() != nil {
-		return
+		return ctx.Err()
 	}
 	turnID := session.CurrentTurnID()
 	if turnID == "" {
 		var err error
 		if turnID, err = m.newPromptTurnID(); err != nil {
-			m.sessionLogger(session).Warn("session: report unavailable tools", "error", err)
-			return
+			return err
 		}
 	}
-	// The hosted launch cancels an outstanding loss report if its tools return.
-	if ctx.Err() != nil {
-		return
-	}
-	m.emitTranscriptMarker(
-		ctx, session, turnID, transcript.MarkerToolsUnavailable, hostedToolsUnavailableSummary, nil,
-	)
+	return m.recordTranscriptMarker(ctx, session, turnID, transcriptMarkerInput{
+		Kind: transcript.MarkerToolsUnavailable, Summary: hostedToolsUnavailableSummary,
+	})
 }
 
 func (s *Session) setHostedToolsReported(reported bool) {

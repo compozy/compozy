@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -19,47 +20,93 @@ const (
 	defaultHostedToolsReportTimeout = 2 * time.Second
 )
 
-// WatchHostedToolsStartup observes an optional bind through its initial window.
-func (s *HostedService) WatchHostedToolsStartup(sessionID string) {
+// DeferHostedToolsStartup lets startup continue when an optional proxy has not started.
+func (s *HostedService) DeferHostedToolsStartup(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	launch := s.launches[sessionID]
-	if launch == nil || !launch.armed || launch.toolsReport != nil || launch.failureReported {
+	if launch == nil {
+		return true
+	}
+	if launch.everBound {
+		return false
+	}
+	if launch.armed && launch.direct == nil && s.toolsLost != nil {
+		launch.watchStartup = true
+		s.watchHostedProxyLocked(launch)
+	}
+	return true
+}
+
+// CancelLaunch removes all hosted state for a failed session start.
+func (s *HostedService) CancelLaunch(ctx context.Context, sessionID string) {
+	s.ReleaseSession(ctx, sessionID)
+}
+
+// ReleaseSession removes hosted state for a stopped session. If the caller stops
+// waiting during a marker commit, the commit guard releases that launch.
+func (s *HostedService) ReleaseSession(ctx context.Context, sessionID string) {
+	launch := s.launchRecord(strings.TrimSpace(sessionID))
+	if launch == nil {
 		return
 	}
-	s.startHostedToolsWatchLocked(launch)
-}
-
-func (s *HostedService) watchHostedToolsLocked(launch *hostedLaunchRecord) {
-	launch.toolsMissingAt = time.Time{}
-	launch.cancelToolsReport()
-	s.startHostedToolsWatchLocked(launch)
-}
-
-func (s *HostedService) startHostedToolsWatchLocked(launch *hostedLaunchRecord) {
-	if s.toolsLost == nil || launch.toolsWatch != nil {
+	unlock := s.lockToolsTransition(ctx, launch.sessionID, launch)
+	if unlock == nil {
+		s.mu.Lock()
+		unlock = s.mu.Unlock
+	}
+	if s.launches[launch.sessionID] != launch {
+		unlock()
 		return
 	}
-	launch.toolsWatch = time.AfterFunc(s.toolsLossGrace, func() { s.checkHostedTools(launch) })
+	if report := launch.toolsReport; report != nil && report.commitDone != nil {
+		report.releaseAfterCommit = true
+		unlock()
+		return
+	}
+	revoked := s.revokeLaunchLocked(launch.sessionID)
+	unlock()
+	s.releaseRevokedLaunch(revoked)
 }
 
-func (launch *hostedLaunchRecord) stopToolsWatch() {
-	launch.cancelToolsReport()
-	if launch.toolsWatch != nil {
-		launch.toolsWatch.Stop()
-		launch.toolsWatch = nil
-	}
+// Detach the old credentials under the same lock as the replacement. Only that launch owns these binds.
+type revokedHostedLaunch struct {
+	direct *hostedHTTPServer
+	binds  []*hostedBindRecord
 }
 
-func (launch *hostedLaunchRecord) cancelToolsReport() {
-	if launch.toolsReport != nil {
-		launch.toolsReport.cancel()
-		launch.toolsReport = nil
+func (s *HostedService) revokeLaunchLocked(sessionID string) revokedHostedLaunch {
+	var previous revokedHostedLaunch
+	if launch := s.launches[sessionID]; launch != nil {
+		s.stopWatchLocked(launch)
+		launch.revoke()
+		previous.direct = launch.direct
+		delete(s.launches, sessionID)
 	}
+	for id, bind := range s.binds {
+		if bind != nil && bind.sessionID == sessionID {
+			delete(s.binds, id)
+			previous.binds = append(previous.binds, bind)
+		}
+	}
+	return previous
+}
+
+// The stream and tool handlers can still need the service lock while they exit.
+func (s *HostedService) releaseRevokedLaunch(previous revokedHostedLaunch) {
+	if previous.direct != nil {
+		previous.direct.inflight.Wait()
+	}
+	ids := make([]string, 0, len(previous.binds))
+	for _, record := range previous.binds {
+		record.release()
+		ids = append(ids, record.bindID)
+	}
+	s.releaseProjectionCaches(ids)
 }
 
 func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(launch.lossBase)
 	report := &hostedToolsReport{cancel: cancel}
 	launch.toolsReport = report
 	// Serialize this report's durable commit with recovery and launch removal.
@@ -86,14 +133,14 @@ func (s *HostedService) startToolsReportCommit(
 
 func (s *HostedService) finishToolsReportCommit(launch *hostedLaunchRecord, report *hostedToolsReport) {
 	s.mu.Lock()
-	var released []string
-	if report.releaseAfterCommit {
-		released = s.removeHostedLaunchLocked(launch)
+	var revoked revokedHostedLaunch
+	if report.releaseAfterCommit && s.launches[launch.sessionID] == launch {
+		revoked = s.revokeLaunchLocked(launch.sessionID)
 	}
 	close(report.commitDone)
 	report.commitDone = nil
 	s.mu.Unlock()
-	s.releaseProjectionCaches(released)
+	s.releaseRevokedLaunch(revoked)
 }
 
 // lockToolsTransition waits for the current report and returns nil if the wait is canceled.
@@ -115,42 +162,6 @@ func (s *HostedService) lockToolsTransition(ctx context.Context, sessionID strin
 		case <-ctx.Done():
 			return nil
 		}
-	}
-}
-
-func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
-	s.mu.Lock()
-	if s.launches[launch.sessionID] != launch {
-		s.mu.Unlock()
-		return
-	}
-	released := s.detachExitedBindsLocked(launch, false)
-	bind := s.preferredBindLocked(launch)
-	now := s.now().UTC()
-	lost := false
-	switch {
-	case bind != nil && (bind.ready || !bind.projectionFailed && now.Before(bind.initialDeadline)),
-		s.hasPendingBindReceiptLocked(launch),
-		!launch.everBound && now.Before(launch.expiresAt):
-		launch.toolsMissingAt = time.Time{}
-	case launch.toolsMissingAt.IsZero():
-		launch.toolsMissingAt = now
-	default:
-		lost = now.Sub(launch.toolsMissingAt) >= s.toolsLossGrace
-	}
-	var reportCtx context.Context
-	var cancel context.CancelFunc
-	if lost {
-		launch.toolsWatch = nil
-		reportCtx, cancel = s.beginToolsReportLocked(launch)
-	} else {
-		launch.toolsWatch.Reset(s.toolsLossGrace)
-	}
-	s.mu.Unlock()
-	s.releaseProjectionCaches(released)
-	if lost {
-		defer cancel()
-		s.deliverToolsLoss(reportCtx, launch.sessionID)
 	}
 }
 

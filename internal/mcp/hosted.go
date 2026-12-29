@@ -58,6 +58,9 @@ type HostedResumeWaiter func(
 	ctx context.Context, sessionID, originRun string,
 ) (runID string, generation int64, transferred bool)
 
+// HostedToolsLossReporter prepares one durable report for repeated delivery attempts.
+type HostedToolsLossReporter func(context.Context, string) (func(context.Context) error, error)
+
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
 	SchemaMaxBytes    func() int
@@ -83,6 +86,12 @@ type HostedConfig struct {
 	ProjectionChanges func() <-chan struct{}
 	// ProjectionFailed runs when the first tool list of a started agent could not be built.
 	ProjectionFailed func(ctx context.Context, sessionID string)
+	// ToolsLost prepares a report when a launch stays without a confirmed proxy.
+	ToolsLost HostedToolsLossReporter
+	// ToolsLossGrace is the delay before a loss report and the disconnected proxy check interval.
+	ToolsLossGrace time.Duration
+	// ToolsReportTimeout is the timeout for one loss report attempt.
+	ToolsReportTimeout time.Duration
 	// StreamRefresh is the projection stream fallback re-read interval during a run; zero selects
 	// HostedProjectionFallbackRefresh. A stream without a run waits longer.
 	StreamRefresh time.Duration
@@ -107,6 +116,9 @@ type HostedService struct {
 	projectionEpoch      func() uint64
 	projectionChanges    func() <-chan struct{}
 	projectionFailed     func(ctx context.Context, sessionID string)
+	toolsLost            HostedToolsLossReporter
+	toolsLossGrace       time.Duration
+	toolsReportTimeout   time.Duration
 	streamRefresh        time.Duration
 	logger               *slog.Logger
 	now                  func() time.Time
@@ -200,7 +212,11 @@ type hostedLaunchRecord struct {
 	retired          map[int]time.Time
 	watch            *time.Timer
 	lossBase         context.Context
+	cancelLossBase   context.CancelFunc
 	cancelLoss       context.CancelFunc
+	toolsReport      *hostedToolsReport
+	watchStartup     bool
+	toolsMissingAt   time.Time
 	eagerTools       bool
 	projectionFailed bool
 	readiness        changeSignal
@@ -228,6 +244,7 @@ type hostedLaunchRecord struct {
 }
 
 type hostedBindRecord struct {
+	pendingReceipts   int
 	proxyStarted      time.Time
 	openStreams       int
 	codex             bool
@@ -288,6 +305,14 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	if limit == 0 {
 		limit = maxHostedCodexProxies
 	}
+	lossGrace := cfg.ToolsLossGrace
+	if lossGrace <= 0 {
+		lossGrace = defaultHostedToolsLossGrace
+	}
+	reportTimeout := cfg.ToolsReportTimeout
+	if reportTimeout <= 0 {
+		reportTimeout = defaultHostedToolsReportTimeout
+	}
 	expected, err := normalizeExecutablePath(cfg.ExpectedBinary)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
@@ -308,6 +333,9 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		projectionEpoch:      cfg.ProjectionEpoch,
 		projectionChanges:    cfg.ProjectionChanges,
 		projectionFailed:     cfg.ProjectionFailed,
+		toolsLost:            cfg.ToolsLost,
+		toolsLossGrace:       lossGrace,
+		toolsReportTimeout:   reportTimeout,
 		streamRefresh:        cfg.StreamRefresh,
 		logger:               cfg.Logger,
 		now:                  now,
@@ -356,13 +384,18 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		createdAt:     now,
 		correlationID: correlation,
 	}
-	if req.Codex {
-		record.lossBase = context.WithoutCancel(ctx)
+
+	unlock := s.lockToolsTransition(ctx, sessionID, nil)
+	if err := ctx.Err(); err != nil {
+		if unlock != nil {
+			unlock()
+		}
+		return compozyconfig.MCPServer{}, fmt.Errorf("mcp: install hosted launch: %w", err)
 	}
-	s.mu.Lock()
+	record.lossBase, record.cancelLossBase = context.WithCancel(context.WithoutCancel(ctx))
 	previous := s.revokeLaunchLocked(sessionID)
 	s.launches[sessionID] = record
-	s.mu.Unlock()
+	unlock()
 	s.releaseRevokedLaunch(previous)
 
 	env := map[string]string{}
@@ -432,60 +465,4 @@ func (s *HostedService) discardUnarmedLaunch(sessionID string, target *hostedLau
 		record.revoke()
 		delete(s.launches, sessionID)
 	}
-}
-
-// CancelLaunch removes all hosted state for a failed session start.
-func (s *HostedService) CancelLaunch(sessionID string) {
-	s.ReleaseSession(sessionID)
-}
-
-// ReleaseSession removes all hosted state for a stopped session.
-func (s *HostedService) ReleaseSession(sessionID string) {
-	if s == nil {
-		return
-	}
-	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" {
-		return
-	}
-	s.mu.Lock()
-	previous := s.revokeLaunchLocked(sessionID)
-	s.mu.Unlock()
-	s.releaseRevokedLaunch(previous)
-}
-
-// Detach the old credentials under the same lock as the replacement. Only that launch owns these binds.
-type revokedHostedLaunch struct {
-	direct *hostedHTTPServer
-	binds  []*hostedBindRecord
-}
-
-func (s *HostedService) revokeLaunchLocked(sessionID string) revokedHostedLaunch {
-	var previous revokedHostedLaunch
-	if launch := s.launches[sessionID]; launch != nil {
-		s.stopWatchLocked(launch)
-		launch.revoke()
-		previous.direct = launch.direct
-		delete(s.launches, sessionID)
-	}
-	for id, bind := range s.binds {
-		if bind != nil && bind.sessionID == sessionID {
-			delete(s.binds, id)
-			previous.binds = append(previous.binds, bind)
-		}
-	}
-	return previous
-}
-
-// The stream and tool handlers can still need the service lock while they exit.
-func (s *HostedService) releaseRevokedLaunch(previous revokedHostedLaunch) {
-	if previous.direct != nil {
-		previous.direct.inflight.Wait()
-	}
-	ids := make([]string, 0, len(previous.binds))
-	for _, record := range previous.binds {
-		record.release()
-		ids = append(ids, record.bindID)
-	}
-	s.releaseProjectionCaches(ids)
 }

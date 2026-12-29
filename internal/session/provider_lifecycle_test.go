@@ -2338,12 +2338,14 @@ type connectingHostedMCPLauncher struct {
 	watches []string
 }
 
-func (l *connectingHostedMCPLauncher) BindStarted(string) bool { return l.started }
-
-func (l *connectingHostedMCPLauncher) WatchHostedToolsStartup(sessionID string) {
+func (l *connectingHostedMCPLauncher) DeferHostedToolsStartup(sessionID string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.started {
+		return false
+	}
 	l.watches = append(l.watches, sessionID)
+	return true
 }
 
 func assertHostedMCPPromptRefusal(t *testing.T, path string, cause error, retryable bool, restoreFailure error) {

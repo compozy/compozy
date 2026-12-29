@@ -65,57 +65,84 @@ func (s *HostedService) WaitForBindToolDigest(ctx context.Context, sessionID str
 	for {
 		changed := launch.readiness.wait()
 		s.mu.Lock()
-		current := s.launches[sessionID] == launch
-		ready := current && launch.established && launch.readyBindID == launch.bindID && s.binds[launch.bindID] != nil
-		var digest string
-		if ready {
-			digest = s.binds[launch.bindID].initialToolDigest
-		}
-		failed := launch.projectionFailed
-		remaining := launch.expiresAt.Sub(s.now().UTC())
+		digest, remaining, err := s.bindReadinessLocked(launch)
 		s.mu.Unlock()
-		if !current {
-			return "", ErrHostedBindNotFound
+		if err != errHostedBindPending {
+			return digest, err
 		}
-		if failed {
-			return "", ErrHostedProjectionFailed
+		var untilDeadline <-chan time.Time
+		if remaining > 0 {
+			timer.Reset(remaining)
+			untilDeadline = timer.C
 		}
-		if ready {
-			return digest, nil
-		}
-		if remaining <= 0 {
-			return "", ErrHostedBindTimeout
-		}
-		timer.Reset(remaining)
 		select {
 		case <-changed:
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-timer.C:
+		case <-untilDeadline:
 			// Recheck readiness and the deadline; a released bind may renew it.
 		}
 	}
 }
 
+func (s *HostedService) bindReadinessLocked(launch *hostedLaunchRecord) (string, time.Duration, error) {
+	if s.launches[launch.sessionID] != launch {
+		return "", 0, ErrHostedBindNotFound
+	}
+	if bind := s.binds[launch.readyBindID]; bind != nil {
+		return bind.initialToolDigest, 0, nil
+	}
+	for _, id := range launch.bindIDs {
+		if bind := s.binds[id]; bind != nil && bind.pendingReceipts > 0 {
+			// A timely receipt can wait for the marker commit or caller cancellation.
+			return "", 0, errHostedBindPending
+		}
+	}
+	if launch.projectionFailed {
+		return "", 0, ErrHostedProjectionFailed
+	}
+	remaining := launch.expiresAt.Sub(s.now().UTC())
+	if remaining <= 0 {
+		return "", 0, ErrHostedBindTimeout
+	}
+	return "", remaining, errHostedBindPending
+}
+
 // acknowledgeHostedBind confirms receipt of the bootstrap and successful full projection.
-func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
-	unlock := s.lockToolsTransition(record.sessionID)
-	defer unlock()
+func (s *HostedService) acknowledgeHostedBind(ctx context.Context, record *hostedBindRecord) bool {
+	s.mu.Lock()
 	launch := s.launches[record.sessionID]
-	if launch == nil || !s.ownsBindRecord(record) {
-		return false
-	}
 	active := s.binds[record.bindID]
-	if active.flight == nil || active.validatePeerCredentials(record.peer) != nil {
+	if ctx.Err() != nil || launch == nil || active == nil || active.flight == nil ||
+		active.validatePeerCredentials(record.peer) != nil || !s.now().UTC().Before(active.initialDeadline) {
+		s.mu.Unlock()
 		return false
 	}
-	deadline := launch.expiresAt
-	if launch.codex {
-		deadline = active.initialDeadline
+	if launch.toolsReport == nil || launch.toolsReport.commitDone == nil {
+		defer s.mu.Unlock()
+		s.confirmHostedBindLocked(launch, active)
+		return true
 	}
-	if !s.now().UTC().Before(deadline) {
+	active.pendingReceipts++
+	s.mu.Unlock()
+
+	unlock := s.lockToolsTransition(ctx, record.sessionID, launch)
+	if unlock == nil {
+		s.mu.Lock()
+		unlock = s.mu.Unlock
+	}
+	defer unlock()
+	defer launch.readiness.notify(nil)
+	active.pendingReceipts--
+	if ctx.Err() != nil || s.launches[record.sessionID] != launch || s.binds[record.bindID] != active ||
+		active.flight == nil || active.validatePeerCredentials(record.peer) != nil {
 		return false
 	}
+	s.confirmHostedBindLocked(launch, active)
+	return true
+}
+
+func (s *HostedService) confirmHostedBindLocked(launch *hostedLaunchRecord, active *hostedBindRecord) {
 	active.flight = nil
 	if launch.readyBindID == "" {
 		launch.projectionFailed = false
@@ -124,22 +151,33 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 		launch.readyBindID = active.bindID
 		launch.readiness.notify(nil)
 	}
-	return true
+	launch.toolsMissingAt = time.Time{}
+	watch := launch.watch != nil || s.toolsLost != nil
+	s.stopWatchLocked(launch)
+	if watch && s.hasDisconnectedProxyLocked(launch) {
+		s.watchHostedProxyLocked(launch)
+	}
 }
 
 // Decide and release under one lock so simultaneous startup failures report exactly once.
-func (s *HostedService) releaseFailedBuild(record *hostedBindRecord) bool {
+func (s *HostedService) releaseFailedBuild(record *hostedBindRecord) context.Context {
 	s.mu.Lock()
 	active := s.binds[record.bindID]
 	if active == nil || active.flight != record.flight {
 		s.mu.Unlock()
-		return false
+		return nil
 	}
-	failed := record.eagerTools && s.failHostedProjectionLocked(record)
+	var loss context.Context
+	if record.eagerTools && s.failHostedProjectionLocked(record) && s.projectionFailed != nil {
+		launch := s.launches[record.sessionID]
+		if !launch.watchStartup && !s.watchesStopped {
+			loss = launch.lossBase
+		}
+	}
 	s.releaseAndWatchLocked(active)
 	s.mu.Unlock()
 	s.releaseProjectionCaches([]string{record.bindID})
-	return failed
+	return loss
 }
 
 // Keep only a safe failure marker because upstream errors may contain credentials.

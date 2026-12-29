@@ -2,12 +2,9 @@ package mcp
 
 import (
 	"context"
-
 	"crypto/sha256"
 	"encoding/hex"
-
 	"fmt"
-
 	"slices"
 	"strings"
 	"sync"
@@ -53,7 +50,6 @@ func (s *HostedService) bindLaunch(
 	// child proxies to replace. A failed HTTP listener leaves the stdio policy intact.
 	if launch.direct != nil {
 		launch.codex = false
-		launch.lossBase = nil
 	}
 	var started time.Time
 	if launch.codex {
@@ -69,7 +65,15 @@ func (s *HostedService) bindLaunch(
 			return nil, err
 		}
 		if launch.established && s.lostBindLocked(launch) {
-			return s.takeOverBindLocked(launch, peer, flight.request, started), nil
+			active := s.binds[launch.bindID]
+			if !launch.codex || active.flight.canTakeOver(now) {
+				return s.takeOverBindLocked(launch, peer, flight.request, started), nil
+			}
+			// Keep the renewed admission window, but give the proxy a fresh build.
+			deadline := launch.expiresAt
+			released = append(released, active.bindID)
+			s.releaseProxyLocked(launch, active.bindID)
+			launch.expiresAt = deadline
 		}
 		if launch.established && !launch.codex {
 			return nil, takeoverRefused
@@ -78,7 +82,7 @@ func (s *HostedService) bindLaunch(
 	if launch.codex {
 		// Before the first confirmation, siblings share the initial deadline.
 		// A live sibling keeps its own build and can confirm in either order.
-		released = s.reapProxiesLocked(launch)
+		released = append(released, s.reapProxiesLocked(launch)...)
 		if len(launch.bindIDs) >= s.maxCodexProxies {
 			return nil, takeoverRefused
 		}
@@ -88,18 +92,30 @@ func (s *HostedService) bindLaunch(
 	if launch.codex && launch.everReady {
 		record.initialDeadline = now.Add(s.bindNonceTTL)
 	}
+	s.registerBindLocked(launch, record)
+	return record.clone(), nil
+}
+
+func (s *HostedService) registerBindLocked(launch *hostedLaunchRecord, record *hostedBindRecord) {
+	record.flight.deadline = record.initialDeadline
 	if !launch.established {
 		launch.established = true
 		launch.everBound = true
-		launch.bindID = bindID
+		launch.bindID = record.bindID
 		launch.expiresAt = record.initialDeadline
 		launch.projectionFailed = false
-		s.watchHostedProxyLocked(launch)
 		launch.readiness.notify(nil)
 	}
-	launch.bindIDs = append(launch.bindIDs, bindID)
-	s.binds[bindID] = record
-	return record.clone(), nil
+	launch.bindIDs = append(launch.bindIDs, record.bindID)
+	s.binds[record.bindID] = record
+	if launch.readyBindID == "" || s.hasDisconnectedProxyLocked(launch) {
+		if launch.cancelLoss != nil {
+			launch.cancelLoss()
+			launch.cancelLoss = nil
+		}
+		launch.toolsMissingAt = time.Time{}
+		s.watchHostedProxyLocked(launch)
+	}
 }
 
 func (launch *hostedLaunchRecord) checkBindWindow(now time.Time) error {

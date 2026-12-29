@@ -68,6 +68,7 @@ func (s *HostedService) StartHostedHTTP(
 
 // A replacement revokes pending requests even if the old ACP process still owns its listener.
 func (l *hostedLaunchRecord) revoke() {
+	l.cancelLossBase()
 	if l.direct != nil {
 		l.direct.stop()
 	}

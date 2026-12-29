@@ -90,13 +90,19 @@ func (s *HostedService) streamAcknowledgedProjection(
 	if record.eagerTools && s.acknowledgeHostedBind(ctx, record) {
 		return HostedProjectionResponse{Digest: lastDigest}, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return HostedProjectionResponse{}, err
+	}
 	response, err := s.streamProjection(ctx, record)
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		s.mu.Lock()
 		s.failHostedProjectionLocked(record)
 		s.mu.Unlock()
-	} else {
+	} else if err == nil {
 		s.acknowledgeHostedBind(ctx, record)
+		if err := ctx.Err(); err != nil {
+			return HostedProjectionResponse{}, err
+		}
 	}
 	return s.listedProjectionForBind(record, response), err
 }

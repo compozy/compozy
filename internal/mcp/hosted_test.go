@@ -660,7 +660,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		service, req, first, second := hostedCodexLaunch(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		defer service.ReleaseSession(req.SessionID)
+		defer service.ReleaseSession(t.Context(), req.SessionID)
 		service.launches[req.SessionID].direct = &hostedHTTPServer{ctx: ctx, cancel: cancel}
 		service.inspectProcess = func(int) (procutil.ScannedProcess, error) {
 			return procutil.ScannedProcess{}, procutil.ErrProcessIdentityGone
@@ -953,7 +953,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 				if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); err != nil {
 					t.Fatal(err)
 				}
-				defer service.ReleaseSession(req.SessionID)
+				defer service.ReleaseSession(t.Context(), req.SessionID)
 				service.bindNonceTTL = time.Second
 				var alive atomic.Bool
 				alive.Store(action != "killed process")
@@ -973,7 +973,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 					}
 				case "idle release":
 					service.ReleaseBind(bound.BindID)
-					service.ReleaseSession(req.SessionID)
+					service.ReleaseSession(t.Context(), req.SessionID)
 				case "shutdown":
 					service.ReleaseBind(bound.BindID)
 					if err := service.StopHostedWatches(t.Context()); err != nil {
@@ -1003,7 +1003,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			service, req, peer, _ := hostedCodexLaunch(t)
-			defer service.ReleaseSession(req.SessionID)
+			defer service.ReleaseSession(t.Context(), req.SessionID)
 			var reports atomic.Int32
 			service.projectionFailed = func(context.Context, string) { reports.Add(1) }
 			bound, err := service.Bind(t.Context(), req, peer)
@@ -1184,7 +1184,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			service, req, first, second := hostedCodexLaunch(t)
-			defer service.ReleaseSession(req.SessionID)
+			defer service.ReleaseSession(t.Context(), req.SessionID)
 			report := make(chan context.Context)
 			resume := make(chan struct{})
 			defer close(resume)

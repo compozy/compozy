@@ -100,13 +100,13 @@ Call `ext__open_design__lint_artifact` from the resumed session. Verify that the
 
 Select `stdio` for hosted tools. Direct HTTP uses one daemon bind for all clients.
 
-1. Confirm a hosted call. Stop only the lab proxy and prevent a replacement for the configured bind window.
+1. Confirm a hosted call. Stop only the lab proxy and prevent a replacement through the loss grace.
 2. Check the Web transcript and session history for the existing tools-unavailable marker.
 3. Allow the next start. Send another message and verify a successful hosted call.
-4. Repeat with a successful replacement inside the window. Verify that the transcript contains no loss marker.
+4. Repeat with a replacement admitted during the loss grace. Verify that the transcript contains no loss marker.
 5. Repeat after idle release, session stop, runtime replacement and daemon shutdown. Check that no delayed marker appears.
 6. Set the lab bind window to one second. Interrupt the projection stream and keep the proxy alive.
-7. Stop the proxy after the first second, before the three-second retry. Expect one loss marker.
+7. Stop the proxy after the first second, before the three-second retry. Wait for one loss marker.
 8. Repeat with a successful stream reconnect. Verify that hosted calls still work and no marker appears.
 9. On Linux, let the last proxy exit. Delay the parent process wait until after the reconnect window.
 10. While the proxy is a zombie, verify that readiness and the served receipt clear. Expect one loss marker.

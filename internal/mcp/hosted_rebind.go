@@ -167,7 +167,7 @@ func (s *HostedService) reapProxiesLocked(launch *hostedLaunchRecord) []string {
 	var released []string
 	for _, id := range launch.bindIDs {
 		bind := s.binds[id]
-		expired := bind.flight != nil && !s.now().Before(bind.initialDeadline)
+		expired := bind.flight != nil && bind.pendingReceipts == 0 && !s.now().Before(bind.initialDeadline)
 		if expired || s.proxyExited(bind) {
 			released = append(released, id)
 		}
@@ -179,6 +179,12 @@ func (s *HostedService) reapProxiesLocked(launch *hostedLaunchRecord) []string {
 }
 
 func (s *HostedService) stopWatchLocked(launch *hostedLaunchRecord) {
+	if report := launch.toolsReport; report != nil {
+		report.cancel()
+		if report.commitDone == nil {
+			launch.toolsReport = nil
+		}
+	}
 	if launch.cancelLoss != nil {
 		launch.cancelLoss()
 		launch.cancelLoss = nil
@@ -206,6 +212,7 @@ func (s *HostedService) StopHostedWatches(ctx context.Context) error {
 	s.mu.Lock()
 	s.watchesStopped = true
 	for _, launch := range s.launches {
+		launch.cancelLossBase()
 		s.stopWatchLocked(launch)
 	}
 	if s.watchCallbacks == 0 {
@@ -231,12 +238,13 @@ func (s *HostedService) TrackProxyStream(id string, peer PeerInfo) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record := s.binds[id]
-	if record == nil || !record.codex || record.validatePeerCredentials(peer) != nil {
+	if record == nil || record.validatePeerCredentials(peer) != nil ||
+		(!record.codex && s.toolsLost == nil) {
 		return func() {}
 	}
 	record.openStreams++
 	launch := s.launches[record.sessionID]
-	if !s.hasDisconnectedProxyLocked(launch) {
+	if launch.readyBindID != "" && !s.hasDisconnectedProxyLocked(launch) {
 		s.stopWatchLocked(launch)
 	}
 	return func() {
@@ -260,39 +268,80 @@ func (s *HostedService) hasDisconnectedProxyLocked(launch *hostedLaunchRecord) b
 }
 
 func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
-	if !launch.codex || !launch.everReady || s.projectionFailed == nil || s.watchesStopped {
+	durable := s.toolsLost != nil
+	if s.watchesStopped || launch.direct != nil || launch.watch != nil || launch.toolsReport != nil ||
+		!(launch.everReady || launch.watchStartup) || (!durable && (!launch.codex || s.projectionFailed == nil)) {
 		return
 	}
-	s.stopWatchLocked(launch)
+	delay := s.bindNonceTTL
+	if durable {
+		delay = s.toolsLossGrace
+	}
 	var timer *time.Timer
 	s.watchCallbacks++
-	timer = time.AfterFunc(s.bindNonceTTL, func() {
-		defer func() {
-			s.mu.Lock()
-			s.finishWatchLocked()
-			s.mu.Unlock()
-		}()
+	timer = time.AfterFunc(delay, func() {
 		s.mu.Lock()
-		if s.launches[launch.sessionID] != launch || launch.watch != timer {
-			s.mu.Unlock()
-			return
-		}
-		launch.watch = nil
-		released := s.reapProxiesLocked(launch)
-		var loss context.Context
-		if !launch.established && !launch.projectionFailed {
-			// Reconnection, launch replacement and shutdown cancel this exact loss report.
-			loss, launch.cancelLoss = context.WithCancel(launch.lossBase)
-			launch.projectionFailed = true
-			launch.readiness.notify(nil)
-		} else if s.hasDisconnectedProxyLocked(launch) {
-			s.watchHostedProxyLocked(launch)
-		}
-		s.mu.Unlock()
-		s.releaseProjectionCaches(released)
-		if loss != nil {
-			s.projectionFailed(loss, launch.sessionID)
-		}
+		s.checkHostedProxyLocked(launch, timer)
 	})
 	launch.watch = timer
+}
+
+func (s *HostedService) checkHostedProxyLocked(launch *hostedLaunchRecord, timer *time.Timer) {
+	defer func() {
+		s.mu.Lock()
+		s.finishWatchLocked()
+		s.mu.Unlock()
+	}()
+	if s.launches[launch.sessionID] != launch || launch.watch != timer {
+		s.mu.Unlock()
+		return
+	}
+	launch.watch = nil
+	released := s.reapProxiesLocked(launch)
+	deliver := s.checkProxyLossLocked(launch)
+	s.mu.Unlock()
+	s.releaseProjectionCaches(released)
+	if deliver != nil {
+		deliver()
+	}
+}
+
+// The bind list contains only live, unexpired proxies and timely receipts after reapProxiesLocked.
+func (s *HostedService) checkProxyLossLocked(launch *hostedLaunchRecord) func() {
+	if s.toolsLost == nil {
+		if !launch.established && !launch.projectionFailed {
+			loss, cancel := context.WithCancel(launch.lossBase)
+			launch.cancelLoss = cancel
+			launch.projectionFailed = true
+			launch.readiness.notify(nil)
+			return func() {
+				defer cancel()
+				s.projectionFailed(loss, launch.sessionID)
+			}
+		}
+		if s.hasDisconnectedProxyLocked(launch) {
+			s.watchHostedProxyLocked(launch)
+		}
+		return nil
+	}
+	now := s.now().UTC()
+	switch {
+	case launch.established || (!launch.everReady && launch.expiresAt.After(now)):
+		launch.toolsMissingAt = time.Time{}
+		if launch.readyBindID == "" || s.hasDisconnectedProxyLocked(launch) {
+			s.watchHostedProxyLocked(launch)
+		}
+	case launch.toolsMissingAt.IsZero():
+		launch.toolsMissingAt = now
+		s.watchHostedProxyLocked(launch)
+	case now.Sub(launch.toolsMissingAt) < s.toolsLossGrace:
+		s.watchHostedProxyLocked(launch)
+	default:
+		loss, cancel := s.beginToolsReportLocked(launch)
+		return func() {
+			defer cancel()
+			s.deliverToolsLoss(loss, launch.sessionID)
+		}
+	}
+	return nil
 }
