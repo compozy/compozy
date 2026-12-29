@@ -1,0 +1,68 @@
+---
+title: Follow-ups
+description: Track commitments and expected replies, check their sources, and change a deadline.
+---
+
+Open the main session of an [always-on agent](/docs/agents/always-on).
+Open the companion panel and find **Follow-ups**. Overdue items appear once in **Needs you**.
+
+## Record a commitment or reply
+
+The agent can identify direct commitments and expected replies in the main conversation.
+
+| Message | What the agent can record |
+| --- | --- |
+| “I will send the proposal to Ana tomorrow at 9.” | Your commitment with a local deadline. |
+| “I am waiting for Bruno's contract by Friday.” | An expected reply from Bruno about the contract, with a date only. |
+| “Maybe I should call Ana.” | No commitment. |
+
+An automatic entry requires an exact quote. The deadline must appear in that quote.
+A promise in someone else's email does not create a commitment for you.
+
+Hover over the quote control or focus it with the keyboard. Select **Open message** to see the original conversation.
+To create an item without a quote or a deadline, select **Add** in the **Follow-ups** menu.
+
+## Check whether an item is complete
+
+At a [heartbeat](/docs/agents/heartbeat), the agent checks the connected source before it sends a reminder.
+It matches the account, person, message direction and thread or unique subject.
+A matching reply can close the item even after a snooze.
+
+- If the source fails, the item stays open. The panel shows the problem.
+- Without a connected source, the panel says the agent cannot check the item. Select **Done** or **Snooze follow-up**.
+- The daemon sends at most one reminder per deadline. A new date or snooze permits a new reminder.
+
+Select **Change date** to move the deadline. Select **Dismiss** to close an unwanted item.
+Only you can dismiss an item. An agent needs evidence to mark it done.
+A daemon restart preserves the list. Processing the same quote from the same turn again does not recreate a dismissed item.
+
+## Use the CLI
+
+The examples use `assistant` in the `site` workspace. For the global instance, use `--global` instead of `--workspace site`.
+
+```bash
+compozy agent instance follow-ups add assistant --workspace site \
+  --title "Send the proposal to Ana" --due 2027-01-05T09:00
+compozy agent instance follow-ups list assistant --workspace site -o json
+```
+
+Set `FOLLOW_UP_ID` to the ID from the list. Choose the command for the change you need.
+A date without a time uses `YYYY-MM-DD`. The CLI also accepts a local time or an RFC 3339 timestamp.
+
+```bash
+compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --due 2027-01-06
+compozy agent instance follow-ups snooze "$FOLLOW_UP_ID" --until 2027-01-07T10:00
+compozy agent instance follow-ups done "$FOLLOW_UP_ID"
+```
+
+To dismiss an open or snoozed item, use [the dismiss command](/docs/cli/agent/instance/follow-ups/dismiss).
+
+## Stop automatic recording
+
+**Follow-ups on** is active by default. Change the switch in the **Follow-ups** menu or use the CLI.
+This setting affects one instance. It preserves existing items. [Automatic memory](/docs/agents/memory) has a separate switch.
+
+```bash
+compozy agent instance follow-ups off assistant --workspace site
+compozy agent instance follow-ups on assistant --workspace site
+```

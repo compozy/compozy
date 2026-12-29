@@ -1,0 +1,79 @@
+---
+title: Agent memory
+description: Check where an always-on agent learned a note, correct it, or search the archive.
+---
+
+Tell your [always-on agent](/docs/agents/always-on) “Use pnpm for this project.”
+The agent can remember this preference in other sessions.
+Use [Follow-ups](/docs/agents/follow-ups) for promises and expected replies.
+
+## Check a learned note
+
+1. Open the agent in **Agents** and select **Memory**.
+2. In **Notes**, select **Learned**.
+3. Select **View original message** to check the source. The link requires access to the original session.
+4. Edit an incorrect note or delete a note you no longer need.
+
+The background model checks your messages after 15 idle minutes or 20 turns from you.
+It can add a lasting fact or replace a note about the same subject.
+Each learned note needs an exact quote from your message.
+The daemon filters secrets and skips temporary details such as verification codes.
+
+If the daemon stops during deletion, it completes the deletion before it learns or recalls notes again.
+It skips the same source turn. A later message can teach the fact again.
+
+## Control automatic memory
+
+**Automatic memory** is on by default. Change the switch for the instance that you want to control.
+Disabling it stops automatic learning. It preserves existing notes and rules.
+
+The examples use the agent `assistant` in the `site` workspace.
+Use `--global` instead of `--workspace site` for its global instance.
+
+```bash
+compozy agent instance auto-memory off assistant --workspace site
+compozy agent instance auto-memory on assistant --workspace site
+```
+
+The switch belongs to an instance. The notes belong to the agent definition within a profile.
+Instances that use the same definition share its memory.
+
+## Add a note or a rule
+
+Use a note for a fact. Use a rule for an instruction the agent must follow on every turn.
+Only you can change rules. Rules do not expire.
+
+```bash
+compozy agent memory add assistant "Use pnpm for this project" --workspace site
+compozy agent memory add assistant "Confirm site changes with me" --kind rule --workspace site
+compozy agent memory inspect assistant --workspace site -o json
+```
+
+Copy the note's `entry_digest` from `entries` into `ENTRY_DIGEST`.
+The separate `digest` field identifies the whole document.
+
+```bash
+compozy agent memory edit assistant "$ENTRY_DIGEST" "Use pnpm for the web app" --workspace site
+```
+
+An edit changes the digest. To delete the edited note, inspect it again and update `ENTRY_DIGEST`.
+
+```bash
+compozy agent memory forget assistant "$ENTRY_DIGEST" --workspace site
+```
+
+## Search active and archived notes
+
+The daemon stores active notes in `MEMORY.md`. It moves expired notes to `archive.md` during daily maintenance.
+It also archives older dated notes when the active file exceeds its limit.
+Open **Archive** in **Memory** or use the [memory commands](/docs/cli/agent/memory).
+
+```bash
+compozy agent memory add assistant "Ana handles the launch" --until 2027-01-31 --workspace site
+compozy agent memory search assistant "launch" --workspace site
+compozy agent memory archive assistant --workspace site
+```
+
+Search includes both files. Automatic recall uses only relevant active notes that the session did not load at startup.
+It adds up to three notes and 1,500 characters in total.
+If the index needs repair, work continues without recall while the daemon rebuilds it.

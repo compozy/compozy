@@ -1,0 +1,69 @@
+---
+title: Acompanhamentos
+description: Acompanhe compromissos e respostas esperadas, confira a origem de cada item e altere um prazo.
+---
+
+Abra a sessão principal de um [agente sempre ativo](/docs/agents/always-on).
+No painel lateral, localize **Acompanhamentos**. Os itens vencidos aparecem uma vez em **Precisa de você**.
+
+## Registre um compromisso ou uma resposta
+
+O agente pode identificar compromissos diretos e respostas esperadas na conversa principal.
+
+| Mensagem | O que o agente pode registrar |
+| --- | --- |
+| “Vou enviar a proposta para Ana amanhã às 9.” | Seu compromisso com um prazo no horário local. |
+| “Aguardo o contrato do Bruno até sexta-feira.” | Uma resposta esperada do Bruno sobre o contrato, com data sem horário. |
+| “Talvez eu deva ligar para Ana.” | Nenhum compromisso. |
+
+O registro automático exige um trecho exato da conversa. O prazo precisa aparecer nesse trecho.
+Uma promessa no e-mail de outra pessoa não cria um compromisso em seu nome.
+
+Passe o cursor sobre o controle do trecho ou use o teclado para selecioná-lo.
+Selecione **Abrir mensagem** para ver a conversa original.
+Para criar um item sem trecho ou prazo, selecione **Adicionar** no menu **Acompanhamentos**.
+
+## Confira se o item está concluído
+
+Durante a [verificação periódica](/docs/agents/heartbeat), o agente consulta a fonte conectada antes de enviar um lembrete.
+Ele confere a conta, a pessoa, o sentido da mensagem e a conversa ou o assunto exclusivo.
+Uma resposta correspondente pode encerrar o item mesmo após um adiamento.
+
+- Se a leitura da fonte falhar, o item fica aberto. O painel mostra o problema.
+- Sem uma fonte conectada, o painel informa que o agente não consegue verificar o item. Selecione **Concluir** ou **Adiar acompanhamento**.
+- O daemon envia no máximo um lembrete por prazo. Uma nova data ou um adiamento permite outro lembrete.
+
+Selecione **Alterar data** para mudar o prazo. Selecione **Dispensar** para encerrar um item indesejado.
+Só você pode dispensar um item. O agente precisa de evidência para marcar um item como concluído.
+A lista permanece disponível após o reinício do daemon. Reprocessar o mesmo trecho do mesmo turno não recria um item dispensado.
+
+## Use a CLI
+
+Os exemplos usam `assistant` no workspace `site`. Para a instância global, use `--global` no lugar de `--workspace site`.
+
+```bash
+compozy agent instance follow-ups add assistant --workspace site \
+  --title "Enviar a proposta para Ana" --due 2027-01-05T09:00
+compozy agent instance follow-ups list assistant --workspace site -o json
+```
+
+Atribua o ID da lista à variável `FOLLOW_UP_ID`. Escolha o comando para a alteração desejada.
+Uma data sem horário usa `YYYY-MM-DD`. A CLI também aceita horário local ou data e hora no formato RFC 3339.
+
+```bash
+compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --due 2027-01-06
+compozy agent instance follow-ups snooze "$FOLLOW_UP_ID" --until 2027-01-07T10:00
+compozy agent instance follow-ups done "$FOLLOW_UP_ID"
+```
+
+Para dispensar um item aberto ou adiado, use o [comando dismiss](/docs/cli/agent/instance/follow-ups/dismiss).
+
+## Interrompa o registro automático
+
+**Acompanhamentos ativos** vem habilitado. Altere a opção no menu **Acompanhamentos** ou use a CLI.
+Essa opção afeta uma instância. Os itens existentes permanecem disponíveis. A [memória automática](/docs/agents/memory) tem um controle separado.
+
+```bash
+compozy agent instance follow-ups off assistant --workspace site
+compozy agent instance follow-ups on assistant --workspace site
+```

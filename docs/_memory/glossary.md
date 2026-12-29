@@ -942,6 +942,95 @@ An operator decision that changes attention without execution. Dismiss permanent
 Snooze defers attention until a future time within 90 days. Unsnooze restores attention immediately.
 Picking a snoozed proposal clears its snooze. Dispositions do not consume the daily auto-accept limit.
 
+## Always-on work
+
+### Action review
+
+At **Auto-review** (`auto`), the daemon can send a proposed tool call to the **Action review** model (`roles.action_review`).
+The reviewer can allow the call, refuse it, or ask the operator.
+If the reviewer cannot decide, the operator decides. A review cannot override a refusal from a permission rule.
+**Reviewing** means that the model is working. It requires no answer.
+
+### Inspection command
+
+A terminal command that matches a known inspection pattern.
+At Accept edits and Auto-review, a permitted inspection can run without a question.
+Each command in a pipeline must qualify. Operators can add patterns in `tools.terminal.inspection`.
+
+### Automatic decision
+
+A decision that the daemon or reviewer made without asking the operator.
+**Without a question** lists these decisions in Activity.
+**Always ask** requires a question for a specific tool or command. Full access ignores this setting.
+
+### Held action
+
+A tool call that waits for a decision while the always-on agent continues its turn.
+The same approval ID identifies the request in **Needs you**, the session and the phone.
+The first decision closes the request. The default deadline is 72 hours.
+Approval and execution have separate statuses. The daemon checks the approved call again before execution.
+
+### Editable field and idempotency key
+
+An **editable field** is an input the operator can change before approval. **Approve this version** approves the edited input.
+A tool can declare the input that receives an **idempotency key** to identify repeated attempts at one operation.
+These declarations do not grant permission to run the tool.
+
+### Uncertain operation
+
+An external action whose result the daemon cannot confirm.
+The agent must check the result before another attempt. If evidence is unavailable, **Needs you** asks the operator what happened.
+
+### Suspicious item
+
+External content that appears to contain instructions for the agent.
+A check-in isolates the item and continues with the other items.
+The operator can inspect the text before releasing or discarding it.
+
+### Schedule mode
+
+| UI label | `delivery_mode` | Behavior for an always-on agent |
+| --- | --- | --- |
+| Do the work | `act` | Run the instruction within the limits of the agent and the schedule author. Only a schedule can start this mode. |
+| Check quietly | `check` | Check the sources and report a relevant result. |
+| Always send a report | `report_always` | Send a report even if nothing changed. |
+
+A **routine suggestion** proposes a schedule from repeated requests. The operator can review and change the schedule before creating it.
+
+### Follow-up
+
+A commitment (`commitment`) or expected reply (`reply`) for one instance.
+A conversation entry needs an exact quote. A manual entry can omit the quote and deadline.
+The agent checks the source before a reminder. Only the operator can dismiss an item.
+
+### Held proposal kind
+
+A temporary pause for one kind of proposal after repeated dismissals.
+**Show again** ends the pause. The pause does not hide approval requests, login failures or follow-ups with deadlines.
+
+### Learned note
+
+A memory entry that the background model derives from an operator message.
+The **Learned** label identifies its origin. Automatic learning cannot change operator rules.
+**Recall** adds relevant active notes to context. The **Archive** keeps expired and older notes available for search.
+
+### Background work and monthly limit
+
+**Background work** (`roles.background`) selects a model for tasks such as check-ins and automatic memory.
+A **monthly limit** caps autonomous work for one instance or all agents by token count or known cost.
+**At least** means that some usage has no price. The operator can continue working during a budget pause.
+
+### Delivery check
+
+A check for evidence that the agent completed a request. Activity shows **Done**, **Waiting**, **Blocked** or **Needs you**.
+**Delivery not checked** means that verification was unavailable.
+The **repeat limit** stops consecutive identical tool calls with identical results. Waits and monitors do not count.
+
+### Approval reminder
+
+A phone notification about a pending decision. **Quiet hours** delay reminders.
+The computer owns the settings for all its phones.
+
 ## Case tracking
 
 ### Case
