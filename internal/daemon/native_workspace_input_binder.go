@@ -17,6 +17,7 @@ import (
 
 const (
 	nativeWorkspaceInputKey           = "workspace"
+	nativeWorkspaceScopeGlobal        = "global"
 	nativeWorkspaceSchemaAllOfKeyword = "allOf"
 	nativeWorkspaceSchemaAnyOfKeyword = "anyOf"
 	nativeWorkspaceSchemaOneOfKeyword = "oneOf"
@@ -167,7 +168,7 @@ func (b *nativeWorkspaceInputBinder) bindNativeWorkspaceField(
 	if !validString {
 		return nil
 	}
-	if requested == "global" && descriptor.ExecutionMetadata().ReservedWorkspacePartition {
+	if requested == nativeWorkspaceScopeGlobal && descriptor.ExecutionMetadata().ReservedWorkspacePartition {
 		if !nativeWorkspaceScopeHasOperatorAuthority(scope) {
 			return toolspkg.NewWorkspaceAccessDeniedError(id, "this desktop partition is operator-only")
 		}
@@ -209,7 +210,7 @@ func nativeInputHasGlobalScope(payload map[string]json.RawMessage) bool {
 		return false
 	}
 	switch strings.TrimSpace(scope) {
-	case "global", "all":
+	case nativeWorkspaceScopeGlobal, "all":
 		return true
 	default:
 		return false

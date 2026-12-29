@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	memoryIdle      = 15 * time.Minute
-	memoryBatchSize = 20
-	memorySchema    = `{
+	memoryProposalNone = "none"
+	memoryIdle         = 15 * time.Minute
+	memoryBatchSize    = 20
+	memorySchema       = `{
  "type":"object","additionalProperties":false,"required":["notes"],
  "properties":{"notes":{"type":"array","maxItems":20,"items":{
  "type":"object","additionalProperties":false,"required":["action","turn_id","text","quote","replace","until"],
@@ -191,7 +192,7 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 	}
 	var failures []error
 	for _, proposal := range proposals.Notes {
-		if proposal.Action == "none" {
+		if proposal.Action == memoryProposalNone {
 			continue
 		}
 		matched := false

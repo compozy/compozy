@@ -96,7 +96,7 @@ func (w *memoryUpkeep) processExtraction(
 		w.warn(ctx, "Could not read the extraction owner", first.InstanceID, err)
 		return extractionRetry
 	}
-	if instance.ArchivedAt == nil && instance.State != "active" {
+	if instance.ArchivedAt == nil && instance.State != instanceStateActive {
 		return time.Minute
 	}
 	if batch.Extractor == globaldb.ExtractMemory && w.store == nil {

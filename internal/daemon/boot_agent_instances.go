@@ -16,6 +16,11 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
+const (
+	instanceStateActive = "active"
+	instanceStatePaused = "paused"
+)
+
 type instanceRepositoryProvider interface {
 	SetUnattendedTurnLimit(int64) error
 	Instances() *globaldb.InstanceRepo
@@ -274,7 +279,7 @@ func instanceStateEffects(
 ) func(context.Context, agentinstance.Instance) error {
 	return func(ctx context.Context, instance agentinstance.Instance) error {
 		err := reconcileInstanceState(ctx, state, repo, instance)
-		if instance.State == "paused" {
+		if instance.State == instanceStatePaused {
 			return errors.Join(err, publishInstanceReports(ctx, state, "daemon: publish instance reports after pause"))
 		}
 		return err

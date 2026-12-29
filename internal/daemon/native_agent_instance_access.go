@@ -48,7 +48,7 @@ func authorizeNativeInstanceApproval(
 	actor workspaceaccess.ActorRef, req toolspkg.CallRequest, input nativeInstanceInput, action string,
 ) error {
 	if !actor.Operator && !actor.InstanceControl && !req.ApprovalGranted &&
-		(action == "create" || action == "archive" || action == nativeInstanceActionUnarchive ||
+		(action == "create" || action == nativeInstanceActionArchive || action == nativeInstanceActionUnarchive ||
 			(action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) {
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeApprovalRequired,

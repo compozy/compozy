@@ -19,6 +19,8 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+const actionKindExecute = "execute"
+
 // The persisted author class has no session identity. After a restart a deletion
 // needs a person until the daemon has proof of creation for the specific job.
 type actionAuthors struct {
@@ -105,7 +107,7 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 		target, err := state.sessions.Status(ctx, input.SessionID)
 		c.Owned = err == nil && target != nil && target.ID == input.SessionID &&
 			state.actionAuthors.ownsSession(info, target)
-	case c.Kind == "execute" || c.Tool == string(tools.ToolIDTerminalExec):
+	case c.Kind == actionKindExecute || c.Tool == string(tools.ToolIDTerminalExec):
 		c.MergeAllowed = c.Tool == "acp__execute" && actionMergeRule(info.PermissionRules)
 		var input struct {
 			Env         map[string]string `json:"env"`
@@ -173,7 +175,7 @@ func actionTemporaryPath(sessionsDir, id string) func(string) bool {
 func actionMergeRule(rules []store.SessionPermissionRule) bool {
 	allow := false
 	for _, rule := range rules {
-		if rule.Kind != "" && rule.Kind != "execute" {
+		if rule.Kind != "" && rule.Kind != actionKindExecute {
 			continue
 		}
 		if rule.Path != "" {
@@ -203,7 +205,7 @@ func collectJobFacts(ctx context.Context, state *bootState, info *session.Info, 
 		return
 	}
 	if input.InstanceScope != "" && input.InstanceScope != info.WorkspaceID &&
-		!(input.InstanceScope == "global" && info.WorkspaceID == "") {
+		!(input.InstanceScope == nativeWorkspaceScopeGlobal && info.WorkspaceID == "") {
 		return
 	}
 	if c.Tool == string(tools.ToolIDAutomationJobsCreate) {

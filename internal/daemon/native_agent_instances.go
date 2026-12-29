@@ -222,7 +222,7 @@ func executeNativeInstanceAction(
 		instance, err = api.Service.Resume(ctx, instance.ID, actor)
 	case nativeInstanceActionUnarchive:
 		instance, err = api.Service.Unarchive(ctx, instance.ID, actor)
-	case "archive":
+	case nativeInstanceActionArchive:
 		err = api.Service.Archive(ctx, instance.ID)
 	case "ensure_main":
 		instance, err = api.Service.EnsureMain(ctx, instance.ID)
@@ -360,6 +360,7 @@ func nativeInstanceMarkSeen(ctx context.Context, api *core.AgentInstanceAPI, id 
 
 const (
 	nativeInstanceStateArchived       = "archived"
+	nativeInstanceActionArchive       = "archive"
 	nativeInstanceActionUnarchive     = "unarchive"
 	nativeInstanceActionCheck         = "check"
 	nativeInstanceActionGet           = "get"

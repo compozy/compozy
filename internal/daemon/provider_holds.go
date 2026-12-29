@@ -18,6 +18,11 @@ import (
 	"uuid"
 )
 
+const (
+	providerGrantWaiting = "waiting"
+	providerGrantReady   = "ready"
+)
+
 type providerGrantStore interface {
 	TakeProviderGrant(context.Context, tools.ApprovalRequest, time.Time) (tools.ApprovalTicket, error)
 }
@@ -98,7 +103,7 @@ func (g *daemonActionGate) prepareProviderHold(
 	if ticket.GrantState == "used" {
 		return true, nil
 	}
-	p.waiting = ticket.GrantState == "waiting"
+	p.waiting = ticket.GrantState == providerGrantWaiting
 	p.hold = &acp.ProviderHold{Approved: p.waiting}
 	if !p.waiting && h.sessions.SessionWatched(info.ID) {
 		p.hold.Delay = 15 * time.Second
@@ -116,14 +121,14 @@ func (g *daemonActionGate) prepareProviderHold(
 			text := "Provider action " + string(
 				request.Target.ToolID,
 			) + " awaits approval (" + ticket.ApprovalID + "). Continue independent work. Do not repeat this action yet."
-			if ticket.GrantState == "waiting" || ticket.GrantState == "ready" {
+			if ticket.GrantState == providerGrantWaiting || ticket.GrantState == providerGrantReady {
 				text = "Provider action " + ticket.ApprovalID + " is approved, it runs in the next turn. Continue independent work."
 			}
 			if err := h.sessions.SteerProviderHold(ctx, info.ID, a.TurnID, ticket.ApprovalID, text); err != nil {
 				slog.WarnContext(
 					ctx,
 					"daemon: could not queue the provider approval notice",
-					"approval_id",
+					daemonPayloadApprovalIDKey,
 					ticket.ApprovalID,
 				)
 			}
@@ -141,13 +146,13 @@ func providerApproval(
 	tool := "acp__" + cmp.Or(input.Kind, "other")
 	// The provider can reuse input for different tools. The scope includes the provider and the actual paths.
 	identity, err := json.Marshal(map[string]any{
-		"provider":  info.Provider,
-		"kind":      input.Kind,
-		"name":      cmp.Or(input.ToolName, input.Title),
-		"workspace": info.WorkspaceID,
-		"cwd":       input.Cwd,
-		"locations": input.Locations,
-		"input":     input.Input,
+		"provider":           info.Provider,
+		"kind":               input.Kind,
+		daemonPayloadNameKey: cmp.Or(input.ToolName, input.Title),
+		"workspace":          info.WorkspaceID,
+		daemonPayloadCwdKey:  input.Cwd,
+		"locations":          input.Locations,
+		"input":              input.Input,
 	})
 	if err != nil {
 		return tools.ApprovalRequest{}, err
@@ -157,19 +162,19 @@ func providerApproval(
 		return tools.ApprovalRequest{}, err
 	}
 	payload, err := json.Marshal(map[string]any{
-		"kind":           input.Kind,
-		"inspection":     input.Inspection,
-		"escalated":      input.Escalated,
-		"contained_edit": input.ContainedEdit,
-		"turn_id":        input.TurnID,
-		"call_id":        actiongate.RedactText(input.CallID),
-		"cwd":            actiongate.RedactText(input.Cwd),
+		"kind":              input.Kind,
+		"inspection":        input.Inspection,
+		"escalated":         input.Escalated,
+		"contained_edit":    input.ContainedEdit,
+		"turn_id":           input.TurnID,
+		"call_id":           actiongate.RedactText(input.CallID),
+		daemonPayloadCwdKey: actiongate.RedactText(input.Cwd),
 		"tool_name": actiongate.RedactText(
 			cmp.Or(input.ToolName, tool),
 		),
-		"title":   actiongate.RedactText(cmp.Or(input.Title, tool)),
-		"reason":  "The provider needs permission for this action.",
-		"subject": actiongate.RedactText(subject),
+		daemonPayloadTitleKey: actiongate.RedactText(cmp.Or(input.Title, tool)),
+		"reason":              "The provider needs permission for this action.",
+		"subject":             actiongate.RedactText(subject),
 	})
 	if err != nil {
 		return tools.ApprovalRequest{}, err

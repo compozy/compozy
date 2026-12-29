@@ -190,7 +190,7 @@ func reviewTargetSource(
 ) string {
 	target := strings.TrimSpace(req.Action.Target)
 	if target == "" {
-		return "unknown"
+		return daemonUnknownValue
 	}
 	text := make([]string, len(req.OwnerWords))
 	for i := range req.OwnerWords {
@@ -200,7 +200,7 @@ func reviewTargetSource(
 		return "owner_words"
 	}
 	if registry == nil {
-		return "unknown"
+		return daemonUnknownValue
 	}
 	scope := tools.Scope{
 		SessionID:   info.ID,
@@ -214,7 +214,7 @@ func reviewTargetSource(
 		store.EventQuery{Type: acp.EventTypeToolResult, TopLevelOnly: true, Limit: 64},
 	)
 	if err != nil {
-		return "unknown"
+		return daemonUnknownValue
 	}
 	for i := len(events) - 1; i >= 0; i-- {
 		var event struct {
@@ -238,5 +238,5 @@ func reviewTargetSource(
 			return "read_result:" + event.ID
 		}
 	}
-	return "unknown"
+	return daemonUnknownValue
 }

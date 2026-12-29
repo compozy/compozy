@@ -75,7 +75,9 @@ func suggestWorkspaceRoutines(
 	sessions *session.Manager,
 	now time.Time,
 ) error {
-	query := agentinstance.ListQuery{AllProfiles: true, AllWorkspaces: true, State: "active", Limit: 100}
+	query := agentinstance.ListQuery{
+		AllProfiles: true, AllWorkspaces: true, State: instanceStateActive, Limit: 100,
+	}
 	seen := map[[2]string]bool{}
 	var failures error
 	for {

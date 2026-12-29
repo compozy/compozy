@@ -12,6 +12,11 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+const (
+	actCallAllowed = "allowed"
+	actCallDenied  = "denied"
+)
+
 type actCallStore interface {
 	ActByTurn(context.Context, string, string) (model.Run, error)
 	AppendActCall(context.Context, model.Run, agentinstance.CheckInToolCall) error
@@ -64,7 +69,7 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 			MCPServer:      descriptor.Backend.MCPServer,
 			Access:         string(tools.AccessOf(descriptor)),
 			Outcome:        outcome,
-			Decision:       "allowed",
+			Decision:       actCallAllowed,
 			MatchedReadIDs: tools.MatchRequiredReads(descriptor, input, reads),
 		}
 		if outcome == "awaiting_approval" {
@@ -74,8 +79,8 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 		} else if approval != "" {
 			call.Effect = approval
 		}
-		if outcome == "denied" {
-			call.Decision, call.DenyReason = "denied", reason
+		if outcome == actCallDenied {
+			call.Decision, call.DenyReason = actCallDenied, reason
 		} else {
 			call.ErrorCode = reason
 		}

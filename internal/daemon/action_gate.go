@@ -16,6 +16,8 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+const actionDecidedByPerson = "person"
+
 type boundReviewer interface {
 	actiongate.Reviewer
 	Ready(string) bool
@@ -144,7 +146,8 @@ func (g *daemonActionGate) providerDecision(
 			Summary:     cmp.Or(subject, a.call.Tool),
 		}
 		if granted {
-			record.Verdict, record.Reason, record.DecidedBy = string(actiongate.Run), "person_approved", "person"
+			record.Verdict, record.Reason = string(actiongate.Run), "person_approved"
+			record.DecidedBy = actionDecidedByPerson
 		}
 		return actionResult{onceOnly: true, record: record}, true, g.record(ctx, record)
 	}
@@ -323,7 +326,7 @@ func (g *daemonActionGate) review(
 }
 
 func (g *daemonActionGate) answer(ctx context.Context, d agentinstance.ActionDecision, allow bool) error {
-	d.DecidedBy, d.Model, d.Risk = "person", "", ""
+	d.DecidedBy, d.Model, d.Risk = actionDecidedByPerson, "", ""
 	d.Verdict, d.Reason = string(actiongate.Refuse), "person_rejected"
 	if allow {
 		d.Verdict, d.Reason = string(actiongate.Run), "person_approved"

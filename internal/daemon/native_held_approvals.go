@@ -49,8 +49,12 @@ func (n *daemonNativeTools) approvalList(
 			!session.CanAccessHeldApproval(ctx, n.deps.Sessions.Status, caller, status.SessionID) {
 			continue
 		}
-		approvals = append(approvals, map[string]any{"approval_id": status.ApprovalID, "session_id": status.SessionID,
-			"tool_id": status.Target.ToolID, "expires_at": status.ExpiresAt})
+		approvals = append(approvals, map[string]any{
+			daemonPayloadApprovalIDKey: status.ApprovalID,
+			daemonPayloadSessionIDKey:  status.SessionID,
+			"tool_id":                  status.Target.ToolID,
+			"expires_at":               status.ExpiresAt,
+		})
 	}
 	return structuredResult(map[string]any{"approvals": approvals}, "Pending approvals")
 }
@@ -104,7 +108,7 @@ func (n *daemonNativeTools) resolveHeld(
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	approvalID, err = requiredNativeString(id, "approval_id", approvalID)
+	approvalID, err = requiredNativeString(id, daemonPayloadApprovalIDKey, approvalID)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -126,10 +130,14 @@ func (n *daemonNativeTools) resolveHeld(
 	if err != nil {
 		return tools.ToolResult{}, heldToolError(id, err)
 	}
-	payload := map[string]any{"approval_id": approvalID, "outcome": "applied", "decision": "reject-once"}
+	payload := map[string]any{
+		daemonPayloadApprovalIDKey: approvalID,
+		nativePayloadOutcomeKey:    "applied",
+		"decision":                 "reject-once",
+	}
 	switch outcome {
 	case tools.ApprovalCanceled:
-		payload = map[string]any{"approval_id": approvalID, "outcome": "canceled"}
+		payload = map[string]any{daemonPayloadApprovalIDKey: approvalID, nativePayloadOutcomeKey: "canceled"}
 	case tools.ApprovalApproved:
 		payload["decision"] = "allow-once"
 	}

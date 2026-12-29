@@ -88,7 +88,7 @@ func (w *memoryUpkeep) recordOperatorTurn(
 ) error {
 	instance, err := w.repo.Get(ctx, instanceID)
 	if err != nil || instance.MainSessionID != id.SessionID || instance.ProfileID != profileID ||
-		instance.State != "active" || instance.ArchivedAt != nil ||
+		instance.State != instanceStateActive || instance.ArchivedAt != nil ||
 		(!instance.AutoMemoryEnabled && !instance.FollowUpsEnabled) {
 		return err
 	}
@@ -176,6 +176,8 @@ func readOperatorTurn(
 	return t, strings.TrimSpace(t.Operator) != "" && !t.At.IsZero(), nil
 }
 
+const followUpStateOpen = "open"
+
 const extractionSchema = `{"type":"object","required":["items"],"additionalProperties":false,"properties":{"items":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,
 "required":["speaker","owner","kind","quote","title"],"properties":{
 "speaker":{"enum":["person","agent"]},"owner":{"enum":["person","agent","third_party"]},"kind":{"enum":["commitment","reply"]},
@@ -202,7 +204,7 @@ func extractFollowUps(
 	}
 	var open []string
 	for _, item := range items {
-		if item.State == "open" || item.State == "snoozed" {
+		if item.State == followUpStateOpen || item.State == "snoozed" {
 			open = append(open, diagnostics.Redact(item.Title))
 		}
 	}
@@ -214,7 +216,12 @@ func extractFollowUps(
 		}
 	}
 	data, err := json.Marshal(
-		map[string]any{"person": t.Operator, "agent": t.Reply, "open": open, "sources": connected},
+		map[string]any{
+			"person":         t.Operator,
+			daemonAgentField: t.Reply,
+			"open":           open,
+			"sources":        connected,
+		},
 	)
 	if err != nil {
 		return err

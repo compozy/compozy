@@ -81,10 +81,10 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 	if err != nil {
 		return nil, err
 	}
-	if instance.State == "paused" {
+	if instance.State == instanceStatePaused {
 		return nil, fmt.Errorf("%w: %s", agentinstance.ErrPaused, instance.PauseReason)
 	}
-	if instance.State != "active" || instance.MainSessionID == "" {
+	if instance.State != instanceStateActive || instance.MainSessionID == "" {
 		return nil, agentinstance.ErrStarting
 	}
 	target := heartbeat.CheckTarget{Instance: instance}
