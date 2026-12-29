@@ -1,6 +1,6 @@
 /** The layers of the world that hold one thing for each place or seat, from the back to the front. */
 import { useLocale } from "@compozy/i18n/react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 
 import type { Detail, FleetSession, FleetSnapshot } from "../contract";
 import { computerById, stateCounts } from "../lib/selectors";
@@ -52,10 +52,14 @@ interface CharactersProps extends PlacesProps, Pick<SeatViewProps, "style" | "st
   tabStopId: string | null;
 }
 
-/** The characters, one group for each computer. */
-export function Characters({
+interface PlaceCharactersProps extends Omit<CharactersProps, "shown"> {
+  item: ShownPlace;
+}
+
+/** The characters of one computer. A drag that changes another computer does not render it. */
+const PlaceCharacters = memo(function PlaceCharacters({
   snapshot,
-  shown,
+  item,
   detail,
   style,
   still,
@@ -63,41 +67,46 @@ export function Characters({
   focusId,
   selectedSeatId,
   tabStopId,
-}: CharactersProps) {
+}: PlaceCharactersProps) {
   const locale = useLocale();
+  const { plan } = item.place;
+  const { computerId } = plan;
+  const computer = computerById(snapshot, computerId);
+  const count = stateCounts(snapshot, computerId).total + (computer?.moreFinished ?? 0);
+  return (
+    <div
+      aria-label={placeName(computer?.name ?? computerId, count, locale)}
+      className="fv-place"
+      data-computer={computerId}
+      data-link={computer?.link}
+      role="group"
+    >
+      {item.seats.map(seat => (
+        <SeatView
+          detail={detail}
+          focused={seat.id === focusId}
+          hasArt={hasArt}
+          key={seat.id}
+          plan={plan}
+          seat={seat}
+          selected={seat.id === selectedSeatId}
+          snapshot={snapshot}
+          still={still}
+          style={style}
+          tabStop={seat.id === tabStopId}
+        />
+      ))}
+    </div>
+  );
+});
+
+/** The characters, one group for each computer. */
+export function Characters({ shown, ...rest }: CharactersProps) {
   return (
     <>
-      {shown.map(({ place: { plan }, seats }) => {
-        const { computerId } = plan;
-        const computer = computerById(snapshot, computerId);
-        const count = stateCounts(snapshot, computerId).total + (computer?.moreFinished ?? 0);
-        return (
-          <div
-            aria-label={placeName(computer?.name ?? computerId, count, locale)}
-            className="fv-place"
-            data-computer={computerId}
-            data-link={computer?.link}
-            key={computerId}
-            role="group"
-          >
-            {seats.map(seat => (
-              <SeatView
-                detail={detail}
-                focused={seat.id === focusId}
-                hasArt={hasArt}
-                key={seat.id}
-                plan={plan}
-                seat={seat}
-                selected={seat.id === selectedSeatId}
-                snapshot={snapshot}
-                still={still}
-                style={style}
-                tabStop={seat.id === tabStopId}
-              />
-            ))}
-          </div>
-        );
-      })}
+      {shown.map(item => (
+        <PlaceCharacters {...rest} item={item} key={item.place.plan.computerId} />
+      ))}
     </>
   );
 }

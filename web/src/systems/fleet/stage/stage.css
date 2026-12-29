@@ -37,9 +37,23 @@
   --fv-art-link-glow: rgb(170 110 30 / 0.14);
 }
 
-.fv-stage[data-fv-dragging],
-.fv-stage[data-fv-dragging] * {
+/*
+ * A drag starts with one frame of budget. A rule for each element of the map would style all of
+ * them again, so a cover shows the cursor, and the two large layers keep their own.
+ */
+.fv-stage[data-fv-dragging] {
   cursor: grabbing;
+}
+
+.fv-stage > :is(.fv-world, [data-slot="fleet-backdrop"]) {
+  cursor: grab;
+}
+
+.fv-stage[data-fv-dragging]::before {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  content: "";
 }
 
 .fv-stage:focus-visible::after {

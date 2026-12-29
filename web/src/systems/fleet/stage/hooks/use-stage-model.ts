@@ -6,13 +6,14 @@ import type { ReactNode } from "react";
 
 import type { FleetSnapshot } from "../../contract";
 import type { Camera } from "../camera";
-import { shownPlaces, windowReach } from "../cull";
+import { windowReach } from "../cull";
 import { familyStops } from "../keyboard";
 import { focusLabels } from "../labels";
 import { isCurrent } from "../readout";
 import type { Scene, SceneSeat } from "../scene";
 import { useArtReady } from "./use-art-ready";
 import { useLabelPlan } from "./use-label-plan";
+import { useShownPlaces } from "./use-shown-places";
 import { useStageFocus, type Visit } from "./use-stage-focus";
 import { useStageMotion } from "./use-stage-motion";
 import { useStageView } from "./use-stage-view";
@@ -70,7 +71,7 @@ export function useStageModel({
   const focused = focusLabels(labels, over, detail, canOpen);
 
   const kept = new Set([focusId, heldId].flatMap(id => id ?? []));
-  const shown = shownPlaces(scene, window, kept);
+  const shown = useShownPlaces(scene, window, kept);
   const seats = shown.flatMap(item => item.seats);
   const artReady = useArtReady(stageRef, styleId, rest !== null && isCurrent(readout, rest));
   return {

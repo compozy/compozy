@@ -317,7 +317,8 @@ describe("computer-view enrichments", () => {
     ).toMatchObject({
       id: "local",
       accountId: "cmp_local",
-      name: "Build box",
+      name: "This computer",
+      machineName: "Build box",
       linked: true,
       platform: "windows_x86_64",
       iconKind: "windows",
