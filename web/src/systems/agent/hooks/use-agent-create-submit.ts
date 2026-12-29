@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
-import { PROFILE_IDENTITY_SWATCHES, useProfileReadScope } from "@/systems/profiles";
+import { useProfileReadScope } from "@/systems/profiles";
 import type { RuntimeProviderOption } from "@/systems/runtime";
 
 import type {
@@ -11,6 +11,7 @@ import type {
 import { errorMessage } from "./agent-create-dialog-logic";
 import { useCreateAgent, useDuplicateAgent } from "./use-agents";
 import { useCreateAgentInstance } from "./use-agent-instances";
+import { agentAvatarColors } from "../lib/agent-avatar-colors";
 import {
   AGENT_PLACE_LATER,
   agentCreateAppearance,
@@ -104,7 +105,7 @@ export function useAgentCreateSubmit({
       activeWorkspaceId,
       validationContext,
       locale,
-      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
+      agentAvatarColors()
     );
     if (!params)
       return reject(m.agent_fix_the_highlighted_fields_before_duplicating_an_agent({}, { locale }));
@@ -124,7 +125,7 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value),
+      agentAvatarColors(),
       locale
     );
     if (!params)

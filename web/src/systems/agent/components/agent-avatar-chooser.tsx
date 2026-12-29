@@ -24,8 +24,9 @@ import { Dices, X } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { PROFILE_IDENTITY_SWATCHES, profileSpriteUrl } from "@/systems/profiles";
+import { profileSpriteUrl } from "@/systems/profiles";
 
+import { agentAvatarColors } from "../lib/agent-avatar-colors";
 import { drawnLook } from "../lib/agent-create-identity";
 import { NO_LOOKS, randomAppearance, withHead, type LooksInUse } from "../lib/agent-look-model";
 import { LazyBodyPart, LazyBodyWord } from "./agent-look/body-lazy";
@@ -40,8 +41,6 @@ const TAB_HEAD = 28;
 const TAB_BODY = 38;
 const PART =
   "flex min-w-0 flex-col gap-4 p-4 min-[761px]:min-h-0 min-[761px]:overflow-y-auto min-[761px]:px-5";
-const COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
-
 type ChooserPart = "head" | "body";
 
 export interface AgentAvatarChooserProps {
@@ -101,7 +100,7 @@ function ChooserPanel({
   const [part, setPart] = useState<ChooserPart>("head");
   const [pose, setPose] = useState<LookPose["pose"]>("wait");
   const [roll, setRoll] = useState(0);
-  const shown = drawnLook(appearance, opening, COLORS);
+  const shown = drawnLook(appearance, opening, agentAvatarColors());
 
   const preview = (
     <LookPreview

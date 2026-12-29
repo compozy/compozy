@@ -7,11 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRelativeTick } from "@compozy/ui";
 
 import { notifyUser } from "@/lib/user-feedback";
-import {
-  PROFILE_IDENTITY_SWATCHES,
-  usePinnedProfile,
-  useProfileReadScope,
-} from "@/systems/profiles";
+import { usePinnedProfile, useProfileReadScope } from "@/systems/profiles";
 import {
   getSessionDisplayTitle,
   useSessionCreateActions,
@@ -20,6 +16,7 @@ import {
 } from "@/systems/session";
 import { useActiveWorkspace } from "@/systems/workspace";
 
+import { agentAvatarColors } from "../lib/agent-avatar-colors";
 import { agentAppearanceFromPayload } from "../lib/agent-appearance";
 import { agentIdentityPatchPayload, type AgentIdentityPatch } from "../lib/agent-create-identity";
 import { isOrphanAgent } from "../lib/agent-instance-wire";
@@ -152,7 +149,7 @@ function useIdentitySave(agent: AgentPayload) {
               patch.appearance
                 ? { ...patch, appearance: appearanceToSave(agent, patch.appearance) }
                 : patch,
-              PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
+              agentAvatarColors()
             ),
           },
         },

@@ -16,14 +16,11 @@ import {
   type AgentAvatarState,
 } from "@compozy/ui";
 
-import { PROFILE_IDENTITY_SWATCHES } from "@/systems/profiles";
-
+import { agentAvatarColors } from "../../lib/agent-avatar-colors";
 import { drawnLook } from "../../lib/agent-create-identity";
 import { sameAppearance, type LooksInUse } from "../../lib/agent-look-model";
 import { AgentAvatarChooserDialog } from "../agent-avatar-chooser";
 import { AgentMark } from "../agent-mark";
-
-const COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
 
 /** The avatar opens the chooser. Closing it saves the look, and only when the look is another one. */
 export function AgentAvatarEditor({
@@ -57,7 +54,7 @@ export function AgentAvatarEditor({
   const current = picked ?? appearance;
   const avatar = (
     <AgentMark
-      appearance={drawnLook(current, appearance, COLORS)}
+      appearance={drawnLook(current, appearance, agentAvatarColors())}
       label={label}
       provider={provider}
       quietIdle

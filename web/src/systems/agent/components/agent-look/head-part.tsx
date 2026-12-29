@@ -8,8 +8,9 @@ import { Dices } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { isSingular } from "@/lib/plural";
-import { PROFILE_IDENTITY_SWATCHES, profileSpriteUrl } from "@/systems/profiles";
+import { profileSpriteUrl } from "@/systems/profiles";
 
+import { agentAvatarColors } from "../../lib/agent-avatar-colors";
 import { withAutoAvatarColor } from "../../lib/agent-create-identity";
 import {
   BLOB_PAGE,
@@ -39,8 +40,6 @@ const FACE = 54;
 const SMALL_FACE = 26;
 const COLUMNS = "grid-cols-4 sm:grid-cols-8 sm:gap-y-2";
 const AGENTS = localeFormatter(Intl.ListFormat, { type: "conjunction" });
-const COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
-
 interface HeadStepProps<Look extends AgentAvatarAppearance> {
   look: Look;
   onLook: (next: AgentAvatarAppearance) => void;
@@ -146,7 +145,11 @@ function BlobStep({
           picture: (
             <AgentHead
               // A new blob saves with a color, so it shows the one that it will have.
-              look={seed === own?.seed ? wearing(seed) : withAutoAvatarColor(wearing(seed), COLORS)}
+              look={
+                seed === own?.seed
+                  ? wearing(seed)
+                  : withAutoAvatarColor(wearing(seed), agentAvatarColors())
+              }
               size={FACE}
             />
           ),

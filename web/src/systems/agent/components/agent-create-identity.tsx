@@ -17,9 +17,9 @@ import {
 } from "@compozy/ui";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { PROFILE_IDENTITY_SWATCHES } from "@/systems/profiles";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 
+import { agentAvatarColors } from "../lib/agent-avatar-colors";
 import type { AgentCreateNameIssue } from "../hooks/use-agent-create-view-state";
 import {
   agentCreateAppearance,
@@ -42,7 +42,6 @@ const INLINE_FIELD =
 
 const FIGURE = { wide: 128, phone: 100 };
 const FIGURE_BOX = "size-32 max-[760px]:size-25";
-const COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
 /** The seed of the blobs until the agent has a name. */
 const UNNAMED = "new-agent";
 
@@ -57,7 +56,10 @@ function AgentCreateFigure({ draft, looksInUse }: AgentCreateLookProps) {
   return (
     <LookFigure
       alwaysOn={draft.kind === "always_on"}
-      appearance={withAutoAvatarColor(agentCreateAppearance(draft, looksInUse), COLORS)}
+      appearance={withAutoAvatarColor(
+        agentCreateAppearance(draft, looksInUse),
+        agentAvatarColors()
+      )}
       name={agentCreateSlug(draft) || UNNAMED}
       size={phone ? FIGURE.phone : FIGURE.wide}
       still
