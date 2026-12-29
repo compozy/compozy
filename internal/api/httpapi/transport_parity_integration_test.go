@@ -63,7 +63,13 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 	})
 	base := "/api/workspaces/" + h.WorkspaceID + "/automation/suggestions"
 	profile := store.DefaultProfileID
-	for _, transport := range []string{"http", "uds"} {
+	// Both transports share a workspace. The first accepted schedule suppresses
+	// later suggestions for the same request, including minor wording changes.
+	for _, tc := range []struct{ transport, prompt string }{
+		{"http", "Prepare the weekly sales report."},
+		{"uds", "Review open deployment alerts."},
+	} {
+		transport := tc.transport
 		id := "routine-" + transport
 		name := "Report " + transport
 		now := time.Now().UTC()
@@ -75,8 +81,8 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			DedupKey:    "usage:v1:" + id,
 			Status:      automationpkg.SuggestionStatusPending,
 			Evidence: []automationpkg.SuggestionEvidence{
-				{SessionID: "a", MessageID: "message-a", OccurredAt: now},
-				{SessionID: "b", MessageID: "message-b", OccurredAt: now.Add(-time.Hour)},
+				{SessionID: "a", MessageID: id + "-message-a", OccurredAt: now},
+				{SessionID: "b", MessageID: id + "-message-b", OccurredAt: now.Add(-time.Hour)},
 			},
 			Payload: automationpkg.Job{
 				ID:                  "job-" + id,
@@ -88,7 +94,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 				AgentName:           "coder",
 				DeliveryMode:        automationpkg.DeliveryModeAct,
 				Name:                name,
-				Prompt:              "Prepare the report for " + transport,
+				Prompt:              tc.prompt,
 				Enabled:             true,
 				Schedule: &automationpkg.ScheduleSpec{
 					Mode:          automationpkg.ScheduleModeCron,
@@ -105,7 +111,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 		}
 		path := base + "/" + id + "/accept"
 		body := []byte(
-			`{"job":{"name":"` + name + `","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
+			`{"job":{"name":"` + name + `","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"` + tc.prompt + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
 		)
 		p := autonomyParity{t, h}
 		p.both(
@@ -146,6 +152,15 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 		}
 		if accepted.Job.Name != name {
 			t.Fatalf("%s job name = %q, want %q", transport, accepted.Job.Name, name)
+		}
+		if accepted.Job.Prompt != tc.prompt || accepted.Suggestion.Payload.Prompt != tc.prompt {
+			t.Fatalf(
+				"%s accepted job prompt = %q, suggestion prompt = %q, want %q",
+				transport,
+				accepted.Job.Prompt,
+				accepted.Suggestion.Payload.Prompt,
+				tc.prompt,
+			)
 		}
 		p.both("POST", path, string(body), nil, 409, "already resolved")
 	}
