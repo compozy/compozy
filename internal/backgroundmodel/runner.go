@@ -14,6 +14,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+var ErrInvalidResponse = errors.New("background model output does not match the schema")
+
 type Role string
 
 const (
@@ -103,7 +105,7 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	}
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil || !jsontext.Value(raw).IsValid() || schema.Validate(value) != nil {
-		return Response{}, errors.New("background model output does not match the schema")
+		return Response{}, ErrInvalidResponse
 	}
 	return Response{JSON: raw, Choice: call.Choice}, nil
 }

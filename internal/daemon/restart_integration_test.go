@@ -1218,7 +1218,8 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		}
 		owner := registerExtractionOwner(t, db, key, turn.SessionID)
 		var logs bytes.Buffer
-		var memoryCalls, followUpCalls int
+		var memoryCalls, followUpCalls, blocks int
+		var budgetBlocked, offline bool
 		const secret = "sk-abcdefghijklmnopqrstuvwxyz1234567890"
 		runner := backgroundmodel.New(
 			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
@@ -1230,10 +1231,24 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 						if !strings.Contains(prompt, turn.Operator) {
 							t.Fatal("missing original operator input")
 						}
+						if budgetBlocked {
+							blocks++
+							return nil, acp.AgentEvent{}, fmt.Errorf("admit: %w", &store.DailyBudgetTurnBlockedError{})
+						}
 						done := acp.AgentEvent{Type: acp.EventTypeDone}
 						switch string(req.Schema) {
 						case memorySchema:
 							memoryCalls++
+							if turn.TurnID == "turn2" && memoryCalls == 5 {
+								return []byte(
+									`{"notes":[{"action":"add","turn_id":"turn2","quote":"Use pnpm here","text":"Use pnpm here","until":"bad-date","replace":""}]}`,
+								), done, nil
+							}
+							if turn.TurnID == "turn3" {
+								return []byte(
+									`{"notes":[{"action":"add","turn_id":"turn3","quote":"Use Go here","text":"Use Go here","until":"","replace":""}]}`,
+								), done, nil
+							}
 							if turn.TurnID == "turn1" && memoryCalls > 2 {
 								return []byte(
 									`{"notes":[{"action":"add","turn_id":"turn1","quote":"Use pnpm here","text":"Use pnpm here","until":"","replace":""}]}`,
@@ -1241,6 +1256,16 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 							}
 						case extractionSchema:
 							followUpCalls++
+							if turn.TurnID == "turn2" && followUpCalls == 4 {
+								return []byte(
+									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will call Ana","title":"Call Ana"}]}`,
+								), done, nil
+							}
+							if turn.TurnID == "turn3" && !offline {
+								return []byte(
+									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will call João","title":"Call João"}]}`,
+								), done, nil
+							}
 							if turn.TurnID == "turn1" && followUpCalls > 1 {
 								return []byte(
 									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will send the proposal to Ana tomorrow","date_quote":"tomorrow","title":"Send the proposal"}]}`,
@@ -1248,6 +1273,9 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 							}
 						default:
 							t.Fatal("unexpected extractor schema")
+						}
+						if turn.TurnID == "turn2" {
+							return []byte(`{}`), done, nil
 						}
 						return nil, acp.AgentEvent{}, errors.New("model unavailable: token=" + secret)
 					},
@@ -1361,7 +1389,7 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			!items[0].DueAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
 			t.Fatalf("follow-ups after restart = %+v, %v", items, err)
 		}
-		// An exhausted turn must never advance either cursor or start a new retry cycle.
+		// A turn with three invalid answers must never advance either cursor or start a new retry cycle.
 		successful := turn
 		turn.TurnID = "turn2"
 		turn.At = turn.At.Add(48 * time.Hour)
@@ -1397,6 +1425,65 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		repeated, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
 		if err != nil || len(repeated) != 1 || repeated[0].ID != items[0].ID {
 			t.Fatalf("follow-up changed on replay: %+v, %v", repeated, err)
+		}
+
+		// A monthly block leaves the instance active. Admission can wait through
+		// more than three checks without spending a model call or a validation attempt.
+		turn.TurnID = "turn3"
+		turn.At = due.Add(48 * time.Hour)
+		turn.Operator = "Use Go here. I will call João."
+		record()
+		due = turn.At.Add(memoryIdle)
+		budgetBlocked = true
+		beforeMemory, beforeFollowUp := memoryCalls, followUpCalls
+		for i := range 4 {
+			step(due, beforeMemory, beforeFollowUp)
+			restart()
+			due = due.Add(time.Minute)
+			pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+			if err != nil || len(pending) != 2 || blocks != (i+1)*2 {
+				t.Fatalf("budget blocks = %d, pending = %+v, error = %v", blocks, pending, err)
+			}
+			for _, batch := range pending {
+				if batch.Attempts != 0 || batch.TransientFailures != 0 || !batch.RetryAt.Equal(due) {
+					t.Fatalf("budget consumed an attempt or changed the retry time: %+v", batch)
+				}
+			}
+		}
+		budgetBlocked, offline = false, true
+		// Memory must finish while follow-up calls fail. Reopen the database
+		// during the outage and check both sides of each retry deadline.
+		delays := []time.Duration{
+			30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute,
+			16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour,
+		}
+		for i, delay := range delays {
+			step(due, beforeMemory+1, beforeFollowUp+i+1)
+			restart()
+			check(globaldb.ExtractMemory, true)
+			_, tid, err := db.Instances().ExtractionCursor(ctx, owner.id, globaldb.ExtractFollowUp)
+			if err != nil || tid != successful.TurnID {
+				t.Fatalf("follow-up cursor during outage = %q, %v", tid, err)
+			}
+			due = due.Add(delay)
+			step(due.Add(-time.Millisecond), beforeMemory+1, beforeFollowUp+i+1)
+		}
+		offline = false
+		step(due, beforeMemory+1, beforeFollowUp+len(delays)+1)
+		restart()
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		record()
+		step(due.Add(24*time.Hour), beforeMemory+1, beforeFollowUp+len(delays)+1)
+		recovered, err := w.store.Read(key)
+		if err != nil || len(recovered.Entries) != 2 || !strings.Contains(recovered.Content, "Use Go here") {
+			t.Fatalf("memory after budget reset = %+v, %v", recovered, err)
+		}
+		saved, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
+		if err != nil || len(saved) != 2 || !slices.ContainsFunc(saved, func(item followups.Item) bool {
+			return item.SourceTurnID == turn.TurnID && item.Title == "Call João"
+		}) {
+			t.Fatalf("follow-ups after provider recovery = %+v, %v", saved, err)
 		}
 	})
 }

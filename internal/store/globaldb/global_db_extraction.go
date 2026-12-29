@@ -24,7 +24,8 @@ type ExtractionTurn struct {
 type ExtractionBatch struct {
 	Extractor         string
 	Turns             []ExtractionTurn
-	Attempts          int64
+	Attempts          int64 // Invalid answers only.
+	TransientFailures int64
 	RetryAt           time.Time
 	firstSeq, lastSeq int64
 }
@@ -66,13 +67,17 @@ func (r *InstanceRepo) PendingExtractions(ctx context.Context, memoryLimit int64
 			continue
 		}
 		first := rows[0]
-		batch := ExtractionBatch{Extractor: stream.Extractor, Attempts: first.Attempts, firstSeq: first.Seq}
+		batch := ExtractionBatch{
+			Extractor: stream.Extractor, Attempts: first.Attempts, firstSeq: first.Seq,
+			TransientFailures: first.TransientFailures,
+		}
 		if first.NextAttemptAt != 0 {
 			batch.RetryAt = time.UnixMilli(first.NextAttemptAt)
 		}
 		for _, row := range rows {
 			key := agentmemory.Key{ProfileID: row.ProfileID, Origin: row.Origin, Agent: row.AgentName}
-			if row.Attempts != first.Attempts || (len(batch.Turns) > 0 && batch.Turns[0].Key != key) {
+			if row.NextAttemptAt != first.NextAttemptAt || row.Attempts != first.Attempts ||
+				row.TransientFailures != first.TransientFailures || (len(batch.Turns) > 0 && batch.Turns[0].Key != key) {
 				break
 			}
 			batch.Turns = append(batch.Turns, ExtractionTurn{
@@ -97,7 +102,7 @@ func (r *InstanceRepo) FinishExtraction(
 	last := batch.Turns[len(batch.Turns)-1]
 	arg := sqlcgen.SetExtractionOutcomeParams{
 		InstanceID: last.InstanceID, Extractor: batch.Extractor, FirstSeq: batch.firstSeq, LastSeq: batch.lastSeq,
-		Attempts: batch.Attempts + 1, State: "failed",
+		Attempts: batch.Attempts, TransientFailures: batch.TransientFailures, State: "failed",
 	}
 	if success {
 		arg.State = "complete"

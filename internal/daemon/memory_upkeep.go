@@ -169,7 +169,7 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 		Notes []agentmemory.Learning `json:"notes"`
 	}
 	if err := json.Unmarshal(response.JSON, &proposals); err != nil {
-		return err
+		return errors.Join(backgroundmodel.ErrInvalidResponse, err)
 	}
 	// A process can stop after writing a note but before saving the batch cursor.
 	// Match the original evidence even if the model changes the wording on replay.
@@ -187,10 +187,12 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 		if proposal.Action == "none" {
 			continue
 		}
+		matched := false
 		for _, turn := range turns {
 			if turn.ID != proposal.TurnID || !strings.Contains(turn.Operator, proposal.Quote) {
 				continue
 			}
+			matched = true
 			source := evidence{turn.sessionID, turn.ID, proposal.Quote}
 			if seen[source] {
 				break
@@ -200,11 +202,17 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 				return err
 			}
 			if err := w.store.Learn(key, now, turn.sessionID, turn.Operator, proposal, on); err != nil {
+				if !errors.Is(err, agentmemory.ErrInvalidLearning) {
+					return err
+				}
 				failures = append(failures, err)
 			} else {
 				seen[source] = true
 			}
 			break
+		}
+		if !matched {
+			failures = append(failures, agentmemory.ErrInvalidLearning)
 		}
 	}
 	return errors.Join(failures...)

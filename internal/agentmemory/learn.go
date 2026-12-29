@@ -14,6 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 )
 
+var ErrInvalidLearning = errors.New("invalid memory proposal")
+
 type Learning struct {
 	Action  string `json:"action"`
 	Text    string `json:"text"`
@@ -34,7 +36,7 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	}
 	if proposal.Action != "add" && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
 		strings.TrimSpace(proposal.Quote) == "" || !strings.Contains(redact.String(operator), proposal.Quote) {
-		return errors.New("invalid source for a memory note")
+		return errors.Join(ErrInvalidLearning, errors.New("invalid source for a memory note"))
 	}
 	if oneTimeDetail.MatchString(proposal.Text + " " + proposal.Quote) {
 		return nil
@@ -42,18 +44,18 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if strings.Contains(proposal.Text+proposal.Quote, redact.Marker) ||
 		proposal.Quote != redact.String(proposal.Quote) ||
 		proposal.Text != redact.String(proposal.Text) {
-		return errors.New("the memory note contains a secret")
+		return errors.Join(ErrInvalidLearning, errors.New("the memory note contains a secret"))
 	}
 	text := strings.TrimSpace(proposal.Text)
 	if strings.Contains(strings.ToLower(text), "[rule]") {
-		return ErrRuleProtected
+		return errors.Join(ErrInvalidLearning, ErrRuleProtected)
 	}
 	entry, err := FormatEntry(now, "Global", text, proposal.Until)
 	if err != nil {
-		return err
+		return errors.Join(ErrInvalidLearning, err)
 	}
 	if expiredNote(entry, now) {
-		return ErrConflict
+		return errors.Join(ErrInvalidLearning, ErrConflict)
 	}
 	defer s.lock(key)()
 	dir, err := s.prepare(key)
@@ -79,7 +81,7 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	switch proposal.Action {
 	case "add":
 		if proposal.Replace != "" {
-			return ErrConflict
+			return errors.Join(ErrInvalidLearning, ErrConflict)
 		}
 		all = append(all, entry)
 	case "replace":
@@ -89,13 +91,13 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 				continue
 			}
 			if IsRule(line) {
-				return ErrRuleProtected
+				return errors.Join(ErrInvalidLearning, ErrRuleProtected)
 			}
 			found = true
 			all[i] = entry
 		}
 		if !found {
-			return ErrConflict
+			return errors.Join(ErrInvalidLearning, ErrConflict)
 		}
 	}
 	kept, archived, err := Overflow(join(all))

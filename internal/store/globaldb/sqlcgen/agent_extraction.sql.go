@@ -91,7 +91,7 @@ func (q *Queries) GetExtractionCursor(ctx context.Context, arg GetExtractionCurs
 }
 
 const listExtractionBatch = `-- name: ListExtractionBatch :many
-SELECT t.seq, t.instance_id, t.extractor, t.session_id, t.turn_id, t.turn_at, t.profile_id, t.origin, t.agent_name, t.attempts, t.next_attempt_at, t.state FROM agent_extraction_turns t
+SELECT t.seq, t.instance_id, t.extractor, t.session_id, t.turn_id, t.turn_at, t.profile_id, t.origin, t.agent_name, t.attempts, t.transient_failures, t.next_attempt_at, t.state FROM agent_extraction_turns t
 WHERE t.instance_id = ?1 AND t.extractor = ?2
   AND t.state = 'pending'
   AND t.seq > COALESCE((
@@ -127,6 +127,7 @@ func (q *Queries) ListExtractionBatch(ctx context.Context, arg ListExtractionBat
 			&i.Origin,
 			&i.AgentName,
 			&i.Attempts,
+			&i.TransientFailures,
 			&i.NextAttemptAt,
 			&i.State,
 		); err != nil {
@@ -179,25 +180,27 @@ func (q *Queries) ListExtractionStreams(ctx context.Context) ([]ListExtractionSt
 
 const setExtractionOutcome = `-- name: SetExtractionOutcome :exec
 UPDATE agent_extraction_turns
-SET state = ?, attempts = ?, next_attempt_at = ?
+SET state = ?, attempts = ?, transient_failures = ?, next_attempt_at = ?
 WHERE instance_id = ? AND extractor = ? AND state = 'pending'
-  AND seq >= ?6 AND seq <= ?7
+  AND seq >= ?7 AND seq <= ?8
 `
 
 type SetExtractionOutcomeParams struct {
-	State         string `json:"state"`
-	Attempts      int64  `json:"attempts"`
-	NextAttemptAt int64  `json:"next_attempt_at"`
-	InstanceID    string `json:"instance_id"`
-	Extractor     string `json:"extractor"`
-	FirstSeq      int64  `json:"first_seq"`
-	LastSeq       int64  `json:"last_seq"`
+	State             string `json:"state"`
+	Attempts          int64  `json:"attempts"`
+	TransientFailures int64  `json:"transient_failures"`
+	NextAttemptAt     int64  `json:"next_attempt_at"`
+	InstanceID        string `json:"instance_id"`
+	Extractor         string `json:"extractor"`
+	FirstSeq          int64  `json:"first_seq"`
+	LastSeq           int64  `json:"last_seq"`
 }
 
 func (q *Queries) SetExtractionOutcome(ctx context.Context, arg SetExtractionOutcomeParams) error {
 	_, err := q.db.ExecContext(ctx, setExtractionOutcome,
 		arg.State,
 		arg.Attempts,
+		arg.TransientFailures,
 		arg.NextAttemptAt,
 		arg.InstanceID,
 		arg.Extractor,

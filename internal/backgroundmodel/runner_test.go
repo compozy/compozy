@@ -52,6 +52,10 @@ func TestRun(t *testing.T) {
 					`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`,
 				),
 			})
+			invalid := !tc.wantOK && tc.failure == nil && tc.charge == nil
+			if errors.Is(err, ErrInvalidResponse) != invalid {
+				t.Fatalf("invalid response = %t, error = %v", invalid, err)
+			}
 			if charges != 1 || (err == nil) != tc.wantOK || tc.wantOK && string(result.JSON) != tc.output ||
 				!tc.wantOK && result.JSON != nil {
 				t.Fatalf("Run() = %+v, %v with %d charges", result, err, charges)

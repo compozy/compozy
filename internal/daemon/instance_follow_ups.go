@@ -239,21 +239,19 @@ Use only an identified read tool, account and thread from the conversation or so
 		Items []followups.Candidate `json:"items"`
 	}
 	if err := json.Unmarshal(response.JSON, &result); err != nil {
-		return err
+		return errors.Join(backgroundmodel.ErrInvalidResponse, err)
 	}
+	var invalid error
 	for _, c := range result.Items {
 		bindSource(&c, connected, t)
-		if _, err := records.Accept(
-			ctx,
-			id,
-			t,
-			c,
-		); err != nil && !errors.Is(err, followups.ErrInvalid) &&
-			!errors.Is(err, followups.ErrQuoteMissing) {
-			return err
+		if _, err := records.Accept(ctx, id, t, c); err != nil {
+			if !errors.Is(err, followups.ErrInvalid) && !errors.Is(err, followups.ErrQuoteMissing) {
+				return err
+			}
+			invalid = err
 		}
 	}
-	return nil
+	return invalid
 }
 
 func bindSource(c *followups.Candidate, connected []followUpSource, t operatorTurn) {

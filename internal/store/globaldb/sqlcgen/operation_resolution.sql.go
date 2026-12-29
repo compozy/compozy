@@ -156,8 +156,8 @@ WITH RECURSIVE owners(operation_id, parent_id, owner_id) AS (
   FROM external_operations o
   JOIN sessions s ON s.id = o.session_id AND s.profile_id = ?1
   WHERE o.state = 'uncertain'
-    AND (?2 = '' OR o.instance_id = ?2)
-    AND (?3 = '' OR o.id = ?3)
+    AND (CAST(?2 AS TEXT) = '' OR o.instance_id = ?2)
+    AND (CAST(?3 AS TEXT) = '' OR o.id = ?3)
   UNION
   SELECT a.operation_id, s.parent_session_id, s.instance_id
   FROM owners a
@@ -180,8 +180,8 @@ ORDER BY external_operations.created_at DESC, external_operations.id DESC
 
 type ListMobileUncertainOperationsParams struct {
 	ProfileID   string `json:"profile_id"`
-	InstanceID  any    `json:"instance_id"`
-	OperationID any    `json:"operation_id"`
+	InstanceID  string `json:"instance_id"`
+	OperationID string `json:"operation_id"`
 }
 
 type ListMobileUncertainOperationsRow struct {

@@ -39,18 +39,19 @@ type AgentExtractionCursor struct {
 }
 
 type AgentExtractionTurn struct {
-	Seq           int64  `json:"seq"`
-	InstanceID    string `json:"instance_id"`
-	Extractor     string `json:"extractor"`
-	SessionID     string `json:"session_id"`
-	TurnID        string `json:"turn_id"`
-	TurnAt        int64  `json:"turn_at"`
-	ProfileID     string `json:"profile_id"`
-	Origin        string `json:"origin"`
-	AgentName     string `json:"agent_name"`
-	Attempts      int64  `json:"attempts"`
-	NextAttemptAt int64  `json:"next_attempt_at"`
-	State         string `json:"state"`
+	Seq               int64  `json:"seq"`
+	InstanceID        string `json:"instance_id"`
+	Extractor         string `json:"extractor"`
+	SessionID         string `json:"session_id"`
+	TurnID            string `json:"turn_id"`
+	TurnAt            int64  `json:"turn_at"`
+	ProfileID         string `json:"profile_id"`
+	Origin            string `json:"origin"`
+	AgentName         string `json:"agent_name"`
+	Attempts          int64  `json:"attempts"`
+	TransientFailures int64  `json:"transient_failures"`
+	NextAttemptAt     int64  `json:"next_attempt_at"`
+	State             string `json:"state"`
 }
 
 type AgentFollowUp struct {

@@ -6,8 +6,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
@@ -104,16 +107,14 @@ func (w *memoryUpkeep) processExtraction(
 	}
 	var retryAt time.Time
 	if err != nil {
-		if !errors.Is(err, backgroundmodel.ErrDisabled) {
+		if !errors.Is(err, backgroundmodel.ErrDisabled) && !errors.Is(err, store.ErrDailyBudgetTurnBlocked) {
 			message := "daemon: could not learn agent memory"
 			if batch.Extractor == globaldb.ExtractFollowUp {
 				message = "Follow-up extraction failed"
 			}
 			w.warn(ctx, message, first.InstanceID, err)
 		}
-		if batch.Attempts+1 < extractionAttempts {
-			retryAt = now.Add(extractionRetry << batch.Attempts)
-		}
+		retryAt = extractionRetryAt(&batch, now, err)
 	}
 	if err := w.repo.FinishExtraction(ctx, batch, err == nil, retryAt); err != nil {
 		w.warn(ctx, "Could not save the extraction result", first.InstanceID, err)
@@ -124,6 +125,32 @@ func (w *memoryUpkeep) processExtraction(
 	}
 	// A later batch may already be due behind this one.
 	return 0
+}
+
+// Only a rejected answer consumes the validation allowance. An outage can
+// outlast any number of restarts without moving the cursor or exhausting it.
+func extractionRetryAt(batch *globaldb.ExtractionBatch, now time.Time, err error) time.Time {
+	switch {
+	case errors.Is(err, store.ErrDailyBudgetTurnBlocked):
+		return now.Add(time.Minute)
+	case errors.Is(err, backgroundmodel.ErrInvalidResponse), errors.Is(err, agentmemory.ErrInvalidLearning),
+		errors.Is(err, followups.ErrInvalid), errors.Is(err, followups.ErrQuoteMissing):
+		batch.TransientFailures = 0
+		batch.Attempts++
+		if batch.Attempts >= extractionAttempts {
+			return time.Time{}
+		}
+		return now.Add(extractionRetry << (batch.Attempts - 1))
+	default:
+		delay := extractionRetry
+		for i := int64(0); i < batch.TransientFailures && delay < time.Hour; i++ {
+			delay = min(delay*2, time.Hour)
+		}
+		if delay < time.Hour {
+			batch.TransientFailures++
+		}
+		return now.Add(delay)
+	}
 }
 
 func (w *memoryUpkeep) extractBatch(ctx context.Context, batch globaldb.ExtractionBatch, now time.Time) error {
