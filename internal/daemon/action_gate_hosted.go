@@ -65,7 +65,8 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 	}
 	switch actiongate.Verdict(result.record.Verdict) {
 	case actiongate.Refuse:
-		if action.facts.Remembered == actiongate.DecisionReject {
+		// Deny all used to reject the approval through ACP. Keep that public error without opening a prompt.
+		if level == config.PermissionModeDenyAll || action.facts.Remembered == actiongate.DecisionReject {
 			return toolApprovalRejectedError(call.ToolID)
 		}
 		return tools.NewToolError(
