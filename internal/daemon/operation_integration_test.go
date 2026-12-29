@@ -66,7 +66,7 @@ func TestOperationReceiptRecovery(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].ApprovalID != id {
 				t.Fatalf("sent %v %v", rows, err)
 			}
-			if _, err := repo.Finish(
+			if err := repo.Finish(
 				ctx,
 				rows[0].ID,
 				operations.Receipt{State: operations.Confirmed, Result: result},
