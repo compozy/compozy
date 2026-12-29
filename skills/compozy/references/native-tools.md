@@ -74,7 +74,8 @@ Read `references/agent-reach.md` before work in another place, including a linke
 - An effective `workspace_access: unrestricted` permits access at lower levels without a destination question.
 
 Explicit folder and tool limits, creator limits, device scopes and operator-only restrictions still apply.
-On refusal, report the reason and stop. Never use a different interface to bypass a refusal.
+A refusal returns `workspace_access_denied`. Report the reason to the operator and stop that line of work. Do not retry
+the same call, re-enter through another seam, spawn a child to cross for you, or edit `permissions.*`.
 
 Results from outside your scope are redacted. The redaction uses patterns, so a secret can still pass.
 

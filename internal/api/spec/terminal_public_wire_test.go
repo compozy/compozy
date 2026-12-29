@@ -265,7 +265,7 @@ func addTerminalOwnershipContext(t *testing.T, baseline map[string]any) {
 			nodeAt(t, parameter, "schema")["enum"] = actorKinds
 		}
 	}
-	actor := nodeAt(
+	entry := nodeAt(
 		t,
 		journal,
 		"responses",
@@ -277,9 +277,11 @@ func addTerminalOwnershipContext(t *testing.T, baseline map[string]any) {
 		"entries",
 		"items",
 		"properties",
-		"actor",
-		"properties",
 	)
+	nodeAt(t, entry, "approval")["enum"] = []any{
+		"approved_once", "approved_always", "approved_on_source", "allowlisted", "human", "none",
+	}
+	actor := nodeAt(t, entry, "actor", "properties")
 	actor["computer_id"], actor["computer_name"] = optionalString, optionalString
 	nodeAt(t, actor, "kind")["enum"] = actorKinds
 	inputs := nodeAt(
