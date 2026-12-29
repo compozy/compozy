@@ -204,10 +204,9 @@ func TestAccountSignIn(t *testing.T) {
 					return
 				}
 				result = remoteproto.DeviceEnrollResponse{
-					DeviceID: "dev_test",
-					DeviceSessionTokens: remoteproto.DeviceSessionTokens{
-						AccessToken: "private-access-token", RefreshToken: "private-refresh-token",
-					},
+					DeviceID:     "dev_test",
+					AccessToken:  "private-access-token",
+					RefreshToken: "private-refresh-token",
 				}
 			default:
 				t.Errorf("unexpected Cloud path %q", r.URL.Path)
