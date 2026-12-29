@@ -98,8 +98,7 @@ func waitManualDispatch(
 	case result := <-done:
 		return manualDispatchRun(result)
 	case <-timer.C:
-		// The input queue can cancel a receipt without a terminal provider event.
-		return m.GetRun(ctx, receipt.ID)
+		return receipt, nil
 	case <-ctx.Done():
 		return receipt, nil
 	}
