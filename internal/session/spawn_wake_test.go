@@ -846,12 +846,8 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 		h, parent, notifier := newAlwaysOnWakeHarness(t)
 		existing := createAlwaysOnWakeChild(t, h, parent.ID)
 		parents := make(childWakeRecoveryParents)
-		if enrollment, err := h.manager.recoveryChildWake(
-			ctx,
-			existing.Info(),
-			parents,
-		); err != nil ||
-			!enrollment.eligible {
+		enrollment, err := h.manager.recoveryChildWake(ctx, existing.Info(), parents, true)
+		if err != nil || !enrollment.eligible {
 			t.Fatalf("read existing enrollment = %t, %v", enrollment.eligible, err)
 		}
 		child := createAlwaysOnWakeChild(t, h, parent.ID)
