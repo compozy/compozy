@@ -121,6 +121,10 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 		}
 	}
 	if report.Kind == "activity" {
+		// Delivery checks also produce activity. Only check-in writes warrant a change notice.
+		if report.WritesDone == 0 && report.WritesMaybe == 0 {
+			return "", "", nil
+		}
 		title := fmt.Sprintf("Your agent made %d changes", report.WritesDone)
 		switch report.WritesDone {
 		case 1:

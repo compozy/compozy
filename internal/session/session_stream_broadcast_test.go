@@ -1505,6 +1505,23 @@ func TestInstanceReportPublication(t *testing.T) {
 		}
 	})
 
+	t.Run("Should only notify about changes when a write occurred or could have occurred", func(t *testing.T) {
+		t.Parallel()
+		for _, state := range []string{"done", "waiting", "blocked", "needs_you"} {
+			report := InstanceReportEvent{
+				Kind:    "activity",
+				Payload: []byte(`{"reason":"delivery_check","delivery_state":"` + state + `"}`),
+			}
+			if title, body, err := instanceReportNotification(report); err != nil || title != "" || body != "" {
+				t.Fatalf("delivery %q emitted %q %q: %v", state, title, body, err)
+			}
+		}
+		for _, report := range []InstanceReportEvent{{Kind: "activity", WritesDone: 1}, {Kind: "activity", WritesMaybe: 1}} {
+			if title, body, err := instanceReportNotification(report); err != nil || title == "" || body == "" {
+				t.Fatalf("missing activity notice for %+v: %v", report, err)
+			}
+		}
+	})
 	for _, reason := range []string{"fatigue", "unattended"} {
 		t.Run("Should notify once for a "+reason+" report without prompting", func(t *testing.T) {
 			t.Parallel()
