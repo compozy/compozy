@@ -4949,6 +4949,40 @@ func TestServiceRemoteMonitors(t *testing.T) {
 			})
 		},
 	)
+	t.Run("Should report work that ended before an overdue remote monitor recovered [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			reader := &remoteWatchFixture{session: SessionState{State: "running"}}
+			store, waker := newMemoryStore(), &recordingWaker{}
+			before := newRemoteWatchService(t, reader, store, waker)
+			spec := sessionSpec("owner", "worker")
+			spec.ComputerID = "studio"
+			spec.Timeout = 12 * time.Second
+			if _, err := before.Create(t.Context(), spec); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if before.SuspendSession("owner") != 1 {
+				t.Fatal("expected one active watch")
+			}
+			if err := before.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			reader.change(func() { reader.session.State = TargetStateIdle })
+			time.Sleep(time.Minute)
+			after := newRemoteWatchService(t, reader, store, waker)
+			if err := after.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(recoveredMinRemoteWait + time.Millisecond)
+			synctest.Wait()
+			got := waker.notifications()
+			if len(got) != 1 || got[0].Outcome.Reason != ReasonConditionMet ||
+				len(got[0].Outcome.Targets) != 1 || !got[0].Outcome.Targets[0].Matched {
+				t.Fatalf("wakes=%+v", got)
+			}
+		})
+	})
 	t.Run(
 		"Should recover without a local attach and wake for a missing terminal and a new settlement [UT-012]",
 		func(t *testing.T) {

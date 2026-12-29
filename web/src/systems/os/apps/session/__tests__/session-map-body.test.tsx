@@ -319,6 +319,37 @@ describe("SessionMapBody", () => {
     expect(harness.ensureMain).toHaveBeenCalledExactlyOnceWith(agent, STUDIO);
   });
 
+  it("Should keep the panel closed when an agent starts after the owner closed it", async () => {
+    const user = userEvent.setup();
+    const agent = agentInstanceFixture({
+      id: "ainst-new",
+      agent_name: "triage",
+      label: "Triage",
+      workspace_id: "ws-1",
+      main_session_id: "",
+    });
+    let started: (value: typeof agent) => void = () => {};
+    harness.ensureMain.mockReturnValue(
+      new Promise<typeof agent>(resolve => {
+        started = resolve;
+      })
+    );
+    const rerender = renderMap(
+      catalogOf([place(LOCAL_COMPUTER, { instances: [agent] })], [session("one")])
+    );
+    await user.click(screen.getByRole("button", { name: "Work on one" }));
+    applyLastRetarget();
+    rerender();
+    await user.click(screen.getByRole("button", { name: "Triage" }));
+    const drawer = await screen.findByRole("dialog");
+    await user.click(within(drawer).getByTestId("session-board-drawer-close"));
+    const calls = harness.userRetarget.mock.calls.length;
+
+    await act(async () => started({ ...agent, main_session_id: "sess-main" }));
+    expect(harness.userRetarget).toHaveBeenCalledTimes(calls);
+    expect(lastRoute().search).not.toHaveProperty("drawer");
+  });
+
   it.each([
     { name: "no filter", is: true, windowFilters: {} },
     { name: "a search for its name", is: true, windowFilters: { search: "tri" } },

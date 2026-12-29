@@ -23,6 +23,9 @@ func (e *OwnerIneligibleError) Error() string {
 // recoveredMinTerminalWait keeps a re-armed terminal wait from starting already expired.
 const recoveredMinTerminalWait = time.Second
 
+// recoveredMinRemoteWait lets the shared poll read the other computer before an overdue wait times out.
+const recoveredMinRemoteWait = 3 * remoteInterval
+
 // OwnerScheduler is an optional Owners extension that knows which owners can resume at the same time.
 // ScheduleOwners calls resume exactly once for each session, also after ctx ends, and returns when
 // every call has returned. Without it, recovery resumes one owner after another.
@@ -381,8 +384,8 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 		TargetScopes: mon.TargetScopes,
 	}
 	if mon.ComputerID != "" {
-		spec.Timeout = remaining
-		s.run(ctx, item, mon, spec, s.remoteWatch(spec, remoteSnapshot{}))
+		spec.Timeout = max(remaining, recoveredMinRemoteWait)
+		s.run(ctx, item, mon, spec, s.recoveredRemoteWatch(spec))
 		return
 	}
 	var watch Watch
@@ -399,6 +402,21 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 		watch = s.recoveredWatch(ctx, spec)
 	}
 	s.run(ctx, item, mon, spec, watch)
+}
+
+// recoveredRemoteWatch starts its deadline after the boot gate, because the poll reads nothing before it.
+func (s *Service) recoveredRemoteWatch(spec Spec) Watch {
+	watch := s.remoteWatch(spec, remoteSnapshot{})
+	return func(ctx context.Context) (Outcome, error) {
+		select {
+		case <-ctx.Done():
+			return Outcome{}, ctx.Err()
+		case <-s.quiesced:
+			return Outcome{}, errWatchQuiesced
+		case <-s.watchGate:
+			return watch(ctx)
+		}
+	}
 }
 
 // recoveredSessionWatch re-evaluates the targets as they are now, so a target that changed while the

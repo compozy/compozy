@@ -17,8 +17,8 @@ import {
   withoutSessionComposerFocus,
   type SessionListTarget,
 } from "@/systems/session";
+import { sessionComputerOf } from "@/systems/session/board";
 import type { AllComputersSessionCatalog } from "@/systems/session/catalog";
-import { sessionComputerOf } from "@/systems/session/lib/session-row-ref";
 
 import type { SessionListRemoval } from "../../../hooks/use-session-list-lifecycle-actions";
 import {
@@ -81,15 +81,22 @@ export function useSessionMapDrawer({
   const openInDrawer = useOpenSessionInDrawer(windowId, sessionId);
   const withAgent = useSessionAgentLookup();
   const { mutate: ensureMain } = useEnsureAgentMain();
-  const close = useSessionDrawerClose(windowId);
+  const closeDrawer = useSessionDrawerClose(windowId);
   const key = sessionId === null ? null : fleetSessionKey(computerId, sessionId);
   /** The character that the owner chose last. A slow start of an agent does not replace it. */
   const wanted = useRef<string | null>(null);
   /** The session in the drawer now. An archive or a delete reports back after renders moved on. */
   const shown = useRef<string | null>(null);
 
-  const openTarget = (session: SessionListTarget) =>
+  // A character that is still starting must not open the drawer again after this.
+  const close = () => {
+    wanted.current = null;
+    closeDrawer();
+  };
+
+  const openTarget = (chosen: string, session: SessionListTarget) =>
     withAgent(session, agentName => {
+      if (wanted.current !== chosen) return;
       openInDrawer({
         sessionId: session.id,
         agentName,
@@ -110,7 +117,7 @@ export function useSessionMapDrawer({
       );
       const agent = instances?.find(({ main_session_id: mainId }) => mainId === id);
       const target = row ?? (agent && mainOf(agent, id, owner));
-      if (target) openTarget(target);
+      if (target) openTarget(next, target);
       return;
     }
     const instance = instances?.find(({ id }) => id === ref.instanceId);
@@ -119,7 +126,7 @@ export function useSessionMapDrawer({
       { instance, computerId: owner },
       {
         onSuccess: ({ main_session_id: id }) => {
-          if (id && wanted.current === next) openTarget(mainOf(instance, id, owner));
+          if (id) openTarget(next, mainOf(instance, id, owner));
         },
       }
     );
@@ -150,7 +157,10 @@ export function useSessionMapDrawer({
     mapRef,
     close,
     step,
-    openInDrawer,
+    openInDrawer: (target: Parameters<typeof openInDrawer>[0]) => {
+      wanted.current = null;
+      openInDrawer(target);
+    },
     selectedKey: open ? key : null,
     /** Null: the owner left the session, with Escape or a press on free ground. */
     onOpenSession: (next: string | null) => {
