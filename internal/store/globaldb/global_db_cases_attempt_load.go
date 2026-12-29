@@ -378,7 +378,7 @@ func (l *caseAttemptLoader) link(
 	kind := caseKindDelegated
 	switch row.Kind {
 	case caseKindPick:
-		kind = "picked"
+		kind = outcomePicked
 	case caseKindPrompted:
 		kind = caseKindPrompted
 	}

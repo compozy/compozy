@@ -254,13 +254,7 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 			if err := checkOperationRetryOwner(ctx, q, &current, &requested); err != nil {
 				return err
 			}
-			current.SessionID = requested.SessionID
-			if current.ApprovalID != "" && current.ApprovalID != requested.ApprovalID {
-				current.PreviousApprovals = append(current.PreviousApprovals, current.ApprovalID)
-			}
-			current.ApprovalID = requested.ApprovalID
-			current.VerifiedBy = nil
-			current.Receipt = nil
+			applyOperationRetry(&current, &requested)
 		case operations.Sent:
 			return operations.ErrUncertain
 		default:
@@ -309,6 +303,16 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 		g.observe(ctx, sent)
 	}
 	return err
+}
+
+func applyOperationRetry(current, requested *operations.Operation) {
+	current.SessionID = requested.SessionID
+	if current.ApprovalID != "" && current.ApprovalID != requested.ApprovalID {
+		current.PreviousApprovals = append(current.PreviousApprovals, current.ApprovalID)
+	}
+	current.ApprovalID = requested.ApprovalID
+	current.VerifiedBy = nil
+	current.Receipt = nil
 }
 
 func checkOperationRetryOwner(ctx context.Context, q *sqlcgen.Queries, current, requested *operations.Operation) error {

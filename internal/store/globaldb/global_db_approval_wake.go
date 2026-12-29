@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const providerRequestOrigin = "provider_request"
+
 func (g *SessionRepo) PendingApprovalWakes(ctx context.Context) ([]string, error) {
 	if err := g.checkReady(ctx, "read pending approval wakes"); err != nil {
 		return nil, err
@@ -55,7 +57,7 @@ func readApprovalWake(
 		return w, input, err
 	}
 	if (row.WakeState != inputStatusQueued && row.WakeState != "due") ||
-		(row.Origin != "hosted_tool" && row.Origin != "provider_request") {
+		(row.Origin != "hosted_tool" && row.Origin != providerRequestOrigin) {
 		return w, input, nil
 	}
 	target, err := q.ApprovalWakeTarget(ctx, id)
@@ -92,7 +94,7 @@ func readApprovalWake(
 		Target:        approvalWakeDestination(&target, &row),
 		Paused:        target.InstanceState != instanceStateActive,
 	}
-	if w.Origin == "provider_request" {
+	if w.Origin == providerRequestOrigin {
 		if meta.ToolName != "" {
 			w.Executor = meta.ToolName
 		}
@@ -129,7 +131,7 @@ func approvalWakeDestination(target *sqlcgen.ApprovalWakeTargetRow, row *sqlcgen
 	if !ended {
 		return target.SessionID.String
 	}
-	if row.Origin == "provider_request" && (row.GrantState.String == providerGrantWaiting ||
+	if row.Origin == providerRequestOrigin && (row.GrantState.String == providerGrantWaiting ||
 		row.GrantState.String == "ready") {
 		return ""
 	}

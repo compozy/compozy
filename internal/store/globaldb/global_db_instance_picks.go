@@ -50,7 +50,7 @@ func (r *InstanceRepo) PickProposal(ctx context.Context, req agentinstance.PickR
 			now := r.now()
 			pick, err = insertInstancePick(ctx, tx, req, proposal, now)
 			if err == nil {
-				err = metrics.recordProposalOutcome(ctx, q, key, proposal, "picked", now)
+				err = metrics.recordProposalOutcome(ctx, q, key, proposal, outcomePicked, now)
 			}
 			return err
 		},

@@ -1122,7 +1122,6 @@ func TestSearchDatabaseMemory(t *testing.T) {
 			if err != nil || len(profiles) != 1 || profiles[0] != other.ProfileID {
 				t.Errorf("indexed profiles=%v err=%v", profiles, err)
 			}
-
 		},
 	)
 }

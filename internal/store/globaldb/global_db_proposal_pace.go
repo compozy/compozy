@@ -12,6 +12,11 @@ import (
 	"github.com/compozy/compozy/internal/telemetry"
 )
 
+const (
+	outcomePicked = "picked"
+	outcomeSeen   = "seen"
+)
+
 var _ agentinstance.ProposalPaceStore = (*InstanceRepo)(nil)
 
 func proposalKinds(
@@ -138,7 +143,7 @@ func (r *InstanceRepo) SeeProposals(ctx context.Context, id string, items []agen
 				if current.State == string(agentinstance.ProposalDispositionDismissed) {
 					continue
 				}
-				if err := metrics.recordProposalOutcome(ctx, q, key, proposal, "seen", now); err != nil {
+				if err := metrics.recordProposalOutcome(ctx, q, key, proposal, outcomeSeen, now); err != nil {
 					return struct{}{}, err
 				}
 			}
@@ -175,8 +180,8 @@ func (m *proposalMetrics) recordProposalOutcome(
 	}
 	// An explicit operator action can arrive before the visibility event.
 	outcomes := []string{outcome}
-	if outcome == "picked" || outcome == "dismissed" {
-		outcomes = []string{"seen", outcome}
+	if outcome == outcomePicked || outcome == "dismissed" {
+		outcomes = []string{outcomeSeen, outcome}
 	}
 	for _, result := range outcomes {
 		rows, err := q.RecordProposalOutcome(ctx, sqlcgen.RecordProposalOutcomeParams{
@@ -190,7 +195,7 @@ func (m *proposalMetrics) recordProposalOutcome(
 			*m = append(*m, proposalMetric{kind: kind, result: result})
 		}
 	}
-	if outcome == "seen" {
+	if outcome == outcomeSeen {
 		return nil
 	}
 	if err := q.PruneProposalOutcomes(

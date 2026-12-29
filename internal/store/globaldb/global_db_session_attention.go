@@ -133,7 +133,7 @@ WHERE id = ?`, nextRevision, nextRevision, store.FormatTimestamp(at), store.Form
 		if readErr != nil {
 			return readErr
 		}
-		commit = store.SessionAttentionCommit{Before: before, After: after, Outcome: "seen"}
+		commit = store.SessionAttentionCommit{Before: before, After: after, Outcome: outcomeSeen}
 		return nil
 	})
 	return commit, err
