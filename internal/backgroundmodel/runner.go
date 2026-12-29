@@ -114,6 +114,16 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	} else if runErr == nil {
 		return selected, errors.New("background model ended without a completion")
 	}
+	return finishResponse(ctx, selected, runErr, raw, schema)
+}
+
+func finishResponse(
+	ctx context.Context,
+	selected Response,
+	runErr error,
+	raw []byte,
+	schema *jsonschema.Schema,
+) (Response, error) {
 	if runErr != nil {
 		return selected, runErr
 	}

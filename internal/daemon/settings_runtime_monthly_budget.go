@@ -105,7 +105,9 @@ func monthlyResumeEffects(
 		if instance.ProfileID != profile {
 			return agentinstance.ErrScopeMismatch
 		}
-		_ = wake(instance)
+		if err := wake(instance); err != nil {
+			failures = append(failures, err)
+		}
 		return errors.Join(failures...)
 	}
 }

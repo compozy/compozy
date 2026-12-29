@@ -409,7 +409,7 @@ func (api *AgentInstanceAPI) populateDailyBudget(
 func populateNextCheckWake(
 	i agentinstance.Instance, payload *contract.AgentInstancePayload, nextWakeAt, lastReason string,
 ) {
-	if i.ChecksEnabled && i.State == "active" && i.ArchivedAt == nil {
+	if i.ChecksEnabled && i.State == queryFilterActiveValue && i.ArchivedAt == nil {
 		checkAt, err := time.Parse(time.RFC3339Nano, nextWakeAt)
 		if err == nil {
 			current := payload.NextWake

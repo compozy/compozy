@@ -120,7 +120,8 @@ func (api *AgentInstanceAPI) doctorInstances(ctx context.Context) ([]agentinstan
 
 func (api *AgentInstanceAPI) missingReviewer(ctx context.Context, owner agentinstance.Instance) (int, error) {
 	d := api.Diagnostics
-	if owner.State != "active" || owner.MainSessionID == "" || d.ReviewerLevel == nil || d.ReviewerReady == nil {
+	if owner.State != queryFilterActiveValue || owner.MainSessionID == "" || d.ReviewerLevel == nil ||
+		d.ReviewerReady == nil {
 		return 0, nil
 	}
 	level, err := d.ReviewerLevel(ctx, owner.MainSessionID)

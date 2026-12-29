@@ -135,7 +135,7 @@ func (h *BaseHandlers) resumeWithMonthlyBudget(
 ) (agentinstance.Instance, error) {
 	api := h.AgentInstances
 	repo, ok := api.Store.(monthlyBudgetStore)
-	if !ok || instance.State != "active" || instance.ArchivedAt != nil {
+	if !ok || instance.State != queryFilterActiveValue || instance.ArchivedAt != nil {
 		return api.Service.Resume(ctx, instance.ID, actor)
 	}
 	var limits contract.AgentInstancePayload
