@@ -5429,7 +5429,7 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("initial prompt failed: %#v", event)
 				}
 			}
-			// The native call asks for approval through the agent process, which starts with the first prompt.
+			// Exercise the live main before the goal request and its approval wake.
 			assertInstanceMainGoalTransports(t, d, workspace, info)
 			cleared, err := manager.ClearConversation(t.Context(), id)
 			if err != nil {
@@ -6211,54 +6211,94 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 			t.Fatal(err)
 		}
 		result := callGoalControlWithApproval(t, d, workspace, info, operation, body)
-		if err := json.Unmarshal(result.Structured, &outcome); err != nil {
+		var native compozycontract.GoalCommandResult
+		if err := json.Unmarshal(result.Structured, &native); err != nil {
 			t.Fatal(err)
 		}
-		if outcome.ReasonCode == nil || *outcome.ReasonCode != compozycontract.GoalReasonOnInstanceMain {
-			t.Fatalf("native %s = %+v", operation, outcome)
+		if native.ReasonCode == nil || *native.ReasonCode != compozycontract.GoalReasonOnInstanceMain {
+			t.Fatalf("native %s = %+v", operation, native)
 		}
 	}
 }
 
-// callGoalControlWithApproval approves the question that an approve-reads main asks before a goal change.
+// An approve-reads instance holds a native goal change until the operator decides.
 func callGoalControlWithApproval(
 	t *testing.T, d *Daemon, workspace string, info *session.Info, operation string, input []byte,
 ) toolspkg.ToolResult {
 	t.Helper()
-	type callOutcome struct {
-		result toolspkg.ToolResult
-		err    error
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(15*time.Second))
+	defer cancel()
+	result, err := d.toolRegistry.Call(ctx, toolspkg.Scope{
+		WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
+	}, toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDGoalControl, Input: input, ToolCallID: "main-goal-" + operation,
+	})
+	if err != nil {
+		t.Fatalf("native goal %s: %v", operation, err)
 	}
-	called := make(chan callOutcome, 1)
-	go func() {
-		result, err := d.toolRegistry.Call(t.Context(), toolspkg.Scope{
-			WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
-		}, toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDGoalControl, Input: input, ToolCallID: "main-goal-" + operation,
-		})
-		called <- callOutcome{result: result, err: err}
-	}()
-	var requestID string
-	waitForRuntimeCondition(t, "native goal approval", 15*time.Second, func() bool {
-		rows, err := d.registry.(*globaldb.GlobalDB).ListPendingInteractions(
-			t.Context(), info.ID, []string{store.PendingInteractionStatusPending},
-		)
-		if err != nil || len(rows) != 1 {
+	var held struct {
+		State      string `json:"state"`
+		ApprovalID string `json:"approval_id"`
+	}
+	if err := json.Unmarshal(result.Structured, &held); err != nil ||
+		held.State != "awaiting_approval" || held.ApprovalID == "" {
+		t.Fatalf("native goal %s did not return a held action: %s, %v", operation, result.Structured, err)
+	}
+	db := d.registry.(*globaldb.GlobalDB)
+	profile := toolspkg.WithApprovalProfile(t.Context(), info.ProfileID)
+	pending, err := db.GetApproval(profile, held.ApprovalID)
+	if err != nil || pending.ApprovalStatus != toolspkg.ApprovalPending ||
+		pending.SessionID != info.ID || pending.InstanceID == "" || pending.Target.ToolID != toolspkg.ToolIDGoalControl {
+		t.Fatalf("native goal %s pending approval = %+v, %v", operation, pending, err)
+	}
+	approveInstanceGoal(t, d, held.ApprovalID)
+
+	var completed toolspkg.ToolResult
+	waitForRuntimeCondition(t, "native goal result and approval wake", 30*time.Second, func() bool {
+		status, err := db.GetApproval(profile, held.ApprovalID)
+		if err != nil || status.ApprovalStatus != toolspkg.ApprovalApproved {
+			t.Fatalf("native goal %s approval = %+v, %v", operation, status, err)
+		}
+		if status.ExecutionStatus == toolspkg.ApprovalDispatching {
 			return false
 		}
-		requestID = rows[0].ProviderRequestID
+		if status.ExecutionStatus != toolspkg.ApprovalCompleted {
+			t.Fatalf("native goal %s execution = %s, error = %s", operation, status.ExecutionStatus, status.Error)
+		}
+		if status.WakeState != "done" {
+			return false
+		}
+		current, err := d.sessions.Status(t.Context(), info.ID)
+		if err != nil || current == nil || current.Prompting {
+			return false
+		}
+		if err := json.Unmarshal(status.Result, &completed); err != nil {
+			t.Fatalf("decode native goal %s result: %v", operation, err)
+		}
 		return true
 	})
-	if _, err := d.sessions.ApprovePermission(t.Context(), info.ID, acp.ApproveRequest{
-		RequestID: requestID, Decision: "allow-once",
-	}); err != nil {
+	return completed
+}
+
+func approveInstanceGoal(t *testing.T, d *Daemon, id string) {
+	t.Helper()
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/api/tools/approvals/%s/resolve?profile=default", d.info.Port, id)
+	req, err := http.NewRequestWithContext(
+		t.Context(), http.MethodPost, endpoint, strings.NewReader(`{"decision":"approved"}`),
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
-	outcome := testutil.Receive(t, "native goal result", 30*time.Second, called)
-	if outcome.err != nil {
-		t.Fatal(outcome.err)
+	req.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return outcome.result
+	body, readErr := io.ReadAll(response.Body)
+	closeErr := response.Body.Close()
+	if readErr != nil || closeErr != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("resolve native goal approval: HTTP %d, %s, %v, %v", response.StatusCode, body, readErr, closeErr)
+	}
 }
 
 type monitorCheckRoundSource struct{ passed int }
