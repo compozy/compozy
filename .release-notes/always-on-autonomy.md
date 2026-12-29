@@ -16,7 +16,7 @@ Choose **Check** for a check-in. Existing schedules keep their mode.
 
 Agents can remember preferences and track promises from your conversations. You can edit or forget notes, snooze follow-ups or disable either feature.
 Set a monthly limit for an agent or for all agents. The default has no monthly limit.
-Configure reminders and quiet hours for the Compozy app in Settings.
+Configure reminders and quiet hours for the CompozyOS app in Settings.
 
 **Migration notes.** [Make a backup](https://compozy.com/docs/operations/backup-and-restore/) before you upgrade.
 The upgrade preserves your agents, schedules and open requests. Older binaries cannot open the upgraded databases.
