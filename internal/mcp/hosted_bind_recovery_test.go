@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -113,37 +112,55 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 	})
 	t.Run("Should keep a timely acknowledgement delayed by a loss commit", func(t *testing.T) {
 		t.Parallel()
-		service, request, first, _ := newHostedHandoffFixture(t)
-		bind := bindHostedHandoff(t, service, request, first)
-		unblock := holdHostedLossCommit(t, service, request.SessionID)
-		deadline := service.binds[bind.BindID].initialDeadline
-		var expired atomic.Bool
-		waitCtx, cancelWait := context.WithCancel(t.Context())
-		defer cancelWait()
-		entered := observeHostedTransitionClock(service, func() time.Time {
-			if expired.Load() {
-				cancelWait()
-				return deadline.Add(time.Millisecond)
+		synctest.Test(t, func(t *testing.T) {
+			service, request, first, _ := newHostedHandoffFixture(t)
+			bind := bindHostedHandoff(t, service, request, first)
+			unblock := holdHostedLossCommit(t, service, request.SessionID)
+			defer unblock()
+			deadline := service.binds[bind.BindID].initialDeadline
+			receipt := make(chan error, 1)
+			go func() {
+				_, err := service.StreamProjection(t.Context(), bind.BindID, first, bind.Digest)
+				receipt <- err
+			}()
+			synctest.Wait()
+			time.Sleep(time.Until(deadline) + time.Nanosecond)
+
+			waitCtx, cancelWait := context.WithCancel(t.Context())
+			defer cancelWait()
+			readiness := make(chan error, 1)
+			go func() { readiness <- service.WaitForBind(waitCtx, request.SessionID) }()
+			synctest.Wait()
+			select {
+			case err := <-readiness:
+				t.Fatalf("readiness finished before the timely receipt settled: %v", err)
+			default:
 			}
-			return deadline.Add(-time.Millisecond)
+			cancelWait()
+			synctest.Wait()
+			select {
+			case err := <-readiness:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("readiness after cancellation = %v, want caller cancellation", err)
+				}
+			default:
+				t.Fatal("the readiness caller kept waiting after cancellation")
+			}
+
+			unblock()
+			synctest.Wait()
+			select {
+			case err := <-receipt:
+				if err != nil {
+					t.Fatal(err)
+				}
+			default:
+				t.Fatal("the receipt kept waiting after commit")
+			}
+			if got, ready := service.InitialToolDigest(request.SessionID); !ready || got != bind.Catalog.Digest {
+				t.Fatalf("initial digest = %q, ready = %v, want %q", got, ready, bind.Catalog.Digest)
+			}
 		})
-		result := make(chan error, 1)
-		go func() {
-			_, err := service.StreamProjection(t.Context(), bind.BindID, first, bind.Digest)
-			result <- err
-		}()
-		<-entered
-		expired.Store(true)
-		if err := service.WaitForBind(waitCtx, request.SessionID); !errors.Is(err, context.Canceled) {
-			t.Fatalf("readiness while a timely receipt waits for commit = %v, want caller cancellation", err)
-		}
-		unblock()
-		if err := <-result; err != nil {
-			t.Fatal(err)
-		}
-		if _, ready := service.InitialToolDigest(request.SessionID); !ready {
-			t.Fatal("the timely acknowledgement did not make the proxy ready")
-		}
 	})
 	t.Run("Should time out when a receipt cancels before the loss commit completes", func(t *testing.T) {
 		t.Parallel()
