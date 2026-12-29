@@ -12,9 +12,10 @@ import (
 func TestFollowUpReads(t *testing.T) {
 	t.Parallel()
 	t.Run("Should require the exact successful gateway call and complete evidence [UT-011]", func(t *testing.T) {
-		now := time.Now()
+		now := time.Date(2026, 12, 29, 16, 0, 0, 0, time.UTC)
 		item := followups.Item{
 			ID:                 "i",
+			EvidenceAfter:      new(now.Add(-time.Hour)),
 			Kind:               "reply",
 			State:              "open",
 			SourceAccount:      "work",
@@ -51,7 +52,7 @@ func TestFollowUpReads(t *testing.T) {
 		}
 		result := tools.ToolResult{
 			Structured: []byte(
-				`{"messages":[{"id":"proof","account":"work","thread_id":"thread","person":"Bruno","received":true}]}`,
+				`{"messages":[{"id":"proof","timestamp":"2026-12-29T15:30:00Z","account":"work","thread_id":"thread","person":"Bruno","received":true}]}`,
 			),
 		}
 		reads.Observe(2, result)

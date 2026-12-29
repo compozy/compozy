@@ -26,13 +26,14 @@ func (i Item) Due(now time.Time) bool {
 }
 
 type Proof struct {
-	ID       string `json:"id"`
-	Account  string `json:"account"`
-	Person   string `json:"person"`
-	Subject  string `json:"subject"`
-	ThreadID string `json:"thread_id"`
-	Sent     bool   `json:"sent"`
-	Received bool   `json:"received"`
+	Timestamp time.Time `json:"timestamp"`
+	ID        string    `json:"id"`
+	Account   string    `json:"account"`
+	Person    string    `json:"person"`
+	Subject   string    `json:"subject"`
+	ThreadID  string    `json:"thread_id"`
+	Sent      bool      `json:"sent"`
+	Received  bool      `json:"received"`
 }
 type Check struct {
 	Item     Item
@@ -41,6 +42,9 @@ type Check struct {
 }
 
 func (i Item) matches(p Proof, open []Item) bool {
+	if i.EvidenceAfter == nil || p.Timestamp.UnixMilli() <= i.EvidenceAfter.UnixMilli() {
+		return false
+	}
 	if p.ID == "" || len(p.ID) > 512 || i.SourceAccount != p.Account || i.Person == "" ||
 		!strings.EqualFold(i.Person, p.Person) {
 		return false

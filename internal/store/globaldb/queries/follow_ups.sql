@@ -13,8 +13,8 @@ SELECT * FROM agent_follow_ups WHERE instance_id=? AND source_session_id=? AND s
 -- name: InsertFollowUp :execrows
 INSERT INTO agent_follow_ups (
  id,instance_id,origin,kind,owner,title,quote,quote_digest,due_at,due_date_only,timezone,person,subject,
- source_tool,source_account,source_ref,source_session_id,source_turn_id
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ source_tool,source_account,source_ref,source_session_id,source_turn_id,evidence_after
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(source_session_id,source_turn_id,quote_digest) WHERE origin='conversation' DO NOTHING;
 
 -- name: ChangeFollowUp :execrows

@@ -28,6 +28,7 @@ var (
 )
 
 type Item struct {
+	EvidenceAfter      *time.Time `json:"-"`
 	ID                 string     `json:"id"`
 	InstanceID         string     `json:"instance_id"`
 	Origin             string     `json:"origin"`
@@ -113,6 +114,7 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 		Item{
 			InstanceID:    in.InstanceID,
 			Origin:        "manual",
+			EvidenceAfter: new(s.Now()),
 			Kind:          in.Kind,
 			Owner:         in.Owner,
 			Title:         strings.TrimSpace(in.Title),

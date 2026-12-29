@@ -73,6 +73,7 @@ func TestFollowUpEvidence(t *testing.T) {
 	now := time.Now()
 	i := Item{
 		ID:                 "a",
+		EvidenceAfter:      new(now.Add(-time.Hour)),
 		InstanceID:         "i",
 		Kind:               "reply",
 		State:              "open",
@@ -85,13 +86,34 @@ func TestFollowUpEvidence(t *testing.T) {
 		DueAt:              &now,
 	}
 	proof := Proof{
-		ID:       "m",
-		Account:  "work",
-		Person:   "Bruno Silva",
-		Subject:  "Contract",
-		ThreadID: "thread",
-		Received: true,
+		ID:        "m",
+		Timestamp: now,
+		Account:   "work",
+		Person:    "Bruno Silva",
+		Subject:   "Contract",
+		ThreadID:  "thread",
+		Received:  true,
 	}
+	t.Run("Should close only with a message after the promise [UT-011]", func(t *testing.T) {
+		for _, at := range []time.Time{{}, i.EvidenceAfter.Add(-time.Hour), *i.EvidenceAfter} {
+			old := proof
+			old.ID, old.Timestamp = "previous", at
+			if got, nudge := (Check{Item: i, Messages: []Proof{old}}).Settle(
+				now,
+				nil,
+			); got.State != stateOpen ||
+				!nudge {
+				t.Fatal(got)
+			}
+			if got, nudge := (Check{Item: i, Messages: []Proof{old, proof}}).Settle(
+				now,
+				nil,
+			); got.ClosedReason != "message:m" ||
+				nudge {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("Should require the exact account, person and thread [UT-011]", func(t *testing.T) {
 		for _, modify := range []func(*Proof){func(p *Proof) { p.Person = "Bruno Alves" }, func(p *Proof) { p.ThreadID = "other" }, func(p *Proof) { p.Account = "personal" }, func(p *Proof) { p.Received = false }} {
 			p := proof

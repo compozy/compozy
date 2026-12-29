@@ -73,6 +73,7 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 	item := Item{
 		InstanceID:      instanceID,
 		Origin:          "conversation",
+		EvidenceAfter:   new(t.At),
 		Kind:            c.Kind,
 		Owner:           c.Owner,
 		Title:           strings.TrimSpace(c.Title),

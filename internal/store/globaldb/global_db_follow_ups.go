@@ -46,6 +46,7 @@ func followItem(row sqlcgen.AgentFollowUp) followups.Item {
 		SourceRef:       row.SourceRef,
 		SourceSessionID: row.SourceSessionID.String,
 		SourceTurnID:    row.SourceTurnID.String,
+		EvidenceAfter:   date(row.EvidenceAfter),
 		State:           row.State,
 		SnoozedUntil: date(
 			row.SnoozedUntil,
@@ -129,6 +130,7 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		SourceRef:       item.SourceRef,
 		SourceSessionID: text(item.SourceSessionID),
 		SourceTurnID:    text(item.SourceTurnID),
+		EvidenceAfter:   followTime(item.EvidenceAfter),
 	}
 	var saved sqlcgen.AgentFollowUp
 	var created bool

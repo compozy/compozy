@@ -70,12 +70,18 @@ func TestInstanceFollowUps(t *testing.T) {
 				return
 			}
 			now := *item.DueAt
+			if item.EvidenceAfter == nil || item.EvidenceAfter.UnixMilli() != turn.At.UnixMilli() {
+				t.Fatalf("conversation evidence boundary = %v, want %v", item.EvidenceAfter, turn.At)
+			}
 			if scenario == "manual" {
+				created := now.Add(-time.Hour)
+				records.Now = func() time.Time { return created }
 				item, err = records.Add(
 					ctx,
 					followups.CreateInput{InstanceID: instance.ID, Title: "Call Ana", DueAt: &now},
 				)
-				if err != nil || item.Quote != "" || item.Bound() {
+				if err != nil || item.Quote != "" || item.Bound() || item.EvidenceAfter == nil ||
+					!item.EvidenceAfter.Equal(created) {
 					t.Fatalf("manual=%+v err=%v", item, err)
 				}
 			}
@@ -94,7 +100,7 @@ func TestInstanceFollowUps(t *testing.T) {
 			switch scenario {
 			case "sent":
 				check.Messages = []followups.Proof{
-					{ID: "sent", Account: "work", Person: "Ana", Subject: "proposal", Sent: true},
+					{ID: "sent", Timestamp: now, Account: "work", Person: "Ana", Subject: "proposal", Sent: true},
 				}
 				state = "done"
 			case "error":
