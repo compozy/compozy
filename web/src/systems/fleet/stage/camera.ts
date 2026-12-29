@@ -51,6 +51,8 @@ export class Camera {
   pose: CameraPose = { x: 0, y: 0, zoom: 1 };
   viewport = { width: 0, height: 0 };
   world = { width: 1, height: 1 };
+  /** Where the first place starts. The ground before it is free for that place to grow. */
+  private left = 0;
   insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** True until the owner moves the camera. A resize then fits the same thing again. */
   untouched = true;
@@ -91,8 +93,9 @@ export class Camera {
     return () => this.restListeners.delete(listener);
   };
 
-  setWorld(width: number, height: number): void {
+  setWorld(width: number, height: number, left = 0): void {
     this.world = { width: Math.max(1, width), height: Math.max(1, height) };
+    this.left = Math.min(left, this.world.width - 1);
   }
 
   setViewport(width: number, height: number): void {
@@ -148,8 +151,10 @@ export class Camera {
     return Math.max(MIN_ZOOM_FLOOR, Math.min(this.fitPose(this.all()).zoom * 0.7, 0.5));
   }
 
+  /** The drawn part of the world. "Fit all" puts it in the middle. */
   all(): Rect {
-    return { x: 0, y: 0, width: this.world.width, height: this.world.height };
+    const { width, height } = this.world;
+    return { x: this.left, y: 0, width: width - this.left, height };
   }
 
   /** The pose that shows a rectangle in the free part of the screen. */

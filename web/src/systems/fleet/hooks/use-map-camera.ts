@@ -46,7 +46,9 @@ export function useMapCamera({
     const input = { camera, scene, snapshot, phone };
     insetFor(input, camera.all());
     camera.setViewport(size.width, size.height);
-    camera.setWorld(scene.world.width, scene.world.height);
+    const { world, places } = scene;
+    const left = places.length > 0 ? Math.min(...places.map(({ bounds }) => bounds.x)) : 0;
+    camera.setWorld(world.width, world.height, left);
     // Another style or another shape is another world, so a flight to it has no meaning.
     const jump = camera.enterWorld(worldKey);
     if (jump) camera.setUntouched(true);
