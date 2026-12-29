@@ -1348,6 +1348,13 @@ func (s *committingAttentionStore) DismissSessionAttention(
 	return store.SessionAttentionCommit{}, errors.New("unexpected DismissSessionAttention call")
 }
 
+func (s *committingAttentionStore) RaiseDelegationFailure(
+	context.Context,
+	string,
+) (store.SessionAttentionCommit, error) {
+	return store.SessionAttentionCommit{}, errors.New("unexpected RaiseDelegationFailure call")
+}
+
 func (s *committingAttentionStore) wasCommitted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

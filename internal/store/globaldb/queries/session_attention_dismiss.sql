@@ -11,6 +11,15 @@ WHERE id = sqlc.arg(id) AND attention_revision = sqlc.arg(revision) AND ended_ea
  AND (CAST(sqlc.arg(acknowledge) AS INTEGER) = 1 OR ended_early_turn_id <> '' OR later_returned_at IS NOT NULL OR
  (state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL));
 
+-- name: DismissDelegationFailure :execrows
+UPDATE session_subagents SET failure_seen_at = sqlc.arg(stamp)
+WHERE child_session_id = sqlc.arg(child_id) AND origin = 'delegated' AND status = 'failed'
+ AND child_activity <> 'working' AND failure_seen_at IS NULL;
+
+-- name: RaiseDelegationFailure :execrows
+UPDATE session_subagents SET failure_seen_at = NULL
+WHERE child_session_id = sqlc.arg(child_id) AND origin = 'delegated' AND status = 'failed';
+
 -- name: SessionAttentionTargets :many
 SELECT s.id, s.workspace_id, s.attention_revision, s.blocker_revision
 FROM sessions s LEFT JOIN workspaces w ON w.id = s.workspace_id

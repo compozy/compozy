@@ -112,6 +112,8 @@ also brings back parked children). CLI fallbacks: `compozy session later <id>` a
 
 `compozy__session_mark_seen` clears one occurrence without waking the creator.
 Use it for a failed turn, an early stop, a return from Later or a stopped session’s failure.
+For a failed delegation, pass its child session ID. The action also works while the child is idle or stopped.
+The roster and transcript keep the failed result. A new failure raises the alert again.
 Check `attention_dismissible` and `attention_acknowledgeable` in the session or subagent payload.
 For a blocker, set `acknowledge_blockers: true` or expect `attention_requires_action`.
 The request stays open. The payload reports `attention_acknowledged` until resolution or a new occurrence.

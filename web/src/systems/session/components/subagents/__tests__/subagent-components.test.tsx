@@ -112,6 +112,29 @@ describe("SubagentCard", () => {
     expect(screen.getAllByRole("button", { name: "Mark as seen" })).toHaveLength(1);
   });
 
+  it("Should clear the seen action while retaining the failed delegation", () => {
+    const failed = subagent({
+      status: "failed",
+      child_activity: "idle",
+      attention_dismissible: true,
+    });
+    const client = new QueryClient();
+    const view = (row: SubagentView) => (
+      <QueryClientProvider client={client}>
+        <TestUI>
+          <SubagentCard subagent={row} />
+          <SubagentSeenAction subagent={row} />
+        </TestUI>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(failed));
+    expect(screen.getByRole("button", { name: "Mark as seen" })).toBeVisible();
+
+    rerender(view({ ...failed, attention_dismissible: false, failure_seen: true }));
+    expect(screen.queryByRole("button", { name: "Mark as seen" })).not.toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeVisible();
+  });
+
   // Invariant: the chip names its delegated agent by label, with its face.
   it("Should render the delegated agent's label and avatar", () => {
     const client = new QueryClient();

@@ -14,7 +14,8 @@ import (
 
 // DismissSessionAttention marks the operator-dismissible Needs you sources of one
 // session as seen: a failed turn, a turn that ended early, a return from Later, and
-// the failure of a stopped session. Marking them seen also observes any unseen settled turn.
+// the failure of a stopped session. It also records a failed delegation as seen.
+// Marking a session alert as seen also observes any unseen settled turn.
 // Pending interactions, unverified stops, and live supervision evidence stay with
 // their owners. The next occurrence of any source raises it again, and a fence that
 // no longer matches leaves a newer occurrence in place.
@@ -59,7 +60,8 @@ func (g *SessionRepo) DismissSessionAttention(
 		if current != fence {
 			return fmt.Errorf("%w: %s", store.ErrSessionAttentionChanged, target)
 		}
-		affected, updateErr := sqlcgen.New(exec).DismissSessionAttention(ctx, sqlcgen.DismissSessionAttentionParams{
+		q := sqlcgen.New(exec)
+		affected, updateErr := q.DismissSessionAttention(ctx, sqlcgen.DismissSessionAttentionParams{
 			Acknowledge:     boolInt64(fence.AcknowledgeBlockers),
 			Stamp:           sql.NullString{String: stamp, Valid: true},
 			ID:              target,
@@ -69,6 +71,16 @@ func (g *SessionRepo) DismissSessionAttention(
 		})
 		if updateErr != nil {
 			return fmt.Errorf("store: dismiss session %q attention: %w", target, updateErr)
+		}
+		if before.DelegationFailureUnseen {
+			dismissed, err := q.DismissDelegationFailure(ctx, sqlcgen.DismissDelegationFailureParams{
+				ChildID: sql.NullString{String: target, Valid: true},
+				Stamp:   sql.NullString{String: stamp, Valid: true},
+			})
+			if err != nil {
+				return fmt.Errorf("store: dismiss session %q delegation failure: %w", target, err)
+			}
+			affected += dismissed
 		}
 		if affected == 0 {
 			commit = store.SessionAttentionCommit{Before: before, After: before, Outcome: "unchanged"}
@@ -80,6 +92,29 @@ func (g *SessionRepo) DismissSessionAttention(
 		}
 		commit = store.SessionAttentionCommit{Before: before, After: after, Outcome: "dismissed"}
 		return nil
+	})
+	return commit, err
+}
+
+func (g *SessionRepo) RaiseDelegationFailure(
+	ctx context.Context,
+	sessionID string,
+) (store.SessionAttentionCommit, error) {
+	var commit store.SessionAttentionCommit
+	if err := g.checkReady(ctx, "raise delegation failure"); err != nil {
+		return commit, err
+	}
+	err := g.withImmediateTransaction(ctx, "raise delegation failure", func(exec globalSQLExecutor) error {
+		affected, err := sqlcgen.New(exec).RaiseDelegationFailure(ctx, sql.NullString{String: sessionID, Valid: true})
+		if err != nil {
+			return fmt.Errorf("store: raise session %q delegation failure: %w", sessionID, err)
+		}
+		commit.Outcome = "unchanged"
+		if affected > 0 {
+			commit.Outcome = "delegation-failed"
+		}
+		commit.After, err = getSessionAttention(ctx, exec, sessionID)
+		return err
 	})
 	return commit, err
 }

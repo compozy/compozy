@@ -168,8 +168,8 @@ type AttentionSeenOptions struct {
 	Expected            *store.AttentionTarget
 }
 
-// MarkAttentionSeen clears the current Needs you occurrence of one session for the
-// operator. A session that does not need the operator is returned unchanged; one
+// MarkAttentionSeen clears the current Needs you or failed delegation occurrence
+// for the operator. A session without an alert is returned unchanged. A session
 // that waits on an answer, a sign-in, or a stop is refused with its blocker. The
 // write is fenced on the checked occurrence, so a newer one is refused with
 // ErrAttentionChanged instead of being cleared unseen. The next occurrence of any
@@ -204,15 +204,17 @@ func (m *Manager) MarkAttentionSeenWithOptions(
 	if err := opts.checkOccurrence(before, observed); err != nil {
 		return nil, err
 	}
-	if ClassForBadge(BadgeForInfo(before)) != AttentionNeedsYou {
+	needsYou := ClassForBadge(BadgeForInfo(before)) == AttentionNeedsYou
+	if !needsYou && !observed.DelegationFailureUnseen {
 		return before, nil
 	}
-	if blocker := AttentionBlockerForInfo(before); blocker != AttentionBlockerNone && !opts.AcknowledgeBlockers {
+	blocker := AttentionBlockerForInfo(before)
+	if needsYou && blocker != AttentionBlockerNone && !opts.AcknowledgeBlockers {
 		return nil, &AttentionRequiresActionError{SessionID: target, Blocker: blocker}
 	}
 	fence := observed.Fence()
 	fence.Owner = opts.Expected
-	fence.AcknowledgeBlockers = opts.AcknowledgeBlockers && (pendingBlocker(before) ||
+	fence.AcknowledgeBlockers = needsYou && opts.AcknowledgeBlockers && (pendingBlocker(before) ||
 		(before.State != StateStopped && unseenSupervision(before.Supervision)))
 	if opts.Result != nil {
 		opts.Result.Marked = true
@@ -322,7 +324,7 @@ func (m *Manager) publishAttentionDismissal(
 	}
 	if commit.Outcome != "unchanged" {
 		// Captured snapshots preserve Later's origin without another fallible read or a creator wake.
-		m.publishAttentionEdge(ctx, before, after)
+		m.publishAttentionEdge(ctx, before, after, commit.Before.DelegationFailureUnseen)
 		m.sessionLogger(nil).InfoContext(ctx, "session.attention.seen", "session_id", target,
 			"from", BadgeForInfo(before), "to", BadgeForInfo(after))
 	}

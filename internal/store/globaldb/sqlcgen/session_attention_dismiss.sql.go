@@ -10,6 +10,25 @@ import (
 	"database/sql"
 )
 
+const dismissDelegationFailure = `-- name: DismissDelegationFailure :execrows
+UPDATE session_subagents SET failure_seen_at = ?1
+WHERE child_session_id = ?2 AND origin = 'delegated' AND status = 'failed'
+ AND child_activity <> 'working' AND failure_seen_at IS NULL
+`
+
+type DismissDelegationFailureParams struct {
+	Stamp   sql.NullString `json:"stamp"`
+	ChildID sql.NullString `json:"child_id"`
+}
+
+func (q *Queries) DismissDelegationFailure(ctx context.Context, arg DismissDelegationFailureParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dismissDelegationFailure, arg.Stamp, arg.ChildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const dismissSessionAttention = `-- name: DismissSessionAttention :execrows
 UPDATE sessions
 SET blocker_ack_revision = CASE WHEN CAST(?1 AS INTEGER) = 1 THEN blocker_revision ELSE blocker_ack_revision END,
@@ -42,6 +61,19 @@ func (q *Queries) DismissSessionAttention(ctx context.Context, arg DismissSessio
 		arg.TurnID,
 		arg.FailureIdentity,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const raiseDelegationFailure = `-- name: RaiseDelegationFailure :execrows
+UPDATE session_subagents SET failure_seen_at = NULL
+WHERE child_session_id = ?1 AND origin = 'delegated' AND status = 'failed'
+`
+
+func (q *Queries) RaiseDelegationFailure(ctx context.Context, childID sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, raiseDelegationFailure, childID)
 	if err != nil {
 		return 0, err
 	}

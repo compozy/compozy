@@ -196,6 +196,10 @@ func getSessionAttention(
 blocker_revision, blocker_ack_revision, attention_revision, last_settled_revision, last_seen_revision,
 last_seen_at, attention_changed_at,
 ended_early_turn_id, failure_seen_at,
+EXISTS (SELECT 1 FROM session_subagents r JOIN sessions parent ON parent.id = r.parent_session_id
+ WHERE r.child_session_id = sessions.id AND r.workspace_id = sessions.workspace_id
+ AND parent.profile_id = sessions.profile_id AND r.origin = 'delegated' AND r.status = 'failed'
+ AND r.child_activity <> 'working' AND r.failure_seen_at IS NULL),
 CASE WHEN COALESCE(failure_kind, '') <> ''
  THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END
 FROM sessions WHERE id = ?`, sessionID).Scan(
@@ -209,6 +213,7 @@ FROM sessions WHERE id = ?`, sessionID).Scan(
 		&row.attentionChangedAt,
 		&row.endedEarlyTurnID,
 		&row.failureSeenAt,
+		&row.delegationFailureUnseen,
 		&row.failureIdentity,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -221,6 +226,7 @@ FROM sessions WHERE id = ?`, sessionID).Scan(
 }
 
 type sessionAttentionRow struct {
+	delegationFailureUnseen             bool
 	failureIdentity                     string
 	pendingCredentialCount              int
 	pendingPermissionCount              int
@@ -248,6 +254,7 @@ func (r sessionAttentionRow) toStore() (store.SessionAttention, error) {
 		LastSeenRevision:       r.lastSeenRevision,
 		EndedEarlyTurnID:       strings.TrimSpace(r.endedEarlyTurnID),
 	}
+	result.DelegationFailureUnseen = r.delegationFailureUnseen
 	var err error
 	result.LastSeenAt, err = parseNullableAttentionTime(r.lastSeenAt, "last seen")
 	if err != nil {

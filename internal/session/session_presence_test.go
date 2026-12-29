@@ -389,6 +389,10 @@ func (s *presenceAttentionStore) DismissSessionAttention(
 	return store.SessionAttentionCommit{Before: before, After: s.projection, Outcome: "dismissed"}, nil
 }
 
+func (s *presenceAttentionStore) RaiseDelegationFailure(context.Context, string) (store.SessionAttentionCommit, error) {
+	return store.SessionAttentionCommit{}, errors.New("unexpected RaiseDelegationFailure call")
+}
+
 func (s *presenceAttentionStore) setMarkSeenError(err error) {
 	s.mu.Lock()
 	s.markSeenErr = err
