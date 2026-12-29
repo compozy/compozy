@@ -74,8 +74,12 @@ export function useWorktreeRepair(
     pending.current = true;
     setRepair({ id: expected, status: "pending" });
     try {
+      // A refusal that arrives during the read stays until a later read confirms the folder.
+      const check = store.checkWorktree();
       const result = await repairWorktree(api, session, expected);
       if (result.kind === "unbound") store.acceptWorktreeChange(expected, result.updated, "send");
+      // The computer confirmed the folder, so Retry shows even when the next read fails.
+      if (result.kind === "restored") store.acceptWorktreeRestore(check, result.current);
       setRepair(result.kind === "changed" ? { id: expected, status: "changed" } : undefined);
     } catch (cause) {
       setRepair({ id: expected, status: repairFailure(cause) });

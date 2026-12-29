@@ -201,6 +201,13 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 14. Delay the second refusal until the folder change starts. Repeat with the refusal after the change ends.
 15. Check one retry per refused message with the original request keys. Verify that a repeated refusal stops automatic retries.
 16. Restore the folder just before confirmation. Check that **Retry** returns and the session keeps its folder.
-17. Repeat in English and Brazilian Portuguese.
+17. Delay a session detail response that still reports the missing worktree. Confirm the unbind on the computer.
+18. Release the delayed response and fail the next refresh. Check that the missing folder notice stays hidden.
+19. Send a new message. Verify that it uses the project folder and not the removed worktree.
+20. Restore the worktree while the notice shows. Confirm **Continue in the project folder** and fail the next refresh.
+21. Check that **Retry** shows at once. Verify the message and image, no unbind and no automatic send.
+22. Repeat in English and Brazilian Portuguese.
 
 QA impact 2026-12-26 (#2595). Not walked.
+
+QA impact 2026-12-28 (#2601): steps 17 to 21 cover a late detail response and a failed refresh. Not walked.
