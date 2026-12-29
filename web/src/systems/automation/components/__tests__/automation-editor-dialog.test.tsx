@@ -564,7 +564,7 @@ describe("AutomationEditorDialog", () => {
       "· America/Sao_Paulo"
     );
     expect(screen.getByTestId("automation-delivery-report-always")).toHaveAttribute(
-      "aria-pressed",
+      "aria-checked",
       "true"
     );
     expect(screen.getByTestId("automation-respect-quiet-switch")).toHaveAttribute(
@@ -927,6 +927,47 @@ describe("AutomationEditorDialog", () => {
       expect(screen.getByTestId("automation-respect-quiet-switch")).toBeInTheDocument();
       expect(screen.getByTestId("automation-expires-at-picker")).toBeInTheDocument();
       expect(screen.getByTestId("automation-required-read-add")).toBeInTheDocument();
+    });
+
+    it("Should require an instruction only for work and keep the mode when the language changes", () => {
+      const previous = getLocalePreference();
+      try {
+        render(<EditorHarness draft={readyDraft({ prompt: "   " })} />);
+        fireEvent.click(screen.getByTestId("automation-does-always-on"));
+        const work = screen.getByTestId("automation-delivery-act");
+        expect(work).toHaveAttribute("aria-checked", "true");
+        expect(work).toHaveTextContent("Do the work");
+        expect(screen.getByLabelText("What should the agent do?")).toBeRequired();
+        expect(submit()).toBeDisabled();
+        fireEvent.click(screen.getByTestId("automation-delivery-check"));
+        expect(submit()).toBeEnabled();
+        expect(screen.getByTestId("automation-always-on-prompt")).not.toBeRequired();
+        fireEvent.click(work);
+        fireEvent.change(screen.getByTestId("automation-always-on-prompt"), {
+          target: { value: "Send the report." },
+        });
+        expect(submit()).toBeEnabled();
+        expect(sentence()).toHaveTextContent("to send the report");
+        act(() => setLocalePreference("pt-BR"));
+        expect(screen.getByTestId("automation-delivery-act")).toHaveTextContent("Fazer o trabalho");
+        expect(screen.getByTestId("automation-delivery-act")).toHaveAttribute(
+          "aria-checked",
+          "true"
+        );
+        expect(screen.getByTestId("automation-always-on-prompt")).toHaveValue("Send the report.");
+      } finally {
+        act(() => setLocalePreference(previous));
+      }
+    });
+
+    it.each(["event", "webhook"])("Should explain why a %s cannot start work [UT-026]", start => {
+      render(<EditorHarness draft={readyDraft()} />);
+      fireEvent.click(screen.getByTestId("automation-does-always-on"));
+      fireEvent.click(screen.getByTestId(`automation-start-${start}`));
+      expect(screen.queryByTestId("automation-delivery-act")).not.toBeInTheDocument();
+      expect(screen.getByText(/Only schedules can start work/)).toBeVisible();
+      fireEvent.click(screen.getByTestId("automation-start-schedule"));
+      expect(screen.getByTestId("automation-delivery-act")).toHaveAttribute("aria-checked", "true");
     });
 
     it("Should show no status while instances load", async () => {

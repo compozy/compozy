@@ -855,6 +855,18 @@ describe("AutomationDetailPanel", () => {
       }
     );
 
+    it("Should label an Act schedule as work in the rule summary", () => {
+      renderPanel(
+        makeDetailJob({
+          target_kind: "agent_instance",
+          delivery_mode: "act",
+          prompt: "Send the report.",
+        })
+      );
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Do the work");
+      expect(screen.getByTestId("automation-rule-does")).not.toHaveTextContent("Check with");
+    });
+
     it("Should surface per-job timezone and last_read_status for scheduled agent_instance jobs [IT-008]", () => {
       renderPanel(
         makeDetailJob({
@@ -877,7 +889,7 @@ describe("AutomationDetailPanel", () => {
       expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("America/Sao_Paulo");
       expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("Incomplete read");
       expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Incomplete read");
-      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Always brief");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Always send a report");
       expect(screen.getByTestId("automation-rule-does")).toHaveTextContent(
         "Runs during quiet hours"
       );

@@ -2,8 +2,6 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
 import {
-  Alert,
-  AlertDescription,
   Field,
   FieldDescription,
   FieldError,
@@ -19,6 +17,8 @@ import {
   alwaysOnTargetModel,
   type AlwaysOnTargetStatus,
 } from "../../../lib/automation-always-on-target";
+import { scheduleDeliveryMode } from "../../../lib/automation-drafts";
+import { AutomationDelivery } from "./automation-delivery";
 import { AlwaysOnScheduleFields } from "./always-on-schedule-fields";
 import { useAgentInstancesState } from "@/systems/agent";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -177,15 +177,10 @@ export function AlwaysOnTarget({
     locale
   );
   const isSchedule = draft.start === "schedule";
+  const delivery = scheduleDeliveryMode(draft.delivery_mode);
+  const act = isSchedule && delivery === "act";
   return (
     <div className="flex flex-col gap-4" data-testid="automation-always-on-target">
-      <Alert variant="info">
-        <AlertDescription>
-          {isSchedule
-            ? m.automation_runs_an_isolated_read_only_check_on_this({}, { locale })
-            : m.automation_the_agent_reads_the_event_at_its_next({}, { locale })}
-        </AlertDescription>
-      </Alert>
       <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-2">
         <AlwaysOnAgentSelectField
           agent={agent}
@@ -200,25 +195,38 @@ export function AlwaysOnTarget({
           onInstanceScope={form.onInstanceScope}
         />
       </div>
-      {settled ? <StatusNote status={model.status} /> : null}
+      {settled && (!isSchedule || model.status.kind === "missing") ? (
+        <StatusNote status={model.status} />
+      ) : null}
+      {settled && isSchedule && model.status.kind === "paused" ? (
+        <FieldDescription>
+          {m.automation_jobs_paused({ agent: model.status.label }, { locale })}
+        </FieldDescription>
+      ) : null}
+      <AutomationDelivery start={draft.start} value={delivery} onChange={form.onDeliveryMode} />
       {isSchedule ? <AlwaysOnScheduleFields draft={draft} form={form} /> : null}
       <Field>
         <FieldLabel htmlFor="automation-always-on-prompt">
-          {isSchedule
-            ? m.automation_what_to_look_for_optional({}, { locale })
-            : m.automation_what_to_look_for({}, { locale })}
+          {act
+            ? m.automation_jobs_instruction({}, { locale })
+            : isSchedule
+              ? m.automation_what_to_look_for_optional({}, { locale })
+              : m.automation_what_to_look_for({}, { locale })}
         </FieldLabel>
         <Textarea
           className="min-h-20"
           data-testid="automation-always-on-prompt"
           id="automation-always-on-prompt"
           onChange={event => form.onPromptChange(event.target.value)}
+          required={act}
           value={prompt}
         />
         <FieldDescription>
-          {isSchedule
-            ? m.automation_optional_focus_instructions_for_this_scheduled_check({}, { locale })
-            : m.automation_the_agent_reads_this_with_the_event_the({}, { locale })}
+          {act
+            ? m.automation_jobs_instruction_hint({}, { locale })
+            : isSchedule
+              ? m.automation_optional_focus_instructions_for_this_scheduled_check({}, { locale })
+              : m.automation_the_agent_reads_this_with_the_event_the({}, { locale })}
         </FieldDescription>
       </Field>
     </div>

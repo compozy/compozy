@@ -256,9 +256,11 @@ function alwaysOnJobSummary(
   locale = getLocale()
 ): string {
   const deliveryLabel =
-    job.delivery_mode === "report_always"
-      ? m.automation_always_brief({}, { locale })
-      : m.automation_quiet_check({}, { locale });
+    job.delivery_mode === "act"
+      ? m.automation_jobs_act({}, { locale })
+      : job.delivery_mode === "report_always"
+        ? m.automation_always_brief({}, { locale })
+        : m.automation_quiet_check({}, { locale });
   const requiredCount = job.required_reads?.length ?? 0;
   return [
     deliveryLabel,
@@ -331,7 +333,9 @@ export function AutomationRuleDoes({
       <span className="flex min-w-0 flex-wrap items-center gap-2">
         <AgentIdentityMark agentScope={agentScope} name={target.agentName} quietIdle size={20} />
         <span className="min-w-0 wrap-anywhere text-form-input text-fg">
-          {alwaysOn ? m.automation_check_with({}, { locale }) : m.automation_ask_2({}, { locale })}
+          {alwaysOn && job?.delivery_mode !== "act"
+            ? m.automation_check_with({}, { locale })
+            : m.automation_ask_2({}, { locale })}
           <b className="font-medium text-fg-strong">
             <AgentIdentityLabel agentScope={agentScope} name={target.agentName} />
           </b>

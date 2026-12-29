@@ -100,7 +100,7 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
     ...(job.target_kind === AGENT_INSTANCE_TARGET_KIND
       ? {
           target_instance_scope: job.target_instance_scope ?? "",
-          delivery_mode: job.delivery_mode ?? "check",
+          delivery_mode: job.delivery_mode || "check",
           respect_quiet_window: job.respect_quiet_window ?? true,
           required_reads: job.required_reads ? [...job.required_reads] : [],
         }
@@ -153,6 +153,14 @@ export const AGENT_INSTANCE_TARGET_KIND = "agent_instance";
 /** A preserved legacy `job.task` automation that can no longer run (S10). */
 export const RETIRED_TARGET_KIND = "retired_target";
 const AGENT_TARGET_KIND = "agent";
+
+export type AutomationDeliveryMode = "act" | "check" | "report_always";
+
+/** New schedules default to Act. The edit loader supplies Check for old jobs without a mode. */
+export function scheduleDeliveryMode(mode: string | null | undefined): AutomationDeliveryMode {
+  if (!mode || mode === "act") return "act";
+  return mode === "report_always" ? "report_always" : "check";
+}
 
 export type AutomationTargetMode = "agent" | "loop";
 export type AutomationLoopTarget = NonNullable<CreateAutomationTriggerRequest["loop_target"]>;
