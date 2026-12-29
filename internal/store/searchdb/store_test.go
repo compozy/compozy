@@ -1055,6 +1055,10 @@ func TestSearchDatabaseMemory(t *testing.T) {
 				{Digest: "two", Text: "pnpm two"},
 				{Digest: "three", Text: "pnpm three"},
 				{Digest: "four", Text: "pnpm four"},
+				{
+					Digest: "dated",
+					Text:   "- 2026-12-01 · Global · Use the report, not the logs. Não mais. · until 2027-01-01",
+				},
 			}
 			find := func(query string, recall bool) []MemoryNote {
 				t.Helper()
@@ -1083,6 +1087,17 @@ func TestSearchDatabaseMemory(t *testing.T) {
 			if got := find("weather", true); len(got) != 0 {
 				t.Fatalf("unrelated = %v", got)
 			}
+			for _, query := range []string{"Why is the build not passing?", "port", "global", "2026", "2027", "Não há mais nada"} {
+				if got := find(query, true); len(got) != 0 {
+					t.Fatalf("recall %q = %v", query, got)
+				}
+			}
+			if got := find("report", true); len(got) != 1 || got[0].Digest != "dated" {
+				t.Fatalf("report recall = %v", got)
+			}
+			if got := find("port", false); len(got) != 1 || got[0].Digest != "dated" {
+				t.Fatalf("explicit partial search = %v", got)
+			}
 			if got := find("secrets", false); len(got) != 0 {
 				t.Fatalf("other profile = %v", got)
 			}
@@ -1090,8 +1105,8 @@ func TestSearchDatabaseMemory(t *testing.T) {
 				t.Fatalf("archive = %v", got)
 			}
 			notes = []MemoryNote{
-				{Digest: "first", Text: "pnpm" + strings.Repeat("ó", 746)},
-				{Digest: "second", Text: "pnpm" + strings.Repeat("ó", 745)},
+				{Digest: "first", Text: "pnpm " + strings.Repeat("ó", 745)},
+				{Digest: "second", Text: "pnpm " + strings.Repeat("ó", 744)},
 				{Digest: "third", Text: "pnpm"},
 			}
 			if got := find("pnpm", true); len(got) != 0 {

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -153,21 +154,43 @@ func (s *Store) FindMemory(
 	return selected, nil
 }
 
+func memoryWords(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+}
+
+// Recall considers the body only. Explicit search also accepts substrings and metadata.
+func memoryBody(text string) string {
+	parts := strings.SplitN(text, " · ", 3)
+	if len(parts) != 3 || !strings.HasPrefix(parts[0], "- ") {
+		return text
+	}
+	if _, err := time.Parse(time.DateOnly, strings.TrimPrefix(parts[0], "- ")); err != nil {
+		return text
+	}
+	body := parts[2]
+	if before, after, ok := strings.Cut(body, " · until "); ok {
+		if _, err := time.Parse(time.DateOnly, after); err == nil {
+			return before
+		}
+	}
+	return body
+}
+
 func memoryTerms(query string, recall bool) []string {
 	query = searchtext.MatchKey(query)
 	if !recall {
 		return strings.Fields(query)
 	}
 	var terms []string
-	words := strings.FieldsFunc(query, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
-	})
+	words := memoryWords(query)
 	for _, term := range words {
 		if utf8.RuneCountInString(term) < 3 || slices.Contains(terms, term) {
 			continue
 		}
 		switch term {
-		case "use",
+		case "not", "are", "all", "new", "why", "nao", "mais", "sem", "use",
 			"the",
 			"and",
 			"for",
@@ -207,10 +230,18 @@ func rankMemoryNotes(
 		if hits != nil && !hits[note.Digest] || recall && (note.Archived || note.Rule || startup[note.Digest]) {
 			continue
 		}
-		text := searchtext.MatchKey(note.Text)
+		text := note.Text
+		if recall {
+			text = memoryBody(text)
+		}
+		text = searchtext.MatchKey(text)
+		var words []string
+		if recall {
+			words = memoryWords(text)
+		}
 		count := 0
 		for _, term := range terms {
-			if strings.Contains(text, term) {
+			if recall && slices.Contains(words, term) || !recall && strings.Contains(text, term) {
 				count++
 			}
 		}
