@@ -71,6 +71,7 @@ func (s *Session) beginPromptSetupAfter(
 	s.promptCancelRequested = false
 	if s.currentPromptDone == nil {
 		s.currentPromptDone = make(chan struct{})
+		s.currentPromptShutdown = make(chan struct{})
 	}
 	return proc, nil
 }
@@ -181,6 +182,7 @@ func (s *Session) setCurrentTurnID(turnID string) {
 	s.currentPromptCancelTurn = ""
 	if s.currentTurnID != "" && s.currentPromptDone == nil {
 		s.currentPromptDone = make(chan struct{})
+		s.currentPromptShutdown = make(chan struct{})
 	}
 }
 
@@ -192,6 +194,24 @@ func (s *Session) currentPromptCompletion() <-chan struct{} {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.currentPromptDone
+}
+
+func (s *Session) promptShutdownSignal() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.currentPromptShutdown
+}
+
+// interruptStoppedPrompt tells the pump that the provider cannot send more events.
+func (s *Session) interruptStoppedPrompt() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if signal := s.currentPromptShutdown; signal != nil && !signalClosed(signal) {
+		close(signal)
+	}
 }
 
 // asyncSlotSnapshot captures prompt and setup completion under one lock.

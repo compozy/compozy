@@ -132,6 +132,7 @@ func (session *Session) clearPromptStateLocked(turnID string) bool {
 	if session.currentPromptDone != nil {
 		close(session.currentPromptDone)
 		session.currentPromptDone = nil
+		session.currentPromptShutdown = nil
 	}
 	return true
 }

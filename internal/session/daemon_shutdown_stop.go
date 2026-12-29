@@ -125,6 +125,9 @@ func (m *Manager) awaitDaemonShutdownPrompt(ctx context.Context, session *Sessio
 			}
 		}
 	}
+	if proc := session.processHandle(); isProcessDone(proc) || session.hasVerifiedStopProcess(proc) {
+		session.interruptStoppedPrompt()
+	}
 	if err := m.awaitStoppedTurnTerminal(ctx, promptDone); err != nil {
 		return fmt.Errorf("session: wait for interrupted turn: %w", err)
 	}
