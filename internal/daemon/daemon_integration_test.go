@@ -1652,7 +1652,9 @@ name = "other"
 			if err := json.Unmarshal(body, &notices); err != nil {
 				t.Fatalf("migration notices HTTP %d: %s (%v)", response.StatusCode, body, err)
 			}
-			if response.StatusCode != http.StatusOK || len(notices.Notices) != 1 {
+			// The same upgrade also announces the wider reach of Full access.
+			if response.StatusCode != http.StatusOK || len(notices.Notices) != 2 ||
+				notices.Notices[1].Key != store.AgentReachNoticeKey {
 				t.Fatalf("migration notices HTTP %d: %s", response.StatusCode, body)
 			}
 			notice := notices.Notices[0]

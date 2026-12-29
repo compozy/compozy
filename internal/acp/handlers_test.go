@@ -750,6 +750,34 @@ func TestResolvePermissionRejectsUnsupportedPersistentDecision(t *testing.T) {
 			t.Fatal("pending permission was removed after unsupported decision")
 		}
 	})
+
+	t.Run("Should deliver reject-once to a request whose only refusal holds for the session", func(t *testing.T) {
+		t.Parallel()
+
+		proc := newDirectProcess(t, compozyconfig.PermissionModeDenyAll)
+		requestID, pending, registerErr := proc.registerPendingPermission(
+			"turn-single-reject",
+			acpsdk.RequestPermissionRequest{
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow-once", Name: "Allow once", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectAlways},
+				},
+				ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "tool-single-reject"},
+			},
+		)
+		if registerErr != nil {
+			t.Fatal(registerErr)
+		}
+		if err := proc.ResolvePermission(ApproveRequest{
+			RequestID: requestID,
+			Decision:  string(decisionRejectOnce),
+		}); err != nil {
+			t.Fatalf("ResolvePermission() error = %v, want the offered refusal", err)
+		}
+		if decision := <-pending.response; decision != decisionRejectAlways {
+			t.Fatalf("pending response = %q, want %q", decision, decisionRejectAlways)
+		}
+	})
 }
 
 func TestPermissionBoundsAndConnectionDeath(t *testing.T) {

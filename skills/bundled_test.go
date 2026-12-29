@@ -42,6 +42,7 @@ var compozyLargeReferences = map[string]int{
 var expectedCompozyReferences = []string{
 	"references/agent-definitions.md",
 	"references/agent-memory.md",
+	"references/agent-reach.md",
 	"references/app-sdk.md",
 	"references/browser.md",
 	"references/cli-fallback.md",

@@ -144,11 +144,10 @@ func (p *AgentProcess) ResolvePermission(req ApproveRequest) error {
 		p.pendingPermissionMu.Unlock()
 		return ErrPendingPermissionExpired
 	}
-	if len(pending.supportedDecisions) > 0 {
-		if _, ok := pending.supportedDecisions[decision]; !ok {
-			p.pendingPermissionMu.Unlock()
-			return fmt.Errorf("%w: %s", ErrPermissionDecisionUnsupported, decision)
-		}
+	decision, err = pending.offeredDecision(decision)
+	if err != nil {
+		p.pendingPermissionMu.Unlock()
+		return err
 	}
 	pending.resolvedBy = strings.TrimSpace(req.ResolvedBy)
 	if pending.resolvedBy == "" {
@@ -158,6 +157,21 @@ func (p *AgentProcess) ResolvePermission(req ApproveRequest) error {
 	pending.response <- decision
 	p.pendingPermissionMu.Unlock()
 	return nil
+}
+
+// offeredDecision maps a decision to one that the request offers. A request can offer one Reject
+// that holds for the session. A client that sends reject-once must still be able to refuse it.
+func (p *pendingPermission) offeredDecision(decision permissionDecision) (permissionDecision, error) {
+	if len(p.supportedDecisions) == 0 {
+		return decision, nil
+	}
+	if _, ok := p.supportedDecisions[decision]; ok {
+		return decision, nil
+	}
+	if _, ok := p.supportedDecisions[decisionRejectAlways]; ok && decision == decisionRejectOnce {
+		return decisionRejectAlways, nil
+	}
+	return "", fmt.Errorf("%w: %s", ErrPermissionDecisionUnsupported, decision)
 }
 
 func (p *AgentProcess) expirePendingPermission(

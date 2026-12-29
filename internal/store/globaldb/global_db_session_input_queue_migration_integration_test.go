@@ -1357,6 +1357,9 @@ func TestAgentReachMigration(t *testing.T) {
 			"target_session_id": target, "message_id": "peer-a", "admission_id": "adm-peer-a", "hop": 1,
 			"state": "fired", "outcome": "completed", "reply_text": "result", "fired_at": stamp, "created_at": stamp,
 		})
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), old, path); err != nil {
+			t.Fatal(err)
+		}
 		if err := old.Close(); err != nil {
 			t.Fatal(err)
 		}

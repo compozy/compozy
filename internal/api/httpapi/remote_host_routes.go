@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -59,11 +60,12 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 
 func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 	return buildRemoteRoutes(handlers.Logger, browser, func(routes *RemoteRoutes) {
-		routes.router.GET("/api/remote/agent-reach", handlers.AgentReach)
 		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
 		), mobileOperationGate(), remoteCompression(handlers.Logger))
+		// Each authenticated computer can read this without a scope. A phone never calls another agent.
+		routes.router.GET(contract.RemoteAgentReachPath, handlers.AgentReach)
 		api := routes.router.Group("/api", sameOriginFetchGuard, handlers.WorkspaceReferenceGuard)
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)

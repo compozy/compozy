@@ -71,10 +71,17 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 	})
 	ctx := globalMigrationTestContext(t)
 	assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
+	// A later migration records the folder mode in each policy, and a delegated session keeps its own list.
+	if count := countRows(ctx, t, upgraded.db, `SELECT COUNT(*) FROM sessions WHERE id LIKE 'sess-move-%'
+	    AND permission_policy_json IS NOT CASE lineage_kind
+	        WHEN 'spawn' THEN '{"workspace_paths_mode":"list"}'
+	        ELSE '{"workspace_paths_mode":"inherit"}' END`); count != 0 {
+		t.Fatalf("migration recorded a wrong folder mode in %d policies", count)
+	}
 	// Later migrations add columns to sessions, so the comparison names the columns of the fixture.
 	var columns string
 	if err := upgraded.db.QueryRowContext(ctx, `SELECT group_concat('"' || name || '"', ', ')
-	    FROM pragma_table_info('move_fixture_sessions')`).Scan(&columns); err != nil {
+	    FROM pragma_table_info('move_fixture_sessions') WHERE name <> 'permission_policy_json'`).Scan(&columns); err != nil {
 		t.Fatal(err)
 	}
 	before, after := "SELECT "+columns+" FROM move_fixture_sessions", "SELECT "+columns+" FROM sessions"

@@ -21498,9 +21498,11 @@ func TestInstanceControlByAgent(t *testing.T) {
 		}
 		inputs := &instanceAdmissionInputs{
 			definition: instanceDefinition{
-				Kind:   "always_on",
-				Grant:  workspaceaccess.Unrestricted,
-				Policy: store.SessionPermissionPolicy{Tools: []string{"shared", "target"}},
+				Kind:  "always_on",
+				Grant: workspaceaccess.Unrestricted,
+				Policy: store.SessionPermissionPolicy{
+					ToolsMode: store.PermissionList, Tools: []string{"shared", "target"},
+				},
 			},
 		}
 		admission := instanceAdmission{definitions: inputs, reach: inputs}
