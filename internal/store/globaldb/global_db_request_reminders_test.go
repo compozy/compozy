@@ -117,6 +117,12 @@ func TestRequestReminderTransactions(t *testing.T) {
 
 func TestReminderGroupTransfer(t *testing.T) {
 	t.Parallel()
+	t.Run("Should transfer a delivered notice", func(t *testing.T) { testReminderTransfer(t, true) })
+	t.Run("Should ignore a late relay receipt after resolution", func(t *testing.T) { testReminderTransfer(t, false) })
+}
+
+func testReminderTransfer(t *testing.T, delivered bool) {
+	t.Helper()
 	ctx := t.Context()
 	db := openTestGlobalDB(t)
 	workspace := registerWorkspaceForGlobalTests(t, db, "transfer", t.TempDir())
@@ -161,12 +167,21 @@ func TestReminderGroupTransfer(t *testing.T) {
 	if ok, err := db.ClaimReminders(ctx, "shared", group); err != nil || !ok {
 		t.Fatalf("claim = %v, err = %v", ok, err)
 	}
-	if err := db.ConfirmReminder(ctx, "shared"); err != nil {
-		t.Fatal(err)
+	confirm := func() {
+		t.Helper()
+		if err := db.ConfirmReminder(ctx, "shared"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if delivered {
+		confirm()
 	}
 	if _, err := db.DB().ExecContext(ctx, `UPDATE session_pending_interactions SET status='resolved',resolved_at=?
  WHERE interaction_id='first'`, store.FormatTimestamp(due)); err != nil {
 		t.Fatal(err)
+	}
+	if !delivered {
+		confirm()
 	}
 	rows := read(due, 2)
 	for i := range rows {
