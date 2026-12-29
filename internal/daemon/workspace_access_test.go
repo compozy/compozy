@@ -1146,7 +1146,8 @@ func TestAllowOnceInstanceDispatch(t *testing.T) {
 	t.Run("Should pause the approved instance and ask again on the next call", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		repo := openDaemonTestGlobalDB(t).Instances()
+		db := openDaemonTestGlobalDB(t)
+		repo := db.Instances()
 		instance, _, err := repo.AdmitCreate(
 			ctx,
 			agentinstance.Instance{
@@ -1158,6 +1159,20 @@ func TestAllowOnceInstanceDispatch(t *testing.T) {
 			10,
 		)
 		if err != nil {
+			t.Fatal(err)
+		}
+		// Only an active instance can pause, and the main session makes it active.
+		if _, err := db.RegisterInstanceSession(ctx, &store.SessionInfo{
+			ID:            "main",
+			ProfileID:     scope.ProfileID,
+			AgentName:     "coder",
+			State:         "active",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			SessionType:   "user",
+		}, instance.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.BindMain(ctx, instance.ID, "main"); err != nil {
 			t.Fatal(err)
 		}
 		service, err := agentinstance.NewService(

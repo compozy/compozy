@@ -4877,10 +4877,13 @@ func TestServiceRemoteMonitors(t *testing.T) {
 			})
 			time.Sleep(remoteInterval + time.Millisecond)
 			synctest.Wait()
-			if reader.sessionReads != 1 || reader.terminalReads != 1 || !slices.Equal(reader.ids, []string{"a", "b"}) ||
-				len(waker.notifications()) != 0 {
-				t.Fatalf("reader=%+v notifications=%+v", reader, waker.notifications())
-			}
+			reader.change(func() {
+				if reader.sessionReads != 1 || reader.terminalReads != 1 ||
+					!slices.Equal(reader.ids, []string{"a", "b"}) || len(waker.notifications()) != 0 {
+					t.Fatalf("sessions=%d terminals=%d ids=%v notifications=%+v",
+						reader.sessionReads, reader.terminalReads, reader.ids, waker.notifications())
+				}
+			})
 			time.Sleep(7 * time.Second)
 			synctest.Wait()
 			got := waker.notifications()
@@ -4985,10 +4988,12 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				if len(waker.notifications()) != 0 || len(after.List("owner")) != 2 {
 					t.Fatalf("recovery=%+v", after.List("owner"))
 				}
-				if len(reader.conditions) != 1 || reader.conditions[0].ProfileID != "remote-profile" ||
-					reader.conditions[0].WorkspaceID != "remote-project" {
-					t.Fatalf("recovered terminal condition = %+v", reader.conditions)
-				}
+				reader.change(func() {
+					if len(reader.conditions) != 1 || reader.conditions[0].ProfileID != "remote-profile" ||
+						reader.conditions[0].WorkspaceID != "remote-project" {
+						t.Fatalf("recovered terminal condition = %+v", reader.conditions)
+					}
+				})
 				spec := terminalSpec("owner")
 				spec.ComputerID = "studio"
 				if duplicate, err := after.Create(t.Context(), spec); err != nil || !duplicate.Reused {
