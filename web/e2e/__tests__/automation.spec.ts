@@ -338,10 +338,9 @@ test.describe("Always-on schedules", () => {
     const job = await test.step("Create a schedule that does the work", async () => {
       await appPage.goto(runtime.url(`/agents/${agent}`));
       await appPage.getByTestId("agent-setup-check-ins").click();
-      await appPage
-        .getByTestId("active-schedules-card")
-        .getByRole("button", { name: "Add schedule" })
-        .click();
+      const editor = appWindow(appPage, "agents");
+      await expect(editor.getByRole("heading", { name: "No schedules yet" })).toBeVisible();
+      await editor.getByRole("button", { name: "Add schedule", exact: true }).click();
       const modal = appPage.getByTestId("check-in-schedule-modal");
       await modal.getByLabel("Name", { exact: true }).fill(name);
       await modal.getByRole("button", { name: "Every", exact: true }).click();
