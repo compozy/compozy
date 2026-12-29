@@ -134,8 +134,8 @@ func (g *OperationRepo) List(
 }
 
 func (g *OperationRepo) Prepare(ctx context.Context, op operations.Operation) (operations.Operation, error) {
-	if op.InstanceID == "" || op.SessionID == "" || op.ToolID == "" || op.RequestKey == "" || op.EffectDigest == "" {
-		return operations.Operation{}, operations.ErrTransition
+	if err := validateOperationRequest(&op); err != nil {
+		return operations.Operation{}, err
 	}
 	var result operations.Operation
 	created := false
@@ -319,4 +319,11 @@ func (g *OperationRepo) Active(ctx context.Context, digest string) (operations.O
 		return operations.Operation{}, err
 	}
 	return operationFromRow(row)
+}
+
+func validateOperationRequest(op *operations.Operation) error {
+	if op.InstanceID == "" || op.SessionID == "" || op.ToolID == "" || op.RequestKey == "" || op.EffectDigest == "" {
+		return operations.ErrTransition
+	}
+	return nil
 }

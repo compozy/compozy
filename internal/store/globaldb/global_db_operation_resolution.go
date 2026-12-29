@@ -119,7 +119,7 @@ func (g *OperationRepo) Resolve(ctx context.Context, id string, p operations.Pro
 			if err != nil {
 				return err
 			}
-			if err = q.ConfirmPreparedTwins(
+			if err := q.ConfirmPreparedTwins(
 				ctx,
 				sqlcgen.ConfirmPreparedTwinsParams{EffectDigest: op.EffectDigest, ReceiptJson: receipt,
 					FinishedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMicro(), Valid: true}},
@@ -127,42 +127,7 @@ func (g *OperationRepo) Resolve(ctx context.Context, id string, p operations.Pro
 				return err
 			}
 		}
-		if op.ApprovalID == "" && len(op.PreviousApprovals) == 0 {
-			return nil
-		}
-		params := sqlcgen.ResolveOperationApprovalParams{
-			ApprovalID: op.ApprovalID,
-			InstanceID: nullableApprovalString(
-				op.InstanceID,
-			),
-			ExecutedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMilli(), Valid: true},
-		}
-		if p.Sent {
-			params.ExecutionStatus = nullableApprovalString("completed")
-			if len(op.Receipt) > 0 && json.Valid(op.Receipt) {
-				params.ResultJson = nullableApprovalString(string(op.Receipt))
-			} else {
-				params.ResultJson = nullableApprovalString(`{"sent":true}`)
-			}
-		} else {
-			params.ExecutionStatus = nullableApprovalString("failed")
-			params.ErrorJson = nullableApprovalString(`{"sent":false,"code":"not_sent"}`)
-		}
-		ids := slices.Clone(op.PreviousApprovals)
-		if op.ApprovalID != "" && !slices.Contains(ids, op.ApprovalID) {
-			ids = append(ids, op.ApprovalID)
-		}
-		for _, approvalID := range ids {
-			params.ApprovalID = approvalID
-			n, err = q.ResolveOperationApproval(ctx, params)
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return operations.ErrNotUncertain
-			}
-		}
-		return nil
+		return resolveOperationApprovals(ctx, q, &op, p.Sent)
 	})
 	if err == nil {
 		g.observe(ctx, op)
@@ -192,4 +157,45 @@ func (g *OperationRepo) ListMobileUncertain(
 		result = append(result, op)
 	}
 	return result, nil
+}
+
+func resolveOperationApprovals(
+	ctx context.Context, q *sqlcgen.Queries, op *operations.Operation, sent bool,
+) error {
+	if op.ApprovalID == "" && len(op.PreviousApprovals) == 0 {
+		return nil
+	}
+	params := sqlcgen.ResolveOperationApprovalParams{
+		ApprovalID: op.ApprovalID,
+		InstanceID: nullableApprovalString(
+			op.InstanceID,
+		),
+		ExecutedAt: sql.NullInt64{Int64: op.FinishedAt.UnixMilli(), Valid: true},
+	}
+	if sent {
+		params.ExecutionStatus = nullableApprovalString("completed")
+		if len(op.Receipt) > 0 && json.Valid(op.Receipt) {
+			params.ResultJson = nullableApprovalString(string(op.Receipt))
+		} else {
+			params.ResultJson = nullableApprovalString(`{"sent":true}`)
+		}
+	} else {
+		params.ExecutionStatus = nullableApprovalString("failed")
+		params.ErrorJson = nullableApprovalString(`{"sent":false,"code":"not_sent"}`)
+	}
+	ids := slices.Clone(op.PreviousApprovals)
+	if op.ApprovalID != "" && !slices.Contains(ids, op.ApprovalID) {
+		ids = append(ids, op.ApprovalID)
+	}
+	for _, approvalID := range ids {
+		params.ApprovalID = approvalID
+		n, err := q.ResolveOperationApproval(ctx, params)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return operations.ErrNotUncertain
+		}
+	}
+	return nil
 }
