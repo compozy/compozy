@@ -10,15 +10,12 @@ import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
 import { useRelativeTick } from "@compozy/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 import { isSingular } from "@/lib/plural";
 import {
   ReportToolCalls,
-  markAgentInstanceSeen,
-  proposalKindsOptions,
   checkInSourceRefTitle,
   proposalDispositionFailure,
   proposalPickFailure,
@@ -29,6 +26,7 @@ import {
   type AgentInstanceProposalDisposition,
 } from "@/systems/agent";
 
+import { useRecordProposalImpression } from "../../../hooks/use-record-proposal-impression";
 import { countWord, reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import {
@@ -277,18 +275,7 @@ export function ProposalReport({
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
   const now = useRelativeTick(data.report_id);
-  const client = useQueryClient();
-  const seen = useMutation({
-    mutationFn: ({ owner, index }: { owner: AgentInstancePayload; index: number }) =>
-      markAgentInstanceSeen(owner, computerId, [
-        { report_id: data.report_id, proposal_index: index },
-      ]),
-    retry: false,
-    onSuccess: (_, { owner }) =>
-      void client.invalidateQueries({
-        queryKey: proposalKindsOptions(owner, computerId).queryKey,
-      }),
-  });
+  const recordImpression = useRecordProposalImpression(computerId, data.report_id);
   const choices = proposals.flatMap<ProposalChoice>((proposal, index) => {
     if (proposal.heldUntil && Date.parse(proposal.heldUntil) > now) return [];
     const choice = proposalChoice(proposal, index, picks, payload.dispositions, locale);
@@ -298,7 +285,7 @@ export function ProposalReport({
         ...choice,
         impression: {
           id: [computerId, instance.id, data.report_id, index].join(":"),
-          record: () => seen.mutate({ owner: instance, index }),
+          record: () => recordImpression({ owner: instance, index }),
         },
       },
     ];
