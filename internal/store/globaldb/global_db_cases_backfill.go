@@ -11,7 +11,11 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-const caseBackfillKey = "cases.backfill.v1"
+const (
+	caseBackfillKey          = "cases.backfill.v1"
+	caseBackfillRowsPerWrite = 16
+	caseBackfillWriteBudget  = 15 * time.Millisecond
+)
 
 var errCaseRecoveryPositionMoved = errors.New("case recovery position changed")
 
@@ -72,13 +76,12 @@ func (b *caseBackfill) step(ctx context.Context) error {
 	}
 }
 
-// A row and its resume position commit together. The writer checks the position before replay.
+// The resume position commits with the rows that advanced it.
 func (b *caseBackfill) write(
 	ctx context.Context,
-	next caseBackfillPosition,
-	id string,
-	replay func(context.Context, *store.WriteTx) error,
+	replay func(context.Context, *store.WriteTx) (caseBackfillPosition, error),
 ) error {
+	var next caseBackfillPosition
 	err := store.ExecuteWriteOperation(
 		ctx,
 		b.repo.db,
@@ -92,10 +95,9 @@ func (b *caseBackfill) write(
 			if current != b.position {
 				return errCaseRecoveryPositionMoved
 			}
-			if replay != nil {
-				if err := isolateCaseRow(ctx, tx, id, func() error { return replay(ctx, tx) }); err != nil {
-					return err
-				}
+			next, err = replay(ctx, tx)
+			if err != nil {
+				return err
 			}
 			encoded, err := json.Marshal(next)
 			if err != nil {
@@ -124,21 +126,38 @@ func backfillCaseRows[T any](
 		Phase:    nextPhase,
 		Complete: b.position.Complete || nextPhase == caseBackfillReports,
 	}
-	for i, row := range rows {
-		id := key(row)
-		next := b.position
-		next.After = id
-		if i == len(rows)-1 && len(rows) < b.limit {
-			next = endOfPhase
-		}
-		if err := b.write(ctx, next, id, func(ctx context.Context, tx *store.WriteTx) error {
-			return replay(ctx, tx, row)
-		}); err != nil {
+	if len(rows) == 0 && b.limit > 0 {
+		return b.write(ctx, func(context.Context, *store.WriteTx) (caseBackfillPosition, error) {
+			return endOfPhase, nil
+		})
+	}
+	for first := 0; first < len(rows); {
+		last := min(first+caseBackfillRowsPerWrite, len(rows))
+		after := first
+		err := b.write(ctx, func(ctx context.Context, tx *store.WriteTx) (caseBackfillPosition, error) {
+			started := time.Now()
+			after = first
+			next := b.position
+			for _, row := range rows[first:last] {
+				id := key(row)
+				if err := isolateCaseRow(ctx, tx, id, func() error { return replay(ctx, tx, row) }); err != nil {
+					return next, err
+				}
+				next.After = id
+				after++
+				if time.Since(started) >= caseBackfillWriteBudget {
+					break
+				}
+			}
+			if after == len(rows) && len(rows) < b.limit {
+				return endOfPhase, nil
+			}
+			return next, nil
+		})
+		if err != nil {
 			return err
 		}
-	}
-	if len(rows) == 0 && len(rows) < b.limit {
-		return b.write(ctx, endOfPhase, "", nil)
+		first = after
 	}
 	return nil
 }

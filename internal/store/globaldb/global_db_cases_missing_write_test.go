@@ -475,7 +475,7 @@ func TestCaseMissingWrites(t *testing.T) {
 		repair(t, db, 100, at.Add(2*time.Minute))
 		open, err := db.SessionRepo.readQueries.ListCaseMissingFacts(
 			t.Context(),
-			sqlcgen.ListCaseMissingFactsParams{BatchLimit: 100},
+			sqlcgen.ListCaseMissingFactsParams{SessionID: "", BatchLimit: 100},
 		)
 		if err != nil {
 			t.Fatal(err)

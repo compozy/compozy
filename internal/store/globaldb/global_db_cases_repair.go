@@ -82,7 +82,7 @@ func listCaseRepairBatch(
 	ctx context.Context, q *sqlcgen.Queries, cursor caseRepairCursor, limit int,
 ) ([]sqlcgen.CaseFact, error) {
 	params := sqlcgen.ListCaseMissingFactsParams{
-		AfterAt: cursor.At, AfterID: cursor.ID, BatchLimit: int64(limit),
+		SessionID: "", AfterAt: cursor.At, AfterID: cursor.ID, BatchLimit: int64(limit),
 	}
 	facts, err := q.ListCaseMissingFacts(ctx, params)
 	if err != nil || cursor.ID == "" || len(facts) >= limit {

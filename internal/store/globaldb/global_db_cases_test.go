@@ -967,14 +967,19 @@ func TestCaseLedgerBackfillInvalidRows(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
-		for i, payload := range []string{
-			`{"proposals":[{"title":"First","item_keys":["source:issues:FIRST"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"FIRST"}]}]}`,
-			`{"proposals":"invalid-shape"}`,
-			`{"proposals":[{"title":"Last","item_keys":["source:issues:LAST"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"LAST"}]}]}`,
-		} {
+		finalReport := fmt.Sprintf("report-%03d", caseBackfillRowsPerWrite)
+		payloads := make([]string, caseBackfillRowsPerWrite+1)
+		for i := range payloads {
+			payloads[i] = `{"proposals":[]}`
+		}
+		payloads[0] = `{"proposals":[{"title":"First","item_keys":["source:issues:FIRST"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"FIRST"}]}]}`
+		payloads[1] = `{"proposals":"invalid-shape"}`
+		payloads[len(payloads)-1] = `{"proposals":[{"title":"Last","item_keys":["source:issues:LAST"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"LAST"}]}]}`
+		for i, payload := range payloads {
+			id := fmt.Sprintf("report-%03d", i)
 			_, err := db.DB().
 				ExecContext(t.Context(), `INSERT INTO agent_instance_reports(id,instance_id,source_key,kind,payload,created_at) VALUES (?,?,?,'proposal',?,?)`,
-					fmt.Sprintf("report-%d", i),
+					id,
 					instance.ID, fmt.Sprintf("occ:bad-%d", i), payload, store.FormatTimestamp(at))
 			if err != nil {
 				t.Fatalf("unexpected error = %v, want nil", err)
@@ -984,24 +989,25 @@ func TestCaseLedgerBackfillInvalidRows(t *testing.T) {
 		commits := 0
 		ctx := store.ContextWithMutationCommitFence(t.Context(), func(context.Context) error {
 			commits++
-			if commits == 3 {
+			if commits == 2 {
 				return interrupted
 			}
 			return nil
 		})
 		if err := db.Cases().Maintain(ctx, 100); !errors.Is(err, interrupted) {
-			t.Fatalf("Maintain error = %v, want interruption at third row", err)
+			t.Fatalf("Maintain error = %v, want interruption in the second transaction", err)
 		}
 		position, err := loadCaseBackfillPosition(t.Context(), db.Cases().readQueries)
-		if err != nil || position.After != "report-1" {
-			t.Fatalf("position = %+v, error = %v, want the skipped report", position, err)
+		if err != nil || position.Phase != caseBackfillReports || position.After < "report-000" ||
+			position.After >= finalReport {
+			t.Fatalf("position = %+v, error = %v, want a committed prefix of the reports", position, err)
 		}
 		if err := db.Close(t.Context()); err != nil {
 			t.Fatalf("db.Close error = %v, want nil", err)
 		}
 		db = openGlobalDBForTest(t, path)
 		for range 8 {
-			if err := db.Cases().Maintain(t.Context(), 1); err != nil {
+			if err := db.Cases().Maintain(t.Context(), 100); err != nil {
 				t.Fatalf("db.Cases error = %v, want nil", err)
 			}
 		}
