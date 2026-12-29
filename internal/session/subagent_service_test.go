@@ -581,12 +581,22 @@ func TestSubagentStartAdmission(t *testing.T) {
 				if row.Status != store.SubagentStatusQueued || row.ChildSessionID != nil || row.PendingTask != nil {
 					t.Fatalf("Delegate(%d) = %+v, want a queued reservation", i, row)
 				}
-				if again := requireSubagent(t, s, req); again.ID != row.ID || again.Status != store.SubagentStatusQueued {
+				if again := requireSubagent(
+					t,
+					s,
+					req,
+				); again.ID != row.ID ||
+					again.Status != store.SubagentStatusQueued {
 					t.Fatalf("Delegate(replay %d) = %+v", i, again)
 				}
 				expected = append(expected, row.ID)
 			}
-			if _, err := s.Cancel(t.Context(), SubagentActor{Kind: SubagentActorOperator}, expected[4], ""); err != nil {
+			if _, err := s.Cancel(
+				t.Context(),
+				SubagentActor{Kind: SubagentActorOperator},
+				expected[4],
+				"",
+			); err != nil {
 				t.Fatal(err)
 			}
 			expected = slices.Delete(expected, 4, 5)
@@ -603,10 +613,16 @@ func TestSubagentStartAdmission(t *testing.T) {
 			time.Sleep(agentLimitPollInterval)
 			synctest.Wait()
 			if len(runtime.spawned) != len(expected) || len(runtime.admitted) != len(expected) {
-				t.Fatalf("starts = %d, prompts = %d, want %d each", len(runtime.spawned), len(runtime.admitted), len(expected))
+				t.Fatalf(
+					"starts = %d, prompts = %d, want %d each",
+					len(runtime.spawned),
+					len(runtime.admitted),
+					len(expected),
+				)
 			}
 			for i, opts := range runtime.spawned {
-				if opts.IdempotencyKey != expected[i] || opts.queuedGrant == nil || opts.queuedGrant.parent != parent || !parent.permitsSubagentStart(&opts) {
+				if opts.IdempotencyKey != expected[i] || opts.queuedGrant == nil || opts.queuedGrant.parent != parent ||
+					!parent.permitsSubagentStart(&opts) {
 					t.Fatalf("start %d = %s, want %s on the same parent", i, opts.IdempotencyKey, expected[i])
 				}
 			}
@@ -651,7 +667,13 @@ func TestSubagentStartAdmission(t *testing.T) {
 		if err := opts.validateSpawnAuthority(wide, wide); !errors.Is(err, ErrSpawnPermissionDenied) {
 			t.Fatalf("wider original authority error = %v", err)
 		}
-		if err := opts.validateSpawnAuthority(store.SessionPermissionPolicy{}, ceiling); !errors.Is(err, ErrSpawnPermissionDenied) {
+		if err := opts.validateSpawnAuthority(
+			store.SessionPermissionPolicy{},
+			ceiling,
+		); !errors.Is(
+			err,
+			ErrSpawnPermissionDenied,
+		) {
 			t.Fatalf("revoked live authority error = %v", err)
 		}
 		parent.RuntimeGeneration++
@@ -702,6 +724,136 @@ func TestSubagentStartAdmission(t *testing.T) {
 			}
 		})
 	})
+
+	// A checkout can commit at the instant a blocked provision receives cancellation.
+	// Deletion must keep the ownership row available through SafeRollback.
+	for _, tc := range []struct {
+		name                 string
+		remove, failRollback bool
+	}{
+		{name: "Should cancel provision and retain a canceled reservation"},
+		{name: "Should join rollback before deleting a dequeued reservation", remove: true},
+		{name: "Should retain the retry marker when rollback fails during deletion", remove: true, failRollback: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, runtime, parent := newService(t, 1)
+				actor := SubagentActor{Kind: SubagentActorOperator}
+				hook := &subagentTestHook{}
+				s.settled = hook
+				worktrees := &subagentWorktreeStub{worktree: SubagentWorktree{ID: "isolated", BaseSHA: "base"}}
+				s.worktrees = worktrees
+				req := subagentTestRequest()
+				req.Isolation = SubagentIsolationWorktree
+				row := requireSubagent(t, s, req)
+				if row.Status != store.SubagentStatusQueued {
+					t.Fatalf("reservation = %+v", row)
+				}
+				if tc.failRollback {
+					worktrees.errorRollback = errors.New("checkout lock unavailable")
+				}
+				release := make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				var canceled, rollingBack bool
+				worktrees.onProvision = func(ctx context.Context) {
+					select {
+					case <-ctx.Done():
+						canceled = true
+					case <-release:
+					}
+				}
+				worktrees.onRollback = func(ctx context.Context, ws, id, run, base string) {
+					if ctx.Err() != nil || ws != "ws" || id != "isolated" || run != row.ID || base != "base" {
+						t.Errorf("rollback = %s/%s run %s at %s, context error = %v", ws, id, run, base, ctx.Err())
+					}
+					rollingBack = true
+					<-release
+				}
+				parent.setCurrentTurnID("")
+				time.Sleep(agentLimitPollInterval)
+				synctest.Wait()
+				if len(worktrees.requests) != 1 {
+					t.Fatalf("provision requests = %v", worktrees.requests)
+				}
+				done := make(chan error, 1)
+				go func() {
+					if tc.remove {
+						done <- s.Delete(t.Context(), actor, "ws", row.ID, SubagentDeleteOptions{})
+						return
+					}
+					_, err := s.Cancel(t.Context(), actor, row.ID, "")
+					done <- err
+				}()
+				synctest.Wait()
+				inProgress, err := s.store.GetSubagent(t.Context(), "ws", row.ID)
+				if err != nil || !canceled || !rollingBack || inProgress.WorktreeState().ID != "isolated" ||
+					inProgress.WorktreeState().Cleanup != subagentCheckoutCleanupPending || (tc.remove && len(done) != 0) {
+					t.Fatalf(
+						"canceled = %t, rollback = %t, reservation = %+v, error = %v",
+						canceled,
+						rollingBack,
+						inProgress,
+						err,
+					)
+				}
+				unblock()
+				err = <-done
+				synctest.Wait()
+				if (err != nil) != tc.failRollback {
+					t.Fatalf("cancel or delete error = %v", err)
+				}
+				after, readErr := s.store.GetSubagent(t.Context(), "ws", row.ID)
+				switch {
+				case tc.failRollback:
+					if readErr != nil || after.WorktreeState().Cleanup != subagentCheckoutCleanupPending {
+						t.Fatalf("lost cleanup marker: %+v, error = %v", after, readErr)
+					}
+				case tc.remove:
+					if !errors.Is(readErr, store.ErrSubagentNotFound) || hook.calls != 0 || len(runtime.queues) != 0 {
+						t.Fatalf(
+							"deleted row = %+v, error = %v, hooks = %d, wakes = %v",
+							after,
+							readErr,
+							hook.calls,
+							runtime.queues,
+						)
+					}
+				default:
+					if readErr != nil || after.Status != store.SubagentStatusCanceled ||
+						after.WorktreeState().Cleanup != "done" {
+						t.Fatalf("canceled row = %+v, error = %v", after, readErr)
+					}
+				}
+				if worktrees.rollbacks != 1 || len(runtime.spawned) != 0 || s.inFlight(row.ID) ||
+					s.starts.starting != 0 {
+					t.Fatalf(
+						"rollbacks = %d, starts = %d, slots = %d",
+						worktrees.rollbacks,
+						len(runtime.spawned),
+						s.starts.starting,
+					)
+				}
+				if tc.failRollback {
+					worktrees.errorRollback = nil
+					if err := s.recoverIsolationCleanup(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.Delete(
+						t.Context(),
+						actor,
+						"ws",
+						row.ID,
+						SubagentDeleteOptions{},
+					); err != nil ||
+						worktrees.rollbacks != 2 {
+						t.Fatalf("delete after recovery = %v, rollback attempts = %d", err, worktrees.rollbacks)
+					}
+				}
+			})
+		})
+	}
 
 	t.Run("Should admit one start per sample after the maximum pressure wait", func(t *testing.T) {
 		t.Parallel()
@@ -756,11 +908,71 @@ func TestSubagentStartAdmission(t *testing.T) {
 			time.Sleep(agentLimitPollInterval)
 			synctest.Wait()
 			failed, err := s.Get(t.Context(), "ws", row.ID)
-			if err != nil || failed.Status != store.SubagentStatusFailed || len(runtime.queues) != 1 || len(runtime.admitted) != 0 {
+			if err != nil || failed.Status != store.SubagentStatusFailed || len(runtime.queues) != 1 ||
+				len(runtime.admitted) != 0 {
 				t.Fatalf("failed delegation = %+v, wakes = %v, error = %v", failed, runtime.queues, err)
 			}
 		})
 	})
+
+	for _, tc := range []struct {
+		name, status string
+	}{
+		{"Should settle a waiting delegate after cancellation of its last queued child", store.SubagentStatusCanceled},
+		{"Should settle a waiting delegate after its last child fails before link", store.SubagentStatusFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, runtime, _ := newService(t, 2)
+				first := requireSubagent(t, s, subagentTestRequest())
+				child := &Session{
+					ID:            *first.ChildSessionID,
+					WorkspaceID:   "ws",
+					State:         StateActive,
+					currentTurnID: "child-turn",
+				}
+				s.starts.manager.sessions[child.ID] = child
+				runtime.snapshots[child.ID].Info.EffectivePermissions = runtime.snapshots["parent"].Info.EffectivePermissions
+				req := subagentTestRequest()
+				req.Caller.SessionID, req.Caller.TurnID = child.ID, "child-turn"
+				leaf := requireSubagent(t, s, req)
+				if leaf.Status != store.SubagentStatusQueued || leaf.ChildSessionID != nil {
+					t.Fatalf("leaf = %+v, want an unlinked reservation", leaf)
+				}
+				settleTestChild(t, s, runtime, &first)
+				waiting, err := s.Get(t.Context(), "ws", first.ID)
+				if err != nil || waiting.WorkState != store.SubagentWorkStateWaitingForChildren {
+					t.Fatalf("parent before settlement = %+v, error = %v", waiting, err)
+				}
+				if tc.status == store.SubagentStatusCanceled {
+					if _, err := s.Cancel(
+						t.Context(),
+						SubagentActor{Kind: SubagentActorOperator},
+						leaf.ID,
+						"",
+					); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					runtime.spawnErr = ErrSubagentCapabilityDenied
+					child.setCurrentTurnID("")
+					time.Sleep(agentLimitPollInterval)
+				}
+				synctest.Wait()
+				last, err := s.Get(t.Context(), "ws", leaf.ID)
+				if err != nil || last.Status != tc.status || last.ChildSessionID != nil {
+					t.Fatalf("leaf = %+v, error = %v", last, err)
+				}
+				done, err := s.Get(t.Context(), "ws", first.ID)
+				if err != nil || done.Status != store.SubagentStatusCompleted ||
+					done.WorkState != store.SubagentWorkStateResultAvailable ||
+					done.Delivery != store.SubagentDeliveryClaimed {
+					t.Fatalf("parent after settlement = %+v, error = %v", done, err)
+				}
+			})
+		})
+	}
 
 	t.Run("Should cancel an interrupted turn before a queued launch", func(t *testing.T) {
 		t.Parallel()
@@ -773,7 +985,8 @@ func TestSubagentStartAdmission(t *testing.T) {
 			parent.setCurrentTurnID("")
 			synctest.Wait()
 			canceled, err := s.Get(t.Context(), "ws", row.ID)
-			if err != nil || canceled.Status != store.SubagentStatusCanceled || len(runtime.spawned) != 0 || s.inFlight(row.ID) {
+			if err != nil || canceled.Status != store.SubagentStatusCanceled || len(runtime.spawned) != 0 ||
+				s.inFlight(row.ID) {
 				t.Fatalf("canceled delegation = %+v, error = %v", canceled, err)
 			}
 		})
@@ -802,7 +1015,8 @@ func TestSubagentStartAdmission(t *testing.T) {
 			time.Sleep(agentLimitPollInterval)
 			synctest.Wait()
 			failed, err = s.Get(t.Context(), "ws", row.ID)
-			if err != nil || failed.Status != store.SubagentStatusFailed || len(runtime.spawned) != 0 || s.inFlight(row.ID) {
+			if err != nil || failed.Status != store.SubagentStatusFailed || len(runtime.spawned) != 0 ||
+				s.inFlight(row.ID) {
 				t.Fatalf("drained delegation = %+v, error = %v", failed, err)
 			}
 		})

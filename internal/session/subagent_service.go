@@ -113,9 +113,10 @@ type subagentParentLock struct {
 }
 
 type subagentFlight struct {
-	grant *subagentStartGrant
-	done  chan struct{}
-	err   error
+	cancelIsolation context.CancelFunc
+	grant           *subagentStartGrant
+	done            chan struct{}
+	err             error
 }
 
 type subagentService struct {

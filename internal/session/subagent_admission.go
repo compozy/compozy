@@ -239,6 +239,14 @@ func (s *subagentService) runQueuedSubagent(start *subagentStart, cause error) {
 			start.release()
 		}
 	}()
+	if start.row.Isolation == SubagentIsolationWorktree {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		if !s.bindQueuedIsolation(start, cancel) {
+			return
+		}
+	}
 	if cause == nil {
 		cause = s.checkQueuedSubagent(ctx, start)
 	}
@@ -260,20 +268,36 @@ func (s *subagentService) runQueuedSubagent(start *subagentStart, cause error) {
 	if err != nil {
 		s.logError(ctx, "queued_start", err)
 	}
-	// The tool returned a reservation. Report a failed launch through the same wake as a failed turn.
+	s.reportQueuedFailure(ctx, &start.row)
+}
+
+// The tool returned a reservation. Report a failed launch through the same wake as a failed turn.
+func (s *subagentService) reportQueuedFailure(ctx context.Context, reserved *store.SessionSubagent) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
 	defer cancel()
-	defer s.lock(start.row.ParentSessionID)()
-	row, err := s.store.GetSubagent(cleanup, start.row.WorkspaceID, start.row.ID)
+	unlock := s.lock(reserved.ParentSessionID)
+	row, err := s.store.GetSubagent(cleanup, reserved.WorkspaceID, reserved.ID)
 	if err != nil {
+		unlock()
 		if !errors.Is(err, store.ErrSubagentNotFound) {
 			s.logError(cleanup, "queued_failure", err)
 		}
 		return
 	}
-	if row.Status == store.SubagentStatusFailed && row.Delivery == store.SubagentDeliveryNone && row.Result == nil {
+	if row.Status != store.SubagentStatusFailed || row.Result != nil || !row.CreatedAt.Equal(reserved.CreatedAt) {
+		unlock()
+		return
+	}
+	if row.Delivery == store.SubagentDeliveryNone {
 		s.logError(cleanup, "queued_failure_delivery", s.planDelivery(cleanup, &row))
+	}
+	deleting := s.deletingDelivery(row.ID)
+	if !deleting {
 		s.logError(cleanup, "queued_failure_settlement", s.settleParent(cleanup, row.ParentSessionID))
+	}
+	unlock()
+	if !deleting {
+		s.propagateUnlinkedSettlement(ctx, &row)
 	}
 }
 

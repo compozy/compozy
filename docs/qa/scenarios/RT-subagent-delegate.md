@@ -25,6 +25,14 @@ Repeat with a short wait timeout while another session occupies the last slot. V
 Set the limit to one. In wait mode, verify that the sole parent receives `queued` immediately.
 End its turn and verify one child start and one wake.
 
+Let a delegated child queue its own child and end its turn. Verify `waiting_for_children`.
+Cancel the queued child. Verify that its parent settles and the original caller receives one wake.
+Repeat with a denial in `spawn.pre_create`. Confirm that the parent can process the failure and settle.
+
+Delete a queued delegation while the daemon creates its isolated worktree.
+Verify that the daemon cancels provisioning and removes the clean checkout before deleting the reservation.
+Repeat with a rollback failure. Verify that the reservation keeps its pending cleanup marker for recovery.
+
 ## Release after a completed delegation
 
 1. Set `session.supervision.idle_release_after` to `1h`.

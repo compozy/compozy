@@ -58,13 +58,6 @@ func (s *subagentService) delegationPermissions(
 	return mode, policy, resolvedParent, nil
 }
 
-type subagentResolution struct {
-	target      SubagentTarget
-	mode, limit compozyconfig.PermissionMode
-	policy      store.SessionPermissionPolicy
-	authority   *store.SessionPermissionPolicy
-}
-
 func (s *subagentService) resolveDelegationTarget(
 	ctx context.Context, parent *Info, req SubagentRequest,
 ) (subagentResolution, error) {
@@ -92,7 +85,13 @@ func (s *subagentService) resolveDelegationTarget(
 	if req.Target.ACPOptions == nil {
 		target.ACPOptions = RestrictInheritedACPOptions(target.Provider, cmp.Or(mode, limit.Mode), target.ACPOptions)
 	}
-	return subagentResolution{target: target, mode: mode, limit: limit.Mode, policy: policy, authority: resolvedParent}, nil
+	return subagentResolution{
+		target:    target,
+		mode:      mode,
+		limit:     limit.Mode,
+		policy:    policy,
+		authority: resolvedParent,
+	}, nil
 }
 
 func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (result Subagent, resultErr error) {
@@ -256,7 +255,10 @@ func (s *subagentService) startDelegation(
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
-	finishFlight()
+	// An isolated queue worker owns rollback through first prompt admission.
+	if opts.queuedGrant == nil || row.Isolation != SubagentIsolationWorktree {
+		finishFlight()
+	}
 	// Stop can win while the provider starts; never admit work after that boundary.
 	caller, err := s.delegationParent(ctx, req.Caller, opts)
 	if err != nil {

@@ -120,7 +120,7 @@ func (s *subagentService) removeSubagent(
 	target := subagentChildDelete{SubagentDeleteOptions: opts, workspace: row.WorkspaceID, id: row.ID}
 	var removed bool
 	var err error
-	if row.ChildSessionID != nil {
+	if row.ChildSessionID != nil && row.Isolation != SubagentIsolationWorktree {
 		target.child = *row.ChildSessionID
 		removed, err = s.deleteChildSession(ctx, target)
 		if err != nil {
@@ -140,6 +140,28 @@ func (s *subagentService) removeSubagent(
 					return nil, nil, ErrSubagentNotFound
 				}
 				return nil, nil, fmt.Errorf("subagent delete: reread %q: %w", target.id, err)
+			}
+			// A concurrent delete can release the idempotency key while we wait.
+			if !current.CreatedAt.Equal(row.CreatedAt) || current.RequestFingerprint != row.RequestFingerprint {
+				unlock()
+				return nil, nil, ErrSubagentNotFound
+			}
+			if current.Isolation == SubagentIsolationWorktree {
+				// The worker needs the parent lock to settle after rollback. Keep
+				// its durable ownership record until it has finished that work.
+				if done := s.interruptQueuedIsolation(current.ID); done != nil {
+					unlock()
+					select {
+					case <-done:
+						continue
+					case <-ctx.Done():
+						return nil, nil, fmt.Errorf("subagent delete: wait for checkout %q: %w", current.ID, ctx.Err())
+					}
+				}
+				if current.WorktreeState().Cleanup == subagentCheckoutCleanupPending {
+					unlock()
+					return nil, nil, fmt.Errorf("subagent delete: checkout cleanup is pending for %q", current.ID)
+				}
 			}
 			// A delegation can link its child between the first read and this lock.
 			if current.ChildSessionID != nil && *current.ChildSessionID != target.child {

@@ -71,6 +71,13 @@ func (s *subagentService) prepareIsolationOpts(
 	return nil
 }
 
+type subagentResolution struct {
+	target      SubagentTarget
+	mode, limit compozyconfig.PermissionMode
+	policy      store.SessionPermissionPolicy
+	authority   *store.SessionPermissionPolicy
+}
+
 func subagentSpawnOptions(
 	row *store.SessionSubagent,
 	target SubagentTarget,

@@ -20,6 +20,9 @@ func (s *subagentService) provisionIsolation(
 	if s.worktrees == nil {
 		return &ErrSubagentIsolationFailed{Cause: statusUnavailable}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	wt, err := s.worktrees.Provision(
 		ctx,
 		SubagentWorktreeRequest{
@@ -39,6 +42,11 @@ func (s *subagentService) provisionIsolation(
 		if associateErr := s.store.AssociateSubagentWorktree(persist, row); associateErr != nil {
 			return errors.Join(err, associateErr)
 		}
+	}
+	// The checkout can commit as cancellation reaches the provisioner.
+	// Preserve its identity for rollback and never proceed to spawn.
+	if err == nil {
+		err = ctx.Err()
 	}
 	if err == nil {
 		s.logger.InfoContext(
@@ -219,7 +227,8 @@ func (s *subagentService) failIsolatedDelegation(
 	cleanupRow := *row
 	retained, cleanupErr := s.compensateIsolation(cleanup, &cleanupRow, child)
 
-	if !queuedStart(ctx, row) && cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil && cleanupErr == nil {
+	if !queuedStart(ctx, row) && cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil &&
+		cleanupErr == nil {
 		cleanupErr = s.store.DeleteReserved(cleanup, cleanupRow.ID)
 	} else {
 		summary := cause.Error()
@@ -237,7 +246,7 @@ func (s *subagentService) failIsolatedDelegation(
 				SettledAt: s.now().UTC(),
 			},
 		)
-		if err == nil && changed {
+		if err == nil && changed && !s.deletingDelivery(cleanupRow.ID) {
 			// The retries may have spent the whole cleanup budget; publishing on a
 			// dead context skips the parent catalog upsert.
 			publishCtx, publishCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
