@@ -97,7 +97,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	cleanup.add(service.Shutdown)
 	startMemoryUpkeep(ctx, state, cleanup)
 	bindOperatorTurns(state, manager, environment, service, records)
-	return nil
+	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
 }
 
 func newInstanceTriageDispatcher(

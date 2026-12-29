@@ -2,12 +2,16 @@ package automation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -382,5 +386,108 @@ func suggestionForManagerTest(workspaceID string, id string, dedupKey string) Su
 			FireLimit: DefaultFireLimitConfig(),
 			Source:    JobSourceDynamic,
 		},
+	}
+}
+
+type routineFixtureRunner struct {
+	answer  string
+	prompts []string
+}
+
+func (r *routineFixtureRunner) Run(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+	if req.InstanceID != "instance" || req.Role != backgroundmodel.RoleBackground || req.OperatorTurn || !json.Valid(req.Schema) {
+		return backgroundmodel.Response{}, errors.New("unexpected background request")
+	}
+	r.prompts = append(r.prompts, req.Prompt)
+	return backgroundmodel.Response{JSON: json.RawMessage(r.answer)}, nil
+}
+
+const routineFixtureAnswer = `{"confirmed":true,"name":"Weekly report","cron":"0 9 * * 1","sessions":["a","b"]}`
+
+func TestUsageRoutineSuggestions(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name        string
+		edit        func(*RoutineInput)
+		answer      string
+		calls, want int
+	}{
+		{name: "Should need two requests", edit: func(in *RoutineInput) { in.Messages = in.Messages[:1] }},
+		{name: "Should require distinct conversations", edit: func(in *RoutineInput) { in.Messages[1].SessionID = "a" }},
+		{name: "Should isolate projects", edit: func(in *RoutineInput) { in.Messages[1].WorkspaceID = "another" }},
+		{name: "Should isolate profiles", edit: func(in *RoutineInput) { in.Messages[1].ProfileID = "another" }},
+		{name: "Should exclude expired evidence", edit: func(in *RoutineInput) { in.Messages[1].OccurredAt = now.Add(-RoutineWindow - time.Second) }},
+		{name: "Should exclude secrets before confirmation", edit: func(in *RoutineInput) {
+			for i := range in.Messages {
+				in.Messages[i].Text += " api_key=secret-value"
+			}
+		}},
+		{name: "Should reject unrelated messages", edit: func(in *RoutineInput) { in.Messages[1].Text = "Find the failing deployment." }},
+		{name: "Should reject one repeated citation", calls: 1, answer: strings.Replace(routineFixtureAnswer, `"b"`, `"a"`, 1)},
+		{name: "Should reject an invented citation", calls: 1, answer: strings.Replace(routineFixtureAnswer, `"b"`, `"other"`, 1)},
+		{name: "Should reject invalid cron", calls: 1, answer: strings.Replace(routineFixtureAnswer, "0 9 * * 1", "bad", 1)},
+		{name: "Should respect model rejection", calls: 1, answer: strings.Replace(routineFixtureAnswer, "true", "false", 1)},
+		{name: "Should save a routine with cited requests", calls: 1, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newManagerHarness(t)
+			runner := &routineFixtureRunner{answer: routineFixtureAnswer}
+			if tc.answer != "" {
+				runner.answer = tc.answer
+			}
+			in := RoutineInput{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID, Now: now, AgentName: "coder", InstanceID: "instance", Runner: runner, Store: h.db}
+			for i, id := range []string{"a", "b"} {
+				in.Messages = append(in.Messages, RoutineMessage{ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID, SessionID: id, MessageID: "message-" + id, OccurredAt: now.Add(-time.Duration(i) * 7 * 24 * time.Hour), Text: []string{"Prepare the weekly project report.", "Prepare the weekly project report please."}[i]})
+			}
+			if tc.edit != nil {
+				tc.edit(&in)
+			}
+			count, err := SuggestRoutines(h.ctx, in)
+			if err != nil || count != tc.want || len(runner.prompts) != tc.calls {
+				t.Fatalf("created=%d calls=%d err=%v", count, len(runner.prompts), err)
+			}
+			rows, err := h.db.ListSuggestions(h.ctx, store.ReadScope{ProfileID: in.ProfileID}, in.WorkspaceID, "")
+			if err != nil || len(rows) != tc.want {
+				t.Fatalf("suggestions=%+v, error=%v", rows, err)
+			}
+			if tc.want == 0 {
+				return
+			}
+			got := rows[0]
+			if got.Source != SuggestionSourceUsage || got.Status != SuggestionStatusPending || got.Payload.DeliveryMode != DeliveryModeAct || got.Payload.TargetKind != TargetKindAgentInstance || got.Payload.Prompt != in.Messages[0].Text || got.Payload.Schedule.Expr != "0 9 * * 1" || len(got.Evidence) != 2 || got.Evidence[0].MessageID != "message-a" || got.Evidence[1].SessionID != "b" {
+				t.Fatalf("unexpected proposal: %+v", got)
+			}
+			if _, err := h.db.GetJob(h.ctx, got.Payload.ID); !errors.Is(err, ErrJobNotFound) {
+				t.Fatalf("proposal created a schedule: %v", err)
+			}
+		})
+	}
+}
+
+func TestRoutineSuggestionLimits(t *testing.T) {
+	t.Parallel()
+	h := newManagerHarness(t)
+	runner := &routineFixtureRunner{answer: routineFixtureAnswer}
+	in := RoutineInput{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID, Now: time.Now().UTC(), AgentName: "coder", InstanceID: "instance", Runner: runner, Store: h.db}
+	for n, text := range []string{"Prepare the report", "Review the project", "Send the invoices", "List the deployments", "Analyze revenue", "Sort the tickets"} {
+		for i, id := range []string{"a", "b", "b"} {
+			in.Messages = append(in.Messages, RoutineMessage{ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID, SessionID: id, MessageID: fmt.Sprintf("message-%d-%d", n, i), Text: text, OccurredAt: in.Now.Add(-time.Duration(n+i) * time.Hour)})
+		}
+	}
+	for round, want := range []int{3, 2, 0} {
+		before := len(runner.prompts)
+		count, err := SuggestRoutines(h.ctx, in)
+		if err != nil || count != want || len(runner.prompts)-before != want {
+			t.Fatalf("round %d created=%d calls=%d error=%v", round, count, len(runner.prompts)-before, err)
+		}
+		in.Existing, err = h.db.ListSuggestions(h.ctx, store.ReadScope{ProfileID: in.ProfileID}, in.WorkspaceID, SuggestionStatusPending)
+		if err != nil || len(in.Existing) == 0 || len(in.Existing[0].Evidence) != 3 {
+			t.Fatalf("occurrences=%+v, error=%v", in.Existing, err)
+		}
+	}
+	if len(in.Existing) != DefaultSuggestionPendingCap {
+		t.Fatalf("pending suggestions=%d", len(in.Existing))
 	}
 }

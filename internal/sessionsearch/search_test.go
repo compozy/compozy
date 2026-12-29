@@ -883,3 +883,22 @@ func benchmarkText(message int) string {
 	}
 	return text + strings.Repeat("Each step of this work has a check and a note for the reader. ", 6)
 }
+
+// The routine extractor can read only operator text inside the current catalog and date range.
+func TestRoutineOperatorMessages(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	library := newLibrary()
+	library.post("sess-a", transcript.EntryKindUser, now.Add(-31*24*time.Hour), "old")
+	library.post("sess-a", transcript.EntryKindUser, now.Add(-30*24*time.Hour), "first")
+	library.post("sess-b", transcript.EntryKindUser, now.Add(-time.Hour), "second")
+	library.post("sess-b", transcript.EntryKindAssistant, now.Add(-time.Minute), "agent reply")
+	library.post("sess-c", transcript.EntryKindUser, now.Add(-time.Minute), "other workspace")
+	library.post("sess-a", transcript.EntryKindUser, now, "after cutoff")
+	x := startIndexer(t, searchPath(t), library)
+	waitForState(t, x, StateReady)
+	rows, err := x.OperatorMessages(t.Context(), topLevel("sess-a", "sess-b"), searchdb.Period{From: now.Add(-30 * 24 * time.Hour), Before: now})
+	if err != nil || len(rows) != 2 || rows[0].Content != "second" || rows[1].Content != "first" || rows[0].EntryKey == "" || rows[1].SessionID != "sess-a" {
+		t.Fatalf("operator messages = %+v, error = %v", rows, err)
+	}
+}
