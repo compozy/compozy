@@ -133,6 +133,8 @@ func TestDaemonComputerOperatorForwarding(t *testing.T) {
 		waitComputerRoute(t, controller, computer, remoteproto.RouteDirect)
 		allowed := makeForwardingSource(t, controller, computerFixtureAgent)
 		denied := makeForwardingSource(t, controller, deniedAgent)
+		holdReachTurn(t, controller, allowed)
+		holdReachTurn(t, controller, denied)
 		path := computerInvokePath(toolspkg.ToolIDSessionCreate)
 		input, err := json.Marshal(map[string]string{
 			"computer": "devbox", "agent": computerFixtureAgent, "workspace": workspace, "name": "Forwarded session",
@@ -203,7 +205,14 @@ func TestDaemonComputerOperatorForwarding(t *testing.T) {
 
 func configureForwardingAgents(t *testing.T, home, denied string) {
 	t.Helper()
-	configureComputerACP(t, home)
+	fixture := filepath.Join(t.TempDir(), "forwarding.json")
+	writeOperatorAgentFixture(t, fixture)
+	registerComputerACP(t, home, acpmock.RegisterOptions{
+		FixturePath:  fixture,
+		FixtureAgent: operatorTaskAgent,
+		AgentName:    computerFixtureAgent,
+		ProviderName: acpmock.ProviderName,
+	})
 	paths, err := config.ResolveHomePathsFrom(home)
 	if err != nil {
 		t.Fatal(err)
@@ -415,11 +424,41 @@ func (b operatorBridge) assertToolInvoke(workspace, session string) {
 		expect(t, http.StatusBadRequest, "tool_not_forwardable")
 }
 
+const forwardingPrompt = "Hold the forwarding turn."
+
+// The dispatcher checks the same live prompt run before approval and before send.
+// Cancel the prompt when a test needs the source to become idle.
+func holdReachTurn(t *testing.T, d daemonAccountFixture, id string) func() {
+	t.Helper()
+	prompt := fixturePrompt(forwardingPrompt)
+	prompt.MessageID, prompt.IdempotencyKey = "hold-"+id, "start-"+id
+	accountDaemonRequest(t, d.udsClient, http.MethodPost, "http://localhost"+fixturePromptPath("", id),
+		prompt, map[string]string{"Accept": "application/json"}).expect(t, http.StatusOK, prompt.MessageID)
+	waitMoveFixtureTranscript(t, d, workspaceaccess.UserSelector, id, "Ready to forward.")
+	return func() {
+		t.Helper()
+		d.uds(t, http.MethodPost, fixturePromptPath("", id)+"/cancel", nil).expect(t, http.StatusOK, "canceled")
+		testutil.Eventually(t, "the forwarding turn ends", 5*time.Second, func() bool {
+			return !reachStatus(t, d, id).ActivePrompt
+		})
+	}
+}
+
 func writeOperatorAgentFixture(t *testing.T, path string) {
 	t.Helper()
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: operatorTaskAgent, Provider: acpmock.ProviderName, Permissions: "approve-all",
 		Turns: []acpmock.TurnFixture{{
+			Name:  "forwarding",
+			Match: acpmock.TurnMatch{UserTextContains: forwardingPrompt},
+			Steps: []acpmock.Step{
+				{Kind: acpmock.StepKindAssistant, Text: "Ready to forward."},
+				{
+					Kind:          acpmock.StepKindDriverControl,
+					DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
+				},
+			},
+		}, {
 			Name:  "default",
 			Match: acpmock.TurnMatch{UserTextContains: "ok"},
 			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "ok"}},
