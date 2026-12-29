@@ -1,0 +1,213 @@
+package mobilepush
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
+)
+
+// ReminderStore makes the entire group recoverable with one relay identity.
+type ReminderStore interface {
+	ReminderCandidates(context.Context, store.ReminderWindow) ([]store.RequestReminder, error)
+	ClaimReminders(context.Context, string, []store.RequestReminder) (bool, error)
+	ConfirmReminder(context.Context, string) error
+	SkipReminders(context.Context, []store.RequestReminder) error
+	PruneReminderHistory(context.Context, time.Time) error
+}
+
+const reminderGroupWindow = 5 * time.Minute
+
+type reminderSchedule struct {
+	now     time.Time
+	offsets [3]time.Duration
+	steps   int
+	quiet   bool
+}
+
+func newReminderSchedule(now time.Time, cfg config.RemotePushConfig) (reminderSchedule, error) {
+	schedule := reminderSchedule{now: now, steps: len(cfg.ReminderDelays)}
+	defaults := [3]time.Duration{0, 15 * time.Minute, 4 * time.Hour}
+	if schedule.steps > 2 {
+		return schedule, errors.New("mobilepush: at most two reminders are supported")
+	}
+	for i, raw := range cfg.ReminderDelays {
+		delay, err := time.ParseDuration(raw)
+		if err != nil {
+			return schedule, err
+		}
+		schedule.offsets[i+1] = delay - defaults[i+1]
+	}
+	if cfg.QuietHours != "" {
+		// Compare local clock minutes on every sweep. Adding 24 hours would drift at a DST transition.
+		start, end, _ := strings.Cut(cfg.QuietHours, "-")
+		clock := now.Format("15:04")
+		schedule.quiet = clock >= start && clock < end
+		if start > end {
+			schedule.quiet = clock >= start || clock < end
+		}
+	}
+	return schedule, nil
+}
+
+func (s reminderSchedule) window() store.ReminderWindow {
+	limit := func(step int) int64 {
+		if step > s.steps || s.quiet {
+			return -1
+		}
+		return s.now.Add(reminderGroupWindow - s.offsets[step]).Unix()
+	}
+	return store.ReminderWindow{Now: s.now, FirstLimit: limit(1), SecondLimit: limit(2)}
+}
+
+// SendReminders runs one sweep. The caller supplies the operator's local clock.
+// An error from send leaves the event in sending for a retry with the same ID.
+func SendReminders(ctx context.Context, db ReminderStore, now time.Time, computer remoteproto.ComputerID,
+	cfg config.RemotePushConfig, send func(context.Context, Event) error) error {
+	if db == nil || !cfg.Enabled || computer == "" {
+		return nil
+	}
+	schedule, err := newReminderSchedule(now, cfg)
+	if err != nil {
+		return err
+	}
+	rows, err := db.ReminderCandidates(ctx, schedule.window())
+	if err != nil {
+		return err
+	}
+	batches, skip := schedule.plan(rows)
+	if len(skip) > 0 {
+		if err := db.SkipReminders(ctx, skip); err != nil {
+			return err
+		}
+	}
+	var failures []error
+	for _, batch := range batches {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		event := reminderEvent(batch, computer, now)
+		claimed, err := db.ClaimReminders(ctx, event.EventID, batch)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if !claimed {
+			continue
+		}
+		if err := send(ctx, event); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if err := db.ConfirmReminder(ctx, event.EventID); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+type reminderIdentity struct{ kind, id string }
+type reminderGroup struct {
+	profile    string
+	credential bool
+	step       int
+}
+
+// Prefer a committed retry. Otherwise only the latest overdue step survives sleep.
+func (s reminderSchedule) plan(rows []store.RequestReminder) ([][]store.RequestReminder, []store.RequestReminder) {
+	chosen := make(map[reminderIdentity]store.RequestReminder)
+	var skip, future []store.RequestReminder
+	for _, row := range rows {
+		if row.Step > 0 && (s.quiet || row.Step > s.steps) {
+			continue
+		}
+		// A first alert ages out of the same replay window as a session alert.
+		// A relay retry or a withdrawal keeps its durable identity.
+		if row.Step == 0 && row.EventID == "" && !strings.HasSuffix(row.Kind, "_resolved") &&
+			s.now.Sub(row.DueAt) > ReplayWindow {
+			skip = append(skip, row)
+			continue
+		}
+		row.DueAt = row.DueAt.Add(s.offsets[row.Step])
+		if row.EventID == "" && row.DueAt.After(s.now) {
+			future = append(future, row)
+			continue
+		}
+		key := reminderIdentity{row.Kind, row.RequestID}
+		prev, ok := chosen[key]
+		if !ok {
+			chosen[key] = row
+			continue
+		}
+		if prev.EventID != "" || row.EventID == "" && prev.Step > row.Step {
+			skip = append(skip, row)
+		} else {
+			skip = append(skip, prev)
+			chosen[key] = row
+		}
+	}
+	candidates := future
+	for _, row := range chosen {
+		candidates = append(candidates, row)
+	}
+	slices.SortFunc(candidates, func(a, b store.RequestReminder) int {
+		return cmp.Or(a.DueAt.Compare(b.DueAt), strings.Compare(a.Kind, b.Kind), strings.Compare(a.RequestID, b.RequestID))
+	})
+	return s.group(candidates), skip
+}
+
+func (s reminderSchedule) group(candidates []store.RequestReminder) [][]store.RequestReminder {
+	groups := make(map[reminderGroup]int)
+	retries := make(map[string]int)
+	var batches [][]store.RequestReminder
+	for _, row := range candidates {
+		if row.EventID != "" {
+			if i, ok := retries[row.EventID]; ok {
+				batches[i] = append(batches[i], row)
+				continue
+			}
+			retries[row.EventID] = len(batches)
+		} else if row.Step != 0 {
+			// A credential only goes to phones with a credential key.
+			key := reminderGroup{row.ProfileID, row.Kind == "credential", row.Step}
+			if i, ok := groups[key]; ok && row.DueAt.Sub(batches[i][0].DueAt) <= reminderGroupWindow {
+				batches[i] = append(batches[i], row)
+				continue
+			}
+			groups[key] = len(batches)
+		}
+		batches = append(batches, []store.RequestReminder{row})
+	}
+	// Wait for the last member's deadline. No reminder is sent early.
+	return slices.DeleteFunc(batches, func(rows []store.RequestReminder) bool {
+		return rows[0].EventID == "" && rows[len(rows)-1].DueAt.After(s.now)
+	})
+}
+
+func reminderEvent(batch []store.RequestReminder, computer remoteproto.ComputerID, now time.Time) Event {
+	first := batch[0]
+	event := Event{ComputerID: computer, GroupKey: GroupKey(computer, first.SessionID), Kind: KindNeedsYou,
+		ProfileID: first.ProfileID, SessionID: first.SessionID, WorkspaceID: first.WorkspaceID, RequestID: first.RequestID,
+		Attempt: first.Step, credential: first.Kind == "credential", Seq: now.UnixMilli(),
+		Title: sessionTitle(first.SessionName, first.AgentName), ExpiresAt: now.Add(remoteproto.PushDeliveryLifetime)}
+	sourceID := first.RequestID
+	if strings.HasSuffix(first.Kind, "_resolved") {
+		event.Kind, event.Silent, event.Title = KindResolved, true, ""
+	} else if first.Step > 0 {
+		sourceID += "#" + strconv.Itoa(first.Step)
+	}
+	event.EventID = cmp.Or(first.EventID, EventID(computer, event.Kind, sourceID))
+	for _, row := range batch {
+		member := row.ReminderMember
+		member.Kind = strings.TrimSuffix(member.Kind, "_resolved")
+		event.ReminderMembers = append(event.ReminderMembers, member)
+	}
+	return event
+}

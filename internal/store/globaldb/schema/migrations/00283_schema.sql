@@ -190,10 +190,11 @@ INSERT INTO request_reminders (profile_id, session_id, workspace_id, request_kin
 SELECT profile_id, coalesce(session_id, ''), coalesce(workspace_id, ''), 'credential', request_id, step, created_at + delay,
     CASE
         WHEN push_acknowledged = 1 OR reminder_state = 'dropped' THEN 'canceled'
+        WHEN step = 0 AND (reminder_state = 'sent' OR created_at < unixepoch() - 600) THEN 'sent'
         WHEN step = 1 AND reminder_state = 'sent' THEN 'sent'
         ELSE 'waiting'
     END
-FROM credential_requests CROSS JOIN (SELECT 1 AS step, 900 AS delay UNION ALL SELECT 2, 14400)
+FROM credential_requests CROSS JOIN (SELECT 0 AS step, 0 AS delay UNION ALL SELECT 1, 900 UNION ALL SELECT 2, 14400)
 WHERE status = 'pending';
 -- The previous source did not send a first notice for nonblocking questions.
 INSERT INTO request_reminders (profile_id, session_id, workspace_id, request_kind, request_id, step, due_at)
@@ -398,3 +399,133 @@ END;
 CREATE TABLE `session_content_marks` (`session_id` text NOT NULL, `rule` text NOT NULL, PRIMARY KEY (`session_id`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
 -- create "session_result_urls" table
 CREATE TABLE `session_result_urls` (`session_id` text NOT NULL, `digest` text NOT NULL, PRIMARY KEY (`session_id`, `digest`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (length(digest) = 64));
+-- create index "idx_request_reminders_session" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_session` ON `request_reminders` (`session_id`) WHERE ended_at IS NULL;
+-- create index "idx_request_reminders_end" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_end` ON `request_reminders` (`ended_at`) WHERE ended_at IS NOT NULL;
+-- create index "idx_request_reminders_event" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_event` ON `request_reminders` (`event_id`) WHERE state='sending';
+-- create "agent_extraction_turns" table
+CREATE TABLE `agent_extraction_turns` (`seq` integer NULL PRIMARY KEY AUTOINCREMENT, `instance_id` text NOT NULL, `extractor` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `turn_at` integer NOT NULL, `profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `attempts` integer NOT NULL DEFAULT 0, `next_attempt_at` integer NOT NULL DEFAULT 0, `state` text NOT NULL DEFAULT 'pending', CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (extractor IN ('memory', 'follow_up')), CHECK (attempts >= 0), CHECK (state IN ('pending', 'complete', 'failed')));
+-- create index "agent_extraction_turns_instance_id_extractor_session_id_turn_id" to table: "agent_extraction_turns"
+CREATE UNIQUE INDEX `agent_extraction_turns_instance_id_extractor_session_id_turn_id` ON `agent_extraction_turns` (`instance_id`, `extractor`, `session_id`, `turn_id`);
+-- create index "idx_agent_extraction_pending" to table: "agent_extraction_turns"
+CREATE INDEX `idx_agent_extraction_pending` ON `agent_extraction_turns` (`instance_id`, `extractor`, `seq`) WHERE state = 'pending';
+-- create "agent_extraction_cursors" table
+CREATE TABLE `agent_extraction_cursors` (`instance_id` text NOT NULL, `extractor` text NOT NULL, `last_seq` integer NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, PRIMARY KEY (`instance_id`, `extractor`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (extractor IN ('memory', 'follow_up')));
+-- apply declarative trigger "reminder_approval_close" on table "tool_approval_pending"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_approval_close AFTER UPDATE OF approval_status ON tool_approval_pending
+WHEN OLD.approval_status='pending' AND NEW.approval_status<>'pending'
+BEGIN
+  UPDATE request_reminders SET state='canceled',ended_at=NEW.resolved_at/1000
+  WHERE request_kind='approval' AND request_id=NEW.approval_id;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_approval_delete" on table "tool_approval_pending"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_approval_delete AFTER DELETE ON tool_approval_pending
+BEGIN
+  UPDATE request_reminders SET state='canceled',ended_at=unixepoch()
+  WHERE request_kind='approval' AND request_id=OLD.approval_id AND ended_at IS NULL;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_approval_open" on table "tool_approval_pending"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_approval_open AFTER INSERT ON tool_approval_pending
+WHEN NEW.origin IN ('hosted_tool','provider_request') AND NEW.approval_status='pending'
+BEGIN
+  INSERT INTO request_reminders(profile_id,session_id,workspace_id,request_kind,request_id,step,due_at)
+  SELECT NEW.profile_id,NEW.session_id,COALESCE(NEW.workspace_id,''),'approval',NEW.approval_id,step,NEW.requested_at/1000+delay
+  FROM (SELECT 0 AS step,0 AS delay UNION ALL SELECT 1,900 UNION ALL SELECT 2,14400);
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_credential_close" on table "credential_requests"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_credential_close AFTER UPDATE OF status,push_acknowledged ON credential_requests
+WHEN OLD.status='pending' AND (NEW.status<>'pending' OR NEW.push_acknowledged=1)
+BEGIN
+  UPDATE request_reminders SET state='canceled',
+    ended_at=CASE WHEN NEW.status<>'pending' THEN COALESCE(NEW.decided_at,unixepoch()) END
+  WHERE request_kind='credential' AND request_id=NEW.request_id;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_credential_delete" on table "credential_requests"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_credential_delete AFTER DELETE ON credential_requests
+BEGIN
+  UPDATE request_reminders SET state='canceled',ended_at=unixepoch()
+  WHERE request_kind='credential' AND request_id=OLD.request_id AND ended_at IS NULL;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_credential_open" on table "credential_requests"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_credential_open AFTER INSERT ON credential_requests
+WHEN NEW.status='pending' AND NEW.push_acknowledged=0
+BEGIN
+  INSERT INTO request_reminders(profile_id,session_id,workspace_id,request_kind,request_id,step,due_at)
+  SELECT NEW.profile_id,NEW.session_id,NEW.workspace_id,'credential',NEW.request_id,step,NEW.created_at+delay
+  FROM (SELECT 0 AS step,0 AS delay UNION ALL SELECT 1,900 UNION ALL SELECT 2,14400);
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_question_close" on table "session_pending_interactions"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_question_close AFTER UPDATE OF status ON session_pending_interactions
+WHEN OLD.status IN ('pending','orphaned') AND NEW.status NOT IN ('pending','orphaned')
+BEGIN
+  UPDATE request_reminders SET state='canceled',ended_at=COALESCE(unixepoch(NEW.resolved_at),unixepoch())
+  WHERE request_kind='question' AND request_id=NEW.interaction_id;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_question_delete" on table "session_pending_interactions"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_question_delete AFTER DELETE ON session_pending_interactions
+BEGIN
+  UPDATE request_reminders SET state='canceled',ended_at=unixepoch()
+  WHERE request_kind='question' AND request_id=OLD.interaction_id AND ended_at IS NULL;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_question_open" on table "session_pending_interactions"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_question_open AFTER INSERT ON session_pending_interactions
+WHEN NEW.kind='clarify' AND NEW.status IN ('pending','orphaned')
+ AND json_extract(NEW.payload_json,'$.mode')='nonblocking'
+BEGIN
+  INSERT INTO request_reminders(profile_id,session_id,workspace_id,request_kind,request_id,step,due_at)
+  SELECT s.profile_id,s.id,s.workspace_id,'question',NEW.interaction_id,step,unixepoch(NEW.created_at)+delay
+  FROM sessions s CROSS JOIN (SELECT 0 AS step,0 AS delay UNION ALL SELECT 1,900 UNION ALL SELECT 2,14400)
+  WHERE s.id=NEW.session_id;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_session_delete" on table "sessions"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_session_delete BEFORE DELETE ON sessions
+BEGIN
+  UPDATE request_reminders SET state='canceled',ended_at=unixepoch()
+  WHERE session_id=OLD.id AND ended_at IS NULL;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_session_later" on table "sessions"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_session_later AFTER UPDATE OF parked_at,archived_at,profile_id,blocker_ack_revision ON sessions
+WHEN (OLD.parked_at IS NULL AND NEW.parked_at IS NOT NULL)
+ OR (OLD.archived_at IS NULL AND NEW.archived_at IS NOT NULL)
+ OR NEW.profile_id<>OLD.profile_id OR NEW.blocker_ack_revision>OLD.blocker_ack_revision
+BEGIN
+  UPDATE request_reminders SET state='canceled'
+  WHERE session_id=OLD.id AND ended_at IS NULL;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "reminder_withdraw" on table "request_reminders"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_withdraw AFTER UPDATE OF state ON request_reminders
+WHEN NEW.request_kind IN ('approval','question')
+ AND OLD.state IN ('sending','sent') AND NEW.state='canceled'
+BEGIN
+  INSERT INTO request_reminders(profile_id,session_id,workspace_id,request_kind,request_id,step,due_at,ended_at)
+  SELECT NEW.profile_id,NEW.session_id,NEW.workspace_id,NEW.request_kind||'_resolved',NEW.request_id,
+    0,COALESCE(NEW.ended_at,unixepoch()),COALESCE(NEW.ended_at,unixepoch())
+  WHERE EXISTS (SELECT 1 FROM profiles WHERE id=NEW.profile_id)
+  ON CONFLICT(request_kind,request_id,step) DO NOTHING;
+END;
+-- +goose StatementEnd

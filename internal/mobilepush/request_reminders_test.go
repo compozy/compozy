@@ -1,0 +1,156 @@
+package mobilepush_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/mobilepush"
+	"github.com/compozy/compozy/internal/store"
+)
+
+type scheduledRequests struct {
+	mobilepush.ReminderStore
+	rows   []store.RequestReminder
+	events []mobilepush.Event
+	fail   bool
+}
+
+func (q *scheduledRequests) open(id string, at time.Time) {
+	for step, delay := range []time.Duration{0, 15 * time.Minute, 4 * time.Hour} {
+		q.rows = append(q.rows, store.RequestReminder{
+			ReminderMember: store.ReminderMember{Kind: "question", ProfileID: "profile", SessionID: pushSession, RequestID: id},
+			DueAt:          at.Add(delay), Step: step,
+		})
+	}
+}
+
+func (q *scheduledRequests) ReminderCandidates(_ context.Context, w store.ReminderWindow) ([]store.RequestReminder, error) {
+	limits := [3]int64{w.Now.Unix(), w.FirstLimit, w.SecondLimit}
+	return slices.DeleteFunc(slices.Clone(q.rows), func(r store.RequestReminder) bool {
+		return r.EventID == "" && r.DueAt.Unix() > limits[r.Step]
+	}), nil
+}
+
+func (q *scheduledRequests) ClaimReminders(_ context.Context, event string, rows []store.RequestReminder) (bool, error) {
+	for i, r := range q.rows {
+		for _, claim := range rows {
+			if r.Step == claim.Step && r.RequestID == claim.RequestID {
+				q.rows[i].EventID = event
+			}
+		}
+	}
+	return true, nil
+}
+
+func (q *scheduledRequests) SkipReminders(_ context.Context, rows []store.RequestReminder) error {
+	q.rows = slices.DeleteFunc(q.rows, func(r store.RequestReminder) bool {
+		return slices.ContainsFunc(rows, func(skip store.RequestReminder) bool { return r.Step == skip.Step && r.RequestID == skip.RequestID })
+	})
+	return nil
+}
+
+func (q *scheduledRequests) ConfirmReminder(_ context.Context, event string) error {
+	q.rows = slices.DeleteFunc(q.rows, func(r store.RequestReminder) bool { return r.EventID == event })
+	return nil
+}
+
+func (q *scheduledRequests) sweep(t *testing.T, now time.Time, cfg config.RemotePushConfig, want int) {
+	t.Helper()
+	err := mobilepush.SendReminders(t.Context(), q, now, pushComputer, cfg, func(_ context.Context, e mobilepush.Event) error {
+		q.events = append(q.events, e)
+		if q.fail {
+			return errors.New("lost relay response")
+		}
+		return nil
+	})
+	if (err != nil) != q.fail || len(q.events) != want {
+		t.Fatalf("at %v got %d events, want %d, error %v", now, len(q.events), want, err)
+	}
+}
+
+func TestRequestReminderSchedule(t *testing.T) {
+	start := time.Date(2026, time.January, 12, 10, 0, 0, 0, time.UTC)
+	cfg := config.DefaultRemoteConfig().Push
+	cfg.Enabled = true
+	cfg.QuietHours = ""
+	t.Run("two deadlines from creation", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		q.sweep(t, start, cfg, 1)
+		q.sweep(t, start.Add(15*time.Minute-time.Second), cfg, 1)
+		q.sweep(t, start.Add(15*time.Minute), cfg, 2)
+		q.sweep(t, start.Add(4*time.Hour), cfg, 3)
+		q.sweep(t, start.Add(10*time.Hour), cfg, 3)
+		for i, e := range q.events {
+			if e.Attempt != i || e.Kind != mobilepush.KindNeedsYou || i > 0 && q.events[i-1].EventID == e.EventID {
+				t.Fatalf("step %d: %+v", i, e)
+			}
+		}
+	})
+	t.Run("group survives a lost receipt", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		q.open("two", start.Add(5*time.Minute))
+		q.sweep(t, start.Add(5*time.Minute), cfg, 2)
+		q.sweep(t, start.Add(15*time.Minute), cfg, 2)
+		q.fail = true
+		q.sweep(t, start.Add(20*time.Minute), cfg, 3)
+		q.fail = false
+		q.sweep(t, start.Add(21*time.Minute), cfg, 4)
+		if len(q.events[2].ReminderMembers) != 2 || q.events[2].EventID != q.events[3].EventID {
+			t.Fatalf("retry changed the group: %+v", q.events)
+		}
+		q.sweep(t, start.Add(22*time.Minute), cfg, 4)
+	})
+	t.Run("push off and sleep", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		disabled := cfg
+		disabled.Enabled = false
+		q.sweep(t, start, disabled, 0)
+		if len(q.rows) != 3 {
+			t.Fatal("disabled push consumed a request")
+		}
+		q.sweep(t, start.Add(10*time.Hour), cfg, 1)
+		q.sweep(t, start.Add(11*time.Hour), cfg, 1)
+		if q.events[0].Attempt != 2 {
+			t.Fatal("expected only the latest reminder")
+		}
+	})
+	t.Run("live delay change", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		q.sweep(t, start, cfg, 1)
+		changed := cfg
+		changed.ReminderDelays = []string{"7m"}
+		q.sweep(t, start.Add(7*time.Minute), changed, 2)
+		q.sweep(t, start.Add(5*time.Hour), changed, 2)
+	})
+}
+
+func TestReminderQuietHours(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DefaultRemoteConfig().Push
+	cfg.Enabled = true
+	cfg.QuietHours = "22:00-08:00"
+	for _, night := range []time.Time{
+		time.Date(2026, time.March, 7, 23, 55, 0, 0, loc),
+		time.Date(2026, time.October, 31, 23, 55, 0, 0, loc),
+	} {
+		q := new(scheduledRequests)
+		q.open("one", night)
+		q.sweep(t, night, cfg, 1)
+		morning := time.Date(night.Year(), night.Month(), night.Day()+1, 8, 0, 0, 0, loc)
+		q.sweep(t, night.Add(15*time.Minute), cfg, 1)
+		q.sweep(t, morning.Add(-time.Minute), cfg, 1)
+		q.sweep(t, morning, cfg, 2)
+		q.sweep(t, morning.Add(time.Minute), cfg, 2)
+	}
+}
