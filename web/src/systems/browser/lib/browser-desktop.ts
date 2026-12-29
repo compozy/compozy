@@ -10,6 +10,11 @@ export function acceptsDesktopInput(
   if (!interactive || control.owner.startsWith("agent:") || control.draining || control.devtools)
     return false;
   if (tab.state !== undefined && tab.state !== "ready") return false;
+  // The window shows a prompt of the page above the webview, but not on a vault page or during a
+  // pick. Chromium can send a click on the prompt to the webview, so the page gets no input until
+  // the operator answers the prompt.
+  const prompted = Boolean(tab.pending_dialog || tab.pending_file_choosers?.length);
+  if (prompted && !tab.vault_tainted && !annotationSessionId) return false;
   if (control.annotating) return Boolean(annotationSessionId && viewer?.driving);
   if (!viewer) return true;
   return viewer.can_drive && (viewer.driving || control.owner === "unclaimed");
