@@ -2,7 +2,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
-import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
 import { SessionApiError } from "../adapters/session-api-errors";
 import { SessionLabelApiError } from "../adapters/session-labels-api";
@@ -248,12 +248,13 @@ export function resolveLabeledCatalogErrorTransition(
     !existing?.staleRestart &&
     isLabeledCatalogStaleError(error) &&
     (isContinuation || (!info.isMultiPage && hadData));
+  // A lost link says nothing about the rows. They stay for the offline view of the computer.
+  const linkLost = isRemoteComputerId(info.computerId) && isComputerLinkLostError(error);
   const shouldGate =
     existing !== undefined ||
     selectorDenied !== undefined ||
     deniedNow ||
-    isContinuation ||
-    hadData;
+    (!linkLost && (isContinuation || hadData));
   const nextKind: LabeledCatalogGateEntry["kind"] =
     existing?.kind === "denied" || selectorDenied !== undefined || deniedNow
       ? "denied"
@@ -268,6 +269,18 @@ export function resolveLabeledCatalogErrorTransition(
       ? error
       : (existingError ?? selectorDenied?.error ?? defaultLabeledCatalogGateError(locale));
   return { shouldGate, deniedNow, staleContinuation, nextKind, fromHead, err };
+}
+
+/** The codes of a request that the linked computer never answered. */
+const COMPUTER_LINK_LOST_CODES: ReadonlySet<unknown> = new Set([
+  "computer_offline",
+  "computer_request_failed",
+  "computer_response_timeout",
+]);
+
+function isComputerLinkLostError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  return COMPUTER_LINK_LOST_CODES.has(Reflect.get(error, "code"));
 }
 
 export function defaultLabeledCatalogGateError(locale: Locale): Error {

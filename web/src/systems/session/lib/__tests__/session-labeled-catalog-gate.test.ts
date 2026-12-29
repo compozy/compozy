@@ -7,6 +7,7 @@
 //      head (setting data: undefined, status: "error") and sibling cursor:* queries, and records a
 //      sticky gate on the "first-page" gateHash that survives unmount/remount, manual setQueryData,
 //      and late cursor:* completions.
+//      A lost link of another computer is not such a failure: the cached rows stay for its offline view.
 //   3. Only a genuine non-manual network "first-page" success passing the label page contract clears
 //      the gate; invalid contract responses stay gated.
 // Owning layer: lib (systems/session/lib)
@@ -328,6 +329,34 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     ).toEqual(["s-recovered"]);
 
     qc.clear();
+  });
+
+  it("Should keep the cached rows of a linked computer when a read finds its link lost", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const peerId = "cmp_peer_link_lost";
+    const filters: SessionListFilters = {
+      profile: "default",
+      label: ["pl-high"],
+      label_catalog_revision: "c7",
+      label_view: "threads",
+      sort: "created",
+    };
+    const options = sessionCatalogPageQueryOptions(filters, undefined, peerId);
+    const read = (queryFn: () => Promise<SessionCatalogPageResponse>) =>
+      qc.fetchQuery({ queryKey: options.queryKey, queryFn, staleTime: 0 });
+    const rows = () => qc.getQueryData<SessionCatalogPageResponse>(options.queryKey)?.sessions;
+
+    await read(async () => makeValidLabeledPage("sess-kept", "c7"));
+    const offline = new SessionApiError("offline", 503, undefined, { code: "computer_offline" });
+    await expect(read(() => Promise.reject(offline))).rejects.toBe(offline);
+    expect(rows()?.map(row => row.id)).toEqual(["sess-kept"]);
+    expect(store.getForFilters(filters, peerId)).toBeNull();
+
+    const refused = new SessionApiError("refused", 503);
+    await expect(read(() => Promise.reject(refused))).rejects.toBe(refused);
+    expect(rows()).toBeUndefined();
+    expect(store.getForFilters(filters, peerId)?.kind).toBe("retryable");
   });
 
   it("Should scope 403 denials across sorts and offline fallback without blocking other selectors or sources (#421)", async () => {
