@@ -64,12 +64,35 @@ Set `kind` to `reply` for an expected reply. Owners are `person`, `agent` and `t
 To change a deadline, send `due_at`. To remove it, set `clear_due` to `true`.
 Only open or snoozed items can change. Agents need evidence to mark an item done. Only the operator can dismiss it.
 
-Include the verified `source_tool`, `source_account`, `person` and thread ID in `source_ref` when available.
-The `follow_ups` collector checks that source before a nudge, including after a snooze.
-A message must match the account, person, direction and thread.
-Without a thread, its subject must identify one open or snoozed item.
-A failed read leaves the item open. Without a source, report that the result remains unknown.
-Each deadline permits one nudge. A snooze or new date permits another check.
+Set `source_tool` to an available read tool. Supply `source_account`, `person` and the thread ID in `source_ref`.
+Without a thread ID, supply a `subject` unique among the instance's open and snoozed items.
+
+The tool must declare string inputs `account` and `thread_id`, or `account` and `subject` without a thread.
+Return an untruncated JSON object with a `messages` or `items` array.
+Each message needs string fields `id`, `account`, `person` and `thread_id` or `subject`.
+Use an RFC 3339 `timestamp`. Set only `sent: true` for a commitment or `received: true` for a reply.
+
+```json
+{
+  "messages": [
+    {
+      "id": "msg-42",
+      "account": "work",
+      "person": "Ana",
+      "thread_id": "thread-18",
+      "timestamp": "2027-01-06T13:30:00Z",
+      "received": true
+    }
+  ]
+}
+```
+
+The `follow_ups` collector checks the source before a reminder, including after a snooze.
+The account, person, direction and thread or unique subject must match.
+The message must be later than manual creation or the original conversation turn.
+Without compatible evidence, the item stays open. The operator gets one reminder per deadline.
+A connection failure leaves the item open with an error for another attempt.
+A snooze or new deadline permits another reminder.
 
 The operator can use these commands. Replace `fup_12` with the ID from the list.
 

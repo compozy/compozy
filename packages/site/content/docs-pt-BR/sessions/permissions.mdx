@@ -116,13 +116,32 @@ Uma regra **Sempre perguntar** exige uma nova decisão abaixo de **Acesso total*
 Em **Aceitar edições** e **Revisão automática**, o daemon permite `git status` e sequências de inspeções reconhecidas.
 O pedido de edição deve identificar os arquivos dentro do workspace. O acesso a outros projetos segue as regras de escopo.
 
+### Regras de merge
+
+Um `git merge` local no branch da tarefa segue as regras normais de alteração.
+Abaixo de **Acesso total**, você decide cada `git merge` no branch padrão.
+Para `gh pr merge`, o agente precisa da sua decisão ou de uma regra aplicável.
+
+Esta regra na definição do agente permite pedidos `execute` do provider sem restringir o caminho.
+Ela também afeta outros comandos. Use a regra somente se você autorizar esse acesso amplo.
+
+```yaml
+permission_rules:
+  - kind: execute
+    decision: allow
+```
+
+Para `acp__execute`, a regra permite que o CompozyOS avalie `gh pr merge` como uma ação externa.
+As demais restrições continuam válidas. Uma regra `deny` prevalece.
+A regra não se aplica a `compozy__terminal_exec`.
+
 ### Quando o CompozyOS pede sua decisão
 
 Abaixo de **Acesso total**, o revisor não pode autorizar estas ações por conta própria.
 
 - Fazer pagamentos, mudar permissões ou acessos ou usar credenciais.
 - Excluir dados que o agente não criou.
-- Fazer um merge sem autorização nas regras do agente ou executar um comando irreversível.
+- Executar `git merge` no branch padrão, executar `gh pr merge` sem autorização ou executar um comando irreversível.
 
 **Revisão automática** pode autorizar testes, builds e commits. Para enviar, publicar ou compartilhar, suas palavras devem indicar o destino e o conteúdo.
 Por exemplo, “Responda à Ana que aceitamos” identifica a conversa e a resposta. As instruções de um agendamento que você criou também contam.

@@ -18,6 +18,22 @@ The default hold lasts 72 hours.
 - `compozy__approval_cancel` with `{"approval_id":"apr_7c1e"}` withdraws an obsolete request in the same scope.
 - `compozy__session_approve` with `{"approval_id":"apr_child","decision":"allow-once"}` approves one eligible child action. Use `reject-once` to refuse.
 
+A list item identifies the action without exposing its arguments. The `subject` field appears only for a recognized command or tool.
+
+```json
+{
+  "approval_id": "apr_7c1e",
+  "session_id": "sess_12",
+  "tool_id": "compozy__terminal_exec",
+  "title": "Run a command",
+  "subject": "command:git push",
+  "reason": "The command sends changes to the remote repository.",
+  "requested_at": "2027-01-01T09:12:00Z",
+  "expires_at": "2027-01-04T09:12:00Z"
+}
+```
+
+Leave the decision to the operator if the summary does not identify the intended action.
 Use these controls locally. Never approve, reject or edit your own held action.
 Only the current main session of an unarchived instance can decide for a direct child it started.
 Both sessions must share a profile and workspace. Adoption alone gives no authority.
@@ -25,7 +41,7 @@ The parent's action gate must return `run` for either decision.
 Use `approval_id` alone to identify a held request. Ordinary live requests retain `session_id` and `request_id`.
 A held decision cannot include edits or a permanent grant.
 
-Read the wake message before you continue.
+Read the wake message before you continue. If `edited` is `true`, report the final arguments instead of the draft.
 
 - **Hosted tool.** The daemon checks the current rules and executes the stored arguments after approval.
   Never resubmit the call. Approval alone does not prove success. Wait for the result.

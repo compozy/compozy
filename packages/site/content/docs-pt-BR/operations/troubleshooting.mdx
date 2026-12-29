@@ -151,9 +151,9 @@ compozy doctor -o json
 compozy doctor --only runtime.uncertain_operations
 ```
 
-- `runtime.action_review` — Confira o provider e o modelo em `[roles.action_review]`. Sem revisor disponível, a decisão cabe a você.
+- `runtime.action_review` — O diagnóstico verifica agentes ativos com revisão automática. Se faltar um modelo, confira o provider e o modelo em `[roles.action_review]`. Sem revisor disponível, a decisão cabe a você.
 - `runtime.follow_up_sources` — Identifique a origem com falha. Compare o pedido original com `compozy agent instance follow-ups list assistant --workspace site`.
-- `runtime.memory_index` — Consulte a memória original antes de confiar em um índice desatualizado.
+- `runtime.memory_index` — Consulte as notas originais. Faça uma busca na memória do agente para reconstruir o índice.
 - `runtime.uncertain_operations` — Verifique o resultado no serviço externo antes de repetir uma ação.
 
 ### Confirme o resultado de um envio

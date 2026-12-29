@@ -39,13 +39,16 @@
 
 Settings changes surface lifecycle status, not just file writes. The public contract names are:
 
-- `SettingsApplyTargetName`: `general`, `skills`, `automation`, `observability`, `hooks-extensions`, `window-manager`, `shell`, `providers`, `mcp-servers`, and `hooks`.
+- `SettingsApplyTargetName` includes `general`, `persona`, `roles`, `skills`, `always-on`, `automation`, `window-manager`, `cmd-palette`, `attention` and `shell`.
+  Other targets include `provider-usage`, `provider-adapters`, `observability`, `hooks-extensions`, `marketplace`, `providers`, `mcp-servers` and `hooks`.
 - `SettingsMutationBehavior`: `applied_now`, `restart_required`, or `action_trigger`.
 - `SettingsApplyLifecycle`: `live`, `live-add`, `live-remove-if-unused`, `restart-required`, or `session-rebind`.
 - `ConfigApplyStatus`: `pending_apply`, `applied`, `blocked`, or `failed`.
 - `SettingsApplyNextAction`: `none`, `restart-daemon`, `new-session`, or `retry`.
 
-Use `compozy config reload -o json` to reconcile edited desired state with the active generation. Use `compozy config apply-history -o json` or `GET /api/settings/apply` to inspect persisted apply records. A settings write is incomplete until you can see whether it applied live, requires a daemon restart, affects only new sessions, or failed with retryable diagnostics.
+Only the operator can use `compozy config edit` and `compozy config reload`.
+An agent shell cannot change `roles.*`, `agents.always_on.*`, `remote.push.*` or `tools.terminal.inspection`.
+The operator can use `compozy config reload -o json` to apply changes. Use `compozy config apply-history -o json` or `GET /api/settings/apply` to inspect persisted apply records. A settings write is incomplete until you can see whether it applied live, requires a daemon restart, affects only new sessions, or failed with retryable diagnostics.
 
 A source that does not load never stops the daemon or the other projects. This applies to a project with an
 invalid `config.toml`, `mcp.json`, `workspace.toml` or hook, and to one profile, personal agent, skill or Loop.
@@ -429,9 +432,11 @@ overrides them.
 
 ## Automation Schedules
 
-Use `[[automation.jobs]]` with `target_kind = "agent_instance"` and `agent` to schedule a read-only
-check for the matching always-on agent. The prompt is optional. Set `delivery_mode = "report_always"`
-for a briefing. Set `respect_quiet_window = false` only for an explicit exception to active days and hours.
+Use `[[automation.jobs]]` with `target_kind = "agent_instance"` and `agent` for an always-on schedule.
+For requests in chat, use `delivery_mode = "act"` with a prompt unless the operator requests a check or report.
+Set `delivery_mode = "check"` for triage or `delivery_mode = "report_always"` for a read-only briefing.
+An omitted mode retains `check`. See [Schedule an action or a check](native-tools-always-on.md#schedule-an-action-or-a-check).
+Set `respect_quiet_window = false` only for an explicit exception to active days and hours.
 Use an RFC3339 `expires_at` to stop execution at a deadline.
 
 Cron uses the job's `schedule.timezone` first. Otherwise schedules use `automation.timezone`,

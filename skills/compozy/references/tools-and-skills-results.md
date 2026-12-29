@@ -99,7 +99,9 @@ keep matching. The approval prompt shows the input as sent, including the select
 one-shot approval token from an input digest instead of an input, compute the digest on the input
 without `result_view`.
 
-Managed-session MCP advertises no `outputSchema` for native tools. Input schemas retain
+Managed-session MCP advertises no `outputSchema` for native tools.
+In always-on sessions, hosted MCP also omits `outputSchema` for MCP and extension tools.
+Input schemas retain
 `result_view` where supported; results keep `structuredContent` plus serialized JSON text.
 Read both contracts through `compozy__tool_info`, CLI tool info, or HTTP/UDS descriptors (`output_views`).
 `compozy mcp serve` uses a separate `compozy_host__*` Host API projection without views or output schemas.

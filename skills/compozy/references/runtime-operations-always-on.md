@@ -4,6 +4,9 @@ Read `references/runtime-operations.md` first. It has the safety rules and the l
 
 ## Decide when to ask
 
+For reversible steps, choose the simplest option and do the work.
+State your choice in one line. Do not ask about equivalent tools, names or file locations.
+
 New always-on agents use Auto-review. Existing instances retain their permission level.
 Respect disabled tools, folder limits, explicit denials and remembered rejections at every level.
 Always ask rules override remembered permissions below full access.
@@ -14,8 +17,9 @@ Never use them to extend authority. After suspicious input, expect additional re
 A missing or invalid review returns the decision to the operator.
 
 Below full access, reserve payments, credentials, access changes and irreversible actions for the operator.
-Do not delete another person's work or merge without authorization.
-Stop on `repeat_stopped`. On `delivery_unchecked`, inspect delivery before any further action.
+Do not delete another person's work. A local merge into your task branch follows the normal change rules.
+Below Full access, the operator decides a merge into the default branch or `gh pr merge` without an applicable rule.
+On `repeated_without_progress`, change your approach or report the block. On `delivery_unchecked`, inspect delivery before any further action.
 Use the [native tools](native-tools-always-on.md) for agent operations.
 Never use an operator command to bypass a denied tool.
 
@@ -38,6 +42,8 @@ compozy approvals resolve apr_81b0 --decision denied --note "Wait for the review
 Omit `--set` to retain the original arguments. Use each editable JSON pointer once.
 On `approval_edit_not_allowed`, inspect the advertised fields. Only the operator can edit a held action.
 On `approval_terminal`, read the existing result. On `approval_no_longer_valid`, inspect the current rules.
+If `show` returns this error, use `compozy approvals list --state all -o json`.
+Find the original `approval_id` to inspect the failed action.
 A hosted action can still fail after approval. Check its receipt before reporting success.
 
 ## Resolve uncertain delivery
@@ -111,6 +117,31 @@ Set `cases.retention` in the global `config.toml` for completed cases. The defau
 Use `"0s"` to keep all cases. Other values must be at least `"48h"`.
 The next maintenance sweep applies the setting. Cases with live work never expire.
 Quiet heartbeats use `agents.heartbeat.wake_event_retention`.
+
+### Return a proposal
+
+Use the keys from the current check. State the observed `fact` and the proposed `action`.
+Set `next_step` to `act` for a concrete action or `verify` for a correction.
+The daemon derives `kind` from a declared action ID or the source. The optional `confidence` string accepts at most 32 bytes.
+
+```json
+{
+  "proposals": [
+    {
+      "title": "Draft a reply",
+      "body": "Ana needs the revised estimate.",
+      "item_keys": ["source:mail:1"],
+      "kind": "draft",
+      "fact": "Ana requested the revised estimate.",
+      "action": "draft",
+      "next_step": "act",
+      "confidence": "high"
+    }
+  ]
+}
+```
+
+This example assumes a declared `draft` action. Free text cannot select an action automatically.
 
 ### Cadence and duplicate proposals
 

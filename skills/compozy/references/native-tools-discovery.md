@@ -112,7 +112,9 @@ Use `compozy__tool_info` to inspect the full schema.
 }
 ```
 
-Hosted MCP omits `outputSchema` for every native tool. Input selectors and result
+Hosted MCP omits `outputSchema` for every native tool.
+In always-on sessions, hosted MCP also omits `outputSchema` for MCP and extension tools.
+Input selectors and result
 `structuredContent` plus serialized JSON text are unchanged, including continuations and typed
 errors. Read contracts here through tool info or the HTTP/UDS descriptor routes (`output_views`).
 

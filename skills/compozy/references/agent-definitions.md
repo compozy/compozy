@@ -159,11 +159,9 @@ duplicate, or bundle-materialize that name. Every authoring surface returns `age
 and leaves the filesystem and catalog unchanged. `general` is not reserved; it remains the editable
 managed public agent described above.
 
-Active background routing lives under `[roles.auto_title]` (saved `[roles.coordinator]` blocks in
-`config.toml` are tolerated and ignored without rewriting the file). A non-empty session-role
-`agent` selects an authored definition; it does not customize an embedded builtin prompt. Read the
-effective projection with `compozy roles list` or `compozy roles show <role>` before diagnosing
-provider or model behavior.
+`[roles.auto_title]` selects the agent that names sessions. `[roles.action_review]` selects the action reviewer.
+`[roles.background]` selects the model for other background tasks. Only `auto_title` accepts `agent` and `fallback_chain`.
+Use `compozy roles list` or `compozy roles show <role>` to inspect these settings.
 
 ## Providers And MCP
 
@@ -228,7 +226,7 @@ key and takes the rest of the value verbatim (quote the whole flag value in the 
       --fallback-route 'provider=claude,model=opus-4-8,command=CLAUDE_CONFIG_DIR=/Users/ada/.claude-work claude --acp' \
       --fallback-route provider=cursor,model=grok-4.6,reasoning_effort=high -o json
 
-The `fallback_chain` frontmatter key holds the same route tables as `[[roles.<role>.fallback_chain]]`
+The `fallback_chain` frontmatter key holds the same route tables as `[[roles.auto_title.fallback_chain]]`
 (`provider` and `model` required; optional `reasoning_effort`, `speed`, `acp_options`, `command`,
 `session_env`). Route environment declarations merge by name over the selected provider and agent
 defaults. Use frontmatter or the typed HTTP/UDS route objects to author route `session_env`.
@@ -256,7 +254,7 @@ SOUL.md and HEARTBEAT.md authoring follows the effective definition's scope. A U
 needs no project placement: Instructions and Heartbeat can open from All projects. Revisions and
 snapshots belong to the selected profile and agent, including when the agent runs in a project;
 other profiles cannot reuse its history, rollback targets, or snapshots. A missing HEARTBEAT.md
-reads as all day with all five context sources.
+reads as all day with all seven context sources, including `follow_ups`.
 
 In HEARTBEAT.md, omit `preferences.active_days` for every day. Otherwise use a nonempty list
 from `mon` through `sun`. Set `preferences.timezone` to an IANA name for weekday checks.
@@ -283,6 +281,9 @@ valid: any value is accepted and ignored. `compozy agent soul validate` reports 
 never rendered into a session, and CompozyOS does not rewrite the file.
 
 ## Always-On Permission Level
+
+Creation without an explicit level writes `permissions: auto` for a new always-on agent.
+An agent that creates another agent cannot grant more authority than it has.
 
 - An always-on agent runs at the `permissions` set on its own definition, and `approve-all` stays
   `approve-all`. With no level on an always-on definition it runs at `approve-edits`; on-demand sessions use `[permissions].mode`
@@ -398,7 +399,8 @@ permission level and `session_approval` setting.
 
 The `permissions` agent field and `[permissions].mode` accept `deny-all`,
 `approve-reads`, `approve-edits`, `auto` and `approve-all`, in increasing order.
-An unset always-on definition uses `approve-edits`; provider built-in tools in triage remain read-only.
+New always-on agents default to `auto` within the creator's limits.
+Existing always-on definitions without a level use `approve-edits`. Provider tools in triage remain read-only.
 The app labels the levels Ask before every action (`deny-all`), Ask before changes
 (`approve-reads`), Accept edits (`approve-edits`), Auto-review (`auto`), and Full access
 (`approve-all`); use the wire value in files, config, and calls.

@@ -181,13 +181,32 @@ An **Always ask** rule requires a new decision below **Full access**.
 At **Accept edits** and **Auto-review**, the daemon permits `git status` and pipelines of recognized inspection commands.
 An edit request must identify files inside the workspace. Access to other projects still follows the scope rules.
 
+### Merge rules
+
+A local `git merge` into the task branch follows the normal change rules.
+Below **Full access**, you decide each `git merge` into the default branch.
+For `gh pr merge`, the agent needs your decision or an applicable rule.
+
+This rule in the agent definition allows provider `execute` requests without a path restriction.
+It affects other commands too. Use it only if you intend to grant that broad access.
+
+```yaml
+permission_rules:
+  - kind: execute
+    decision: allow
+```
+
+For `acp__execute`, the rule lets CompozyOS assess `gh pr merge` as an external action.
+Other limits still apply. A matching `deny` rule takes precedence.
+This rule does not apply to `compozy__terminal_exec`.
+
 ### When CompozyOS asks you
 
 Below **Full access**, the reviewer cannot authorize these actions on its own.
 
 - Make a payment, change permissions or access, or use a credential.
 - Delete data that the agent did not create.
-- Merge without authorization in the agent rules or run an irreversible command.
+- Run `git merge` on the default branch, run `gh pr merge` without authorization or run an irreversible command.
 
 **Auto-review** can authorize tests, builds and commits. To send, publish or share, your words must identify the destination and substance.
 For example, “Reply to Ana that we accept” identifies the conversation and the reply. Instructions in a schedule you wrote also count.

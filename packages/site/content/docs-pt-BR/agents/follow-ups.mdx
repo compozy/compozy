@@ -29,13 +29,44 @@ Durante a [verificação periódica](/docs/agents/heartbeat), o agente consulta 
 Ele confere a conta, a pessoa, o sentido da mensagem e a conversa ou o assunto exclusivo.
 Uma resposta correspondente pode encerrar o item mesmo após um adiamento.
 
-- Se a leitura da fonte falhar, o item fica aberto. O painel mostra o problema.
+- Se a conexão falhar, o item fica aberto. O painel mostra o erro para uma nova tentativa.
+- Se a ferramenta não fornecer evidência verificável, o item fica aberto. Você recebe um lembrete no vencimento.
 - Sem uma fonte conectada, o painel informa que o agente não consegue verificar o item. Selecione **Concluir** ou **Adiar acompanhamento**.
 - O daemon envia no máximo um lembrete por prazo. Uma nova data ou um adiamento permite outro lembrete.
 
 Selecione **Alterar data** para mudar o prazo. Selecione **Dispensar** para encerrar um item indesejado.
 Só você pode dispensar um item. O agente precisa de evidência para marcar um item como concluído.
 A lista permanece disponível após o reinício do daemon. Reprocessar o mesmo trecho do mesmo turno não recria um item dispensado.
+
+### Configure uma fonte de mensagens
+
+Escolha uma ferramenta de leitura que declare `account` e `thread_id` como strings.
+Sem um ID de conversa, use `subject` no lugar de `thread_id`.
+O assunto deve identificar um único item aberto ou adiado da instância.
+
+A ferramenta deve retornar um objeto JSON completo com um array `messages` ou `items`.
+Cada mensagem deve incluir as strings `id`, `account`, `person` e `thread_id` ou `subject`.
+Use `timestamp` no formato RFC 3339. Indique um único sentido com `sent: true` para compromisso ou `received: true` para resposta.
+
+Este exemplo mostra uma resposta de Ana.
+
+```json
+{
+  "messages": [
+    {
+      "id": "msg-42",
+      "account": "work",
+      "person": "Ana",
+      "thread_id": "thread-18",
+      "timestamp": "2027-01-06T13:30:00Z",
+      "received": true
+    }
+  ]
+}
+```
+
+A conta, a pessoa e a conversa ou o assunto devem corresponder ao acompanhamento.
+A mensagem deve ser posterior à criação manual do item ou ao turno original da conversa.
 
 ## Use a CLI
 

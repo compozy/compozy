@@ -109,13 +109,19 @@ and `github` sources only and is not `compozy__marketplace_search`. Resolve live
 install sources, consent, authoring, workspace binding, generation handles, commit boundaries,
 batch-update outcomes, kit lifecycle, and cleanup warnings live in `references/extensions.md`.
 
-Use `compozy__automation_jobs_create` with `target_kind: "agent_instance"` and `agent_name` for a scheduled read-only check.
+Use `compozy__automation_jobs_create` with `target_kind: "agent_instance"` and `agent_name`.
 Match the profile and workspace of the instance. Omit `target_instance_scope` to inherit the job scope.
-Use `schedule.timezone` for an IANA zone and `expires_at` for an RFC3339 deadline.
-`compozy__automation_jobs_update` accepts `delivery_mode` (`check` or `report_always`) and `respect_quiet_window` (default true).
-Use `catch_up_policy` and `misfire_grace_seconds` only for recurring schedules.
+Use `schedule.timezone` for an IANA zone and `expires_at` for an RFC 3339 deadline.
+Set `delivery_mode` on creation or with `compozy__automation_jobs_update`.
+
+- For a schedule requested in chat, use `act` with a prompt unless the operator requests a check or report.
+- Use `check` for triage. Writes require prior authorization.
+- Use `report_always` for a read-only briefing.
+
+An Act run ends with the turn. For the other modes, a completed run confirms event delivery only.
+Read `last_read_status` for the check outcome. See [Schedule an action or a check](native-tools-always-on.md#schedule-an-action-or-a-check).
+The default for `respect_quiet_window` is `true`. Use `catch_up_policy` and `misfire_grace_seconds` only for recurring schedules.
 Filter `compozy__automation_jobs_list` by `target: "agent_instance"` and exact `agent_name`.
-Read `last_read_status` for the check outcome. A completed automation run confirms event delivery only.
 
 `compozy__automation_jobs_create` and `compozy__automation_jobs_update` reject Agent prompts and Task descriptions containing command-shaped CompozyOS daemon restart, stop, or kill instructions before persistence, including resource-applied definitions. The tool error names `compozy_daemon`, `process_signal`, or `service_manager`; remove the lifecycle command before retrying. There is no bypass.
 
@@ -154,7 +160,7 @@ live in `references/tools-and-skills-mcp.md`.
   `compozy__mcp_list`. A missing or stale digest fails `mcp_approval_definition_changed` and approves
   nothing; list again and send the new digest. `mcp_approval_not_required` means the server was
   added through CompozyOS or belongs to an extension. The approval is bound to the caller's profile.
-- `compozy__mcp_import` (mutating, approval per permission mode): `runtime`, `server_name`, `scope`
+- `compozy__mcp_import` (mutating, `person_only` below Full access): `runtime`, `server_name`, `scope`
   (`user` default, `profile`, `workspace`), optional `workspace` and new `name`. Errors:
   `mcp_server_not_found`, `mcp_import_name_taken` (retry with `name`),
   `mcp_import_unsupported_source`, `mcp_import_unsupported_transport`,
