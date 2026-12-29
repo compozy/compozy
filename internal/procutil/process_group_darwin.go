@@ -1,9 +1,12 @@
 package procutil
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -12,18 +15,29 @@ import (
 const darwinZombieState = 5
 
 func liveProcessGroupMember(pgid int) (processGroupMember, error) {
-	rows, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
+	// A single read attempt lets the caller limit retries when the table grows.
+	rows, err := unix.SysctlRaw("kern.proc.pgrp", pgid)
 	if err != nil {
 		return processGroupMember{}, fmt.Errorf("read process group %d: %w", pgid, err)
 	}
+	if len(rows)%unix.SizeofKinfoProc != 0 {
+		return processGroupMember{}, fmt.Errorf("invalid process group %d snapshot size: %d bytes", pgid, len(rows))
+	}
+	var layout unix.KinfoProc
+	const (
+		pidOffset   = unsafe.Offsetof(layout.Proc) + unsafe.Offsetof(layout.Proc.P_pid)
+		stateOffset = unsafe.Offsetof(layout.Proc) + unsafe.Offsetof(layout.Proc.P_stat)
+		groupOffset = unsafe.Offsetof(layout.Eproc) + unsafe.Offsetof(layout.Eproc.Pgid)
+	)
 	zombieFound := false
-	for i := range rows {
-		row := &rows[i]
-		if int(row.Eproc.Pgid) != pgid {
+	for row := range slices.Chunk(rows, unix.SizeofKinfoProc) {
+		if int(binary.NativeEndian.Uint32(row[groupOffset:])) != pgid {
 			continue
 		}
-		if row.Proc.P_stat != darwinZombieState {
-			return processGroupMember{pid: int(row.Proc.P_pid), state: darwinProcessState(row.Proc.P_stat)}, nil
+		state := row[stateOffset]
+		if state != darwinZombieState {
+			pid := int(binary.NativeEndian.Uint32(row[pidOffset:]))
+			return processGroupMember{pid: pid, state: darwinProcessState(state)}, nil
 		}
 		zombieFound = true
 	}
@@ -38,7 +52,7 @@ func liveProcessGroupMember(pgid int) (processGroupMember, error) {
 	return processGroupMember{}, fmt.Errorf("check process group %d: %w", pgid, err)
 }
 
-func darwinProcessState(state int8) string {
+func darwinProcessState(state byte) string {
 	switch state {
 	case 1:
 		return "idle"

@@ -157,7 +157,7 @@ func waitForProcessGroupIDExit(pgid int, timeout time.Duration, killed bool) err
 			if checkExited && enumerationErr == nil && member.pid == 0 {
 				return nil
 			}
-			if expired {
+			if expired || !time.Now().Before(deadline) {
 				waitErr := fmt.Errorf("wait for process group exit (pid %d): deadline exceeded after %s", pgid, timeout)
 				if member.pid > 0 {
 					return fmt.Errorf("%w: remaining member pid %d, state %s", waitErr, member.pid, member.state)
