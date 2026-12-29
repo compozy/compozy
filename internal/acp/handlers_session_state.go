@@ -81,31 +81,37 @@ func (u *boundSessionUpdate) plainText() *acpsdk.SessionNotification {
 		return nil
 	}
 	var wire struct {
+		Meta      acpsdk.Meta       `json:"_meta"`
 		SessionID *acpsdk.SessionId `json:"sessionId"`
 		Update    struct {
+			Meta      acpsdk.Meta       `json:"_meta"`
 			Kind      string            `json:"sessionUpdate"`
 			MessageID *acpsdk.MessageId `json:"messageId"`
 			Content   struct {
-				Type string  `json:"type"`
-				Text *string `json:"text"`
+				Meta acpsdk.Meta `json:"_meta"`
+				Type string      `json:"type"`
+				Text *string     `json:"text"`
 			} `json:"content"`
 		} `json:"update"`
 	}
-	// Extensions, annotations, ambiguous keys and mixed content retain the SDK path.
+	// Preserve metadata as raw JSON at all three levels. Unknown members,
+	// annotations, ambiguous keys and mixed content retain the SDK path.
 	if err := jsonv2.Unmarshal(u.params, &wire, jsonv2.RejectUnknownMembers(true)); err != nil ||
 		wire.Update.Content.Type != textContentType || wire.Update.Kind != u.kind || wire.Update.Content.Text == nil ||
 		wire.SessionID == nil || *wire.SessionID != u.raw.SessionID {
 		return nil
 	}
-	result := &acpsdk.SessionNotification{SessionId: *wire.SessionID}
-	block := acpsdk.ContentBlock{Text: &acpsdk.ContentBlockText{Type: textContentType, Text: *wire.Update.Content.Text}}
+	result := &acpsdk.SessionNotification{SessionId: *wire.SessionID, Meta: wire.Meta}
+	block := acpsdk.ContentBlock{Text: &acpsdk.ContentBlockText{
+		Type: textContentType, Text: *wire.Update.Content.Text, Meta: wire.Update.Content.Meta,
+	}}
 	if u.kind == sessionUpdateAgentMessage {
 		result.Update.AgentMessageChunk = &acpsdk.SessionUpdateAgentMessageChunk{
-			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID,
+			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID, Meta: wire.Update.Meta,
 		}
 	} else {
 		result.Update.AgentThoughtChunk = &acpsdk.SessionUpdateAgentThoughtChunk{
-			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID,
+			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID, Meta: wire.Update.Meta,
 		}
 	}
 	return result

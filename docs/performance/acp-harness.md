@@ -49,7 +49,8 @@ A full notification queue can wait up to five seconds. A synchronous request fro
 An async request retains notification ordering and lets the queue drain.
 A sustained overflow or an exhausted notification byte budget closes the connection.
 
-The text decoder accepts the two plain text variants. Extensions and ambiguous or invalid forms use the generated decoder.
+The text decoder accepts message and thought chunks. It preserves raw metadata on the notification, update and text block.
+Other extensions and ambiguous or invalid forms use the generated decoder.
 The ingest queue combines compatible adjacent text only. It preserves large integers, provider metadata, message boundaries and terminal events.
 Use [Go JSON streaming](https://pkg.go.dev/encoding/json/jsontext) to inspect large values without copying the complete object at each level.
 

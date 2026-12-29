@@ -1680,6 +1680,9 @@ func TestHandleSessionUpdateVariants(t *testing.T) {
 				`"content":{"text":"","type":"text"}`,
 				`"content":{"type":"text","text":"ok","_meta":{"key":"value"}}`,
 				`"content":{"type":"text","text":"ok"},"_meta":{"parentToolCallId":"p"}`,
+				`"content":{"type":"text","text":"ok","_meta":{"part":null}},"_meta":{"n":9007199254740993,"nested":{"x": 2}}`,
+				`"content":{"type":"text","text":"ok"},"_meta":"invalid"`,
+				`"content":{"type":"text","text":"ok"},"_meta":{"dup":1,"dup":2}`,
 				`"content":{"type":"resource_link","uri":"file:///note","name":"note"}`,
 				`"content":{"type":"text"}`,
 				`"content":{"type":"text","text":null}`,
@@ -1687,13 +1690,21 @@ func TestHandleSessionUpdateVariants(t *testing.T) {
 				`"content":{"type":"text","text":"one","text":"two"}`,
 				`"content":{"type":"text","text":"ok"},"messageId":false`,
 			} {
-				params := json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"` + kind + `",` + fields + `}}`)
-				var want acpsdk.SessionNotification
-				sdkErr := json.Unmarshal(params, &want)
-				update := boundSessionUpdate{kind: kind, params: params, raw: wireSessionNotification{SessionID: "s"}}
-				got, err := update.decode()
-				if (err != nil) != (sdkErr != nil) || (err == nil && !reflect.DeepEqual(got, &want)) {
-					t.Fatalf("decode %s = %#v, %v, want SDK result %#v, %v", params, got, err, &want, sdkErr)
+				for _, outer := range []string{"", `"_meta":{"outer":true},`} {
+					params := json.RawMessage(
+						`{` + outer + `"sessionId":"s","update":{"sessionUpdate":"` + kind + `",` + fields + `}}`,
+					)
+					var want acpsdk.SessionNotification
+					sdkErr := json.Unmarshal(params, &want)
+					update := boundSessionUpdate{
+						kind:   kind,
+						params: params,
+						raw:    wireSessionNotification{SessionID: "s"},
+					}
+					got, err := update.decode()
+					if (err != nil) != (sdkErr != nil) || (err == nil && !reflect.DeepEqual(got, &want)) {
+						t.Fatalf("decode %s = %#v, %v, want SDK result %#v, %v", params, got, err, &want, sdkErr)
+					}
 				}
 			}
 		}
