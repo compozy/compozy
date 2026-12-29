@@ -28,7 +28,8 @@ func (s *Service) removePartialCheckout(ctx context.Context, root, commonDir str
 	}
 	if err != nil {
 		return fmt.Errorf(
-			"worktree: cannot clear partial checkout at %q. Inspect the directory and move it aside before retrying cleanup: %w",
+			"worktree: cannot clear partial checkout at %q. "+
+				"Inspect the directory and move it aside before retrying cleanup: %w",
 			item.Path,
 			err,
 		)
@@ -98,7 +99,7 @@ func verifyPartialFiles(ctx context.Context, dir *os.Root, tree map[string]moveT
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if name == "." || name == ".git" {
+		if name == "." || name == gitMetadataDir {
 			return nil
 		}
 		info, err := entry.Info()
@@ -132,19 +133,19 @@ func clearVerifiedPartialFiles(ctx context.Context, dir *os.Root, verified []par
 	if err != nil {
 		return err
 	}
-	if len(names) != 1 || names[0].Name() != ".git" {
+	if len(names) != 1 || names[0].Name() != gitMetadataDir {
 		return errCheckoutReplaced
 	}
-	if err := verifyPartialEntry(dir, ".git", pointer); err != nil {
+	if err := verifyPartialEntry(dir, gitMetadataDir, pointer); err != nil {
 		return err
 	}
-	return dir.Remove(".git")
+	return dir.Remove(gitMetadataDir)
 }
 
 func partialCheckoutPointer(
 	ctx context.Context, dir *os.Root, commonDir string, item Worktree,
 ) (_ os.FileInfo, err error) {
-	file, err := fileutil.OpenRegularFileAt(ctx, dir, ".git")
+	file, err := fileutil.OpenRegularFileAt(ctx, dir, gitMetadataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +231,9 @@ func partialBlobDigest(ctx context.Context, src io.Reader, size int64, oidLength
 	if oidLength == 40 {
 		digest = sha1.New() // #nosec G401 -- Git blob identity.
 	}
-	fmt.Fprintf(digest, "blob %d\x00", size)
+	if _, err := fmt.Fprintf(digest, "blob %d\x00", size); err != nil {
+		return "", err
+	}
 	var read int64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -241,7 +244,9 @@ func partialBlobDigest(ctx context.Context, src io.Reader, size int64, oidLength
 		if read > size {
 			return "", errCheckoutReplaced
 		}
-		digest.Write(buffer[:n])
+		if _, writeErr := digest.Write(buffer[:n]); writeErr != nil {
+			return "", writeErr
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
