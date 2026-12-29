@@ -25,6 +25,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/session/contextusage"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -4546,6 +4547,76 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertBoundary()
+	})
+	t.Run("Should clear incomplete model counts in saved and replayed turns", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		ctx := testutil.Context(t)
+		const turn = "model-turn"
+		record := func(kind, raw string, usage acp.TokenUsage) {
+			t.Helper()
+			usage.TurnID = turn
+			event := acp.AgentEvent{Type: kind, TurnID: turn, Usage: &usage, Raw: json.RawMessage(raw)}
+			if err := h.manager.recordEvent(ctx, sess, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const first = `{"sessionUpdate":"token_usage","usage":{
+			"inputTokens":7,"outputTokens":3,"totalTokens":10,"thoughtTokens":1,"cachedReadTokens":2,"cachedWriteTokens":3
+		}}`
+		record(acp.EventTypeUsage, first, acp.TokenUsage{
+			InputTokens: new(int64(7)), OutputTokens: new(int64(3)), TotalTokens: new(int64(10)),
+			ThoughtTokens: new(int64(1)), CacheReadTokens: new(int64(2)), CacheWriteTokens: new(int64(3)),
+		})
+		record(acp.EventTypeUsage, `{"sessionUpdate":"usage_update","used":30,"size":200}`, acp.TokenUsage{
+			ContextUsed: new(int64(30)), ContextSize: new(int64(200)), CostAmount: new(0.5), CostCurrency: new("USD"),
+		})
+		before, err := h.manager.ContextEvents(ctx, sess.ID)
+		if err != nil || len(before.Usage) != 2 {
+			t.Fatalf("initial usage = %+v, error = %v", before.Usage, err)
+		}
+		const next = `{"sessionUpdate":"token_usage","usage":{"totalTokens":9,"outputTokens":0}}`
+		record(acp.EventTypeUsage, next, acp.TokenUsage{
+			TotalTokens: new(int64(19)), OutputTokens: new(int64(3)),
+		})
+		record(acp.EventTypeDone, "", acp.TokenUsage{TotalTokens: new(int64(19))})
+		assertUsage := func(u *store.TokenUsage) {
+			t.Helper()
+			if u == nil || u.InputTokens != nil || u.ThoughtTokens != nil || u.CacheReadTokens != nil ||
+				u.CacheWriteTokens != nil || u.OutputTokens == nil || *u.OutputTokens != 3 ||
+				u.TotalTokens == nil || *u.TotalTokens != 19 || u.ContextUsed == nil || *u.ContextUsed != 30 ||
+				u.ContextSize == nil || *u.ContextSize != 200 || u.CostAmount == nil || *u.CostAmount != 0.5 ||
+				u.CostCurrency == nil || *u.CostCurrency != "USD" {
+				t.Fatalf("turn usage = %+v", u)
+			}
+		}
+		assertRead := func() {
+			t.Helper()
+			saved, err := h.manager.TokenUsage(ctx, sess.ID)
+			if err != nil || len(saved) != 1 {
+				t.Fatalf("saved usage = %+v, error = %v", saved, err)
+			}
+			assertUsage(&saved[0])
+			snapshot, err := h.manager.ContextEvents(ctx, sess.ID)
+			if err != nil || len(snapshot.Usage) != 4 {
+				t.Fatalf("usage history = %+v, error = %v", snapshot.Usage, err)
+			}
+			var input contextusage.Input
+			for _, event := range snapshot.Usage {
+				input.UsageEvents = append(input.UsageEvents, event.ContextUsageEvent())
+			}
+			turns, _ := contextusage.Turns(input)
+			if len(turns) != 1 {
+				t.Fatalf("turns = %+v", turns)
+			}
+			assertUsage(turns[0].Usage)
+		}
+		assertRead()
+		if err := h.manager.Stop(ctx, sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertRead()
 	})
 	t.Run(
 		"Should read complete usage deliveries and attributed compaction snapshots on active and stopped sessions",

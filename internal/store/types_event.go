@@ -237,6 +237,8 @@ func (q HookRunQuery) Validate() error {
 
 // TokenUsage captures per-turn usage data reported by an ACP provider.
 type TokenUsage struct {
+	// ReplaceTokenCounts treats missing counts as unknown. Context and costs remain partial updates.
+	ReplaceTokenCounts bool `json:"-"`
 	TurnID             string
 	InputTokens        *int64
 	OutputTokens       *int64

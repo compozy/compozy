@@ -43,21 +43,7 @@ func (m *Manager) recordPromptTokenUsageProjection(
 	}
 	// The canonical AgentEvent, including usage, is already committed. This
 	// rebuildable projection is attempted once and must never replay the event.
-	usage := store.TokenUsage{
-		TurnID:             event.Usage.TurnID,
-		InputTokens:        event.Usage.InputTokens,
-		OutputTokens:       event.Usage.OutputTokens,
-		TotalTokens:        event.Usage.TotalTokens,
-		ThoughtTokens:      event.Usage.ThoughtTokens,
-		CacheReadTokens:    event.Usage.CacheReadTokens,
-		CacheWriteTokens:   event.Usage.CacheWriteTokens,
-		ContextUsed:        event.Usage.ContextUsed,
-		ContextSize:        event.Usage.ContextSize,
-		CostAmount:         event.Usage.CostAmount,
-		ReportedCostAmount: event.Usage.ReportedCostAmount,
-		CostCurrency:       event.Usage.CostCurrency,
-		Timestamp:          event.Usage.Timestamp,
-	}
+	usage := projectTokenUsage(event.Usage.TurnID, event.Usage, event.IsTokenUsageSnapshot())
 	if err := recorder.RecordTokenUsage(ctx, usage); err != nil {
 		failure := sessionFailureFromError(err, store.FailureTransport)
 		m.sessionLogger(session).Warn(
@@ -65,5 +51,25 @@ func (m *Manager) recordPromptTokenUsageProjection(
 			"turn_id", usage.TurnID,
 			"error", failureSummary(failure, "token usage projection failed"),
 		)
+	}
+}
+
+// Use the same count semantics for the saved projection and the context history.
+func projectTokenUsage(turnID string, usage *acp.TokenUsage, replaceTokenCounts bool) store.TokenUsage {
+	return store.TokenUsage{
+		ReplaceTokenCounts: replaceTokenCounts,
+		TurnID:             turnID,
+		InputTokens:        usage.InputTokens,
+		OutputTokens:       usage.OutputTokens,
+		TotalTokens:        usage.TotalTokens,
+		ThoughtTokens:      usage.ThoughtTokens,
+		CacheReadTokens:    usage.CacheReadTokens,
+		CacheWriteTokens:   usage.CacheWriteTokens,
+		ContextUsed:        usage.ContextUsed,
+		ContextSize:        usage.ContextSize,
+		CostAmount:         usage.CostAmount,
+		ReportedCostAmount: usage.ReportedCostAmount,
+		CostCurrency:       usage.CostCurrency,
+		Timestamp:          usage.Timestamp,
 	}
 }

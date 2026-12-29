@@ -60,6 +60,15 @@ func (p *AgentProcess) usageLogger() *slog.Logger {
 	return slog.Default()
 }
 
+// IsTokenUsageSnapshot identifies a full-turn count on both live and recorded events.
+func (e AgentEvent) IsTokenUsageSnapshot() bool {
+	if e.Type != EventTypeUsage || e.Usage == nil || len(e.Raw) == 0 {
+		return false
+	}
+	var envelope wireSessionUpdateEnvelope
+	return json.Unmarshal(e.Raw, &envelope) == nil && envelope.SessionUpdate == sessionUpdateTokenUsage
+}
+
 // Each token_usage accounts for new model calls. A usage_update can include a session total,
 // which must never be added to this turn. Older prompt responses still replace reported totals.
 func (p *AgentProcess) handleModelUsage(active *activePromptState, update *boundSessionUpdate) error {
