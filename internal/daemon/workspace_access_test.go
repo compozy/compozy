@@ -721,8 +721,9 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 			t.Fatalf("permission requests = %d, want one prompt per call", len(requester.requests))
 		}
 		for _, request := range requester.requests {
-			title := *request.ToolCall.Title
-			if !strings.HasPrefix(title, "Read session sess-foreign") || strings.Contains(title, foreignWorkspace) {
+			title, ok := request.ToolCall.Title.Value()
+			if !ok || !strings.HasPrefix(title, "Read session sess-foreign") ||
+				strings.Contains(title, foreignWorkspace) {
 				t.Fatalf("prompt title = %q, want a session label without its owner", title)
 			}
 		}
@@ -743,7 +744,8 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if len(requester.requests) != 3 {
 			t.Fatalf("permission requests = %d, want the write prompted too", len(requester.requests))
 		}
-		if title := *requester.requests[2].ToolCall.Title; !strings.HasPrefix(title, "Change session sess-sibling") {
+		title, ok := requester.requests[2].ToolCall.Title.Value()
+		if !ok || !strings.HasPrefix(title, "Change session sess-sibling") {
 			t.Fatalf("write prompt title = %q, want the change named, not a read", title)
 		}
 	})

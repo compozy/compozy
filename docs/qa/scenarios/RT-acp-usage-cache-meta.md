@@ -39,3 +39,12 @@ Execution owner: session-context tasks 05/06. Focused automated evidence is reco
 workflow memory; this scenario remains untested until the integrated live walk.
 
 QA 2026-09-12: session-context final feature pass; runtime, focused integration/browser and 43 visual-pair evidence are separated in the linked report. Unchanged lifecycle/roll-up behavior reuses the earlier owning evidence; this pass verifies the new Context surface and its coexistence.
+
+## Per-call usage on schema 1.39.1
+
+1. Check that the client advertises `session.tokenUsage`.
+2. Send two `token_usage` updates for 10 and 9 tokens. Include a separate session total of 1,234.
+3. Verify 19 tokens for this turn. Replay the transcript and verify the same total.
+4. Omit one input count. Keep that turn's incomplete input breakdown absent.
+5. Send a sibling session update. Check that the current turn does not change.
+6. Repeat with a legacy adapter that sends only prompt response usage. Check the counters and cache metadata.

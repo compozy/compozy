@@ -20,7 +20,12 @@ var errCreationInterrupted = errors.New("creation interrupted by daemon restart"
 // Each donor checkout can run four file workers. Keep at most eight across repositories.
 const maxConcurrentCheckouts = 2
 
-func (s *Service) checkoutPending(ctx context.Context, workspace Workspace, item *Worktree, options CreateOptions) error {
+func (s *Service) checkoutPending(
+	ctx context.Context,
+	workspace Workspace,
+	item *Worktree,
+	options CreateOptions,
+) error {
 	// Cancellation in the queue must undo only the branch. No checkout exists yet.
 	start := s.now()
 	if err := s.checkoutSlots.Acquire(ctx, 1); err != nil {

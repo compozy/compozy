@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -62,11 +63,11 @@ func elicitationRefused(questions []elicitationQuestion, answers []toolspkg.Clar
 }
 
 // choiceValue returns the provider value of one choice in its schema type.
-func (q elicitationQuestion) choiceValue(index int) any {
+func (q elicitationQuestion) choiceValue(index int) acpsdk.ElicitationContentValue {
 	if q.boolean {
-		return q.values[index] == elicitationTrue
+		return acpsdk.NewElicitationContentValueBoolean(q.values[index] == elicitationTrue)
 	}
-	return q.values[index]
+	return acpsdk.NewElicitationContentValueString(q.values[index])
 }
 
 // elicitationChoicesRenderable reports whether the rendered choices survive the

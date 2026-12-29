@@ -96,7 +96,7 @@ func TestTerminalKillTerminatesWrappedProcessTree(t *testing.T) {
 
 		waitCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		if _, err := proc.terminals.wait(waitCtx, createResponse.TerminalId); err != nil {
+		if _, err := proc.terminals.wait(waitCtx, string(createResponse.TerminalId)); err != nil {
 			t.Fatalf("terminals.wait() error = %v", err)
 		}
 

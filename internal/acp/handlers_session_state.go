@@ -60,29 +60,30 @@ type boundSessionUpdate struct {
 	decoded *acpsdk.SessionNotification
 }
 
-// The SDK discovers both unions through maps. Decode only the exact text variants directly.
+// Decode the common text shapes directly. The SDK handles all other shapes.
 func (u *boundSessionUpdate) plainText() *acpsdk.SessionNotification {
 	if u.kind != sessionUpdateAgentMessage && u.kind != sessionUpdateAgentThought {
 		return nil
 	}
 	var wire struct {
-		SessionID acpsdk.SessionId `json:"sessionId"`
+		SessionID *acpsdk.SessionId `json:"sessionId"`
 		Update    struct {
-			Kind      string  `json:"sessionUpdate"`
-			MessageID *string `json:"messageId"`
+			Kind      string            `json:"sessionUpdate"`
+			MessageID *acpsdk.MessageId `json:"messageId"`
 			Content   struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type string  `json:"type"`
+				Text *string `json:"text"`
 			} `json:"content"`
 		} `json:"update"`
 	}
 	// Extensions, annotations, ambiguous keys and mixed content retain the SDK path.
 	if err := jsonv2.Unmarshal(u.params, &wire, jsonv2.RejectUnknownMembers(true)); err != nil ||
-		wire.Update.Content.Type != textContentType || wire.Update.Kind != u.kind || wire.SessionID != u.raw.SessionID {
+		wire.Update.Content.Type != textContentType || wire.Update.Kind != u.kind || wire.Update.Content.Text == nil ||
+		wire.SessionID == nil || *wire.SessionID != u.raw.SessionID {
 		return nil
 	}
-	result := &acpsdk.SessionNotification{SessionId: wire.SessionID}
-	block := acpsdk.ContentBlock{Text: &acpsdk.ContentBlockText{Type: textContentType, Text: wire.Update.Content.Text}}
+	result := &acpsdk.SessionNotification{SessionId: *wire.SessionID}
+	block := acpsdk.ContentBlock{Text: &acpsdk.ContentBlockText{Type: textContentType, Text: *wire.Update.Content.Text}}
 	if u.kind == sessionUpdateAgentMessage {
 		result.Update.AgentMessageChunk = &acpsdk.SessionUpdateAgentMessageChunk{
 			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID,
@@ -165,6 +166,9 @@ func (p *AgentProcess) handleBoundSessionUpdate(active *activePromptState, updat
 		return nil
 	}
 
+	if kind == sessionUpdateTokenUsage {
+		return p.handleModelUsage(active, update)
+	}
 	if kind == sessionUpdateUsage {
 		return p.handleSessionUsageUpdate(active, raw, kind)
 	}
@@ -222,7 +226,7 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 
 func sessionContentUpdate(kind string) bool {
 	switch kind {
-	case sessionUpdateUserMessage,
+	case sessionUpdateTokenUsage, sessionUpdateUserMessage,
 		sessionUpdateAgentMessage,
 		sessionUpdateAgentThought,
 		EventTypeToolCall,

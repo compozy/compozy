@@ -64,8 +64,9 @@ func TestStartInitializeContract(t *testing.T) {
 			)
 		}
 		var capabilities struct {
-			Meta        map[string]any `json:"_meta"`
-			Terminal    bool           `json:"terminal"`
+			Meta        map[string]any                    `json:"_meta"`
+			Terminal    bool                              `json:"terminal"`
+			Session     *acpsdk.ClientSessionCapabilities `json:"session"`
 			Elicitation *struct {
 				Form json.RawMessage `json:"form"`
 			} `json:"elicitation"`
@@ -75,6 +76,10 @@ func TestStartInitializeContract(t *testing.T) {
 		}
 		if !capabilities.Terminal {
 			t.Fatal("clientCapabilities.terminal = false, want true")
+		}
+		if capabilities.Session == nil || capabilities.Session.ConfigOptions == nil ||
+			capabilities.Session.ConfigOptions.Boolean == nil {
+			t.Fatal("client does not advertise boolean session options")
 		}
 		if capabilities.Elicitation == nil || len(capabilities.Elicitation.Form) == 0 {
 			t.Fatal("clientCapabilities.elicitation.form is absent, want form elicitation advertised")
@@ -850,7 +855,9 @@ func TestProviderNativePermissionRequestMarksShellExecution(t *testing.T) {
 	t.Parallel()
 	title := "Run gh pr checks 1 --watch"
 	permissionRequest := func(kind acpsdk.ToolKind) acpsdk.RequestPermissionRequest {
-		return acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{Title: &title, Kind: &kind}}
+		return acpsdk.RequestPermissionRequest{
+			ToolCall: acpsdk.ToolCallUpdate{Title: acpsdk.PatchSet(title), Kind: acpsdk.PatchSet(kind)},
+		}
 	}
 
 	t.Run("Should mark an execute permission whatever its provider title", func(t *testing.T) {
@@ -1051,6 +1058,89 @@ func TestStartDenyAllWithToolGatewayPrefersApprovalMediatedSessionMode(t *testin
 
 func TestStartCapturesSessionConfigOptions(t *testing.T) {
 	t.Parallel()
+
+	for _, tc := range []struct {
+		scenario, method, resumeID string
+		wantUpdates                []string
+	}{
+		{"setup_options_new", acpsdk.AgentMethodSessionNew, "", nil},
+		{"setup_options_load", acpsdk.AgentMethodSessionLoad, "sess-existing", nil},
+		{"setup_options_resume", acpsdk.AgentMethodSessionResume, "sess-existing", nil},
+		{"setup_options_ignore", acpsdk.AgentMethodSessionNew, "", []string{"model:other-model"}},
+	} {
+		t.Run("Should confirm initial values and apply only ignored options for "+tc.scenario, func(t *testing.T) {
+			t.Parallel()
+			driver := New()
+			capture := filepath.Join(t.TempDir(), "requests.jsonl")
+			root := t.TempDir()
+			proc := startHelperProcess(t, driver, tc.scenario, "", StartOpts{
+				ResumeSessionID: tc.resumeID, AdditionalDirs: []string{root},
+				PreferredModel: "other-model", ReasoningEffort: "high",
+				ProviderConfig: reasoningACPProviderConfig(),
+				ACPOptions:     []SessionConfigOptionSelection{{ID: "thinking", BoolValue: new(false)}},
+				Env:            helperEnvWithCapture(tc.scenario, "", capture),
+			})
+			defer stopProcess(t, driver, proc)
+			params := captureRequestParams(t, capture, tc.method)
+			var roots []string
+			if err := json.Unmarshal(params["additionalDirectories"], &roots); err != nil ||
+				!slices.Equal(roots, []string{mustCanonicalDir(t, root)}) || params["additional_dirs"] != nil {
+				t.Fatalf("additional roots = %v, legacy field = %s, error = %v", roots, params["additional_dirs"], err)
+			}
+			var sent []map[string]any
+			want := []map[string]any{
+				{"configId": "model", "value": "other-model"},
+				{"configId": "reasoning_effort", "value": "high"},
+				{"configId": "thinking", "type": "boolean", "value": false},
+			}
+			if err := json.Unmarshal(params["configOptions"], &sent); err != nil || !jsonEqual(t, sent, want) {
+				t.Fatalf("initial options = %#v, want %#v, error = %v", sent, want, err)
+			}
+			if got := captureNegotiationSequence(t, capture); !slices.Equal(got, tc.wantUpdates) {
+				t.Fatalf("negotiation = %v, want %v", got, tc.wantUpdates)
+			}
+			options := proc.CapsSnapshot().ConfigOptions
+			assertConfigOption(t, options, "model", "other-model", "other-model")
+			assertConfigOption(t, options, "reasoning_effort", "high", "high")
+			thinking, ok := findConfigOptionByID(options, "thinking")
+			if !ok || thinking.CurrentBool == nil || *thinking.CurrentBool {
+				t.Fatalf("thinking option = %+v, want false", thinking)
+			}
+		})
+	}
+
+	t.Run("Should keep permission controls and unconfirmed speed out of setup", func(t *testing.T) {
+		t.Parallel()
+		proc := &AgentProcess{}
+		opts := StartOpts{
+			RuntimeStrategy: RuntimeApplicationSessionConfig, Speed: speedpkg.SpeedFast,
+			ACPOptions: []SessionConfigOptionSelection{
+				{ID: sessionConfigModeKey, ValueID: "bypassPermissions"},
+				{ID: compozyconfig.CopilotAllowAllOptionID, ValueID: compozyconfig.CopilotAllowAllOn},
+			},
+		}
+		caps := Caps{supportsInitialConfigOptions: true}
+		if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+			t.Fatalf("setup contains permission or speed options: %+v", got)
+		}
+		opts.PreferredModel = "other-model"
+		for _, strategy := range []RuntimeApplicationStrategy{RuntimeApplicationLaunchArg, RuntimeApplicationProviderManaged} {
+			opts.RuntimeStrategy = strategy
+			if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+				t.Fatalf("setup for %s contains options: %+v", strategy, got)
+			}
+		}
+		opts.RuntimeStrategy = RuntimeApplicationSessionConfig
+		opts.Inspection = true
+		if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+			t.Fatalf("inspection setup contains options: %+v", got)
+		}
+		opts.Inspection = false
+		opts.ACPOptions = []SessionConfigOptionSelection{{ID: "model", ValueID: "new-model"}}
+		if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+			t.Fatalf("setup contains conflicting selections: %+v", got)
+		}
+	})
 
 	tests := []struct {
 		name          string
@@ -1506,6 +1596,13 @@ func TestStartHandlesCurrentSessionConfigValues(t *testing.T) {
 		})
 		defer stopProcess(t, driver, proc)
 
+		if params := captureRequestParams(
+			t,
+			captureFile,
+			acpsdk.AgentMethodSessionNew,
+		); params["configOptions"] != nil {
+			t.Fatalf("sent initial options without support: %s", params["configOptions"])
+		}
 		request := decodeCapturedSetSessionConfigOptionRequest(
 			t,
 			captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionSetConfigOption),
@@ -2772,6 +2869,22 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 	}{
 		{name: "Should offer a local Codex bridge the direct server", command: "codex-acp", advertised: true, wantDirect: true},
 		{name: "Should offer a local Claude bridge the direct server", command: "claude-agent-acp", advertised: true, wantDirect: true},
+		{
+			name: "Should recognize a resolved package runner", command: "/bin/npx -y @agentclientprotocol/codex-acp@latest",
+			advertised: true, wantDirect: true,
+		},
+		{
+			name: "Should recognize a direct Node entry", command: "node /opt/@agentclientprotocol/claude-agent-acp/dist/index.js",
+			advertised: true, wantDirect: true,
+		},
+		{
+			name:    "Should preserve stdio when a wrapper can change the environment",
+			command: "setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest", advertised: true,
+		},
+		{
+			name:    "Should ignore a package passed to another script",
+			command: "node custom.js @agentclientprotocol/codex-acp@latest", advertised: true,
+		},
 		{name: "Should keep stdio without the HTTP capability", command: "codex-acp"},
 		{name: "Should preserve explicit stdio", command: "codex-acp", advertised: true, explicitStdio: true},
 		{name: "Should preserve stdio for an unknown adapter", command: "custom-acp", advertised: true},
@@ -2783,9 +2896,11 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 			proc := &AgentProcess{}
 			proc.setCaps(Caps{SupportsHTTPMCP: tc.advertised})
 			opts := StartOpts{
-				Command:        tc.command,
-				Launcher:       NewLocalLauncher(nil, time.Second),
-				MCPServers:     []compozyconfig.MCPServer{{Name: "compozy", Command: "compozy", Args: []string{"tool", "mcp"}}},
+				Command:  tc.command,
+				Launcher: NewLocalLauncher(nil, time.Second),
+				MCPServers: []compozyconfig.MCPServer{
+					{Name: "compozy", Command: "compozy", Args: []string{"tool", "mcp"}},
+				},
 				ProviderConfig: &compozyconfig.ProviderConfig{},
 			}
 			if tc.explicitStdio {
@@ -3173,8 +3288,10 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 		wantFresh    bool
 	}{
 		{
-			name:         "Should classify the provider backend mismatch as permanent",
-			err:          loadFailure(&acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mismatch}),
+			name: "Should classify the provider backend mismatch as permanent",
+			err: loadFailure(
+				&acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, mismatch)},
+			),
 			wantMismatch: true,
 			wantFresh:    true,
 		},
@@ -3197,8 +3314,12 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 		{
 			name: "Should keep a load error that only names the current provider transient",
 			err: loadFailure(&acpsdk.RequestError{
-				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "your current provider is cliproxyapi and it is overloaded"},
+				Code:    -32603,
+				Message: "Internal error",
+				Data: mustSDKJSON(
+					t,
+					map[string]any{"details": "your current provider is cliproxyapi and it is overloaded"},
+				),
 			}),
 		},
 		{
@@ -3206,7 +3327,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code:    -32600,
 				Message: "Invalid request: This chat uses model provider `openai` and cannot continue on `proxy`.",
-				Data:    map[string]any{"reason": "model_provider_mismatch"},
+				Data:    mustSDKJSON(t, map[string]any{"reason": "model_provider_mismatch"}),
 			}),
 			wantMismatch: true,
 			wantFresh:    true,
@@ -3216,7 +3337,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code:    -32600,
 				Message: "Invalid request",
-				Data:    map[string]any{"reason": "model_provider_not_configured"},
+				Data:    mustSDKJSON(t, map[string]any{"reason": "model_provider_not_configured"}),
 			}),
 			wantMismatch: true,
 			wantFresh:    true,
@@ -3224,9 +3345,9 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 		{
 			name: "Should classify the mismatch sentence of the Codex app server as permanent",
 			err: loadFailure(&acpsdk.RequestError{
-				Code: -32603, Message: "Internal error", Data: map[string]any{
+				Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, map[string]any{
 					"details": "Cannot change this thread's model provider from `openai` to `proxy` on resume",
-				},
+				}),
 			}),
 			wantMismatch: true,
 			wantFresh:    true,
@@ -3235,7 +3356,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			name: "Should replace a Codex thread without a rollout",
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "no rollout found for thread id sess-existing"},
+				Data: mustSDKJSON(t, map[string]any{"details": "no rollout found for thread id sess-existing"}),
 			}),
 			wantFresh: true,
 		},
@@ -3244,7 +3365,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"details": "thread not loaded: sess-existing"},
+				Data:    mustSDKJSON(t, map[string]any{"details": "thread not loaded: sess-existing"}),
 			}),
 			wantFresh: true,
 		},
@@ -3252,7 +3373,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			name: "Should replace a Claude conversation that no longer exists",
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "No conversation found with session ID: sess-existing"},
+				Data: mustSDKJSON(t, map[string]any{"details": "No conversation found with session ID: sess-existing"}),
 			}),
 			wantFresh: true,
 		},
@@ -3260,12 +3381,12 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			name: "Should keep a thread that another Codex client uses",
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32600, Message: "Invalid request: another client writes to this thread",
-				Data: map[string]any{"reason": "thread_active_writer"},
+				Data: mustSDKJSON(t, map[string]any{"reason": "thread_active_writer"}),
 			}),
 		},
 		{
 			name: "Should ignore the mismatch wording outside a session load failure",
-			err:  &acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mismatch},
+			err:  &acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, mismatch)},
 		},
 	}
 
@@ -3299,7 +3420,7 @@ func TestLoadSessionTimeoutClassification(t *testing.T) {
 		{
 			name:   "Should classify provider context deadline text as transient",
 			method: acpsdk.AgentMethodSessionLoad, requestErr: &acpsdk.RequestError{
-				Code: -32603, Message: "Internal error", Data: map[string]any{"error": "context deadline exceeded"},
+				Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, map[string]any{"error": "context deadline exceeded"}),
 			},
 			wantTimeout: true,
 		},
@@ -3320,7 +3441,7 @@ func TestLoadSessionTimeoutClassification(t *testing.T) {
 			name:   "Should keep a provider mismatch permanent when the diagnostic also reports a deadline",
 			method: acpsdk.AgentMethodSessionLoad, requestErr: &acpsdk.RequestError{
 				Code: -32603, Message: "This chat uses openai, but your current provider is cliproxyapi.",
-				Data: map[string]any{"error": "context deadline exceeded"},
+				Data: mustSDKJSON(t, map[string]any{"error": "context deadline exceeded"}),
 			},
 			wantFresh: true,
 		},
@@ -3328,7 +3449,7 @@ func TestLoadSessionTimeoutClassification(t *testing.T) {
 			name:   "Should keep a missing provider session permanent when the diagnostic also reports a deadline",
 			method: acpsdk.AgentMethodSessionLoad, requestErr: &acpsdk.RequestError{
 				Code: requestErrorResourceNotFoundCode, Message: "Resource not found: sess-existing",
-				Data: map[string]any{"error": "context deadline exceeded"},
+				Data: mustSDKJSON(t, map[string]any{"error": "context deadline exceeded"}),
 			},
 			wantFresh: true,
 		},
@@ -3419,6 +3540,31 @@ func TestCleanupFailedStartReturnsJoinedErrorWhenStopFails(t *testing.T) {
 
 func TestCleanupFailedStartIncludesRedactedBoundedStderr(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should remove bare MCP credentials from adapter output even after teardown", func(t *testing.T) {
+		t.Parallel()
+		process := &AgentProcess{stderr: &lockedBuffer{}}
+		servers := []acpsdk.McpServer{
+			{Http: &acpsdk.McpServerHttpInline{
+				Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: "Bearer session-secret-value"}},
+			}},
+			{Stdio: &acpsdk.McpServerStdio{
+				Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "launch-secret-value"},
+			}},
+		}
+		if err := process.setSessionMCPServers(servers, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := process.stderr.Write([]byte("failure: session-secret-value launch-secret-value")); err != nil {
+			t.Fatal(err)
+		}
+		if err := process.closeMCPBridges(); err != nil {
+			t.Fatal(err)
+		}
+		if got := process.Stderr(); got != "failure: [REDACTED] [REDACTED]" {
+			t.Fatal("stderr did not preserve the diagnostic and remove both credentials")
+		}
+	})
 
 	t.Run("Should redact and bound startup stderr", func(t *testing.T) {
 		t.Parallel()

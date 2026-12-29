@@ -523,7 +523,12 @@ func TestStore(t *testing.T) {
 			}
 			defer f.store.captureSlots.Release(maxConcurrentCaptures)
 			const budget = time.Second
-			result, err := f.store.CaptureAfter(t.Context(), f.root, AfterRef("s", "m"), CaptureOptions{Timeout: budget})
+			result, err := f.store.CaptureAfter(
+				t.Context(),
+				f.root,
+				AfterRef("s", "m"),
+				CaptureOptions{Timeout: budget},
+			)
 			if !errors.Is(err, context.DeadlineExceeded) || result.RefName != "" ||
 				!result.Stats.QueueExpired || result.Stats.Queue != budget || result.Stats.Lock != budget {
 				t.Fatalf("queued capture = %+v, %v", result, err)

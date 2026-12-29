@@ -36,6 +36,8 @@ const (
 
 var errAgentInputStalled = errors.New("acp: agent does not read its input")
 
+var _ acpsdk.FrameReader = (*agentFrameReader)(nil)
+
 // agentFrameReader gives the ACP connection one message at a time and keeps each message above the
 // limit of the SDK away from it. The connection survives such a message.
 type agentFrameReader struct {
@@ -59,21 +61,44 @@ func newAgentFrameReader(
 	}
 	return &agentFrameReader{
 		ready:  ready,
-		source: bufio.NewReaderSize(source, frameReadBytes),
+		source: bufio.NewReaderSize(agentOutputSource{source}, frameReadBytes),
 		reply:  reply,
 		logger: logger,
 	}
 }
 
-func (r *agentFrameReader) Read(p []byte) (int, error) {
+// ReadSlice reserves ErrBufferFull for its own fragments. Preserve a transport error with the same cause.
+type agentOutputSource struct{ io.Reader }
+
+func (r agentOutputSource) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n < 0 || n > len(p) {
+		return 0, bufio.ErrBadReadCount
+	}
+	if err == bufio.ErrBufferFull {
+		return n, fmt.Errorf("acp: read agent output: %w", err)
+	}
+	return n, err
+}
+
+// ReadACPFrame lends the SDK one line until its next read. This avoids a second buffer and reassembly.
+func (r *agentFrameReader) ReadACPFrame() ([]byte, error) {
 	<-r.ready
-	for len(r.frame) == 0 {
-		if r.err != nil {
-			// ReadSlice can return an empty view into its buffer at EOF.
-			r.frame = nil
-			return 0, r.err
+	for {
+		frame, err := r.next()
+		if len(frame) != 0 || err != nil {
+			return frame, err
 		}
-		r.frame, r.err = r.next()
+	}
+}
+
+func (r *agentFrameReader) Read(p []byte) (int, error) {
+	if len(r.frame) == 0 && r.err == nil {
+		r.frame, r.err = r.ReadACPFrame()
+	}
+	if len(r.frame) == 0 {
+		r.frame = nil
+		return 0, r.err
 	}
 	n := copy(p, r.frame)
 	r.frame = r.frame[n:]
@@ -87,11 +112,11 @@ func (r *agentFrameReader) Read(p []byte) (int, error) {
 // next reads one line. The line stays valid until the next call.
 func (r *agentFrameReader) next() ([]byte, error) {
 	part, err := r.source.ReadSlice('\n')
-	if !errors.Is(err, bufio.ErrBufferFull) {
+	if err != bufio.ErrBufferFull {
 		return part, err
 	}
 	line, size := bytes.Clone(part), len(part)
-	for errors.Is(err, bufio.ErrBufferFull) {
+	for err == bufio.ErrBufferFull {
 		part, err = r.source.ReadSlice('\n')
 		size += len(part)
 		if size <= maxHeldFrameBytes {
@@ -156,7 +181,11 @@ type frameHead struct {
 // readFrameHead reads the id and the method of a message that can end early.
 func readFrameHead(line []byte) frameHead {
 	var head frameHead
-	decoder := jsontext.NewDecoder(bytes.NewBuffer(line), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	decoder := jsontext.NewDecoder(
+		bytes.NewBuffer(line),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
 	if tok, err := decoder.ReadToken(); err != nil || tok.Kind() != '{' {
 		return head
 	}

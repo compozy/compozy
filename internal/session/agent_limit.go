@@ -147,8 +147,12 @@ func (m *Manager) holdSpawnAgentSlot(
 	if opts == nil {
 		return ctx, func(*Session) {}, nil
 	}
-	exempt := opts.SpawnRole == SpawnRoleAutoTitle || (opts.SpawnRole == store.SubagentSpawnRole && opts.subagentSlotReserved)
-	if key := strings.TrimSpace(opts.IdempotencyKey); !exempt && key != "" && opts.SpawnRole == store.SubagentSpawnRole {
+	exempt := opts.SpawnRole == SpawnRoleAutoTitle ||
+		(opts.SpawnRole == store.SubagentSpawnRole && opts.subagentSlotReserved)
+	if key := strings.TrimSpace(
+		opts.IdempotencyKey,
+	); !exempt && key != "" &&
+		opts.SpawnRole == store.SubagentSpawnRole {
 		_, exempt = m.Get(subagentChildSessionID(strings.TrimSpace(opts.ParentSessionID), key))
 	}
 	if exempt {

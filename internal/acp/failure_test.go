@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	execpkg "os/exec"
 	"strings"
@@ -32,7 +33,7 @@ func TestFailureFromErrorClassifiesFatalPromptRequestErrorsAsProcessExit(t *test
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"details": "Session not found"},
+				Data:    mustSDKJSON(t, map[string]any{"details": "Session not found"}),
 			},
 		},
 		{
@@ -40,7 +41,7 @@ func TestFailureFromErrorClassifiesFatalPromptRequestErrorsAsProcessExit(t *test
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"details": "Resource not found: sess-dead"},
+				Data:    mustSDKJSON(t, map[string]any{"details": "Resource not found: sess-dead"}),
 			},
 		},
 	}
@@ -69,7 +70,7 @@ func TestFailureFromErrorClassifiesPeerDisconnectAsTransport(t *testing.T) {
 		failure, ok := FailureFromError(&acpsdk.RequestError{
 			Code:    -32603,
 			Message: "Internal error",
-			Data:    map[string]any{"error": "peer disconnected before response"},
+			Data:    mustSDKJSON(t, map[string]any{"error": "peer disconnected before response"}),
 		}, store.FailurePrompt)
 		if !ok {
 			t.Fatal("FailureFromError() ok = false, want true")
@@ -83,13 +84,26 @@ func TestFailureFromErrorClassifiesPeerDisconnectAsTransport(t *testing.T) {
 func TestFailureFromErrorPreservesGenericPromptErrors(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve exact error data in prompt events", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range []json.RawMessage{nil, json.RawMessage(`null`), json.RawMessage(`{"id":9007199254740993}`)} {
+			event := (&AgentProcess{}).promptErrorEvent(PromptRequest{}, &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error", Data: raw,
+			}, time.Now())
+			var got acpsdk.RequestError
+			if err := json.Unmarshal(event.Raw, &got); err != nil || string(got.Data) != string(raw) {
+				t.Fatalf("event data = %s, want %s, error = %v", got.Data, raw, err)
+			}
+		}
+	})
+
 	t.Run("Should keep generic prompt request errors as prompt failures", func(t *testing.T) {
 		t.Parallel()
 
 		failure, ok := FailureFromError(&acpsdk.RequestError{
 			Code:    -32603,
 			Message: "Internal error",
-			Data:    map[string]any{"details": "Tool invocation failed"},
+			Data:    mustSDKJSON(t, map[string]any{"details": "Tool invocation failed"}),
 		}, store.FailurePrompt)
 		if !ok {
 			t.Fatal("FailureFromError() ok = false, want true")
@@ -212,7 +226,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "invalid API key"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "invalid API key"}),
 			},
 			wantKind:   ProviderFailureUnauthenticated,
 			wantAction: ProviderFailureActionLogin,
@@ -222,9 +236,9 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data: map[string]any{
+				Data: mustSDKJSON(t, map[string]any{
 					"error": "Your access could not be refreshed. Please log out and sign in again.",
-				},
+				}),
 			},
 			wantKind:   ProviderFailureUnauthenticated,
 			wantAction: ProviderFailureActionLogin,
@@ -234,7 +248,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "model not found: gpt-does-not-exist"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "model not found: gpt-does-not-exist"}),
 			},
 			wantKind:   ProviderFailureInvalidModel,
 			wantAction: ProviderFailureActionChangeModel,
@@ -244,7 +258,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "model is not available in your region"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "model is not available in your region"}),
 			},
 			wantKind:   ProviderFailureModelUnavailable,
 			wantAction: ProviderFailureActionChangeModel,
@@ -254,7 +268,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "403 forbidden: model entitlement required"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "403 forbidden: model entitlement required"}),
 			},
 			wantKind:   ProviderFailurePermissionDenied,
 			wantAction: ProviderFailureActionNoRetry,
@@ -264,7 +278,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"status": 429, "error": "rate limit exceeded"},
+				Data:    mustSDKJSON(t, map[string]any{"status": 429, "error": "rate limit exceeded"}),
 			},
 			wantKind:   ProviderFailureRateLimited,
 			wantAction: ProviderFailureActionRetry,
@@ -274,7 +288,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"status": 529, "error": "provider overloaded"},
+				Data:    mustSDKJSON(t, map[string]any{"status": 529, "error": "provider overloaded"}),
 			},
 			wantKind:   ProviderFailureTransient,
 			wantAction: ProviderFailureActionRetry,
@@ -290,29 +304,37 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			name: "Should classify the Claude error kind before the text",
 			err: &acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"errorKind": "model_not_found", "details": "status 503"},
+				Data: mustSDKJSON(t, map[string]any{"errorKind": "model_not_found", "details": "status 503"}),
 			},
 			wantKind: ProviderFailureInvalidModel, wantAction: ProviderFailureActionChangeModel,
 		},
 		{
 			name: "Should keep a limit that only the text of a server error names",
 			err: &acpsdk.RequestError{
-				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"errorKind": "server_error", "details": "All accounts are cooling down"},
+				Code:    -32603,
+				Message: "Internal error",
+				Data: mustSDKJSON(
+					t,
+					map[string]any{"errorKind": "server_error", "details": "All accounts are cooling down"},
+				),
 			},
 			wantKind: ProviderFailureRateLimited, wantAction: ProviderFailureActionRetry,
 		},
 		{
 			name: "Should classify a server error without a known text as retry",
 			err: &acpsdk.RequestError{
-				Code: -32603, Message: "Internal error", Data: map[string]any{"errorKind": "server_error"},
+				Code:    -32603,
+				Message: "Internal error",
+				Data:    mustSDKJSON(t, map[string]any{"errorKind": "server_error"}),
 			},
 			wantKind: ProviderFailureTransient, wantAction: ProviderFailureActionRetry,
 		},
 		{
 			name: "Should classify a refused content as a message change",
 			err: &acpsdk.RequestError{
-				Code: -32603, Message: "Internal error", Data: map[string]any{"codexErrorInfo": "cyberPolicy"},
+				Code:    -32603,
+				Message: "Internal error",
+				Data:    mustSDKJSON(t, map[string]any{"codexErrorInfo": "cyberPolicy"}),
 			},
 			wantKind: ProviderFailureContentPolicy, wantAction: ProviderFailureActionNoRetry,
 		},
@@ -320,7 +342,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			name: "Should classify a proxy without a route for the model as unavailable",
 			err: &acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "unknown provider for model gpt-0"},
+				Data: mustSDKJSON(t, map[string]any{"details": "unknown provider for model gpt-0"}),
 			},
 			wantKind: ProviderFailureModelUnavailable, wantAction: ProviderFailureActionChangeModel,
 		},
@@ -328,7 +350,7 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			name: "Should classify a failed name lookup as retry",
 			err: &acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "getaddrinfo ENOTFOUND api.example.test"},
+				Data: mustSDKJSON(t, map[string]any{"details": "getaddrinfo ENOTFOUND api.example.test"}),
 			},
 			wantKind: ProviderFailureTransient, wantAction: ProviderFailureActionRetry,
 		},
@@ -361,7 +383,7 @@ func TestFailureFromErrorAddsProviderRecoveryMetadata(t *testing.T) {
 		err := &acpsdk.RequestError{
 			Code:    -32603,
 			Message: "Internal error",
-			Data:    map[string]any{"status": 429, "error": "rate limit exceeded"},
+			Data:    mustSDKJSON(t, map[string]any{"status": 429, "error": "rate limit exceeded"}),
 		}
 		failure, ok := FailureFromError(err, store.FailurePrompt)
 		if !ok {
@@ -393,7 +415,9 @@ func TestPromptErrorEventCarriesProviderReset(t *testing.T) {
 		at := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
 		reset := at.Add(5 * time.Hour)
 		limited := process.promptErrorEvent(PromptRequest{TurnID: "turn-1"}, &acpsdk.RequestError{
-			Code: -32003, Message: "Usage limit reached", Data: map[string]any{"resetsAt": reset.Format(time.RFC3339)},
+			Code:    -32003,
+			Message: "Usage limit reached",
+			Data:    mustSDKJSON(t, map[string]any{"resetsAt": reset.Format(time.RFC3339)}),
 		}, at)
 		if limited.ProviderError == nil || limited.ProviderError.RetryAt == nil ||
 			!limited.ProviderError.RetryAt.Equal(reset) {
@@ -423,7 +447,9 @@ func TestPromptErrorEventCarriesProviderReset(t *testing.T) {
 
 		at := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
 		event := (&AgentProcess{providerName: "provider-a"}).promptErrorEvent(PromptRequest{}, &acpsdk.RequestError{
-			Code: -32603, Message: "Internal error", Data: map[string]any{"details": "rate limit, try again in 90s"},
+			Code:    -32603,
+			Message: "Internal error",
+			Data:    mustSDKJSON(t, map[string]any{"details": "rate limit, try again in 90s"}),
 		}, at)
 		if event.ProviderError == nil || event.ProviderError.RetryAt == nil ||
 			!event.ProviderError.RetryAt.Equal(at.Add(90*time.Second)) {
@@ -444,7 +470,7 @@ func TestFailureFromErrorClassifiesPromptCancellationRequestErrors(t *testing.T)
 			err: &acpsdk.RequestError{
 				Code:    -32800,
 				Message: "Request canceled",
-				Data:    map[string]any{"error": "context canceled"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "context canceled"}),
 			},
 		},
 		{
@@ -452,7 +478,7 @@ func TestFailureFromErrorClassifiesPromptCancellationRequestErrors(t *testing.T)
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "context canceled"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "context canceled"}),
 			},
 		},
 	}

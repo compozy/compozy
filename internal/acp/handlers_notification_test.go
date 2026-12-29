@@ -16,9 +16,7 @@ import (
 
 // TestHandleInboundAuthStatusUpdateNotificationIgnored pins the routing fix for
 // compozy/compozy#2173. auth/status_update is a JSON-RPC notification (no id)
-// pushed by the Claude Code ACP adapter; the daemon does not act on it yet but
-// must accept it instead of returning method-not-found, which the SDK logs at
-// ERROR level for every frame.
+// from the Claude Code ACP adapter. The daemon accepts it without changing the turn.
 func TestHandleInboundAuthStatusUpdateNotificationIgnored(t *testing.T) {
 	t.Parallel()
 
@@ -75,13 +73,11 @@ func TestAuthStatusUpdateNotificationFrameDoesNotLogError(t *testing.T) {
 	// The SDK reads agent frames from agentReader; the test acts as the agent
 	// and writes frames to agentWriter. SDK writes (responses) go to io.Discard.
 	agentReader, agentWriter := io.Pipe()
-	conn := acpsdk.NewConnectionWithOptions(
+	conn := acpsdk.NewConnection(
 		proc.handleInbound,
 		io.Discard,
 		agentReader,
-		acpsdk.ConnectionOptions{
-			NotificationQueueOverflow: acpsdk.NotificationQueueOverflowBlock,
-		},
+		acpsdk.WithNotificationBackpressure(),
 	)
 	conn.SetLogger(sdkLogger)
 	t.Cleanup(func() { _ = agentWriter.Close() })
@@ -117,10 +113,7 @@ func TestConnectionLoggerRecordsAnUnknownNotificationOnce(t *testing.T) {
 	logger := newConnectionLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	var responses lockedBuffer
 	agentReader, agentWriter := io.Pipe()
-	conn := acpsdk.NewConnectionWithOptions(proc.handleInbound, &responses, agentReader, acpsdk.ConnectionOptions{
-		NotificationQueueOverflow:          acpsdk.NotificationQueueOverflowBlock,
-		WaitForNotificationsBeforeRequests: true,
-	})
+	conn := acpsdk.NewConnection(proc.handleInbound, &responses, agentReader, acpsdk.WithNotificationBackpressure())
 	conn.SetLogger(logger)
 	t.Cleanup(func() { _ = agentWriter.Close() })
 
@@ -158,5 +151,25 @@ func TestConnectionLoggerBoundsAnUnreadableLine(t *testing.T) {
 	if strings.Contains(output, "end-of-line") || !strings.Contains(output, "npm warn") ||
 		!strings.Contains(output, "raw_bytes="+strconv.Itoa(len(line))) {
 		t.Fatalf("connection log = %s, want the size and the start of the line", output)
+	}
+}
+
+func TestSDKLoggerProtectsSessionCredentials(t *testing.T) {
+	t.Parallel()
+
+	const secret = "test-session-token"
+	proc := &AgentProcess{}
+	if err := proc.setSessionMCPServers([]acpsdk.McpServer{{Http: &acpsdk.McpServerHttpInline{
+		Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: "Bearer " + secret}},
+	}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var logs lockedBuffer
+	logger := newSDKLogger(proc, newConnectionLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	logger.Error("failed to parse incoming message", "err", "invalid "+secret, "raw", "unexpected "+secret, "len", 4096)
+	output := logs.String()
+	if strings.Contains(output, secret) || !strings.Contains(output, "unexpected") ||
+		!strings.Contains(output, "raw_bytes=4096") {
+		t.Fatalf("the SDK log must preserve the original size and remove the credential: %s", output)
 	}
 }

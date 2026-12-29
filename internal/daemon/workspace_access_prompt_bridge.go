@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -125,13 +126,17 @@ func (b *workspaceAccessPromptBridge) RequestWorkspaceAccess(
 		}
 		input["target_workspace_id"] = prompt.targetWorkspace
 	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return false, fmt.Errorf("daemon: encode workspace access prompt: %w", err)
+	}
 	response, err := sessions.RequestPermission(promptCtx, sessionID, acp.RequestPermissionRequest{
 		SessionId: acpsdk.SessionId(sessionID),
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: acpsdk.ToolCallId(toolApprovalCallID(call)),
-			Title:      new(title),
-			RawInput:   input,
-			Status:     acpsdk.Ptr(acpsdk.ToolCallStatusPending),
+			Title:      acpsdk.PatchSet(title),
+			RawInput:   acpsdk.PatchSet(json.RawMessage(raw)),
+			Status:     acpsdk.PatchSet(acpsdk.ToolCallStatusPending),
 		},
 		Options: workspaceAccessPromptOptions(remember),
 	})

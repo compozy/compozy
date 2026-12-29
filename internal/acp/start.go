@@ -78,7 +78,11 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 		if normalized.RenewHostedMCP != nil {
 			normalized.MCPServers, err = normalized.RenewHostedMCP(ctx)
 			if err != nil {
-				return nil, WrapFailure(store.FailureStartup, "failed to renew the hosted MCP launch", errors.Join(startErr, err))
+				return nil, WrapFailure(
+					store.FailureStartup,
+					"failed to renew the hosted MCP launch",
+					errors.Join(startErr, err),
+				)
 			}
 		}
 		trace.logger.Warn("acp: retry session/new on a fresh process", "attempt", attempt+2)

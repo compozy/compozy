@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -65,7 +66,7 @@ func (m *terminalManager) wait(ctx context.Context, id string) (*acpsdk.Terminal
 	if info.Exit != nil {
 		return terminalExitStatus(info.Exit), nil
 	}
-	return &acpsdk.TerminalExitStatus{ExitCode: result.ExitCode}, nil
+	return &acpsdk.TerminalExitStatus{ExitCode: terminalWireExitCode(result.ExitCode)}, nil
 }
 
 func (m *terminalManager) releaseWithContext(ctx context.Context, id string) error {
@@ -133,11 +134,18 @@ func (m *terminalManager) lookup(id string) (*managedTerminal, error) {
 	return managed, nil
 }
 
+func terminalWireExitCode(code *int) *uint32 {
+	if code == nil || *code < 0 || int64(*code) > math.MaxUint32 {
+		return nil
+	}
+	return new(uint32(*code)) // #nosec G115 -- The range check excludes signed status markers and overflow.
+}
+
 func terminalExitStatus(exit *terminalpkg.Exit) *acpsdk.TerminalExitStatus {
 	if exit == nil {
 		return nil
 	}
-	status := &acpsdk.TerminalExitStatus{ExitCode: exit.Code}
+	status := &acpsdk.TerminalExitStatus{ExitCode: terminalWireExitCode(exit.Code)}
 	if exit.Signal != nil {
 		signal := strings.TrimSpace(*exit.Signal)
 		if signal != "" {

@@ -167,8 +167,12 @@ func agyHostedTool(title string, input map[string]any) string {
 
 // AGY attribution affects presentation only. It cannot defer a provider gate.
 func agyRoutedPermission(request acpsdk.RequestPermissionRequest) (hostedToolCall, bool) {
-	input := agyToolObject(request.ToolCall.RawInput)
-	if input["ServerName"] != toolmeta.HostedServerName || input["ToolName"] != toolmeta.RouterToolID {
+	raw, ok := request.ToolCall.RawInput.Value()
+	if !ok {
+		return hostedToolCall{}, false
+	}
+	input, ok := decodeAgyToolUpdate(raw)
+	if !ok || input["ServerName"] != toolmeta.HostedServerName || input["ToolName"] != toolmeta.RouterToolID {
 		return hostedToolCall{}, false
 	}
 	return newHostedToolCall(toolmeta.RouterToolID, input["Arguments"])

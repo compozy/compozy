@@ -105,7 +105,7 @@ func TestAsyncMultiSelectElicitationCarriesTheMarkedChoices(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		response := result.(acpsdk.CreateElicitationResponse)
 		if response.Accept == nil || response.Accept.Action != elicitationOutcomeAccept {
 			t.Fatalf("response = %+v, want accept", response)
 		}

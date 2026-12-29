@@ -128,7 +128,7 @@ func TestAgentProcessRouteSessionUpdate(t *testing.T) {
 		proc.bindSessionRoute("acp-bound")
 		request := acpsdk.RequestPermissionRequest{
 			SessionId: "sess-compozy",
-			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "tool-approval-1", Kind: new(acpsdk.ToolKindEdit)},
+			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "tool-approval-1", Kind: acpsdk.PatchSet(acpsdk.ToolKindEdit)},
 			Options: []acpsdk.PermissionOption{
 				{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
 				{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},

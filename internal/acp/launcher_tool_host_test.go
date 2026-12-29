@@ -425,14 +425,14 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			name        string
-			line, limit *int
+			line, limit *uint32
 			want        string
 		}{
-			{"Should stop at the first line", new(1), new(1), "ok"},
-			{"Should skip an oversized line", new(3), new(1), "end\r"},
-			{"Should keep trailing separators", new(3), nil, "end\r\n"},
-			{"Should return no lines after EOF", new(7), nil, ""},
-			{"Should respect a zero limit", new(1), new(0), ""},
+			{"Should stop at the first line", new(uint32(1)), new(uint32(1)), "ok"},
+			{"Should skip an oversized line", new(uint32(3)), new(uint32(1)), "end\r"},
+			{"Should keep trailing separators", new(uint32(3)), nil, "end\r\n"},
+			{"Should return no lines after EOF", new(uint32(7)), nil, ""},
+			{"Should respect a zero limit", new(uint32(1)), new(uint32(0)), ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
@@ -444,7 +444,7 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 			})
 		}
 		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
-			Path: file.Name(), Line: new(2), Limit: new(1),
+			Path: file.Name(), Line: new(uint32(2)), Limit: new(uint32(1)),
 		})
 		if got != "" || err == nil || !strings.Contains(err.Error(), "exceed the read limit") {
 			t.Fatalf("oversized range = %d bytes, %v", len(got), err)
@@ -673,10 +673,10 @@ func TestLocalToolHostCreateTerminalUsesResolvedCwd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTerminal() error = %v", err)
 	}
-	if _, err := host.WaitForTerminalExit(testutil.Context(t), response.TerminalId); err != nil {
+	if _, err := host.WaitForTerminalExit(testutil.Context(t), string(response.TerminalId)); err != nil {
 		t.Fatalf("WaitForTerminalExit() error = %v", err)
 	}
-	output, err := host.TerminalOutput(response.TerminalId)
+	output, err := host.TerminalOutput(string(response.TerminalId))
 	if err != nil {
 		t.Fatalf("TerminalOutput() error = %v", err)
 	}
@@ -711,12 +711,12 @@ func TestLocalToolHostCreateTerminalRegistersProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTerminal() error = %v", err)
 	}
-	if _, err := host.WaitForTerminalExit(ctx, response.TerminalId); err != nil {
+	if _, err := host.WaitForTerminalExit(ctx, string(response.TerminalId)); err != nil {
 		t.Fatalf("WaitForTerminalExit() error = %v", err)
 	}
 
 	records, err := store.ListProcessRecords(ctx, toolruntime.ProcessQuery{
-		Scope: toolruntime.InterruptScope{TerminalID: response.TerminalId},
+		Scope: toolruntime.InterruptScope{TerminalID: string(response.TerminalId)},
 	})
 	if err != nil {
 		t.Fatalf("ListProcessRecords() error = %v", err)
@@ -728,8 +728,8 @@ func TestLocalToolHostCreateTerminalRegistersProcess(t *testing.T) {
 	if record.Source != toolruntime.ProcessSourceTerminal {
 		t.Fatalf("record.Source = %q, want terminal", record.Source)
 	}
-	if record.Owner.TerminalID != response.TerminalId {
-		t.Fatalf("record.Owner.TerminalID = %q, want %q", record.Owner.TerminalID, response.TerminalId)
+	if record.Owner.TerminalID != string(response.TerminalId) {
+		t.Fatalf("record.Owner.TerminalID = %q, want %q", record.Owner.TerminalID, string(response.TerminalId))
 	}
 	if record.State != toolruntime.ProcessStateCompleted {
 		t.Fatalf("record.State = %q, want completed", record.State)
@@ -754,7 +754,7 @@ func TestLocalToolHostWaitForTerminalExitSignalOnlyFailure(t *testing.T) {
 			t.Fatalf("CreateTerminal() error = %v", err)
 		}
 
-		exitCode, err := host.WaitForTerminalExit(testutil.Context(t), response.TerminalId)
+		exitCode, err := host.WaitForTerminalExit(testutil.Context(t), string(response.TerminalId))
 		if err == nil {
 			t.Fatal("WaitForTerminalExit() error = nil, want signal failure")
 		}
@@ -810,12 +810,12 @@ func TestLocalToolHostScopedInterruptStopsOnlyRequestedTerminal(t *testing.T) {
 			t.Fatalf("CreateTerminal(second) error = %v", err)
 		}
 		t.Cleanup(func() {
-			if err := host.releaseTerminalWithContext(testutil.Context(t), first.TerminalId); err != nil {
+			if err := host.releaseTerminalWithContext(testutil.Context(t), string(first.TerminalId)); err != nil {
 				t.Fatalf("ReleaseTerminal(first) error = %v", err)
 			}
 		})
 
-		report, err := registry.Interrupt(ctx, toolruntime.InterruptScope{TerminalID: second.TerminalId})
+		report, err := registry.Interrupt(ctx, toolruntime.InterruptScope{TerminalID: string(second.TerminalId)})
 		if err != nil {
 			t.Fatalf("Interrupt(second) error = %v", err)
 		}
@@ -824,7 +824,7 @@ func TestLocalToolHostScopedInterruptStopsOnlyRequestedTerminal(t *testing.T) {
 		}
 		waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		exitCode, err := host.WaitForTerminalExit(waitCtx, second.TerminalId)
+		exitCode, err := host.WaitForTerminalExit(waitCtx, string(second.TerminalId))
 		if err != nil && !strings.Contains(err.Error(), "signal") {
 			t.Fatalf("WaitForTerminalExit(second) error = %v, want signal detail", err)
 		}
@@ -836,7 +836,7 @@ func TestLocalToolHostScopedInterruptStopsOnlyRequestedTerminal(t *testing.T) {
 		defer cancel()
 		if _, err := host.WaitForTerminalExit(
 			stillRunningCtx,
-			first.TerminalId,
+			string(first.TerminalId),
 		); !errors.Is(
 			err,
 			context.DeadlineExceeded,

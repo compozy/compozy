@@ -67,8 +67,14 @@ func BenchmarkRuntimeCompactSessionPage(b *testing.B) {
 			ACPCaps: acp.Caps{SupportsLoadSession: true, ConfigOptions: []acp.SessionConfigOption{{
 				ID: "model", Kind: acp.SessionConfigOptionKindSelect, Values: make([]acp.SessionConfigOptionValue, 80),
 			}}},
-			Lineage: &store.SessionLineage{RootSessionID: "root", ParentSessionID: "root", SpawnDepth: 1,
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"read_file"}, Skills: []string{"review"}},
+			Lineage: &store.SessionLineage{
+				RootSessionID:   "root",
+				ParentSessionID: "root",
+				SpawnDepth:      1,
+				PermissionPolicy: store.SessionPermissionPolicy{
+					Tools:  []string{"read_file"},
+					Skills: []string{"review"},
+				},
 			},
 		}
 	}

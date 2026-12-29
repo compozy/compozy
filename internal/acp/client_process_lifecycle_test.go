@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpwire"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -39,6 +40,7 @@ func TestACPHelperProcess(_ *testing.T) {
 	}
 
 	agent := &helperACPAgent{
+		ready:    make(chan struct{}),
 		scenario: os.Getenv(testHelperScenarioKey),
 		filePath: os.Getenv(testHelperFileKey),
 	}
@@ -57,8 +59,13 @@ func TestACPHelperProcess(_ *testing.T) {
 		input = io.TeeReader(os.Stdin, captureFile)
 	}
 
-	conn := acpsdk.NewAgentSideConnection(agent, os.Stdout, input)
+	output := io.Writer(os.Stdout)
+	if scenario == "compaction_usage" && agent.filePath == "totals" {
+		output = acpwire.WithPromptUsage(output)
+	}
+	conn := acpsdk.NewAgentSideConnection(agent, output, input)
 	agent.conn = conn
+	close(agent.ready)
 	<-conn.Done()
 	if captureFile != nil {
 		if err := captureFile.Close(); err != nil {

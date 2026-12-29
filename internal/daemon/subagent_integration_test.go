@@ -80,7 +80,10 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			return err == nil && stored.Status == store.SubagentStatusCompleted && stored.ChildSessionID != nil &&
 				stored.Result != nil && *stored.Result == "child answer" && stored.WakeMessageID != nil
 		})
-		page, err := db.ListSubagents(t.Context(), store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: parent.ID, Limit: 10})
+		page, err := db.ListSubagents(
+			t.Context(),
+			store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: parent.ID, Limit: 10},
+		)
 		if err != nil || len(page.Items) != 1 || page.Items[0].ID != row.ID || page.Items[0].PendingTask != nil {
 			t.Fatalf("expected one admitted delegation, got %+v, %v", page, err)
 		}
@@ -103,7 +106,8 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 		waitForRuntimeCondition(t, "completed delegate releases its process", 15*time.Second, func() bool {
 			info, err := manager.StoredStatus(t.Context(), id)
 			return err == nil && info.State == session.StateActive && info.RuntimeStatus == session.RuntimeStatusUnbound &&
-				info.ACPSessionID != "" && info.Liveness != nil && info.Liveness.SubprocessPID == 0
+				info.ACPSessionID != "" && info.Liveness != nil &&
+				info.Liveness.SubprocessPID == 0
 		})
 		before := len(idleReleaseLifecycle(t, d, id))
 		runIdleReleaseTurn(t, manager, id, "user one")

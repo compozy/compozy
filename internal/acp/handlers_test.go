@@ -490,8 +490,8 @@ func TestHandleInboundReadWriteFile(t *testing.T) {
 		mustMarshalJSON(acpsdk.ReadTextFileRequest{
 			SessionId: "sess-direct",
 			Path:      target,
-			Line:      new(2),
-			Limit:     new(1),
+			Line:      new(uint32(2)),
+			Limit:     new(uint32(1)),
 		}),
 	)
 	if reqErr != nil {
@@ -600,7 +600,7 @@ func TestHandleInboundPermissionRequest(t *testing.T) {
 	kind := acpsdk.ToolKindEdit
 	request := acpsdk.RequestPermissionRequest{
 		SessionId: "sess-direct",
-		Meta:      map[string]any{PermissionToolIDMetaKey: "compozy__terminal_exec"},
+		Meta:      mustSDKMeta(t, map[string]any{PermissionToolIDMetaKey: "compozy__terminal_exec"}),
 		Options: []acpsdk.PermissionOption{
 			{OptionId: "allow-once", Name: "allow once", Kind: acpsdk.PermissionOptionKindAllowOnce},
 			{OptionId: "allow-always", Name: "allow always", Kind: acpsdk.PermissionOptionKindAllowAlways},
@@ -609,12 +609,12 @@ func TestHandleInboundPermissionRequest(t *testing.T) {
 		},
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: "tool-1",
-			Title:      &title,
-			Kind:       &kind,
-			RawInput: map[string]any{
+			Title:      acpsdk.PatchSet(title),
+			Kind:       acpsdk.PatchSet(kind),
+			RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 				"command": "rm -rf /tmp/demo",
-			},
-			Locations: []acpsdk.ToolCallLocation{{Path: path}},
+			})),
+			Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: path}}),
 		},
 	}
 	resultCh := make(chan acpsdk.RequestPermissionResponse, 1)
@@ -756,14 +756,14 @@ func TestPermissionBoundsAndConnectionDeath(t *testing.T) {
 	t.Parallel()
 	request := acpsdk.RequestPermissionRequest{
 		SessionId: "sess-direct",
-		Meta:      map[string]any{PermissionToolIDMetaKey: "compozy__terminal_exec"},
+		Meta:      mustSDKMeta(t, map[string]any{PermissionToolIDMetaKey: "compozy__terminal_exec"}),
 		Options: []acpsdk.PermissionOption{
 			{OptionId: "reject", Name: "reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
 		},
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: "write",
-			Kind:       new(acpsdk.ToolKindEdit),
-			RawInput:   map[string]any{"command": "write file"},
+			Kind:       acpsdk.PatchSet(acpsdk.ToolKindEdit),
+			RawInput:   acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"command": "write file"})),
 		},
 	}
 	t.Run("Should refuse another inbound request when the pending map is full", func(t *testing.T) {
@@ -959,7 +959,7 @@ func TestHandleInboundPermissionRequestTimeout(t *testing.T) {
 		defer proc.endPrompt(active)
 		response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 			SessionId: "sess-direct",
-			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "write", Kind: new(acpsdk.ToolKindEdit)},
+			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "write", Kind: acpsdk.PatchSet(acpsdk.ToolKindEdit)},
 			Options:   []acpsdk.PermissionOption{{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce}},
 		})
 		if err != nil {
@@ -1006,8 +1006,8 @@ func TestHandleInboundPermissionRequestTimeout(t *testing.T) {
 				},
 				ToolCall: acpsdk.ToolCallUpdate{
 					ToolCallId: "tool-timeout",
-					Title:      &title,
-					Kind:       &kind,
+					Title:      acpsdk.PatchSet(title),
+					Kind:       acpsdk.PatchSet(kind),
 				},
 			}),
 		)
@@ -1064,13 +1064,13 @@ func TestHandleInboundPermissionRequestHonorsDenyAllWithToolGateway(t *testing.T
 			},
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "tool-deny-all",
-				Title:      &title,
-				Kind:       &kind,
-				RawInput: map[string]any{
+				Title:      acpsdk.PatchSet(title),
+				Kind:       acpsdk.PatchSet(kind),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 					"path":    filepath.Join(proc.Cwd, "deny-all.txt"),
 					"content": "blocked",
-				},
-				Locations: []acpsdk.ToolCallLocation{{Path: filepath.Join(proc.Cwd, "deny-all.txt")}},
+				})),
+				Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: filepath.Join(proc.Cwd, "deny-all.txt")}}),
 			},
 		}),
 	)
@@ -1120,13 +1120,15 @@ func TestHandleInboundPermissionRequestHonorsApproveAllWithToolGateway(t *testin
 			},
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "tool-approve-all",
-				Title:      &title,
-				Kind:       &kind,
-				RawInput: map[string]any{
+				Title:      acpsdk.PatchSet(title),
+				Kind:       acpsdk.PatchSet(kind),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 					"path":    filepath.Join(proc.Cwd, "approve-all.txt"),
 					"content": "allowed",
-				},
-				Locations: []acpsdk.ToolCallLocation{{Path: filepath.Join(proc.Cwd, "approve-all.txt")}},
+				})),
+				Locations: acpsdk.PatchSet(
+					[]acpsdk.ToolCallLocation{{Path: filepath.Join(proc.Cwd, "approve-all.txt")}},
+				),
 			},
 		}),
 	)
@@ -1361,9 +1363,9 @@ func TestHandleInboundPermissionRequestAutoApprovesReadRequests(t *testing.T) {
 			},
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "tool-read",
-				Title:      &title,
-				Kind:       &kind,
-				Locations:  []acpsdk.ToolCallLocation{{Path: filepath.Join(proc.Cwd, "notes.txt")}},
+				Title:      acpsdk.PatchSet(title),
+				Kind:       acpsdk.PatchSet(kind),
+				Locations:  acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: filepath.Join(proc.Cwd, "notes.txt")}}),
 			},
 		}),
 	)
@@ -1423,7 +1425,7 @@ func assertTerminalLifecycleHandlers(t *testing.T) {
 	if !ok {
 		t.Fatalf("handleInbound(create terminal) type = %T, want CreateTerminalResponse", createResult)
 	}
-	managed, err := proc.terminals.lookup(createResponse.TerminalId)
+	managed, err := proc.terminals.lookup(string(createResponse.TerminalId))
 	if err != nil {
 		t.Fatalf("terminal lookup error = %v", err)
 	}
@@ -1492,7 +1494,7 @@ func assertTerminalLifecycleHandlers(t *testing.T) {
 		t.Fatalf("handleInbound(release terminal) error = %v", reqErr)
 	}
 
-	if _, _, _, err := proc.terminals.output(t.Context(), createResponse.TerminalId); err == nil {
+	if _, _, _, err := proc.terminals.output(t.Context(), string(createResponse.TerminalId)); err == nil {
 		t.Fatal("output(released terminal) error = nil, want terminal not found")
 	}
 }
@@ -1534,8 +1536,8 @@ func TestHelperUtilities(t *testing.T) {
 		if got, err := readTextLines(
 			t.Context(),
 			strings.NewReader("a\nb\nc"),
-			new(2),
-			new(2),
+			new(uint32(2)),
+			new(uint32(2)),
 		); err != nil ||
 			got != "b\nc" {
 			t.Fatalf("readTextLines() = %q, %v, want b and c", got, err)
@@ -1566,11 +1568,7 @@ func TestHelperUtilities(t *testing.T) {
 		var reasonData struct {
 			ReasonCodes []string `json:"reason_codes"`
 		}
-		encoded, err := json.Marshal(toolReqErr.Data)
-		if err != nil {
-			t.Fatalf("json.Marshal(tool request error data) error = %v", err)
-		}
-		if err := json.Unmarshal(encoded, &reasonData); err != nil {
+		if err := json.Unmarshal(toolReqErr.Data, &reasonData); err != nil {
 			t.Fatalf("json.Unmarshal(tool request error data) error = %v", err)
 		}
 		if !slices.Contains(reasonData.ReasonCodes, string(toolspkg.ReasonMCPAuthRequired)) {
@@ -1683,6 +1681,8 @@ func TestHandleSessionUpdateVariants(t *testing.T) {
 				`"content":{"type":"text","text":"ok","_meta":{"key":"value"}}`,
 				`"content":{"type":"text","text":"ok"},"_meta":{"parentToolCallId":"p"}`,
 				`"content":{"type":"resource_link","uri":"file:///note","name":"note"}`,
+				`"content":{"type":"text"}`,
+				`"content":{"type":"text","text":null}`,
 				`"content":{"type":"text","text":4}`,
 				`"content":{"type":"text","text":"one","text":"two"}`,
 				`"content":{"type":"text","text":"ok"},"messageId":false`,
@@ -2017,6 +2017,46 @@ func TestHandleSessionUpdateVariants(t *testing.T) {
 		assertConfigOption(t, proc.CapsSnapshot().ConfigOptions, "mode", "code", "agent", "plan", "ask")
 	})
 
+	t.Run("Should preserve large IDs across tool patches and ignore unchanged input", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		active, err := proc.beginPrompt(t.Context(), "turn-patches", 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		for _, update := range []string{
+			`{"sessionUpdate":"tool_call","toolCallId":"t","title":"Read","name":"read_file","rawInput":{"z":2,"id":9007199254740992},"_meta":{"claudeCode":{"parentToolUseId":"parent"}}}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t","rawInput":{"id":9007199254740992,"z":2}}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t","title":null,"name":null,"rawInput":null,"status":null}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t","rawInput":{"id":9007199254740993,"z":2},"name":"read_file","_meta":{"claudeCode":{"parentToolUseId":"parent"}}}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed"}`,
+		} {
+			params := json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`)
+			if err := proc.handleSessionUpdate(params); err != nil {
+				t.Fatal(err)
+			}
+		}
+		proc.endPrompt(active)
+		got := collectEvents(t, active.events)
+		if len(got) != 3 || got[0].Type != EventTypeToolCall || got[1].Type != EventTypeToolCall ||
+			got[2].Type != EventTypeToolResult || got[2].ToolStatus() != "completed" {
+			t.Fatalf("tool events = %#v", got)
+		}
+		if got[0].Title != "Read" || got[0].ProviderToolName() != "read_file" ||
+			got[1].ProviderToolName() != "read_file" || got[1].ParentToolCallID() != "parent" {
+			t.Fatalf("tool identities = %#v", got)
+		}
+		for i, want := range []int64{9007199254740992, 9007199254740993} {
+			var input struct {
+				ID int64 `json:"id"`
+			}
+			if err := json.Unmarshal(got[i].ToolInput(), &input); err != nil || input.ID != want {
+				t.Fatalf("tool input %d = %s, want ID %d, err = %v", i, got[i].ToolInput(), want, err)
+			}
+		}
+	})
+
 	t.Run("Should preserve meaningful tool call enrichments and terminal results", func(t *testing.T) {
 		t.Parallel()
 
@@ -2142,6 +2182,7 @@ func TestHandleSessionUpdateMarksToolCallAsPrecheckedAfterGatewayIntercept(t *te
 		SessionID: "sess-direct",
 		Update: mustMarshalJSON(map[string]any{
 			"sessionUpdate": "tool_call",
+			"toolCallId":    "write-prechecked",
 			"title":         providerNativeToolIDWrite,
 			"rawInput": map[string]any{
 				"path":    filepath.Join(proc.Cwd, "prechecked.txt"),
@@ -2298,8 +2339,8 @@ func TestPermissionHelperBranches(t *testing.T) {
 	readKind := acpsdk.ToolKindRead
 	readDecision, interactive := policy.permissionDecision(acpsdk.RequestPermissionRequest{
 		ToolCall: acpsdk.ToolCallUpdate{
-			Kind:      &readKind,
-			Locations: []acpsdk.ToolCallLocation{{Path: filepath.Join(root, "inside.txt")}},
+			Kind:      acpsdk.PatchSet(readKind),
+			Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: filepath.Join(root, "inside.txt")}}),
 		},
 	})
 	if readDecision != decisionAllowOnce || interactive {
@@ -2312,7 +2353,7 @@ func TestPermissionHelperBranches(t *testing.T) {
 	}
 	editKind := acpsdk.ToolKindEdit
 	editDecision, interactive := approveReadsPolicy.permissionDecision(acpsdk.RequestPermissionRequest{
-		ToolCall: acpsdk.ToolCallUpdate{Kind: &editKind},
+		ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(editKind)},
 	})
 	if editDecision != decisionPending || !interactive {
 		t.Fatalf("permissionDecision(edit) = %q, %v, want %q, true", editDecision, interactive, decisionPending)
@@ -2323,20 +2364,20 @@ func TestPermissionHelperBranches(t *testing.T) {
 		t.Fatalf("newPermissionPolicy(deny-all) error = %v", err)
 	}
 	denyDecision, interactive := denyAllPolicy.permissionDecision(acpsdk.RequestPermissionRequest{
-		ToolCall: acpsdk.ToolCallUpdate{Kind: &editKind},
+		ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(editKind)},
 	})
 	if denyDecision != decisionRejectOnce || interactive {
 		t.Fatalf("permissionDecision(deny-all) = %q, %v, want %q, false", denyDecision, interactive, decisionRejectOnce)
 	}
 
-	if got := permissionRequestIDFromMeta(map[string]any{"request_id": "req-meta"}); got != "req-meta" {
+	if got := permissionRequestIDFromMeta(mustSDKMeta(t, map[string]any{"request_id": "req-meta"})); got != "req-meta" {
 		t.Fatalf("permissionRequestIDFromMeta() = %q, want %q", got, "req-meta")
 	}
 	title := "Write file"
 	if got := permissionRequestName("turn-1", acpsdk.RequestPermissionRequest{
 		ToolCall: acpsdk.ToolCallUpdate{
-			Title: &title,
-			Kind:  &editKind,
+			Title: acpsdk.PatchSet(title),
+			Kind:  acpsdk.PatchSet(editKind),
 		},
 	}); got != "turn-1:Write file" {
 		t.Fatalf("permissionRequestName() = %q, want %q", got, "turn-1:Write file")
@@ -2344,7 +2385,7 @@ func TestPermissionHelperBranches(t *testing.T) {
 
 	proc := newDirectProcess(t, compozyconfig.PermissionModeDenyAll)
 	if got := proc.nextPermissionRequestID("turn-1", acpsdk.RequestPermissionRequest{
-		Meta: map[string]any{"request_id": "req-from-meta"},
+		Meta: mustSDKMeta(t, map[string]any{"request_id": "req-from-meta"}),
 	}); got != "req-from-meta" {
 		t.Fatalf("nextPermissionRequestID(meta) = %q, want %q", got, "req-from-meta")
 	}
@@ -3417,7 +3458,10 @@ func TestInstancePermissionBeyondDefaultTimeout(t *testing.T) {
 						{OptionId: "allow-once", Name: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
 						{OptionId: "reject-once", Name: "reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
 					},
-					ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "instance-edit", Kind: new(acpsdk.ToolKindEdit)},
+					ToolCall: acpsdk.ToolCallUpdate{
+						ToolCallId: "instance-edit",
+						Kind:       acpsdk.PatchSet(acpsdk.ToolKindEdit),
+					},
 				})
 				errs <- err
 				done <- response
@@ -3458,7 +3502,7 @@ func TestPermissionRuleDecisionAttribution(t *testing.T) {
 		defer proc.endPrompt(active)
 		response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 			SessionId: "sess-direct",
-			ToolCall:  acpsdk.ToolCallUpdate{Kind: new(acpsdk.ToolKindEdit)},
+			ToolCall:  acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindEdit)},
 			Options: []acpsdk.PermissionOption{
 				{OptionId: "allow-always", Kind: acpsdk.PermissionOptionKindAllowAlways},
 			},
@@ -3483,7 +3527,10 @@ func TestPermissionRuleDecisionAttribution(t *testing.T) {
 			defer proc.endPrompt(active)
 			response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 				SessionId: "sess-direct",
-				ToolCall:  acpsdk.ToolCallUpdate{Kind: new(acpsdk.ToolKindEdit), Title: new("Edit docs")},
+				ToolCall: acpsdk.ToolCallUpdate{
+					Kind:  acpsdk.PatchSet(acpsdk.ToolKindEdit),
+					Title: acpsdk.PatchSet("Edit docs"),
+				},
 				Options: []acpsdk.PermissionOption{
 					{OptionId: "allow-once", Kind: acpsdk.PermissionOptionKindAllowOnce},
 					{OptionId: "reject-once", Kind: acpsdk.PermissionOptionKindRejectOnce},
@@ -3523,12 +3570,12 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 		}
 		defer first.endPrompt(active)
 		request := acpsdk.RequestPermissionRequest{
-			Meta:      map[string]any{PermissionProviderToolCallIDMetaKey: "provider-1"},
+			Meta:      mustSDKMeta(t, map[string]any{PermissionProviderToolCallIDMetaKey: "provider-1"}),
 			SessionId: "sess-direct",
 			ToolCall: acpsdk.ToolCallUpdate{
-				Kind:     new(acpsdk.ToolKindEdit),
-				Title:    new("Edit docs"),
-				RawInput: map[string]any{"path": "docs.md"},
+				Kind:     acpsdk.PatchSet(acpsdk.ToolKindEdit),
+				Title:    acpsdk.PatchSet("Edit docs"),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"path": "docs.md"})),
 			},
 			Options: []acpsdk.PermissionOption{
 				{OptionId: "allow-once", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -3592,9 +3639,9 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 		request := acpsdk.RequestPermissionRequest{
 			SessionId: "sess-direct",
 			ToolCall: acpsdk.ToolCallUpdate{
-				Kind:     new(acpsdk.ToolKindEdit),
-				Title:    new("Edit docs"),
-				RawInput: map[string]any{"path": "docs.md"},
+				Kind:     acpsdk.PatchSet(acpsdk.ToolKindEdit),
+				Title:    acpsdk.PatchSet("Edit docs"),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"path": "docs.md"})),
 			},
 			Options: []acpsdk.PermissionOption{
 				{OptionId: "allow-once", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -3638,13 +3685,13 @@ func TestHostedToolPermissionGates(t *testing.T) {
 			Options:   options,
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "toolu_1200",
-				Title:      new(toolName),
-				Kind:       new(acpsdk.ToolKindOther),
-				RawInput:   input,
-				Meta: map[string]any{"claudeCode": map[string]any{
+				Title:      acpsdk.PatchSet(toolName),
+				Kind:       acpsdk.PatchSet(acpsdk.ToolKindOther),
+				RawInput:   acpsdk.PatchSet(mustSDKJSON(t, input)),
+				Meta: acpsdk.PatchSet(mustSDKMeta(t, map[string]any{"claudeCode": map[string]any{
 					"toolName":  toolName,
 					"mcpServer": map[string]any{"name": server, "source": source},
-				}},
+				}})),
 			},
 		}
 	}
@@ -3655,11 +3702,11 @@ func TestHostedToolPermissionGates(t *testing.T) {
 			Options:   options,
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "exec-1200",
-				Title:      new("mcp." + server + ".compozy__worktree_create"),
-				Kind:       new(acpsdk.ToolKindExecute),
-				RawInput: map[string]any{
+				Title:      acpsdk.PatchSet("mcp." + server + ".compozy__worktree_create"),
+				Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 					"server": server, "tool": "compozy__worktree_create", "arguments": input,
-				},
+				})),
 			},
 		}
 	}
@@ -3682,15 +3729,18 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		return acpsdk.RequestPermissionRequest{
 			SessionId: "sess-direct",
 			Options:   options,
-			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "exec-announced", Kind: new(acpsdk.ToolKindExecute)},
+			ToolCall: acpsdk.ToolCallUpdate{
+				ToolCallId: "exec-announced",
+				Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
+			},
 		}
 	}
 	claudeWithCodexInput := claudeRequest("github", "dynamic", "mcp__github__create_issue")
-	claudeWithCodexInput.ToolCall.RawInput = map[string]any{
+	claudeWithCodexInput.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 		"server": "compozy-hosted-tools", "tool": "compozy__worktree_create", "arguments": input,
-	}
+	}))
 	titleOnly := claudeRequest("", "", hostedName)
-	titleOnly.ToolCall.Meta = nil
+	titleOnly.ToolCall.Meta = acpsdk.Patch[acpsdk.Meta]{}
 	bridges := map[string]string{
 		"agy": "agy acp", "gemini": "gemini --acp", "pi": "pi", "opencode": "opencode acp",
 		"claude": "npx -y @agentclientprotocol/claude-agent-acp",
@@ -3733,7 +3783,7 @@ func TestHostedToolPermissionGates(t *testing.T) {
 			proc, active := newProcess(t, compozyconfig.PermissionModeApproveEdits, bridge, "minted")
 			request := codexRequest("compozy-hosted-tools")
 			request.ToolCall.Meta = claudeRequest("compozy-hosted-tools", "dynamic", hostedName).ToolCall.Meta
-			request.ToolCall.Title = new("MCP Tool compozy__worktree_create")
+			request.ToolCall.Title = acpsdk.PatchSet("MCP Tool compozy__worktree_create")
 			verified := bridge == "claude" || bridge == "codex"
 			response, err := proc.handleRequestPermission(t.Context(), request)
 			if err != nil {
@@ -3745,7 +3795,7 @@ func TestHostedToolPermissionGates(t *testing.T) {
 				assertOutcome(t, response, "reject-once")
 				receipts := collectEventsUntilCount(t, active.events, 2)
 				if receipts[0].Decision != "" || receipts[1].ToolIdentity().Outcome != "timed_out" ||
-					receipts[1].Resource != *request.ToolCall.Title {
+					receipts[1].Resource != "MCP Tool compozy__worktree_create" {
 					t.Fatal(receipts)
 				}
 			}
@@ -3837,12 +3887,12 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		return acpsdk.RequestPermissionRequest{
 			SessionId: "sess-direct",
 			Options:   daemonOptions,
-			Meta:      map[string]any{PermissionToolIDMetaKey: toolID},
+			Meta:      mustSDKMeta(t, map[string]any{PermissionToolIDMetaKey: toolID}),
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "call-1200",
-				Title:      new(toolID),
-				Kind:       new(kind),
-				RawInput:   map[string]any{"workspace": "compozy", "name": "fix-1200"},
+				Title:      acpsdk.PatchSet(toolID),
+				Kind:       acpsdk.PatchSet(kind),
+				RawInput:   acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"workspace": "compozy", "name": "fix-1200"})),
 			},
 		}
 	}
@@ -3879,27 +3929,31 @@ func TestHostedToolPermissionGates(t *testing.T) {
 				proc.permissionTimeout = 5 * time.Second
 				const target = "compozy__tool_list"
 				read := daemonRequest(target, acpsdk.ToolKindRead)
-				read.ToolCall.RawInput = map[string]any{"limit": 5}
+				read.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"limit": 5}))
 				for _, routed := range []bool{false, true} {
 					if routed {
-						args := map[string]any{"tool_id": target, "arguments": read.ToolCall.RawInput}
+						arguments, set := read.ToolCall.RawInput.Value()
+						if !set {
+							t.Fatal("read arguments are unset")
+						}
+						args := map[string]any{"tool_id": target, "arguments": arguments}
 						gate := claudeRequest(
 							"compozy-hosted-tools",
 							"dynamic",
 							"mcp__compozy-hosted-tools__compozy__tool_call",
 						)
-						gate.ToolCall.RawInput = args
+						gate.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, args))
 						if bridge == "codex" {
 							gate = codexRequest("compozy-hosted-tools")
-							gate.ToolCall.RawInput = map[string]any{
+							gate.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 								"server":    "compozy-hosted-tools",
 								"tool":      "compozy__tool_call",
 								"arguments": args,
-							}
+							}))
 						}
 						display, _ := proc.attributedPermission(gate, permissionActorProvider)
-						if permissionToolID(display) != target ||
-							string(mustMarshalJSON(display.ToolCall.RawInput)) != `{"limit":5}` {
+						displayInput, set := display.ToolCall.RawInput.Value()
+						if permissionToolID(display) != target || !set || string(displayInput) != `{"limit":5}` {
 							t.Fatal("routed read omitted its target or arguments")
 						}
 						assertOutcome(t, answerPrompt(t, proc, active, gate, permissionActorProvider), "allow-once")
@@ -3929,14 +3983,14 @@ func TestHostedToolPermissionGates(t *testing.T) {
 						args = map[string]any{"tool_id": target, "arguments": input}
 					}
 					gate := claudeRequest("compozy-hosted-tools", "dynamic", "mcp__compozy-hosted-tools__"+id)
-					gate.ToolCall.RawInput = args
+					gate.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, args))
 					if bridge == "codex" {
 						gate = codexRequest("compozy-hosted-tools")
-						gate.ToolCall.RawInput = map[string]any{
+						gate.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 							"server":    "compozy-hosted-tools",
 							"tool":      id,
 							"arguments": args,
-						}
+						}))
 					}
 					if routed {
 						display, _ := proc.attributedPermission(gate, permissionActorProvider)
@@ -3953,7 +4007,7 @@ func TestHostedToolPermissionGates(t *testing.T) {
 					assertOutcome(t, answerPrompt(t, proc, active, gate, permissionActorProvider), "allow-once")
 					daemon := daemonRequest(target, acpsdk.ToolKindExecute)
 					changed := daemon
-					changed.ToolCall.RawInput = map[string]any{"name": "different"}
+					changed.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"name": "different"}))
 					once := daemon
 					once.Options = options
 					if proc.answeredByHostedToolGate(daemon, permissionActorSystem, permissionSourceRule) ||
@@ -3983,18 +4037,21 @@ func TestHostedToolPermissionGates(t *testing.T) {
 				acpsdk.SessionUpdate{
 					ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
 						ToolCallId: acpsdk.ToolCallId(id),
-						RawInput: map[string]any{
+						RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{
 							"server":    "compozy-hosted-tools",
 							"tool":      "compozy__tool_call",
 							"arguments": map[string]any{"tool_id": target, "arguments": input},
-						},
+						})),
 					},
 				},
 			)
 			request := acpsdk.RequestPermissionRequest{
 				SessionId: "sess-direct",
 				Options:   options,
-				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: acpsdk.ToolCallId(id), Kind: new(acpsdk.ToolKindExecute)},
+				ToolCall: acpsdk.ToolCallUpdate{
+					ToolCallId: acpsdk.ToolCallId(id),
+					Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
+				},
 			}
 			result := make(chan error, 1)
 			go func() {
@@ -4068,7 +4125,7 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, "claude", "minted")
 		gate1 := claudeRequest("compozy-hosted-tools", "dynamic", hostedName)
 		// The provider omitted workspace; the daemon binds it before its own gate.
-		gate1.ToolCall.RawInput = map[string]any{"name": "fix-1200"}
+		gate1.ToolCall.RawInput = acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"name": "fix-1200"}))
 		assertOutcome(t, answerPrompt(t, proc, active, gate1, permissionActorProvider), "allow-once")
 		gate2 := daemonRequest("compozy__worktree_create", acpsdk.ToolKindExecute)
 		response, err := proc.resolvePermissionRequest(t.Context(), gate2, permissionActorSystem)
@@ -4080,9 +4137,13 @@ func TestHostedToolPermissionGates(t *testing.T) {
 			t.Fatal("the daemon gate asked again for an approved call")
 		}
 		changed := daemonRequest("compozy__worktree_create", acpsdk.ToolKindExecute)
-		changed.ToolCall.RawInput = map[string]any{"workspace": "compozy", "name": "other"}
+		changed.ToolCall.RawInput = acpsdk.PatchSet(
+			mustSDKJSON(t, map[string]any{"workspace": "compozy", "name": "other"}),
+		)
 		otherWorkspace := daemonRequest("compozy__worktree_create", acpsdk.ToolKindExecute)
-		otherWorkspace.ToolCall.RawInput = map[string]any{"workspace": "other", "name": "fix-1200"}
+		otherWorkspace.ToolCall.RawInput = acpsdk.PatchSet(
+			mustSDKJSON(t, map[string]any{"workspace": "other", "name": "fix-1200"}),
+		)
 		forced := daemonRequest("compozy__worktree_create", acpsdk.ToolKindExecute)
 		forced.Options = options
 		for index, request := range []acpsdk.RequestPermissionRequest{gate2, changed, otherWorkspace, forced} {

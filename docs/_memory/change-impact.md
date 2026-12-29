@@ -1,3 +1,12 @@
+## ACP scheduling and schema 1.39.1 — 2026-12-28
+
+- **Native tools.** A queued `compozy__subagent_delegate` can return before child creation. The delegation ID remains stable. Terminal starts can wait under CPU pressure.
+- **Extension and configuration.** Hosted tools retain the same authorization, hooks and UDS service. The wrapper flag is optional. Existing load and idle settings apply.
+- **Isolation.** Recheck the parent, runtime generation, workspace, profile, worktree and permission ceiling at admission. Revoke each hosted binding separately.
+- **Data and public contracts.** No schema change to SQLite. Keep the same public HTTP, CLI and UDS shapes. Preserve final answers and legacy ACP usage.
+- **Web and documentation.** Compact session lists omit unused projections. No renderer change. Both site locales and the official skill describe scheduling and provider behavior.
+- **QA.** Cover hosted MCP, adapter startup, delegation, terminal limits, checkpoint recovery, worktrees, host pressure, ACP bursts and usage. See [ACP performance](../performance/acp-harness.md).
+
 ## Spec delivery through Swarm (spec `spec-cycle-on-swarm`) — 2026-12-28
 
 - **Delivery.** The spec conductor leads one Swarm. Each ready slice has a separate checkout. Reviewers share integration. Git trailers identify integrated slices after interruption.

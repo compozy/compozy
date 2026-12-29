@@ -249,7 +249,11 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			const budget = minimumExecYield / 2
-			manager, starter, _ := newTestManager(t, DefaultSettings(), WithAgentCommandPacing(1, budget, func() bool { return true }))
+			manager, starter, _ := newTestManager(
+				t,
+				DefaultSettings(),
+				WithAgentCommandPacing(1, budget, func() bool { return true }),
+			)
 			actor := testAgentActor()
 			start := time.Now()
 			for range 2 {

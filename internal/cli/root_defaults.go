@@ -142,7 +142,10 @@ func defaultDaemonFactory(
 ) func() (daemonRunner, error) {
 	return func() (daemonRunner, error) {
 		if homeOverride == "" {
-			return compozydaemon.New(compozydaemon.WithProcessLogger(), compozydaemon.WithHostedProxyClient(hostedProxyClient))
+			return compozydaemon.New(
+				compozydaemon.WithProcessLogger(),
+				compozydaemon.WithHostedProxyClient(hostedProxyClient),
+			)
 		}
 		var (
 			homePaths compozyconfig.HomePaths

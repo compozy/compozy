@@ -459,11 +459,8 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 				t.Fatalf("consent = %q, %v, want %q", consent, ok, test.wantConsent)
 			}
 			request := requester.lastRequest(t)
-			if request.ToolCall.Kind != nil {
-				t.Fatalf(
-					"workspace permission tool kind = %q, want nil to force the interactive path",
-					*request.ToolCall.Kind,
-				)
+			if !request.ToolCall.Kind.IsUnset() {
+				t.Fatal("workspace permission must omit the tool kind to require an interactive decision")
 			}
 			gotIDs := make([]acpsdk.PermissionOptionId, 0, len(request.Options))
 			for _, option := range request.Options {
@@ -534,12 +531,14 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 			t.Fatalf("RequestWorkspaceAccess() = %t, %v", allowed, err)
 		}
 		request := requester.requests[0]
-		if request.ToolCall.Title == nil || *request.ToolCall.Title != "Read profile p-target in workspace ws-target" {
-			t.Fatalf("prompt title = %v, want both target workspace and profile", request.ToolCall.Title)
+		if title, ok := request.ToolCall.Title.Value(); !ok || title != "Read profile p-target in workspace ws-target" {
+			t.Fatalf("prompt title = %q, want both target workspace and profile", title)
 		}
-		input, ok := request.ToolCall.RawInput.(map[string]any)
-		if !ok || input["target_profile"] != "p-target" || input["target_workspace_id"] != "ws-target" {
-			t.Fatalf("prompt input = %#v, want both target workspace and profile", request.ToolCall.RawInput)
+		raw, ok := request.ToolCall.RawInput.Value()
+		var input map[string]string
+		if !ok || json.Unmarshal(raw, &input) != nil || input["target_profile"] != "p-target" ||
+			input["target_workspace_id"] != "ws-target" {
+			t.Fatalf("prompt input = %s, want both target workspace and profile", raw)
 		}
 	})
 	t.Run("Should identify the workspace and profile covered by User read consent", func(t *testing.T) {
@@ -565,13 +564,14 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 			t.Fatalf("RequestWorkspaceAccess() = %t, %v", allowed, err)
 		}
 		request := requester.requests[0]
-		if request.ToolCall.Title == nil || *request.ToolCall.Title != "Read profile p-target in User scope" {
-			t.Fatalf("prompt title = %v, want both target workspace and profile", request.ToolCall.Title)
+		if title, ok := request.ToolCall.Title.Value(); !ok || title != "Read profile p-target in User scope" {
+			t.Fatalf("prompt title = %q, want both target workspace and profile", title)
 		}
-		input, ok := request.ToolCall.RawInput.(map[string]any)
-		if !ok || input["target_profile"] != "p-target" ||
+		raw, ok := request.ToolCall.RawInput.Value()
+		var input map[string]string
+		if !ok || json.Unmarshal(raw, &input) != nil || input["target_profile"] != "p-target" ||
 			input["target_workspace_id"] != workspaceaccess.UserSelector {
-			t.Fatalf("prompt input = %#v, want both target workspace and profile", request.ToolCall.RawInput)
+			t.Fatalf("prompt input = %s, want both target workspace and profile", raw)
 		}
 	})
 
@@ -731,13 +731,45 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 		if request.ToolCall.ToolCallId != "call-1" || request.SessionId != "sess-1" {
 			t.Fatalf("permission request = %#v, want hosted call context", request)
 		}
-		if got := request.Meta[acp.PermissionRequestIDMetaKey]; got != "call-1" {
+		if got := approvalMetaString(t, request.Meta, acp.PermissionRequestIDMetaKey); got != "call-1" {
 			t.Fatalf("permission request ID metadata = %#v, want call-1", got)
 		}
 		if got, want := len(request.Options), 4; got != want {
 			t.Fatalf("permission options = %#v, want %d options", request.Options, want)
 		}
 	})
+
+	t.Run(
+		"Should preserve large integers in the approval input after the caller reuses its buffer",
+		func(t *testing.T) {
+			t.Parallel()
+			requester := selectedPermissionRequester(toolApprovalAllowOnceID)
+			bridge := newToolApprovalBridge(
+				func() sessionPermissionRequester { return requester }, time.Second, nil, nil, nil,
+			)
+			call := toolApprovalTestCall(view.Descriptor.ID, "ws-1")
+			const input = `{"sequence":9007199254740993}`
+			call.Input = json.RawMessage(input)
+			if err := bridge.RequestToolApproval(t.Context(), toolspkg.Scope{}, &call, &view); err != nil {
+				t.Fatal(err)
+			}
+			clear(call.Input)
+			wire, err := json.Marshal(requester.lastRequest(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var request acp.RequestPermissionRequest
+			if err := json.Unmarshal(wire, &request); err != nil {
+				t.Fatal(err)
+			}
+			if err := request.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			if raw, ok := request.ToolCall.RawInput.Value(); !ok || string(raw) != input {
+				t.Fatalf("approval input = %s, want %s", raw, input)
+			}
+		},
+	)
 
 	t.Run("Should isolate repeated fallback approvals in one session", func(t *testing.T) {
 		t.Parallel()
@@ -750,7 +782,7 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 			_ string,
 			request acp.RequestPermissionRequest,
 		) (acp.RequestPermissionResponse, error) {
-			requestID, _ := request.Meta[acp.PermissionRequestIDMetaKey].(string)
+			requestID := approvalMetaString(t, request.Meta, acp.PermissionRequestIDMetaKey)
 			response := make(chan acp.RequestPermissionResponse, 1)
 			waitersMu.Lock()
 			waiters[requestID] = append(waiters[requestID], response)
@@ -799,8 +831,8 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 		}()
 		second := <-pending
 
-		firstID, _ := first.Meta[acp.PermissionRequestIDMetaKey].(string)
-		secondID, _ := second.Meta[acp.PermissionRequestIDMetaKey].(string)
+		firstID := approvalMetaString(t, first.Meta, acp.PermissionRequestIDMetaKey)
+		secondID := approvalMetaString(t, second.Meta, acp.PermissionRequestIDMetaKey)
 		if firstID == "" || secondID == "" || firstID == secondID {
 			t.Errorf("fallback permission request IDs = %q, %q, want distinct non-empty IDs", firstID, secondID)
 		}
@@ -952,7 +984,8 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 					t.Fatalf("permission requests = %d, want 1 despite durable allow", got)
 				}
 				request := requester.lastRequest(t)
-				if got := request.Meta[acp.PermissionToolIDMetaKey]; got != toolspkg.ToolIDTerminalExec.String() {
+				got := approvalMetaString(t, request.Meta, acp.PermissionToolIDMetaKey)
+				if got != toolspkg.ToolIDTerminalExec.String() {
 					t.Fatalf("permission tool id metadata = %#v, want %q", got, toolspkg.ToolIDTerminalExec)
 				}
 				if call.ApprovalLabel != "approved_once" {
@@ -1363,6 +1396,15 @@ func toolApprovalTestCall(toolID toolspkg.ToolID, workspaceID string) toolspkg.C
 	}
 }
 
+func approvalMetaString(t *testing.T, meta acpsdk.Meta, key string) string {
+	t.Helper()
+	var value string
+	if err := meta.Get(key, &value); err != nil {
+		t.Errorf("read permission metadata: %v", err)
+	}
+	return value
+}
+
 func selectedPermissionRequester(optionID acpsdk.PermissionOptionId) *recordingPermissionRequester {
 	return &recordingPermissionRequester{
 		response: acp.RequestPermissionResponse{
@@ -1725,7 +1767,8 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 				t.Fatal(err)
 			}
 			request := requester.lastRequest(t)
-			if applied.RequestID != request.Meta[acp.PermissionRequestIDMetaKey] || applied.CorrelationID != "call-a" ||
+			requestID := approvalMetaString(t, request.Meta, acp.PermissionRequestIDMetaKey)
+			if applied.RequestID != requestID || applied.CorrelationID != "call-a" ||
 				applied.RunID != "run-a" || applied.Approval != "approved_once" || applied.Source != "permission_response" ||
 				strings.Contains(approvalLog.String(), "sensitive-command-argument") {
 				t.Fatalf("approval application = %s", approvalLog.Bytes())
@@ -2049,7 +2092,15 @@ func TestHostedPermissionReceiptReopen(t *testing.T) {
 			call.ToolCallID, call.CorrelationID = tc.provider, tc.correlation
 			requester := permissionRequesterFunc(
 				func(_ context.Context, _ string, request acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
-					providerID, linked := request.Meta[acp.PermissionProviderToolCallIDMetaKey].(string)
+					_, linked := request.Meta[acp.PermissionProviderToolCallIDMetaKey]
+					var providerID string
+					if linked {
+						providerID = approvalMetaString(t, request.Meta, acp.PermissionProviderToolCallIDMetaKey)
+					}
+					title, ok := request.ToolCall.Title.Value()
+					if !ok {
+						t.Fatal("missing permission title")
+					}
 					if linked != (tc.provider != "") || providerID != tc.provider || request.ToolCall.ToolCallId == "" {
 						t.Fatalf("request attribution = %+v", request.Meta)
 					}
@@ -2063,7 +2114,7 @@ func TestHostedPermissionReceiptReopen(t *testing.T) {
 						Timestamp:  time.Now().UTC(),
 						ToolCallID: string(request.ToolCall.ToolCallId),
 						Action:     "session/request_permission",
-						Resource:   *request.ToolCall.Title,
+						Resource:   title,
 						Decision:   tc.decision,
 					}.
 						WithRequestID(string(request.ToolCall.ToolCallId)).

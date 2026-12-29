@@ -54,17 +54,17 @@ var (
 // until the operator answers, the context ends, or the session cannot answer.
 type ElicitationAsker func(ctx context.Context, question toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error)
 
-// wireElicitationCreateParams keeps the session id that the ACP SDK union
-// drops, so a clone or foreign session cannot reach the bound operator.
+// wireElicitationCreateParams keeps the session scope and provider fields.
+// Verify the bound session before a form can reach the operator.
 type wireElicitationCreateParams struct {
 	SessionID string `json:"sessionId"`
 	// ToolCallID names the provider tool that asks. The form of an MCP server
 	// has no tool call.
-	ToolCallID      string                           `json:"toolCallId"`
-	Mode            string                           `json:"mode"`
-	Message         string                           `json:"message"`
-	RequestedSchema acpsdk.UnstableElicitationSchema `json:"requestedSchema"`
-	Meta            map[string]any                   `json:"_meta,omitempty"`
+	ToolCallID      string                 `json:"toolCallId"`
+	Mode            string                 `json:"mode"`
+	Message         string                 `json:"message"`
+	RequestedSchema *wireElicitationSchema `json:"requestedSchema"`
+	Meta            map[string]any         `json:"_meta,omitempty"`
 }
 
 // elicitationQuestion binds one rendered question to the schema keys that
@@ -105,7 +105,10 @@ func (p *AgentProcess) handleCreateElicitation(
 	if strings.TrimSpace(request.Mode) != elicitationModeForm {
 		return p.refuseElicitation(ctx, questionTool, elicitationReasonUnsupportedMode, nil), nil
 	}
-	questions, dropped, err := elicitationQuestions(request.Message, request.RequestedSchema, request.Meta, nativeAgy)
+	if request.RequestedSchema == nil {
+		return nil, acpsdk.NewInvalidParams(map[string]any{EventTypeError: "a form requires requestedSchema"})
+	}
+	questions, dropped, err := elicitationQuestions(request.Message, *request.RequestedSchema, request.Meta, nativeAgy)
 	if err != nil {
 		return p.refuseElicitation(
 			ctx, questionTool, elicitationReasonUnsupportedForm, err,
@@ -141,8 +144,8 @@ func (p *AgentProcess) handleCreateElicitation(
 	if elicitationIsAsync(request.Meta) {
 		p.notifyAsyncElicitationResolved(ctx, asyncClarifyAnswerText(questions, answers), p.asyncElicitationResolved)
 	}
-	return acpsdk.UnstableCreateElicitationResponse{
-		Accept: &acpsdk.UnstableCreateElicitationAccept{Action: elicitationOutcomeAccept, Content: content},
+	return acpsdk.CreateElicitationResponse{
+		Accept: &acpsdk.CreateElicitationAccept{Action: elicitationOutcomeAccept, Content: content},
 	}, nil
 }
 
@@ -339,27 +342,32 @@ func elicitationIsUnanswered(reason string) bool {
 
 // elicitationRefusalMeta carries the host-side cause in the field ACP reserves
 // for it. A provider that does not read the field still receives the outcome.
-func elicitationRefusalMeta(reason string, cause error) map[string]any {
-	meta := map[string]any{elicitationReasonMetaKey: reason}
+func elicitationRefusalMeta(reason string, cause error) acpsdk.Meta {
+	var meta acpsdk.Meta
+	if err := meta.Set(elicitationReasonMetaKey, reason); err != nil {
+		return nil
+	}
 	if cause != nil {
-		meta["error"] = cause.Error()
+		if err := meta.Set("error", cause.Error()); err != nil {
+			return meta
+		}
 	}
 	return meta
 }
 
 // elicitationOutcome builds the ACP response variant. A canceled request
 // context always answers cancel, whatever the caller decided.
-func (p *AgentProcess) elicitationOutcome(ctx context.Context, outcome string, meta map[string]any) any {
+func (p *AgentProcess) elicitationOutcome(ctx context.Context, outcome string, meta acpsdk.Meta) any {
 	if outcome == elicitationOutcomeCancel || ctx.Err() != nil {
-		return acpsdk.UnstableCreateElicitationResponse{
-			Cancel: &acpsdk.UnstableCreateElicitationCancel{
+		return acpsdk.CreateElicitationResponse{
+			Cancel: &acpsdk.CreateElicitationCancel{
 				Action: elicitationOutcomeCancel,
 				Meta:   meta,
 			},
 		}
 	}
-	return acpsdk.UnstableCreateElicitationResponse{
-		Decline: &acpsdk.UnstableCreateElicitationDecline{
+	return acpsdk.CreateElicitationResponse{
+		Decline: &acpsdk.CreateElicitationDecline{
 			Action: elicitationOutcomeDecline,
 			Meta:   meta,
 		},

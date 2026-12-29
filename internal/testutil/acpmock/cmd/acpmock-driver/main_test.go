@@ -38,6 +38,15 @@ func TestPromptResponseUsagePreservesExplicitZeroTotal(t *testing.T) {
 	if usage == nil || usage.TotalTokens != 0 {
 		t.Fatalf("promptResponseUsage().TotalTokens = %v, want explicit zero", usage)
 	}
+	if usage.InputTokens == nil || *usage.InputTokens != 10 || usage.OutputTokens == nil || *usage.OutputTokens != 2 ||
+		usage.CachedReadTokens != nil || usage.CachedWriteTokens != nil {
+		t.Fatalf("prompt usage = %+v, want the reported counts and no cache counts", usage)
+	}
+	usage = promptResponseUsage(acpmock.TurnFixture{Usage: &acpmock.TurnUsage{CacheReadTokens: new(0)}})
+	if usage.InputTokens == nil || *usage.InputTokens != 0 || usage.OutputTokens == nil || *usage.OutputTokens != 0 ||
+		usage.CachedReadTokens == nil || *usage.CachedReadTokens != 0 || usage.CachedWriteTokens != nil {
+		t.Fatalf("prompt usage = %+v, want explicit zero values and no cache write count", usage)
+	}
 }
 
 func TestExtractPromptTextPreservesAugmentedPromptDiagnostics(t *testing.T) {

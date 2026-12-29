@@ -994,38 +994,44 @@ func TestServiceCreate(t *testing.T) {
 		}
 	})
 
-	t.Run("Should cancel a queued checkout without removing a checkout and admit the next creation", func(t *testing.T) {
-		t.Parallel()
-		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
-		opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "Queued"}
-		synctest.Test(t, func(t *testing.T) {
+	t.Run(
+		"Should cancel a queued checkout without removing a checkout and admit the next creation",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "Queued"}
+			synctest.Test(t, func(t *testing.T) {
+				if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+					t.Fatal("checkout slots are busy")
+				}
+				defer f.service.checkoutSlots.Release(maxConcurrentCheckouts)
+				item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if err := f.service.CancelCreate(t.Context(), f.workspace.ID, item.ID); err != nil {
+					t.Fatal(err)
+				}
+				commands := invocationCommands(f.runner.invocations())
+				if !slices.Contains(commands, "update-ref -d refs/heads/queued created-head") ||
+					containsCommandPrefix(
+						commands,
+						"worktree add ",
+					) || strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
+					t.Fatalf("queued cancellation changed a checkout or kept its branch: %v", commands)
+				}
+			})
+			item, err := f.service.CreateReady(t.Context(), f.workspace.ID, opts)
+			if err != nil || item.State != StateReady {
+				t.Fatalf("creation after cancellation = %+v, %v", item, err)
+			}
 			if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
-				t.Fatal("checkout slots are busy")
+				t.Fatal("the completed checkout kept a slot")
 			}
-			defer f.service.checkoutSlots.Release(maxConcurrentCheckouts)
-			item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID, opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			synctest.Wait()
-			if err := f.service.CancelCreate(t.Context(), f.workspace.ID, item.ID); err != nil {
-				t.Fatal(err)
-			}
-			commands := invocationCommands(f.runner.invocations())
-			if !slices.Contains(commands, "update-ref -d refs/heads/queued created-head") ||
-				containsCommandPrefix(commands, "worktree add ") || strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
-				t.Fatalf("queued cancellation changed a checkout or kept its branch: %v", commands)
-			}
-		})
-		item, err := f.service.CreateReady(t.Context(), f.workspace.ID, opts)
-		if err != nil || item.State != StateReady {
-			t.Fatalf("creation after cancellation = %+v, %v", item, err)
-		}
-		if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
-			t.Fatal("the completed checkout kept a slot")
-		}
-		f.service.checkoutSlots.Release(maxConcurrentCheckouts)
-	})
+			f.service.checkoutSlots.Release(maxConcurrentCheckouts)
+		},
+	)
 
 	t.Run("Should preserve a destination that appeared while the checkout waited", func(t *testing.T) {
 		t.Parallel()

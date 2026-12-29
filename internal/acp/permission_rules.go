@@ -19,9 +19,10 @@ func (p permissionPolicy) ruleDecision(
 	request acpsdk.RequestPermissionRequest,
 	paths []string,
 ) (permissionDecision, bool) {
+	kind, _ := request.ToolCall.Kind.Value()
 	allowed := false
 	for _, rule := range p.rules {
-		if rule.Kind != "" && (request.ToolCall.Kind == nil || string(*request.ToolCall.Kind) != rule.Kind) {
+		if rule.Kind != "" && string(kind) != rule.Kind {
 			continue
 		}
 		if rule.Path != "" && !p.rulePathsMatch(rule, paths) {
@@ -104,13 +105,15 @@ func (p *AgentProcess) automaticPermissionOutcome(requestID string, request acps
 	}
 	raw := buildPermissionEventRaw(requestID, applied, request)
 	if source == permissionSourceRule {
+		locations, _ := request.ToolCall.Locations.Value()
+		kind, _ := request.ToolCall.Kind.Value()
 		paths, err := p.permissions.resolveRequestPathList(
-			request.ToolCall.Locations,
-			p.permissions.nativeAgyFilePermission(request.ToolCall.Kind),
+			locations,
+			p.permissions.nativeAgyFilePermission(request.ToolCall.Kind.Ptr()),
 		)
 		if err == nil {
 			for index, rule := range p.permissions.rules {
-				if rule.Kind != "" && (request.ToolCall.Kind == nil || string(*request.ToolCall.Kind) != rule.Kind) {
+				if rule.Kind != "" && string(kind) != rule.Kind {
 					continue
 				}
 				if rule.Path != "" && !p.permissions.rulePathsMatch(rule, paths) {
@@ -119,16 +122,20 @@ func (p *AgentProcess) automaticPermissionOutcome(requestID string, request acps
 				if (rule.Decision == permissionRuleDecisionDeny) != (decision == decisionRejectOnce) {
 					continue
 				}
-				var payload map[string]any
+				var payload map[string]json.RawMessage
 				if json.Unmarshal(raw, &payload) != nil {
 					break
 				}
-				payload["permission_rule"] = map[string]any{
+				encodedRule, err := json.Marshal(map[string]any{
 					"index":    index,
 					"kind":     rule.Kind,
 					"path":     rule.Path,
 					"decision": rule.Decision,
+				})
+				if err != nil {
+					break
 				}
+				payload["permission_rule"] = encodedRule
 				if encoded, err := json.Marshal(payload); err == nil {
 					raw = encoded
 				}

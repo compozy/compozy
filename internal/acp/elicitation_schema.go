@@ -11,6 +11,17 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+// wireElicitationSchema preserves provider-specific field definitions.
+// Render each field separately so an unsupported optional field cannot
+// invalidate the other questions in a form.
+type wireElicitationSchema struct {
+	Description *string                      `json:"description,omitempty"`
+	Properties  map[string]any               `json:"properties"`
+	Required    []string                     `json:"required,omitempty"`
+	Title       *string                      `json:"title,omitempty"`
+	Type        acpsdk.ElicitationSchemaType `json:"type,omitempty"`
+}
+
 // elicitationQuestions renders a provider form as operator questions. String,
 // boolean and select fields are representable: oneOf and enum selects answer
 // with one choice, items.anyOf selects answer with a set. A form without fields
@@ -19,10 +30,22 @@ import (
 // is not, because the provider refuses an answer without that field.
 func elicitationQuestions(
 	message string,
-	schema acpsdk.UnstableElicitationSchema,
+	schema wireElicitationSchema,
 	requestMeta map[string]any,
 	nativeAgy bool,
 ) ([]elicitationQuestion, []string, error) {
+	if schema.Type != "" && schema.Type != acpsdk.ElicitationSchemaTypeObject {
+		return nil, nil, fmt.Errorf("%w: the form schema must describe an object", ErrElicitationUnsupported)
+	}
+	for _, key := range schema.Required {
+		if _, exists := schema.Properties[key]; !exists {
+			return nil, nil, fmt.Errorf(
+				"%w: the form has no definition for required field %q",
+				ErrElicitationUnsupported,
+				key,
+			)
+		}
+	}
 	if len(schema.Properties) == 0 {
 		question, err := elicitationApprovalQuestion(message)
 		if err != nil {
@@ -221,11 +244,11 @@ func elicitationIsCodexForm(requestMeta map[string]any, properties map[string]an
 func elicitationContent(
 	questions []elicitationQuestion,
 	answers []toolspkg.ClarifyAnswer,
-) (map[string]any, error) {
+) (map[string]acpsdk.ElicitationContentValue, error) {
 	if len(questions) != len(answers) {
 		return nil, errors.New("answer count does not match question count")
 	}
-	content := make(map[string]any, len(answers))
+	content := make(map[string]acpsdk.ElicitationContentValue, len(answers))
 	for index, question := range questions {
 		// The count check above proves the index is in range; the analyzer
 		// cannot carry that proof across the two slices.
@@ -242,7 +265,7 @@ func elicitationContent(
 
 // addElicitationAnswer maps one normalized answer into the provider content map.
 func addElicitationAnswer(
-	content map[string]any,
+	content map[string]acpsdk.ElicitationContentValue,
 	question elicitationQuestion,
 	answer toolspkg.ClarifyAnswer,
 ) error {
@@ -258,7 +281,7 @@ func addElicitationAnswer(
 		}
 		content[question.key] = question.choiceValue(*answer.Choice)
 		if note := strings.TrimSpace(answer.Text); note != "" && question.customKey != "" {
-			content[question.customKey] = note
+			content[question.customKey] = acpsdk.NewElicitationContentValueString(note)
 		}
 		return nil
 	}
@@ -276,17 +299,17 @@ func addElicitationAnswer(
 	if question.customKey != "" {
 		key = question.customKey
 		if question.noneOptionIndex >= 0 && question.noneOptionIndex < len(question.values) {
-			content[question.key] = question.values[question.noneOptionIndex]
+			content[question.key] = acpsdk.NewElicitationContentValueString(question.values[question.noneOptionIndex])
 		}
 	}
-	content[key] = text
+	content[key] = acpsdk.NewElicitationContentValueString(text)
 	return nil
 }
 
 // addElicitationChoiceSet writes a multiple answer as the marked provider consts,
 // in the provider's declared order, plus the optional custom companion.
 func addElicitationChoiceSet(
-	content map[string]any,
+	content map[string]acpsdk.ElicitationContentValue,
 	question elicitationQuestion,
 	answer toolspkg.ClarifyAnswer,
 ) error {
@@ -297,7 +320,7 @@ func addElicitationChoiceSet(
 		if question.customKey == "" || question.question.ChoicesOnly {
 			return fmt.Errorf("question %q only accepts listed choices", question.key)
 		}
-		content[question.customKey] = text
+		content[question.customKey] = acpsdk.NewElicitationContentValueString(text)
 	}
 	indices := append([]int(nil), answer.ChoiceIndices...)
 	slices.Sort(indices)
@@ -308,7 +331,7 @@ func addElicitationChoiceSet(
 		}
 		selected = append(selected, question.values[selectedIndex])
 	}
-	content[question.key] = selected
+	content[question.key] = acpsdk.NewElicitationContentValueStringArray(selected...)
 	return nil
 }
 

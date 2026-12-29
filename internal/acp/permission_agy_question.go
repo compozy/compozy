@@ -62,8 +62,8 @@ func (p *AgentProcess) answerAgyInteractionQuestion(
 // choice indexes match the provider's option order.
 func agyInteractionClarifyQuestion(request acpsdk.RequestPermissionRequest) toolspkg.ClarifyQuestion {
 	prompt := agyInteractionFallbackPrompt
-	if request.ToolCall.Title != nil && strings.TrimSpace(*request.ToolCall.Title) != "" {
-		prompt = strings.TrimSpace(*request.ToolCall.Title)
+	if title := toolCallTitle(request.ToolCall); title != "" {
+		prompt = title
 	}
 	choices := make([]string, 0, len(request.Options))
 	for _, option := range request.Options {

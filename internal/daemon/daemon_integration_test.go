@@ -2942,6 +2942,13 @@ func (daemonSessionStopACPAgent) CloseSession(
 	return acpsdk.CloseSessionResponse{}, nil
 }
 
+func (daemonSessionStopACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
+}
+
 func (daemonSessionStopACPAgent) ListSessions(
 	context.Context,
 	acpsdk.ListSessionsRequest,

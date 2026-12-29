@@ -128,7 +128,7 @@ type wireAuthMethodDescriptor struct {
 // of durable Caps snapshots.
 type wireInitializeAuthResponse struct {
 	AgentInfo         *acpsdk.Implementation     `json:"agentInfo,omitempty"`
-	Meta              map[string]any             `json:"_meta,omitempty"`
+	Meta              acpsdk.Meta                `json:"_meta,omitempty"`
 	AgentCapabilities acpsdk.AgentCapabilities   `json:"agentCapabilities"`
 	AuthMethods       []wireAuthMethodDescriptor `json:"authMethods"`
 }
@@ -301,7 +301,7 @@ func sendAuthenticate(
 		proc.conn,
 		ctx,
 		acpsdk.AgentMethodAuthenticate,
-		acpsdk.AuthenticateRequest{MethodId: methodID},
+		acpsdk.AuthenticateRequest{MethodId: acpsdk.AuthMethodId(methodID)},
 	)
 	if err != nil {
 		return WrapFailure(

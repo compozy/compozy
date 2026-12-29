@@ -22,9 +22,7 @@ type ForkSessionResult struct {
 	Updates []acpsdk.SessionNotification
 }
 
-// wireForkSessionRequest mirrors acpsdk.UnstableForkSessionRequest with the
-// stable McpServer shape the rest of the driver already builds; both encode to
-// the same JSON. mcpServers is always sent, matching session/new and load.
+// Fork must send an empty mcpServers list even when the SDK omits it.
 type wireForkSessionRequest struct {
 	Cwd        string             `json:"cwd"`
 	McpServers []acpsdk.McpServer `json:"mcpServers"`

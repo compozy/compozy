@@ -101,6 +101,16 @@ Um login válido não garante que o seletor integrado de modelos do adaptador do
 
 `auth_acp_method` exige `harness = "acp"` e `auth_mode = "native_cli"`. Quando você muda um provider integrado para `pi_acp`, um método vazio ou omitido deixa de herdar o método ACP integrado. O sistema ainda rejeita um método explícito não vazio com `pi_acp`. A troca de adaptador mantém a responsabilidade pela autenticação.
 
+### Ferramentas hospedadas em sessões locais do Codex e do Claude
+
+Quando o adapter ACP local anuncia suporte a HTTP, o daemon pode servir as ferramentas diretamente por loopback.
+Isso elimina um processo auxiliar por sessão compatível. Cada sessão tem um endpoint e um token bearer próprios.
+O daemon verifica as permissões das ferramentas e o acesso ao workspace em cada chamada.
+Se o catálogo de ferramentas mudar, a sessão atualiza a lista no próximo turno.
+
+Defina `session_mcp_transport = "stdio"` para manter o processo auxiliar.
+Sessões remotas e adapters com proxy HTTP configurado mantêm o transporte do provider.
+
 ### Como configurar e consultar o login nativo
 
 `auth_login_command` é um campo de configuração que só pode ser gravado. Defina-o em `config.toml`, pela CLI do operador ou pela ferramenta nativa `compozy__config_set`. Veja o exemplo abaixo.

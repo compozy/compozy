@@ -8,6 +8,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -70,7 +71,7 @@ func assertTerminalOutputWindow(t *testing.T) {
 
 	proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
 	beginACPTestRun(t, proc, "turn-output-window")
-	run := func(payload string, limit *int) acpsdk.TerminalOutputResponse {
+	run := func(payload string, limit *uint64) acpsdk.TerminalOutputResponse {
 		create, err := proc.handleCreateTerminal(t.Context(), acpsdk.CreateTerminalRequest{
 			SessionId:       "sess-direct",
 			Command:         "printf",
@@ -114,11 +115,15 @@ func assertTerminalOutputWindow(t *testing.T) {
 		)
 	}
 
-	configured := run("a€b", new(3))
+	configured := run("a€b", new(uint64(3)))
 	if configured.Output != "b" || !configured.Truncated {
 		t.Fatalf("configured TerminalOutput = %#v, want UTF-8-safe truncated b", configured)
 	}
-	zero := run("output", new(0))
+	maximum := run("output", new(uint64(math.MaxUint64)))
+	if maximum.Output != "output" || maximum.Truncated {
+		t.Fatalf("maximum-limit TerminalOutput = %#v, want complete output", maximum)
+	}
+	zero := run("output", new(uint64(0)))
 	if zero.Output != "" || !zero.Truncated {
 		t.Fatalf("zero-limit TerminalOutput = %#v, want empty truncated output", zero)
 	}

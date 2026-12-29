@@ -10,15 +10,14 @@ import (
 const (
 	promptCacheControlKey       = "cache_control"
 	promptCacheTypeKey          = "type"
-	promptCacheTTLKey           = "ttl"
 	promptCacheTypeEphemeral    = "ephemeral"
 	promptCacheLongTTL          = "1h"
 	promptCacheAnthropicRuntime = "anthropic"
 )
 
 type promptCacheControl struct {
-	Type string
-	TTL  string
+	Type string `json:"type"`
+	TTL  string `json:"ttl,omitempty"`
 }
 
 func promptCacheControlForStartOpts(opts StartOpts) *promptCacheControl {
@@ -40,21 +39,17 @@ func promptCacheControlForStartOpts(opts StartOpts) *promptCacheControl {
 	return &control
 }
 
-func textBlockWithPromptCacheControl(text string, control *promptCacheControl) acpsdk.ContentBlock {
+func textBlockWithPromptCacheControl(text string, control *promptCacheControl) (acpsdk.ContentBlock, error) {
 	block := acpsdk.TextBlock(text)
 	if control == nil || block.Text == nil {
-		return block
+		return block, nil
 	}
-	cacheControl := map[string]any{
-		promptCacheTypeKey: control.Type,
+	cache := *control
+	cache.TTL = strings.TrimSpace(cache.TTL)
+	if err := block.Text.Meta.Set(promptCacheControlKey, cache); err != nil {
+		return acpsdk.ContentBlock{}, err
 	}
-	if strings.TrimSpace(control.TTL) != "" {
-		cacheControl[promptCacheTTLKey] = strings.TrimSpace(control.TTL)
-	}
-	block.Text.Meta = map[string]any{
-		promptCacheControlKey: cacheControl,
-	}
-	return block
+	return block, nil
 }
 
 func promptCacheLongTTLEndpoint(rawURL string) bool {

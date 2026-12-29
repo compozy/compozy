@@ -187,11 +187,11 @@ func (p *AgentProcess) nextPromptText(
 	p.systemPromptMu.Lock()
 	defer p.systemPromptMu.Unlock()
 
-	systemPrompt, manifest := p.startupPromptForRequest(req)
-	systemPrompt = strings.TrimSpace(systemPrompt)
 	if p.systemPromptSent || strings.TrimSpace(p.systemPrompt) == "" {
 		return userMessage, false, "", StartupManifest{}
 	}
+	systemPrompt, manifest := p.startupPromptForRequest(req)
+	systemPrompt = strings.TrimSpace(systemPrompt)
 	if len(manifest.Spans) == 0 && systemPrompt != "" {
 		manifest = OpaqueStartupManifest(systemPrompt, false)
 	}

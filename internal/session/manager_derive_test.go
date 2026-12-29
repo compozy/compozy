@@ -4011,9 +4011,9 @@ func TestForkNativeSeed(t *testing.T) {
 			{
 				// codex-acp keeps the clone's writer in the forking process until it exits.
 				name: "clone held by the forking process",
-				loadErr: &acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: map[string]any{
+				loadErr: acpsdk.NewInternalError(map[string]string{
 					"details": "thread 01a0eabe already has an active writer",
-				}},
+				}),
 				wantError: "session/load: internal error",
 			},
 			{

@@ -1,9 +1,10 @@
 package acp
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
+
+	acpsdk "github.com/coder/acp-go-sdk"
 )
 
 const (
@@ -66,26 +67,36 @@ func (m PromptMeta) IsZero() bool {
 }
 
 // ToMap converts normalized prompt metadata to the ACP SDK extensibility map.
-func (m PromptMeta) ToMap() (map[string]any, error) {
-	normalized := m.Normalize()
-	if normalized.IsZero() {
-		return nil, nil
+func (m PromptMeta) ToMap() (acpsdk.Meta, error) {
+	return m.Normalize().sdkMeta()
+}
+
+func (normalized PromptMeta) sdkMeta() (acpsdk.Meta, error) {
+	fields := make(map[string]any, 5)
+	if normalized.Origin != nil {
+		fields["origin"] = normalized.Origin.DisplayOrigin()
 	}
-	normalized.Origin = normalized.Origin.DisplayOrigin()
-	encoded, err := json.Marshal(normalized)
-	if err != nil {
-		return nil, fmt.Errorf("acp: encode prompt metadata: %w", err)
+	if normalized.TurnSource != "" {
+		fields["turn_source"] = normalized.TurnSource
 	}
-	var decoded map[string]any
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		return nil, fmt.Errorf("acp: decode prompt metadata map: %w", err)
+	if normalized.Synthetic != nil {
+		fields["synthetic"] = normalized.Synthetic
 	}
-	return decoded, nil
+	if normalized.Judge != nil {
+		fields["judge"] = normalized.Judge
+	}
+	if normalized.System != nil {
+		fields["system"] = normalized.System
+	}
+	return acpsdk.NewMeta(fields)
 }
 
 // Validate ensures the metadata shape is internally consistent.
 func (m PromptMeta) Validate() error {
-	normalized := m.Normalize()
+	return m.Normalize().validateNormalized()
+}
+
+func (normalized PromptMeta) validateNormalized() error {
 	if normalized.System != nil {
 		if err := normalized.System.Validate(); err != nil {
 			return err

@@ -10,7 +10,10 @@ import (
 // sent. The adapters name the tool call, mark the form as a Codex form, or pair
 // a select field with a custom-answer field. An MCP server's form has none.
 func elicitationIsQuestionTool(request wireElicitationCreateParams) bool {
-	properties := request.RequestedSchema.Properties
+	var properties map[string]any
+	if request.RequestedSchema != nil {
+		properties = request.RequestedSchema.Properties
+	}
 	if strings.TrimSpace(request.ToolCallID) != "" || elicitationIsCodexForm(request.Meta, properties) {
 		return true
 	}

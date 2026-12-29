@@ -2,7 +2,7 @@ package acp
 
 import (
 	"encoding/json"
-	"fmt"
+	"encoding/json/jsontext"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -15,10 +15,10 @@ func (p *AgentProcess) translateSessionUpdate(
 	rawUpdate json.RawMessage,
 	active *activePromptState,
 ) (AgentEvent, error) {
-	event, err := translateSessionUpdate(notification, rawUpdate, active.id())
-	if err != nil || (event.Type != EventTypeToolCall && event.Type != EventTypeToolResult) ||
+	event := translateSessionUpdate(notification, rawUpdate, active.id())
+	if (event.Type != EventTypeToolCall && event.Type != EventTypeToolResult) ||
 		!config.IsNativeAgyACPLaunch(p.Command, p.Args) {
-		return event, err
+		return event, nil
 	}
 	return normalizeAgyToolCall(event, active.agyToolProjection(event.ToolCallID))
 }
@@ -27,7 +27,7 @@ func translateSessionUpdate(
 	notification acpsdk.SessionNotification,
 	rawUpdate json.RawMessage,
 	turnID string,
-) (AgentEvent, error) {
+) AgentEvent {
 	event := AgentEvent{
 		SessionID: string(notification.SessionId),
 		TurnID:    turnID,
@@ -36,106 +36,101 @@ func translateSessionUpdate(
 		Raw: rawUpdate,
 	}
 
+	var meta acpsdk.Meta
+	update := &notification.Update
 	switch {
-	case notification.Update.UserMessageChunk != nil:
+	case update.UserMessageChunk != nil:
 		event.Type = EventTypeUserMessage
-		event.Text = extractContentText(notification.Update.UserMessageChunk.Content)
-	case notification.Update.AgentMessageChunk != nil:
+		event.Text = extractContentText(update.UserMessageChunk.Content)
+		meta = update.UserMessageChunk.Meta
+	case update.AgentMessageChunk != nil:
 		event.Type = EventTypeAgentMessage
-		event.Text = extractContentText(notification.Update.AgentMessageChunk.Content)
-		if notification.Update.AgentMessageChunk.Meta == nil {
-			return event, nil
-		}
-	case notification.Update.AgentThoughtChunk != nil:
+		event.Text = extractContentText(update.AgentMessageChunk.Content)
+		meta = update.AgentMessageChunk.Meta
+	case update.AgentThoughtChunk != nil:
 		event.Type = EventTypeThought
-		event.Text = extractContentText(notification.Update.AgentThoughtChunk.Content)
-		if notification.Update.AgentThoughtChunk.Meta == nil {
-			return event, nil
-		}
-	case notification.Update.ToolCall != nil:
-		toolCall := notification.Update.ToolCall
+		event.Text = extractContentText(update.AgentThoughtChunk.Content)
+		meta = update.AgentThoughtChunk.Meta
+	case update.ToolCall != nil:
+		call := update.ToolCall
 		event.Type = EventTypeToolCall
-		event.Title = toolCall.Title
-		event.ToolCallID = string(toolCall.ToolCallId)
-		if err := attachToolUpdatePayload(
-			&event,
-			toolCall.Title,
-			&toolCall.Kind,
-			toolCall.RawInput,
-			&toolCall.Status,
-		); err != nil {
-			return AgentEvent{}, err
+		event.Title = call.Title
+		event.ToolCallID = string(call.ToolCallId)
+		name := ""
+		if call.Name != nil {
+			name = *call.Name
 		}
-	case notification.Update.ToolCallUpdate != nil:
-		update := notification.Update.ToolCallUpdate
-		translateToolCallUpdate(&event, update)
-		title := ""
-		if update.Title != nil {
-			title = *update.Title
-		}
-		if err := attachToolUpdatePayload(&event, title, update.Kind, update.RawInput, update.Status); err != nil {
-			return AgentEvent{}, err
-		}
-	case notification.Update.Plan != nil:
+		attachToolUpdatePayload(&event, name, call.Kind, call.RawInput, call.Status)
+		meta = call.Meta
+	case update.ToolCallUpdate != nil:
+		translateToolCallUpdate(&event, update.ToolCallUpdate)
+		meta, _ = update.ToolCallUpdate.Meta.Value()
+	case update.Plan != nil:
 		event.Type = EventTypePlan
-	case notification.Update.AvailableCommandsUpdate != nil:
+		meta = update.Plan.Meta
+	case update.AvailableCommandsUpdate != nil:
 		event.Type = EventTypeAvailableCommands
 		event.Title = SystemEventTitleAvailableCommandsUpdate
-		event = event.WithAvailableCommands(availableCommandNames(
-			notification.Update.AvailableCommandsUpdate.AvailableCommands,
-		))
-	case notification.Update.CurrentModeUpdate != nil:
+		event = event.WithAvailableCommands(availableCommandNames(update.AvailableCommandsUpdate.AvailableCommands))
+		meta = update.AvailableCommandsUpdate.Meta
+	case update.CurrentModeUpdate != nil:
 		event.Type = EventTypeSystem
 		event.Title = sessionUpdateCurrentMode
-	case notification.Update.ConfigOptionUpdate != nil:
+		meta = update.CurrentModeUpdate.Meta
+	case update.ConfigOptionUpdate != nil:
 		event.Type = EventTypeSystem
 		event.Title = sessionUpdateConfigOption
+		meta = update.ConfigOptionUpdate.Meta
+	case update.SessionInfoUpdate != nil:
+		event.Type = EventTypeSystem
+		meta, _ = update.SessionInfoUpdate.Meta.Value()
+	case update.PlanUpdate != nil:
+		event.Type = EventTypeSystem
+		meta = update.PlanUpdate.Meta
+	case update.PlanRemoved != nil:
+		event.Type = EventTypeSystem
+		meta = update.PlanRemoved.Meta
 	default:
 		event.Type = EventTypeSystem
 	}
+	if raw := meta["claudeCode"]; len(raw) > 0 {
+		liftClaudeCodeMetadata(&event, raw)
+	}
+	return event
+}
 
-	liftClaudeCodeMetadata(&event)
-	return event, nil
+func translateToolCallUpdate(event *AgentEvent, patch *acpsdk.SessionToolCallUpdate) {
+	event.ToolCallID = string(patch.ToolCallId)
+	event.Title, _ = patch.Title.Value()
+	status, _ := patch.Status.Value()
+	event.Type = EventTypeToolCall
+	if status == acpsdk.ToolCallStatusCompleted || status == acpsdk.ToolCallStatusFailed {
+		event.Type = EventTypeToolResult
+	}
+	name, _ := patch.Name.Value()
+	kind, _ := patch.Kind.Value()
+	input, _ := patch.RawInput.Value()
+	attachToolUpdatePayload(event, name, kind, input, status)
 }
 
 func attachToolUpdatePayload(
 	event *AgentEvent,
-	title string,
-	kind *acpsdk.ToolKind,
-	rawInput any,
-	status *acpsdk.ToolCallStatus,
-) error {
-	toolKind := ""
-	if kind != nil {
-		toolKind = strings.TrimSpace(string(*kind))
-	}
-	var input json.RawMessage
-	if rawInput != nil {
-		encoded, err := json.Marshal(rawInput)
-		if err != nil {
-			return fmt.Errorf("acp: encode tool raw input: %w", err)
+	name string,
+	kind acpsdk.ToolKind,
+	input json.RawMessage,
+	status acpsdk.ToolCallStatus,
+) {
+	// Projection compares input digests. Normalize key order without rounding provider numbers.
+	if len(input) > 0 {
+		if ordered, err := jsontext.AppendFormat(nil, input, jsontext.ReorderRawObjects(true)); err == nil {
+			input = ordered
 		}
-		input = encoded
 	}
-	if status != nil {
-		*event = event.WithProviderToolMetadata(event.ParentToolCallID(), event.ProviderToolName(), string(*status))
+	if status != "" || name != "" {
+		*event = event.WithProviderToolMetadata(event.ParentToolCallID(), name, string(status))
 	}
-	failed := status != nil && *status == acpsdk.ToolCallStatusFailed
-	*event = event.WithTool(strings.TrimSpace(title), input, failed).WithToolKind(toolKind)
-	return nil
-}
-
-func translateToolCallUpdate(event *AgentEvent, update *acpsdk.SessionToolCallUpdate) {
-	event.ToolCallID = string(update.ToolCallId)
-	if update.Title != nil {
-		event.Title = *update.Title
-	}
-	if update.Status != nil &&
-		(*update.Status == acpsdk.ToolCallStatusCompleted || *update.Status == acpsdk.ToolCallStatusFailed) {
-		event.Type = EventTypeToolResult
-		return
-	}
-	event.Type = EventTypeToolCall
+	*event = event.WithTool(strings.TrimSpace(event.Title), input, status == acpsdk.ToolCallStatusFailed).
+		WithToolKind(string(kind))
 }
 
 func availableCommandNames(commands []acpsdk.AvailableCommand) []store.SessionAdvertisedCommand {
@@ -159,26 +154,25 @@ func availableCommandNames(commands []acpsdk.AvailableCommand) []store.SessionAd
 	return result
 }
 
-func liftClaudeCodeMetadata(event *AgentEvent) {
-	var envelope struct {
-		Meta struct {
-			ClaudeCode struct {
-				MCPServer       json.RawMessage `json:"mcpServer"`
-				ParentToolUseID string          `json:"parentToolUseId"`
-				ToolName        string          `json:"toolName"`
-				ToolResponse    json.RawMessage `json:"toolResponse"`
-			} `json:"claudeCode"`
-		} `json:"_meta"`
+func liftClaudeCodeMetadata(event *AgentEvent, rawMeta json.RawMessage) {
+	var meta struct {
+		MCPServer       json.RawMessage `json:"mcpServer"`
+		ParentToolUseID string          `json:"parentToolUseId"`
+		ToolName        string          `json:"toolName"`
+		ToolResponse    json.RawMessage `json:"toolResponse"`
 	}
-	if err := json.Unmarshal(event.Raw, &envelope); err != nil {
+	if err := json.Unmarshal(rawMeta, &meta); err != nil {
 		return
 	}
+	if meta.ToolName == "" {
+		meta.ToolName = event.ProviderToolName()
+	}
 	*event = event.WithProviderToolMetadata(
-		envelope.Meta.ClaudeCode.ParentToolUseID,
-		envelope.Meta.ClaudeCode.ToolName,
+		meta.ParentToolUseID,
+		meta.ToolName,
 		event.ToolStatus(),
 	)
-	if raw := envelope.Meta.ClaudeCode.MCPServer; len(raw) > 0 {
+	if raw := meta.MCPServer; len(raw) > 0 {
 		var server struct {
 			Name string `json:"name"`
 		}
@@ -191,7 +185,7 @@ func liftClaudeCodeMetadata(event *AgentEvent) {
 			event.payload = payload
 		}
 	}
-	if claudeToolResponseAsync(envelope.Meta.ClaudeCode.ToolResponse) {
+	if claudeToolResponseAsync(meta.ToolResponse) {
 		*event = event.WithProviderToolAsync()
 	}
 }

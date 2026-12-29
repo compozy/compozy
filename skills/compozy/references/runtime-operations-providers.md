@@ -10,6 +10,12 @@ The model payload's `reasoning_known` distinguishes confirmed options from suppo
 `reasoning_apply=none` prevents live effort negotiation; `acp_option` permits model-specific ACP
 updates. Neither source presence nor a reasoning-support flag alone confirms adjustable effort.
 
+Local Codex and Claude adapters that advertise HTTP can use the daemon's authenticated loopback endpoint.
+Check the hosted bind and tool list before you diagnose a missing helper process.
+The daemon checks permissions on every call and refreshes the adapter's catalog on the next turn after a change.
+Remote sessions and providers with HTTP proxies keep their configured transport.
+Never record the bearer token or launch nonce.
+
 On Windows, hosted Claude tools use the authenticated HTTP loopback bridge by default.
 An explicit `session_mcp_transport = "stdio"` keeps the stdio transport.
 For a direct Node adapter command, check the package entry point and the hosted bind result.

@@ -41,26 +41,17 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 		return err
 	}
 
-	loadRequest := acpsdk.LoadSessionRequest{
-		Cwd:        normalized.Cwd,
-		McpServers: process.sessionMCPServers(),
-		SessionId:  acpsdk.SessionId(normalized.ResumeSessionID),
-	}
-	d.logMCPServerShape(method, loadRequest.McpServers)
-	loadWireRequest := wireLoadSessionRequest{
-		Meta:           sessionSetupMeta(normalized),
-		Cwd:            loadRequest.Cwd,
-		McpServers:     loadRequest.McpServers,
-		AdditionalDirs: append([]string(nil), normalized.AdditionalDirs...),
-		SessionID:      loadRequest.SessionId,
-	}
-	var request any = loadWireRequest
+	sessionID := acpsdk.SessionId(normalized.ResumeSessionID)
+	setup := process.sessionSetupRequest(normalized, caps, method)
+	d.logMCPServerShape(method, setup.McpServers)
+	var request any = wireLoadSessionRequest{wireNewSessionRequest: setup, SessionID: sessionID}
 	if method == acpsdk.AgentMethodSessionResume {
-		request = wireResumeSessionRequest{Meta: loadWireRequest.Meta, Cwd: loadRequest.Cwd,
-			McpServers: loadRequest.McpServers, AdditionalDirectories: normalized.AdditionalDirs,
-			SessionID: loadRequest.SessionId}
+		request = wireResumeSessionRequest{
+			Meta: setup.Meta, Cwd: setup.Cwd, McpServers: setup.McpServers, SessionID: sessionID,
+			wireSessionSetupOptions: setup.wireSessionSetupOptions,
+		}
 	}
-	process.expectAdvertisedCommands(loadRequest.SessionId)
+	process.expectAdvertisedCommands(sessionID)
 	loadResponse, err := process.sendControlRequest[wireSessionSetupResponse](ctx,
 		method,
 		request,
@@ -84,22 +75,16 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 		return WrapAcceptedStart(process.SessionID, err)
 	}
 	process.setCaps(captureSessionSetupCaps(process.CapsSnapshot(), loadResponse))
-	return WrapAcceptedStart(process.SessionID, d.applySessionConfiguration(ctx, process, normalized))
+	return WrapAcceptedStart(
+		process.SessionID,
+		d.applySessionConfiguration(ctx, process, normalized, setup.ConfigOptions),
+	)
 }
 
 func (d *Driver) createSession(ctx context.Context, process *AgentProcess, normalized StartOpts) error {
 	stageStartedAt := time.Now()
-	newRequest := acpsdk.NewSessionRequest{
-		Cwd:        normalized.Cwd,
-		McpServers: process.sessionMCPServers(),
-	}
-	d.logMCPServerShape(string(acpsdk.AgentMethodSessionNew), newRequest.McpServers)
-	newWireRequest := wireNewSessionRequest{
-		Meta:           sessionSetupMeta(normalized),
-		Cwd:            newRequest.Cwd,
-		McpServers:     newRequest.McpServers,
-		AdditionalDirs: append([]string(nil), normalized.AdditionalDirs...),
-	}
+	newWireRequest := process.sessionSetupRequest(normalized, process.CapsSnapshot(), acpsdk.AgentMethodSessionNew)
+	d.logMCPServerShape(acpsdk.AgentMethodSessionNew, newWireRequest.McpServers)
 	newResponse, err := process.sendControlRequest[wireSessionSetupResponse](ctx,
 		acpsdk.AgentMethodSessionNew,
 		newWireRequest,
@@ -125,13 +110,17 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 		return WrapAcceptedStart(process.SessionID, err)
 	}
 	process.setCaps(captureSessionSetupCaps(process.CapsSnapshot(), newResponse))
-	return WrapAcceptedStart(process.SessionID, d.applySessionConfiguration(ctx, process, normalized))
+	return WrapAcceptedStart(
+		process.SessionID,
+		d.applySessionConfiguration(ctx, process, normalized, newWireRequest.ConfigOptions),
+	)
 }
 
 func (d *Driver) applySessionConfiguration(
 	ctx context.Context,
 	process *AgentProcess,
 	normalized StartOpts,
+	initial []acpsdk.InitialSessionConfigOption,
 ) error {
 	if normalized.Inspection {
 		return nil
@@ -163,7 +152,7 @@ func (d *Driver) applySessionConfiguration(
 	}
 
 	stageStartedAt = time.Now()
-	applied, err = d.applyStartupSessionModel(ctx, process, normalized)
+	applied, err = d.applyStartupSessionModel(ctx, process, normalized, initial)
 	startTraceFrom(ctx).stage("set_model", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
@@ -211,12 +200,27 @@ func (d *Driver) applySessionConfiguration(
 	return nil
 }
 
-func (d *Driver) applyStartupSessionModel(ctx context.Context, process *AgentProcess, opts StartOpts) (bool, error) {
-	if opts.ResumeSessionID != "" {
-		option, ok := ModelConfigOption(process.CapsSnapshot().ConfigOptions)
-		// The loaded current value is a provider observation even when its picker
-		// omits that exact model. Re-setting it can unnecessarily reject the pin.
-		if ok && strings.TrimSpace(option.CurrentValueID) == strings.TrimSpace(opts.PreferredModel) {
+func (d *Driver) applyStartupSessionModel(
+	ctx context.Context,
+	process *AgentProcess,
+	opts StartOpts,
+	initial []acpsdk.InitialSessionConfigOption,
+) (bool, error) {
+	if opts.PreferredModel == "" {
+		return false, nil
+	}
+	caps := process.CapsSnapshot()
+	option, ok := ModelConfigOption(caps.ConfigOptions)
+	if ok && strings.TrimSpace(option.CurrentValueID) == opts.PreferredModel {
+		// A restored value is authoritative even if the picker omits the pinned model.
+		if opts.ResumeSessionID != "" {
+			return false, nil
+		}
+		// Fresh sessions can confirm the initial selection through their setup response.
+		if len(initial) > 0 && initial[0].ValueId != nil && initial[0].ValueId.ConfigId == sessionConfigModelKey &&
+			option.ID == sessionConfigModelKey &&
+			!option.ReadOnly && countConfigOptionID(caps.ConfigOptions, option.ID) == 1 &&
+			configOptionAllowsValue(option, opts.PreferredModel) {
 			return false, nil
 		}
 	}

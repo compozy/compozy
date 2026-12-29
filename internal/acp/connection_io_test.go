@@ -1,11 +1,13 @@
 package acp
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -34,6 +36,10 @@ func (h *recordedInputHandle) send(t *testing.T, message string) {
 	}
 }
 
+type invalidAgentOutput int
+
+func (n invalidAgentOutput) Read([]byte) (int, error) { return int(n), nil }
+
 // Owner: the boundary between an agent and the ACP SDK. The SDK ends its connection at a line above
 // 10 MiB, and a session that loads its history meets the same line again.
 func TestAgentConnectionSurvivesAnOversizedMessage(t *testing.T) {
@@ -51,6 +57,41 @@ func TestAgentConnectionSurvivesAnOversizedMessage(t *testing.T) {
 		New(WithLogger(testDiscardLogger())).configureAgentConnection(proc, handle, nil)
 		return proc, handle
 	}
+
+	t.Run("Should preserve terminal errors and reject invalid read counts", func(t *testing.T) {
+		t.Parallel()
+		ready := make(chan struct{})
+		close(ready)
+		for _, tc := range []struct {
+			source io.Reader
+			want   error
+		}{
+			{invalidAgentOutput(-1), bufio.ErrBadReadCount},
+			{invalidAgentOutput(frameReadBytes + 1), bufio.ErrBadReadCount},
+			{iotest.ErrReader(bufio.ErrBufferFull), bufio.ErrBufferFull},
+		} {
+			reader := newAgentFrameReader(tc.source, io.Discard, ready, testDiscardLogger())
+			if line, err := reader.ReadACPFrame(); len(line) != 0 || !errors.Is(err, tc.want) {
+				t.Fatalf("invalid source returned %d bytes, %v, want %v", len(line), err, tc.want)
+			}
+		}
+	})
+
+	t.Run(
+		"Should lend complete frames after a dropped notification and return the final unterminated reply",
+		func(t *testing.T) {
+			t.Parallel()
+			ready := make(chan struct{})
+			close(ready)
+			drop := `{"method":"ignored","params":"` + strings.Repeat("x", maxConnectionFrameBytes) + `"}` + "\n"
+			want := `{"id":2,"result":"` + strings.Repeat("y", frameReadBytes+8) + `"}`
+			reader := newAgentFrameReader(strings.NewReader(drop+want), io.Discard, ready, testDiscardLogger())
+			frame, err := reader.ReadACPFrame()
+			if !errors.Is(err, io.EOF) || string(frame) != want || reader.frame != nil {
+				t.Fatalf("borrowed %d bytes, error %v, retained %d bytes", len(frame), err, len(reader.frame))
+			}
+		},
+	)
 
 	t.Run("Should preserve late identifiers and partial headers", func(t *testing.T) {
 		t.Parallel()

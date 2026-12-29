@@ -20,6 +20,7 @@ import (
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpwire"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -30,6 +31,24 @@ const (
 	testHelperCaptureKey  = "COMPOZY_TEST_ACP_CAPTURE_FILE"
 	testWrapperEnvKey     = "COMPOZY_TEST_ACP_WRAPPER"
 )
+
+func mustSDKMeta(t testing.TB, fields map[string]any) acpsdk.Meta {
+	t.Helper()
+	meta, err := acpsdk.NewMeta(fields)
+	if err != nil {
+		t.Fatalf("encode ACP metadata: %v", err)
+	}
+	return meta
+}
+
+func mustSDKJSON(t testing.TB, value any) json.RawMessage {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("encode ACP value: %v", err)
+	}
+	return data
+}
 
 func readPromptActivityReport(t *testing.T, reports <-chan PromptActivityReport) PromptActivityReport {
 	t.Helper()
@@ -494,6 +513,7 @@ func assertPermissionResult(t *testing.T, err error, wantOK bool) {
 
 type helperACPAgent struct {
 	conn                   *acpsdk.AgentSideConnection
+	ready                  chan struct{}
 	scenario               string
 	filePath               string
 	configOptionsMu        sync.Mutex
@@ -512,15 +532,24 @@ func (a *helperACPAgent) Initialize(
 	ctx context.Context,
 	_ acpsdk.InitializeRequest,
 ) (acpsdk.InitializeResponse, error) {
+	// The SDK can dispatch initialize before NewAgentSideConnection returns.
+	<-a.ready
 	if a.scenario == "stall_initialize" {
 		<-ctx.Done()
 		return acpsdk.InitializeResponse{}, ctx.Err()
 	}
-	var meta map[string]any
+	var meta acpsdk.Meta
 	if strings.HasPrefix(a.scenario, "steering_") {
-		meta = map[string]any{"steering": map[string]any{"supported": true}}
+		meta = acpsdk.Meta{"steering": json.RawMessage(`{"supported":true}`)}
 	}
 	var sessionCaps acpsdk.SessionCapabilities
+	if strings.HasPrefix(a.scenario, "setup_options_") {
+		sessionCaps.Options = &acpsdk.SessionOptionsCapabilities{}
+		sessionCaps.AdditionalDirectories = &acpsdk.SessionAdditionalDirectoriesCapabilities{}
+		if a.scenario == "setup_options_resume" {
+			sessionCaps.Resume = &acpsdk.SessionResumeCapabilities{}
+		}
+	}
 	if a.scenario == "fork_session" {
 		sessionCaps.Fork = &acpsdk.SessionForkCapabilities{}
 		sessionCaps.Resume = &acpsdk.SessionResumeCapabilities{}
@@ -535,7 +564,8 @@ func (a *helperACPAgent) Initialize(
 		Meta:            meta,
 		ProtocolVersion: acpsdk.ProtocolVersionNumber,
 		AgentCapabilities: acpsdk.AgentCapabilities{
-			LoadSession: a.scenario == "load_session" || a.scenario == "load_session_error" ||
+			LoadSession: a.scenario == "setup_options_load" ||
+				a.scenario == "load_session" || a.scenario == "load_session_error" ||
 				a.scenario == "load_mode_mapping" || a.scenario == "load_config_options" || a.scenario == "load_claude_models" ||
 				a.scenario == "load_claude_stale_models" || a.scenario == "load_model_current" ||
 				a.scenario == "fork_session" || a.scenario == "stall_load",
@@ -554,6 +584,13 @@ func (a *helperACPAgent) Initialize(
 
 func (a *helperACPAgent) Cancel(context.Context, acpsdk.CancelNotification) error {
 	return nil
+}
+
+func (*helperACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
 }
 
 func (a *helperACPAgent) CloseSession(
@@ -617,6 +654,9 @@ func (a *helperACPAgent) ResumeSession(
 	if params.SessionId != "sess-existing" {
 		return acpsdk.ResumeSessionResponse{}, fmt.Errorf("resume session id = %q", params.SessionId)
 	}
+	if a.scenario == "setup_options_resume" {
+		return acpsdk.ResumeSessionResponse{ConfigOptions: a.initialConfigOptions(params.ConfigOptions)}, nil
+	}
 	if a.scenario == "resume_session" {
 		return acpsdk.ResumeSessionResponse{Modes: &acpsdk.SessionModeState{
 			CurrentModeId: "loaded-mode", AvailableModes: []acpsdk.SessionMode{{Id: "loaded-mode", Name: "Loaded"}},
@@ -630,6 +670,11 @@ func (a *helperACPAgent) NewSession(
 	ctx context.Context,
 	params acpsdk.NewSessionRequest,
 ) (acpsdk.NewSessionResponse, error) {
+	if strings.HasPrefix(a.scenario, "setup_options_") {
+		return acpsdk.NewSessionResponse{
+			SessionId: "sess-new", ConfigOptions: a.initialConfigOptions(params.ConfigOptions),
+		}, nil
+	}
 	if a.scenario == "stall_new" {
 		<-ctx.Done()
 		return acpsdk.NewSessionResponse{}, ctx.Err()
@@ -858,6 +903,9 @@ func (a *helperACPAgent) LoadSession(
 	ctx context.Context,
 	params acpsdk.LoadSessionRequest,
 ) (acpsdk.LoadSessionResponse, error) {
+	if a.scenario == "setup_options_load" {
+		return acpsdk.LoadSessionResponse{ConfigOptions: a.initialConfigOptions(params.ConfigOptions)}, nil
+	}
 	if a.scenario == "stall_load" {
 		<-ctx.Done()
 		return acpsdk.LoadSessionResponse{}, ctx.Err()
@@ -968,11 +1016,12 @@ func (a *helperACPAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest
 				return acpsdk.PromptResponse{}, err
 			}
 		}
-		response := acpsdk.PromptResponse{StopReason: acpsdk.StopReasonEndTurn}
 		if a.filePath == "totals" {
-			response.Usage = &acpsdk.Usage{InputTokens: 190000, OutputTokens: 1000, TotalTokens: 191000}
+			return acpwire.PromptResponse(acpsdk.StopReasonEndTurn, acpsdk.Usage{
+				InputTokens: new(uint64(190000)), OutputTokens: new(uint64(1000)), TotalTokens: 191000,
+			})
 		}
-		return response, nil
+		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonEndTurn}, nil
 	case "crash_on_prompt":
 		os.Exit(23)
 	case "provider_auth_recovers", "provider_rate_limit_recovers":
@@ -987,13 +1036,9 @@ func (a *helperACPAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest
 		}
 		return acpsdk.PromptResponse{}, &acpsdk.RequestError{Code: code, Message: message}
 	case "prompt_request_error_with_reason":
-		return acpsdk.PromptResponse{}, &acpsdk.RequestError{
-			Code:    -32000,
-			Message: "Authentication required",
-			Data: map[string]any{
-				"reason_codes": []string{"mcp_auth_required"},
-			},
-		}
+		return acpsdk.PromptResponse{}, acpsdk.NewAuthRequired(map[string]any{
+			"reason_codes": []string{"mcp_auth_required"},
+		})
 	case "cooperative_cancel_question":
 		return a.promptWithCancelableQuestion(ctx, params.SessionId)
 	case "block_prompt_until_cancel", "cooperative_cancel_ignored", "concurrent_steering",
@@ -1191,10 +1236,8 @@ func (a *helperACPAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest
 			},
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "tool-1",
-				Title:      &title,
-				Locations: []acpsdk.ToolCallLocation{
-					{Path: locationPath},
-				},
+				Title:      acpsdk.PatchSet(title),
+				Locations:  acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: locationPath}}),
 			},
 		})
 		if err != nil {
@@ -1245,7 +1288,7 @@ func (a *helperACPAgent) promptWithCancelableQuestion(
 ) (acpsdk.PromptResponse, error) {
 	response, err := a.conn.RequestPermission(context.WithoutCancel(ctx), acpsdk.RequestPermissionRequest{
 		SessionId: sessionID,
-		ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "interaction_1", Title: new("Proceed?")},
+		ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "interaction_1", Title: acpsdk.PatchSet("Proceed?")},
 		Options: []acpsdk.PermissionOption{
 			{OptionId: "yes", Name: "Yes", Kind: acpsdk.PermissionOptionKindAllowOnce},
 		},
@@ -1413,6 +1456,26 @@ func (a *helperACPAgent) announceModelReasoning(ctx context.Context, sessionID a
 	}
 }
 
+func (a *helperACPAgent) initialConfigOptions(
+	initial []acpsdk.InitialSessionConfigOption,
+) []acpsdk.SessionConfigOption {
+	options := append(helperConfigOptions("new-model", "medium"),
+		helperBooleanConfigOption("thinking", "Thinking", true))
+	for _, entry := range initial {
+		if value := entry.ValueId; value != nil {
+			if a.scenario == "setup_options_ignore" && value.ConfigId == "model" {
+				continue
+			}
+			options = helperConfigOptionsWithCurrent(options, string(value.ConfigId), string(value.Value))
+		}
+		if value := entry.Boolean; value != nil && value.ConfigId == "thinking" {
+			options[len(options)-1].Boolean.CurrentValue = value.Value
+		}
+	}
+	a.setHelperConfigOptions(options)
+	return options
+}
+
 func (a *helperACPAgent) setHelperConfigOptions(options []acpsdk.SessionConfigOption) {
 	a.configOptionsMu.Lock()
 	defer a.configOptionsMu.Unlock()
@@ -1559,8 +1622,8 @@ func (a *helperACPAgent) HandleExtensionMethod(
 	if err := json.Unmarshal(params, &request); err != nil {
 		return nil, err
 	}
-	steering, ok := request.Meta["steering"].(map[string]any)
-	if !ok || steering["idleBehavior"] != "promptRequired" {
+	var steering map[string]string
+	if err := request.Meta.Get("steering", &steering); err != nil || steering["idleBehavior"] != "promptRequired" {
 		return nil, errors.New("steering must keep idle fallback host-owned")
 	}
 	switch a.scenario {

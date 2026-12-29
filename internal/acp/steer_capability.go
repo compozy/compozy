@@ -3,6 +3,7 @@ package acp
 import (
 	"slices"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providers"
 )
@@ -31,9 +32,14 @@ func steerCapabilityForStart(opts StartOpts) config.SteerCapability {
 	return ResolveSteerCapability(opts.ProviderName, nil, override)
 }
 
-func captureSteerCapability(meta map[string]any, fallback config.SteerCapability) config.SteerCapability {
-	steering, ok := meta["steering"].(map[string]any)
-	if ok && steering["supported"] == true {
+func captureSteerCapability(meta acpsdk.Meta, fallback config.SteerCapability) config.SteerCapability {
+	if len(meta["steering"]) == 0 {
+		return fallback
+	}
+	var steering struct {
+		Supported bool `json:"supported"`
+	}
+	if err := meta.Get("steering", &steering); err == nil && steering.Supported {
 		return config.SteerCapabilityExtension
 	}
 	return fallback
