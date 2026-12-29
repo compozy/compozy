@@ -1,11 +1,15 @@
 /** On a phone the map shows one computer. The owner steps through them here. */
+import * as m from "@compozy/i18n/messages/fleet";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronLeft, ChevronRight } from "@compozy/ui/icons";
 
-import { Button, StateGlyph } from "@compozy/ui";
+import { Button, StateGlyph, cn } from "@compozy/ui";
 
 import { ComputerIcon } from "../computers/computer-icon";
 import type { FleetSnapshot } from "../contract";
 import { stateCounts } from "../lib/selectors";
+import { troubleOf } from "./computer-trouble";
+import { PLATE } from "./plate";
 
 const ICON = 24;
 
@@ -16,20 +20,25 @@ export interface ComputerPagerProps {
 }
 
 export function ComputerPager({ snapshot, index, onChange }: ComputerPagerProps) {
+  const locale = useLocale();
   const { computers } = snapshot;
-  const computer = computers[index];
+  // A computer can leave while the pager stands on the last one.
+  const at = Math.min(index, computers.length - 1);
+  const computer = computers[at];
   if (!computer || computers.length < 2) return null;
-  const asks = stateCounts(snapshot, computer.id).needs_you;
-  const step = (by: number) => onChange((index + by + computers.length) % computers.length);
+  const asks = stateCounts(snapshot, computer.id).needs_you > 0;
+  const trouble = troubleOf(computer, locale);
+  const format = new Intl.NumberFormat(locale);
+  const step = (by: number) => onChange((at + by + computers.length) % computers.length);
   return (
     <nav
-      aria-label="Computers"
-      className="flex min-w-0 items-center rounded-lg bg-elevated p-1 shadow-[0_1px_4px_rgb(0_0_0/0.25)]"
+      aria-label={m.fleet_computers({}, { locale })}
+      className={cn(PLATE, "flex min-w-0 items-center p-1")}
       data-fv-chrome=""
       data-testid="fleet-computer-pager"
     >
       <Button
-        aria-label="Previous computer"
+        aria-label={m.fleet_previous_computer({}, { locale })}
         onClick={() => step(-1)}
         size="icon-lg"
         type="button"
@@ -38,15 +47,16 @@ export function ComputerPager({ snapshot, index, onChange }: ComputerPagerProps)
         <ChevronLeft aria-hidden="true" />
       </Button>
       <span aria-live="polite" className="flex w-44 min-w-0 items-center justify-center gap-2">
-        {asks > 0 ? <StateGlyph size="sm" state="attention" still /> : null}
+        {asks ? <StateGlyph size="sm" state="attention" still /> : null}
         <ComputerIcon device={computer.device} dim={computer.link !== "online"} size={ICON} />
         <span className="truncate text-body font-medium text-fg">{computer.name}</span>
+        {trouble ? <span className="sr-only">{trouble.status}</span> : null}
         <span className="shrink-0 text-meta text-muted-foreground tabular-nums">
-          {`${index + 1}/${computers.length}`}
+          {`${format.format(at + 1)}/${format.format(computers.length)}`}
         </span>
       </span>
       <Button
-        aria-label="Next computer"
+        aria-label={m.fleet_next_computer({}, { locale })}
         onClick={() => step(1)}
         size="icon-lg"
         type="button"

@@ -4,12 +4,15 @@
  */
 import { useEffect, useRef, type PointerEvent } from "react";
 
-import { computerById } from "../lib/selectors";
+import { cn } from "@compozy/ui";
+
 import { lightOf } from "../characters/light";
 import { ComputerIcon } from "../computers/computer-icon";
 import type { FleetSnapshot } from "../contract";
+import { computerById } from "../lib/selectors";
 import type { Camera } from "../stage/camera";
 import type { Scene } from "../stage/scene";
+import { PLATE } from "./plate";
 
 const BOX = { width: 172, height: 112 };
 /** World pixels that can leave the screen before the map appears. */
@@ -82,7 +85,7 @@ export function MiniMap({ camera, scene, snapshot }: MiniMapProps) {
   return (
     <div
       aria-hidden="true"
-      className="rounded-lg bg-elevated p-1.5 shadow-[0_1px_4px_rgb(0_0_0/0.25)]"
+      className={cn(PLATE, "p-1.5")}
       data-fv-chrome=""
       data-testid="fleet-mini-map"
       hidden
