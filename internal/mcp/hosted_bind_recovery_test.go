@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -89,13 +90,12 @@ func TestHostedToolsLossReportRetry(t *testing.T) {
 			service, request, first, second := newHostedHandoffFixture(t)
 			grace := service.toolsLossGrace
 			service.bindNonceTTL = 5 * grace
-			var prepared, attempts int
+			var prepared, attempts atomic.Int32
 			notices := make(chan string, 2)
 			service.toolsLost = func(_ context.Context, id string) (func(context.Context) error, error) {
-				prepared++
+				prepared.Add(1)
 				return func(context.Context) error {
-					attempts++
-					if attempts == 1 {
+					if attempts.Add(1) == 1 {
 						return errors.New("transcript writer unavailable")
 					}
 					notices <- id
@@ -109,25 +109,26 @@ func TestHostedToolsLossReportRetry(t *testing.T) {
 			}
 			time.Sleep(2 * grace)
 			synctest.Wait()
-			if attempts != 1 {
-				t.Fatalf("attempts before replacement = %d, want one", attempts)
+			if got := attempts.Load(); got != 1 {
+				t.Fatalf("attempts before replacement = %d, want one", got)
 			}
 
 			bindHostedHandoff(t, service, request, second)
 			time.Sleep(service.bindNonceTTL - time.Nanosecond)
 			synctest.Wait()
-			if attempts != 1 || len(notices) != 0 {
+			if got := attempts.Load(); got != 1 || len(notices) != 0 {
 				t.Fatalf("attempts during replacement = %d, notices = %d, want one prior attempt and no notice",
-					attempts, len(notices))
+					got, len(notices))
 			}
 
 			time.Sleep(2 * grace)
 			synctest.Wait()
-			if prepared != 2 || attempts != 2 || len(notices) != 1 || <-notices != request.SessionID {
+			gotPrepared, gotAttempts := prepared.Load(), attempts.Load()
+			if gotPrepared != 2 || gotAttempts != 2 || len(notices) != 1 || <-notices != request.SessionID {
 				t.Fatalf(
 					"reports = %d, attempts = %d, want one fresh report and attempt after expiry",
-					prepared,
-					attempts,
+					gotPrepared,
+					gotAttempts,
 				)
 			}
 		})
