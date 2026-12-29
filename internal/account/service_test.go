@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -159,6 +161,67 @@ func TestAccountSignIn(t *testing.T) {
 		}
 		for event := range events {
 			t.Errorf("unexpected event after expiry: %#v", event)
+		}
+	})
+
+	t.Run("Should retry poll and enrollment after the login request ends", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		var polls, enrollments int
+		failure := &cloudclient.Failure{Status: http.StatusServiceUnavailable, Code: "account_cloud_unreachable",
+			Reason: "private-cloud-detail", RetryAt: accountTestTime().Add(8 * time.Second)}
+		cloud := accountCloudStub{
+			start: func(provider string) (remoteproto.DeviceFlowResponse, error) {
+				return remoteproto.DeviceFlowResponse{DeviceCode: provider, Interval: 1, ExpiresIn: 30}, nil
+			},
+			poll: func(code string) (remoteproto.DeviceFlowTokenResponse, error) {
+				polls++
+				if polls == 1 {
+					return remoteproto.DeviceFlowTokenResponse{}, failure
+				}
+				return testAuthorized(code)
+			},
+			enroll: func(request remoteproto.DeviceEnrollRequest) (remoteproto.DeviceEnrollResponse, error) {
+				enrollments++
+				if enrollments == 1 {
+					return remoteproto.DeviceEnrollResponse{}, failure
+				}
+				return testEnroll(request)
+			},
+			profile: testProfile,
+		}
+		s, store, clock := newAccountTest(t, &cloud, &Installation{State: SignedOut}, WithLogger(logger))
+		events, stop := s.SubscribeSignIn()
+		defer stop()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attempt, err := s.StartLogin(ctx, "google")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+
+		advanceSignIn(t, clock)
+		blockAccountClock(t, clock, 2)
+		clock.Advance(7 * time.Second)
+		expectSignIn(t, events, SignInEvent{AttemptID: attempt.AttemptID, State: "authorized"})
+		blockAccountClock(t, clock, 2)
+		clock.Advance(5 * time.Second)
+		expectSignIn(t, events, SignInEvent{AttemptID: attempt.AttemptID, State: "signed_in"})
+		s.Close()
+		requireSignedIn(t, new(store.current()))
+		if polls != 2 || enrollments != 2 {
+			t.Fatalf("Cloud calls = %d polls and %d enrollments, want two of each", polls, enrollments)
+		}
+		output := logs.String()
+		if !strings.Contains(
+			output,
+			"stage=poll code=account_cloud_unreachable reason=cloud_retry_after retry_delay=7s",
+		) ||
+			!strings.Contains(output, "stage=enroll code=account_cloud_unreachable reason=temporary_cloud_failure retry_delay=5s") ||
+			strings.Contains(output, failure.Reason) {
+			t.Fatalf("unexpected sign-in retry diagnostics: %s", output)
 		}
 	})
 

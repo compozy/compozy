@@ -100,6 +100,8 @@ func (s *Service) beginPolling(
 	interval := max(time.Second, time.Duration(grant.Interval)*time.Second)
 	poll := s.clock.NewTimer(interval)
 	s.workers.Go(func() { s.pollLogin(a, poll, interval) })
+	s.logger.DebugContext(a.ctx, "Account sign-in polling started", "attempt_id", a.id,
+		"poll_interval", interval, "expires_at", a.expires)
 	return Login{AttemptID: a.id, VerificationURI: grant.VerificationURI,
 		VerificationURIComplete: grant.VerificationURIComplete, UserCode: grant.UserCode, ExpiresAt: a.expires}, nil
 }
@@ -163,13 +165,15 @@ func (s *Service) pollLogin(a *loginAttempt, poll clockwork.Timer, interval time
 		case code == "slow_down":
 			interval += 5 * time.Second
 			pause = interval
+			s.logger.DebugContext(a.ctx, "Account sign-in poll delayed", "attempt_id", a.id,
+				"code", code, "reason", "server_poll_interval", "retry_delay", pause)
 		case code == "authorization_pending":
 			pause = interval
 		case code == "expired_token":
 			s.finishAttempt(a, "expired", errExpired.Code)
 			return
 		case temporary(err):
-			pause = max(interval, cloudclient.RetryDelay(s.clock.Now(), err))
+			pause = s.loginRetryDelay(a, "poll", interval, err)
 		default:
 			s.finishAttempt(a, "failed", code)
 			return
@@ -188,6 +192,7 @@ func (s *Service) enrollLogin(a *loginAttempt, result remoteproto.DeviceFlowToke
 	a.newAccount = result.NewAccount
 	installationID := s.installation.InstallationID
 	s.mu.Unlock()
+	s.logger.DebugContext(a.ctx, "Account sign-in authorized", "attempt_id", a.id)
 	var replaced bool
 	for s.loginCurrent(a) {
 		err := s.enrollOnce(a, result, installationID, &replaced)
@@ -195,7 +200,7 @@ func (s *Service) enrollLogin(a *loginAttempt, result remoteproto.DeviceFlowToke
 			return
 		}
 		if temporary(err) {
-			if s.wait(a.ctx, max(5*time.Second, cloudclient.RetryDelay(s.clock.Now(), err))) {
+			if s.wait(a.ctx, s.loginRetryDelay(a, "enroll", 5*time.Second, err)) {
 				continue
 			}
 			return
@@ -203,6 +208,23 @@ func (s *Service) enrollLogin(a *loginAttempt, result remoteproto.DeviceFlowToke
 		s.finishAttempt(a, "failed", cloudclient.FailureCode(err))
 		return
 	}
+}
+
+func (s *Service) loginRetryDelay(a *loginAttempt, stage string, interval time.Duration, err error) time.Duration {
+	cloudDelay := cloudclient.RetryDelay(s.clock.Now(), err)
+	delay := max(interval, cloudDelay)
+	reason := "temporary_cloud_failure"
+	if cloudDelay > 0 {
+		reason = "cloud_retry_after"
+	}
+	// Log fixed codes. A Cloud response can include sensitive details in its body.
+	code := "account_cloud_unreachable"
+	if failure, ok := errors.AsType[*cloudclient.Failure](err); ok && failure.Status == http.StatusTooManyRequests {
+		code = "rate_limited"
+	}
+	s.logger.DebugContext(a.ctx, "Account sign-in will retry", "attempt_id", a.id,
+		"stage", stage, "code", code, "reason", reason, "retry_delay", delay)
+	return delay
 }
 
 func (s *Service) enrollOnce(

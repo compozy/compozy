@@ -15,7 +15,11 @@ qa_status: pending
      outage and verify it remains available. Restore the Cloud and select **Try again**. Confirm a
      fresh Google verification code opens in the browser and **Continue with GitHub** is available.
 2. Sign in with Google. Compare the activation page's code, computer name, and location against the challenge. Verify the shell opens and the protected read returns 200.
-3. Repeat on a headless host with `compozy account login --provider github --no-browser --news`. Use the printed URL and code, then verify the CLI reports the account and a local read succeeds.
+3. On headless Linux arm64 over SSH without an OS keyring, run `compozy account login --provider github --no-browser --news`.
+   - Open the printed URL on another computer. Check the code, then approve sign-in.
+   - Verify that the CLI reports the account, account status reports `signed_in`, and a local read succeeds.
+   - In a test lab, return a temporary failure with `Retry-After` during polling or enrollment. Verify that sign-in succeeds after the wait.
+   - With debug logs enabled, verify the retry shows the stage, error code, reason, and delay. Check for exposed credentials.
 4. Confirm the email preference, follow its unsubscribe link, and confirm it turns off. Open the first sign-in notice and check its linked revoke flow from a freshly authenticated browser.
 5. Delete the test account after confirming the email. Confirm the initiating installation is signed out, an enrolled second installation learns the deletion at refresh, and the local workspace data remains readable after signing in again.
 6. With a disposable home's clock more than 60 seconds ahead, start sign-in and complete provider

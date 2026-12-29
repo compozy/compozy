@@ -208,14 +208,26 @@ func TestCloudBackoff(t *testing.T) {
 	}
 }
 
-// Invariant: a limit on one group of endpoints leaves the other groups open. An unavailable cloud stops all groups.
+// Invariant: Cloud retries stay within their group, except for the shared outage wait across ordinary calls.
 func TestCloudBackoffGroups(t *testing.T) {
 	t.Parallel()
 	calls := []struct {
 		name string
 		send func(context.Context, *Client) error
 	}{
-		{"sign-in", func(ctx context.Context, c *Client) error { return c.CancelDeviceFlow(ctx, "grant") }},
+		{"sign-in start", func(ctx context.Context, c *Client) error {
+			_, err := c.StartDeviceFlow(ctx, remoteproto.DeviceFlowRequest{})
+			return err
+		}},
+		{"sign-in cancel", func(ctx context.Context, c *Client) error { return c.CancelDeviceFlow(ctx, "grant") }},
+		{"sign-in poll", func(ctx context.Context, c *Client) error {
+			_, err := c.PollDeviceFlow(ctx, "grant")
+			return err
+		}},
+		{"sign-in enroll", func(ctx context.Context, c *Client) error {
+			_, err := c.Enroll(ctx, "token", nil, remoteproto.DeviceEnrollRequest{})
+			return err
+		}},
 		{
 			"account",
 			func(ctx context.Context, c *Client) error { return c.RevokeDevice(ctx, Credentials{}, "dev_test") },
@@ -235,20 +247,32 @@ func TestCloudBackoffGroups(t *testing.T) {
 			return err
 		}},
 	}
-	everyCall := []string{"sign-in", "account", "computer", "control link", "hosted tunnel", "push"}
+	ordinaryCalls := []string{
+		"sign-in start",
+		"sign-in cancel",
+		"account",
+		"computer",
+		"control link",
+		"hosted tunnel",
+		"push",
+	}
+	continuationCalls := []string{"sign-in poll", "sign-in enroll"}
 	for _, tc := range []struct {
 		name, limited string
 		status        int
 		blocked       []string
 	}{
-		{"Should keep computers connected during a sign-in limit", "sign-in", http.StatusTooManyRequests,
-			[]string{"sign-in"}},
+		{"Should continue an issued grant during a grant creation limit", "sign-in start", http.StatusTooManyRequests,
+			[]string{"sign-in start", "sign-in cancel"}},
+		{"Should respect rate limiting within grant continuation", "sign-in poll", http.StatusTooManyRequests, continuationCalls},
+		{"Should respect service unavailability within grant continuation", "sign-in enroll", http.StatusServiceUnavailable,
+			continuationCalls},
 		{"Should limit the control link with the other computer calls", "computer", http.StatusTooManyRequests,
 			[]string{"computer", "control link"}},
 		{"Should limit only phone notifications", "push", http.StatusTooManyRequests, []string{"push"}},
 		{"Should stop only hosted tunnel calls when Cloudflare fails", "hosted tunnel", http.StatusServiceUnavailable,
 			[]string{"hosted tunnel"}},
-		{"Should stop every call while the cloud is unavailable", "account", http.StatusServiceUnavailable, everyCall},
+		{"Should continue an issued grant during an unrelated outage wait", "account", http.StatusServiceUnavailable, ordinaryCalls},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -261,7 +285,8 @@ func TestCloudBackoffGroups(t *testing.T) {
 			requests := 0
 			client.http.Transport = accountRoundTrip(func(*http.Request) (*http.Response, error) {
 				requests++
-				response := &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody}
+				response := &http.Response{StatusCode: http.StatusOK, Header: http.Header{},
+					Body: io.NopCloser(strings.NewReader("{}"))}
 				if limit {
 					response.StatusCode = tc.status
 					response.Header.Set("Retry-After", "3600")
@@ -285,6 +310,8 @@ func TestCloudBackoffGroups(t *testing.T) {
 					if RetryDelay(now, err) != time.Hour {
 						t.Errorf("%s call failed with %v, want the wait that the cloud asked for", call.name, err)
 					}
+				} else if slices.Contains(continuationCalls, call.name) && err != nil {
+					t.Errorf("%s reached the Cloud but failed: %v", call.name, err)
 				}
 			}
 			if !slices.Equal(blocked, tc.blocked) {
