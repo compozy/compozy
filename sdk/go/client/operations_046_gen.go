@@ -9,6 +9,55 @@ import (
 	"strings"
 )
 
+// RevertAgentSkillReview Decide a skill review as the operator (experimental)
+func (c *Client) RevertAgentSkillReview(ctx context.Context, params RevertAgentSkillReviewParams, body AgentSkillReviewDecisionRequest) (*AgentSkillReviewResponse, error) {
+	path := "/api/agent-skill-reviews/{id}/revert"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentSkillReviewResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RevokeAccountDeviceParams carries the path, query, and header parameters.
+type RevokeAccountDeviceParams struct {
+	ID string `url:"id"`
+}
+
+// RevokeAccountDevice Revoke a device on this account
+func (c *Client) RevokeAccountDevice(ctx context.Context, params RevokeAccountDeviceParams) error {
+	path := "/api/account/devices/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
+// RevokeAccountTokenParams carries the path, query, and header parameters.
+type RevokeAccountTokenParams struct {
+	ID string `url:"id"`
+}
+
+// RevokeAccountToken Revoke an account token
+func (c *Client) RevokeAccountToken(ctx context.Context, params RevokeAccountTokenParams) error {
+	path := "/api/account/tokens/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
+// RevokeAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
+type RevokeAgentHeartbeatAuthorityParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // RevokeAgentHeartbeatAuthority revoke check-in authority
 func (c *Client) RevokeAgentHeartbeatAuthority(ctx context.Context, params RevokeAgentHeartbeatAuthorityParams) error {
 	path := "/api/agents/{name}/heartbeat/authority/approve"
@@ -398,48 +447,4 @@ type SearchFileContentsParams struct {
 	Exclude       *[]string `url:"exclude"`
 	Profile       *string   `url:"profile"`
 	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// SearchFileContents Search project file contents
-func (c *Client) SearchFileContents(ctx context.Context, params SearchFileContentsParams) (*FileSearchResponse, error) {
-	path := "/api/workspaces/{workspace_id}/files/search"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.WorktreeID != nil {
-		query.Set("worktree_id", *params.WorktreeID)
-	}
-	query.Set("q", params.Q)
-	if params.Regex != nil {
-		query.Set("regex", strconv.FormatBool(*params.Regex))
-	}
-	if params.CaseSensitive != nil {
-		query.Set("case_sensitive", strconv.FormatBool(*params.CaseSensitive))
-	}
-	if params.WholeWord != nil {
-		query.Set("whole_word", strconv.FormatBool(*params.WholeWord))
-	}
-	if params.Include != nil {
-		for _, value := range *params.Include {
-			query.Add("include", value)
-		}
-	}
-	if params.Exclude != nil {
-		for _, value := range *params.Exclude {
-			query.Add("exclude", value)
-		}
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FileSearchResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

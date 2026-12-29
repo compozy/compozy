@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// HeartbeatPutRequest creates or replaces HEARTBEAT.md through the managed authoring service.
+type HeartbeatPutRequest struct {
+	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
+	WorkspaceID            string `json:"workspace_id,omitempty"`
+	AgentName              string `json:"agent_name"`
+	Body                   string `json:"body"`
+	ExpectedDigest         string `json:"expected_digest"`
+	IdempotencyKey         string `json:"idempotency_key,omitempty"`
+}
+
 // HeartbeatRevisionOperation describes one managed HEARTBEAT.md authoring mutation.
 type HeartbeatRevisionOperation string
 
@@ -213,6 +223,3 @@ type HookDecl struct {
 
 // HookEventFamily groups hook events into the documented taxonomy families.
 type HookEventFamily string
-
-// HookExecutorKind identifies the execution boundary for a hook.
-type HookExecutorKind string

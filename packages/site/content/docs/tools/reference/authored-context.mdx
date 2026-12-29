@@ -405,6 +405,28 @@ Change the due date, snooze or complete a follow-up with evidence. Only the oper
 - Inputs · `agent`, `clear_due`, `due_at`, `due_date_only`, `evidence`, **`follow_up_id`**, `instance_id`, `profile`, `snoozed_until`, `state`, `timezone`, `workspace`
 - CLI · `compozy tool info compozy__follow_up_update`
 
+## `compozy__operation_list`
+
+**List external actions**
+
+List external actions for an agent instance. Use state uncertain to find actions that need verification.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `instance_id`, `profile`, `state`, `workspace`
+- CLI · `compozy tool info compozy__operation_list`
+
+## `compozy__operation_resolve`
+
+**Resolve an external action**
+
+Confirm a sent action after a matching read from the same account. Ask the operator if no read proves the result.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · `agent`, `instance_id`, **`operation_id`**, `profile`, **`sent`**, `workspace`
+- CLI · `compozy tool info compozy__operation_resolve`
+
 ## `compozy__session_health`
 
 **Session Health**

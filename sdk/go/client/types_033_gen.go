@@ -4,6 +4,117 @@ package client
 
 import "time"
 
+// SessionState is a daemon API value.
+type SessionState string
+
+// SessionStatusResponse is a daemon API value.
+type SessionStatusResponse struct {
+	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
+	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
+	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`
+	LifecycleState      SessionState                     `json:"lifecycle_state,omitempty"`
+	Verified            *bool                            `json:"verified,omitempty"`
+	Escalated           *bool                            `json:"escalated,omitempty"`
+	Attention           string                           `json:"attention,omitempty"`
+	SessionID           string                           `json:"session_id"`
+	WorkspaceID         string                           `json:"workspace_id"`
+	AgentName           string                           `json:"agent_name"`
+	State               SessionHealthState               `json:"state"`
+	Badge               Badge                            `json:"badge"`
+	Health              SessionHealthStatus              `json:"health"`
+	ActivePrompt        bool                             `json:"active_prompt"`
+	Attachable          bool                             `json:"attachable"`
+	EligibleForWake     bool                             `json:"eligible_for_wake"`
+	IneligibilityReason SessionHealthIneligibilityReason `json:"ineligibility_reason,omitempty"`
+	WakeState           *HeartbeatWakeStatePayload       `json:"wake_state,omitempty"`
+	PendingInteractions []PendingInteractionPayload      `json:"pending_interactions"`
+	Lineage             *SessionLineagePayload           `json:"lineage,omitempty"`
+	Derivation          *SessionDerivationPayload        `json:"derivation,omitempty"`
+	StopReason          StopReason                       `json:"stop_reason,omitempty"`
+	StopDetail          string                           `json:"stop_detail,omitempty"`
+	Failure             *SessionFailurePayload           `json:"failure,omitempty"`
+	Runtime             *SessionRuntimePayload           `json:"runtime,omitempty"`
+	Supervision         *SupervisionState                `json:"supervision,omitempty"`
+	ComputerMove        *ComputerMovePayload             `json:"computer_move,omitempty"`
+	CreatedAt           *time.Time                       `json:"created_at,omitempty"`
+	UpdatedAt           time.Time                        `json:"updated_at"`
+}
+
+// SessionStopPayload is a daemon API value.
+type SessionStopPayload struct {
+	SessionID    string       `json:"session_id"`
+	Status       string       `json:"status"`
+	State        SessionState `json:"state"`
+	Verified     bool         `json:"verified"`
+	Escalated    bool         `json:"escalated"`
+	StopCause    string       `json:"stop_cause,omitempty"`
+	Phase        StopPhase    `json:"phase,omitempty"`
+	StoppedAfter string       `json:"stopped_after,omitempty"`
+	Attention    string       `json:"attention,omitempty"`
+}
+
+// SessionToolGrant is a daemon API value.
+type SessionToolGrant struct {
+	ID        string     `json:"id"`
+	Publisher string     `json:"publisher"`
+	Pattern   string     `json:"pattern"`
+	Source    string     `json:"source"`
+	CreatedAt time.Time  `json:"created_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
+// SessionToolGrantListResponse is a daemon API value.
+type SessionToolGrantListResponse struct {
+	Grants []SessionToolGrant `json:"grants"`
+}
+
+// SessionToolGrantResult is a daemon API value.
+type SessionToolGrantResult struct {
+	Applied bool   `json:"applied"`
+	GrantID string `json:"grant_id,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// SessionToolGrantRevocation is a daemon API value.
+type SessionToolGrantRevocation struct {
+	ID        string    `json:"id"`
+	RevokedAt time.Time `json:"revoked_at"`
+}
+
+// SessionTranscriptFences is a daemon API value.
+type SessionTranscriptFences struct {
+	Epoch       int64 `json:"epoch"`
+	Generation  int64 `json:"generation"`
+	MaxSequence int64 `json:"max_sequence"`
+}
+
+// SessionTranscriptResponse is a daemon API value.
+type SessionTranscriptResponse struct {
+	Entries            []Entry `json:"entries"`
+	Epoch              int64   `json:"epoch"`
+	Generation         int64   `json:"generation"`
+	MaxSequence        int64   `json:"max_sequence"`
+	HasOlder           bool    `json:"has_older"`
+	NextBeforeSequence int64   `json:"next_before_sequence,omitzero"`
+	Limit              int     `json:"limit"`
+}
+
+// SessionTurnInjectedPayload is a daemon API value.
+type SessionTurnInjectedPayload struct {
+	Estimate string                      `json:"estimate"`
+	Tokens   int64                       `json:"tokens"`
+	Sequence int64                       `json:"sequence"`
+	SentAt   time.Time                   `json:"sent_at"`
+	Spans    []SessionContextSpanPayload `json:"spans"`
+}
+
+// SessionUsageChangedPayload is a daemon API value.
+type SessionUsageChangedPayload struct {
+	Sequence int64  `json:"sequence"`
+	TurnID   string `json:"turn_id,omitempty"`
+	Kind     string `json:"kind"`
+}
+
 // SessionUsagePayload is a daemon API value.
 type SessionUsagePayload struct {
 	WorkTime         *SessionWorkTimePayload `json:"work_time,omitzero"`
@@ -131,7 +242,14 @@ type SettingsActionMetadataPayload struct {
 
 // SettingsAlwaysOnConfigPayload is a daemon API value.
 type SettingsAlwaysOnConfigPayload struct {
+	InspectionBuiltins    []string                    `json:"inspection_builtins"`
+	PushEnabled           bool                        `json:"push_enabled"`
+	ReminderDelays        []string                    `json:"reminder_delays"`
+	QuietHours            string                      `json:"quiet_hours"`
+	MonthlyUSDLimit       float64                     `json:"monthly_usd_limit"`
+	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
 	DeliveryCheck         bool                        `json:"delivery_check"`
+	RoutineSuggestions    bool                        `json:"routine_suggestions"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
 	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
@@ -150,7 +268,12 @@ type SettingsAlwaysOnConfigPayload struct {
 
 // SettingsAlwaysOnPatch is a daemon API value.
 type SettingsAlwaysOnPatch struct {
+	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
+	QuietHours            *string                      `json:"quiet_hours,omitempty"`
+	MonthlyUSDLimit       *float64                     `json:"monthly_usd_limit,omitempty"`
+	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
+	RoutineSuggestions    *bool                        `json:"routine_suggestions,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
 	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`
@@ -323,114 +446,3 @@ type SettingsCmdPaletteResponse struct {
 
 // SettingsCollectionName is a daemon API value.
 type SettingsCollectionName string
-
-// SettingsConfigPathsPayload is a daemon API value.
-type SettingsConfigPathsPayload struct {
-	HomeDir          string `json:"home_dir"`
-	GlobalConfig     string `json:"global_config"`
-	GlobalMCPSidecar string `json:"global_mcp_sidecar"`
-	LogFile          string `json:"log_file"`
-	DaemonInfo       string `json:"daemon_info"`
-}
-
-// SettingsDaemonPayload is a daemon API value.
-type SettingsDaemonPayload struct {
-	KeepAwake            string                              `json:"keep_awake,omitempty"`
-	Socket               string                              `json:"socket"`
-	MemoryReportInterval string                              `json:"memory_report_interval"`
-	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
-}
-
-// SettingsDaemonReloadTimeoutsPayload is a daemon API value.
-type SettingsDaemonReloadTimeoutsPayload struct {
-	Providers string `json:"providers"`
-	MCP       string `json:"mcp"`
-}
-
-// SettingsDaemonRuntimePayload is a daemon API value.
-type SettingsDaemonRuntimePayload struct {
-	Available              bool       `json:"available"`
-	Status                 string     `json:"status,omitempty"`
-	PID                    int        `json:"pid,omitzero"`
-	StartedAt              *time.Time `json:"started_at,omitempty"`
-	UptimeSeconds          int64      `json:"uptime_seconds"`
-	Socket                 string     `json:"socket,omitempty"`
-	HTTPHost               string     `json:"http_host,omitempty"`
-	HTTPPort               int        `json:"http_port,omitzero"`
-	ActiveSessions         int        `json:"active_sessions"`
-	ActiveAgents           int        `json:"active_agents"`
-	TotalSessions          int        `json:"total_sessions"`
-	Version                string     `json:"version,omitempty"`
-	HostTimezone           string     `json:"host_timezone,omitempty"`
-	FallbackTimezone       string     `json:"fallback_timezone,omitempty"`
-	FallbackTimezoneSource string     `json:"fallback_timezone_source,omitempty"`
-}
-
-// SettingsDefaultsPayload is a daemon API value.
-type SettingsDefaultsPayload struct {
-	Agent           string `json:"agent"`
-	Provider        string `json:"provider,omitempty"`
-	Model           string `json:"model,omitempty"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-}
-
-// SettingsDesktopPayload is a daemon API value.
-type SettingsDesktopPayload struct {
-	CloseBehavior string `json:"close_behavior,omitempty"`
-	EditorCommand string `json:"editor_command"`
-}
-
-// SettingsExtensionDevPayload is a daemon API value.
-type SettingsExtensionDevPayload struct {
-	WatchInterval string `json:"watch_interval"`
-}
-
-// SettingsExtensionGitHubSourcePayload is a daemon API value.
-type SettingsExtensionGitHubSourcePayload struct {
-	Enabled bool   `json:"enabled"`
-	BaseURL string `json:"base_url"`
-}
-
-// SettingsExtensionGitSourcePayload is a daemon API value.
-type SettingsExtensionGitSourcePayload struct {
-	Enabled bool `json:"enabled"`
-}
-
-// SettingsExtensionRateLimitPayload is a daemon API value.
-type SettingsExtensionRateLimitPayload struct {
-	Requests int    `json:"requests"`
-	Window   string `json:"window"`
-	Queue    int    `json:"queue"`
-}
-
-// SettingsExtensionResourcesPayload is a daemon API value.
-type SettingsExtensionResourcesPayload struct {
-	AllowedKinds           []string                          `json:"allowed_kinds,omitempty"`
-	MaxScope               ResourceScopeKind                 `json:"max_scope,omitempty"`
-	SnapshotRateLimit      SettingsExtensionRateLimitPayload `json:"snapshot_rate_limit"`
-	OperatorWriteRateLimit SettingsExtensionRateLimitPayload `json:"operator_write_rate_limit"`
-}
-
-// SettingsExtensionSourcesPayload is a daemon API value.
-type SettingsExtensionSourcesPayload struct {
-	GitHub SettingsExtensionGitHubSourcePayload `json:"github"`
-	Git    SettingsExtensionGitSourcePayload    `json:"git"`
-}
-
-// SettingsExtensionTrustPayload is a daemon API value.
-type SettingsExtensionTrustPayload struct {
-	AllowUnverified bool `json:"allow_unverified"`
-}
-
-// SettingsExtensionsConfigPayload is a daemon API value.
-type SettingsExtensionsConfigPayload struct {
-	Trust     SettingsExtensionTrustPayload     `json:"trust"`
-	Sources   SettingsExtensionSourcesPayload   `json:"sources"`
-	Dev       SettingsExtensionDevPayload       `json:"dev"`
-	Resources SettingsExtensionResourcesPayload `json:"resources"`
-}
-
-// SettingsGeneralActionsPayload is a daemon API value.
-type SettingsGeneralActionsPayload struct {
-	Restart SettingsActionMetadataPayload `json:"restart"`
-}

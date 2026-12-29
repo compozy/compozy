@@ -7,6 +7,46 @@ import (
 	"time"
 )
 
+// Case is a daemon API value.
+type Case struct {
+	ProfileID        string             `json:"profile_id,omitempty"`
+	ProfileName      string             `json:"profile_name,omitempty"`
+	ProfileColor     string             `json:"profile_color,omitempty"`
+	ProfileIcon      string             `json:"profile_icon,omitempty"`
+	ProfileEmoji     string             `json:"profile_emoji,omitempty"`
+	ID               string             `json:"id"`
+	CaseKey          string             `json:"case_key"`
+	KeyEvidence      string             `json:"key_evidence"`
+	Title            string             `json:"title"`
+	State            string             `json:"state"`
+	NeedsOperator    bool               `json:"needs_operator"`
+	Origin           CaseOrigin         `json:"origin"`
+	WorkspaceIDs     []string           `json:"workspace_ids"`
+	OpenedAt         string             `json:"opened_at"`
+	UpdatedAt        string             `json:"updated_at"`
+	ClosedAt         string             `json:"closed_at,omitempty"`
+	CurrentStepID    string             `json:"current_step_id,omitempty"`
+	LastAgent        *CaseAgentRef      `json:"last_agent,omitempty"`
+	Worked           bool               `json:"worked"`
+	PathKind         string             `json:"path_kind"`
+	MainPath         []string           `json:"main_path"`
+	Outcome          *CaseOutcome       `json:"outcome,omitempty"`
+	OtherOutcomes    []CaseOutcome      `json:"other_outcomes,omitempty"`
+	Periods          []CasePeriod       `json:"periods,omitempty"`
+	SeenAgain        *CaseSeenAgain     `json:"seen_again,omitempty"`
+	Batch            *CaseBatch         `json:"batch,omitempty"`
+	Counts           CaseCounts         `json:"counts"`
+	SignalsTotal     int                `json:"signals_total,omitempty"`
+	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
+	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
+	Steps            []CaseStep         `json:"steps"`
+	Graph            CaseGraph          `json:"graph"`
+	Links            []CaseLink         `json:"links"`
+	Gaps             []CaseGap          `json:"gaps"`
+	Events           []CaseEvent        `json:"events"`
+	Idle             []CaseIdleStretch  `json:"idle,omitempty"`
+}
+
 // CaseAgentRef is a daemon API value.
 type CaseAgentRef struct {
 	AgentName string `json:"agent_name"`
@@ -406,43 +446,4 @@ type CertificateDetails struct {
 	Fingerprint string    `json:"fingerprint"`
 	Trustable   bool      `json:"trustable"`
 	ChallengeID string    `json:"challenge_id,omitempty"`
-}
-
-// ChainLocation is a daemon API value.
-type ChainLocation struct {
-	Next *ComputerMoveParty `json:"next,omitempty"`
-}
-
-// Change is a daemon API value.
-type Change struct {
-	Kind          string          `json:"kind,omitempty"`
-	Plan          string          `json:"plan,omitempty"`
-	PaymentIssue  *bool           `json:"payment_issue,omitempty"`
-	EvictRemote   bool            `json:"evict_remote,omitzero"`
-	Approval      *ApprovalResult `json:"approval,omitempty"`
-	ApprovalID    string          `json:"approval_id,omitempty"`
-	ComputerID    ComputerID      `json:"computer_id,omitempty"`
-	DeviceID      DeviceID        `json:"device_id,omitempty"`
-	SecurityEpoch uint64          `json:"security_epoch,omitzero"`
-}
-
-// ChangeBasePayload is a daemon API value.
-type ChangeBasePayload struct {
-	Ref          string `json:"ref"`
-	Source       string `json:"source"`
-	MergeBaseSHA string `json:"merge_base_sha"`
-}
-
-// ChangeBaseRefPayload is a daemon API value.
-type ChangeBaseRefPayload struct {
-	Ref       string `json:"ref"`
-	Kind      string `json:"kind"`
-	IsDefault bool   `json:"is_default,omitzero"`
-	Source    string `json:"source,omitempty"`
-}
-
-// ChangeHeadPayload is a daemon API value.
-type ChangeHeadPayload struct {
-	Branch string `json:"branch"`
-	SHA    string `json:"sha"`
 }

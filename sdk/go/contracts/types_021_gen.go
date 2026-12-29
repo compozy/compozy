@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// ReasonCode is a deterministic machine-readable reason.
+type ReasonCode string
+
+// ReasoningSource identifies where a selectable reasoning profile came from.
+type ReasoningSource string
+
+// Redaction records a redaction applied before a result crosses surfaces.
+type Redaction struct {
+	Path   string     `json:"path"`
+	Reason ReasonCode `json:"reason"`
+	Bytes  int64      `json:"bytes,omitempty"`
+}
+
 type Ref struct {
 	ID     string          `json:"id"`
 	Kind   string          `json:"kind,omitempty"`
@@ -129,17 +142,4 @@ type ResourcesListParams struct {
 type ResourcesSnapshotParams struct {
 	SourceVersion int64                    `json:"source_version"`
 	Records       []ResourceSnapshotRecord `json:"records"`
-}
-
-// ResultTrust classifies how a model must treat a tool result independently of its content.
-type ResultTrust string
-
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
-}
-
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
 }

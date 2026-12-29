@@ -40,6 +40,18 @@ export type AgentInstanceDailyBudgetUsage = {
   tokens: number;
 };
 
+export type AgentInstanceMonthlyBudget = {
+  has_unpriced_usage: boolean;
+  month: string;
+  notified: boolean;
+  paused: boolean;
+  resumed: boolean;
+  tokens: number;
+  usd: number;
+  used_tokens: number;
+  used_usd: number;
+};
+
 export type AgentInstanceNextWake = {
   at?: string;
   description: string;
@@ -60,11 +72,13 @@ export type AgentInstancePayload = {
   failure_streak: number;
   fatigue_limit: number;
   follow_ups_enabled: boolean;
+  global_monthly_budget?: AgentInstanceMonthlyBudget | null;
   held_wakes: number;
   id: string;
   label: string;
   last_wake_at: string;
   main_session_id: string;
+  monthly_budget?: AgentInstanceMonthlyBudget | null;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;

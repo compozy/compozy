@@ -147,6 +147,7 @@ export type HookEvent =
   | "tool.post_error"
   | "permission.request"
   | "approval.held"
+  | "operation.uncertain"
   | "approval.executed"
   | "permission.reviewed"
   | "permission.resolved"
@@ -4230,6 +4231,34 @@ export interface ObserveHealth {
   version: string;
 }
 
+export type OperationUncertainPatch = Record<string, never>;
+
+export interface OperationUncertainPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  lineage_kind?: string;
+  parent_session_id?: string;
+  profile_id?: string;
+  session_id?: string;
+  session_name?: string;
+  session_type?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  workspace?: string;
+  worktree_id?: string;
+  acp_session_id?: string;
+  state?: string;
+  soul_snapshot_id?: string;
+  soul_digest?: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  operation_id: string;
+  instance_id: string;
+  tool_id: string;
+  approval_id?: string;
+  read_tool?: string;
+}
+
 export interface PanelState {
   word: string;
   tone: string;
@@ -7067,6 +7096,12 @@ export interface SourceRef {
 
 export type Visibility = string;
 
+export interface EditableField {
+  path: string;
+  label: string;
+  kind: string;
+}
+
 export type ToolsetID = string;
 
 export interface Tool {
@@ -7091,6 +7126,8 @@ export interface Tool {
   risk: RiskClass;
   read_only: boolean;
   destructive: boolean;
+  editable?: EditableField[];
+  idempotency_key?: string;
   payment?: boolean;
   open_world: boolean;
   requires_interaction: boolean;
@@ -7965,6 +8002,7 @@ export interface HookPayloadByEvent {
   "tool.post_error": ToolPostErrorPayload;
   "permission.request": PermissionRequestPayload;
   "approval.held": ApprovalObservationPayload;
+  "operation.uncertain": OperationUncertainPayload;
   "approval.executed": ApprovalObservationPayload;
   "permission.reviewed": PermissionReviewedPayload;
   "permission.resolved": PermissionResolvedPayload;
@@ -8082,6 +8120,7 @@ export interface HookPatchByEvent {
   "tool.post_error": ToolPostErrorPatch;
   "permission.request": PermissionRequestPatch;
   "approval.held": ApprovalObservationPatch;
+  "operation.uncertain": OperationUncertainPatch;
   "approval.executed": ApprovalObservationPatch;
   "permission.reviewed": PermissionReviewedPatch;
   "permission.resolved": PermissionResolvedPatch;

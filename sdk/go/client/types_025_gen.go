@@ -7,6 +7,72 @@ import (
 	"time"
 )
 
+// PutSettingsHookRequest is a daemon API value.
+type PutSettingsHookRequest struct {
+	Declaration SettingsHookDeclarationPayload `json:"declaration"`
+}
+
+// PutSettingsMCPServerRequest is a daemon API value.
+type PutSettingsMCPServerRequest struct {
+	Server          SettingsMCPServerPayload              `json:"server"`
+	SecretValues    *SettingsMCPSecretValuesPayload       `json:"secret_values,omitzero"`
+	PreserveSecrets *SettingsMCPSecretPreservationPayload `json:"preserve_secrets,omitzero"`
+	PreserveHeaders bool                                  `json:"preserve_headers,omitzero"`
+	PreserveEnv     []string                              `json:"preserve_env,omitempty"`
+}
+
+// PutSettingsProviderRequest is a daemon API value.
+type PutSettingsProviderRequest struct {
+	Settings      SettingsProviderWritePayload         `json:"settings"`
+	ModelCuration *ProviderModelCurationRequest        `json:"model_curation,omitzero"`
+	Secrets       []SettingsProviderSecretWritePayload `json:"secrets,omitempty"`
+}
+
+// PutVaultSecretRequest is a daemon API value.
+type PutVaultSecretRequest struct {
+	Ref         string `json:"ref"`
+	Kind        string `json:"kind,omitempty"`
+	SecretValue string `json:"secret_value"`
+}
+
+// QuadraticSegment is a daemon API value.
+type QuadraticSegment struct {
+	Control AnnotationPoint
+	End     AnnotationPoint
+}
+
+// QueryHit is a daemon API value.
+type QueryHit struct {
+	Query     string    `json:"query"`
+	CommandID CommandID `json:"command_id"`
+	Weight    float64   `json:"weight"`
+}
+
+// QuietCheckAgent is a daemon API value.
+type QuietCheckAgent struct {
+	AgentInstanceID string       `json:"agent_instance_id"`
+	AgentName       string       `json:"agent_name"`
+	WorkspaceID     string       `json:"workspace_id"`
+	ProfileName     string       `json:"profile_name"`
+	State           string       `json:"state"`
+	ChecksEnabled   bool         `json:"checks_enabled"`
+	ActiveHours     []TimeWindow `json:"active_hours,omitempty"`
+}
+
+// QuietCheckGroup is a daemon API value.
+type QuietCheckGroup struct {
+	ID              string             `json:"id"`
+	AgentInstanceID string             `json:"agent_instance_id"`
+	AgentName       string             `json:"agent_name"`
+	Reason          string             `json:"reason"`
+	RawReason       string             `json:"raw_reason,omitempty"`
+	Evidence        string             `json:"evidence"`
+	Count           int64              `json:"count"`
+	FirstAt         string             `json:"first_at"`
+	LastAt          string             `json:"last_at"`
+	Sources         []QuietCheckSource `json:"sources"`
+}
+
 // QuietCheckInsResponse is a daemon API value.
 type QuietCheckInsResponse struct {
 	Groups           []QuietCheckGroup    `json:"groups"`
@@ -379,69 +445,4 @@ type RemoteStatusResponse struct {
 	ControlLink           string             `json:"control_link"`
 	RequireDeviceApproval bool               `json:"require_device_approval"`
 	Push                  *PushStatus        `json:"push,omitempty"`
-}
-
-// RemoveComputerResponse is a daemon API value.
-type RemoveComputerResponse struct {
-	Removed   bool   `json:"removed"`
-	Uninstall string `json:"uninstall"`
-}
-
-// RemoveDiscoveredWorktreeRequest is a daemon API value.
-type RemoveDiscoveredWorktreeRequest struct {
-	Path        string `json:"path"`
-	Force       bool   `json:"force,omitempty"`
-	ExpectStale bool   `json:"expect_stale,omitempty"`
-}
-
-// RemoveWorktreesRequest is a daemon API value.
-type RemoveWorktreesRequest struct {
-	Targets      []WorktreeRemovalTarget `json:"targets"`
-	Force        bool                    `json:"force,omitempty"`
-	DeleteBranch bool                    `json:"delete_branch,omitempty"`
-	DryRun       bool                    `json:"dry_run,omitempty"`
-}
-
-// RemoveWorktreesResponse is a daemon API value.
-type RemoveWorktreesResponse struct {
-	DryRun  bool                    `json:"dry_run"`
-	Results []WorktreeRemovalResult `json:"results"`
-}
-
-// RenameProfilePlan is a daemon API value.
-type RenameProfilePlan struct {
-	Revision          string             `json:"revision"`
-	MachineFolders    []string           `json:"machine_folders"`
-	RepoCandidates    []ProfileFolderRef `json:"repo_candidates"`
-	DormantPlacements []ProfilePlacement `json:"dormant_placements"`
-	VaultRefRewrites  int                `json:"vault_ref_rewrites"`
-}
-
-// RenameProfileRequest is a daemon API value.
-type RenameProfileRequest struct {
-	NewName      string   `json:"new_name"`
-	Repos        []string `json:"repos,omitempty"`
-	PlanRevision string   `json:"plan_revision"`
-}
-
-// RenameProfileResponse is a daemon API value.
-type RenameProfileResponse struct {
-	Renamed           bool                       `json:"renamed"`
-	RepoResults       []ProfileRepoRenameOutcome `json:"repo_results"`
-	DormantPlacements []ProfilePlacement         `json:"dormant_placements"`
-}
-
-// RenameSessionFolderRequest is a daemon API value.
-type RenameSessionFolderRequest struct {
-	Name string `json:"name"`
-}
-
-// RenameSessionRequest is a daemon API value.
-type RenameSessionRequest struct {
-	Name string `json:"name"`
-}
-
-// RenameWorkspaceFolderRequest is a daemon API value.
-type RenameWorkspaceFolderRequest struct {
-	Name string `json:"name"`
 }

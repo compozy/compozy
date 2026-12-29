@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// LoopsUsageParams identifies one loop run and whether to include direct child runs.
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
+}
+
 // LoopsUsageResult reports measured usage for a run and its direct child runs.
 type LoopsUsageResult struct {
 	RunID       string         `json:"run_id"`
@@ -309,12 +316,4 @@ type ModelSourceTransportBinding struct {
 	Fast             *bool                        `json:"fast,omitempty"`
 	Thinking         *bool                        `json:"thinking,omitempty"`
 	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
-}
-
-// ModelsListParams filters daemon-owned model catalog projections.
-type ModelsListParams struct {
-	ProviderID   string `json:"provider_id,omitempty"`
-	SourceID     string `json:"source_id,omitempty"`
-	Refresh      bool   `json:"refresh,omitempty"`
-	IncludeStale bool   `json:"include_stale,omitempty"`
 }

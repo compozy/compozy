@@ -7,6 +7,45 @@ import (
 	"time"
 )
 
+// ChainLocation is a daemon API value.
+type ChainLocation struct {
+	Next *ComputerMoveParty `json:"next,omitempty"`
+}
+
+// Change is a daemon API value.
+type Change struct {
+	Kind          string          `json:"kind,omitempty"`
+	Plan          string          `json:"plan,omitempty"`
+	PaymentIssue  *bool           `json:"payment_issue,omitempty"`
+	EvictRemote   bool            `json:"evict_remote,omitzero"`
+	Approval      *ApprovalResult `json:"approval,omitempty"`
+	ApprovalID    string          `json:"approval_id,omitempty"`
+	ComputerID    ComputerID      `json:"computer_id,omitempty"`
+	DeviceID      DeviceID        `json:"device_id,omitempty"`
+	SecurityEpoch uint64          `json:"security_epoch,omitzero"`
+}
+
+// ChangeBasePayload is a daemon API value.
+type ChangeBasePayload struct {
+	Ref          string `json:"ref"`
+	Source       string `json:"source"`
+	MergeBaseSHA string `json:"merge_base_sha"`
+}
+
+// ChangeBaseRefPayload is a daemon API value.
+type ChangeBaseRefPayload struct {
+	Ref       string `json:"ref"`
+	Kind      string `json:"kind"`
+	IsDefault bool   `json:"is_default,omitzero"`
+	Source    string `json:"source,omitempty"`
+}
+
+// ChangeHeadPayload is a daemon API value.
+type ChangeHeadPayload struct {
+	Branch string `json:"branch"`
+	SHA    string `json:"sha"`
+}
+
 // ChangePatchPayload is a daemon API value.
 type ChangePatchPayload struct {
 	Path        string `json:"path"`
@@ -407,41 +446,3 @@ type CmdPaletteViewPatch struct {
 	Revision    string       `json:"revision"`
 	Reset       bool         `json:"reset,omitzero"`
 }
-
-// CmdPaletteViewSessionAccepted is a daemon API value.
-type CmdPaletteViewSessionAccepted struct {
-	Accepted bool `json:"accepted"`
-}
-
-// CmdPaletteViewSessionClosed is a daemon API value.
-type CmdPaletteViewSessionClosed struct {
-	Closed bool `json:"closed"`
-}
-
-// CmdPaletteViewSessionEventRequest is a daemon API value.
-type CmdPaletteViewSessionEventRequest struct {
-	Handler      string        `json:"handler"`
-	Args         []any         `json:"args,omitempty"`
-	Revision     string        `json:"revision"`
-	Seq          int64         `json:"seq"`
-	AckEffects   []string      `json:"ack_effects,omitempty"`
-	EffectResult *EffectResult `json:"effect_result,omitzero"`
-}
-
-// CmdPaletteViewSessionOpenRequest is a daemon API value.
-type CmdPaletteViewSessionOpenRequest struct {
-	Workspace    string         `json:"workspace"`
-	Args         map[string]any `json:"args,omitempty"`
-	Capabilities []string       `json:"capabilities,omitempty"`
-}
-
-// CmdPaletteViewSessionOpenResponse is a daemon API value.
-type CmdPaletteViewSessionOpenResponse struct {
-	ProfileLens ProfileLens `json:"profile_lens"`
-	ViewSession string      `json:"view_session"`
-	StreamToken string      `json:"stream_token"`
-	FirstFrame  ViewFrame   `json:"first_frame"`
-}
-
-// CmdpaletteActionKind is a daemon API value.
-type CmdpaletteActionKind string

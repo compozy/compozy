@@ -611,6 +611,23 @@ export type AgentInstanceListResponse = {
   peers_note?: string;
 };
 
+export type AgentInstanceMonthlyBudget = {
+  has_unpriced_usage: boolean;
+  month: string;
+  notified: boolean;
+  paused: boolean;
+  resumed: boolean;
+  tokens: number;
+  usd: number;
+  used_tokens: number;
+  used_usd: number;
+};
+
+export type AgentInstanceMonthlyBudgetInput = {
+  tokens?: number;
+  usd?: number;
+};
+
 export type AgentInstanceNextWake = {
   at?: string;
   description: string;
@@ -631,6 +648,10 @@ export type AgentInstanceOccurrenceResponse = {
   unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
+export type AgentInstanceOperationsResponse = {
+  operations: Array<ExternalOperation>;
+};
+
 export type AgentInstancePayload = {
   activity: string;
   agent_name: string;
@@ -645,11 +666,13 @@ export type AgentInstancePayload = {
   failure_streak: number;
   fatigue_limit: number;
   follow_ups_enabled: boolean;
+  global_monthly_budget?: AgentInstanceMonthlyBudget | null;
   held_wakes: number;
   id: string;
   label: string;
   last_wake_at: string;
   main_session_id: string;
+  monthly_budget?: AgentInstanceMonthlyBudget | null;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
@@ -735,6 +758,7 @@ export type AgentInstanceProposalDisposition = {
 
 export type AgentInstanceProposalKindsResponse = {
   kinds: Array<ProposalKind>;
+  routine_model?: RoutineModel | null;
 };
 
 export type AgentInstanceProposalSource = {
@@ -821,6 +845,7 @@ export type AgentInstanceUpdateRequest = (
       checks_enabled: boolean;
       daily_budget?: null;
       follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve?: null;
     }
   | {
@@ -828,6 +853,7 @@ export type AgentInstanceUpdateRequest = (
       checks_enabled?: null;
       daily_budget: AgentInstanceDailyBudgetInput;
       follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve?: null;
     }
   | {
@@ -835,6 +861,15 @@ export type AgentInstanceUpdateRequest = (
       checks_enabled?: null;
       daily_budget?: null;
       follow_ups_enabled?: null;
+      monthly_budget: AgentInstanceMonthlyBudgetInput;
+      skill_auto_approve?: null;
+    }
+  | {
+      auto_memory_enabled?: null;
+      checks_enabled?: null;
+      daily_budget?: null;
+      follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve: boolean;
     }
   | {
@@ -842,6 +877,7 @@ export type AgentInstanceUpdateRequest = (
       checks_enabled?: null;
       daily_budget?: null;
       follow_ups_enabled: boolean;
+      monthly_budget?: null;
       skill_auto_approve?: null;
     }
   | {
@@ -849,6 +885,7 @@ export type AgentInstanceUpdateRequest = (
       checks_enabled?: null;
       daily_budget?: null;
       follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve?: null;
     }
 ) & {
@@ -856,6 +893,7 @@ export type AgentInstanceUpdateRequest = (
   checks_enabled?: boolean | null;
   daily_budget?: AgentInstanceDailyBudgetInput | null;
   follow_ups_enabled?: boolean | null;
+  monthly_budget?: AgentInstanceMonthlyBudgetInput | null;
   skill_auto_approve?: boolean | null;
 };
 
@@ -1650,6 +1688,10 @@ export type AutomationSchedulerStatePayload = {
   updated_at?: string | null;
 };
 
+export type AutomationSuggestionAcceptRequest = {
+  job?: CreateJobRequest | null;
+};
+
 export type AutomationSuggestionAcceptanceResponse = {
   job: JobPayload;
   suggestion: AutomationSuggestionPayload;
@@ -1658,6 +1700,7 @@ export type AutomationSuggestionAcceptanceResponse = {
 export type AutomationSuggestionPayload = {
   created_at: string;
   dedup_key: string;
+  evidence?: Array<SuggestionEvidence>;
   id: string;
   payload: JobPayload;
   profile_id: string;
@@ -4761,6 +4804,23 @@ export type ExtensionsResponse = {
   extensions: Array<ExtensionPayload>;
 };
 
+export type ExternalOperation = {
+  approval_id?: string;
+  content?: string;
+  created_at: string;
+  finished_at?: string | null;
+  id: string;
+  instance_id: string;
+  read_tool?: string;
+  resolved_by?: string;
+  sent?: boolean | null;
+  sent_at?: string | null;
+  session_id: string;
+  state: string;
+  target?: string;
+  tool_id: string;
+};
+
 export type FSBrowseResponse = {
   entries: Array<FSEntryPayload>;
   home?: string;
@@ -5040,6 +5100,10 @@ export type GatewayRemovalNoticePayload = {
   connection_profiles: number;
   devices: number;
   providers: number;
+};
+
+export type GlobalMonthlyBudgetResponse = {
+  global_monthly_budget: AgentInstanceMonthlyBudget;
 };
 
 export type GlobalShortcut = {
@@ -10777,6 +10841,10 @@ export type Resolution = {
   status: "applied" | "unsupported" | "rejected";
 };
 
+export type ResolveOperationRequest = {
+  sent: boolean | null;
+};
+
 export type ResolveSessionComponentRequest = {
   component: string;
   entry_key: string;
@@ -10994,6 +11062,13 @@ export type RouteIntent = {
   search: {
     [key: string]: unknown;
   };
+};
+
+export type RoutineModel = {
+  agent_model: string;
+  model: string;
+  saving_percent?: number | null;
+  uses_agent_model: boolean;
 };
 
 export type Row = {
@@ -13482,10 +13557,17 @@ export type SettingsAlwaysOnConfigPayload = {
   delivery_check: boolean;
   hold_timeout: string;
   inspection: Array<SettingsInspectionPattern>;
+  inspection_builtins: Array<string>;
   max_active_instances: number;
   max_proposals: number;
+  monthly_token_limit: number;
+  monthly_usd_limit: number;
+  push_enabled: boolean;
+  quiet_hours: string;
+  reminder_delays: Array<string>;
   repeat_limit: number;
   rotation_threshold: number;
+  routine_suggestions: boolean;
   triage_timeout: string;
   unattended_turn_limit: number;
 };
@@ -13502,8 +13584,13 @@ export type SettingsAlwaysOnPatch = {
   inspection?: Array<SettingsInspectionPattern> | null;
   max_active_instances?: number | null;
   max_proposals?: number | null;
+  monthly_token_limit?: number | null;
+  monthly_usd_limit?: number | null;
+  quiet_hours?: string | null;
+  reminder_delays?: Array<string> | null;
   repeat_limit?: number | null;
   rotation_threshold?: number | null;
+  routine_suggestions?: boolean | null;
   triage_timeout?: string | null;
   unattended_turn_limit?: number | null;
 };
@@ -13944,6 +14031,7 @@ export type SettingsHookDeclarationPayload = {
     | "tool.post_error"
     | "permission.request"
     | "approval.held"
+    | "operation.uncertain"
     | "approval.executed"
     | "permission.reviewed"
     | "permission.resolved"
@@ -15862,6 +15950,12 @@ export type SubprocessHealthSessionPayload = {
   workspace_id: string;
 };
 
+export type SuggestionEvidence = {
+  message_id: string;
+  occurred_at: string;
+  session_id: string;
+};
+
 export type SupervisionState = {
   quiet_warning: QuietWarning | null;
   sources: Array<SignalSourceState>;
@@ -16744,6 +16838,8 @@ export type ToolCallEventPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "operation_proof_required"
+    | "operation_uncertain"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17012,6 +17108,8 @@ export type ToolErrorPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "operation_proof_required"
+    | "operation_uncertain"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -19944,6 +20042,66 @@ export type AdoptAgentInstanceResponses = {
 export type AdoptAgentInstanceResponse =
   AdoptAgentInstanceResponses[keyof AdoptAgentInstanceResponses];
 
+export type ResumeGlobalMonthlyBudgetData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/monthly-budget/resume";
+};
+
+export type ResumeGlobalMonthlyBudgetErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ResumeGlobalMonthlyBudgetError =
+  ResumeGlobalMonthlyBudgetErrors[keyof ResumeGlobalMonthlyBudgetErrors];
+
+export type ResumeGlobalMonthlyBudgetResponses = {
+  /**
+   * Global monthly budget
+   */
+  200: GlobalMonthlyBudgetResponse;
+};
+
+export type ResumeGlobalMonthlyBudgetResponse =
+  ResumeGlobalMonthlyBudgetResponses[keyof ResumeGlobalMonthlyBudgetResponses];
+
 export type ListAgentInstanceQuietCheckInsData = {
   body?: never;
   path?: never;
@@ -21176,6 +21334,151 @@ export type GetAgentInstanceOccurrenceResponses = {
 
 export type GetAgentInstanceOccurrenceResponse =
   GetAgentInstanceOccurrenceResponses[keyof GetAgentInstanceOccurrenceResponses];
+
+export type ListAgentInstanceOperationsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Operation state
+     */
+    state?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/operations";
+};
+
+export type ListAgentInstanceOperationsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceOperationsError =
+  ListAgentInstanceOperationsErrors[keyof ListAgentInstanceOperationsErrors];
+
+export type ListAgentInstanceOperationsResponses = {
+  /**
+   * External actions
+   */
+  200: AgentInstanceOperationsResponse;
+};
+
+export type ListAgentInstanceOperationsResponse =
+  ListAgentInstanceOperationsResponses[keyof ListAgentInstanceOperationsResponses];
+
+export type ResolveAgentInstanceOperationData = {
+  /**
+   * JSON request body
+   */
+  body: ResolveOperationRequest;
+  path: {
+    /**
+     * Instance ID or @operation to use the recorded owner
+     */
+    id: string;
+    /**
+     * Operation ID
+     */
+    operation_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/operations/{operation_id}/resolve";
+};
+
+export type ResolveAgentInstanceOperationErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ResolveAgentInstanceOperationError =
+  ResolveAgentInstanceOperationErrors[keyof ResolveAgentInstanceOperationErrors];
+
+export type ResolveAgentInstanceOperationResponses = {
+  /**
+   * Resolved action
+   */
+  200: ExternalOperation;
+};
+
+export type ResolveAgentInstanceOperationResponse =
+  ResolveAgentInstanceOperationResponses[keyof ResolveAgentInstanceOperationResponses];
 
 export type PauseAgentInstanceData = {
   body?: never;
@@ -33229,6 +33532,7 @@ export type GetHookCatalogData = {
       | "tool.post_error"
       | "permission.request"
       | "approval.held"
+      | "operation.uncertain"
       | "approval.executed"
       | "permission.reviewed"
       | "permission.resolved"
@@ -46658,7 +46962,7 @@ export type ResolvePendingToolApprovalData = {
 
 export type ResolvePendingToolApprovalErrors = {
   /**
-   * Invalid request
+   * The request is invalid. The fields map identifies any declared field with an invalid edit.
    */
   400: CmdPaletteError;
   /**
@@ -46670,7 +46974,7 @@ export type ResolvePendingToolApprovalErrors = {
    */
   404: CmdPaletteError;
   /**
-   * Approval already terminal
+   * The approval is final or the action no longer meets the current rules.
    */
   409: CmdPaletteError;
   /**
@@ -48406,7 +48710,10 @@ export type ListAutomationSuggestionsResponse =
   ListAutomationSuggestionsResponses[keyof ListAutomationSuggestionsResponses];
 
 export type AcceptAutomationSuggestionData = {
-  body?: never;
+  /**
+   * JSON request body
+   */
+  body?: AutomationSuggestionAcceptRequest;
   path: {
     /**
      * Workspace id
@@ -48426,6 +48733,10 @@ export type AcceptAutomationSuggestionErrors = {
    * Invalid suggested Job
    */
   400: ErrorPayload;
+  /**
+   * Only a person can accept a routine or edit a suggestion
+   */
+  403: ErrorPayload;
   /**
    * Workspace or automation suggestion not found
    */
@@ -52387,6 +52698,7 @@ export type GetHookRunsData = {
       | "tool.post_error"
       | "permission.request"
       | "approval.held"
+      | "operation.uncertain"
       | "approval.executed"
       | "permission.reviewed"
       | "permission.resolved"

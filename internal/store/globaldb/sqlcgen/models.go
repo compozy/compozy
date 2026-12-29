@@ -30,6 +30,29 @@ type AgentAlwaysAsk struct {
 	CreatedAt  int64  `json:"created_at"`
 }
 
+type AgentExtractionCursor struct {
+	InstanceID string `json:"instance_id"`
+	Extractor  string `json:"extractor"`
+	LastSeq    int64  `json:"last_seq"`
+	SessionID  string `json:"session_id"`
+	TurnID     string `json:"turn_id"`
+}
+
+type AgentExtractionTurn struct {
+	Seq           int64  `json:"seq"`
+	InstanceID    string `json:"instance_id"`
+	Extractor     string `json:"extractor"`
+	SessionID     string `json:"session_id"`
+	TurnID        string `json:"turn_id"`
+	TurnAt        int64  `json:"turn_at"`
+	ProfileID     string `json:"profile_id"`
+	Origin        string `json:"origin"`
+	AgentName     string `json:"agent_name"`
+	Attempts      int64  `json:"attempts"`
+	NextAttemptAt int64  `json:"next_attempt_at"`
+	State         string `json:"state"`
+}
+
 type AgentFollowUp struct {
 	ID                 string         `json:"id"`
 	InstanceID         string         `json:"instance_id"`
@@ -2759,13 +2782,16 @@ type RemoteSession struct {
 }
 
 type RequestReminder struct {
-	ProfileID   string `json:"profile_id"`
-	RequestKind string `json:"request_kind"`
-	RequestID   string `json:"request_id"`
-	Step        int64  `json:"step"`
-	DueAt       int64  `json:"due_at"`
-	EventID     string `json:"event_id"`
-	State       string `json:"state"`
+	ProfileID   string        `json:"profile_id"`
+	RequestKind string        `json:"request_kind"`
+	SessionID   string        `json:"session_id"`
+	WorkspaceID string        `json:"workspace_id"`
+	EndedAt     sql.NullInt64 `json:"ended_at"`
+	RequestID   string        `json:"request_id"`
+	Step        int64         `json:"step"`
+	DueAt       int64         `json:"due_at"`
+	EventID     string        `json:"event_id"`
+	State       string        `json:"state"`
 }
 
 type ResourceRecord struct {

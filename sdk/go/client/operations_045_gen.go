@@ -96,6 +96,32 @@ func (c *Client) ResetOnboarding(ctx context.Context) (*OnboardingStatusResponse
 	return &out, nil
 }
 
+// ResolveAgentInstanceOperationParams carries the path, query, and header parameters.
+type ResolveAgentInstanceOperationParams struct {
+	ID          string  `url:"id"`
+	OperationID string  `url:"operation_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ResolveAgentInstanceOperation Resolve an uncertain action with a verified read or an operator decision
+func (c *Client) ResolveAgentInstanceOperation(ctx context.Context, params ResolveAgentInstanceOperationParams, body ResolveOperationRequest) (*ExternalOperation, error) {
+	path := "/api/agent-instances/{id}/operations/{operation_id}/resolve"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ExternalOperation
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ResolveAgentSkillInstallConflictParams carries the path, query, and header parameters.
 type ResolveAgentSkillInstallConflictParams struct {
 	OpID      string  `url:"op_id"`
@@ -274,6 +300,28 @@ func (c *Client) ResumeAgentInstance(ctx context.Context, params ResumeAgentInst
 	return &out, nil
 }
 
+// ResumeGlobalMonthlyBudgetParams carries the path, query, and header parameters.
+type ResumeGlobalMonthlyBudgetParams struct {
+	Profile *string `url:"profile"`
+}
+
+// ResumeGlobalMonthlyBudget Resume autonomous work after the global monthly limit for this profile
+func (c *Client) ResumeGlobalMonthlyBudget(ctx context.Context, params ResumeGlobalMonthlyBudgetParams) (*GlobalMonthlyBudgetResponse, error) {
+	path := "/api/agent-instances/monthly-budget/resume"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out GlobalMonthlyBudgetResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ResumeLoopNodeParams carries the path, query, and header parameters.
 type ResumeLoopNodeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -384,53 +432,4 @@ func (c *Client) RetryProfileOperation(ctx context.Context, params RetryProfileO
 type RevertAgentSkillReviewParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
-}
-
-// RevertAgentSkillReview Decide a skill review as the operator (experimental)
-func (c *Client) RevertAgentSkillReview(ctx context.Context, params RevertAgentSkillReviewParams, body AgentSkillReviewDecisionRequest) (*AgentSkillReviewResponse, error) {
-	path := "/api/agent-skill-reviews/{id}/revert"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillReviewResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RevokeAccountDeviceParams carries the path, query, and header parameters.
-type RevokeAccountDeviceParams struct {
-	ID string `url:"id"`
-}
-
-// RevokeAccountDevice Revoke a device on this account
-func (c *Client) RevokeAccountDevice(ctx context.Context, params RevokeAccountDeviceParams) error {
-	path := "/api/account/devices/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// RevokeAccountTokenParams carries the path, query, and header parameters.
-type RevokeAccountTokenParams struct {
-	ID string `url:"id"`
-}
-
-// RevokeAccountToken Revoke an account token
-func (c *Client) RevokeAccountToken(ctx context.Context, params RevokeAccountTokenParams) error {
-	path := "/api/account/tokens/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// RevokeAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
-type RevokeAgentHeartbeatAuthorityParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

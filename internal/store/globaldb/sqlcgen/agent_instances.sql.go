@@ -1268,6 +1268,57 @@ func (q *Queries) SetInstanceFollowUps(ctx context.Context, arg SetInstanceFollo
 	return i, err
 }
 
+const setInstanceMonthlyBudget = `-- name: SetInstanceMonthlyBudget :one
+UPDATE agent_instances
+SET monthly_limit_tokens = ?1, monthly_limit_usd = ?2, updated_at = ?3
+WHERE id = ?4 AND profile_id = ?5 AND archived_at IS NULL
+RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+`
+
+type SetInstanceMonthlyBudgetParams struct {
+	MonthlyLimitTokens sql.NullInt64  `json:"monthly_limit_tokens"`
+	MonthlyLimitUsd    sql.NullString `json:"monthly_limit_usd"`
+	Now                string         `json:"now"`
+	InstanceID         string         `json:"instance_id"`
+	ProfileID          string         `json:"profile_id"`
+}
+
+func (q *Queries) SetInstanceMonthlyBudget(ctx context.Context, arg SetInstanceMonthlyBudgetParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, setInstanceMonthlyBudget,
+		arg.MonthlyLimitTokens,
+		arg.MonthlyLimitUsd,
+		arg.Now,
+		arg.InstanceID,
+		arg.ProfileID,
+	)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+	)
+	return i, err
+}
+
 const setInstanceSkillAutoApprove = `-- name: SetInstanceSkillAutoApprove :execrows
 UPDATE agent_instances SET skill_auto_approve = ?1, updated_at = ?2
 WHERE id = ?3 AND archived_at IS NULL AND skill_auto_approve <> ?1

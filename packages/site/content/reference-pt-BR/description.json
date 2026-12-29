@@ -1613,5 +1613,15 @@
     "Held actions": "Ações pendentes",
     "Only the operator can decide a held action. The error field contains person_only.": "Somente o operador pode decidir sobre uma ação pendente. O campo error contém person_only.",
     "Profile that owns the approvals": "Perfil responsável pelas aprovações",
-    "The approved action no longer meets the current rules": "A ação aprovada não atende mais às regras atuais"
+    "The approved action no longer meets the current rules": "A ação aprovada não atende mais às regras atuais",
+    "External actions": "Ações externas",
+    "Global monthly budget": "Orçamento mensal global",
+    "Instance ID or @operation to use the recorded owner": "ID da instância ou @operation para usar o responsável registrado",
+    "Only a person can accept a routine or edit a suggestion": "Somente uma pessoa pode aceitar uma rotina ou editar uma sugestão",
+    "Operation ID": "ID da operação",
+    "Operation state": "Estado da operação",
+    "Resolved action": "Ação resolvida",
+    "Set exactly one instance setting. An empty budget removes both limits. A monthly limit of zero disables that limit. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.": "Defina uma configuração da instância por vez. Um orçamento vazio remove os dois limites. Zero desativa o limite mensal correspondente. Somente o operador pode ativar a aprovação automática de skills ou alterar os acompanhamentos ou a memória automática.",
+    "The approval is final or the action no longer meets the current rules.": "A decisão é definitiva ou a ação deixou de atender às regras atuais.",
+    "The request is invalid. The fields map identifies any declared field with an invalid edit.": "A solicitação é inválida. O mapa fields identifica os campos declarados com edições inválidas."
 }

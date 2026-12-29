@@ -4,6 +4,39 @@ package client
 
 import "time"
 
+// AgentInstanceReportSource is a daemon API value.
+type AgentInstanceReportSource struct {
+	SourceID    string `json:"source_id,omitempty"`
+	SourceRef   string `json:"source_ref,omitempty"`
+	ItemKey     string `json:"item_key,omitempty"`
+	URL         string `json:"url,omitempty"`
+	Kind        string `json:"kind"`
+	TriggerName string `json:"trigger_name"`
+	Event       string `json:"event"`
+	Summary     string `json:"summary,omitempty"`
+}
+
+// AgentInstanceReportsResponse is a daemon API value.
+type AgentInstanceReportsResponse struct {
+	Reports    []AgentInstanceReportPayload `json:"reports"`
+	NextCursor string                       `json:"next_cursor"`
+}
+
+// AgentInstanceResponse is a daemon API value.
+type AgentInstanceResponse struct {
+	Instance AgentInstancePayload `json:"instance"`
+}
+
+// AgentInstanceSeenRequest is a daemon API value.
+type AgentInstanceSeenRequest struct {
+	Items []ProposalRef `json:"items,omitempty"`
+}
+
+// AgentInstanceSeenResponse is a daemon API value.
+type AgentInstanceSeenResponse struct {
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
 // AgentInstanceSnoozeRequest is a daemon API value.
 type AgentInstanceSnoozeRequest struct {
 	Proposal *int   `json:"proposal"`
@@ -17,11 +50,12 @@ type AgentInstanceUnsnoozeResponse struct {
 
 // AgentInstanceUpdateRequest is a daemon API value.
 type AgentInstanceUpdateRequest struct {
-	AutoMemoryEnabled *bool                          `json:"auto_memory_enabled,omitempty"`
-	FollowUpsEnabled  *bool                          `json:"follow_ups_enabled,omitempty"`
-	ChecksEnabled     *bool                          `json:"checks_enabled,omitempty"`
-	DailyBudget       *AgentInstanceDailyBudgetInput `json:"daily_budget,omitempty"`
-	SkillAutoApprove  *bool                          `json:"skill_auto_approve,omitempty"`
+	MonthlyBudget     *AgentInstanceMonthlyBudgetInput `json:"monthly_budget,omitempty"`
+	AutoMemoryEnabled *bool                            `json:"auto_memory_enabled,omitempty"`
+	FollowUpsEnabled  *bool                            `json:"follow_ups_enabled,omitempty"`
+	ChecksEnabled     *bool                            `json:"checks_enabled,omitempty"`
+	DailyBudget       *AgentInstanceDailyBudgetInput   `json:"daily_budget,omitempty"`
+	SkillAutoApprove  *bool                            `json:"skill_auto_approve,omitempty"`
 }
 
 // AgentLimitsPayload is a daemon API value.
@@ -410,38 +444,4 @@ type AgentSkillLesson struct {
 type AgentSkillRevertEligibility struct {
 	Allowed bool   `json:"allowed"`
 	Reason  string `json:"reason,omitempty"`
-}
-
-// AgentSkillReviewDecisionRequest is a daemon API value.
-type AgentSkillReviewDecisionRequest struct {
-	Digest string `json:"digest"`
-}
-
-// AgentSkillReviewPayload is a daemon API value.
-type AgentSkillReviewPayload struct {
-	ID                    string                       `json:"id"`
-	InstanceID            string                       `json:"instance_id"`
-	ProfileID             string                       `json:"profile_id"`
-	WorkspaceID           string                       `json:"workspace_id"`
-	Agent                 string                       `json:"agent"`
-	Name                  string                       `json:"name"`
-	State                 string                       `json:"state"`
-	Kind                  string                       `json:"kind"`
-	Digest                string                       `json:"digest"`
-	BaseDigest            string                       `json:"base_digest,omitempty"`
-	Lesson                *AgentSkillLesson            `json:"lesson,omitempty"`
-	EvidenceSessionIDs    []string                     `json:"evidence_session_ids"`
-	RunsAutomatically     AgentSkillAutomaticContents  `json:"runs_automatically"`
-	BaseRunsAutomatically *AgentSkillAutomaticContents `json:"base_runs_automatically,omitempty"`
-	Changes               []AgentSkillFileChange       `json:"changes,omitempty"`
-	Files                 []AgentSkillDraftFile        `json:"files,omitempty"`
-	BaseFiles             []AgentSkillBaseFile         `json:"base_files,omitzero"`
-	CreatedAt             time.Time                    `json:"created_at"`
-	DecidedAt             *time.Time                   `json:"decided_at,omitempty"`
-	DecidedBy             string                       `json:"decided_by,omitempty"`
-	DecidedVia            string                       `json:"decided_via,omitempty"`
-	RevertedBy            string                       `json:"reverted_by,omitempty"`
-	RevertedAt            *time.Time                   `json:"reverted_at,omitempty"`
-	Revert                *AgentSkillRevertEligibility `json:"revert,omitempty"`
-	Problem               string                       `json:"problem,omitempty"`
 }

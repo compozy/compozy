@@ -52,6 +52,7 @@ const (
 	HookEventToolPostError                   HookEvent = "tool.post_error"
 	HookEventPermissionRequest               HookEvent = "permission.request"
 	HookEventApprovalHeld                    HookEvent = "approval.held"
+	HookEventOperationUncertain              HookEvent = "operation.uncertain"
 	HookEventApprovalExecuted                HookEvent = "approval.executed"
 	HookEventPermissionReviewed              HookEvent = "permission.reviewed"
 	HookEventPermissionResolved              HookEvent = "permission.resolved"

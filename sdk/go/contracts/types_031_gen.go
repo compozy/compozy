@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+type ViewCollectionOp string
+
+// ViewEvent is the extension-facing view/event request.
+type ViewEvent struct {
+	ViewSession  string        `json:"view_session"`
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	Generation   uint64        `json:"generation"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitempty"`
+}
+
+// ViewFrame is one full or incremental programmable-view render.
+type ViewFrame struct {
+	ViewSession string           `json:"view_session"`
+	Revision    string           `json:"revision"`
+	InReplyTo   int64            `json:"in_reply_to,omitempty"`
+	Generation  uint64           `json:"generation"`
+	Payload     *ViewPayload     `json:"payload,omitempty"`
+	Patch       *ViewPatch       `json:"patch,omitempty"`
+	Collection  *ViewCollection  `json:"collection,omitempty"`
+	Resync      bool             `json:"resync,omitempty"`
+	Effects     []Effect         `json:"effects,omitempty"`
+	Handlers    []string         `json:"handlers"`
+	Block       *TranscriptBlock `json:"block,omitempty"`
+}
+
 // ViewOpenRequest is the extension-facing view/open request.
 type ViewOpenRequest struct {
 	Session      *PanelSessionContext   `json:"session,omitempty"`
@@ -207,22 +236,3 @@ type WorkSignal struct {
 
 // WorkSignalKind names the authoritative sources allowed to defer inactivity stops.
 type WorkSignalKind string
-
-type WorkspaceID string
-
-type WorktreeContext struct {
-	ProfileID     string `json:"profile_id,omitempty"`
-	WorktreeID    string `json:"worktree_id"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceRoot string `json:"workspace_root,omitempty"`
-	Name          string `json:"name"`
-	Branch        string `json:"branch"`
-	Path          string `json:"path"`
-	Origin        string `json:"origin"`
-	RunID         string `json:"run_id,omitempty"`
-}
-
-type WorktreeControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
-}

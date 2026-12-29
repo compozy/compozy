@@ -2221,6 +2221,69 @@
         ],
         "type": "object"
       },
+      "AgentInstanceMonthlyBudget": {
+        "properties": {
+          "has_unpriced_usage": {
+            "type": "boolean"
+          },
+          "month": {
+            "type": "string"
+          },
+          "notified": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "resumed": {
+            "type": "boolean"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "used_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "used_usd": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "has_unpriced_usage",
+          "month",
+          "notified",
+          "paused",
+          "resumed",
+          "tokens",
+          "usd",
+          "used_tokens",
+          "used_usd"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceMonthlyBudgetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "usd": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "AgentInstanceNextWake": {
         "properties": {
           "at": {
@@ -2316,6 +2379,20 @@
         ],
         "type": "object"
       },
+      "AgentInstanceOperationsResponse": {
+        "properties": {
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/ExternalOperation"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "operations"
+        ],
+        "type": "object"
+      },
       "AgentInstancePayload": {
         "properties": {
           "activity": {
@@ -2379,6 +2456,19 @@
           "follow_ups_enabled": {
             "type": "boolean"
           },
+          "global_monthly_budget": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentInstanceMonthlyBudget"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "held_wakes": {
             "format": "int64",
             "type": "integer"
@@ -2394,6 +2484,19 @@
           },
           "main_session_id": {
             "type": "string"
+          },
+          "monthly_budget": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentInstanceMonthlyBudget"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "needs_attention": {
             "type": "boolean"
@@ -2733,6 +2836,19 @@
               "$ref": "#/components/schemas/ProposalKind"
             },
             "type": "array"
+          },
+          "routine_model": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoutineModel"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -3033,7 +3149,7 @@
         "type": "object"
       },
       "AgentInstanceUpdateRequest": {
-        "description": "Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.",
+        "description": "Set exactly one instance setting. An empty budget removes both limits. A monthly limit of zero disables that limit. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.",
         "oneOf": [
           {
             "properties": {
@@ -3053,6 +3169,12 @@
                 "nullable": true
               },
               "follow_ups_enabled": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "monthly_budget": {
                 "enum": [
                   null
                 ],
@@ -3094,6 +3216,12 @@
                 ],
                 "nullable": true
               },
+              "monthly_budget": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
               "skill_auto_approve": {
                 "enum": [
                   null
@@ -3103,6 +3231,48 @@
             },
             "required": [
               "daily_budget"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "auto_memory_enabled": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "checks_enabled": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "daily_budget": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "follow_ups_enabled": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "monthly_budget": {
+                "$ref": "#/components/schemas/AgentInstanceMonthlyBudgetInput"
+              },
+              "skill_auto_approve": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            },
+            "required": [
+              "monthly_budget"
             ],
             "type": "object"
           },
@@ -3127,6 +3297,12 @@
                 "nullable": true
               },
               "follow_ups_enabled": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "monthly_budget": {
                 "enum": [
                   null
                 ],
@@ -3164,6 +3340,12 @@
               "follow_ups_enabled": {
                 "type": "boolean"
               },
+              "monthly_budget": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
               "skill_auto_approve": {
                 "enum": [
                   null
@@ -3194,6 +3376,12 @@
                 "nullable": true
               },
               "follow_ups_enabled": {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              "monthly_budget": {
                 "enum": [
                   null
                 ],
@@ -3237,6 +3425,19 @@
           "follow_ups_enabled": {
             "nullable": true,
             "type": "boolean"
+          },
+          "monthly_budget": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentInstanceMonthlyBudgetInput"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "skill_auto_approve": {
             "nullable": true,
@@ -6134,6 +6335,24 @@
         ],
         "type": "object"
       },
+      "AutomationSuggestionAcceptRequest": {
+        "properties": {
+          "job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreateJobRequest"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AutomationSuggestionAcceptanceResponse": {
         "properties": {
           "job": {
@@ -6157,6 +6376,12 @@
           },
           "dedup_key": {
             "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionEvidence"
+            },
+            "type": "array"
           },
           "id": {
             "type": "string"
@@ -18178,6 +18403,67 @@
         ],
         "type": "object"
       },
+      "ExternalOperation": {
+        "properties": {
+          "approval_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "read_tool": {
+            "type": "string"
+          },
+          "resolved_by": {
+            "type": "string"
+          },
+          "sent": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "instance_id",
+          "session_id",
+          "state",
+          "tool_id"
+        ],
+        "type": "object"
+      },
       "FSBrowseResponse": {
         "properties": {
           "entries": {
@@ -19149,6 +19435,17 @@
           "connection_profiles",
           "devices",
           "providers"
+        ],
+        "type": "object"
+      },
+      "GlobalMonthlyBudgetResponse": {
+        "properties": {
+          "global_monthly_budget": {
+            "$ref": "#/components/schemas/AgentInstanceMonthlyBudget"
+          }
+        },
+        "required": [
+          "global_monthly_budget"
         ],
         "type": "object"
       },
@@ -39202,6 +39499,18 @@
         ],
         "type": "object"
       },
+      "ResolveOperationRequest": {
+        "properties": {
+          "sent": {
+            "nullable": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ],
+        "type": "object"
+      },
       "ResolveSessionComponentRequest": {
         "properties": {
           "component": {
@@ -39999,6 +40308,29 @@
         "required": [
           "pathname",
           "search"
+        ],
+        "type": "object"
+      },
+      "RoutineModel": {
+        "properties": {
+          "agent_model": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "saving_percent": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "uses_agent_model": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent_model",
+          "model",
+          "uses_agent_model"
         ],
         "type": "object"
       },
@@ -49841,11 +50173,37 @@
             },
             "type": "array"
           },
+          "inspection_builtins": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "max_active_instances": {
             "type": "integer"
           },
           "max_proposals": {
             "type": "integer"
+          },
+          "monthly_token_limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "monthly_usd_limit": {
+            "format": "double",
+            "type": "number"
+          },
+          "push_enabled": {
+            "type": "boolean"
+          },
+          "quiet_hours": {
+            "type": "string"
+          },
+          "reminder_delays": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "repeat_limit": {
             "type": "integer"
@@ -49853,6 +50211,9 @@
           "rotation_threshold": {
             "format": "double",
             "type": "number"
+          },
+          "routine_suggestions": {
+            "type": "boolean"
           },
           "triage_timeout": {
             "type": "string"
@@ -49872,10 +50233,17 @@
           "delivery_check",
           "hold_timeout",
           "inspection",
+          "inspection_builtins",
           "max_active_instances",
           "max_proposals",
+          "monthly_token_limit",
+          "monthly_usd_limit",
+          "push_enabled",
+          "quiet_hours",
+          "reminder_delays",
           "repeat_limit",
           "rotation_threshold",
+          "routine_suggestions",
           "triage_timeout",
           "unattended_turn_limit"
         ],
@@ -49930,6 +50298,27 @@
             "nullable": true,
             "type": "integer"
           },
+          "monthly_token_limit": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "monthly_usd_limit": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "quiet_hours": {
+            "nullable": true,
+            "type": "string"
+          },
+          "reminder_delays": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "repeat_limit": {
             "nullable": true,
             "type": "integer"
@@ -49938,6 +50327,10 @@
             "format": "double",
             "nullable": true,
             "type": "number"
+          },
+          "routine_suggestions": {
+            "nullable": true,
+            "type": "boolean"
           },
           "triage_timeout": {
             "nullable": true,
@@ -51155,6 +51548,7 @@
               "tool.post_error",
               "permission.request",
               "approval.held",
+              "operation.uncertain",
               "approval.executed",
               "permission.reviewed",
               "permission.resolved",
@@ -57673,6 +58067,26 @@
         ],
         "type": "object"
       },
+      "SuggestionEvidence": {
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "occurred_at",
+          "session_id"
+        ],
+        "type": "object"
+      },
       "SupervisionState": {
         "properties": {
           "quiet_warning": {
@@ -60540,6 +60954,8 @@
               "message_hop_limit",
               "message_rate_limited",
               "model_not_found",
+              "operation_proof_required",
+              "operation_uncertain",
               "profile_archived",
               "profile_selection_conflict",
               "profile_session_conflict",
@@ -61116,6 +61532,8 @@
               "message_hop_limit",
               "message_rate_limited",
               "model_not_found",
+              "operation_proof_required",
+              "operation_uncertain",
               "profile_archived",
               "profile_selection_conflict",
               "profile_session_conflict",
@@ -70724,6 +71142,122 @@
         ]
       }
     },
+    "/api/agent-instances/monthly-budget/resume": {
+      "post": {
+        "operationId": "resumeGlobalMonthlyBudget",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalMonthlyBudgetResponse"
+                }
+              }
+            },
+            "description": "Global monthly budget"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Resume autonomous work after the global monthly limit for this profile",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/agent-instances/quiet-check-ins": {
       "get": {
         "operationId": "listAgentInstanceQuietCheckIns",
@@ -73125,6 +73659,292 @@
           }
         },
         "summary": "Read an instance check occurrence",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/operations": {
+      "get": {
+        "operationId": "listAgentInstanceOperations",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Operation state",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceOperationsResponse"
+                }
+              }
+            },
+            "description": "External actions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List external actions for an agent instance",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/operations/{operation_id}/resolve": {
+      "post": {
+        "operationId": "resolveAgentInstanceOperation",
+        "parameters": [
+          {
+            "description": "Instance ID or @operation to use the recorded owner",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Operation ID",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveOperationRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalOperation"
+                }
+              }
+            },
+            "description": "Resolved action"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Resolve an uncertain action with a verified read or an operator decision",
         "tags": [
           "agents"
         ],
@@ -97057,6 +97877,7 @@
                 "tool.post_error",
                 "permission.request",
                 "approval.held",
+                "operation.uncertain",
                 "approval.executed",
                 "permission.reviewed",
                 "permission.resolved",
@@ -123950,7 +124771,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "The request is invalid. The fields map identifies any declared field with an invalid edit."
           },
           "403": {
             "content": {
@@ -123980,7 +124801,7 @@
                 }
               }
             },
-            "description": "Approval already terminal"
+            "description": "The approval is final or the action no longer meets the current rules."
           },
           "503": {
             "content": {
@@ -127295,6 +128116,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationSuggestionAcceptRequest"
+              }
+            }
+          },
+          "description": "JSON request body"
+        },
         "responses": {
           "200": {
             "content": {
@@ -127315,6 +128146,16 @@
               }
             },
             "description": "Invalid suggested Job"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can accept a routine or edit a suggestion"
           },
           "404": {
             "content": {
@@ -135510,6 +136351,7 @@
                 "tool.post_error",
                 "permission.request",
                 "approval.held",
+                "operation.uncertain",
                 "approval.executed",
                 "permission.reviewed",
                 "permission.resolved",

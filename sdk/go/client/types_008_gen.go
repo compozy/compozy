@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+// CmdPaletteViewSessionAccepted is a daemon API value.
+type CmdPaletteViewSessionAccepted struct {
+	Accepted bool `json:"accepted"`
+}
+
+// CmdPaletteViewSessionClosed is a daemon API value.
+type CmdPaletteViewSessionClosed struct {
+	Closed bool `json:"closed"`
+}
+
+// CmdPaletteViewSessionEventRequest is a daemon API value.
+type CmdPaletteViewSessionEventRequest struct {
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitzero"`
+}
+
+// CmdPaletteViewSessionOpenRequest is a daemon API value.
+type CmdPaletteViewSessionOpenRequest struct {
+	Workspace    string         `json:"workspace"`
+	Args         map[string]any `json:"args,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
+}
+
+// CmdPaletteViewSessionOpenResponse is a daemon API value.
+type CmdPaletteViewSessionOpenResponse struct {
+	ProfileLens ProfileLens `json:"profile_lens"`
+	ViewSession string      `json:"view_session"`
+	StreamToken string      `json:"stream_token"`
+	FirstFrame  ViewFrame   `json:"first_frame"`
+}
+
+// CmdpaletteActionKind is a daemon API value.
+type CmdpaletteActionKind string
+
 // CommandFlag is a daemon API value.
 type CommandFlag struct {
 	Name       string          `json:"name"`
@@ -401,44 +439,4 @@ type ComputerRouteInUse struct {
 	ID    string    `json:"id"`
 	Kind  RouteKind `json:"kind"`
 	Label string    `json:"label"`
-}
-
-// ComputerSSHHost is a daemon API value.
-type ComputerSSHHost struct {
-	Alias    string `json:"alias"`
-	Hostname string `json:"hostname"`
-	User     string `json:"user"`
-	Port     int    `json:"port"`
-	Source   string `json:"source"`
-}
-
-// ComputerSSHHostsResponse is a daemon API value.
-type ComputerSSHHostsResponse struct {
-	Hosts []ComputerSSHHost `json:"hosts"`
-}
-
-// ComputerSetupAnswer is a daemon API value.
-type ComputerSetupAnswer struct {
-	Kind   string `json:"kind"`
-	Accept *bool  `json:"accept,omitempty"`
-	Value  string `json:"value,omitempty"`
-}
-
-// ComputerSetupCanceled is a daemon API value.
-type ComputerSetupCanceled struct {
-	SetupID string `json:"setup_id"`
-	State   string `json:"state"`
-}
-
-// ComputerSetupPrompt is a daemon API value.
-type ComputerSetupPrompt struct {
-	Kind        string `json:"kind"`
-	Host        string `json:"host,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-}
-
-// ComputerSetupStarted is a daemon API value.
-type ComputerSetupStarted struct {
-	SetupID    string      `json:"setup_id"`
-	ComputerID *ComputerID `json:"computer_id"`
 }

@@ -240,10 +240,12 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	if err := json.Unmarshal(data, &current); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	// A message to an agent with no instance, or one still starting, now has its own code.
+	// Preserve the established tool error codes and include the explicit operation outcomes.
 	for _, code := range []tools.ErrorCode{
 		tools.ErrorCodeAgentInstanceNotFound,
 		tools.ErrorCodeAgentInstanceStarting,
+		tools.ErrorCodeOperationUncertain,
+		tools.ErrorCodeOperationProofRequired,
 	} {
 		if addToolErrorCode(baseline, string(code)) == 0 {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")

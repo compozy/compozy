@@ -4,6 +4,46 @@ package client
 
 import "time"
 
+// ComputerSSHHost is a daemon API value.
+type ComputerSSHHost struct {
+	Alias    string `json:"alias"`
+	Hostname string `json:"hostname"`
+	User     string `json:"user"`
+	Port     int    `json:"port"`
+	Source   string `json:"source"`
+}
+
+// ComputerSSHHostsResponse is a daemon API value.
+type ComputerSSHHostsResponse struct {
+	Hosts []ComputerSSHHost `json:"hosts"`
+}
+
+// ComputerSetupAnswer is a daemon API value.
+type ComputerSetupAnswer struct {
+	Kind   string `json:"kind"`
+	Accept *bool  `json:"accept,omitempty"`
+	Value  string `json:"value,omitempty"`
+}
+
+// ComputerSetupCanceled is a daemon API value.
+type ComputerSetupCanceled struct {
+	SetupID string `json:"setup_id"`
+	State   string `json:"state"`
+}
+
+// ComputerSetupPrompt is a daemon API value.
+type ComputerSetupPrompt struct {
+	Kind        string `json:"kind"`
+	Host        string `json:"host,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// ComputerSetupStarted is a daemon API value.
+type ComputerSetupStarted struct {
+	SetupID    string      `json:"setup_id"`
+	ComputerID *ComputerID `json:"computer_id"`
+}
+
 // ComputerSetupStatus is a daemon API value.
 type ComputerSetupStatus struct {
 	SetupID    string               `json:"setup_id"`
@@ -405,46 +445,4 @@ type CredentialBinding struct {
 // CredentialChallengeRequest is a daemon API value.
 type CredentialChallengeRequest struct {
 	Kind string `json:"kind"`
-}
-
-// CredentialChallengeResponse is a daemon API value.
-type CredentialChallengeResponse struct {
-	Registration string    `json:"registration"`
-	ExpiresAt    time.Time `json:"expires_at"`
-}
-
-// CredentialDecider is a daemon API value.
-type CredentialDecider struct {
-	Kind     string `json:"kind"`
-	KeyID    string `json:"key_id"`
-	DeviceID string `json:"device_id"`
-	Name     string `json:"name"`
-}
-
-// CredentialField is a daemon API value.
-type CredentialField struct {
-	FieldID   string `json:"field_id"`
-	SectionID string `json:"section_id"`
-	Label     string `json:"label"`
-	Kind      string `json:"kind"`
-	Ref       string `json:"ref"`
-}
-
-// CredentialFieldsResponse is a daemon API value.
-type CredentialFieldsResponse struct {
-	Fields []CredentialField `json:"fields"`
-}
-
-// CredentialGrant is a daemon API value.
-type CredentialGrant struct {
-	GrantID   string                 `json:"grant_id"`
-	RequestID string                 `json:"request_id"`
-	SessionID string                 `json:"session_id"`
-	Profile   string                 `json:"profile"`
-	Scope     string                 `json:"scope"`
-	State     string                 `json:"state"`
-	Fields    []CredentialGrantField `json:"fields"`
-	Uses      int64                  `json:"uses"`
-	CreatedAt time.Time              `json:"created_at"`
-	ExpiresAt time.Time              `json:"expires_at"`
 }

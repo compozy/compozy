@@ -4,6 +4,92 @@ package client
 
 import "time"
 
+// SchedulerStatusResponse is a daemon API value.
+type SchedulerStatusResponse struct {
+	Scheduler SchedulerStatusPayload `json:"scheduler"`
+}
+
+// SchemaStreamStatus is a daemon API value.
+type SchemaStreamStatus struct {
+	Stream       string `json:"stream"`
+	Version      int64  `json:"version"`
+	AppliedCount int    `json:"applied_count"`
+	SumDigest    string `json:"sum_digest"`
+}
+
+// Scope is a daemon API value.
+type Scope string
+
+// SearchMatch is a daemon API value.
+type SearchMatch struct {
+	Sequence  int64           `json:"sequence"`
+	TurnID    string          `json:"turn_id"`
+	Role      string          `json:"role"`
+	Snippet   string          `json:"snippet"`
+	PartIndex *int            `json:"part_index,omitzero"`
+	Field     string          `json:"field,omitempty"`
+	Segments  []SearchSegment `json:"segments,omitempty"`
+}
+
+// SearchResult is a daemon API value.
+type SearchResult struct {
+	Matches   []SearchMatch `json:"matches"`
+	Truncated bool          `json:"truncated"`
+}
+
+// SearchSegment is a daemon API value.
+type SearchSegment struct {
+	Text string `json:"text"`
+	Hit  bool   `json:"hit,omitzero"`
+}
+
+// Section is a daemon API value.
+type Section struct {
+	Title string `json:"title,omitempty"`
+	Rows  []Row  `json:"rows"`
+}
+
+// Selection is a daemon API value.
+type Selection struct {
+	ID        string `json:"id"`
+	ValueID   string `json:"value_id,omitempty"`
+	BoolValue *bool  `json:"bool_value,omitzero"`
+}
+
+// SendPromptResultPayload is a daemon API value.
+type SendPromptResultPayload struct {
+	HeldReason            string                    `json:"held_reason,omitempty"`
+	HeldInstanceID        string                    `json:"held_instance_id,omitempty"`
+	TargetSessionID       string                    `json:"target_session_id,omitempty"`
+	ReplyWatch            *ReplyWatchRefPayload     `json:"reply_watch,omitempty"`
+	TargetWorkspaceID     string                    `json:"target_workspace_id,omitempty"`
+	Disposition           Disposition               `json:"disposition,omitempty"`
+	SteerDelivery         SteerDeliveryMode         `json:"steer_delivery,omitempty"`
+	TurnID                string                    `json:"turn_id,omitempty"`
+	EntryID               string                    `json:"entry_id,omitempty"`
+	Status                string                    `json:"status"`
+	Mode                  PromptMode                `json:"mode,omitempty"`
+	Delivery              PromptDelivery            `json:"delivery"`
+	MessageID             string                    `json:"message_id"`
+	IdempotencyKey        string                    `json:"idempotency_key"`
+	Replayed              bool                      `json:"replayed"`
+	QueueEntryID          string                    `json:"queue_entry_id,omitempty"`
+	QueuePosition         int                       `json:"queue_position"`
+	QueueGeneration       int64                     `json:"queue_generation,omitzero"`
+	EstimatedSendAt       *time.Time                `json:"estimated_send_at,omitempty"`
+	PreviousTurnID        string                    `json:"previous_turn_id,omitempty"`
+	NewTurnID             string                    `json:"new_turn_id,omitempty"`
+	CanceledQueuedEntries int                       `json:"canceled_queued_entries,omitzero"`
+	Side                  *SessionSideCommandResult `json:"side,omitzero"`
+	Goal                  *GoalCommandResult        `json:"goal,omitzero"`
+	ToolGrant             *SessionToolGrantResult   `json:"tool_grant,omitempty"`
+}
+
+// SendPromptResultResponse is a daemon API value.
+type SendPromptResultResponse struct {
+	Prompt SendPromptResultPayload `json:"prompt"`
+}
+
 // Server is a daemon API value.
 type Server struct {
 	Runtime           string   `json:"runtime"`
@@ -357,88 +443,3 @@ type SessionCheckpointConflict struct {
 	Title     string `json:"title"`
 	State     string `json:"state"`
 }
-
-// SessionCheckpointsResponse is a daemon API value.
-type SessionCheckpointsResponse struct {
-	SessionID                   string                      `json:"session_id"`
-	TranscriptEpoch             int64                       `json:"transcript_epoch"`
-	Generation                  int64                       `json:"generation"`
-	MaxSequence                 int64                       `json:"max_sequence"`
-	RewindEligible              bool                        `json:"rewind_eligible"`
-	RewindIneligibleReason      string                      `json:"rewind_ineligible_reason"`
-	FileRestoreSupported        bool                        `json:"file_restore_supported"`
-	FileRestoreEligible         bool                        `json:"file_restore_eligible"`
-	FileRestoreIneligibleReason string                      `json:"file_restore_ineligible_reason"`
-	HasHiddenConflicts          bool                        `json:"has_hidden_conflicts"`
-	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
-	Checkpoints                 []SessionCheckpoint         `json:"checkpoints"`
-	NextCursor                  string                      `json:"next_cursor"`
-}
-
-// SessionChildrenPayload is a daemon API value.
-type SessionChildrenPayload struct {
-	Total    int `json:"total"`
-	NeedsYou int `json:"needs_you"`
-	Working  int `json:"working"`
-	Waiting  int `json:"waiting"`
-	InReview int `json:"in_review"`
-	Done     int `json:"done"`
-}
-
-// SessionCommandInvokeRequest is a daemon API value.
-type SessionCommandInvokeRequest struct {
-	Args                    string `json:"args,omitempty"`
-	AllowUnadvertised       bool   `json:"allow_unadvertised,omitempty"`
-	ExpectedCatalogRevision string `json:"expected_catalog_revision,omitempty"`
-	MessageID               string `json:"message_id,omitempty"`
-	IdempotencyKey          string `json:"idempotency_key,omitempty"`
-}
-
-// SessionCommandInvokeResponse is a daemon API value.
-type SessionCommandInvokeResponse struct {
-	SessionID       string `json:"session_id"`
-	TurnID          string `json:"turn_id"`
-	Kind            string `json:"kind"`
-	ResolvedCommand string `json:"resolved_command"`
-	Advertised      bool   `json:"advertised"`
-	Status          string `json:"status"`
-	Replayed        bool   `json:"replayed,omitempty"`
-}
-
-// SessionCommandPayload is a daemon API value.
-type SessionCommandPayload struct {
-	ID                string               `json:"id"`
-	CanonicalToken    string               `json:"canonical_token"`
-	DisplayName       string               `json:"display_name"`
-	Description       string               `json:"description"`
-	Lane              string               `json:"lane"`
-	Source            SessionCommandSource `json:"source"`
-	Placements        []string             `json:"placements"`
-	InputHint         string               `json:"input_hint,omitempty"`
-	Available         bool                 `json:"available"`
-	UnavailableReason string               `json:"unavailable_reason,omitempty"`
-}
-
-// SessionCommandSource is a daemon API value.
-type SessionCommandSource struct {
-	Kind   string `json:"kind"`
-	ID     string `json:"id,omitempty"`
-	Key    string `json:"key,omitempty"`
-	Scope  string `json:"scope"`
-	Origin string `json:"origin,omitempty"`
-}
-
-// SessionCommandsChangedPayload is a daemon API value.
-type SessionCommandsChangedPayload struct {
-	SessionID string `json:"session_id"`
-	Revision  string `json:"revision"`
-}
-
-// SessionCommandsResponse is a daemon API value.
-type SessionCommandsResponse struct {
-	Commands []SessionCommandPayload `json:"commands"`
-	Revision string                  `json:"revision"`
-}
-
-// SessionCompactRequest is a daemon API value.
-type SessionCompactRequest struct{}

@@ -2,7 +2,18 @@
 
 package contracts
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
+
+// ModelsListParams filters daemon-owned model catalog projections.
+type ModelsListParams struct {
+	ProviderID   string `json:"provider_id,omitempty"`
+	SourceID     string `json:"source_id,omitempty"`
+	Refresh      bool   `json:"refresh,omitempty"`
+	IncludeStale bool   `json:"include_stale,omitempty"`
+}
 
 // ModelsRefreshParams requests a daemon-owned model catalog refresh.
 type ModelsRefreshParams struct {
@@ -42,6 +53,35 @@ type OpenAppEffect struct {
 
 type OpenURLEffect struct {
 	URL string `json:"url"`
+}
+
+type OperationUncertainPatch struct{}
+
+// OperationUncertainPayload excludes account data, arguments, and receipts.
+type OperationUncertainPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	OperationID     string    `json:"operation_id"`
+	InstanceID      string    `json:"instance_id"`
+	ToolID          string    `json:"tool_id"`
+	ApprovalID      string    `json:"approval_id,omitempty"`
+	ReadTool        string    `json:"read_tool,omitempty"`
 }
 
 // OriginKind identifies the technical ingress surface that produced a domain write.
@@ -262,22 +302,4 @@ type PanelField struct {
 	Required bool            `json:"required,omitzero"`
 	Options  []string        `json:"options,omitempty"`
 	Default  json.RawMessage `json:"default,omitempty"`
-}
-
-type PanelFileEdit struct {
-	ColumnID string     `json:"column_id"`
-	Lines    PanelRange `json:"lines"`
-	Summary  string     `json:"summary,omitempty"`
-}
-
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
-}
-
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
 }

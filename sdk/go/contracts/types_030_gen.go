@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+// ToolsetID is the canonical public toolset identity.
+type ToolsetID string
+
+type TranscriptAction struct {
+	ID          string               `json:"id"`
+	Title       string               `json:"title"`
+	Icon        string               `json:"icon,omitempty"`
+	Primary     bool                 `json:"primary,omitzero"`
+	Destructive bool                 `json:"destructive,omitzero"`
+	Kind        TranscriptActionKind `json:"kind"`
+	Tool        string               `json:"tool,omitempty"`
+	Input       json.RawMessage      `json:"input,omitempty"`
+	URL         string               `json:"url,omitempty"`
+	Content     string               `json:"content,omitempty"`
+	App         string               `json:"app,omitempty"`
+	Handler     string               `json:"handler,omitempty"`
+}
+
+type TranscriptActionKind string
+
+const (
+	TranscriptActionKindTool          TranscriptActionKind = "tool"
+	TranscriptActionKindUrl           TranscriptActionKind = "url"
+	TranscriptActionKindCopy          TranscriptActionKind = "copy"
+	TranscriptActionKindNavigate      TranscriptActionKind = "navigate"
+	TranscriptActionKindPromptSession TranscriptActionKind = "prompt_session"
+	TranscriptActionKindHandler       TranscriptActionKind = "handler"
+)
+
 type TranscriptBlock struct {
 	Block  string         `json:"block"`
 	Root   TranscriptNode `json:"root"`
@@ -280,33 +309,4 @@ type ViewCollection struct {
 	Items    []json.RawMessage `json:"items"`
 	FirstSeq *int64            `json:"first_seq,omitempty"`
 	LastSeq  *int64            `json:"last_seq,omitempty"`
-}
-
-type ViewCollectionOp string
-
-// ViewEvent is the extension-facing view/event request.
-type ViewEvent struct {
-	ViewSession  string        `json:"view_session"`
-	Handler      string        `json:"handler"`
-	Args         []any         `json:"args,omitempty"`
-	Revision     string        `json:"revision"`
-	Seq          int64         `json:"seq"`
-	Generation   uint64        `json:"generation"`
-	AckEffects   []string      `json:"ack_effects,omitempty"`
-	EffectResult *EffectResult `json:"effect_result,omitempty"`
-}
-
-// ViewFrame is one full or incremental programmable-view render.
-type ViewFrame struct {
-	ViewSession string           `json:"view_session"`
-	Revision    string           `json:"revision"`
-	InReplyTo   int64            `json:"in_reply_to,omitempty"`
-	Generation  uint64           `json:"generation"`
-	Payload     *ViewPayload     `json:"payload,omitempty"`
-	Patch       *ViewPatch       `json:"patch,omitempty"`
-	Collection  *ViewCollection  `json:"collection,omitempty"`
-	Resync      bool             `json:"resync,omitempty"`
-	Effects     []Effect         `json:"effects,omitempty"`
-	Handlers    []string         `json:"handlers"`
-	Block       *TranscriptBlock `json:"block,omitempty"`
 }

@@ -1145,5 +1145,8 @@
     "daemon_errors_suspicious_content_not_found": "The instance or held item does not exist.",
     "daemon_errors_suspicious_content_conflict": "The item is no longer on hold.",
     "daemon_errors_approval_edit_not_allowed": "This approval does not permit the requested changes.",
-    "daemon_errors_approval_no_longer_valid": "The current rules no longer permit this action."
+    "daemon_errors_approval_no_longer_valid": "The current rules no longer permit this action.",
+    "daemon_errors_operation_proof_required": "Read the matching result from the same account or ask the operator.",
+    "daemon_errors_operation_not_uncertain": "Only uncertain operations can be resolved.",
+    "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again."
 }

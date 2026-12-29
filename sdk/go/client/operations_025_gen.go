@@ -283,6 +283,38 @@ func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgen
 	return &out, nil
 }
 
+// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
+type ListAgentInstanceOperationsParams struct {
+	ID          string  `url:"id"`
+	State       *string `url:"state"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceOperations List external actions for an agent instance
+func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
+	path := "/api/agent-instances/{id}/operations"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceOperationsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentInstanceProposalKindsParams carries the path, query, and header parameters.
 type ListAgentInstanceProposalKindsParams struct {
 	ID          string  `url:"id"`
@@ -402,38 +434,4 @@ type ListAgentInstanceSuspiciousContentParams struct {
 	ID          string  `url:"id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceSuspiciousContent List held items. Only the operator receives the redacted text.
-func (c *Client) ListAgentInstanceSuspiciousContent(ctx context.Context, params ListAgentInstanceSuspiciousContentParams) (*SuspiciousContentListResponse, error) {
-	path := "/api/agent-instances/{id}/suspicious-content"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SuspiciousContentListResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstancesParams carries the path, query, and header parameters.
-type ListAgentInstancesParams struct {
-	Workspace     *string `url:"workspace"`
-	AllWorkspaces *string `url:"all_workspaces"`
-	Peers         *string `url:"peers"`
-	Agent         *string `url:"agent"`
-	State         *string `url:"state"`
-	Cursor        *string `url:"cursor"`
-	Limit         *string `url:"limit"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
 }

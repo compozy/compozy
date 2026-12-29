@@ -2,7 +2,72 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// PanelSubmit is a daemon API value.
+type PanelSubmit struct {
+	Action PanelAction `json:"action"`
+	Field  string      `json:"field,omitempty"`
+}
+
+// PanelTab is a daemon API value.
+type PanelTab struct {
+	ID       string       `json:"id"`
+	Title    string       `json:"title"`
+	Badge    *int         `json:"badge,omitempty"`
+	Blocks   []PanelBlock `json:"blocks"`
+	Deferred bool         `json:"deferred,omitzero"`
+	Unread   bool         `json:"unread,omitzero"`
+}
+
+// PanelWindow is a daemon API value.
+type PanelWindow struct {
+	First      int64 `json:"first"`
+	Last       int64 `json:"last"`
+	Total      int64 `json:"total"`
+	HasEarlier bool  `json:"has_earlier"`
+}
+
+// ParentClosePolicy is a daemon API value.
+type ParentClosePolicy string
+
+// PartsPatch is a daemon API value.
+type PartsPatch struct {
+	BaseSequence int64 `json:"base_sequence"`
+	BaseCount    int   `json:"base_count"`
+	PartCount    int   `json:"part_count"`
+	Indexes      []int `json:"indexes"`
+}
+
+// PatchComputerRequest is a daemon API value.
+type PatchComputerRequest struct {
+	Name    *string `json:"name,omitempty"`
+	Enabled *bool   `json:"enabled,omitempty"`
+	Weight  *int    `json:"load_balancing_weight,omitempty"`
+}
+
+// PatchLocalComputerRequest is a daemon API value.
+type PatchLocalComputerRequest struct {
+	RunAgents           *bool `json:"run_agents,omitempty"`
+	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
+}
+
+// PatchLoopRequest is a daemon API value.
+type PatchLoopRequest struct {
+	ExpectedVersion *int                   `json:"expected_version,omitzero"`
+	Definition      LoopDefinitionDocument `json:"definition"`
+}
+
+// PatchOp is a daemon API value.
+type PatchOp struct {
+	Op    string          `json:"op"`
+	Path  string          `json:"path"`
+	Value json.RawMessage `json:"value,omitempty"`
+}
 
 // PendingInteractionPayload is a daemon API value.
 type PendingInteractionPayload struct {
@@ -380,69 +445,4 @@ type ProposalDisposition struct {
 	SnoozedUntil  *time.Time               `json:"snoozed_until,omitempty"`
 	Actor         string                   `json:"actor"`
 	UpdatedAt     time.Time                `json:"updated_at"`
-}
-
-// ProposalDispositionState is a daemon API value.
-type ProposalDispositionState string
-
-// ProposalKind is a daemon API value.
-type ProposalKind struct {
-	Kind       string     `json:"kind"`
-	Seen       int        `json:"seen"`
-	Picked     int        `json:"picked"`
-	PickRate   float64    `json:"pick_rate"`
-	HeldUntil  *time.Time `json:"held_until,omitempty"`
-	ReleasedAt *time.Time `json:"released_at,omitempty"`
-}
-
-// ProposalRef is a daemon API value.
-type ProposalRef struct {
-	ReportID      string `json:"report_id"`
-	ProposalIndex int    `json:"proposal_index"`
-}
-
-// ProtocolRange is a daemon API value.
-type ProtocolRange struct {
-	Min int `json:"min"`
-	Max int `json:"max"`
-}
-
-// ProvenancePayload is a daemon API value.
-type ProvenancePayload struct {
-	Slug                   string                    `json:"slug,omitempty"`
-	Registry               string                    `json:"registry,omitempty"`
-	Version                string                    `json:"version,omitempty"`
-	InstalledAt            *time.Time                `json:"installed_at,omitempty"`
-	InstalledFromExtension string                    `json:"installed_from_extension,omitempty"`
-	PrecedenceTier         string                    `json:"precedence_tier"`
-	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
-}
-
-// ProviderAdapterErrorPayload is a daemon API value.
-type ProviderAdapterErrorPayload struct {
-	Version string    `json:"version,omitempty"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
-}
-
-// ProviderAdapterPayload is a daemon API value.
-type ProviderAdapterPayload struct {
-	Package          string                       `json:"package"`
-	State            ProviderAdapterState         `json:"state"`
-	InstalledVersion string                       `json:"installed_version,omitempty"`
-	PreviousVersion  string                       `json:"previous_version,omitempty"`
-	AvailableVersion string                       `json:"available_version,omitempty"`
-	BaselineVersion  string                       `json:"baseline_version"`
-	AutoUpdate       bool                         `json:"auto_update"`
-	Held             bool                         `json:"held"`
-	LastCheckAt      *time.Time                   `json:"last_check_at,omitempty"`
-	LastError        *ProviderAdapterErrorPayload `json:"last_error,omitempty"`
-	CanUpdate        bool                         `json:"can_update"`
-	CanRollBack      bool                         `json:"can_roll_back"`
-}
-
-// ProviderAdapterResponse is a daemon API value.
-type ProviderAdapterResponse struct {
-	Provider string                 `json:"provider"`
-	Adapter  ProviderAdapterPayload `json:"adapter"`
 }

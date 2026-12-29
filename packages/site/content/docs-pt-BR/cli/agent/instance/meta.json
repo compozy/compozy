@@ -29,6 +29,7 @@
         "auto-memory",
         "checks",
         "follow-ups",
+        "operations",
         "proposal-kinds",
         "skill-auto-approve",
         "suspicious-content"

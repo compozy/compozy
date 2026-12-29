@@ -61,6 +61,12 @@ const (
 	DispositionLater        Disposition = "later"
 )
 
+type EditableField struct {
+	Path  string `json:"path"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
+}
+
 type Effect struct {
 	ID        string           `json:"id"`
 	Toast     *ToastEffect     `json:"toast,omitempty"`
@@ -224,9 +230,4 @@ type ExtensionManifestSummary struct {
 	MinCompozyVersion    string                       `json:"min_compozy_version"`
 	Provides             []string                     `json:"provides"`
 	Permissions          []string                     `json:"permissions"`
-}
-
-// ExtensionProvideToolsResponse is the extension host runtime descriptor response.
-type ExtensionProvideToolsResponse struct {
-	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
 }

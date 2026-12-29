@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// HookExecutorKind identifies the execution boundary for a hook.
+type HookExecutorKind string
+
 // HookMatcher narrows when a hook is eligible to run.
 type HookMatcher struct {
 	AgentName        string           `json:"agent_name,omitempty"`
@@ -250,6 +253,3 @@ type Job struct {
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 }
-
-// JobSource identifies where a job or trigger definition originated.
-type JobSource string

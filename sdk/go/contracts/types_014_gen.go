@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// JobSource identifies where a job or trigger definition originated.
+type JobSource string
+
 // JobTaskConfig preserves historical direct automation-to-task config for load-time retirement decoding.
 type JobTaskConfig struct {
 	Title       string            `json:"title,omitempty"`
@@ -298,27 +301,4 @@ type LoopExecutionPreClaimPatch struct {
 	DenyReason              string   `json:"deny_reason,omitempty"`
 	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
 	PriorityMin             *int     `json:"priority_min,omitzero"`
-}
-
-// LoopExecutionPreClaimPayload is delivered before a Loop execution claim transaction begins.
-type LoopExecutionPreClaimPayload struct {
-	Event       HookEvent                  `json:"event"`
-	Timestamp   time.Time                  `json:"timestamp"`
-	ProfileID   string                     `json:"profile_id"`
-	WorkspaceID string                     `json:"workspace_id"`
-	ExecutionID string                     `json:"execution_id"`
-	LoopRunID   string                     `json:"loop_run_id"`
-	LoopName    string                     `json:"loop_name"`
-	NodeID      string                     `json:"node_id"`
-	Kind        string                     `json:"kind"`
-	Attempt     int64                      `json:"attempt"`
-	SessionID   string                     `json:"session_id,omitempty"`
-	AgentName   string                     `json:"agent_name,omitempty"`
-	ActorKind   string                     `json:"actor_kind"`
-	ActorID     string                     `json:"actor_id"`
-	OriginKind  string                     `json:"origin_kind"`
-	OriginRef   string                     `json:"origin_ref"`
-	Criteria    LoopExecutionClaimCriteria `json:"criteria"`
-	Denied      bool                       `json:"denied,omitzero"`
-	DenyReason  string                     `json:"deny_reason,omitempty"`
 }

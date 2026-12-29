@@ -196,7 +196,9 @@ WITH RECURSIVE eligible_owners AS (
     SELECT owner.id, owner.profile_id, owner.created_at FROM agent_instances owner
     LEFT JOIN agent_instance_daily_budget_limits limits ON limits.instance_id = owner.id
     WHERE (?1 != '' AND owner.id = ?1)
-       OR (?1 = '' AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL))
+       OR (?1 = '' AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL
+           OR coalesce(owner.monthly_limit_tokens,0)>0 OR coalesce(CAST(owner.monthly_limit_usd AS REAL),0)>0
+           OR EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')))
 ), owned_sessions(id, profile_id, instance_id) AS (
     SELECT s.id, s.profile_id, s.instance_id FROM sessions s
     JOIN eligible_owners owner ON owner.id = s.instance_id AND owner.profile_id = s.profile_id
@@ -352,6 +354,8 @@ func (q *Queries) ListSessionUsageReceiptsByTurn(ctx context.Context, arg ListSe
 const listUnresolvedSessionBudgetOwners = `-- name: ListUnresolvedSessionBudgetOwners :many
 SELECT owner.id AS instance_id, owner.created_at AS instance_created_at,
     CAST(owner.archived_at IS NULL AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL
+           OR coalesce(owner.monthly_limit_tokens,0)>0 OR coalesce(CAST(owner.monthly_limit_usd AS REAL),0)>0
+           OR EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')
          OR COALESCE(recovery.latched, 0) = 1
          OR (owner.state = 'paused' AND owner.pause_reason IN ('daily_budget', 'daily_budget_recovery')))
          AS INTEGER) AS enforce_budget

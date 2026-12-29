@@ -631,6 +631,9 @@ SET approval_status = ?1,
     resolved_at = ?2,
     decided_by = ?3,
     decision_note = ?4,
+    original_args_json = CASE WHEN ?5 IS NOT NULL THEN args_json ELSE original_args_json END,
+    args_json = coalesce(?5, args_json),
+    input_digest = coalesce(?6, input_digest),
     execution_status = CASE
       WHEN ?1 = 'approved' AND origin <> 'provider_request' THEN 'dispatching'
       ELSE execution_status
@@ -649,8 +652,11 @@ SET approval_status = ?1,
           OR (?1 = 'canceled' AND ?3 = 'human')
           OR (?1 = 'approved' AND origin = 'provider_request'))
       THEN 'due' ELSE wake_state END
-WHERE approval_id = ?5
+WHERE approval_id = ?7
   AND approval_status = 'pending'
+  AND (?5 IS NULL OR
+       (origin = 'hosted_tool' AND ?1 = 'approved'
+        AND ?3 = 'human' AND input_digest = ?8))
   AND (origin IN ('palette','component')
     OR (?1 = 'timeout' AND expires_at <= ?2)
     OR (?1 <> 'timeout' AND expires_at > ?2))
@@ -658,11 +664,14 @@ RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, too
 `
 
 type ResolvePendingToolApprovalParams struct {
-	ApprovalStatus string        `json:"approval_status"`
-	ResolvedAt     sql.NullInt64 `json:"resolved_at"`
-	DecidedBy      string        `json:"decided_by"`
-	DecisionNote   string        `json:"decision_note"`
-	ApprovalID     string        `json:"approval_id"`
+	ApprovalStatus string         `json:"approval_status"`
+	ResolvedAt     sql.NullInt64  `json:"resolved_at"`
+	DecidedBy      string         `json:"decided_by"`
+	DecisionNote   string         `json:"decision_note"`
+	EditedArgs     any            `json:"edited_args"`
+	EditedDigest   sql.NullString `json:"edited_digest"`
+	ApprovalID     string         `json:"approval_id"`
+	PreviousDigest sql.NullString `json:"previous_digest"`
 }
 
 func (q *Queries) ResolvePendingToolApproval(ctx context.Context, arg ResolvePendingToolApprovalParams) (ToolApprovalPending, error) {
@@ -671,7 +680,10 @@ func (q *Queries) ResolvePendingToolApproval(ctx context.Context, arg ResolvePen
 		arg.ResolvedAt,
 		arg.DecidedBy,
 		arg.DecisionNote,
+		arg.EditedArgs,
+		arg.EditedDigest,
 		arg.ApprovalID,
+		arg.PreviousDigest,
 	)
 	var i ToolApprovalPending
 	err := row.Scan(

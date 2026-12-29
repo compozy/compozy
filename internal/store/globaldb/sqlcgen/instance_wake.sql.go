@@ -352,16 +352,26 @@ SELECT w.sources_asked, w.source_outcomes_failed, w.instance_id, w.next_wake_at,
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
 AND w.occurrence_id='' AND w.next_wake_at<=?1
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=w.instance_id AND p.state='running')
-ORDER BY w.next_wake_at,w.instance_id LIMIT ?2
+AND NOT EXISTS (
+    SELECT 1 FROM monthly_budget_state blocked
+    WHERE blocked.profile_id=i.profile_id AND blocked.paused_at IS NOT NULL AND blocked.resumed_at IS NULL
+      AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
+         SELECT 1 FROM monthly_budget_state exception
+         WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
+           AND exception.month=CAST(?2 AS TEXT) AND exception.resumed_at>=blocked.paused_at
+      )))
+)
+ORDER BY w.next_wake_at,w.instance_id LIMIT ?3
 `
 
 type ListDueInstanceWakesParams struct {
 	Now       string `json:"now"`
+	Month     string `json:"month"`
 	PageLimit int64  `json:"page_limit"`
 }
 
 func (q *Queries) ListDueInstanceWakes(ctx context.Context, arg ListDueInstanceWakesParams) ([]AgentInstanceWakeState, error) {
-	rows, err := q.db.QueryContext(ctx, listDueInstanceWakes, arg.Now, arg.PageLimit)
+	rows, err := q.db.QueryContext(ctx, listDueInstanceWakes, arg.Now, arg.Month, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}

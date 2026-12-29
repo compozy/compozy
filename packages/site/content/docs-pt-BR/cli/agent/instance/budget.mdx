@@ -21,12 +21,15 @@ compozy agent instance budget <agent-or-instance-id> [flags]
 ### Opções
 
 ```
-      --clear              Remover ambos os limites diários
-      --global             Usar o escopo global
-  -h, --help               ajuda para budget
-      --tokens string      Limite diário de tokens. Use 'off' para removê-lo
-      --usd string         Limite diário estimado em USD. Use 'off' para removê-lo
-      --workspace string   ID, nome ou caminho do workspace
+      --all-agents           Use com budget resume para retomar todos os agentes do perfil
+      --clear                Remover ambos os limites diários
+      --global               Usar o escopo global
+  -h, --help                 ajuda para budget
+      --monthly-tokens int   Substitui os limites mensais. Define o limite de tokens. Zero ou omissão remove o limite.
+      --monthly-usd float    Substitui os limites mensais. Define o limite em USD. Zero ou omissão remove o limite.
+      --tokens string        Limite diário de tokens. Use 'off' para removê-lo
+      --usd string           Limite diário estimado em USD. Use 'off' para removê-lo
+      --workspace string     ID, nome ou caminho do workspace
 ```
 
 ### Opções herdadas dos comandos superiores

@@ -147,18 +147,18 @@ List persisted automation run records.
 
 **Automation Suggestions Accept**
 
-Accept one workspace suggestion and create its validated automation Job. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
+Accept a suggestion. Only the operator can accept a routine or supply an edited job. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
 
 - Risco · `mutating`
 - Aprovação · obrigatória
-- Entradas · `profile`, `result_view`, **`suggestion_id`**, `workspace`
+- Entradas · `job`, `profile`, `result_view`, **`suggestion_id`**, `workspace`
 - CLI · `compozy tool info compozy__automation_suggestions_accept`
 
 ## `compozy__automation_suggestions_dismiss`
 
 **Automation Suggestions Dismiss**
 
-Durably dismiss one workspace suggestion so it is not emitted again. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
+Dismiss a suggestion. A routine can appear again after 30 days. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
 
 - Risco · `destructive`
 - Aprovação · obrigatória

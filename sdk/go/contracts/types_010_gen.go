@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ExtensionProvideToolsResponse is the extension host runtime descriptor response.
+type ExtensionProvideToolsResponse struct {
+	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
+}
+
 // ExtensionSessionTurn describes the latest actual prompt turn of a session.
 type ExtensionSessionTurn struct {
 	ID    string `json:"id"`
@@ -203,15 +208,4 @@ stays fixed when the head moves; empty means the provider cannot tell.
 type ForgeReviewThread struct {
 	ID     string `json:"id"`
 	Commit string `json:"commit,omitempty"`
-}
-
-/*
-ForgeReviews is optional review activity. A provider that omits it still
-serves checks; consumers report reviews as not observable.
-*/
-type ForgeReviews struct {
-	Items             []ForgeReview       `json:"items"`
-	Threads           []ForgeReviewThread `json:"threads,omitempty"`
-	UnresolvedThreads int                 `json:"unresolved_threads"`
-	Truncated         bool                `json:"truncated,omitempty"`
 }

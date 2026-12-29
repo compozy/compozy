@@ -1243,6 +1243,9 @@ import type {
   ListAgentInstanceFollowUpsData,
   ListAgentInstanceFollowUpsErrors,
   ListAgentInstanceFollowUpsResponses,
+  ListAgentInstanceOperationsData,
+  ListAgentInstanceOperationsErrors,
+  ListAgentInstanceOperationsResponses,
   ListAgentInstanceProposalKindsData,
   ListAgentInstanceProposalKindsErrors,
   ListAgentInstanceProposalKindsResponses,
@@ -2005,6 +2008,9 @@ import type {
   ResetOnboardingData,
   ResetOnboardingErrors,
   ResetOnboardingResponses,
+  ResolveAgentInstanceOperationData,
+  ResolveAgentInstanceOperationErrors,
+  ResolveAgentInstanceOperationResponses,
   ResolveAgentSkillInstallConflictData,
   ResolveAgentSkillInstallConflictErrors,
   ResolveAgentSkillInstallConflictResponses,
@@ -2029,6 +2035,9 @@ import type {
   ResumeAgentInstanceData,
   ResumeAgentInstanceErrors,
   ResumeAgentInstanceResponses,
+  ResumeGlobalMonthlyBudgetData,
+  ResumeGlobalMonthlyBudgetErrors,
+  ResumeGlobalMonthlyBudgetResponses,
   ResumeLoopNodeData,
   ResumeLoopNodeErrors,
   ResumeLoopNodeResponses,
@@ -2865,6 +2874,29 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Resume autonomous work after the global monthly limit for this profile
+   */
+  public resumeGlobalMonthlyBudget<ThrowOnError extends boolean = true>(
+    options?: Options<ResumeGlobalMonthlyBudgetData, ThrowOnError>
+  ): RequestResult<
+    ResumeGlobalMonthlyBudgetResponses,
+    ResumeGlobalMonthlyBudgetErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      ResumeGlobalMonthlyBudgetResponses,
+      ResumeGlobalMonthlyBudgetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/monthly-budget/resume",
+      ...options,
+    });
+  }
+
+  /**
    * Read quiet groups and failed sources across recorded check-ins
    */
   public listAgentInstanceQuietCheckIns<ThrowOnError extends boolean = true>(
@@ -3265,6 +3297,56 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/occurrences/{occurrence}",
       ...options,
+    });
+  }
+
+  /**
+   * List external actions for an agent instance
+   */
+  public listAgentInstanceOperations<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceOperationsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceOperationsResponses,
+    ListAgentInstanceOperationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceOperationsResponses,
+      ListAgentInstanceOperationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/operations",
+      ...options,
+    });
+  }
+
+  /**
+   * Resolve an uncertain action with a verified read or an operator decision
+   */
+  public resolveAgentInstanceOperation<ThrowOnError extends boolean = true>(
+    options: Options<ResolveAgentInstanceOperationData, ThrowOnError>
+  ): RequestResult<
+    ResolveAgentInstanceOperationResponses,
+    ResolveAgentInstanceOperationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ResolveAgentInstanceOperationResponses,
+      ResolveAgentInstanceOperationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/operations/{operation_id}/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -5393,6 +5475,10 @@ export class automation extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

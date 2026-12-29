@@ -4,6 +4,48 @@ package client
 
 import "time"
 
+// CredentialChallengeResponse is a daemon API value.
+type CredentialChallengeResponse struct {
+	Registration string    `json:"registration"`
+	ExpiresAt    time.Time `json:"expires_at"`
+}
+
+// CredentialDecider is a daemon API value.
+type CredentialDecider struct {
+	Kind     string `json:"kind"`
+	KeyID    string `json:"key_id"`
+	DeviceID string `json:"device_id"`
+	Name     string `json:"name"`
+}
+
+// CredentialField is a daemon API value.
+type CredentialField struct {
+	FieldID   string `json:"field_id"`
+	SectionID string `json:"section_id"`
+	Label     string `json:"label"`
+	Kind      string `json:"kind"`
+	Ref       string `json:"ref"`
+}
+
+// CredentialFieldsResponse is a daemon API value.
+type CredentialFieldsResponse struct {
+	Fields []CredentialField `json:"fields"`
+}
+
+// CredentialGrant is a daemon API value.
+type CredentialGrant struct {
+	GrantID   string                 `json:"grant_id"`
+	RequestID string                 `json:"request_id"`
+	SessionID string                 `json:"session_id"`
+	Profile   string                 `json:"profile"`
+	Scope     string                 `json:"scope"`
+	State     string                 `json:"state"`
+	Fields    []CredentialGrantField `json:"fields"`
+	Uses      int64                  `json:"uses"`
+	CreatedAt time.Time              `json:"created_at"`
+	ExpiresAt time.Time              `json:"expires_at"`
+}
+
 // CredentialGrantField is a daemon API value.
 type CredentialGrantField struct {
 	Item  string `json:"item"`
@@ -399,50 +441,4 @@ type DismissRequest struct {
 	Protocol     string `json:"protocol"`
 	ControllerID string `json:"controller_computer_id"`
 	SessionID    string `json:"session_id,omitempty"`
-}
-
-// Disposition is a daemon API value.
-type Disposition string
-
-const (
-	DispositionDirect       Disposition = "direct"
-	DispositionSteering     Disposition = "steering"
-	DispositionQueued       Disposition = "queued"
-	DispositionInterrupting Disposition = "interrupting"
-	DispositionLater        Disposition = "later"
-)
-
-// DoctorPayload is a daemon API value.
-type DoctorPayload struct {
-	SchemaVersion string               `json:"schema_version"`
-	GeneratedAt   time.Time            `json:"generated_at"`
-	DurationMS    int64                `json:"duration_ms"`
-	Status        string               `json:"status"`
-	Summary       DoctorSummaryPayload `json:"summary"`
-	Items         []DiagnosticItem     `json:"items"`
-}
-
-// DoctorSummaryPayload is a daemon API value.
-type DoctorSummaryPayload struct {
-	Total            int            `json:"total"`
-	CountsBySeverity map[string]int `json:"counts_by_severity"`
-}
-
-// DownloadInfo is a daemon API value.
-type DownloadInfo struct {
-	DownloadID string `json:"download_id"`
-	Filename   string `json:"filename"`
-	Size       int64  `json:"size"`
-	State      string `json:"state"`
-}
-
-// DownloadList is a daemon API value.
-type DownloadList struct {
-	Downloads []DownloadInfo `json:"downloads"`
-}
-
-// DraftAgentInstructionsRequest is a daemon API value.
-type DraftAgentInstructionsRequest struct {
-	Goal    string            `json:"goal"`
-	Runtime AgentDraftRuntime `json:"runtime"`
 }

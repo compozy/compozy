@@ -34,12 +34,12 @@ type AcceptAutomationSuggestionParams struct {
 }
 
 // AcceptAutomationSuggestion Accept one automation suggestion and create its Job
-func (c *Client) AcceptAutomationSuggestion(ctx context.Context, params AcceptAutomationSuggestionParams) (*AutomationSuggestionAcceptanceResponse, error) {
+func (c *Client) AcceptAutomationSuggestion(ctx context.Context, params AcceptAutomationSuggestionParams, body AutomationSuggestionAcceptRequest) (*AutomationSuggestionAcceptanceResponse, error) {
 	path := "/api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{suggestion_id}", url.PathEscape(params.SuggestionID))
 	var out AutomationSuggestionAcceptanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

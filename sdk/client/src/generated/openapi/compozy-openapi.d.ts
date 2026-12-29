@@ -299,6 +299,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/monthly-budget/resume": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resume autonomous work after the global monthly limit for this profile */
+    post: operations["resumeGlobalMonthlyBudget"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/quiet-check-ins": {
     parameters: {
       query?: never;
@@ -486,6 +503,40 @@ export interface paths {
     get: operations["getAgentInstanceOccurrence"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/operations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List external actions for an agent instance */
+    get: operations["listAgentInstanceOperations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/operations/{operation_id}/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resolve an uncertain action with a verified read or an operator decision */
+    post: operations["resolveAgentInstanceOperation"];
     delete?: never;
     options?: never;
     head?: never;
@@ -12213,6 +12264,27 @@ export interface components {
       peers?: components["schemas"]["AgentInstancePeer"][];
       peers_note?: string;
     };
+    AgentInstanceMonthlyBudget: {
+      has_unpriced_usage: boolean;
+      month: string;
+      notified: boolean;
+      paused: boolean;
+      resumed: boolean;
+      /** Format: int64 */
+      tokens: number;
+      /** Format: double */
+      usd: number;
+      /** Format: int64 */
+      used_tokens: number;
+      /** Format: double */
+      used_usd: number;
+    };
+    AgentInstanceMonthlyBudgetInput: {
+      /** Format: int64 */
+      tokens?: number;
+      /** Format: double */
+      usd?: number;
+    };
     AgentInstanceNextWake: {
       at?: string;
       description: string;
@@ -12233,6 +12305,9 @@ export interface components {
       tool_calls: components["schemas"]["CheckInToolCall"][];
       unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
+    AgentInstanceOperationsResponse: {
+      operations: components["schemas"]["ExternalOperation"][];
+    };
     AgentInstancePayload: {
       activity: string;
       agent_name: string;
@@ -12249,12 +12324,14 @@ export interface components {
       failure_streak: number;
       fatigue_limit: number;
       follow_ups_enabled: boolean;
+      global_monthly_budget?: components["schemas"]["AgentInstanceMonthlyBudget"] | null;
       /** Format: int64 */
       held_wakes: number;
       id: string;
       label: string;
       last_wake_at: string;
       main_session_id: string;
+      monthly_budget?: components["schemas"]["AgentInstanceMonthlyBudget"] | null;
       needs_attention: boolean;
       next_wake?: components["schemas"]["AgentInstanceNextWake"] | null;
       next_wake_at: string;
@@ -12343,6 +12420,7 @@ export interface components {
     };
     AgentInstanceProposalKindsResponse: {
       kinds: components["schemas"]["ProposalKind"][];
+      routine_model?: components["schemas"]["RoutineModel"] | null;
     };
     AgentInstanceProposalSource: {
       event_id: string;
@@ -12416,12 +12494,13 @@ export interface components {
     AgentInstanceUnsnoozeResponse: {
       cleared: boolean;
     };
-    /** @description Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory. */
+    /** @description Set exactly one instance setting. An empty budget removes both limits. A monthly limit of zero disables that limit. Only the operator can enable skill auto-approval or change follow-ups or automatic memory. */
     AgentInstanceUpdateRequest: {
       auto_memory_enabled?: boolean | null;
       checks_enabled?: boolean | null;
       daily_budget?: components["schemas"]["AgentInstanceDailyBudgetInput"] | null;
       follow_ups_enabled?: boolean | null;
+      monthly_budget?: components["schemas"]["AgentInstanceMonthlyBudgetInput"] | null;
       skill_auto_approve?: boolean | null;
     } & (
       | {
@@ -12432,6 +12511,8 @@ export interface components {
           daily_budget?: null;
           /** @enum {unknown|null} */
           follow_ups_enabled?: null;
+          /** @enum {unknown|null} */
+          monthly_budget?: null;
           /** @enum {unknown|null} */
           skill_auto_approve?: null;
         }
@@ -12444,6 +12525,8 @@ export interface components {
           /** @enum {unknown|null} */
           follow_ups_enabled?: null;
           /** @enum {unknown|null} */
+          monthly_budget?: null;
+          /** @enum {unknown|null} */
           skill_auto_approve?: null;
         }
       | {
@@ -12455,6 +12538,21 @@ export interface components {
           daily_budget?: null;
           /** @enum {unknown|null} */
           follow_ups_enabled?: null;
+          monthly_budget: components["schemas"]["AgentInstanceMonthlyBudgetInput"];
+          /** @enum {unknown|null} */
+          skill_auto_approve?: null;
+        }
+      | {
+          /** @enum {unknown|null} */
+          auto_memory_enabled?: null;
+          /** @enum {unknown|null} */
+          checks_enabled?: null;
+          /** @enum {unknown|null} */
+          daily_budget?: null;
+          /** @enum {unknown|null} */
+          follow_ups_enabled?: null;
+          /** @enum {unknown|null} */
+          monthly_budget?: null;
           skill_auto_approve: boolean;
         }
       | {
@@ -12466,6 +12564,8 @@ export interface components {
           daily_budget?: null;
           follow_ups_enabled: boolean;
           /** @enum {unknown|null} */
+          monthly_budget?: null;
+          /** @enum {unknown|null} */
           skill_auto_approve?: null;
         }
       | {
@@ -12476,6 +12576,8 @@ export interface components {
           daily_budget?: null;
           /** @enum {unknown|null} */
           follow_ups_enabled?: null;
+          /** @enum {unknown|null} */
+          monthly_budget?: null;
           /** @enum {unknown|null} */
           skill_auto_approve?: null;
         }
@@ -13255,6 +13357,9 @@ export interface components {
       /** Format: date-time */
       updated_at?: string | null;
     };
+    AutomationSuggestionAcceptRequest: {
+      job?: components["schemas"]["CreateJobRequest"] | null;
+    };
     AutomationSuggestionAcceptanceResponse: {
       job: components["schemas"]["JobPayload"];
       suggestion: components["schemas"]["AutomationSuggestionPayload"];
@@ -13263,6 +13368,7 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       dedup_key: string;
+      evidence?: components["schemas"]["SuggestionEvidence"][];
       id: string;
       payload: components["schemas"]["JobPayload"];
       profile_id: string;
@@ -16332,6 +16438,25 @@ export interface components {
     ExtensionsResponse: {
       extensions: components["schemas"]["ExtensionPayload"][];
     };
+    ExternalOperation: {
+      approval_id?: string;
+      content?: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      finished_at?: string | null;
+      id: string;
+      instance_id: string;
+      read_tool?: string;
+      resolved_by?: string;
+      sent?: boolean | null;
+      /** Format: date-time */
+      sent_at?: string | null;
+      session_id: string;
+      state: string;
+      target?: string;
+      tool_id: string;
+    };
     FSBrowseResponse: {
       entries: components["schemas"]["FSEntryPayload"][];
       home?: string;
@@ -16594,6 +16719,9 @@ export interface components {
       connection_profiles: number;
       devices: number;
       providers: number;
+    };
+    GlobalMonthlyBudgetResponse: {
+      global_monthly_budget: components["schemas"]["AgentInstanceMonthlyBudget"];
     };
     GlobalShortcut: {
       active_chord?: string;
@@ -22391,6 +22519,9 @@ export interface components {
       /** @enum {string} */
       status: "applied" | "unsupported" | "rejected";
     };
+    ResolveOperationRequest: {
+      sent: boolean | null;
+    };
     ResolveSessionComponentRequest: {
       component: string;
       entry_key: string;
@@ -22603,6 +22734,12 @@ export interface components {
       search: {
         [key: string]: unknown;
       };
+    };
+    RoutineModel: {
+      agent_model: string;
+      model: string;
+      saving_percent?: number | null;
+      uses_agent_model: boolean;
     };
     Row: {
       accessories?: string[];
@@ -25178,11 +25315,20 @@ export interface components {
       delivery_check: boolean;
       hold_timeout: string;
       inspection: components["schemas"]["SettingsInspectionPattern"][];
+      inspection_builtins: string[];
       max_active_instances: number;
       max_proposals: number;
+      /** Format: int64 */
+      monthly_token_limit: number;
+      /** Format: double */
+      monthly_usd_limit: number;
+      push_enabled: boolean;
+      quiet_hours: string;
+      reminder_delays: string[];
       repeat_limit: number;
       /** Format: double */
       rotation_threshold: number;
+      routine_suggestions: boolean;
       triage_timeout: string;
       /** Format: int64 */
       unattended_turn_limit: number;
@@ -25199,9 +25345,16 @@ export interface components {
       inspection?: components["schemas"]["SettingsInspectionPattern"][] | null;
       max_active_instances?: number | null;
       max_proposals?: number | null;
+      /** Format: int64 */
+      monthly_token_limit?: number | null;
+      /** Format: double */
+      monthly_usd_limit?: number | null;
+      quiet_hours?: string | null;
+      reminder_delays?: string[] | null;
       repeat_limit?: number | null;
       /** Format: double */
       rotation_threshold?: number | null;
+      routine_suggestions?: boolean | null;
       triage_timeout?: string | null;
       /** Format: int64 */
       unattended_turn_limit?: number | null;
@@ -25635,6 +25788,7 @@ export interface components {
         | "tool.post_error"
         | "permission.request"
         | "approval.held"
+        | "operation.uncertain"
         | "approval.executed"
         | "permission.reviewed"
         | "permission.resolved"
@@ -27545,6 +27699,12 @@ export interface components {
       session_id: string;
       workspace_id: string;
     };
+    SuggestionEvidence: {
+      message_id: string;
+      /** Format: date-time */
+      occurred_at: string;
+      session_id: string;
+    };
     SupervisionState: {
       quiet_warning: components["schemas"]["QuietWarning"] | null;
       sources: components["schemas"]["SignalSourceState"][];
@@ -28448,6 +28608,8 @@ export interface components {
         | "message_hop_limit"
         | "message_rate_limited"
         | "model_not_found"
+        | "operation_proof_required"
+        | "operation_uncertain"
         | "profile_archived"
         | "profile_selection_conflict"
         | "profile_session_conflict"
@@ -28723,6 +28885,8 @@ export interface components {
         | "message_hop_limit"
         | "message_rate_limited"
         | "model_not_found"
+        | "operation_proof_required"
+        | "operation_uncertain"
         | "profile_archived"
         | "profile_selection_conflict"
         | "profile_session_conflict"
@@ -32858,6 +33022,101 @@ export interface operations {
       };
     };
   };
+  resumeGlobalMonthlyBudget: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Global monthly budget */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalMonthlyBudgetResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listAgentInstanceQuietCheckIns: {
     parameters: {
       query?: {
@@ -34543,6 +34802,213 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentInstanceOccurrenceResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentInstanceOperations: {
+    parameters: {
+      query?: {
+        /** @description Operation state */
+        state?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description External actions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceOperationsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  resolveAgentInstanceOperation: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID or @operation to use the recorded owner */
+        id: string;
+        /** @description Operation ID */
+        operation_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveOperationRequest"];
+      };
+    };
+    responses: {
+      /** @description Resolved action */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExternalOperation"];
         };
       };
       /** @description Invalid profile selection */
@@ -51827,6 +52293,7 @@ export interface operations {
           | "tool.post_error"
           | "permission.request"
           | "approval.held"
+          | "operation.uncertain"
           | "approval.executed"
           | "permission.reviewed"
           | "permission.resolved"
@@ -69992,7 +70459,7 @@ export interface operations {
           "application/json": components["schemas"]["ToolApprovalStatusResponse"];
         };
       };
-      /** @description Invalid request */
+      /** @description The request is invalid. The fields map identifies any declared field with an invalid edit. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -70019,7 +70486,7 @@ export interface operations {
           "application/json": components["schemas"]["CmdPaletteError"];
         };
       };
-      /** @description Approval already terminal */
+      /** @description The approval is final or the action no longer meets the current rules. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -72413,7 +72880,12 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    /** @description JSON request body */
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AutomationSuggestionAcceptRequest"];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -72426,6 +72898,15 @@ export interface operations {
       };
       /** @description Invalid suggested Job */
       400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can accept a routine or edit a suggestion */
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -78196,6 +78677,7 @@ export interface operations {
           | "tool.post_error"
           | "permission.request"
           | "approval.held"
+          | "operation.uncertain"
           | "approval.executed"
           | "permission.reviewed"
           | "permission.resolved"

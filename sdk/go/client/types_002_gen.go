@@ -261,6 +261,25 @@ type AgentInstanceListResponse struct {
 	NextCursor         string                 `json:"next_cursor"`
 }
 
+// AgentInstanceMonthlyBudget is a daemon API value.
+type AgentInstanceMonthlyBudget struct {
+	Tokens           int64   `json:"tokens"`
+	USD              float64 `json:"usd"`
+	Month            string  `json:"month"`
+	UsedTokens       int64   `json:"used_tokens"`
+	UsedUSD          float64 `json:"used_usd"`
+	HasUnpricedUsage bool    `json:"has_unpriced_usage"`
+	Paused           bool    `json:"paused"`
+	Resumed          bool    `json:"resumed"`
+	Notified         bool    `json:"notified"`
+}
+
+// AgentInstanceMonthlyBudgetInput is a daemon API value.
+type AgentInstanceMonthlyBudgetInput struct {
+	Tokens int64   `json:"tokens,omitempty"`
+	USD    float64 `json:"usd,omitempty"`
+}
+
 // AgentInstanceNextWake is a daemon API value.
 type AgentInstanceNextWake struct {
 	Kind        string `json:"kind"`
@@ -283,8 +302,15 @@ type AgentInstanceOccurrenceResponse struct {
 	ReportID         string            `json:"report_id,omitempty"`
 }
 
+// AgentInstanceOperationsResponse is a daemon API value.
+type AgentInstanceOperationsResponse struct {
+	Operations []ExternalOperation `json:"operations"`
+}
+
 // AgentInstancePayload is a daemon API value.
 type AgentInstancePayload struct {
+	MonthlyBudget        *AgentInstanceMonthlyBudget     `json:"monthly_budget,omitempty"`
+	GlobalMonthlyBudget  *AgentInstanceMonthlyBudget     `json:"global_monthly_budget,omitempty"`
 	AutoMemoryEnabled    bool                            `json:"auto_memory_enabled"`
 	FollowUpsEnabled     bool                            `json:"follow_ups_enabled"`
 	TriageRemediation    *TriageRemediation              `json:"triage_remediation,omitempty"`
@@ -369,7 +395,8 @@ type AgentInstanceProposalAction struct {
 
 // AgentInstanceProposalKindsResponse is a daemon API value.
 type AgentInstanceProposalKindsResponse struct {
-	Kinds []ProposalKind `json:"kinds"`
+	RoutineModel *RoutineModel  `json:"routine_model,omitempty"`
+	Kinds        []ProposalKind `json:"kinds"`
 }
 
 // AgentInstanceProposalSource is a daemon API value.
@@ -413,37 +440,4 @@ type AgentInstanceReportPayload struct {
 	Cause            string                     `json:"cause,omitempty"`
 	Since            string                     `json:"since,omitempty"`
 	CreatedAt        time.Time                  `json:"created_at"`
-}
-
-// AgentInstanceReportSource is a daemon API value.
-type AgentInstanceReportSource struct {
-	SourceID    string `json:"source_id,omitempty"`
-	SourceRef   string `json:"source_ref,omitempty"`
-	ItemKey     string `json:"item_key,omitempty"`
-	URL         string `json:"url,omitempty"`
-	Kind        string `json:"kind"`
-	TriggerName string `json:"trigger_name"`
-	Event       string `json:"event"`
-	Summary     string `json:"summary,omitempty"`
-}
-
-// AgentInstanceReportsResponse is a daemon API value.
-type AgentInstanceReportsResponse struct {
-	Reports    []AgentInstanceReportPayload `json:"reports"`
-	NextCursor string                       `json:"next_cursor"`
-}
-
-// AgentInstanceResponse is a daemon API value.
-type AgentInstanceResponse struct {
-	Instance AgentInstancePayload `json:"instance"`
-}
-
-// AgentInstanceSeenRequest is a daemon API value.
-type AgentInstanceSeenRequest struct {
-	Items []ProposalRef `json:"items,omitempty"`
-}
-
-// AgentInstanceSeenResponse is a daemon API value.
-type AgentInstanceSeenResponse struct {
-	LastSeenAt time.Time `json:"last_seen_at"`
 }

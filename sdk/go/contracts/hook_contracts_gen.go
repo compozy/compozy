@@ -53,6 +53,7 @@ var HookToolPostCallContract = HookContract[ToolPostCallPayload, ToolResultPatch
 var HookToolPostErrorContract = HookContract[ToolPostErrorPayload, ToolPostErrorPatch]{Event: HookEventToolPostError}
 var HookPermissionRequestContract = HookContract[PermissionRequestPayload, PermissionRequestPatch]{Event: HookEventPermissionRequest}
 var HookApprovalHeldContract = HookContract[ApprovalObservationPayload, ApprovalObservationPatch]{Event: HookEventApprovalHeld}
+var HookOperationUncertainContract = HookContract[OperationUncertainPayload, OperationUncertainPatch]{Event: HookEventOperationUncertain}
 var HookApprovalExecutedContract = HookContract[ApprovalObservationPayload, ApprovalObservationPatch]{Event: HookEventApprovalExecuted}
 var HookPermissionReviewedContract = HookContract[PermissionReviewedPayload, PermissionReviewedPatch]{Event: HookEventPermissionReviewed}
 var HookPermissionResolvedContract = HookContract[PermissionResolvedPayload, PermissionResolvedPatch]{Event: HookEventPermissionResolved}
