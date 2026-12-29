@@ -13,28 +13,68 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// RecoverActRuns starts after the daemon restores the sessions and resource projections.
+var errActScheduleChanged = errors.New("automation: schedule changed before execution")
+
+// RecoverActRuns claims a batch after session recovery. Maintenance retries only unresolved runs.
 func (m *Manager) RecoverActRuns(ctx context.Context) error {
 	m.mu.Lock()
 	ids := m.pendingActs
 	m.pendingActs = nil
 	m.mu.Unlock()
-	for _, id := range ids {
-		run, err := m.store.GetRun(ctx, id)
-		if errors.Is(err, ErrRunNotFound) {
-			continue
+
+	var retry []string
+	var failures []error
+	for i, id := range ids {
+		if err := ctx.Err(); err != nil {
+			retry = append(retry, ids[i:]...)
+			failures = append(failures, err)
+			break
 		}
-		if err != nil {
-			return err
-		}
-		if run.Status != RunRunning && run.Status != RunScheduled {
-			continue
-		}
-		if err := m.recoverAct(ctx, run); err != nil {
-			return fmt.Errorf("automation: recover Act run %q: %w", id, err)
+		if err := m.recoverActByID(ctx, id); err != nil {
+			retry = append(retry, id)
+			failures = append(failures, fmt.Errorf("automation: recover Act run %q: %w", id, err))
 		}
 	}
-	return nil
+	if len(retry) > 0 {
+		m.mu.Lock()
+		m.pendingActs = append(m.pendingActs, retry...)
+		m.mu.Unlock()
+	}
+	return errors.Join(failures...)
+}
+
+func (m *Manager) recoverActByID(ctx context.Context, id string) error {
+	run, err := m.store.GetRun(ctx, id)
+	if errors.Is(err, ErrRunNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if run.Status != RunRunning && run.Status != RunScheduled {
+		return nil
+	}
+	return m.recoverAct(ctx, run)
+}
+
+func (m *Manager) recoverActReceipt(ctx context.Context, run Run) (bool, error) {
+	state, turn, err := m.dispatcher.act.AutomationActReceipt(ctx, run.SessionID, run.ID)
+	if err != nil {
+		return false, err
+	}
+	switch state {
+	case "queued":
+		return false, nil
+	case "done":
+		if turn == "" {
+			return false, errors.New("automation: missing Act turn")
+		}
+		return false, m.SettleActTurn(ctx, session.PromptRunIdentity{SessionID: run.SessionID, TurnID: turn})
+	case "due":
+		return true, nil
+	default:
+		return false, fmt.Errorf("automation: unexpected Act receipt %q", state)
+	}
 }
 
 func (m *Manager) recoverAct(ctx context.Context, run Run) error {
@@ -44,33 +84,32 @@ func (m *Manager) recoverAct(ctx context.Context, run Run) error {
 		return errors.New("automation: Act recovery unavailable")
 	}
 	if run.SessionID != "" {
-		state, turn, err := runtime.AutomationActReceipt(ctx, run.SessionID, run.ID)
-		if err != nil {
-			return err
+		due, err := m.recoverActReceipt(ctx, run)
+		if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+			return m.finishAct(ctx, run, RunFailed, err.Error(), nil)
 		}
-		switch state {
-		case "queued":
-			return nil
-		case "done":
-			if turn == "" {
-				return errors.New("automation: missing Act turn")
-			}
-			return m.SettleActTurn(ctx, session.PromptRunIdentity{SessionID: run.SessionID, TurnID: turn})
-		case "due":
-		default:
-			return fmt.Errorf("automation: unexpected Act receipt %q", state)
+		if !due {
+			return err
 		}
 	}
 	job, err := m.actJob(ctx, run)
 	if err != nil {
+		if !errors.Is(err, ErrJobNotFound) && !errors.Is(err, ErrJobExpired) && !errors.Is(err, errActScheduleChanged) {
+			return err
+		}
 		if run.SessionID != "" {
 			return m.finishAct(ctx, run, RunCancelled, err.Error(), nil)
 		}
 		_, settleErr := m.store.SettleRun(ctx, run, RunCancelled, err.Error(), m.now())
 		return settleErr
 	}
+	return m.resumeActDispatch(ctx, repo, job, run)
+}
+
+func (m *Manager) resumeActDispatch(ctx context.Context, repo actStore, job Job, run Run) error {
+	var err error
 	if run.SessionID != "" {
-		if err := runtime.AdmitAct(ctx, job, run); err != nil {
+		if err := m.dispatcher.act.AdmitAct(ctx, job, run); err != nil {
 			return m.finishAct(ctx, run, RunFailed, err.Error(), nil)
 		}
 		_, err = m.dispatcher.enqueueAct(ctx, repo, run)
@@ -105,7 +144,7 @@ func (m *Manager) actJob(ctx context.Context, run Run) (Job, error) {
 	}
 	if job.ProfileID != run.ProfileID || run.Metadata["act_revision"] != actRevision(job) ||
 		job.EffectiveDeliveryMode() != DeliveryModeAct || (!job.Enabled && run.FireID != "") {
-		return Job{}, errors.New("automation: schedule changed before execution")
+		return Job{}, errActScheduleChanged
 	}
 	return job, nil
 }

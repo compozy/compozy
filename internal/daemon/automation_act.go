@@ -212,5 +212,20 @@ func (r *automationActRuntime) EndAct(ctx context.Context, run automation.Run) e
 	if run.Status != automation.RunCompleted {
 		cause = session.CauseFailed
 	}
-	return r.RequestStopWithCause(session.WithAutomationStopActor(ctx), run.SessionID, cause, run.Error)
+	err := r.RequestStopWithCause(session.WithAutomationStopActor(ctx), run.SessionID, cause, run.Error)
+	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		return nil
+	}
+	return err
+}
+
+// Act retries share the checkpoint barrier with approval wakes, including deferred sign-in.
+func (s *bootState) recoverActRuns(ctx context.Context) error {
+	if !s.approvalWakesEnabled.Load() {
+		return nil
+	}
+	if recovery, ok := s.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
+		return recovery.RecoverActRuns(ctx)
+	}
+	return nil
 }

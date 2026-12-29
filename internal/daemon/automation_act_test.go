@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/compozy/compozy/internal/automation"
@@ -40,4 +42,42 @@ func TestActChildLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+type actBootRecovery struct {
+	automationRuntime
+	attempts int
+}
+
+func (r *actBootRecovery) RecoverActRuns(context.Context) error {
+	r.attempts++
+	if r.attempts == 1 {
+		return errors.New("temporary receipt read failure")
+	}
+	return nil
+}
+
+func TestActBootRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should allow maintenance retries only after session recovery succeeds", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		recovery := &actBootRecovery{}
+		state := &bootState{automation: recovery, logger: discardLogger()}
+		if err := resumeBootSessionsAndEnableWakes(ctx, state, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := state.recoverActRuns(ctx); err != nil || recovery.attempts != 0 {
+			t.Fatalf("maintenance ran before session recovery: attempts=%d error=%v", recovery.attempts, err)
+		}
+		if err := resumeBootSessionsAndEnableWakes(ctx, state, session.NewCheckpointResumeFilter(), nil); err != nil {
+			t.Fatalf("one unreadable receipt stopped boot: %v", err)
+		}
+		if recovery.attempts != 1 {
+			t.Fatalf("boot attempts=%d", recovery.attempts)
+		}
+		if err := state.recoverActRuns(ctx); err != nil || recovery.attempts != 2 {
+			t.Fatalf("maintenance attempts=%d error=%v", recovery.attempts, err)
+		}
+	})
 }

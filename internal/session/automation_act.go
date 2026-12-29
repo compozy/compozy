@@ -143,6 +143,12 @@ func (m *Manager) AutomationActReceipt(ctx context.Context, sessionID, runID str
 	if !ok {
 		return "", "", errors.New("session: Act receipt store is unavailable")
 	}
+	// A queued receipt alone cannot prove that its session still exists after restart.
+	if _, active := m.Get(sessionID); !active && sessionID != "" {
+		if _, err := m.readMetaWithContext(ctx, sessionID); err != nil {
+			return "", "", err
+		}
+	}
 	entry, err := repo.AutomationActInput(ctx, runID)
 	if err != nil {
 		return "", "", err

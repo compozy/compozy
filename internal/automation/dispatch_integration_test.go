@@ -317,6 +317,7 @@ func (r *actTestRuntime) EndAct(context.Context, Run) error { r.stops++; return 
 
 func TestDispatcherIntegrationActRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should recover independent schedules after one receipt or turn read fails", testIndependentActRecovery)
 	for _, tc := range []struct {
 		name           string
 		beforeQueue    bool
@@ -427,6 +428,112 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 				if !ok || len(actions) != 1 {
 					t.Fatalf("actions=%+v", actions)
 				}
+			}
+		})
+	}
+}
+
+// Assign a separate session to each job so each receipt resolves only its own turn.
+type independentActRuntime struct {
+	*actTestRuntime
+	unavailable           string
+	receiptErr, resultErr error
+	reads                 map[string]int
+}
+
+func (r *independentActRuntime) SelectActSession(_ context.Context, _ Job, runID string) (string, string, error) {
+	return runID, runID, nil
+}
+
+func (r *independentActRuntime) AutomationActReceipt(_ context.Context, id, runID string) (string, string, error) {
+	r.reads[runID]++
+	if id == r.unavailable && r.receiptErr != nil {
+		return "", "", r.receiptErr
+	}
+	return "done", "turn", nil
+}
+
+func (r *independentActRuntime) TurnResult(_ context.Context, id, _ string) (session.TurnResult, error) {
+	if id == r.unavailable && r.resultErr != nil {
+		return session.TurnResult{}, r.resultErr
+	}
+	return session.TurnResult{Outcome: store.ReplyOutcomeCompleted}, nil
+}
+
+func testIndependentActRecovery(t *testing.T) {
+	t.Parallel()
+	transient := errors.New("temporary session read failure")
+	for _, tc := range []struct {
+		name            string
+		receipt, result error
+		retry           bool
+	}{
+		{name: "missing session at receipt", receipt: session.ErrSessionNotFound},
+		{name: "missing session at settlement", result: store.ErrSessionNotFound},
+		{name: "transient receipt error", receipt: transient, retry: true},
+		{name: "transient result error", result: transient, retry: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openAutomationIntegrationDB(t, ctx)
+			runtime := &independentActRuntime{
+				actTestRuntime: &actTestRuntime{db: db}, reads: make(map[string]int),
+				receiptErr: tc.receipt, resultErr: tc.result,
+			}
+			dispatcher := newTestDispatcher(t, newRecordingSessionCreator(), db)
+			manager := &Manager{dispatcher: dispatcher, store: db, now: dispatcher.now, logger: dispatcher.logger}
+			manager.BindActRuntime(runtime)
+			for _, name := range []string{"report", "summary"} {
+				job := testJob(AutomationScopeGlobal, name, "")
+				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+				created, err := db.CreateJob(ctx, job)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := dispatcher.Dispatch(
+					ctx,
+					DispatchRequest{Job: &created, Kind: DispatchKindSchedule},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := manager.reconcileRuns(ctx); err != nil || len(manager.pendingActs) != 2 {
+				t.Fatalf("pending runs=%v, error=%v", manager.pendingActs, err)
+			}
+			first, second := manager.pendingActs[0], manager.pendingActs[1]
+			runtime.unavailable = first
+			err := manager.RecoverActRuns(ctx)
+			if tc.retry && !errors.Is(err, transient) || !tc.retry && err != nil {
+				t.Fatalf("initial recovery error=%v", err)
+			}
+			assertRun := func(id string, want RunStatus) {
+				t.Helper()
+				run, err := db.GetRun(ctx, id)
+				if err != nil || run.Status != want || (run.EndedAt == nil) != (want == RunRunning) ||
+					(want == RunFailed && run.Error == "") {
+					t.Fatalf("run=%+v, want %s, error=%v", run, want, err)
+				}
+			}
+			assertRun(second, RunCompleted)
+			wantReads := 1
+			if tc.retry {
+				assertRun(first, RunRunning)
+				runtime.unavailable = ""
+				wantReads++
+			} else {
+				assertRun(first, RunFailed)
+			}
+			if err := manager.RecoverActRuns(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if tc.retry {
+				assertRun(first, RunCompleted)
+			}
+			if runtime.reads[first] != wantReads || runtime.reads[second] != 1 || runtime.deliveries != 2 ||
+				runtime.stops != 2 {
+				t.Fatalf("reads=%v deliveries=%d stops=%d", runtime.reads, runtime.deliveries, runtime.stops)
 			}
 		})
 	}

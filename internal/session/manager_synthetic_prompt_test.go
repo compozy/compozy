@@ -902,6 +902,18 @@ func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) *globa
 
 func TestAutomationActQueueReceipt(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish an absent session from a missing queue receipt", func(t *testing.T) {
+		t.Parallel()
+		h, sess, _ := newActQueueHarness(t)
+		state, _, err := h.manager.AutomationActReceipt(t.Context(), sess.ID, "run")
+		if err != nil || state != receiptDue {
+			t.Fatalf("live session receipt=%s, error=%v", state, err)
+		}
+		_, _, err = h.manager.AutomationActReceipt(t.Context(), "absent", "run")
+		if !errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("absent session error=%v", err)
+		}
+	})
 	t.Run("Should persist the receipt before admission and give the operator the first turn", func(t *testing.T) {
 		t.Parallel()
 		h, sess, db := newActQueueHarness(t)

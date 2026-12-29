@@ -171,10 +171,10 @@ func resumeBootSessionsAndEnableWakes(
 	}
 	enableCredentialWakes(state, blocked)
 	state.enableApprovalWakes()
-	if recovery, ok := state.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
-		return recovery.RecoverActRuns(ctx)
+	if err := state.recoverActRuns(ctx); err != nil {
+		state.logger.WarnContext(ctx, "Instance maintenance will retry unresolved Act runs", "error", err)
 	}
-	return nil
+	return ctx.Err()
 }
 
 func resumeBootInterruptedSessions(
