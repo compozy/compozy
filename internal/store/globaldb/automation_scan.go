@@ -123,23 +123,24 @@ func assignAutomationTriggerTimestamps(trigger *automation.Trigger, createdAt st
 
 func scanAutomationRun(scanner rowScanner) (automation.Run, error) {
 	var (
-		workspaceID   sql.NullString
-		run           automation.Run
-		jobID         sql.NullString
-		triggerID     sql.NullString
-		sessionID     sql.NullString
-		taskID        sql.NullString
-		taskRunID     sql.NullString
-		fireID        sql.NullString
-		status        string
-		scheduledAt   sql.NullString
-		startedAt     sql.NullString
-		endedAt       sql.NullString
-		runErr        sql.NullString
-		deliveryErr   sql.NullString
-		deliveryErrAt sql.NullString
-		loopRunID     sql.NullString
-		metadataRaw   string
+		workspaceID                      sql.NullString
+		run                              automation.Run
+		queueSession, queueMessage, turn sql.NullString
+		jobID                            sql.NullString
+		triggerID                        sql.NullString
+		sessionID                        sql.NullString
+		taskID                           sql.NullString
+		taskRunID                        sql.NullString
+		fireID                           sql.NullString
+		status                           string
+		scheduledAt                      sql.NullString
+		startedAt                        sql.NullString
+		endedAt                          sql.NullString
+		runErr                           sql.NullString
+		deliveryErr                      sql.NullString
+		deliveryErrAt                    sql.NullString
+		loopRunID                        sql.NullString
+		metadataRaw                      string
 	)
 	if err := scanner.Scan(
 		&run.ID,
@@ -160,7 +161,7 @@ func scanAutomationRun(scanner rowScanner) (automation.Run, error) {
 		&deliveryErrAt,
 		&loopRunID,
 		&metadataRaw,
-		&workspaceID, &run.Attribution,
+		&workspaceID, &run.Attribution, &queueSession, &queueMessage, &turn,
 	); err != nil {
 		return automation.Run{}, fmt.Errorf("store: scan automation run: %w", err)
 	}
@@ -168,6 +169,7 @@ func scanAutomationRun(scanner rowScanner) (automation.Run, error) {
 	if workspaceID.Valid {
 		run.WorkspaceID = new(workspaceID.String)
 	}
+	run.QueueSessionID, run.QueueMessageID, run.TurnID = queueSession.String, queueMessage.String, turn.String
 	run.JobID = automationNullStringValue(jobID)
 	run.TriggerID = automationNullStringValue(triggerID)
 	run.SessionID = automationNullStringValue(sessionID)

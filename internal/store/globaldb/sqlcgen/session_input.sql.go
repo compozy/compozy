@@ -56,6 +56,33 @@ func (q *Queries) AppendCoalescedSessionInput(ctx context.Context, arg AppendCoa
 	return result.RowsAffected()
 }
 
+const bindActQueueReceipt = `-- name: BindActQueueReceipt :execrows
+UPDATE automation_runs SET queue_session_id = ?1,
+  queue_message_id = ?2, turn_id = ?3
+WHERE automation_runs.id = ?4 AND automation_runs.status = 'running'
+  AND automation_runs.profile_id = (SELECT sessions.profile_id FROM sessions WHERE sessions.id = ?1)
+`
+
+type BindActQueueReceiptParams struct {
+	QueueSessionID sql.NullString `json:"queue_session_id"`
+	QueueMessageID sql.NullString `json:"queue_message_id"`
+	TurnID         sql.NullString `json:"turn_id"`
+	ID             string         `json:"id"`
+}
+
+func (q *Queries) BindActQueueReceipt(ctx context.Context, arg BindActQueueReceiptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindActQueueReceipt,
+		arg.QueueSessionID,
+		arg.QueueMessageID,
+		arg.TurnID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const cancelPendingSessionInputs = `-- name: CancelPendingSessionInputs :execrows
 UPDATE session_input_queue
 SET status = ?1, canceled_at = ?2, updated_at = ?3
@@ -357,6 +384,44 @@ func (q *Queries) FreezePreparedGoalInputBatch(ctx context.Context, arg FreezePr
 	return err
 }
 
+const getActQueueOwner = `-- name: GetActQueueOwner :one
+SELECT queue_session_id, queue_message_id, turn_id FROM automation_runs
+WHERE id = ?1 AND status = 'running' AND job_id IS NOT NULL
+`
+
+type GetActQueueOwnerRow struct {
+	QueueSessionID sql.NullString `json:"queue_session_id"`
+	QueueMessageID sql.NullString `json:"queue_message_id"`
+	TurnID         sql.NullString `json:"turn_id"`
+}
+
+func (q *Queries) GetActQueueOwner(ctx context.Context, id string) (GetActQueueOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getActQueueOwner, id)
+	var i GetActQueueOwnerRow
+	err := row.Scan(&i.QueueSessionID, &i.QueueMessageID, &i.TurnID)
+	return i, err
+}
+
+const getActRunForRestart = `-- name: GetActRunForRestart :one
+SELECT id FROM automation_runs
+WHERE queue_session_id = ?1
+  AND (turn_id = ?2 OR turn_id = ?3)
+  AND queue_message_id IS NOT NULL
+`
+
+type GetActRunForRestartParams struct {
+	QueueSessionID sql.NullString `json:"queue_session_id"`
+	TurnID         sql.NullString `json:"turn_id"`
+	ContinuationID sql.NullString `json:"continuation_id"`
+}
+
+func (q *Queries) GetActRunForRestart(ctx context.Context, arg GetActRunForRestartParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getActRunForRestart, arg.QueueSessionID, arg.TurnID, arg.ContinuationID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getCoalescibleSessionInput = `-- name: GetCoalescibleSessionInput :one
 SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue
 WHERE session_id = ?1 AND owner_kind = 'synthetic'
@@ -552,6 +617,94 @@ SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_
 
 func (q *Queries) GetSessionInputQueueEntryByID(ctx context.Context, id string) (SessionInputQueue, error) {
 	row := q.db.QueryRowContext(ctx, getSessionInputQueueEntryByID, id)
+	var i SessionInputQueue
+	err := row.Scan(
+		&i.GoalInputBatchMaxRowid,
+		&i.ID,
+		&i.SessionID,
+		&i.PromptAdmissionID,
+		&i.MessageID,
+		&i.IdempotencyKey,
+		&i.TurnID,
+		&i.TargetTurnID,
+		&i.EventID,
+		&i.Status,
+		&i.Mode,
+		&i.Delivery,
+		&i.SupersededBy,
+		&i.SteerDelivery,
+		&i.Text,
+		&i.SyntheticPromptJson,
+		&i.SkillInvocationsJson,
+		&i.AttachmentsJson,
+		&i.OriginJson,
+		&i.RuntimeProvider,
+		&i.RuntimeModel,
+		&i.RuntimeReasoningEffort,
+		&i.RuntimeSpeed,
+		&i.RuntimeAcpOptionsJson,
+		&i.SessionGeneration,
+		&i.ExecutionID,
+		&i.RunGeneration,
+		&i.AttemptCount,
+		&i.EnqueuedAt,
+		&i.DispatchStartedAt,
+		&i.SentAt,
+		&i.FailedAt,
+		&i.FailureSummary,
+		&i.CanceledAt,
+		&i.UpdatedAt,
+		&i.LoopRunID,
+		&i.OwnerKind,
+		&i.OwnerEpoch,
+		&i.BindingEpoch,
+		&i.PromptID,
+		&i.PromptKind,
+		&i.OperationUsageBaseTokens,
+		&i.PromptAttempt,
+		&i.Dispatchable,
+		&i.ActivatedAt,
+		&i.DispatchTokenHash,
+		&i.FenceKind,
+		&i.FenceDisposition,
+		&i.FenceReasonCode,
+		&i.FencedAt,
+		&i.TerminalEventStartSeq,
+		&i.TerminalEventEndSeq,
+		&i.TerminalKind,
+		&i.TerminalStopReason,
+		&i.TerminalDisposition,
+		&i.TerminalReasonCode,
+		&i.TerminalTokensReported,
+		&i.TerminalTokensUsed,
+		&i.TerminalAt,
+		&i.Priority,
+		&i.OriginClass,
+		&i.OriginSessionID,
+		&i.MentionsJson,
+		&i.HumanIngress,
+		&i.AppIngress,
+		&i.UnattendedCounted,
+		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
+	)
+	return i, err
+}
+
+const getSyntheticReceiptInput = `-- name: GetSyntheticReceiptInput :one
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue
+WHERE session_id = ?1 AND message_id = ?2
+  AND message_id <> '' AND owner_kind = 'synthetic'
+ORDER BY rowid DESC LIMIT 1
+`
+
+type GetSyntheticReceiptInputParams struct {
+	SessionID string `json:"session_id"`
+	MessageID string `json:"message_id"`
+}
+
+func (q *Queries) GetSyntheticReceiptInput(ctx context.Context, arg GetSyntheticReceiptInputParams) (SessionInputQueue, error) {
+	row := q.db.QueryRowContext(ctx, getSyntheticReceiptInput, arg.SessionID, arg.MessageID)
 	var i SessionInputQueue
 	err := row.Scan(
 		&i.GoalInputBatchMaxRowid,

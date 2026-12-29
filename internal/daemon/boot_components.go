@@ -152,6 +152,9 @@ func (d *Daemon) servingBootSteps(
 						state.browser.sessionRecovery.Store(blocked)
 					}
 					enableCredentialWakes(state, blocked)
+					if recovery, ok := state.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
+						return recovery.RecoverActRuns(ctx)
+					}
 					return nil
 				})
 			},

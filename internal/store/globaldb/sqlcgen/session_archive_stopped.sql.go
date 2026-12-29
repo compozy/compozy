@@ -21,7 +21,7 @@ SELECT CAST(EXISTS (
  WHERE root.id = ?1 AND root.profile_id = ?2 AND root.archived_at IS NULL
   AND ((?3 <> '' AND root.workspace_id = ?3)
    OR (?3 = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
-  AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
+  AND LOWER(TRIM(COALESCE(root.spawn_role,''))) NOT IN ('auto-title', 'action-review', 'background')
   AND NOT EXISTS (SELECT 1 FROM session_replacements edge WHERE edge.source_session_id = root.id)
 ) AND NOT EXISTS (
  SELECT 1 FROM predecessors
@@ -64,7 +64,7 @@ WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
  SELECT COALESCE(move_parent.successor_id, parent.id) AS parent_id,
   COALESCE(move_child.successor_id, child.id) AS child_id,
   child.lineage_kind = 'side' AS child_is_side,
-  LOWER(TRIM(COALESCE(child.spawn_role,''))) = 'auto-title' AS child_is_auto_title
+  LOWER(TRIM(COALESCE(child.spawn_role,''))) IN ('auto-title', 'action-review', 'background') AS child_is_auto_title
  FROM sessions child CROSS JOIN sessions parent ON parent.id = child.parent_session_id
  LEFT JOIN current_successors move_parent ON move_parent.source_id = parent.id
  LEFT JOIN current_successors move_child ON move_child.source_id = child.id
@@ -81,7 +81,7 @@ WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
   AND root.archived_at IS NULL
   AND ((?2 <> '' AND root.workspace_id = ?2)
    OR (?2 = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
-  AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
+  AND LOWER(TRIM(COALESCE(root.spawn_role,''))) NOT IN ('auto-title', 'action-review', 'background')
   AND NOT EXISTS (SELECT 1 FROM archive_edges edge WHERE edge.child_id = root.id)
  UNION
  SELECT thread.root_id,edge.child_id,edge.parent_id,thread.in_side OR edge.child_is_side,

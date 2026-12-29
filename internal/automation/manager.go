@@ -195,6 +195,7 @@ func managerDispatcherOptions(options *managerOptions) []DispatcherOption {
 // Manager composes persistence, dispatch, schedules, triggers, and runtime
 // status into one daemon-owned automation subsystem.
 type Manager struct {
+	pendingActs       []string
 	store             Store
 	sessions          SessionManager
 	loopStarter       LoopStarter

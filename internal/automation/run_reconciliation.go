@@ -36,6 +36,11 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 					continue
 				}
 			}
+			if isActRun(run) {
+				// Recovery needs the projected definitions and the session restart checkpoint.
+				m.pendingActs = append(m.pendingActs, run.ID)
+				continue
+			}
 			live, err := m.runSessionLive(ctx, run)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -73,7 +78,7 @@ func (m *Manager) CancelRun(ctx context.Context, id string) (Run, error) {
 		return run, nil
 	}
 	// An admission without a session can still be creating its execution.
-	if run.SessionID == "" {
+	if run.SessionID == "" || isActRun(run) {
 		return Run{}, ErrRunActive
 	}
 	live, err := m.runSessionLive(ctx, run)

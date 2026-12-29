@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
@@ -273,4 +275,144 @@ func openAutomationIntegrationDB(t *testing.T, ctx context.Context) *globaldb.Gl
 		}
 	})
 	return db
+}
+
+type actTestRuntime struct {
+	db         *globaldb.GlobalDB
+	state      string
+	result     session.TurnResult
+	deliveries int
+	stops      int
+	admission  error
+}
+
+var _ ActRuntime = (*actTestRuntime)(nil)
+
+func (r *actTestRuntime) SelectActSession(context.Context, Job, string) (string, string, error) {
+	return "child", "main", nil
+}
+func (r *actTestRuntime) AdmitAct(context.Context, Job, Run) error { return r.admission }
+func (r *actTestRuntime) EnqueueAutomationAct(ctx context.Context, id, runID, prompt string) (store.SessionInputQueueEntry, error) {
+	r.deliveries++
+	if prompt == "" {
+		return store.SessionInputQueueEntry{}, errors.New("missing instruction")
+	}
+	_, err := r.db.DB().ExecContext(ctx, `UPDATE automation_runs SET queue_session_id=?, queue_message_id=?, turn_id='turn'
+        WHERE id=? AND status='running' AND queue_message_id IS NULL`, id, "job:"+runID, runID)
+	r.state = "queued"
+	return store.SessionInputQueueEntry{SessionID: id, MessageID: "job:" + runID, TurnID: "turn"}, err
+}
+func (r *actTestRuntime) AutomationActReceipt(context.Context, string, string) (string, string, error) {
+	return r.state, "turn", nil
+}
+func (r *actTestRuntime) TurnResult(context.Context, string, string) (session.TurnResult, error) {
+	return r.result, nil
+}
+func (r *actTestRuntime) EndAct(context.Context, Run) error { r.stops++; return nil }
+
+func TestDispatcherIntegrationActRecovery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		beforeQueue    bool
+		deny           error
+		bootSettlement bool
+	}{
+		{name: "Should resume the original reservation before the queue receipt", beforeQueue: true},
+		{name: "Should retain the waiting prompt until its own turn ends"},
+		{name: "Should settle a sent prompt from its durable result on restart", bootSettlement: true},
+		{name: "Should preserve a pause reason at delivery", deny: agentinstance.ErrPaused},
+		{name: "Should preserve a budget refusal at delivery", deny: store.ErrDailyBudgetTurnBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openAutomationIntegrationDB(t, ctx)
+			job := testJob(AutomationScopeGlobal, "act-recovery", "")
+			job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+			job.DeliveryMode, job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = DeliveryModeAct, "agent", "approve-edits", "[]"
+			job, err := db.CreateJob(ctx, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime := &actTestRuntime{db: db, state: "due"}
+			fresh := func() *Manager {
+				dispatcher := newTestDispatcher(t, newRecordingSessionCreator(), db)
+				manager := &Manager{dispatcher: dispatcher, store: db, now: dispatcher.now, logger: dispatcher.logger}
+				manager.BindActRuntime(runtime)
+				return manager
+			}
+			manager := fresh()
+			req := DispatchRequest{Job: &job, Kind: DispatchKindSchedule}
+			var run *Run
+			if tc.beforeQueue {
+				run, err = manager.dispatcher.reserveRun(ctx, req, 1)
+			} else {
+				run, err = manager.dispatcher.Dispatch(ctx, req)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.bootSettlement {
+				runtime.state = "done"
+				runtime.result.Outcome = store.ReplyOutcomeCompleted
+			}
+			manager = fresh()
+			if err := manager.reconcileRuns(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.RecoverActRuns(ctx); err != nil {
+				t.Fatal(err)
+			}
+			current, err := manager.GetRun(ctx, run.ID)
+			if err != nil || runtime.deliveries != 1 || current.QueueMessageID != "job:"+run.ID || current.SessionID != "child" ||
+				current.Metadata["act_prompt"] != nil {
+				t.Fatalf("receipt=%+v, deliveries=%d err=%v", current, runtime.deliveries, err)
+			}
+			if !tc.bootSettlement {
+				if current.Status != RunRunning || current.EndedAt != nil {
+					t.Fatalf("premature settlement: %+v", current)
+				}
+				runtime.admission = tc.deny
+				if err := manager.AdmitActTurn(ctx, "child", run.ID); !errors.Is(err, tc.deny) {
+					t.Fatalf("admission=%v", err)
+				}
+				if tc.deny == nil {
+					if err := db.AppendActCall(ctx, current, agentinstance.CheckInToolCall{
+						ToolID: "file_edit", Decision: "allowed", Outcome: "ok", Access: "write",
+					}); err != nil {
+						t.Fatal(err)
+					}
+					runtime.result.Outcome = store.ReplyOutcomeCompleted
+					if err := manager.SettleActTurn(ctx, session.PromptRunIdentity{SessionID: "child", TurnID: "operator"}); err != nil {
+						t.Fatal(err)
+					}
+					if runtime.stops != 0 {
+						t.Fatal("an unrelated turn settled the schedule")
+					}
+				}
+			}
+			for range 2 {
+				if err := manager.SettleActTurn(ctx, session.PromptRunIdentity{SessionID: "child", TurnID: "turn"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runs, err := manager.ListRuns(ctx, RunQuery{JobID: job.ID, ReadScope: store.ReadScope{ProfileID: job.ProfileID}})
+			if err != nil || len(runs) != 1 || runs[0].EndedAt == nil || runtime.stops != 1 {
+				t.Fatalf("runs=%+v stops=%d err=%v", runs, runtime.stops, err)
+			}
+			if tc.deny != nil {
+				if runs[0].Status != RunFailed || runs[0].Error != tc.deny.Error() {
+					t.Fatalf("refusal=%+v", runs[0])
+				}
+			} else if runs[0].Status != RunCompleted || runs[0].Metadata["turn_id"] != "turn" {
+				t.Fatalf("completed run=%+v", runs[0])
+			} else if !tc.bootSettlement {
+				actions, ok := runs[0].Metadata["actions"].([]any)
+				if !ok || len(actions) != 1 {
+					t.Fatalf("actions=%+v", actions)
+				}
+			}
+		})
+	}
 }

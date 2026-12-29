@@ -13,7 +13,7 @@ import (
 const readInstanceCatalog = `-- name: ReadInstanceCatalog :many
 WITH RECURSIVE authorized AS (
  SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits, i.monthly_limit_tokens, i.monthly_limit_usd, i.follow_ups_enabled, i.auto_memory_enabled FROM agent_instances i
- WHERE i.id IN (SELECT value FROM json_each(?3))
+ WHERE i.id IN (SELECT value FROM json_each(?4))
 ), lineage(instance_id, session_id, profile_id) AS (
  SELECT a.id, s.id, a.profile_id FROM authorized a
  JOIN sessions s ON s.instance_id = a.id AND s.profile_id = a.profile_id
@@ -44,11 +44,22 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
     WHERE receipt.report_id = r.id AND receipt.proposal_index = proposal.key)
    AND r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
    AND r.source_key NOT LIKE 'skill_review:%' AND json_type(r.payload, '$.proposals') = 'array'
+   AND NOT EXISTS (
+     SELECT 1 FROM agent_proposal_kinds pace
+     WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
+       AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
+         SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
+         FROM json_each(proposal.value, '$.item_keys') k
+         WHERE k.value GLOB 'source:[^:]*' LIMIT 1
+       ))
+       AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
+                       WHERE due.value GLOB 'source:follow_ups:*')
+   )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
     WHERE d.report_id = r.id AND d.proposal_index = proposal.key AND
-     (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > ?1)))
+     (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > ?2)))
   LIMIT 1
  ) OR
  EXISTS (
@@ -62,29 +73,40 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
   SELECT 1 FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
   WHERE r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
    AND r.source_key NOT LIKE 'skill_review:%' AND json_type(r.payload, '$.proposals') = 'array'
+   AND NOT EXISTS (
+     SELECT 1 FROM agent_proposal_kinds pace
+     WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
+       AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
+         SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
+         FROM json_each(proposal.value, '$.item_keys') k
+         WHERE k.value GLOB 'source:[^:]*' LIMIT 1
+       ))
+       AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
+                       WHERE due.value GLOB 'source:follow_ups:*')
+   )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
     WHERE d.report_id = r.id AND d.proposal_index = proposal.key AND
-     (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > ?1)))
-  LIMIT ?2
+     (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > ?2)))
+  LIMIT ?3
  )) AS INTEGER) AS proposals,
  CAST((SELECT count(*) FROM (
   SELECT 1 FROM agent_skill_reviews v
   WHERE v.instance_id = i.id AND v.profile_id = i.profile_id AND v.workspace_id = i.workspace_id
-   AND v.state = 'pending' LIMIT ?2
+   AND v.state = 'pending' LIMIT ?3
  )) AS INTEGER) AS reviews,
  CAST((SELECT count(*) FROM (
   SELECT 1 FROM agent_instance_reports r
   WHERE r.instance_id = i.id AND r.kind IN ('failure','rotation_failed','approval_expired')
-   AND r.created_at > COALESCE(seen.last_seen_at, '') LIMIT ?2
+   AND r.created_at > COALESCE(seen.last_seen_at, '') LIMIT ?3
  )) AS INTEGER) AS failures,
  CAST((SELECT count(*) FROM (
   SELECT 1 FROM automation_jobs j LEFT JOIN automation_job_overlays o ON o.job_id = j.id
   WHERE j.target_kind = 'agent_instance' AND j.agent_name = i.agent_name AND j.profile_id = i.profile_id
    AND COALESCE(j.workspace_id, '') = i.workspace_id AND j.schedule IS NOT NULL
-   AND COALESCE(o.enabled_override, j.enabled) = 1 AND (j.expires_at IS NULL OR j.expires_at > ?1)
-  LIMIT ?2
+   AND COALESCE(o.enabled_override, j.enabled) = 1 AND (j.expires_at IS NULL OR j.expires_at > ?2)
+  LIMIT ?3
  )) AS INTEGER) AS schedules,
  CAST(COALESCE((SELECT max(r.created_at) FROM agent_instance_reports r
   WHERE r.instance_id = i.id AND r.kind IN ('proposal','activity','failure','rotation_failed','approval_expired')), '') AS TEXT) AS report_at,
@@ -96,13 +118,14 @@ FROM authorized i
 LEFT JOIN agent_instance_wake_state w ON w.instance_id = i.id
 LEFT JOIN agent_instance_seen main_seen ON main_seen.instance_id = i.id AND main_seen.operator_id = 'local-operator:main'
 LEFT JOIN agent_instance_seen seen ON seen.instance_id = i.id AND seen.operator_id = 'local-operator'
-LEFT JOIN agent_heartbeat_wake_events e ON e.id = CASE WHEN ?2 < 0 THEN (
+LEFT JOIN agent_heartbeat_wake_events e ON e.id = CASE WHEN ?3 < 0 THEN (
  SELECT event.id FROM agent_heartbeat_wake_events event WHERE event.instance_id = i.id
  ORDER BY event.created_at DESC, event.id DESC LIMIT 1
 ) END
 `
 
 type ReadInstanceCatalogParams struct {
+	PaceTime    int64          `json:"pace_time"`
 	Now         sql.NullString `json:"now"`
 	SignalLimit int64          `json:"signal_limit"`
 	InstanceIds any            `json:"instance_ids"`
@@ -133,7 +156,12 @@ type ReadInstanceCatalogRow struct {
 
 // A page needs exact counts. Before the page cut, one match per signal suffices.
 func (q *Queries) ReadInstanceCatalog(ctx context.Context, arg ReadInstanceCatalogParams) ([]ReadInstanceCatalogRow, error) {
-	rows, err := q.db.QueryContext(ctx, readInstanceCatalog, arg.Now, arg.SignalLimit, arg.InstanceIds)
+	rows, err := q.db.QueryContext(ctx, readInstanceCatalog,
+		arg.PaceTime,
+		arg.Now,
+		arg.SignalLimit,
+		arg.InstanceIds,
+	)
 	if err != nil {
 		return nil, err
 	}

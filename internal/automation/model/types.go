@@ -256,6 +256,9 @@ type FireLimitConfig struct {
 
 // Run records the execution state of a single automation fire.
 type Run struct {
+	QueueSessionID  string         `json:"-"`
+	QueueMessageID  string         `json:"-"`
+	TurnID          string         `json:"-"`
 	WorkspaceID     *string        `json:"workspace_id,omitempty"`
 	Attribution     string         `json:"attribution"`
 	ID              string         `json:"id"`
@@ -310,6 +313,7 @@ type SchedulerState struct {
 // SchedulerClaim reserves one scheduled fire after the durable cursor has
 // been advanced.
 type SchedulerClaim struct {
+	ActRevision         string
 	WorkspaceID         string
 	ProfileID           string
 	JobID               string

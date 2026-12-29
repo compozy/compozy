@@ -153,7 +153,7 @@ func (g *AutomationRepo) GetRun(ctx context.Context, id string) (automation.Run,
 	row := g.readDB.QueryRowContext(ctx, `SELECT
 		id, `+automationRunProfileIDSQL+`, job_id, trigger_id, session_id, task_id, task_run_id, fire_id,
 		status, attempt, scheduled_at, started_at, ended_at, error,
-		delivery_error, delivery_error_at, loop_run_id, metadata_json, workspace_id, attribution
+		delivery_error, delivery_error_at, loop_run_id, metadata_json, workspace_id, attribution, queue_session_id, queue_message_id, turn_id
 		FROM automation_runs WHERE id = ?`, trimmedID)
 	run, err := scanAutomationRun(row)
 	if err != nil {
@@ -181,7 +181,7 @@ func (g *AutomationRepo) ListRuns(
 	sqlQuery := `SELECT
 		id, ` + automationRunProfileIDSQL + `, job_id, trigger_id, session_id, task_id, task_run_id, fire_id,
 		status, attempt, scheduled_at, started_at, ended_at, error,
-		delivery_error, delivery_error_at, loop_run_id, metadata_json, workspace_id, attribution
+		delivery_error, delivery_error_at, loop_run_id, metadata_json, workspace_id, attribution, queue_session_id, queue_message_id, turn_id
 		FROM automation_runs`
 	where, args := buildAutomationRunClauses(query)
 	position, cursorErr := automation.DecodeRunCursor(query)

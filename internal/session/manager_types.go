@@ -298,6 +298,7 @@ type Manager struct {
 	sessionWindowReconciler  WindowReconciler
 	deletedSessions          *deletedSessionWorker
 	turnEndNotifier          TurnEndNotifier
+	actTurnSettled           TurnEndNotifier
 	spawnWakeNotifier        SpawnWakeNotifier
 	spawnWakeCoverage        func(string, *Info, Badge) bool
 	inputAugmenter           PromptInputAugmenter

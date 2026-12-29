@@ -143,6 +143,9 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"delivery_error",
 		"delivery_error_at",
 		"metadata_json",
+		"queue_session_id",
+		"queue_message_id",
+		"turn_id",
 	})
 	assertTableColumns(t, globalDB.db, "automation_scheduler_state", []string{
 		"job_id",

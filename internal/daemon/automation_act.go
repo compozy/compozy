@@ -1,0 +1,193 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
+
+type automationActRuntime struct {
+	*session.Manager
+	instances   *globaldb.InstanceRepo
+	definitions instanceDefinitions
+	policies    heartbeat.PolicyResolver
+	now         func() time.Time
+	childTTL    time.Duration
+}
+
+var _ automation.ActRuntime = (*automationActRuntime)(nil)
+
+func (d *Daemon) bindActRuntime(state *bootState, runtime automationRuntime) {
+	manager, ok := runtime.(*automation.Manager)
+	if !ok {
+		return
+	}
+	sessions, ok := state.sessions.(*session.Manager)
+	if !ok {
+		return
+	}
+	provider, ok := state.registry.(instanceRepositoryProvider)
+	if !ok {
+		return
+	}
+	definitions := d.bootInstanceDefinitions(state, sessions)
+	catalog := agentCatalogDependency(state.agentCatalog, agentSidecarCatalogs{soul: state.soulCatalog, heartbeat: state.heartbeatCatalog})
+	manager.BindActRuntime(&automationActRuntime{
+		Manager: sessions, instances: provider.Instances(), definitions: definitions, policies: catalog,
+		now: d.now, childTTL: state.cfg.Agents.AlwaysOn.ApprovalTimeout,
+	})
+	sessions.SetAutomationActAdmission(manager.AdmitActTurn)
+	sessions.SetActTurnSettled(func(ctx context.Context, identity session.PromptRunIdentity) {
+		if err := manager.SettleActTurn(ctx, identity); err != nil {
+			state.logger.ErrorContext(ctx, "automation: settle Act turn", "session_id", identity.SessionID, "turn_id", identity.TurnID, "error", err)
+		}
+	})
+}
+
+func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (*session.Info, error) {
+	if model.IsJobExpired(job, r.now()) {
+		return nil, automation.ErrJobExpired
+	}
+	instance, err := r.instances.AutomationTarget(ctx, job)
+	if err != nil {
+		return nil, err
+	}
+	if instance.State == "paused" {
+		return nil, fmt.Errorf("%w: %s", agentinstance.ErrPaused, instance.PauseReason)
+	}
+	if instance.State != "active" || instance.MainSessionID == "" {
+		return nil, agentinstance.ErrStarting
+	}
+	target := heartbeat.CheckTarget{Instance: instance}
+	if err := resolveInstanceCheckPolicy(ctx, r.definitions, r.policies, &target); err != nil {
+		return nil, err
+	}
+	if target.Gate != "" {
+		return nil, errors.New(target.Gate)
+	}
+	if job.RespectsQuietWindow() {
+		allowed, reason, err := target.Policy.Preferences.AllowsAtDetailed(r.now())
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, errors.New(reason)
+		}
+	}
+	info, err := r.Status(ctx, instance.MainSessionID)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil || info.ProfileID != job.ProfileID || info.WorkspaceID != job.WorkspaceID || info.AgentName != job.AgentName {
+		return nil, agentinstance.ErrScopeMismatch
+	}
+	return info, nil
+}
+
+func actChildLimits(job automation.Job, main *session.Info) (*store.CreatorLimits, error) {
+	if job.AuthoredBy != "agent" {
+		return nil, nil
+	}
+	level := config.PermissionMode(job.AuthorLevel)
+	current := config.PermissionMode(main.EffectivePermissions)
+	if level.Rank() < 0 || current.Rank() < 0 {
+		return nil, agentinstance.ErrForbidden
+	}
+	grant := workspaceaccess.NarrowGrant(main.EffectiveWorkspaceAccess, job.GrantCeiling)
+	if level.Rank() >= current.Rank() && grant == main.EffectiveWorkspaceAccess {
+		return nil, nil
+	}
+	if current.Rank() < level.Rank() {
+		level = current
+	}
+	return &store.CreatorLimits{Level: string(level), WorkspaceAccess: grant, PathsMode: store.PermissionInherit}, nil
+}
+
+func (r *automationActRuntime) SelectActSession(ctx context.Context, job automation.Job, runID string) (string, string, error) {
+	main, err := r.target(ctx, job)
+	if err != nil {
+		return "", "", err
+	}
+	if err := r.CheckActBudget(ctx, main.ID); err != nil {
+		return "", "", err
+	}
+	limits, err := actChildLimits(job, main)
+	if err != nil {
+		return "", "", err
+	}
+	if limits == nil {
+		return main.ID, main.ID, nil
+	}
+	if main.State == session.StateStopped {
+		if _, err := r.Resume(ctx, main.ID); err != nil {
+			return "", "", err
+		}
+	}
+	child, err := r.Spawn(ctx, &session.SpawnOpts{
+		ParentSessionID: main.ID, AgentName: job.AgentName, Name: job.Name,
+		Permissions: config.PermissionMode(limits.Level), CreatorLimits: limits, InheritPermissions: true,
+		IdempotencyKey: "job:" + runID, TTL: r.childTTL, NotifyCreator: true, NotifyCreatorSet: true,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return child.ID, main.ID, nil
+}
+
+func (r *automationActRuntime) AdmitAct(ctx context.Context, job automation.Job, run automation.Run) error {
+	main, err := r.target(ctx, job)
+	if err != nil {
+		return err
+	}
+	if main.ID != run.Metadata["act_main_session"] {
+		return agentinstance.ErrScopeMismatch
+	}
+	limits, err := actChildLimits(job, main)
+	if err != nil {
+		return err
+	}
+	if run.SessionID == main.ID {
+		if limits != nil {
+			return agentinstance.ErrForbidden
+		}
+		return nil
+	}
+	child, err := r.Status(ctx, run.SessionID)
+	if err != nil {
+		return err
+	}
+	if child == nil || child.ProfileID != job.ProfileID || child.WorkspaceID != main.WorkspaceID ||
+		child.Lineage == nil || child.Lineage.ParentSessionID != main.ID {
+		return agentinstance.ErrScopeMismatch
+	}
+	level := config.PermissionMode(child.EffectivePermissions)
+	if level.Rank() < 0 || level.Rank() > config.PermissionMode(main.EffectivePermissions).Rank() ||
+		level.Rank() > config.PermissionMode(job.AuthorLevel).Rank() ||
+		workspaceaccess.NarrowGrant(main.EffectiveWorkspaceAccess, job.GrantCeiling) != child.EffectiveWorkspaceAccess {
+		return agentinstance.ErrForbidden
+	}
+	return nil
+}
+
+func (r *automationActRuntime) EndAct(ctx context.Context, run automation.Run) error {
+	mainID, _ := run.Metadata["act_main_session"].(string)
+	if mainID == "" || run.SessionID == mainID {
+		return nil
+	}
+	cause := session.CauseCompleted
+	if run.Status != automation.RunCompleted {
+		cause = session.CauseFailed
+	}
+	return r.RequestStopWithCause(session.WithAutomationStopActor(ctx), run.SessionID, cause, run.Error)
+}

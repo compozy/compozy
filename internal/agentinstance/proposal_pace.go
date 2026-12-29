@@ -87,7 +87,7 @@ func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now 
 				if result.LastHoldEnd == nil || !r.At.Before(*result.LastHoldEnd) {
 					result.LastHoldStart = new(r.At)
 				}
-				until := r.At.Add(min(7, 1<<min(3, streak-2)) * 24 * time.Hour)
+				until := r.At.Add(time.Duration(min(7, 1<<min(3, streak-2))) * 24 * time.Hour)
 				result.LastHoldEnd = &until
 			}
 		}
