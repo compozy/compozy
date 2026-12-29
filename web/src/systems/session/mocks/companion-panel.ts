@@ -1,3 +1,4 @@
+import { makeDetailJob } from "@/systems/automation/mocks/detail-fixtures";
 import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
 import type { AlwaysOnCompanionPanelViewProps } from "../components/always-on/companion/always-on-companion-panel-view";
 import type { CompanionProposalItem } from "../components/always-on/companion/always-on-companion-types";
@@ -81,6 +82,20 @@ export const companionPanelFixture: AlwaysOnCompanionPanelViewProps = {
 
 export function companionPanelState(state: string): AlwaysOnCompanionPanelViewProps {
   switch (state) {
+    case "scheduled":
+      return {
+        ...base,
+        jobs: [
+          makeDetailJob({
+            name: "Morning digest",
+            target_kind: "agent_instance",
+            delivery_mode: "act",
+            last_run: { id: "run-digest", status: "completed" },
+          }),
+        ],
+        activity: companionActivityFixture,
+        monthlyBudget: companionBudgetFixture,
+      };
     case "empty":
       return {
         ...base,

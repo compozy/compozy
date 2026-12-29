@@ -12,6 +12,7 @@ export const meta = definePrototype({
   states: [
     { id: "together", label: "One decision of each type" },
     { id: "many", label: "All groups with more proposals" },
+    { id: "scheduled", label: "Completed scheduled work" },
     { id: "partial", label: "Reports unavailable" },
     { id: "loading", label: "Loading reports" },
     { id: "empty", label: "No pending decisions" },
