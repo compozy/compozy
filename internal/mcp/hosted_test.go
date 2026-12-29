@@ -2932,8 +2932,9 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 	// Owner: hosted projection cache; canonical suite: hosted projection generations.
 	t.Run("Should refresh a list without a build only while its inputs match", func(t *testing.T) {
 		t.Parallel()
+		const sessionID = "sess-observation-refresh"
 		fixture := newHostedObservationFixture(t)
-		bind := hostedTestBind(t, fixture.service, "sess-observation-refresh", fixture.peer)
+		bind := hostedTestBind(t, fixture.service, sessionID, fixture.peer)
 		fixture.now = fixture.now.Add(fixture.service.StreamRefreshInterval())
 		streamed, err := fixture.service.StreamSnapshot(t.Context(), bind.BindID, fixture.peer)
 		if err != nil {
@@ -2958,6 +2959,12 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		fixture.failure = errors.New("unreadable policy")
 		refresh("unreadable inputs", true)
 		fixture.failure = nil
+		if err := fixture.service.BindRun(t.Context(), sessionID, "run-1", 1); err != nil {
+			t.Fatal(err)
+		}
+		refresh("new run", true)
+		fixture.service.ReleaseRun(sessionID, "run-1", 1)
+		refresh("run of the verified catalog", false)
 		fixture.epoch.Advance()
 		refresh("new epoch", true)
 	})

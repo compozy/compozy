@@ -106,7 +106,8 @@ func (s *HostedService) verifiedProjection(
 	}
 	fence := s.projectionFence()
 	entry := s.projectionCache.unversionedEntry(record.bindID)
-	if entry.observation == nil || entry.fence != fence {
+	if entry.observation == nil || entry.fence != fence || entry.run != record.runIdentity() ||
+		s.now().Before(entry.builtAt) {
 		return HostedProjectionResponse{}, false
 	}
 	observationCtx, _ := runtime.HostedProjectionContext(runtime.FreshReadContext(ctx))
