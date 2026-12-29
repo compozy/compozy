@@ -4,10 +4,7 @@ import { useEffect, useRef } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
 
-import type {
-  SessionCatalogEventSourceFactory,
-  SessionMessageHandler,
-} from "../lib/session-catalog-stream-events";
+import type { SessionCatalogEventSourceFactory } from "../lib/session-catalog-stream-events";
 import { isRemoteSessionScopeDenied } from "../lib/session-list-computer-filter";
 import {
   createRemoteSessionCatalogStreams,
@@ -21,11 +18,9 @@ import {
 export function useRemoteSessionCatalogStreams({
   enabled,
   eventSourceFactory,
-  onSessionMessage,
 }: {
   enabled: boolean;
   eventSourceFactory: SessionCatalogEventSourceFactory;
-  onSessionMessage?: SessionMessageHandler;
 }): void {
   const queryClient = useQueryClient();
   const { canRead, enabledComputers } = useComputers({ enabled, passive: true });
@@ -37,20 +32,10 @@ export function useRemoteSessionCatalogStreams({
   // By value: the registry reads again on each route or load change of a computer.
   const signature = JSON.stringify(readable.map(computer => computer.id).sort());
 
-  const messageRef = useRef(onSessionMessage);
-  useEffect(() => {
-    messageRef.current = onSessionMessage;
-  });
-
   const streamsRef = useRef<ReturnType<typeof createRemoteSessionCatalogStreams> | null>(null);
   useEffect(() => {
     const streams = createRemoteSessionCatalogStreams(computerId =>
-      openRemoteSessionCatalogStream(
-        queryClient,
-        computerId,
-        eventSourceFactory,
-        (message, receiver) => messageRef.current?.(message, receiver)
-      )
+      openRemoteSessionCatalogStream(queryClient, computerId, eventSourceFactory)
     );
     streamsRef.current = streams;
     return () => {

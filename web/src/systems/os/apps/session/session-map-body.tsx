@@ -54,7 +54,17 @@ export function SessionMapBody({
 }: SessionMapBodyProps) {
   const { drawerWidth, setDrawerWidth } = useSessionWindowViewState();
   const snapshot = useSessionMapSnapshot(catalog);
-  const drawer = useSessionMapDrawer({
+  // Apart, because a read of an object that holds a ref counts as a read of the ref.
+  const {
+    mapRef,
+    close,
+    step,
+    openInDrawer,
+    selectedKey,
+    onOpenSession,
+    returnFocus,
+    onSessionRemoved,
+  } = useSessionMapDrawer({
     windowId,
     sessionId,
     computerId,
@@ -62,20 +72,20 @@ export function SessionMapBody({
     snapshot,
     catalog,
   });
-  const lifecycle = useSessionListLifecycleActions({ onRemoved: drawer.onSessionRemoved });
+  const lifecycle = useSessionListLifecycleActions({ onRemoved: onSessionRemoved });
   const mapActions = useSessionMapActions(snapshot, catalog.retry);
   return (
     <>
       <SessionBoardDrawer
         actions={lifecycle.actions}
         computerId={computerId}
-        onClose={drawer.close}
+        onClose={close}
         onExpand={onExpand}
-        onOpenSession={drawer.openInDrawer}
-        onStep={drawer.step}
+        onOpenSession={openInDrawer}
+        onStep={step}
         onWidthChange={setDrawerWidth}
         open={drawerOpen}
-        returnFocus={drawer.returnFocus}
+        returnFocus={returnFocus}
         session={session}
         sessionId={sessionId}
         width={drawerWidth}
@@ -83,15 +93,15 @@ export function SessionMapBody({
         <div
           className="flex min-h-0 min-w-0 flex-1 flex-col"
           data-testid="session-map"
-          ref={drawer.mapRef}
+          ref={mapRef}
         >
           {filters}
           <StyledMap
             {...mapActions}
             onNewSession={onNewSession}
-            onOpenSession={drawer.onOpenSession}
+            onOpenSession={onOpenSession}
             onRetry={() => catalog.retry()}
-            selectedSessionId={drawer.selectedKey}
+            selectedSessionId={selectedKey}
             snapshot={snapshot}
             styleId={styleId}
             wholeWidth={width}

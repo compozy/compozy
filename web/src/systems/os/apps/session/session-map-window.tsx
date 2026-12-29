@@ -30,7 +30,7 @@ const DeferredMapBody = deferComponent(() =>
   import("./session-map-body").then(module => module.SessionMapBody)
 );
 const DeferredStylePicker = deferComponent(() =>
-  import("@/systems/fleet").then(module => module.StylePicker)
+  import("@/systems/fleet/chrome/style-picker").then(module => module.StylePicker)
 );
 
 export interface SessionMapWindowProps {

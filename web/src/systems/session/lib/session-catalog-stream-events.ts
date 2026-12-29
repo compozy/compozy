@@ -1,6 +1,6 @@
-import type { ComputerId } from "@/lib/computer-scope";
+import type { AgentInstanceWirePayload } from "@/systems/agent";
 
-import type { SessionCatalogEventPayload } from "../types";
+import type { SessionCatalogEventPayload, SessionMessageItem } from "../types";
 import type { SessionCatalogStreamStatus } from "./session-catalog-stream-coverage";
 
 // Covers multiple transport backoff attempts without introducing another read.
@@ -26,29 +26,6 @@ export interface SessionCatalogEventSource {
 }
 
 export type SessionCatalogEventSourceFactory = (url: string) => SessionCatalogEventSource;
-
-/** One item of the message list. It has no message text. */
-export interface SessionMessageEventPayload {
-  id: string;
-  kind: string;
-  created_at: string;
-  /** The fields stay absent when the reader cannot see the sender. */
-  from?: {
-    computer_id?: string;
-    computer_name?: string;
-    session_id?: string;
-    title?: string;
-    agent_name?: string;
-    hidden?: boolean;
-  };
-  to: { session_id: string; workspace_id: string };
-}
-
-/** `computerId` is the computer whose session received the message. */
-export type SessionMessageHandler = (
-  message: SessionMessageEventPayload,
-  computerId: ComputerId
-) => void;
 
 export function parseSessionCatalogEvent(
   event: Event
@@ -109,9 +86,19 @@ export function parseNamedEvent<T extends object>(
   }
 }
 
-export function parseSessionMessageEvent(event: Event): SessionMessageEventPayload | undefined {
-  const message = parseNamedEvent<SessionMessageEventPayload>(event, ["id", "kind", "created_at"]);
-  return typeof message?.to?.session_id === "string" ? message : undefined;
+export function parseSessionMessageEvent(event: Event): SessionMessageItem | undefined {
+  const message = parseNamedEvent<SessionMessageItem>(event, ["id", "kind", "created_at"]);
+  return typeof message?.to?.session_id === "string" && message.from ? message : undefined;
+}
+
+/** A change of an always-on agent shows on the row of its main session. */
+export function instanceCatalogChange(instance: AgentInstanceWirePayload | undefined) {
+  if (!instance?.main_session_id) return undefined;
+  return {
+    workspace_id: instance.workspace_id,
+    session_id: instance.main_session_id,
+    kind: "instance",
+  };
 }
 
 /** A stream stays live through short reconnects. It is stale only after the grace time. */

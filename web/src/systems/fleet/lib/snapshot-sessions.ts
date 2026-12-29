@@ -3,14 +3,10 @@ import {
   interactionBlocksAgent,
   PERMISSION_INTERACTION_KIND,
   pendingInteractions,
-  permissionDecisionOptions,
-  QUESTION_INTERACTION_KIND,
-  questionSteps,
 } from "@compozy/client-core";
 import type { PendingInteraction, SessionAgentLabelOf } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as dashboard from "@compozy/i18n/messages/dashboard";
-import * as cards from "@compozy/i18n/messages/transcript_cards";
 
 import {
   getSessionDisplayTitle,
@@ -22,11 +18,11 @@ import {
   toSessionBadge,
 } from "@/systems/session";
 import type { SessionBadgeToken, SessionPayload } from "@/systems/session";
+import { sessionAsks } from "@/systems/session/asks";
 import { sessionWaitingOn } from "@/systems/session/board";
 import { sessionListParentId } from "@/systems/session/board-drawer";
-import { terminalRejectOnceLabel } from "@/systems/terminal";
 
-import type { FleetChoice, FleetInteraction, FleetSession, FleetSessionState } from "../contract";
+import type { FleetInteraction, FleetSession, FleetSessionState } from "../contract";
 import { fleetSessionKey } from "./fleet-keys";
 import {
   agentAsksOwner,
@@ -39,11 +35,6 @@ import {
 import type { AgentFacts, SnapshotClock } from "./snapshot-agents";
 import type { StartedBy } from "./snapshot-input";
 import { speciesOf } from "./species";
-
-/** More choices than this do not fit on a card. */
-const MOST_CHOICES = 3;
-/** Only the browser can answer this question. */
-const BROWSER_SIGN_IN_TOOL = "compozy__browser_request_login";
 
 const STATE_OF_BADGE: Readonly<Record<SessionBadgeToken, FleetSessionState>> = {
   "needs-attention": "needs_you",
@@ -98,38 +89,13 @@ function askOf(row: SessionPayload): PendingInteraction | null {
   return pendingCredentialCount(row) > 0 ? null : (rows.at(-1) ?? null);
 }
 
-/** Both decisions for one time, or none. The session offers a decision that also counts later. */
-function approvalChoices({ decisions }: PendingInteraction, locale: Locale): FleetChoice[] {
-  const offered = permissionDecisionOptions({ supportedDecisions: decisions });
-  if (!offered.includes("allow-once") || !offered.includes("reject-once")) return [];
-  return [
-    { id: "allow-once", label: cards.transcript_cards_allow_once({}, { locale }) },
-    { id: "reject-once", label: terminalRejectOnceLabel(locale) },
-  ];
-}
-
-/** The choices of one single-choice question. The id of a choice is its index. */
-function questionChoices(ask: PendingInteraction): FleetChoice[] {
-  if (ask.tool_id === BROWSER_SIGN_IN_TOOL) return [];
-  const [step, ...others] = questionSteps(ask);
-  if (!step || others.length > 0 || step.multiple) return [];
-  const isCut = (ask.questions?.[0]?.truncated_choices ?? 0) > 0;
-  if (isCut || step.choices.length > MOST_CHOICES) return [];
-  return step.choices.map(({ index, label }) => ({ id: String(index), label }));
-}
-
+/** The choices are the ones that every compact surface offers for this ask. */
 function interactionOf(row: SessionPayload, locale: Locale): FleetInteraction | undefined {
-  const ask = askOf(row);
+  const shown = askOf(row);
+  const ask = sessionAsks(row, undefined, locale).find(({ id }) => id === shown?.interaction_id);
   if (!ask) return undefined;
-  const isApproval = ask.kind === PERMISSION_INTERACTION_KIND;
-  if (!isApproval && ask.kind !== QUESTION_INTERACTION_KIND) return undefined;
-  const choices = isApproval ? approvalChoices(ask, locale) : questionChoices(ask);
-  return {
-    id: ask.interaction_id,
-    kind: isApproval ? "approval" : "question",
-    ...(choices.length > 0 ? { choices } : {}),
-    waitingSince: ask.created_at,
-  };
+  const { id, kind, createdAt, choices } = ask;
+  return { id, kind, ...(choices ? { choices } : {}), waitingSince: createdAt };
 }
 
 function hasAsk(row: SessionPayload): boolean {

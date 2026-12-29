@@ -2,26 +2,22 @@ import { useLocale } from "@compozy/i18n/react";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useMinuteClock } from "@/systems/agent";
 import {
   buildFleetSnapshot,
   type FleetComputerRead,
   type FleetMachine,
-  type FleetMessageItem,
   type FleetSnapshot,
 } from "@/systems/fleet";
 import { useSessionAgentLabelOf } from "@/systems/session";
 import type { AllComputersSessionCatalog, ComputerSessionCatalog } from "@/systems/session/catalog";
 
-/** The input for the messages between sessions. The web does not read their catalog yet. */
-const NO_MESSAGES: readonly FleetMessageItem[] = [];
+import { useSessionMapMessages } from "./use-session-map-messages";
 
-/**
- * The machine of a computer. The view of this computer drops its account id, so a record of another
- * computer cannot name it yet.
- */
-function machineOf({ deviceKind, model }: ComputerSessionCatalog["computer"]): FleetMachine {
-  return { device_kind: deviceKind, model };
+/** The machine of a computer. Only this computer needs its account ID here. */
+function machineOf(computer: ComputerSessionCatalog["computer"]): FleetMachine {
+  const { deviceKind, model } = computer;
+  const id = "accountId" in computer ? computer.accountId : undefined;
+  return { id, device_kind: deviceKind, model };
 }
 
 /** The picture that the map draws. The builder reads the creator from the row itself. */
@@ -31,7 +27,7 @@ export function useSessionMapSnapshot({
   labelState: { hasFilters },
 }: Pick<AllComputersSessionCatalog, "computers" | "sessions" | "labelState">): FleetSnapshot {
   const locale = useLocale();
-  const nowMs = useMinuteClock().getTime();
+  const { byComputer: messages, nowMs } = useSessionMapMessages(computers);
   // The names of the agents of this computer. The rows of another computer use other agents.
   const agentLabelOf = useSessionAgentLabelOf();
   const next = buildFleetSnapshot({
@@ -39,7 +35,7 @@ export function useSessionMapSnapshot({
     computers: computers.map((read): FleetComputerRead => ({
       ...read,
       machine: machineOf(read.computer),
-      messages: NO_MESSAGES,
+      messages: messages.get(read.computer.id) ?? [],
       ...("status" in read.computer ? {} : { agentLabelOf }),
     })),
     sessions,

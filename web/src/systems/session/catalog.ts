@@ -7,4 +7,5 @@ export {
   type AllComputersSessionCatalog,
   type ComputerSessionCatalog,
 } from "./hooks/use-all-computers-session-catalog";
+export { useSessionMessages } from "./hooks/use-session-messages";
 export { useSessionWindowComputerControls } from "./hooks/use-session-window-computer-controls";

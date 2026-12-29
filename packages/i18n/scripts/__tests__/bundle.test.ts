@@ -42,6 +42,27 @@ describe("Web shell bundle", () => {
     }
   );
 
+  it("Should keep the map out of the shell and each map style in its own chunk", () => {
+    const fleet = "/web/src/systems/fleet/";
+    const inShell = (module: string) => [...bundle.slice(0, 3), chunk("view", fleet + module)];
+    expect(() => measureShell(inShell("stage/fleet-stage.tsx"), () => [])).toThrow(
+      /only when a feature/
+    );
+    expect(() => measureShell(inShell("skeleton.ts"), () => [])).not.toThrow();
+
+    const lazy = [
+      chunk("map", fleet + "stage/fleet-stage.tsx"),
+      chunk("city", fleet + "city/style.ts"),
+      chunk("islands", fleet + "islands/style.ts"),
+    ];
+    expect(() => measureShell([...bundle, ...lazy], () => [])).not.toThrow();
+    const joined = {
+      ...chunk("styles", fleet + "city/style.ts"),
+      moduleIds: [fleet + "city/style.ts", fleet + "islands/style.ts"],
+    };
+    expect(() => measureShell([...bundle, joined], () => [])).toThrow(/city and islands/);
+  });
+
   it("Should reject dynamic imports of a whole system even in lazy code", () => {
     const modules = [...bundle, chunk("feature", "/web/src/systems/loops/index.ts")];
     expect(() => measureShell(modules, () => ["dialog.tsx"])).toThrow(/dialog.tsx/);

@@ -28,9 +28,11 @@ import { filesKeys } from "@/systems/files";
 import { credentialKeysFor } from "@/systems/credentials/lib/query-keys";
 
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogAllPagesOptions } from "../../lib/session-catalog-all-pages";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
 import { CREDENTIAL_REQUESTS_WAKE_MS } from "../../lib/session-credential-reconciler";
+import { sessionMessagesOptions } from "../../lib/session-messages-options";
 import { SIDE_CHAT_REREAD_MS } from "../../lib/session-side-reconciler";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
@@ -2819,11 +2821,10 @@ describe("useSessionCatalogStreams for linked computers", () => {
         return {} as Awaited<ReturnType<typeof fetchSessionFacets>>;
       },
     });
-    const onSessionMessage = vi.fn();
     const onOperatorNotification = vi.fn();
     const { unmount } = renderHook(
       () => {
-        useSessionCatalogStreams({ eventSourceFactory, onSessionMessage, onOperatorNotification });
+        useSessionCatalogStreams({ eventSourceFactory, onOperatorNotification });
         useQuery(facets("local"));
         useQuery(facets(COMPUTER_A));
         useQuery(facets(COMPUTER_B));
@@ -2836,7 +2837,6 @@ describe("useSessionCatalogStreams for linked computers", () => {
       sources,
       setComputers,
       unmount,
-      onSessionMessage,
       onOperatorNotification,
       reads: (computerId: string) => readTimes[computerId]!.length,
       readTimes: (computerId: string) => readTimes[computerId]!,
@@ -2999,7 +2999,62 @@ describe("useSessionCatalogStreams for linked computers", () => {
     shell.client.clear();
   });
 
-  it("Should hand a session message to its handler and ignore unknown events without a read", async () => {
+  // Invariant: a view of every session pays for a whole read only after a gap (S35).
+  it("Should read only the session that an event names, and every session after a reconnect", async () => {
+    const shell = await mountShell();
+    const requests: URLSearchParams[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost"
+        );
+        expect(url.pathname).toBe(`/c/${COMPUTER_A}/api/sessions`);
+        requests.push(url.searchParams);
+        const isDone = url.searchParams.get("board_column") === "done";
+        return Response.json({
+          sessions: isDone ? [] : [{ ...primarySessionFixture, id: "sess_a", lineage: null }],
+          ancestors: [],
+          page: { limit: 100, has_more: false, total: isDone ? 0 : 1 },
+        });
+      })
+    );
+    const [stream] = shell.streams(COMPUTER_A);
+    const observer = new QueryObserver(shell.client, sessionCatalogAllPagesOptions({}, COMPUTER_A));
+    const unsubscribe = observer.subscribe(() => undefined);
+    /** The searches of the reads that `event` starts. A read of a board column has no search. */
+    const searchesAfter = async (event: () => void) => {
+      const before = requests.length;
+      act(event);
+      // The read after a progress event waits for the end of its own window of 5 seconds.
+      await settle(6_000);
+      return requests.slice(before).map(query => query.get("q"));
+    };
+    try {
+      await searchesAfter(() => stream!.emit("open"));
+      expect(observer.getCurrentResult().data?.sessions.map(({ id }) => id)).toEqual(["sess_a"]);
+
+      const changed = () => stream!.emit("session_catalog_changed", upserted("sess_a"));
+      expect(await searchesAfter(changed)).toEqual(["sess_a"]);
+      const progress = upserted("sess_a", { activity_only: true });
+      expect(await searchesAfter(() => stream!.emit("session_catalog_changed", progress))).toEqual([
+        "sess_a",
+      ]);
+      const layout = { kind: "layout", workspace_id: "ws_remote" };
+      expect(await searchesAfter(() => stream!.emit("session_catalog_changed", layout))).toEqual(
+        []
+      );
+      expect(await searchesAfter(() => stream!.emit("open"))).toEqual([null, null]);
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+      shell.unmount();
+      shell.client.clear();
+    }
+  });
+
+  it("Should add a message to the list of its computer and ignore unknown events without a read", async () => {
     const shell = await mountShell();
     const [stream] = shell.streams(COMPUTER_A);
     act(() => stream!.emit("open"));
@@ -3007,16 +3062,25 @@ describe("useSessionCatalogStreams for linked computers", () => {
     const before = shell.reads(COMPUTER_A);
     const message = {
       id: "msg_1",
-      kind: "message",
-      created_at: "2026-12-28T12:00:00Z",
+      kind: "message" as const,
+      created_at: new Date().toISOString(),
       from: { session_id: "sess_sender", title: "Sender" },
       to: { session_id: "sess_receiver", workspace_id: "ws_remote" },
     };
+    const messagesOf = (computerId?: string) =>
+      shell.client.getQueryData(sessionMessagesOptions(computerId).queryKey);
+    for (const computerId of [undefined, COMPUTER_A]) {
+      shell.client.setQueryData(sessionMessagesOptions(computerId).queryKey, []);
+    }
 
     act(() => {
       stream!.emit("session.future", upserted("sess_1"));
       stream!.emit("session.message", { id: "msg_without_receiver" });
       stream!.emit("session.message", message);
+      // The stream can send an event again after a reconnect.
+      stream!.emit("session.message", message);
+      // An older version gave no list for this computer.
+      shell.streams(COMPUTER_B)[0]!.emit("session.message", message);
       // The computer that owns the session shows its own notices.
       stream!.emit("operator_notification", {
         notification_id: "ntf_1",
@@ -3026,8 +3090,10 @@ describe("useSessionCatalogStreams for linked computers", () => {
         at: "2026-12-28T12:00:00Z",
       });
     });
+    expect(messagesOf(COMPUTER_A)).toEqual([message]);
+    expect(messagesOf()).toEqual([]);
+    expect(messagesOf(COMPUTER_B)).toBeUndefined();
     await settle(10_000);
-    expect(shell.onSessionMessage.mock.calls).toEqual([[message, COMPUTER_A]]);
     expect(shell.onOperatorNotification).not.toHaveBeenCalled();
     expect(shell.reads(COMPUTER_A)).toBe(before);
     shell.unmount();

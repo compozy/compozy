@@ -1,4 +1,4 @@
-import { isRemoteComputerId, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useStore, useSelector } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
@@ -25,6 +25,7 @@ import {
 import {
   AGENT_INSTANCE_UPDATED_EVENT,
   createCatalogStreamLiveness,
+  instanceCatalogChange,
   MCP_AUTH_GRANT_REJECTED_EVENT,
   OPERATOR_NOTIFICATION_EVENT,
   parseNamedEvent,
@@ -36,8 +37,8 @@ import {
   SESSION_SIDE_CHANGED_EVENT,
   type SessionCatalogEventSource,
   type SessionCatalogEventSourceFactory,
-  type SessionMessageHandler,
 } from "../lib/session-catalog-stream-events";
+import { addSessionMessage } from "../lib/session-messages-options";
 import { invalidateSessionMonitorsQueries } from "../lib/session-query-invalidation";
 import { isRemoteCatalogLive, remoteCatalogLiveStore } from "../lib/session-remote-catalog-live";
 import { isSessionSidesQuery } from "../lib/session-side-query-options";
@@ -82,8 +83,6 @@ export interface SessionCatalogStreamHandlers {
   onAttentionEdge?: (edge: SessionAttentionEventPayload) => void;
   onOperatorNotification?: (notification: OperatorNotificationEventPayload) => void;
   onMCPAuthGrantRejected?: (notice: MCPAuthGrantRejectedEventPayload) => void;
-  /** The place where the message list hooks in. The stream itself does nothing with a message. */
-  onSessionMessage?: SessionMessageHandler;
 }
 
 /** Trailing window for a parent's cold subagent list re-read. */
@@ -161,6 +160,7 @@ function openSessionCatalogStream(
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
     void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });
+    void queryClient.invalidateQueries({ queryKey: sessionKeys.messages() });
     // A process list is a scan, so every (re)connect rereads an open processes view too.
     void queryClient.invalidateQueries({ predicate: isSessionProcessesQuery });
     // So can a workspace_layout change: project folders reread on every (re)connect.
@@ -236,8 +236,7 @@ function openSessionCatalogStream(
     if (payload) {
       applyAgentInstanceUpdate(queryClient, payload);
       invalidateAgentInstanceReads(queryClient, payload.id);
-      if (payload.workspace_id) reconciler.wake(payload.workspace_id);
-      else reconciler.wake();
+      reconciler.wake(payload.workspace_id || undefined, instanceCatalogChange(payload));
     } else {
       void invalidateAgentInstances(queryClient);
       reconciler.wake();
@@ -300,7 +299,7 @@ function openSessionCatalogStream(
     const message = parseSessionMessageEvent(event);
     if (!message) return;
     markLive();
-    handlers.onSessionMessage?.(message, LOCAL_COMPUTER_ID);
+    addSessionMessage(queryClient, message);
   };
   const listeners: Array<[string, EventListener]> = [
     ["open", reconcileWorkspaces],
@@ -344,7 +343,6 @@ export function useSessionCatalogStreams({
   onAttentionEdge,
   onOperatorNotification,
   onMCPAuthGrantRejected,
-  onSessionMessage,
 }: UseSessionCatalogStreamsOptions = {}) {
   const queryClient = useQueryClient();
   // Handlers ride a ref so a re-rendering consumer never reopens the stream.
@@ -356,7 +354,6 @@ export function useSessionCatalogStreams({
       onAttentionEdge,
       onOperatorNotification,
       onMCPAuthGrantRejected,
-      onSessionMessage,
     };
   });
   const canConnect =
@@ -366,7 +363,6 @@ export function useSessionCatalogStreams({
   useRemoteSessionCatalogStreams({
     enabled: canConnect,
     eventSourceFactory: eventSourceFactory ?? defaultEventSourceFactory,
-    onSessionMessage,
   });
   const store = useStore(sessionCatalogStreamsLogic);
   const status = useSelector(store, snapshot => snapshot.context.status);
@@ -402,8 +398,6 @@ export function useSessionCatalogStreams({
             onOperatorNotification: notification =>
               handlersRef.current.onOperatorNotification?.(notification),
             onMCPAuthGrantRejected: notice => handlersRef.current.onMCPAuthGrantRejected?.(notice),
-            onSessionMessage: (message, computerId) =>
-              handlersRef.current.onSessionMessage?.(message, computerId),
           },
           streamUrl
         );

@@ -4,6 +4,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import { documentInUse } from "@/lib/document-in-use";
 import { notificationKeys } from "@/systems/notifications";
 
+import { isWholeCatalogKey, recordCatalogChanges } from "../lib/session-catalog-changes";
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
 import { isLabeledCatalogQuery } from "../lib/session-labeled-catalog-gate-keys";
@@ -164,6 +165,7 @@ interface CatalogChange {
   kind?: string;
   session_id?: string;
   name_changed?: boolean;
+  execution_location_changed?: boolean;
 }
 
 type CatalogReadScope = SessionListFilters & {
@@ -188,6 +190,9 @@ function catalogReadAffected(
   keys: ComputerSessionKeys
 ): boolean {
   if (!change || !queryKeyHasScope(key, keys.lists())) return true;
+  // Folders and the manual order move no session in or out, and a whole catalog shows neither.
+  if (change.kind === "layout" && !change.execution_location_changed && isWholeCatalogKey(key))
+    return false;
   const listsBase = keys.lists().length;
   const labelCatalog = change.kind === "label_catalog";
   const workspace = change.workspace_id || "@user";
@@ -262,6 +267,8 @@ export function createCatalogReconciler(
   const workspaces = new Set<string>();
   const pending = new Set<string>();
   const changes = new Map<string, CatalogChange | undefined>();
+  // Each session that changed. `changes` keeps only one change of each kind.
+  const named = new Map<string, CatalogChange>();
   // A manual rename can refresh an already visible row before the next full reconciliation.
   const renamedPages = new Map<Query, Promise<unknown> | undefined>();
   let renameTimer: ReturnType<typeof setTimeout> | undefined;
@@ -315,6 +322,32 @@ export function createCatalogReconciler(
       );
     }, delay);
   };
+  const note = (change: CatalogChange) => {
+    named.set(
+      JSON.stringify([change.workspace_id, change.profile_name, change.session_id]),
+      change
+    );
+  };
+  /** Tells each whole catalog which sessions its next read must have. */
+  const recordChanges = (affected: readonly (CatalogChange | undefined)[]) => {
+    const everything = affected.filter(change => !change?.session_id);
+    const sessions = [...named.values()];
+    named.clear();
+    const reads = queryClient.getQueryCache().findAll({
+      queryKey: keys.lists(),
+      predicate: ({ queryKey }) => isWholeCatalogKey(queryKey),
+    });
+    for (const query of reads) {
+      const reaches = (change: CatalogChange | undefined) =>
+        catalogReadAffected(query.queryKey, change, keys);
+      const sessionIds = new Set<string>();
+      for (const change of sessions) {
+        if (change.session_id && reaches(change)) sessionIds.add(change.session_id);
+      }
+      const whole = everything.some(reaches);
+      if (whole || sessionIds.size > 0) recordCatalogChanges(query, { whole, sessionIds });
+    }
+  };
   const flush = () => {
     timer = undefined;
     if (workspaces.size === 0 && pending.size === 0) return;
@@ -322,6 +355,7 @@ export function createCatalogReconciler(
     lastRead = Date.now();
     const affected = [...changes.values()];
     changes.clear();
+    recordChanges(affected);
     const matches = (query: { queryKey: QueryKey }) =>
       affected.some(change => catalogReadAffected(query.queryKey, change, keys));
     const hashes = new Set(pending);
@@ -413,7 +447,10 @@ export function createCatalogReconciler(
   }
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
   return {
+    /** Keeps a change for the next wake, when its own wake can come later and joined. */
+    note,
     wake(workspace?: string, change?: CatalogChange) {
+      if (change?.session_id) note(change);
       changes.set(JSON.stringify([workspace, change?.profile_name, change?.kind]), change);
       workspaces.add("");
       if (workspace !== undefined) workspaces.add(workspace || "@user");
@@ -438,6 +475,7 @@ export function createCatalogReconciler(
             catalogReadAffected(query.queryKey, change, keys) &&
             !!sessionFromCatalogPages(query.state.data, renamedId),
         })) {
+          recordCatalogChanges(query, { whole: false, sessionIds: new Set([renamedId]) });
           renamedPages.set(query, undefined);
         }
       }

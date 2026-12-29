@@ -68,6 +68,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     workspaceCommands,
     commands: (ws: string, id: string) => [...workspaceCommands(ws), id.trim()] as const,
     lists,
+    /** The recent messages that the sessions of this computer received. */
+    messages: () => [...all, "messages"] as const,
     /** Exact cross-workspace attention counts — operator scope, no workspace segment. */
     attentionSummary: () => [...all, "attention-summary"] as const,
     /**

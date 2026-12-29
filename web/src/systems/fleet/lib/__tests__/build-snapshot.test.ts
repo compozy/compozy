@@ -278,7 +278,7 @@ describe("fleet snapshot", () => {
       expect(session.interaction?.choices).toBeUndefined();
     });
 
-    it("Should offer an approval only when both decisions for one time exist", () => {
+    it("Should offer an approval only when all the answers of its kind exist", () => {
       const ids = (decisions?: string[]) =>
         interactionFor({ kind: "permission", decisions })?.choices?.map(({ id }) => id);
       expect(ids(["allow-once", "allow-always", "reject-once"])).toEqual([
@@ -286,6 +286,9 @@ describe("fleet snapshot", () => {
         "reject-once",
       ]);
       expect(ids(["allow-always", "reject-once"])).toBeUndefined();
+      // A request to reach another project has three answers, and none of them is `reject-once`.
+      const reach = ["allow-once", "allow-session", "reject-always"];
+      expect(ids(reach)).toEqual(reach);
     });
 
     it("Should put the longest wait first, then keep the order of the computers", () => {

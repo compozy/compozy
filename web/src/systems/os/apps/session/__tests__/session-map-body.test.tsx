@@ -3,7 +3,8 @@
 // and the focus goes back to that character. An agent without a session gets its main session
 // first. The map leaves the drawer open while the composer holds text. An answer goes to the
 // computer of the session, and a refusal comes back to the card. The button of a computer does what
-// its link needs.
+// its link needs. A line shows a message between two computers, and a computer without the message
+// list shows no error.
 // Owning layer: the OS session app's map window. The map itself is owned by the fleet suites, the
 // drawer gestures by `session-board-window.test.tsx`, and the read by `query-options.test.ts`.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -387,6 +388,46 @@ describe("SessionMapBody", () => {
       choiceId: "allow-once",
     });
     expect(result).toEqual({ outcome: "failed", message: "The queue is full." });
+  });
+
+  it("Should draw a message from this computer on another one, and none for an older version", async () => {
+    const messages = [
+      {
+        id: "msg-1",
+        kind: "message",
+        created_at: new Date().toISOString(),
+        // The other computer names this one by its account ID.
+        from: { computer_id: "cmp_mbp", session_id: "one", title: "Work on one" },
+        to: { session_id: "two", workspace_id: "ws-1" },
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost"
+        );
+        return url.pathname === `/c/${STUDIO}/api/sessions/messages`
+          ? Response.json({ messages })
+          : new Response(null, { status: 404 });
+      })
+    );
+    renderMap(
+      catalogOf(
+        [place({ ...LOCAL_COMPUTER, accountId: "cmp_mbp" }), place(studio())],
+        [session("one"), session("two", { computerId: STUDIO })]
+      )
+    );
+    await waitFor(() =>
+      expect(mapProps().snapshot.messages).toMatchObject([
+        { from: "one", to: `${STUDIO}/two`, kind: "message" },
+      ])
+    );
+    expect(mapProps().snapshot.computers.map(({ catalogFailed }) => catalogFailed)).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   it.each([

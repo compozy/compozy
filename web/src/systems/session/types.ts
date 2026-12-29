@@ -39,6 +39,8 @@ export type SessionsQuery = OperationQuery<"listSessions"> & {
   exclude_instance_main?: boolean;
 };
 export type SessionListFilters = Omit<SessionsQuery, "cursor">;
+/** A message that a session received, without its text. The sender can be hidden. */
+export type SessionMessageItem = components["schemas"]["SessionMessagePayload"];
 export type SessionPayload = SessionsResponse["sessions"][number] & {
   /** Stamped on remote catalog/detail reads so ownership survives TanStack structural sharing. */
   computerId?: ComputerId;

@@ -608,6 +608,69 @@ test.describe("Account-linked computer", () => {
   });
 });
 
+test.describe("Map of two computers", () => {
+  test.use({ scenario: "agent-reach", locale: "en-US" });
+
+  async function openMap(page: Page) {
+    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+    await setGlobalScope(page, true);
+    const session = appWindow(page, "session");
+    await session.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
+    const map = session.getByRole("region", { name: "Map of your computers" });
+    await expect(map).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+    await expect(map.locator(".fv-place")).toHaveCount(2);
+    return { session, map };
+  }
+
+  test("agent-reach E2E-001 see a message between two computers and open its session", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const { session_title: sender, remote_session_title: receiver } = lab;
+    if (!host?.id || !sender || !receiver) throw new Error("The lab has no session on each side.");
+    const { session, map } = await openMap(page);
+
+    await expect(map.getByRole("button", { name: sender }).first()).toBeAttached();
+    await expect(
+      map.locator(`.fv-link[data-type="message"][data-from="local"][data-to="${host.id}"]`)
+    ).toHaveCount(1, { timeout: 15_000 });
+
+    await map.getByRole("button", { name: receiver }).first().focus();
+    await page.keyboard.press("Enter");
+    await expect(session.getByRole("dialog", { name: receiver })).toBeVisible();
+    await expect(map).toBeVisible();
+  });
+
+  test("agent-reach E2E-002 answer a remote approval on the map", async ({ page, lab }) => {
+    const host = lab.computers[0];
+    const { remote_session_id: id, remote_workspace_id: workspace } = lab;
+    if (!host?.id || !id || !workspace) throw new Error("The lab has no remote session.");
+    const { map } = await openMap(page);
+
+    const next = map.getByTestId("fleet-attention-pill");
+    await next.click();
+    const card = map.getByTestId("fleet-question-card");
+    await expect(card).toHaveCount(1);
+    await card.getByRole("button", { name: "Allow once" }).click();
+    await expect(card).toHaveCount(0, { timeout: 15_000 });
+    await expect(next).toHaveCount(0);
+
+    // The computer that runs the session has the answer, not only this page.
+    await expect
+      .poll(
+        async () => {
+          const { data } = await hostUdsJson<{
+            session?: { pending_interactions?: unknown[] };
+          }>(host.socket, "GET", `/api/workspaces/${workspace}/sessions/${id}`);
+          return data.session?.pending_interactions?.length;
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(0);
+  });
+});
+
 test.describe("Together session list", () => {
   // This lab already links two daemons with the same project. Its local checklist stays in place.
   test.use({ scenario: "session-move", locale: "en-US" });

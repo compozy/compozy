@@ -70,6 +70,7 @@ import { dashboardKeys } from "@/systems/dashboard";
 import { notificationKeys } from "@/systems/notifications";
 import { sessionKeys } from "../query-keys";
 import { sessionCatalogAllPagesOptions } from "../session-catalog-all-pages";
+import { recordCatalogChanges } from "../session-catalog-changes";
 import {
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
@@ -974,6 +975,134 @@ describe("sessionCatalogAllPagesOptions", () => {
     const { error, data } = await readAll(new QueryClient());
     expect(error).toBeInstanceOf(SessionApiError);
     expect(data?.sessions).toHaveLength(120);
+  });
+
+  // Invariant: after events that name their sessions, a read costs as much as the change, and it
+  // gives the same rows as a whole read.
+  describe("after events that name their sessions", () => {
+    const options = sessionCatalogAllPagesOptions({ exclude_automation: true });
+    const minute = (count: number) => new Date(Date.UTC(2026, 11, 28, 12, count)).toISOString();
+    const row = (id: string, startedMinute: number, name = id): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      name,
+      lineage: null,
+      activity: null,
+      created_at: minute(startedMinute),
+      updated_at: minute(startedMinute),
+    });
+
+    /** A daemon whose sessions change between two reads. All of them are open. */
+    function serve(first: SessionPayload[]) {
+      const daemon = {
+        rows: first,
+        /** The filter hides this run, but a search finds it. */
+        automation: undefined as SessionPayload | undefined,
+        isBusy: false,
+        requests: [] as URLSearchParams[],
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = input instanceof Request ? input.url : String(input);
+          const query = new URL(url, "http://localhost").searchParams;
+          daemon.requests.push(query);
+          if (daemon.isBusy) return Response.json({ error: "busy" }, { status: 503 });
+          const search = query.get("q");
+          const all = daemon.automation ? [...daemon.rows, daemon.automation] : daemon.rows;
+          const found = search ? all.filter(({ id }) => id === search) : daemon.rows;
+          const sessions = isDone(query) ? [] : found;
+          return Response.json({
+            sessions,
+            ancestors: [],
+            page: { limit: PAGE_ROWS, has_more: false, total: sessions.length },
+          });
+        })
+      );
+      return daemon;
+    }
+
+    const kindOf = (query: URLSearchParams) =>
+      query.get("q") ?? (query.has("board_column") ? "whole" : "newest");
+
+    /** Reads everything one time, applies `change`, records `changes` and reads again. */
+    async function readTwice(
+      first: SessionPayload[],
+      change: (daemon: ReturnType<typeof serve>) => void,
+      changes?: { whole?: boolean; sessionIds: string[] }
+    ) {
+      const daemon = serve(first);
+      const client = new QueryClient();
+      await client.fetchQuery(options);
+      const query = client.getQueryCache().find({ queryKey: options.queryKey });
+      if (query && changes) {
+        const { whole = false, sessionIds } = changes;
+        recordCatalogChanges(query, { whole, sessionIds: new Set(sessionIds) });
+      }
+      change(daemon);
+      const readAgain = async () => {
+        daemon.requests.length = 0;
+        await client.fetchQuery({ ...options, staleTime: 0 }).catch(() => undefined);
+        const sessions = client.getQueryData(options.queryKey)?.sessions ?? [];
+        return { names: sessions.map(({ name }) => name), reads: daemon.requests.map(kindOf) };
+      };
+      return { daemon, readAgain, ...(await readAgain()) };
+    }
+
+    it("Should read one session that the view shows, and keep the others", async () => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        daemon => {
+          daemon.rows = [row("a", 1, "a renamed"), row("b", 2)];
+        },
+        { sessionIds: ["a"] }
+      );
+      expect(names).toEqual(["a renamed", "b"]);
+      expect(reads).toEqual(["a"]);
+    });
+
+    it("Should add a new session, remove a deleted one and keep an automation run hidden", async () => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        daemon => {
+          daemon.rows = [row("a", 1), row("c", 3)];
+          daemon.automation = row("run", 4);
+        },
+        { sessionIds: ["b", "c", "run"] }
+      );
+      expect(names).toEqual(["a", "c"]);
+      expect(reads).toEqual(["newest", "b", "run"]);
+    });
+
+    it.each([
+      ["without a record", undefined, [row("a", 1), row("b", 2)]],
+      ["after a gap", { whole: true, sessionIds: ["b"] }, [row("a", 1), row("b", 2)]],
+      ["when an older session comes back", { sessionIds: ["old"] }, [row("old", 0), row("b", 2)]],
+    ])("Should read every session %s", async (_name, changes, rows) => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        daemon => {
+          daemon.rows = rows;
+        },
+        changes
+      );
+      expect(names).toEqual(rows.map(({ name }) => name));
+      expect(reads.filter(read => read === "whole")).toHaveLength(2);
+    });
+
+    it("Should read the same session again after a read that failed", async () => {
+      const { daemon, readAgain, names } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        served => {
+          served.rows = [row("a", 1, "a renamed"), row("b", 2)];
+          served.isBusy = true;
+        },
+        { sessionIds: ["a"] }
+      );
+      expect(names).toEqual(["a", "b"]);
+      daemon.isBusy = false;
+      expect(await readAgain()).toEqual({ names: ["a renamed", "b"], reads: ["a"] });
+    });
   });
 });
 

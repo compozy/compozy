@@ -305,6 +305,7 @@ describe("computer-view enrichments", () => {
 
     const local = { run_agents: true, load_balancing: false, load_balancing_weight: 50 };
     expect(toLocalComputerView(local).iconKind).toBe("laptop");
+    expect(toLocalComputerView(local).accountId).toBeUndefined();
     expect(
       toLocalComputerView({
         ...local,
@@ -315,6 +316,7 @@ describe("computer-view enrichments", () => {
       })
     ).toMatchObject({
       id: "local",
+      accountId: "cmp_local",
       name: "Build box",
       linked: true,
       platform: "windows_x86_64",

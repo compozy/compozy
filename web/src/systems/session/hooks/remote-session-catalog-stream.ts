@@ -9,6 +9,7 @@ import { sessionCatalogStreamURL } from "../lib/session-catalog-stream-coverage"
 import {
   AGENT_INSTANCE_UPDATED_EVENT,
   createCatalogStreamLiveness,
+  instanceCatalogChange,
   parseNamedEvent,
   parseSessionCatalogEvent,
   parseSessionMessageEvent,
@@ -16,8 +17,8 @@ import {
   SESSION_CATALOG_CHANGED_EVENT,
   SESSION_MESSAGE_EVENT,
   type SessionCatalogEventSourceFactory,
-  type SessionMessageHandler,
 } from "../lib/session-catalog-stream-events";
+import { addSessionMessage } from "../lib/session-messages-options";
 import { trackRemoteCatalogSource } from "../lib/session-remote-catalog-live";
 import type { SessionAttentionEventPayload, SessionCatalogEventPayload } from "../types";
 import { createCatalogReconciler } from "./session-catalog-reconciliation";
@@ -62,8 +63,7 @@ function createJoinedTasks(windowMs: number) {
 export function openRemoteSessionCatalogStream(
   queryClient: QueryClient,
   computerId: ComputerId,
-  eventSourceFactory: SessionCatalogEventSourceFactory,
-  onSessionMessage: SessionMessageHandler
+  eventSourceFactory: SessionCatalogEventSourceFactory
 ): () => void {
   const keys = sessionKeys.forComputer(computerId);
   const source = eventSourceFactory(remoteSessionCatalogStreamPath(computerId));
@@ -91,6 +91,10 @@ export function openRemoteSessionCatalogStream(
     });
   const wakeInstances = () =>
     related.wake("instances", () => void invalidateAgentInstances(queryClient, computerId));
+  const wakeMessages = () =>
+    related.wake("messages", () => {
+      void queryClient.invalidateQueries({ queryKey: keys.messages() }, { cancelRefetch: false });
+    });
   const liveness = createCatalogStreamLiveness(status => {
     if (status === "live") {
       tracked.opened();
@@ -100,6 +104,7 @@ export function openRemoteSessionCatalogStream(
     // The read now covers the grace time, and it starts the poll of each query again.
     catalog.wake();
     wakeLabels();
+    wakeMessages();
   });
 
   const handleOpen: EventListener = () => {
@@ -109,12 +114,15 @@ export function openRemoteSessionCatalogStream(
     wakeLabels();
     wakeLayouts();
     wakeInstances();
+    wakeMessages();
   };
   const wakeCatalog = (payload: SessionCatalogEventPayload) => {
     if (payload.activity_only !== true) {
       catalog.wake(payload.workspace_id, payload);
       return;
     }
+    // The joined wake keeps only the last session of each profile.
+    catalog.note(payload);
     activity.wake(JSON.stringify([payload.workspace_id, payload.profile_name]), () =>
       catalog.wake(payload.workspace_id, payload)
     );
@@ -149,13 +157,13 @@ export function openRemoteSessionCatalogStream(
     liveness.live();
     wakeInstances();
     const payload = parseNamedEvent<AgentInstanceWirePayload>(event, ["id"]);
-    catalog.wake(payload?.workspace_id || undefined);
+    catalog.wake(payload?.workspace_id || undefined, instanceCatalogChange(payload));
   };
   const handleSessionMessage: EventListener = event => {
     const message = parseSessionMessageEvent(event);
     if (!message) return;
     liveness.live();
-    onSessionMessage(message, computerId);
+    addSessionMessage(queryClient, message, computerId);
   };
   // A name that is not in this list reaches no listener.
   const listeners: ReadonlyArray<readonly [string, EventListener]> = [
@@ -177,7 +185,7 @@ export function openRemoteSessionCatalogStream(
     related.close();
     if (!tracked.closed()) return;
     // A query asks for its poll again only when it changes, so mark each one without a read.
-    for (const queryKey of [keys.lists(), keys.labelCatalogs()]) {
+    for (const queryKey of [keys.lists(), keys.labelCatalogs(), keys.messages()]) {
       void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
     }
   };
