@@ -33,7 +33,7 @@ func (o *providerHoldObserver) SteerProviderHold(_ context.Context, id, _, appro
 	o.sessionID, o.approvalID, o.message = id, approval, message
 	return nil
 }
-func (o *providerHoldObserver) DispatchApproval(context.Context, tools.ApprovalStatus) (json.RawMessage, error) {
+func (o *providerHoldObserver) DispatchApproval(context.Context, *tools.ApprovalStatus) (json.RawMessage, error) {
 	o.dispatches.Add(1)
 	return nil, nil
 }

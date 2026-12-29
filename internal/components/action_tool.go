@@ -28,7 +28,7 @@ type componentApprovalTarget struct {
 	InputDigest string `json:"input_digest"`
 }
 
-func IsComponentApproval(status tools.ApprovalStatus) bool {
+func IsComponentApproval(status *tools.ApprovalStatus) bool {
 	return status.Target.Kind == tools.ApprovalTargetTool && status.CommandID == componentApprovalCommand
 }
 
@@ -119,7 +119,7 @@ func beginComponentToolAction(
 	return ActionResult{Kind: action.Kind, ApprovalID: ticket.ApprovalID}, nil
 }
 
-func (s *Service) DispatchApproval(ctx context.Context, status tools.ApprovalStatus) (json.RawMessage, error) {
+func (s *Service) DispatchApproval(ctx context.Context, status *tools.ApprovalStatus) (json.RawMessage, error) {
 	deps := s.actionDependencies()
 	if !IsComponentApproval(status) || deps.Sessions == nil || deps.Tokens == nil || deps.Tools == nil {
 		return nil, ErrActionForbidden

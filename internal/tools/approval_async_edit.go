@@ -25,7 +25,7 @@ func (e *ApprovalEditError) Is(target error) bool { return target == ErrApproval
 
 // WithApprovalEditValidator resolves the current tool declaration and validates the entire edited input.
 func WithApprovalEditValidator(
-	validate func(context.Context, ApprovalStatus, json.RawMessage) error,
+	validate func(context.Context, *ApprovalStatus, json.RawMessage) error,
 ) ApprovalCoordinatorOption {
 	return func(c *asyncApprovalCoordinator) { c.validateEdit = validate }
 }
@@ -46,18 +46,19 @@ func (r ApprovalResolution) EditedInput() (args json.RawMessage, previousDigest,
 }
 
 func (c *asyncApprovalCoordinator) prepareApprovalEdit(
-	ctx context.Context, status ApprovalStatus, r *ApprovalResolution,
+	ctx context.Context, status *ApprovalStatus, r *ApprovalResolution,
 ) error {
 	if status.Origin != ApprovalOriginHostedTool || status.Target.Kind != ApprovalTargetTool ||
 		r.Outcome != ApprovalApproved ||
-		r.DecidedBy != "human" || r.AllowAlways || c.validateEdit == nil {
+		r.DecidedBy != approvalActorHuman || r.AllowAlways || c.validateEdit == nil {
 		return ErrApprovalInvalid
 	}
 	args, err := applyApprovalEdits(status.Args, status.EditableInput, r.Edits)
 	if err != nil {
 		return err
 	}
-	if err := c.validateEdit(ctx, cloneApprovalStatus(status), slices.Clone(args)); err != nil {
+	snapshot := cloneApprovalStatus(status)
+	if err := c.validateEdit(ctx, &snapshot, slices.Clone(args)); err != nil {
 		if errors.Is(err, ErrApprovalNoLongerValid) || errors.Is(err, context.Canceled) ||
 			errors.Is(err, context.DeadlineExceeded) {
 			return err
@@ -81,7 +82,7 @@ func applyApprovalEdits(
 	var input any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if !jsontext.Value(raw).IsValid() || decoder.Decode(&input) != nil {
+	if !raw.IsValid() || decoder.Decode(&input) != nil {
 		return nil, ErrApprovalInvalid
 	}
 	declared := make(map[string]string, len(fields))
@@ -102,7 +103,7 @@ func applyApprovalEdits(
 			}
 		}
 		value := edits[path]
-		if !jsontext.Value(value).IsValid() {
+		if !value.IsValid() {
 			return nil, &ApprovalEditError{Path: path, Err: ErrApprovalInvalid}
 		}
 		if CannotDeferApproval(value) {
@@ -145,7 +146,10 @@ func replaceApprovalField(input any, path jsontext.Pointer, kind string, raw jso
 	case map[string]any:
 		p[key] = value
 	case []any:
-		index, _ := strconv.Atoi(key)
+		index, err := strconv.Atoi(key)
+		if err != nil {
+			return false
+		}
 		p[index] = value
 	}
 	return true
@@ -172,11 +176,11 @@ func validApprovalValue(kind string, old, value any) bool {
 			return false
 		}
 		switch kind {
-		case "text":
+		case approvalFieldText:
 			return !strings.ContainsAny(next, "\r\n")
 		case "multiline":
 			return true
-		case "email_list":
+		case approvalFieldEmailList:
 			if strings.ContainsAny(next, "\r\n") {
 				return false
 			}
@@ -184,7 +188,7 @@ func validApprovalValue(kind string, old, value any) bool {
 			return err == nil && len(recipients) > 0
 		}
 	case []any:
-		if _, ok := old.([]any); !ok || kind != "email_list" || len(next) == 0 {
+		if _, ok := old.([]any); !ok || kind != approvalFieldEmailList || len(next) == 0 {
 			return false
 		}
 		for _, item := range next {

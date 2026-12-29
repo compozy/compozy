@@ -3572,14 +3572,14 @@ func TestApprovalDeclaration(t *testing.T) {
 		t.Fatalf("editable fields = %+v", fields)
 	}
 	status := ApprovalStatus{Args: args, EditableInput: fields}
-	if err := ValidateEditedInput(d, status, args); err != nil {
+	if err := ValidateEditedInput(d, &status, args); err != nil {
 		t.Fatal(err)
 	}
-	err := ValidateEditedInput(d, status, []byte(`{"draft":{"subject":"Too long"},"to":["jo@example.org"]}`))
+	err := ValidateEditedInput(d, &status, []byte(`{"draft":{"subject":"Too long"},"to":["jo@example.org"]}`))
 	if field, ok := errors.AsType[*ApprovalEditError](err); !ok || field.Path != "/draft/subject" {
 		t.Fatalf("schema violation = %v", err)
 	}
-	if !errors.Is(ValidateEditedInput(cloned, status, args), ErrApprovalInvalid) {
+	if !errors.Is(ValidateEditedInput(cloned, &status, args), ErrApprovalInvalid) {
 		t.Fatal("The current declaration must match the held fields.")
 	}
 }

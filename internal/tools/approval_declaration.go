@@ -14,13 +14,19 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 )
 
+const (
+	approvalActorHuman     = "human"
+	approvalFieldEmailList = "email_list"
+	approvalFieldText      = "text"
+)
+
 // ValidateApprovalDeclaration only accepts explicit input properties. An open
 // object or an external schema reference cannot authorize a field.
 func ValidateApprovalDeclaration(schema json.RawMessage, fields []EditableField, key string) error {
 	if len(fields) == 0 && key == "" {
 		return nil
 	}
-	if key != "" && !approvalSchemaPath(schema, key, "text") {
+	if key != "" && !approvalSchemaPath(schema, key, approvalFieldText) {
 		return NewValidationError(
 			"approval.idempotency_key",
 			ReasonSchemaInvalid,
@@ -38,7 +44,7 @@ func ValidateApprovalDeclaration(schema json.RawMessage, fields []EditableField,
 				"Specify a label without credentials or control characters.",
 			)
 		}
-		if field.Kind != "text" && field.Kind != "multiline" && field.Kind != "email_list" {
+		if field.Kind != approvalFieldText && field.Kind != "multiline" && field.Kind != approvalFieldEmailList {
 			return NewValidationError(name+".kind", ReasonSchemaInvalid, "Use text, multiline, or email_list.")
 		}
 		if paths[field.Path] || overlapsApprovalKey(field.Path, key) ||
@@ -109,7 +115,7 @@ func approvalSchemaPath(root json.RawMessage, path, kind string) bool {
 	if slices.Contains(types, schemaTypeString) {
 		return true
 	}
-	if kind != "email_list" || !slices.Contains(types, schemaTypeArray) {
+	if kind != approvalFieldEmailList || !slices.Contains(types, schemaTypeArray) {
 		return false
 	}
 	items, err := decodeSchemaArrayItems(node)
@@ -163,7 +169,7 @@ func EditableInputFields(d Descriptor, raw json.RawMessage) []EditableField {
 		case string:
 			fields = append(fields, field)
 		case []any:
-			if field.Kind == "email_list" {
+			if field.Kind == approvalFieldEmailList {
 				fields = append(fields, field)
 			}
 		}
@@ -172,7 +178,7 @@ func EditableInputFields(d Descriptor, raw json.RawMessage) []EditableField {
 }
 
 // ValidateEditedInput verifies the original declaration and the complete final input.
-func ValidateEditedInput(d Descriptor, status ApprovalStatus, raw json.RawMessage) error {
+func ValidateEditedInput(d Descriptor, status *ApprovalStatus, raw json.RawMessage) error {
 	metadata := d.ExecutionMetadata()
 	if err := ValidateApprovalDeclaration(d.InputSchema, metadata.Editable, metadata.IdempotencyKey); err != nil {
 		return err

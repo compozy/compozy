@@ -110,7 +110,7 @@ type hostedApprovalDispatcher struct{ state *bootState }
 
 func (d hostedApprovalDispatcher) DispatchApproval(
 	ctx context.Context,
-	status tools.ApprovalStatus,
+	status *tools.ApprovalStatus,
 ) (json.RawMessage, error) {
 	var target hostedApprovalTarget
 	if status.Origin != tools.ApprovalOriginHostedTool || status.Target.Kind != tools.ApprovalTargetTool ||
@@ -180,7 +180,7 @@ func (d hostedApprovalDispatcher) DispatchApproval(
 	return json.Marshal(result)
 }
 
-func (d hostedApprovalDispatcher) checkOwner(ctx context.Context, status tools.ApprovalStatus) error {
+func (d hostedApprovalDispatcher) checkOwner(ctx context.Context, status *tools.ApprovalStatus) error {
 	provider, ok := d.state.registry.(instanceRepositoryProvider)
 	if !ok {
 		return tools.ErrApprovalNoLongerValid

@@ -120,14 +120,14 @@ func TestAsyncApprovalCoordinator(t *testing.T) {
 		t.Parallel()
 		store := newMemoryApprovalStore()
 		now := time.Now().UTC()
-		store.seed(ApprovalStatus{
+		store.seed(&ApprovalStatus{
 			ApprovalID: "apr_dispatching", ProfileID: storepkg.DefaultProfileID,
 			WorkspaceID: "workspace-a", InvocationID: "invocation-a",
 			Target: ApprovalTarget{Kind: ApprovalTargetTool, ToolID: "compozy__test"}, Args: json.RawMessage(`{}`),
 			ApprovalStatus: ApprovalApproved, ExecutionStatus: ApprovalDispatching,
 			RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute), ResumeFence: true,
 		})
-		store.seed(ApprovalStatus{
+		store.seed(&ApprovalStatus{
 			ApprovalID: "apr_expired", ProfileID: storepkg.DefaultProfileID,
 			WorkspaceID: "workspace-a", InvocationID: "invocation-b",
 			Target: ApprovalTarget{Kind: ApprovalTargetTool, ToolID: "compozy__test"}, Args: json.RawMessage(`{}`),
@@ -299,7 +299,7 @@ type recordingApprovalDispatcher struct {
 
 func (d *recordingApprovalDispatcher) DispatchApproval(
 	_ context.Context,
-	_ ApprovalStatus,
+	_ *ApprovalStatus,
 ) (json.RawMessage, error) {
 	d.mu.Lock()
 	d.count++
@@ -334,7 +334,7 @@ func (s *memoryApprovalStore) count() int {
 	return len(s.records)
 }
 
-func (s *memoryApprovalStore) seed(status ApprovalStatus) {
+func (s *memoryApprovalStore) seed(status *ApprovalStatus) {
 	s.mu.Lock()
 	s.records[status.ApprovalID] = cloneApprovalStatus(status)
 	s.mu.Unlock()
@@ -360,8 +360,8 @@ func (s *memoryApprovalStore) CreateApproval(
 		RequestedAt:    requestedAt,
 		ExpiresAt:      request.ExpiresAt,
 	}
-	s.records[approvalID] = cloneApprovalStatus(status)
-	return cloneApprovalStatus(status), nil
+	s.records[approvalID] = cloneApprovalStatus(&status)
+	return cloneApprovalStatus(&status), nil
 }
 
 func (s *memoryApprovalStore) GetApproval(_ context.Context, approvalID string) (ApprovalStatus, error) {
@@ -371,7 +371,7 @@ func (s *memoryApprovalStore) GetApproval(_ context.Context, approvalID string) 
 	if !ok {
 		return ApprovalStatus{}, ErrApprovalNotFound
 	}
-	return cloneApprovalStatus(status), nil
+	return cloneApprovalStatus(&status), nil
 }
 
 func (s *memoryApprovalStore) ResolveApproval(
@@ -396,7 +396,7 @@ func (s *memoryApprovalStore) ResolveApproval(
 		status.ResumeFence = true
 	}
 	s.records[approvalID] = status
-	return cloneApprovalStatus(status), nil
+	return cloneApprovalStatus(&status), nil
 }
 
 func (s *memoryApprovalStore) CompleteApprovalExecution(
@@ -420,8 +420,8 @@ func (s *memoryApprovalStore) CompleteApprovalExecution(
 	status.Result = result
 	status.Error = errorPayload
 	status.ExecutedAt = &executedAt
-	s.records[approvalID] = cloneApprovalStatus(status)
-	return cloneApprovalStatus(status), nil
+	s.records[approvalID] = cloneApprovalStatus(&status)
+	return cloneApprovalStatus(&status), nil
 }
 
 func (s *memoryApprovalStore) ExpireApprovals(
@@ -431,12 +431,13 @@ func (s *memoryApprovalStore) ExpireApprovals(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var expired []ApprovalStatus
-	for id, status := range s.records {
+	for id := range s.records {
+		status := s.records[id]
 		if status.ApprovalStatus == ApprovalPending && !status.ExpiresAt.After(now) {
 			status.ApprovalStatus = ApprovalTimedOut
 			status.ResolvedAt = &now
 			s.records[id] = status
-			expired = append(expired, cloneApprovalStatus(status))
+			expired = append(expired, cloneApprovalStatus(&status))
 		}
 	}
 	return expired, nil
@@ -449,12 +450,13 @@ func (s *memoryApprovalStore) RecoverDispatchingApprovals(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var recovered []ApprovalStatus
-	for id, status := range s.records {
+	for id := range s.records {
+		status := s.records[id]
 		if status.ApprovalStatus == ApprovalApproved && status.ExecutionStatus == ApprovalDispatching {
 			status.ExecutionStatus = ApprovalUncertain
 			status.ExecutedAt = &now
 			s.records[id] = status
-			recovered = append(recovered, cloneApprovalStatus(status))
+			recovered = append(recovered, cloneApprovalStatus(&status))
 		}
 	}
 	return recovered, nil
@@ -464,9 +466,10 @@ func (s *memoryApprovalStore) ListPendingApprovals(_ context.Context) ([]Approva
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var pending []ApprovalStatus
-	for _, status := range s.records {
+	for id := range s.records {
+		status := s.records[id]
 		if status.ApprovalStatus == ApprovalPending {
-			pending = append(pending, cloneApprovalStatus(status))
+			pending = append(pending, cloneApprovalStatus(&status))
 		}
 	}
 	return pending, nil
@@ -530,7 +533,7 @@ func TestHeldApprovalInputs(t *testing.T) {
 		t.Parallel()
 		store := newMemoryApprovalStore()
 		store.seed(
-			ApprovalStatus{
+			&ApprovalStatus{
 				ApprovalID:     "apr_owner",
 				ProfileID:      storepkg.DefaultProfileID,
 				SessionID:      "owner",
@@ -607,8 +610,8 @@ func TestApprovalEdits(t *testing.T) {
 					fields,
 					map[string]json.RawMessage{tc.path: json.RawMessage(tc.value)},
 				)
-				var edit *ApprovalEditError
-				if args != nil || !errors.As(err, &edit) || edit.Path != tc.path ||
+				edit, ok := errors.AsType[*ApprovalEditError](err)
+				if args != nil || !ok || edit.Path != tc.path ||
 					!errors.Is(err, ErrApprovalInvalid) ||
 					errors.Is(err, ErrCannotDeferSecrets) != tc.secret {
 					t.Fatalf("field %q accepted or misclassified: %v", tc.path, err)
@@ -660,7 +663,7 @@ func TestApprovalEdits(t *testing.T) {
 		coordinator := &asyncApprovalCoordinator{}
 		if err := coordinator.prepareApprovalEdit(
 			t.Context(),
-			status,
+			&status,
 			&resolution,
 		); !errors.Is(
 			err,
@@ -669,7 +672,7 @@ func TestApprovalEdits(t *testing.T) {
 			t.Fatalf("missing validator: %v", err)
 		}
 		calls := 0
-		WithApprovalEditValidator(func(_ context.Context, current ApprovalStatus, final json.RawMessage) error {
+		WithApprovalEditValidator(func(_ context.Context, current *ApprovalStatus, final json.RawMessage) error {
 			calls++
 			if string(current.Args) != input || !strings.Contains(string(final), "new@example.org") ||
 				strings.Contains(string(final), "old@example.org") {
@@ -679,7 +682,7 @@ func TestApprovalEdits(t *testing.T) {
 		})(coordinator)
 		if err := coordinator.prepareApprovalEdit(
 			t.Context(),
-			status,
+			&status,
 			&resolution,
 		); !errors.Is(err, ErrApprovalInvalid) ||
 			!errors.Is(err, validatorErr) {
@@ -689,7 +692,7 @@ func TestApprovalEdits(t *testing.T) {
 			t.Fatal("invalid version was prepared")
 		}
 		validatorErr = nil
-		if err := coordinator.prepareApprovalEdit(t.Context(), status, &resolution); err != nil {
+		if err := coordinator.prepareApprovalEdit(t.Context(), &status, &resolution); err != nil {
 			t.Fatal(err)
 		}
 		args, previous, final := resolution.EditedInput()
@@ -709,7 +712,7 @@ func TestApprovalEdits(t *testing.T) {
 		coordinator, err := NewApprovalCoordinator(
 			store,
 			dispatcher,
-			WithApprovalEditValidator(func(context.Context, ApprovalStatus, json.RawMessage) error {
+			WithApprovalEditValidator(func(context.Context, *ApprovalStatus, json.RawMessage) error {
 				t.Fatal("invalid approval reached schema validation")
 				return nil
 			}),
@@ -731,7 +734,7 @@ func TestApprovalEdits(t *testing.T) {
 			{ApprovalOriginProviderRequest, ApprovalApproved, false}, {ApprovalOriginPalette, ApprovalApproved, false},
 		} {
 			store.seed(
-				ApprovalStatus{
+				&ApprovalStatus{
 					ApprovalID: "apr_edit",
 					Origin:     tc.origin,
 					ProfileID:  storepkg.DefaultProfileID,

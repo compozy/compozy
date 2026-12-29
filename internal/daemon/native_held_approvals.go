@@ -43,7 +43,8 @@ func (n *daemonNativeTools) approvalList(
 		return tools.ToolResult{}, heldToolError(req.ToolID, err)
 	}
 	approvals := make([]map[string]any, 0)
-	for _, status := range statuses {
+	for i := range statuses {
+		status := &statuses[i]
 		if !status.Origin.Held() || status.ApprovalStatus != tools.ApprovalPending ||
 			!session.CanAccessHeldApproval(ctx, n.deps.Sessions.Status, caller, status.SessionID) {
 			continue

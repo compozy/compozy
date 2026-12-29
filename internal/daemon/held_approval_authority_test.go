@@ -85,7 +85,7 @@ func TestHeldApprovalAuthority(t *testing.T) {
 			}
 			err := authority.authorize(
 				t.Context(),
-				status,
+				&status,
 				tools.ApprovalResolution{DecidedBy: "session:" + tc.caller, Outcome: tc.outcome},
 			)
 			if tc.allow && err != nil || !tc.allow && !errors.Is(err, tools.ErrApprovalUnauthorized) {

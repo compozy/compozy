@@ -15,10 +15,10 @@ import (
 const approvalExecutionTimeout = 10 * time.Minute
 
 type asyncApprovalCoordinator struct {
-	validateEdit func(context.Context, ApprovalStatus, json.RawMessage) error
+	validateEdit func(context.Context, *ApprovalStatus, json.RawMessage) error
 	wakeChanged  func()
 	observer     func(context.Context, ApprovalStatus)
-	authorize    func(context.Context, ApprovalStatus, ApprovalResolution) error
+	authorize    func(context.Context, *ApprovalStatus, ApprovalResolution) error
 	store        ApprovalPendingStore
 	dispatcher   ApprovalDispatcher
 	now          func() time.Time
@@ -87,10 +87,10 @@ func (c *asyncApprovalCoordinator) Begin(
 	}
 	completion := c.registerCompletion(status.ApprovalID)
 	if status.ApprovalStatus == ApprovalPending {
-		c.armExpiry(status)
+		c.armExpiry(&status)
 		if status.Origin.Held() {
 			if status.ApprovalID == approvalID {
-				c.observe(status)
+				c.observe(&status)
 			}
 			// A decision can commit between insertion and subscription.
 			latest, readErr := c.Status(WithApprovalProfile(ctx, status.ProfileID), status.ApprovalID)
@@ -128,9 +128,9 @@ func (c *asyncApprovalCoordinator) ResolveWith(ctx context.Context, id string, r
 		return err
 	}
 	if resolution.DecidedBy == "" {
-		resolution.DecidedBy = "human"
+		resolution.DecidedBy = approvalActorHuman
 	}
-	if err := c.authorizeResolution(ctx, current, resolution); err != nil {
+	if err := c.authorizeResolution(ctx, &current, resolution); err != nil {
 		return err
 	}
 	if current.ApprovalStatus != ApprovalPending {
@@ -141,12 +141,19 @@ func (c *asyncApprovalCoordinator) ResolveWith(ctx context.Context, id string, r
 		return ErrApprovalInvalid
 	}
 	if len(resolution.Edits) > 0 {
-		if err := c.prepareApprovalEdit(ctx, current, &resolution); err != nil {
+		if err := c.prepareApprovalEdit(ctx, &current, &resolution); err != nil {
 			return err
 		}
 	}
+	return c.commitResolution(ctx, id, &current, resolution)
+}
+
+func (c *asyncApprovalCoordinator) commitResolution(
+	ctx context.Context, id string, current *ApprovalStatus, resolution ApprovalResolution,
+) error {
 	now := c.now().UTC()
 	var status ApprovalStatus
+	var err error
 	late := false
 	if current.Origin.Held() {
 		store, ok := c.store.(HeldApprovalStore)
@@ -172,7 +179,7 @@ func (c *asyncApprovalCoordinator) ResolveWith(ctx context.Context, id string, r
 	}
 	c.stopExpiry(id)
 	if status.ApprovalStatus == ApprovalApproved && status.Origin != ApprovalOriginProviderRequest {
-		c.dispatch(status)
+		c.dispatch(&status)
 	} else {
 		c.complete(id)
 	}
@@ -197,7 +204,7 @@ func (c *asyncApprovalCoordinator) Status(ctx context.Context, approvalID string
 	if status.ProfileID != profileID {
 		return ApprovalStatus{}, ErrApprovalNotFound
 	}
-	return cloneApprovalStatus(status), nil
+	return cloneApprovalStatus(&status), nil
 }
 
 func (c *asyncApprovalCoordinator) Cancel(ctx context.Context, approvalID string) error {
@@ -210,7 +217,8 @@ func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("expire tool approvals during recovery: %w", err)
 	}
-	for _, status := range expired {
+	for i := range expired {
+		status := &expired[i]
 		c.stopExpiry(status.ApprovalID)
 		c.complete(status.ApprovalID)
 	}
@@ -218,7 +226,8 @@ func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("fence dispatching tool approvals during recovery: %w", err)
 	}
-	for _, status := range recovered {
+	for i := range recovered {
+		status := &recovered[i]
 		if status.Origin == ApprovalOriginHostedTool && status.ExecutionStatus == ApprovalDispatching &&
 			status.DispatchStartedAt == nil {
 			c.dispatch(status)
@@ -232,17 +241,18 @@ func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list pending tool approvals during recovery: %w", err)
 	}
-	for _, status := range pending {
-		c.armExpiry(status)
+	for i := range pending {
+		c.armExpiry(&pending[i])
 	}
 	return nil
 }
 
-func (c *asyncApprovalCoordinator) dispatch(status ApprovalStatus) {
+func (c *asyncApprovalCoordinator) dispatch(source *ApprovalStatus) {
+	status := *source
 	c.startWorker(func() {
 		ctx, cancel := context.WithTimeout(WithApprovalProfile(c.ctx, status.ProfileID), approvalExecutionTimeout)
 		defer cancel()
-		result, dispatchErr := c.dispatcher.DispatchApproval(ctx, status)
+		result, dispatchErr := c.dispatcher.DispatchApproval(ctx, &status)
 		if errors.Is(dispatchErr, ErrApprovalDispatchFenced) {
 			return
 		}
@@ -281,7 +291,7 @@ func (c *asyncApprovalCoordinator) dispatch(status ApprovalStatus) {
 			c.logger.Error("complete approved tool execution", "approval_id", status.ApprovalID, "error", err)
 			return
 		}
-		c.observe(finished)
+		c.observe(&finished)
 		if finished.WakeState == "due" {
 			c.notifyWake()
 		}
@@ -289,29 +299,30 @@ func (c *asyncApprovalCoordinator) dispatch(status ApprovalStatus) {
 	})
 }
 
-func (c *asyncApprovalCoordinator) armExpiry(status ApprovalStatus) {
+func (c *asyncApprovalCoordinator) armExpiry(status *ApprovalStatus) {
+	profileID, approvalID := status.ProfileID, status.ApprovalID
 	delay := max(status.ExpiresAt.Sub(c.now().UTC()), 0)
 	c.mu.Lock()
 	if c.ctx.Err() != nil {
 		c.mu.Unlock()
 		return
 	}
-	if previous := c.timers[status.ApprovalID]; previous != nil {
+	if previous := c.timers[approvalID]; previous != nil {
 		previous.Stop()
 	}
-	c.timers[status.ApprovalID] = time.AfterFunc(delay, func() {
+	c.timers[approvalID] = time.AfterFunc(delay, func() {
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 		defer cancel()
-		ctx = WithApprovalProfile(ctx, status.ProfileID)
+		ctx = WithApprovalProfile(ctx, profileID)
 		if err := c.Resolve(
 			ctx,
-			status.ApprovalID,
+			approvalID,
 			ApprovalTimedOut,
 		); errors.Is(err, ErrApprovalTerminal) ||
 			errors.Is(err, ErrApprovalNotFound) {
-			c.stopExpiry(status.ApprovalID)
+			c.stopExpiry(approvalID)
 		} else if err != nil {
-			c.logger.Error("expire tool approval", "approval_id", status.ApprovalID, "error", err)
+			c.logger.Error("expire tool approval", "approval_id", approvalID, "error", err)
 		}
 	})
 	c.mu.Unlock()
@@ -376,7 +387,8 @@ func cloneApprovalRequest(request ApprovalRequest) ApprovalRequest {
 	return request
 }
 
-func cloneApprovalStatus(status ApprovalStatus) ApprovalStatus {
+func cloneApprovalStatus(source *ApprovalStatus) ApprovalStatus {
+	status := *source
 	status.EditableInput = append([]EditableField(nil), status.EditableInput...)
 	status.OriginalArgs = append(json.RawMessage(nil), status.OriginalArgs...)
 	status.Args = append(json.RawMessage(nil), status.Args...)

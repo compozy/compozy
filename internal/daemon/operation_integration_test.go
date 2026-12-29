@@ -57,7 +57,7 @@ func TestOperationReceiptRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Drive the coordinator steps separately to stop at a precise transaction boundary.
-			result, err := (hostedApprovalDispatcher{state: h.state}).DispatchApproval(ctx, status)
+			result, err := (hostedApprovalDispatcher{state: h.state}).DispatchApproval(ctx, &status)
 			if err != nil || !bytes.Contains(result, []byte("mail-442")) {
 				t.Fatalf("dispatch %s %v", result, err)
 			}

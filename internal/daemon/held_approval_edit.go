@@ -9,7 +9,7 @@ import (
 
 func (d hostedApprovalDispatcher) validateEdit(
 	ctx context.Context,
-	status tools.ApprovalStatus,
+	status *tools.ApprovalStatus,
 	args json.RawMessage,
 ) error {
 	var target hostedApprovalTarget

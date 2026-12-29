@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func WithApprovalObserver(observer func(context.Context, ApprovalStatus)) Approv
 }
 
 func (c *asyncApprovalCoordinator) SetHeldAuthorizer(
-	authorize func(context.Context, ApprovalStatus, ApprovalResolution) error,
+	authorize func(context.Context, *ApprovalStatus, ApprovalResolution) error,
 ) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -80,7 +81,7 @@ func (c *asyncApprovalCoordinator) startWorker(run func()) {
 }
 
 // Provider handoff can hold the session lock. Deliver hooks outside the handoff.
-func (c *asyncApprovalCoordinator) observe(status ApprovalStatus) {
+func (c *asyncApprovalCoordinator) observe(status *ApprovalStatus) {
 	if c.observer != nil && status.Origin.Held() {
 		snapshot := cloneApprovalStatus(status)
 		c.startWorker(func() {
@@ -124,11 +125,7 @@ func containsApprovalSecret(value any) bool {
 			}
 		}
 	case []any:
-		for _, item := range v {
-			if containsApprovalSecret(item) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(v, containsApprovalSecret)
 	case string:
 		return redact.String(v) != v
 	}
@@ -145,6 +142,16 @@ func (r *ApprovalRequest) prepareHeld() error {
 	if strings.TrimSpace(r.SessionID) == "" || strings.TrimSpace(r.InstanceID) == "" {
 		return ErrApprovalInvalid
 	}
+	if err := r.prepareHeldTarget(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(r.ExecutorKey) == "" || len(r.OriginalArgs) > 0 {
+		return ErrApprovalInvalid
+	}
+	return r.prepareHeldInput()
+}
+
+func (r *ApprovalRequest) prepareHeldTarget() error {
 	if r.Origin == ApprovalOriginHostedTool {
 		if r.Target.Kind != ApprovalTargetTool || r.Target.ToolID == ToolIDTerminalRequestInput {
 			return ErrApprovalInvalid
@@ -155,12 +162,14 @@ func (r *ApprovalRequest) prepareHeld() error {
 		if r.ExecutorKey != string(r.Target.ToolID) {
 			return ErrApprovalInvalid
 		}
-	} else if r.Target.Kind != ApprovalTargetProviderAction || len(r.EditableInput) != 0 || strings.TrimSpace(string(r.Args)) == "null" {
+	} else if r.Target.Kind != ApprovalTargetProviderAction || len(r.EditableInput) != 0 ||
+		strings.TrimSpace(string(r.Args)) == "null" {
 		return ErrApprovalInvalid
 	}
-	if strings.TrimSpace(r.ExecutorKey) == "" || len(r.OriginalArgs) > 0 {
-		return ErrApprovalInvalid
-	}
+	return nil
+}
+
+func (r *ApprovalRequest) prepareHeldInput() error {
 	digest, err := HeldInputDigest(r.Args)
 	if err != nil {
 		return err
@@ -201,7 +210,8 @@ func (c *asyncApprovalCoordinator) List(ctx context.Context, f ApprovalFilter) (
 	if err != nil {
 		return nil, err
 	}
-	for i, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.ProfileID != profile || !row.Origin.Held() {
 			return nil, ErrApprovalNotFound
 		}
@@ -212,10 +222,10 @@ func (c *asyncApprovalCoordinator) List(ctx context.Context, f ApprovalFilter) (
 
 func (c *asyncApprovalCoordinator) authorizeResolution(
 	ctx context.Context,
-	current ApprovalStatus,
+	current *ApprovalStatus,
 	resolution ApprovalResolution,
 ) error {
-	if resolution.DecidedBy == "human" {
+	if resolution.DecidedBy == approvalActorHuman {
 		return nil
 	}
 	actor, ok := strings.CutPrefix(resolution.DecidedBy, "session:")
@@ -229,5 +239,6 @@ func (c *asyncApprovalCoordinator) authorizeResolution(
 	if authorize == nil {
 		return ErrApprovalUnauthorized
 	}
-	return authorize(ctx, cloneApprovalStatus(current), resolution)
+	snapshot := cloneApprovalStatus(current)
+	return authorize(ctx, &snapshot, resolution)
 }

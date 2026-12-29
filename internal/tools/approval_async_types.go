@@ -170,7 +170,7 @@ type ApprovalPendingStore interface {
 
 // ApprovalDispatcher executes an approved target.
 type ApprovalDispatcher interface {
-	DispatchApproval(context.Context, ApprovalStatus) (json.RawMessage, error)
+	DispatchApproval(context.Context, *ApprovalStatus) (json.RawMessage, error)
 }
 
 func (request ApprovalRequest) validate(now time.Time) error {

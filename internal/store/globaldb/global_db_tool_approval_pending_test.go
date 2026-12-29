@@ -153,7 +153,7 @@ type heldTestDispatcher struct {
 
 func (d *heldTestDispatcher) DispatchApproval(
 	ctx context.Context,
-	status toolspkg.ApprovalStatus,
+	status *toolspkg.ApprovalStatus,
 ) (json.RawMessage, error) {
 	if err := d.db.ClaimHostedApproval(ctx, status.ApprovalID, time.Now().UTC()); err != nil {
 		return nil, err

@@ -82,7 +82,7 @@ type transcriptApprovalDispatcher struct {
 var _ tools.ApprovalDispatcher = transcriptApprovalDispatcher{}
 
 func (d transcriptApprovalDispatcher) DispatchApproval(
-	ctx context.Context, status tools.ApprovalStatus,
+	ctx context.Context, status *tools.ApprovalStatus,
 ) (json.RawMessage, error) {
 	if status.Origin == tools.ApprovalOriginHostedTool {
 		if d.hosted == nil {

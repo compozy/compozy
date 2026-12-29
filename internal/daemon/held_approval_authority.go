@@ -21,7 +21,7 @@ type heldAuthority struct {
 
 func bindHeldAuthorizer(state *bootState, coordinator tools.ApprovalCoordinator) {
 	setter, ok := coordinator.(interface {
-		SetHeldAuthorizer(func(context.Context, tools.ApprovalStatus, tools.ApprovalResolution) error)
+		SetHeldAuthorizer(func(context.Context, *tools.ApprovalStatus, tools.ApprovalResolution) error)
 	})
 	provider, available := state.registry.(instanceRepositoryProvider)
 	if !ok || !available || state.actions == nil {
@@ -34,7 +34,7 @@ func bindHeldAuthorizer(state *bootState, coordinator tools.ApprovalCoordinator)
 // Both refusal and approval exercise authority over a child. Cancellation only withdraws a request.
 func (a heldAuthority) authorize(
 	ctx context.Context,
-	status tools.ApprovalStatus,
+	status *tools.ApprovalStatus,
 	resolution tools.ApprovalResolution,
 ) error {
 	id, ok := strings.CutPrefix(resolution.DecidedBy, "session:")
@@ -75,7 +75,7 @@ func (a heldAuthority) authorize(
 func (a heldAuthority) action(
 	ctx context.Context,
 	info *session.Info,
-	status tools.ApprovalStatus,
+	status *tools.ApprovalStatus,
 ) (boundAction, error) {
 	level := config.PermissionMode(info.EffectivePermissions)
 	if status.Origin == tools.ApprovalOriginProviderRequest {
