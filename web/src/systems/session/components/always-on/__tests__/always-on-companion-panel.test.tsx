@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { toast, UIProvider } from "@compozy/ui";
+import { toast, TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type {
@@ -1048,10 +1048,12 @@ describe("Companion follow-ups (UT-024)", () => {
     const followUps = { ...companionFollowUpsFixture, onAction, ...overrides };
     render(
       <UIProvider reducedMotion="never" skipAnimations>
-        {followUps.due.map(item => (
-          <FollowUpRow key={item.id} item={item} followUps={followUps} />
-        ))}
-        <CompanionFollowUpsSection followUps={followUps} readOnly={followUps.readOnly} />
+        <TooltipProvider>
+          {followUps.due.map(item => (
+            <FollowUpRow key={item.id} item={item} followUps={followUps} />
+          ))}
+          <CompanionFollowUpsSection followUps={followUps} readOnly={followUps.readOnly} />
+        </TooltipProvider>
       </UIProvider>
     );
     return onAction;
@@ -1093,9 +1095,11 @@ describe("Companion follow-ups (UT-024)", () => {
       "href",
       "/session/session-1?turn=turn-2"
     );
-    await user.click(reply.getByRole("button", { name: /Quote for/ }));
+    const quote = reply.getByRole("button", { name: "Quote for Review the signed contract" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.click(quote);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "I am waiting for the contract from Bruno"
+      "I am waiting for the contract from Bruno until Monday."
     );
   });
 
