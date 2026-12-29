@@ -3,7 +3,8 @@ import { useState } from "react";
 
 import type { FleetSnapshot } from "../contract";
 import { needsYou } from "../lib/selectors";
-import type { Camera } from "../stage/camera";
+import { insetFor } from "../map-insets";
+import type { Camera, Rect } from "../stage/camera";
 import type { Visit } from "../stage/hooks/use-stage-focus";
 import type { Scene, SceneSeat } from "../stage/scene";
 
@@ -64,12 +65,18 @@ export function useMapVisits({
     if (index >= 0) setPage(index);
   };
 
+  /** On a phone the label of each computer has its own height, so each one has its own insets. */
+  const fit = (area: Rect) => {
+    if (phone) insetFor({ camera, scene, snapshot, phone }, area);
+    camera.fit(area);
+  };
+
   const goToPlace = (index: number) => {
     const bounds = scene.places[index]?.bounds;
     if (!bounds) return;
     setPage(index);
     camera.setUntouched(phone);
-    camera.fit(bounds);
+    fit(bounds);
   };
 
   const goToNextAsk = () => {
@@ -86,7 +93,7 @@ export function useMapVisits({
     camera.setUntouched(!phone);
     // The next step goes on from here.
     if (asked) setAsked({ id: null, index: current >= 0 ? current + 1 : asked.index });
-    camera.fit();
+    fit(camera.all());
   };
 
   return {

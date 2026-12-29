@@ -10,14 +10,18 @@ import type { BrowserRuntime } from "./runtime";
  * computer has one real session, and it gives the shape of the others.
  */
 const REMOTE_SESSIONS = [90, 70, 65, 55, 50, 45, 30, 13, 1] as const;
-export const EXTREME_COMPUTERS = REMOTE_SESSIONS.length + 1;
-export const EXTREME_SESSIONS = REMOTE_SESSIONS.reduce<number>((sum, count) => sum + count, 1);
-
 const FAMILY = 8;
 const MESSAGES_PER_COMPUTER = 3;
 const DEVICES = ["mac-studio", "macbook", "pc-tower", "mac-mini", "server", "cloud"] as const;
 
 const computerIdOf = (index: number) => `cmp_perf_${index}`;
+
+/** The sessions that the map must represent, by computer ID. */
+export const EXTREME_POPULATION: Readonly<Record<string, number>> = {
+  local: 1,
+  ...Object.fromEntries(REMOTE_SESSIONS.map((count, index) => [computerIdOf(index), count])),
+};
+
 const sessionIdOf = (computer: number, index: number) => `sess-perf-${computer}-${index}`;
 
 function stateOf(index: number): Pick<SessionPayload, "badge" | "board_column"> {

@@ -23,14 +23,15 @@ const STATE_WORD: Readonly<Record<FleetSessionState, (locale: Locale) => string>
 export const stateWord = (state: FleetSessionState, locale: Locale): string =>
   STATE_WORD[state](locale);
 
-/** What the drawn character stands for. Product names stay the same in every language. */
+/** What the drawn character stands for, when no agent name came. Product names stay the same in every language. */
 const AGENT_NAME: Readonly<Record<Exclude<Species, "visitor">, string>> = {
   robot: "Claude",
   monster: "Codex",
   worker: "Gemini",
 };
 
-function agentName(species: Species, locale: Locale): string {
+function agentWords({ agentName, species }: FleetSession, locale: Locale): string {
+  if (agentName) return agentName;
   return species === "visitor" ? m.fleet_stage_other_agent({}, { locale }) : AGENT_NAME[species];
 }
 
@@ -113,7 +114,7 @@ export function seatLabel(snapshot: FleetSnapshot, seat: SceneSeat, locale: Loca
   const { session } = seat;
   const parts = [
     session.title,
-    agentName(session.species, locale),
+    agentWords(session, locale),
     session.alwaysOn ? m.fleet_stage_always_on_agent({}, { locale }) : null,
     ...stateWords(session, seat.online, locale),
     leadsWords(childrenOf(snapshot, session.id).length, locale),

@@ -624,6 +624,18 @@ test.describe("Map of two computers", () => {
     return { session, map };
   }
 
+  /** The character of a session. Its name starts with the title. The name of a child ends with it. */
+  const characterOf = (map: Locator, title: string) =>
+    map.locator(".fv-hit").and(map.getByRole("button", { name: new RegExp(`^${title}\\.`, "u") }));
+
+  async function seatOf(map: Locator, title: string): Promise<string> {
+    const character = characterOf(map, title);
+    await expect(character).toHaveCount(1);
+    const seat = await character.getAttribute("data-seat");
+    if (!seat) throw new Error(`The map has no seat for ${title}.`);
+    return seat;
+  }
+
   test("agent-reach E2E-001 see family and message lines between two computers and open its session", async ({
     page,
     lab,
@@ -631,19 +643,26 @@ test.describe("Map of two computers", () => {
     const host = lab.computers[0];
     const { session_title: sender, remote_session_title: receiver } = lab;
     if (!host?.id || !sender || !receiver) throw new Error("The lab has no session on each side.");
+    test.setTimeout(180_000);
     const { session, map } = await openMap(page);
+    const lineOf = (type: "message" | "parent") =>
+      map.locator(`.fv-link[data-type="${type}"][data-from="local"][data-to="${host.id}"]`);
 
-    await expect(map.getByRole("button", { name: sender }).first()).toBeAttached();
-    await expect(
-      map.locator(`.fv-link[data-type="message"][data-from="local"][data-to="${host.id}"]`)
-    ).toHaveCount(1, { timeout: 15_000 });
+    const senderSeat = await seatOf(map, sender);
+    const receiverSeat = await seatOf(map, receiver);
+    const childSeat = await seatOf(map, "Review the release plan");
+    const message = lineOf("message");
+    await expect(message).toHaveCount(1, { timeout: 15_000 });
+    await expect(message).toHaveAttribute("data-from-seat", senderSeat);
+    await expect(message).toHaveAttribute("data-to-seat", receiverSeat);
 
-    await expect(map.getByRole("button", { name: /^Review the release plan\./ })).toBeVisible();
-    await expect(
-      map.locator(`.fv-link[data-type="parent"][data-from="local"][data-to="${host.id}"]`)
-    ).toHaveCount(1, { timeout: 15_000 });
+    // The family line shows when no message runs between the two places. A message stays one minute.
+    const family = lineOf("parent");
+    await expect(family).toHaveCount(1, { timeout: 80_000 });
+    await expect(family).toHaveAttribute("data-from-seat", senderSeat);
+    await expect(family).toHaveAttribute("data-to-seat", childSeat);
 
-    await map.getByRole("button", { name: receiver }).first().focus();
+    await characterOf(map, receiver).focus();
     await page.keyboard.press("Enter");
     await expect(session.getByRole("dialog", { name: receiver })).toBeVisible();
     await expect(map).toBeVisible();
@@ -653,6 +672,15 @@ test.describe("Map of two computers", () => {
     const host = lab.computers[0];
     const { remote_session_id: id, remote_workspace_id: workspace } = lab;
     if (!host?.id || !id || !workspace) throw new Error("The lab has no remote session.");
+    const remote = `/api/workspaces/${workspace}/sessions/${id}`;
+    const pendingOnHost = async () => {
+      const { data } = await hostUdsJson<{
+        session?: { pending_interactions?: { interaction_id: string }[] };
+      }>(host.socket, "GET", remote);
+      return data.session?.pending_interactions?.map(({ interaction_id }) => interaction_id);
+    };
+    const [interaction] = (await pendingOnHost()) ?? [];
+    if (!interaction) throw new Error("The remote session must wait for one approval.");
     const { map } = await openMap(page);
 
     const next = map.getByTestId("fleet-attention-pill");
@@ -663,18 +691,21 @@ test.describe("Map of two computers", () => {
     await expect(card).toHaveCount(0, { timeout: 15_000 });
     await expect(next).toHaveCount(0);
 
-    // The computer that runs the session has the answer, not only this page.
+    // The computer that runs the session stored this decision, not only an end of the question.
     await expect
       .poll(
         async () => {
-          const { data } = await hostUdsJson<{
-            session?: { pending_interactions?: unknown[] };
-          }>(host.socket, "GET", `/api/workspaces/${workspace}/sessions/${id}`);
-          return data.session?.pending_interactions?.length;
+          const { data } = await hostUdsJson<{ status?: string; decision?: string }>(
+            host.socket,
+            "GET",
+            `${remote}/interactions/${interaction}`
+          );
+          return { status: data.status, decision: data.decision };
         },
         { timeout: 15_000 }
       )
-      .toBe(0);
+      .toEqual({ status: "resolved", decision: "allow-once" });
+    await expect.poll(pendingOnHost, { timeout: 15_000 }).toEqual([]);
   });
 });
 

@@ -150,6 +150,7 @@ export function SeatView({
         className="fv-hit"
         data-focused={focused || undefined}
         data-seat={seat.id}
+        data-sessions={seat.seat.sessionIds.length}
         style={{
           left: (-seat.size * HIT_WIDTH) / 2,
           top: lift - seat.size * HIT_HEIGHT + seat.size * (1 - FOOT.y),

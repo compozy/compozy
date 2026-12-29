@@ -151,7 +151,7 @@ export function MiniMap({ camera, scene, snapshot }: MiniMapProps) {
           return (
             <ComputerIcon
               className="pointer-events-none absolute"
-              device={computer.device}
+              computer={computer}
               dim={computer.link !== "online"}
               key={plan.computerId}
               size={ICON.size}

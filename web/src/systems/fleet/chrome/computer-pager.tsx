@@ -47,7 +47,7 @@ export function ComputerPager({ snapshot, index, onChange }: ComputerPagerProps)
       </Button>
       <span aria-live="polite" className="flex w-44 min-w-0 items-center justify-center gap-2">
         {asks ? <StateGlyph size="sm" state="attention" still /> : null}
-        <ComputerIcon device={computer.device} dim={computer.link !== "online"} size={ICON} />
+        <ComputerIcon computer={computer} dim={computer.link !== "online"} size={ICON} />
         <span className="truncate text-body font-medium text-fg">{computer.name}</span>
         {trouble ? <span className="sr-only">{trouble.status}</span> : null}
         <span className="shrink-0 text-meta text-muted-foreground tabular-nums">

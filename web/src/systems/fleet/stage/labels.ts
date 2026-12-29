@@ -97,6 +97,8 @@ export interface LabelInput {
   /** The zoom of the current step. A rest view brings the exact one. */
   zoom: number;
   detail: Detail;
+  /** Screen pixels from side to side of the map, or 0 before it has a size. */
+  width: number;
   rest: RestView | null;
   /** The drawn part of the world during a zoom, when only its names get a place. */
   window: Rect | null;
@@ -190,8 +192,9 @@ function baseOf({ scene, snapshot, detail, rest, markers, window, ...input }: La
   const limit = cardLimit(detail, questions.length);
   const lines = linkParts(input.links, zoom);
   const grounds = groundsOf(scene, zoom);
-  const { locale } = input;
-  const labelField = { scene, snapshot, locale, zoom, detail, view, fixed, cards: [], grounds };
+  const { locale, width } = input;
+  const size = { zoom, detail, width, view };
+  const labelField = { scene, snapshot, locale, ...size, fixed, cards: [], grounds };
   const wanted = planPlaceLabels(labelField);
   const labels = [...wanted.values()].map(({ rect }) => rect);
   const room = { seats, asking, limit, zoom, detail, view, fixed, labels, lines, grounds };

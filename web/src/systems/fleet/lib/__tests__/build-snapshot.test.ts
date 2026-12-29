@@ -15,6 +15,10 @@ import type { SessionPayload } from "@/systems/session";
 import { primarySessionFixture, sessionRuntime } from "@/systems/session/mocks/fixtures";
 
 import type { FleetSnapshot } from "../../contract";
+import { planWorld } from "../../layout/world";
+import { plainStyle } from "../../mocks/plain-style";
+import { buildScene } from "../../stage/build-scene";
+import { seatLabel } from "../../stage/describe";
 import { buildFleetSnapshot } from "../build-snapshot";
 import { parseFleetKey } from "../fleet-keys";
 import { needsYou, originOf, sessionById } from "../selectors";
@@ -241,6 +245,19 @@ describe("fleet snapshot", () => {
       expect(snapshot.computers[0]).toMatchObject({ device: "macbook", model: "MacBook Pro" });
       expect(snapshot.computers[1]?.device).toBeUndefined();
     });
+
+    it("Should keep the platform of an older computer for its icon", () => {
+      const old = makeComputerFixture({
+        ...studioComputer,
+        platform: "windows_x86_64",
+        iconKind: "windows",
+      });
+      const snapshot = build([], [read(), studio({ computer: old, machine: undefined })]);
+      expect(snapshot.computers[1]).toMatchObject({
+        platform: "windows_x86_64",
+        iconKind: "windows",
+      });
+    });
   });
 
   describe("questions", () => {
@@ -436,6 +453,33 @@ describe("fleet snapshot", () => {
       { ...ends, id: `${STUDIO_ID}/fresh`, ageSeconds: 12 },
       { ...ends, id: `${STUDIO_ID}/ahead`, ageSeconds: 0 },
     ]);
+  });
+
+  describe("agents", () => {
+    /** The accessible name of a session that stands on its own seat. */
+    function nameOf(session: Partial<SessionPayload>, computers?: readonly FleetComputerRead[]) {
+      const snapshot = build([row("build", { name: "Build", ...session })], computers);
+      const world = planWorld(snapshot, plainStyle.metrics, 1.6);
+      const seat = buildScene(world, snapshot, plainStyle, "en").seatOf.get("build");
+      if (!seat) throw new Error("The session has no seat");
+      return seatLabel(snapshot, seat, "en");
+    }
+    const codex = sessionRuntime("codex");
+
+    it("Should announce the title, the agent, the state and the computer, not the provider", () => {
+      const name = nameOf({ agent_name: "qa", runtime: codex });
+      expect(name).toMatch(/^Build\. qa\. .*Working.* On .+\.$/);
+      expect(name).not.toContain("Codex");
+    });
+
+    it("Should announce the label that this computer has for the agent", () => {
+      const labels = read({ agentLabelOf: agent => (agent === "qa" ? "Quality" : null) });
+      expect(nameOf({ agent_name: "qa", runtime: codex }, [labels])).toMatch(/^Build\. Quality\. /);
+    });
+
+    it("Should announce the provider only for a session without an agent name", () => {
+      expect(nameOf({ agent_name: "", runtime: codex })).toMatch(/^Build\. Codex\. /);
+    });
   });
 
   it("Should map each provider to its character", () => {

@@ -41,6 +41,8 @@ export function fleetComputerOf(read: FleetComputerRead, hasRows: boolean): Flee
     id: computer.id,
     name: computer.name,
     ...(device ? { device } : {}),
+    platform: computer.platform,
+    iconKind: computer.iconKind,
     model: machine?.model?.trim() ?? "",
   };
   const failed = catalog === "failed" ? { catalogFailed: true } : {};

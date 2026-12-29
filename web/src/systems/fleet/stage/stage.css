@@ -395,6 +395,14 @@
   transform-origin: 50% 0;
 }
 
+/* The view has no room for the facts beside the name, so they stand below it. */
+.fv-place-label[data-stack] {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+}
+
 .fv-edge {
   position: absolute;
   top: 0;

@@ -219,6 +219,7 @@ export function agentsWithoutRow(
         computerId,
         parentId: null,
         project: projects.get(instance.workspace_id) ?? "",
+        agentName: name,
         provider: instance.provider,
         species: speciesOf(instance.provider),
         state: rests ? "asleep" : work.state,

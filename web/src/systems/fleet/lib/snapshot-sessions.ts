@@ -74,6 +74,15 @@ function providerOf({ runtime }: SessionPayload): string {
   return [effective, selected, last].map(route => route?.provider?.trim()).find(Boolean) ?? "";
 }
 
+/** The label belongs to the agents of this computer. Another computer gives only the name. */
+function agentNameOf(
+  name: string,
+  agentLabelOf: SessionAgentLabelOf | undefined
+): Pick<FleetSession, "agentName"> {
+  const agentName = agentLabelOf?.(name)?.trim() || name.trim();
+  return agentName ? { agentName } : {};
+}
+
 function projectOf(row: SessionPayload, projects: ReadonlyMap<string, string>): string {
   // A session without a workspace belongs to the owner, not to a project.
   if (!row.workspace_id) return "";
@@ -170,6 +179,7 @@ export function fleetSessionOf(
     computerId,
     ...parentOf(row, row.started_by, place),
     project: projectOf(row, projects),
+    ...agentNameOf(row.agent_name, agentLabelOf),
     provider,
     species: speciesOf(provider),
     state,

@@ -7,6 +7,8 @@ import type { ComponentType } from "react";
 import type { BodyLook } from "@compozy/ui/agent-bodies";
 import type { AgentLook } from "@compozy/ui/agent-looks";
 
+import type { ComputerIconKind, ComputerPlatform } from "@/systems/computers/types";
+
 export type PlaceStyleId = "offices" | "city" | "islands";
 
 /** The drawn character. It stands for the provider, so the owner reads who does what from afar. */
@@ -82,6 +84,8 @@ export interface FleetSession {
   /** Its leader exists but the viewer cannot see it, or it is not in the picture. */
   parentHidden?: boolean;
   project: string;
+  /** The agent that runs it, by its label when this computer knows one. */
+  agentName?: string;
   provider: string;
   species: Species;
   state: FleetSessionState;
@@ -105,6 +109,9 @@ export interface FleetComputer {
   name: string;
   /** Absent when an older computer does not report its machine. */
   device?: ComputerDevice;
+  /** What gives the icon of a computer without `device`. */
+  platform?: ComputerPlatform;
+  iconKind?: ComputerIconKind;
   /** The machine in the words of its owner, for example "Mac Studio". Empty when unknown. */
   model: string;
   link: FleetComputerLink;

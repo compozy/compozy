@@ -1,9 +1,10 @@
 import type { ComponentProps } from "react";
-import { Cpu, Laptop, Monitor, ServerIcon, Smartphone, Terminal } from "@compozy/ui/icons";
+import { Laptop, Smartphone, Terminal } from "@compozy/ui/icons";
 
 import { cn, KindIcon, type KindIconSize, type KindIconTone } from "@compozy/ui";
 
 import { normalizeComputerDevice } from "../lib/computer-device";
+import { computerPlatformSign } from "../lib/computer-platform-sign";
 import type { ComputerIconKind, ComputerPlatform, DeviceKind } from "../lib/remote-computers-types";
 import { ComputerIcon } from "./computer-icon";
 
@@ -34,16 +35,7 @@ function resolveGlyph({
   if (deviceKind === "browser" || deviceKind === "mobile") return Smartphone;
   if (deviceKind === "cli") return Terminal;
   if (deviceKind === "desktop") return Laptop;
-
-  if (iconKind === "laptop") return Laptop;
-  if (iconKind === "desktop") return Monitor;
-  if (iconKind === "gpu") return Cpu;
-  if (iconKind === "windows") return Monitor;
-  if (iconKind === "linux") return ServerIcon;
-
-  if (platform === "darwin_arm64" || platform === "darwin_x86_64") return Laptop;
-  if (platform === "windows_x86_64") return Monitor;
-  return ServerIcon;
+  return computerPlatformSign({ platform, iconKind });
 }
 
 /**

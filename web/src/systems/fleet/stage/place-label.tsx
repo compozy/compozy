@@ -12,14 +12,7 @@ import { Button, cn, Pill, Spinner, StateGlyph, type StateGlyphState } from "@co
 
 import { troubleOf } from "../chrome/computer-trouble";
 import { ComputerIcon } from "../computers/computer-icon";
-import {
-  COUNTED,
-  labelScale,
-  moreFinishedSign,
-  NAME_MAX,
-  restWords,
-  secondWords,
-} from "../computers/label-box";
+import { COUNTED, labelScale, moreFinishedSign, restWords } from "../computers/label-box";
 import type { Detail, FleetComputer, FleetComputerLink, FleetSessionState } from "../contract";
 import type { StateCounts } from "../lib/selectors";
 import type { Rect } from "./camera";
@@ -87,6 +80,28 @@ function MoreFinished({ computer, locale }: { computer: FleetComputer; locale: L
   );
 }
 
+type FactsProps = Pick<PlaceLabelProps, "computer" | "counts" | "spot"> & { locale: Locale };
+
+/** The state of a computer that does not answer, or the count of its sessions by state. */
+function Facts({ computer, counts, spot: { form }, locale }: FactsProps) {
+  const trouble = form === "name" ? null : troubleOf(computer, locale);
+  if (trouble) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-2">
+        <TroubleMark link={computer.link} />
+        {trouble.status}
+      </span>
+    );
+  }
+  if (form !== "full") return null;
+  return (
+    <>
+      <Counts counts={counts} locale={locale} />
+      <MoreFinished computer={computer} locale={locale} />
+    </>
+  );
+}
+
 export interface PlaceLabelProps {
   computer: FleetComputer;
   counts: StateCounts;
@@ -108,69 +123,69 @@ export function PlaceLabel({
   spot,
 }: PlaceLabelProps) {
   const locale = useLocale();
-  const { device, link, name } = computer;
-  const { form } = spot;
-  const { icon, height } = labelScale(detail);
-  const words = secondWords(computer, form, locale);
-  const trouble = form === "name" ? null : troubleOf(computer, locale);
-  const action = trouble?.action;
+  const { link, name } = computer;
+  const { form, words, stack, rect } = spot;
+  const action = form === "name" ? null : troubleOf(computer, locale)?.action;
   const ActionIcon = link === "needs_pro" ? Sparkles : RefreshCw;
+  const facts = <Facts computer={computer} counts={counts} locale={locale} spot={spot} />;
+  const second = words ? (
+    <span className="truncate leading-4 text-muted-foreground">{words}</span>
+  ) : null;
   return (
     <div
       className="fv-place-label"
       data-computer={computer.id}
       data-form={form}
       data-fv-chrome=""
+      data-stack={stack || undefined}
       style={{
-        height,
+        width: stack ? rect.width : undefined,
+        height: rect.height,
         left: floor.x + floor.width / 2,
         top: floor.y,
         ["--fv-dx" as string]: `${spot.dx}px`,
         ["--fv-dy" as string]: `${spot.dy}px`,
       }}
     >
-      <ComputerIcon device={device} dim={link !== "online"} size={icon} />
-      <div className="flex min-w-0 flex-col">
-        <span className="flex min-w-0 items-center gap-2.5">
-          <button
-            aria-label={m.fleet_stage_show_place({ name }, { locale })}
-            className={cn(
-              "truncate rounded-sm leading-tight font-semibold text-fg outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:shadow-focus-ring",
-              detail === "far" ? "text-compact-h1" : "text-detail-h1"
-            )}
-            onClick={onOpen}
-            style={{ maxWidth: NAME_MAX }}
+      <div className="flex min-w-0 items-center gap-2.5">
+        <ComputerIcon computer={computer} dim={link !== "online"} size={labelScale(detail).icon} />
+        <div className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <button
+              aria-label={m.fleet_stage_show_place({ name }, { locale })}
+              className={cn(
+                "truncate rounded-sm leading-tight font-semibold text-fg outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:shadow-focus-ring",
+                detail === "far" ? "text-compact-h1" : "text-detail-h1"
+              )}
+              onClick={onOpen}
+              style={{ maxWidth: spot.name }}
+              type="button"
+            >
+              {name}
+            </button>
+            {stack ? null : facts}
+          </span>
+          {stack ? null : second}
+        </div>
+        {action ? (
+          <Button
+            aria-label={m.fleet_stage_place_action({ action, name }, { locale })}
+            className="relative z-1 ml-auto"
+            onClick={onAction}
+            size="xs"
             type="button"
+            variant="secondary"
           >
-            {name}
-          </button>
-          {trouble ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-2">
-              <TroubleMark link={link} />
-              {trouble.status}
-            </span>
-          ) : null}
-          {form === "full" && !trouble ? (
-            <>
-              <Counts counts={counts} locale={locale} />
-              <MoreFinished computer={computer} locale={locale} />
-            </>
-          ) : null}
-        </span>
-        {words ? <span className="truncate leading-4 text-muted-foreground">{words}</span> : null}
+            <ActionIcon aria-hidden="true" data-icon="inline-start" />
+            {action}
+          </Button>
+        ) : null}
       </div>
-      {action ? (
-        <Button
-          aria-label={m.fleet_stage_place_action({ action, name }, { locale })}
-          className="relative z-1"
-          onClick={onAction}
-          size="xs"
-          type="button"
-          variant="secondary"
-        >
-          <ActionIcon aria-hidden="true" data-icon="inline-start" />
-          {action}
-        </Button>
+      {stack ? (
+        <div className={cn("flex min-w-0", stack > 1 ? "flex-col" : "items-center gap-2.5")}>
+          <span className="flex shrink-0 items-center gap-2.5">{facts}</span>
+          {second}
+        </div>
       ) : null}
     </div>
   );

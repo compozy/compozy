@@ -38,8 +38,12 @@ const LARGE: LabelScale = { icon: 36, name: 18, height: 50 };
 export const labelScale = (detail: Detail): LabelScale => (detail === "far" ? SMALL : LARGE);
 
 const TEXT = 12.5;
-/** The longest name before it ends with dots. The CSS has the same number. */
-export const NAME_MAX = 210;
+/** One line of the facts or the words below the name, in a label that has no room beside it. */
+const LINE = 18;
+/** The longest name before it ends with dots. */
+const NAME_MAX = 210;
+/** A shorter name says too little, so the facts go below it. */
+const NAME_MIN = 80;
 /** Air at the two sides, and between the icon, the words and the button. */
 const SIDES = 20;
 const GAP = 10;
@@ -64,11 +68,7 @@ export function restWords(counts: StateCounts, locale: Locale = getLocale()): st
 }
 
 /** The words under the name, or null. */
-export function secondWords(
-  computer: FleetComputer,
-  form: PlaceLabelForm,
-  locale: Locale = getLocale()
-): string | null {
+function secondWords(computer: FleetComputer, form: PlaceLabelForm, locale: Locale): string | null {
   if (form === "name") return null;
   const model = modelLine(computer);
   if (computer.link === "online") return model;
@@ -87,33 +87,83 @@ export function moreFinishedSign({ moreFinished = 0 }: FleetComputer): string | 
 export interface LabelBox {
   width: number;
   height: number;
+  /** The most pixels of the name. */
+  name: number;
+  /** The words under the name, or null. */
+  words: string | null;
+  /** The lines below the name when the facts have no room beside it, or 0. */
+  stack: number;
 }
 
+export interface LabelBoxOptions {
+  locale?: Locale;
+  /** The widest label that the view has room for. */
+  room?: number;
+}
+
+/** The width of what the label says beside the name, or 0. */
+function factsWidth(
+  computer: FleetComputer,
+  counts: StateCounts,
+  form: PlaceLabelForm,
+  measure: MeasureText,
+  locale: Locale
+): number {
+  const trouble = form === "name" ? null : troubleOf(computer, locale);
+  if (trouble) return STATUS_MARK + measure(trouble.status, TEXT);
+  if (form !== "full") return 0;
+  const shown = COUNTED.filter(state => counts[state] > 0);
+  const numbers = shown.reduce(
+    (sum, state) => sum + COUNT.glyph + measure(String(counts[state]), TEXT) + COUNT.gap,
+    0
+  );
+  const more = moreFinishedSign(computer);
+  return (
+    (shown.length > 0 ? numbers : measure(restWords(counts, locale), TEXT)) +
+    (more ? COUNT.gap + measure(more, TEXT) : 0)
+  );
+}
+
+/**
+ * In a view with less `room`, the name gets shorter first. When too little of it is left, the facts
+ * and the words go below it, so the state, the last contact and the button always show.
+ */
 export function labelBox(
   computer: FleetComputer,
   counts: StateCounts,
   form: PlaceLabelForm,
   detail: Detail,
   measure: MeasureText,
-  locale: Locale = getLocale()
+  { locale = getLocale(), room = Infinity }: LabelBoxOptions = {}
 ): LabelBox {
-  const { icon, name, height } = labelScale(detail);
-  const trouble = form === "name" ? null : troubleOf(computer, locale);
-  let first = Math.min(NAME_MAX, measure(computer.name, name) * 1.04);
-  if (trouble) {
-    first += GAP + STATUS_MARK + measure(trouble.status, TEXT);
-  } else if (form === "full") {
-    const shown = COUNTED.filter(state => counts[state] > 0);
-    const numbers = shown.reduce(
-      (sum, state) => sum + COUNT.glyph + measure(String(counts[state]), TEXT) + COUNT.gap,
-      0
-    );
-    first += GAP + (shown.length > 0 ? numbers : measure(restWords(counts, locale), TEXT));
-    const more = moreFinishedSign(computer);
-    if (more) first += COUNT.gap + measure(more, TEXT);
+  const { icon, name: size, height } = labelScale(detail);
+  const natural = Math.min(NAME_MAX, measure(computer.name, size) * 1.04);
+  const facts = factsWidth(computer, counts, form, measure, locale);
+  const beside = facts > 0 ? GAP + facts : 0;
+  const words = secondWords(computer, form, locale);
+  const second = words ? measure(words, TEXT) : 0;
+  const action = form === "name" ? null : troubleOf(computer, locale)?.action;
+  const button = action ? GAP + BUTTON + measure(action, TEXT) : 0;
+  const rest = SIDES + icon + GAP + button + SLACK;
+  const width = Math.ceil(rest + Math.max(natural + beside, second));
+  if (width <= room) return { width, height, name: NAME_MAX, words, stack: 0 };
+
+  const full = Math.floor(room);
+  const free = full - rest;
+  const short = free - beside;
+  if (form === "name" || (short >= Math.min(natural, NAME_MIN) && second <= free)) {
+    return { width: full, height, name: Math.max(0, short), words, stack: 0 };
   }
-  const second = secondWords(computer, form, locale);
-  const words = Math.max(first, second ? measure(second, TEXT) : 0);
-  const button = trouble?.action ? GAP + BUTTON + measure(trouble.action, TEXT) : 0;
-  return { width: Math.ceil(SIDES + icon + GAP + words + button + SLACK), height };
+  const line = full - SIDES - SLACK;
+  // The last contact is more important than the model.
+  const below = second > line ? secondWords(computer, "plain", locale) : words;
+  const isOneLine = !below || beside + measure(below, TEXT) <= line;
+  const stack = facts > 0 && !isOneLine ? 2 : 1;
+  return {
+    width: full,
+    height: height + stack * LINE,
+    name: Math.max(0, free),
+    words: below,
+    stack,
+  };
 }

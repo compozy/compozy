@@ -50,6 +50,7 @@ export function useLabelPlan({
     locale,
     zoom,
     detail,
+    width: rest?.view.width ?? camera.viewport.width,
     rest,
     window,
     markers,

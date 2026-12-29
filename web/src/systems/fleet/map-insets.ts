@@ -34,7 +34,8 @@ export function insetFor({ camera, scene, snapshot, phone }: MapInsetsInput, are
   const pose = camera.fitPose(area);
   const { zoom } = pose;
   const detail = nextDetail(null, zoom);
-  const labels = topRoom({ scene, snapshot, area, pose, detail, corner: CORNER });
+  const { width } = camera.viewport;
+  const labels = topRoom({ scene, snapshot, area, pose, detail, width, corner: CORNER });
   const top = Math.max(base.top, labels + room);
   if (zoom < CARD_ZOOM) {
     camera.setInsets({ ...base, top });

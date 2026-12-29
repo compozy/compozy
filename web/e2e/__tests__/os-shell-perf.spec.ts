@@ -1,6 +1,6 @@
 import type { SessionPayload } from "@/systems/session/types";
 
-import { EXTREME_COMPUTERS, EXTREME_SESSIONS, serveExtremeMap } from "../fixtures/extreme-map";
+import { EXTREME_POPULATION, serveExtremeMap } from "../fixtures/extreme-map";
 import { appWindow, setGlobalScope } from "../fixtures/os-navigation";
 import {
   desktopTabIds,
@@ -254,6 +254,14 @@ test("E2E-023: the 11-tab envelope holds for tab switches, restore, and converge
 const MAP_FRAMES = "__mapFrames";
 const PAN_MS = 2_000;
 
+/** What the page itself records while the map opens. */
+interface MapOpenProbe {
+  pressedAt: number;
+  readyAt: number | null;
+  /** The sessions that each computer represents on the map, by computer ID. */
+  population: Record<string, number>;
+}
+
 test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", async ({
   appPage,
   runtime,
@@ -275,40 +283,50 @@ test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", 
   await installLongTaskQuietProbe(appPage);
   await waitForLongTaskQuiet(appPage);
 
-  // The page records its own times, because an assertion polls and would add its interval.
-  await appPage.evaluate(places => {
-    // The buffer has a limit, and the start of the app can fill it.
-    performance.clearResourceTimings();
-    const probe = { pressedAt: 0, readyAt: null as number | null };
+  // The page records its own times, because an assertion polls and would add its interval. The map
+  // is open when each computer represents all of its sessions. A group represents its members.
+  await appPage.evaluate(expected => {
+    const probe: MapOpenProbe = { pressedAt: 0, readyAt: null, population: {} };
     Reflect.set(window, "__mapOpen", probe);
     const pressed = () => {
       probe.pressedAt = performance.now();
     };
     document.addEventListener("click", pressed, { capture: true, once: true });
     const look = () => {
-      const stage = document.querySelector('.fv-stage[aria-busy="false"]');
-      if (stage?.querySelectorAll(".fv-place").length === places) {
-        probe.readyAt ??= performance.now();
+      const population: Record<string, number> = {};
+      const places = document.querySelectorAll<HTMLElement>(
+        '.fv-stage[aria-busy="false"] .fv-place[data-computer]'
+      );
+      for (const place of places) {
+        let sessions = 0;
+        for (const seat of place.querySelectorAll<HTMLElement>(".fv-hit[data-sessions]")) {
+          sessions += Number(seat.dataset.sessions);
+        }
+        population[place.dataset.computer!] = sessions;
+      }
+      probe.population = population;
+      const ids = Object.keys(expected);
+      const isWhole =
+        places.length === ids.length && ids.every(id => population[id] === expected[id]);
+      if (isWhole) {
+        probe.readyAt = performance.now();
         return;
       }
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
-  }, EXTREME_COMPUTERS);
+  }, EXTREME_POPULATION);
+  const readProbe = () => appPage.evaluate(() => Reflect.get(window, "__mapOpen") as MapOpenProbe);
   await mapButton.click();
   const map = session.getByRole("region", { name: "Map of your computers" });
-  await expect(map).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
-  await expect(map.locator(".fv-place")).toHaveCount(EXTREME_COMPUTERS);
+  await expect
+    .poll(async () => (await readProbe()).population, { timeout: 30_000 })
+    .toEqual(EXTREME_POPULATION);
   await waitForLongTaskQuiet(appPage);
-  const openMs = await appPage.evaluate(() => {
-    const probe = Reflect.get(window, "__mapOpen") as { pressedAt: number; readyAt: number };
-    // The map can show its places before the last page of sessions is here.
-    const lastRead = performance
-      .getEntriesByType("resource")
-      .filter(({ name }) => /^\/c\/cmp_perf_\d+\/api\/sessions$/u.test(new URL(name).pathname))
-      .reduce((last, entry) => Math.max(last, entry.startTime + entry.duration), 0);
-    return Math.round(Math.max(probe.readyAt, lastRead) - probe.pressedAt);
-  });
+  const { pressedAt, readyAt, population } = await readProbe();
+  if (readyAt === null) throw new Error("the map must represent every session");
+  const openMs = Math.round(readyAt - pressedAt);
+  const counts = Object.values(population);
 
   // Trusted input directly, as in the envelope above: the mouse helper takes a DOM snapshot for
   // each action on the thread that this test measures.
@@ -364,8 +382,8 @@ test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", 
   const longFrames = await readLongFrames(appPage, MAP_FRAMES);
 
   const measured = {
-    sessions: EXTREME_SESSIONS,
-    computers: EXTREME_COMPUTERS,
+    sessions: counts.reduce((sum, count) => sum + count, 0),
+    computers: counts.length,
     openMs,
     panMoves: moves,
     worstPanFrameMs: Math.max(0, ...longFrames.map(({ duration }) => duration)),

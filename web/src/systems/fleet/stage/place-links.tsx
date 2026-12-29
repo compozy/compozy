@@ -83,6 +83,8 @@ export function PlaceLinks({ links, rootOfSeat, detail, world, sparks, spots }: 
             className="fv-link"
             data-from={link.fromComputerId}
             data-to={link.toComputerId}
+            data-from-seat={link.fromSeatId}
+            data-to-seat={link.toSeatId}
             data-root={rootOfSeat(link.fromSeatId)}
             data-root-to={rootOfSeat(link.toSeatId)}
           >

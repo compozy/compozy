@@ -11,7 +11,7 @@ import { shareOn, type PlaceGround } from "./place-ground";
 import { figureRect, type Scene, type ScenePlace, type SceneSeat } from "./scene";
 import { textWidth } from "./text-width";
 
-export interface PlaceLabelSpot {
+export interface PlaceLabelSpot extends Pick<LabelBox, "name" | "words" | "stack"> {
   form: PlaceLabelForm;
   /** Screen pixels from the top middle of the floor to the top middle of the label. */
   dx: number;
@@ -35,6 +35,8 @@ const ALONG = [0, -0.35, 0.35, -0.7, 0.7, -1, 1];
 /** How many orders of the labels the plan compares. */
 const TRIES = 3;
 const FORMS: readonly PlaceLabelForm[] = ["full", "plain", "name"];
+/** A view with less width than this shows one computer at a time. */
+const NARROW = 640;
 /** A place that shows less than this has no label. */
 const LEAST_SEEN = { width: 120, height: 90 };
 /**
@@ -116,6 +118,19 @@ function common(a: Rect, b: Rect): Rect {
   };
 }
 
+/** The widest label in a view. A view without a size yet has no limit. */
+const roomOf = (width: number) => (width > 0 ? width - EDGE * 2 : Infinity);
+
+/**
+ * The place that fills a narrow view is what the owner looks at. No neighbour needs its room, so
+ * its label keeps the counts, the state, the last contact and the button.
+ */
+function formsOf(computer: FleetComputer, floor: Rect, width: number): readonly PlaceLabelForm[] {
+  if (width >= NARROW || floor.width < width * MOSTLY) return FORMS;
+  const hasTrouble = computer.link !== "online" || computer.catalogFailed;
+  return hasTrouble ? ["full", "plain"] : ["full"];
+}
+
 const areaOf = ({ width, height }: Rect) => width * height;
 
 /** False for a neighbour that only looks into the view of another place. */
@@ -129,6 +144,8 @@ export interface PlaceField {
   locale: Locale;
   zoom: number;
   detail: Detail;
+  /** Screen pixels from side to side of the map, or 0 before it has a size. */
+  width: number;
   view: Rect | null;
   /** Controls and marks that no label covers. */
   fixed: readonly Rect[];
@@ -165,7 +182,8 @@ export function planPlaceLabels(field: PlaceField): ReadonlyMap<string, PlaceLab
 }
 
 function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
-  const { scene, snapshot, locale, zoom, detail, view, fixed, cards } = field;
+  const { scene, snapshot, locale, zoom, detail, width, view, fixed, cards } = field;
+  const room = roomOf(width);
   const floors = field.grounds.map(({ floor }) => floor);
   // Far away most sessions are dots, and only the others have a head.
   const hasHead = ({ seat, session, joined }: SceneSeat) =>
@@ -185,40 +203,44 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
     }
     const counts = stateCounts(snapshot, computer.id);
     const others = floors.filter((_, other) => other !== index);
-    const options = FORMS.flatMap((form, rank) => {
-      const box = labelBox(computer, counts, form, detail, textWidth, locale);
-      const home = {
-        x: floor.x + floor.width / 2 - box.width / 2,
-        y: floor.y - place.artRise * zoom - LABEL_GAP - box.height,
-        ...box,
-      };
-      const below = { ...home, y: floor.y + floor.height + LABEL_GAP * 2 };
-      const above = SHIFTS.map((share, step) => ({
-        rect: kept(aboveHeads(moved(home, share * box.width, 0), placeHeads[index]!), view),
-        cost: step * COST.shift,
-      }));
-      const lifted = cards.flatMap(card => {
-        if (!overlaps(card, grown(home, home.height))) return [];
-        const over = { ...home, y: card.y - LABEL_GAP - box.height };
-        return SHIFTS.map((share, step) => ({
-          rect: kept(moved(over, share * box.width, 0), view),
-          cost: COST.lift + step * COST.shift,
+    const forms = formsOf(computer, floor, width);
+    const options = forms
+      .flatMap((form, rank) => {
+        const box = labelBox(computer, counts, form, detail, textWidth, { locale, room });
+        const home = {
+          x: floor.x + floor.width / 2 - box.width / 2,
+          y: floor.y - place.artRise * zoom - LABEL_GAP - box.height,
+          width: box.width,
+          height: box.height,
+        };
+        const below = { ...home, y: floor.y + floor.height + LABEL_GAP * 2 };
+        const above = SHIFTS.map((share, step) => ({
+          rect: kept(aboveHeads(moved(home, share * box.width, 0), placeHeads[index]!), view),
+          cost: step * COST.shift,
         }));
-      });
-      const top = view && home.y < view.y + EDGE ? atEdge(box, seen, view) : [];
-      return [
-        ...above,
-        ...lifted,
-        ...top.map((rect, step) => ({ rect, cost: step * COST.edge })),
-        ...SHIFTS.map((share, step) => ({
-          rect: kept(moved(below, share * box.width, 0), view),
-          cost: COST.below + step * COST.shift,
-        })),
-      ].map(({ rect, cost }) => {
-        const strange = strangeCost(rect, others);
-        return { form, home, rect, cost: cost + rank * COST.form + strange };
-      });
-    }).filter(({ rect }) => !isCut(rect, view) && (!view || overlaps(rect, view)));
+        const lifted = cards.flatMap(card => {
+          if (!overlaps(card, grown(home, home.height))) return [];
+          const over = { ...home, y: card.y - LABEL_GAP - box.height };
+          return SHIFTS.map((share, step) => ({
+            rect: kept(moved(over, share * box.width, 0), view),
+            cost: COST.lift + step * COST.shift,
+          }));
+        });
+        const top = view && home.y < view.y + EDGE ? atEdge(box, seen, view) : [];
+        return [
+          ...above,
+          ...lifted,
+          ...top.map((rect, step) => ({ rect, cost: step * COST.edge })),
+          ...SHIFTS.map((share, step) => ({
+            rect: kept(moved(below, share * box.width, 0), view),
+            cost: COST.below + step * COST.shift,
+          })),
+        ].map(({ rect, cost }) => {
+          const strange = strangeCost(rect, others);
+          return { form, box, home, rect, cost: cost + rank * COST.form + strange };
+        });
+      })
+      .filter(({ rect }) => !isCut(rect, view) && (!view || overlaps(rect, view)));
     options.sort((a, b) => a.cost - b.cost);
     const free = options.find(
       ({ rect }) => taken.hits(grown(rect, APART)) === 0 && heads.hits(grown(rect, -TOUCH)) === 0
@@ -226,9 +248,10 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
     if (free) return free;
     if (view && !isMostlySeen(floor, seen, view)) return null;
     // The name of a place in view always shows. Without a free spot it covers as little as it can.
+    const least = forms.at(-1);
     const covered = options
       .flatMap(option => {
-        if (option.form !== "name") return [];
+        if (option.form !== least) return [];
         const hits = taken.hits(option.rect) * 2 + heads.hits(option.rect);
         return [{ option, cost: option.cost + hits * COST.cover }];
       })
@@ -247,11 +270,13 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
       const computer = computerById(snapshot, id);
       const best = computer && spotFor(scene.places[index]!, computer, index);
       if (!best) continue;
-      const { rect, home, form } = best;
+      const { rect, home, form, box } = best;
       taken.add(grown(rect, APART));
       cost += best.cost;
       if (form !== "full") short.add(id);
-      spots.set(id, { form, dx: rect.x - home.x, dy: rect.y - floors[index]!.y, rect });
+      const { name, words, stack } = box;
+      const [dx, dy] = [rect.x - home.x, rect.y - floors[index]!.y];
+      spots.set(id, { form, name, words, stack, dx, dy, rect });
     }
     return { spots, cost, short };
   };
@@ -264,19 +289,23 @@ export interface TopRoom {
   area: Rect;
   pose: CameraPose;
   detail: Detail;
+  /** Screen pixels from side to side of the map, or 0 before it has a size. */
+  width: number;
   /** Screen pixels that the controls use in the top left corner. */
   corner: { width: number; height: number };
 }
 
 /** The distance from the top of the view to `area` that leaves room for every label above it. */
-export function topRoom({ scene, snapshot, area, pose, detail, corner }: TopRoom): number {
+export function topRoom(input: TopRoom): number {
+  const { scene, snapshot, area, pose, detail, corner } = input;
   const { x, zoom } = pose;
+  const room = roomOf(input.width);
   const rooms = scene.places.flatMap(place => {
     const computer = computerById(snapshot, place.plan.computerId);
     const { floor, artRise, seats } = place;
     if (!computer || !overlaps(floor, area)) return [];
     const counts = stateCounts(snapshot, computer.id);
-    const { width, height } = labelBox(computer, counts, "full", detail, roughWidth);
+    const { width, height } = labelBox(computer, counts, "full", detail, roughWidth, { room });
     const middle = floor.x + floor.width / 2;
     const half = width / zoom / 2;
     const under = seats.flatMap(seat => {
