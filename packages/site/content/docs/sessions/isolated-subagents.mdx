@@ -307,7 +307,7 @@ files or unpushed commits, is refused instead of deleted. See
 | `Could not create the subagent worktree: materialization_failed.`                  | Git could not create the worktree for another reason. Check the repository with `compozy worktree list --refresh` and try again. |
 | The card says "PR status unknown"                                                  | Set up a forge provider (for example, sign in to the GitHub CLI). The subagent's facts are taken once, when it settles.          |
 | The hover shows "2 changed"                                                        | The subagent left uncommitted files. Open its session and ask it to commit, or commit in the worktree yourself.                  |
-| `Message chain limit reached (8 hops). Ask the operator to continue.`              | The chain reached the default limit of 8 hops. Read the chain and send the next prompt yourself.                                |
+| `Message chain limit reached (8 hops). Ask the operator to continue.`              | The chain reached the default limit of 8 hops. Read the chain and send the next prompt yourself.                                 |
 | `This message was sent by another session and can't be edited. Cancel it instead.` | Remove the queued message; the sender is told it was dropped.                                                                    |
 
 ## Next steps
