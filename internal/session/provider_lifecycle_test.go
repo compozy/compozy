@@ -621,14 +621,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
 			t.Fatalf("unavailable tools notices = %d, want one", got)
 		}
-		select {
-		case event := <-events:
-			if event.Type != eventspkg.TranscriptMarkerCreated || event.ID == "" || event.Sequence == 0 {
-				t.Fatalf("live notice = %+v, want the persisted marker", event)
-			}
-		default:
-			t.Fatal("the retry did not publish the marker")
-		}
+		requireLiveHostedToolsNotice(t, h.manager, active.ID, events)
 		select {
 		case event := <-events:
 			t.Fatalf("the marker was published twice: %+v", event)
@@ -862,15 +855,39 @@ func TestHostedToolsUnavailableDelivery(t *testing.T) {
 		if ctx.Err() == nil {
 			t.Fatal("the commit guard did not cancel the delivery context")
 		}
-		select {
-		case event := <-events:
-			if event.Type != eventspkg.TranscriptMarkerCreated || event.ID == "" || event.Sequence == 0 {
-				t.Fatalf("live notice = %+v, want the persisted marker", event)
-			}
-		default:
-			t.Fatal("the first delivery did not publish the committed marker")
-		}
+		requireLiveHostedToolsNotice(t, h.manager, active.ID, events)
 	})
+}
+
+func requireLiveHostedToolsNotice(
+	t *testing.T, manager *Manager, sessionID string, events <-chan store.SessionEvent,
+) {
+	t.Helper()
+	var live store.SessionEvent
+	select {
+	case live = <-events:
+	default:
+		t.Fatal("the delivery did not publish the committed marker")
+	}
+	if live.Type != eventspkg.TranscriptMarkerCreated || live.ID == "" || live.Sequence <= 0 {
+		t.Fatalf("live notice = %+v, want a marker with durable identity", live)
+	}
+	rows, err := manager.Events(t.Context(), sessionID, store.EventQuery{
+		ID: live.ID, Type: eventspkg.TranscriptMarkerCreated,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != live.ID || rows[0].Sequence != live.Sequence || rows[0].Content != live.Content {
+		t.Fatalf("stored notices = %+v, want the live notice %+v", rows, live)
+	}
+	event, err := transcript.UnmarshalAgentEvent(live.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marker, ok := transcript.ParseMarker(event.Raw); !ok || marker.Kind != transcript.MarkerToolsUnavailable {
+		t.Fatalf("live marker = %+v, want tools unavailable", marker)
+	}
 }
 
 type hostedNoticeFailingRecorder struct{ EventRecorder }
