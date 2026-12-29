@@ -148,9 +148,10 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 		if !pause.Valid && !global.Valid {
 			return nil
 		}
-		// Resume overrides an exhausted limit. If the operator raised the limit
-		// before resuming, the next crossing must pause work again.
-		if row.PausedAt.Valid && limits.Enabled() {
+		// Record the resume in the month of the pause. A raised limit clears
+		// the pause timestamp so the next crossing can stop work again.
+		pausedThisMonth := row.PausedAt.Valid
+		if pausedThisMonth && limits.Enabled() {
 			decision, err := monthlyDecision(ctx, q, profile, scope, now, limits)
 			if err != nil {
 				return err
@@ -166,7 +167,7 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 		); err != nil {
 			return err
 		}
-		if row.PausedAt.Valid {
+		if pausedThisMonth {
 			row.ResumedAt = stamp
 		}
 		if scope != agentinstance.GlobalBudgetScope && global.Valid {

@@ -205,8 +205,16 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 			setLimit(110)
 			admit(false)
 			resume()
+			status, err := db.Instances().MonthlyBudget(ctx, profile, scope)
+			if err != nil || status.Paused || !status.Resumed || status.UsedTokens != 102 {
+				t.Fatalf("resume below raised limit: %+v, error %v", status, err)
+			}
 			receipt(4, 8)
 			admit(false)
+			status, err = db.Instances().MonthlyBudget(ctx, profile, scope)
+			if err != nil || !status.Paused || status.Resumed || status.UsedTokens != 110 {
+				t.Fatalf("second crossing: %+v, error %v", status, err)
+			}
 			resume()
 			setLimit(110)
 			receipt(5, 1)
