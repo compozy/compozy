@@ -187,6 +187,24 @@ func (r *sessionWaitRegistry) publish(sessionID string, edge waitEdge) {
 func (r *sessionWaitRegistry) next(registration *sessionWaitRegistration) (WaitOutcome, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.nextLocked(registration)
+}
+
+func (r *sessionWaitRegistry) completeSnapshot(
+	registration *sessionWaitRegistration, snapshot waitEdge,
+) (WaitOutcome, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if outcome, ready := r.nextLocked(registration); ready {
+		return outcome, true
+	}
+	if waitEdgeMatches(registration.until, snapshot) {
+		return r.finishLocked(registration, outcomeForWaitEdge(registration, snapshot)), true
+	}
+	return WaitOutcome{}, false
+}
+
+func (r *sessionWaitRegistry) nextLocked(registration *sessionWaitRegistration) (WaitOutcome, bool) {
 	if registration == nil {
 		return WaitOutcome{}, false
 	}

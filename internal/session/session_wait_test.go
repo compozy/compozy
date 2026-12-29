@@ -126,6 +126,39 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 		})
 	}
 
+	t.Run("Should ignore an idle snapshot superseded by prompt setup", func(t *testing.T) {
+		t.Parallel()
+
+		waitCtx := testutil.Context(t)
+		catalog := &waitSnapshotCatalog{
+			recordingSessionCatalog: newRecordingSessionCatalog(),
+			waitCtx:                 waitCtx,
+			snapshotTaken:           make(chan struct{}),
+			resumeSnapshot:          make(chan struct{}),
+		}
+		h, session, clock := newWaitTestHarness(t, WithSessionCatalog(catalog))
+		resumeSnapshot := sync.OnceFunc(func() { close(catalog.resumeSnapshot) })
+		t.Cleanup(resumeSnapshot)
+		result := startBadgeWaitWithContext(waitCtx, t, h.manager, WaitRequest{
+			SessionID: session.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute,
+		})
+		select {
+		case <-catalog.snapshotTaken:
+		case <-waitCtx.Done():
+			t.Fatalf("wait did not capture the idle snapshot: %v", waitCtx.Err())
+		}
+		if _, err := session.beginExclusivePromptSetup(); err != nil {
+			t.Fatalf("beginExclusivePromptSetup() error = %v", err)
+		}
+		settle := sync.OnceFunc(session.finishPromptSetup)
+		defer settle()
+		resumeSnapshot()
+		awaitWaitTimerCount(t, clock, 1)
+		assertWaitsPending(t, h.manager.waitRegistry, session.ID, 1)
+		settle()
+		assertWaitReachedIdle(t, result)
+	})
+
 	t.Run("Should hold idle until the daemon records turn cancellation", func(t *testing.T) {
 		t.Parallel()
 
@@ -175,6 +208,28 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 		unblockReceipt()
 		assertWaitReachedIdle(t, result)
 	})
+}
+
+type waitSnapshotCatalog struct {
+	*recordingSessionCatalog
+	waitCtx        context.Context
+	snapshotTaken  chan struct{}
+	resumeSnapshot chan struct{}
+}
+
+func (c *waitSnapshotCatalog) SessionAnnotationsByIDs(
+	ctx context.Context, _ []string,
+) (map[string]store.SessionAnnotationEntry, error) {
+	if ctx != c.waitCtx {
+		return nil, nil
+	}
+	close(c.snapshotTaken)
+	select {
+	case <-c.resumeSnapshot:
+		return nil, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func assertWaitsPending(t *testing.T, registry *sessionWaitRegistry, sessionID string, want int) {
