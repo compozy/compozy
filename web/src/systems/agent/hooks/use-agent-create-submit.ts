@@ -36,8 +36,6 @@ interface AgentCreateSubmitArgs {
   providersLoading: boolean;
 }
 
-const AVATAR_COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
-
 /** Sends the draft: create or duplicate, then the first instance when an always-on agent can start. */
 export function useAgentCreateSubmit({
   activeWorkspaceId,
@@ -106,7 +104,7 @@ export function useAgentCreateSubmit({
       activeWorkspaceId,
       validationContext,
       locale,
-      AVATAR_COLORS
+      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
     );
     if (!params)
       return reject(m.agent_fix_the_highlighted_fields_before_duplicating_an_agent({}, { locale }));
@@ -126,7 +124,7 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      AVATAR_COLORS,
+      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value),
       locale
     );
     if (!params)
