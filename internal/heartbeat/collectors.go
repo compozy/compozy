@@ -52,12 +52,14 @@ type CollectorFacts struct {
 	WorkLogTruncated bool
 }
 type DigestItem struct {
+	alertRule   string
 	Instruction string                 `json:"instruction,omitempty"`
 	Source      *AutomationEventSource `json:"source,omitempty"`
 	Key         string                 `json:"key"`
 	Summary     string                 `json:"summary,omitempty"`
 }
 type CheckDigest struct {
+	releaseID        string
 	FollowUps        []followups.Item `json:"-"`
 	failedSources    []string
 	ReadPreview      bool         `json:"-"`

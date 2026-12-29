@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/store"
@@ -48,6 +49,7 @@ type TriageDispatcher interface {
 	Stop(context.Context, string) error
 }
 type CheckConfig struct {
+	ContentHeld                                            func(context.Context, contentscan.Item)
 	FollowUpChanged                                        func(context.Context, followups.Item)
 	WakeSnoozes                                            func(context.Context, time.Time) error
 	AutoAcceptPerDay, QueueCap                             int
@@ -316,7 +318,12 @@ func (s *CheckService) collectTarget(
 			batch,
 		)
 	}
-	if len(batch.Sources) > 0 {
+	if !dryRun {
+		if err := s.appendReleasedContent(ctx, state.InstanceID, &digest); err != nil {
+			return CheckResult{}, err
+		}
+	}
+	if len(batch.Sources) > 0 || digest.releaseID != "" {
 		if err := AppendSourceDigest(&digest, batch, s.config.Sources.FailureThreshold); err != nil {
 			return CheckResult{}, err
 		}
@@ -384,7 +391,7 @@ func (s *CheckService) checkDigestGate(
 	if len(digest.Items) == 0 && (hasSources || strings.TrimSpace(target.Policy.GuidanceMarkdown) == "") {
 		return "digest_empty"
 	}
-	if len(digest.FollowUps) == 0 && (hasSources || !manual) && digest.Fingerprint == state.LastDigest &&
+	if digest.releaseID == "" && len(digest.FollowUps) == 0 && (hasSources || !manual) && digest.Fingerprint == state.LastDigest &&
 		(hasSources || now.Sub(target.Scope.LastCompletedAt) < s.config.MaxInterval) {
 		return "digest_unchanged"
 	}

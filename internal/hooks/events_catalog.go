@@ -30,6 +30,7 @@ func buildHookEventCatalog() ([]HookEvent, map[HookEvent]hookEventDefinition) {
 		hookEventDefinition{event: HookLoopExecutionCompleted, family: HookEventFamilyLoop, syncEligible: true},
 		hookEventDefinition{event: HookLoopExecutionFailed, family: HookEventFamilyLoop, syncEligible: true},
 		hookEventDefinition{event: HookAgentInstanceFollowUpChanged, family: HookEventFamilyAgent},
+		hookEventDefinition{event: HookAgentInstanceContentHeld, family: HookEventFamilyAgent},
 	)
 
 	events := make([]HookEvent, 0, len(definitions))

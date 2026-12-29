@@ -21,6 +21,15 @@ func (s *CheckService) dispatch(
 	target.FollowUpReads = newFollowUpReads(digest.FollowUps)
 	outcome, err := s.dispatcher.Dispatch(ctx, target, digest, func(sessionID string) error {
 		bind := s.store.BindTriage
+		if digest.releaseID != "" {
+			repo, ok := s.store.(contentStore)
+			if !ok || target.Preview {
+				return errors.New("heartbeat: invalid content release")
+			}
+			bind = func(ctx context.Context, id, occurrence, sessionID string) (bool, error) {
+				return repo.BindContentTriage(ctx, id, occurrence, sessionID, digest.releaseID)
+			}
+		}
 		if target.Preview {
 			repo, ok := s.store.(CheckPreviewStore)
 			if !ok {
@@ -51,6 +60,7 @@ func (s *CheckService) dispatch(
 	settleCtx, settleCancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.config.Timeout)
 	defer settleCancel()
 	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
+	outcome = digest.alertReport(outcome)
 	req := &FinishRequest{
 		FollowUps:           s.followUpChecks(settleCtx, target, occurrence, digest.FollowUps, outcome),
 		DigestItemKeys:      digest.itemKeys(),

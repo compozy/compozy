@@ -7852,6 +7852,7 @@ func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookLoopExecutionCompleted),
 		string(hooks.HookLoopExecutionFailed),
 		string(hooks.HookAgentInstanceFollowUpChanged),
+		string(hooks.HookAgentInstanceContentHeld),
 	}
 	changes := 0
 	var walk func(any)

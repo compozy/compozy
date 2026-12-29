@@ -6,6 +6,7 @@ import "fmt"
 type HookEventFamily string
 
 const (
+	HookAgentInstanceContentHeld     HookEvent = "agent.instance.content.held"
 	HookAgentInstanceFollowUpChanged HookEvent = "agent.instance.follow_up.changed"
 	HookAgentInstanceProposalPicked  HookEvent = "agent.instance.proposal.picked"
 	HookAgentInstanceCreated         HookEvent = "agent.instance.created"

@@ -25,9 +25,10 @@ type PolledSource struct {
 	DurationMS    int64
 }
 type PollBatch struct {
-	Asked   int
-	Token   string
-	Sources []PolledSource
+	screened bool
+	Asked    int
+	Token    string
+	Sources  []PolledSource
 }
 type SourceOutcome struct {
 	ID         string        `json:"id"`
@@ -128,6 +129,14 @@ func (b PollBatch) DigestItems(threshold int) []DigestItem {
 		for _, item := range p.Result.Items {
 			if item.Status == "resolved" {
 				continue
+			}
+			if !b.screened {
+				scanned, rule, _ := scanSourceItem(item)
+				if rule != "" {
+					remaining--
+					continue
+				}
+				item = scanned
 			}
 			itemBudget := budget / remaining
 			remaining--
