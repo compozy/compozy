@@ -4,8 +4,12 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/operations"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 func TestExternalOperationClaims(t *testing.T) {
@@ -237,5 +241,92 @@ func TestMobileUncertainOperations(t *testing.T) {
 	rows, err = repo.ListMobileUncertain(ctx, first.ProfileID, first.ID)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("resolved action = %+v, %v", rows, err)
+	}
+}
+
+func TestMobileUncertainOperationAfterRotation(t *testing.T) {
+	t.Parallel()
+	db := openTestGlobalDB(t)
+	owner := adoptCheckedInstance(t, db, "retry-owner")
+	foreign := adoptCheckedInstance(t, db, "retry-foreign")
+	ctx := tools.WithApprovalProfile(t.Context(), owner.ProfileID)
+	repo := db.Operations()
+	approve := func(id, sessionID string) {
+		t.Helper()
+		now := time.Now()
+		req := pendingApprovalTestRequest(owner.WorkspaceID, "inv-"+id, now.Add(time.Hour))
+		req.InstanceID, req.SessionID = owner.ID, sessionID
+		req.Origin, req.ExecutorKey = tools.ApprovalOriginHostedTool, string(req.Target.ToolID)
+		if _, err := db.CreateApproval(ctx, id, req, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ResolveApproval(ctx, id, tools.ApprovalApproved, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uncertain := func(id string) {
+		t.Helper()
+		if _, err := db.CompleteApprovalExecution(ctx, id, tools.ApprovalUncertain,
+			nil, []byte(`{"code":"operation_uncertain"}`), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approve("apr_first", owner.MainSessionID)
+	op, err := repo.Prepare(ctx, operations.Operation{
+		InstanceID: owner.ID, SessionID: owner.MainSessionID, ToolID: "compozy__test", ApprovalID: "apr_first",
+		EffectDigest: "effect", KeyPath: "/key", RepeatKey: "stable", RequestKey: "first",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkSent(ctx, op.ID); err != nil {
+		t.Fatal(err)
+	}
+	uncertain("apr_first")
+	const next = "sess-next"
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: next, AgentName: owner.AgentName, ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID,
+		State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Instances().PublishRotation(ctx, agentinstance.RotationPublication{
+		InstanceID: owner.ID, PredecessorID: owner.MainSessionID, SuccessorID: next,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	approve("apr_next", next)
+	retry, err := repo.Get(ctx, op.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry.RequestKey, retry.SessionID, retry.ApprovalID = "next", foreign.MainSessionID, ""
+	if err := repo.Reclaim(ctx, retry); !errors.Is(err, operations.ErrTransition) {
+		t.Fatalf("foreign session retry: %v", err)
+	}
+	retry.SessionID, retry.ApprovalID = owner.MainSessionID, "apr_next"
+	if err := repo.Reclaim(ctx, retry); !errors.Is(err, operations.ErrTransition) {
+		t.Fatalf("mismatched approval retry: %v", err)
+	}
+	retry.SessionID = next
+	if err := repo.Reclaim(ctx, retry); err != nil {
+		t.Fatal(err)
+	}
+	uncertain("apr_next")
+	rows, err := repo.ListMobileUncertain(ctx, owner.ProfileID, owner.ID)
+	if err != nil || len(rows) != 1 || rows[0].SessionID != next ||
+		rows[0].ApprovalID != "apr_next" || rows[0].ID != op.ID || rows[0].RepeatKey != "stable" {
+		t.Fatalf("mobile retry = %+v, %v", rows, err)
+	}
+	if err := repo.Resolve(ctx, op.ID, operations.Proof{
+		MobileProfileID: owner.ProfileID, InstanceID: owner.ID, Person: true, Sent: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"apr_first", "apr_next"} {
+		row, err := db.GetApproval(ctx, id)
+		if err != nil || row.ExecutionStatus != tools.ApprovalCompleted {
+			t.Fatalf("resolved approval %s: %v, %v", id, row.ExecutionStatus, err)
+		}
 	}
 }

@@ -190,6 +190,7 @@ func (c *operationCall) begin(ctx context.Context, req *CallRequest, d Descripto
 		}
 		return nil, err
 	}
+	c.op.SessionID = original.SessionID
 	c.op.ApprovalID = original.ApprovalID
 	c.started = time.Now().UTC()
 	return nil, nil

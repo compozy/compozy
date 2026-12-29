@@ -251,6 +251,10 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 			if !retry || !requested.CanRepeat(current) || !requested.SentAt.Equal(current.SentAt) {
 				return operations.ErrUncertain
 			}
+			if err := checkOperationRetryOwner(ctx, q, &current, &requested); err != nil {
+				return err
+			}
+			current.SessionID = requested.SessionID
 			if current.ApprovalID != "" && current.ApprovalID != requested.ApprovalID {
 				current.PreviousApprovals = append(current.PreviousApprovals, current.ApprovalID)
 			}
@@ -286,6 +290,7 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 			SentAt: operationTime(
 				now,
 			),
+			SessionID:     current.SessionID,
 			ApprovalID:    nullableApprovalString(current.ApprovalID),
 			ReceiptJson:   payload,
 			ID:            current.ID,
@@ -304,6 +309,23 @@ func (g *OperationRepo) send(ctx context.Context, requested operations.Operation
 		g.observe(ctx, sent)
 	}
 	return err
+}
+
+func checkOperationRetryOwner(ctx context.Context, q *sqlcgen.Queries, current, requested *operations.Operation) error {
+	if requested.InstanceID != current.InstanceID || requested.ToolID != current.ToolID || requested.SessionID == "" {
+		return operations.ErrTransition
+	}
+	count, err := q.CountOperationRetryOwners(ctx, sqlcgen.CountOperationRetryOwnersParams{
+		SessionID: requested.SessionID, InstanceID: current.InstanceID,
+		ApprovalID: requested.ApprovalID, ToolID: current.ToolID,
+	})
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return operations.ErrTransition
+	}
+	return nil
 }
 
 func operationTime(t time.Time) sql.NullInt64 {
