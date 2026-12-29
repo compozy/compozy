@@ -132,7 +132,9 @@ CREATE INDEX idx_external_operations_history ON external_operations(instance_id,
 CREATE TABLE turn_checks (
     origin_session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     request_id TEXT NOT NULL,
-    state TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN (
+        'checking', 'due', 'queued', 'unchecked', 'blocked', 'waiting', 'done', 'needs_you', 'superseded'
+    )),
     correction_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
     correction_message_id TEXT NOT NULL DEFAULT '',
     checked_turn_id TEXT NOT NULL,
