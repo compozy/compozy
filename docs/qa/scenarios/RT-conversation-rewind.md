@@ -121,6 +121,16 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 9. Run `compozy doctor --only runtime.checkpoints -o json`. Expect a warning with five failures and ten attempts.
 10. Confirm the warning disappears after the sample expires.
 
+### Recover an interrupted checkpoint shadow initialization
+
+1. Use a disposable Git checkout and an isolated daemon home.
+2. Prepare the checkout's shadow with `HEAD` and empty `refs/heads`. Leave `objects` absent.
+3. Start the daemon to run checkpoint retention. Verify that the missing directory causes no retention error.
+4. Send a prompt from the checkout. Verify that capture creates `objects` and pins a readable baseline.
+5. Use a separate shadow with a regular file at `objects`. Restart the daemon and verify that retention reports the read failure.
+
+The `internal/sessioncheckpoint` suite exercises these cases through capture and retention with a temporary Git repository.
+
 ### Check other clients and recovery
 
 - Compare CLI, HTTP, UDS and `compozy__session_checkpoints` search results. Check `compozy__session_rewind_preview` before `compozy__session_rewind`.
