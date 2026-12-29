@@ -338,7 +338,7 @@ func TestInstanceFolderIntent(t *testing.T) {
 func TestInstanceCreatorLevel(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []Type{SessionTypeUser, SessionTypeTriage} {
-		t.Run("Should limit "+string(kind)+" on initial launch, recovery, resume and rotation", func(t *testing.T) {
+		t.Run("Should limit "+string(kind)+" on launch and resume after restart", func(t *testing.T) {
 			t.Parallel()
 			dh := newDeriveHarness(t)
 			h := dh.harness
@@ -388,11 +388,11 @@ func TestInstanceCreatorLevel(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(resumed)
-			successor := start()
-			if successor.ID == first.ID {
-				t.Fatal("the successor reused the first session ID")
+			separate := start()
+			if separate.ID == first.ID {
+				t.Fatal("the separate launch reused the first session ID")
 			}
-			check(successor)
+			check(separate)
 		})
 	}
 }

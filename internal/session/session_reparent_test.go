@@ -16,6 +16,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type reparentHarness struct {
@@ -266,6 +268,54 @@ func TestManagerAdoptSession(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should retain remote creator limits across adoption, detachment and resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, source, creator := newRemoteCreatorSession(t)
+		h.promptSource(t, source.ID, "Review this change")
+		parent, err := h.manager.Create(ctx, &CreateOpts{
+			AgentName: "coder",
+			Workspace: h.workspaceID,
+			Origin:    workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info := parent.Info(); info.EffectivePermissions != "approve-all" ||
+			info.EffectiveWorkspaceAccess != workspaceaccess.Unrestricted {
+			t.Fatalf("expected a wider parent, got %+v", info)
+		}
+		allowed := []string{toolspkg.ToolIDSkillView.String()}
+		adopted, err := h.manager.AdoptSession(ctx, h.workspaceID, source.ID, parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireCreatorCeiling(t, h, adopted, parent.ID, creator.StartedBy, allowed)
+		detached, err := h.manager.DetachSession(ctx, h.workspaceID, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireCreatorCeiling(t, h, detached, "", creator.StartedBy, allowed)
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.restartManager(t, creatorTestTools, creatorTestLauncher)
+		resumed, err := h.manager.Resume(ctx, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := waitForSessionStartRun(ctx, h.manager.sessionStartRun(source.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if resumed.Info().State != StateActive {
+			t.Fatalf("resumed session state = %s", resumed.Info().State)
+		}
+		requireCreatorCeiling(t, h, resumed.Info(), "", creator.StartedBy, allowed)
+	})
 
 	t.Run("Should adopt a parentless session and re-root its subtree", func(t *testing.T) {
 		t.Parallel()

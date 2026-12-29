@@ -31,43 +31,86 @@ func grantCreatorTestTargets(t *testing.T, h *harness) {
 	h.resolver.upsert(&workspace)
 }
 
+func creatorTestTools(*globaldb.GlobalDB) Option {
+	return WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec})
+}
+
+func creatorTestLauncher(*globaldb.GlobalDB) Option {
+	return WithHostedMCPLauncher(newRecordingReplayLauncher())
+}
+
+func newRemoteCreatorSession(t *testing.T) (*deriveHarness, *Info, Creator) {
+	t.Helper()
+	h := newDeriveHarness(t, creatorTestTools, creatorTestLauncher)
+	setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
+	grantCreatorTestTargets(t, h.harness)
+	list := []string{toolspkg.ToolIDSkillView.String()}
+	creator := RemoteCreator(
+		&toolspkg.RemoteCaller{
+			ComputerID:  "computer",
+			DisplayName: "Laptop",
+			SessionID:   "foreign",
+			Title:       "Review",
+			WorkspaceID: "other",
+			ProfileID:   "owner",
+			Ceiling:     toolspkg.CallerCeiling{Level: "approve-reads", Tools: &list},
+		},
+	)
+	info, err := h.manager.CreateAccepted(
+		t.Context(),
+		&CreateAcceptedOpts{
+			Session: CreateOpts{
+				Workspace: h.workspaceID,
+				AgentName: "coder",
+				Creator:   creator,
+				Origin:    creator.Origin,
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, info, creator
+}
+
+// UT-011. Both live authority and the next start must retain the lower limits.
+func requireCreatorCeiling(
+	t *testing.T, h *deriveHarness, info *Info, parent string, startedBy store.SessionStartedBy, tools []string,
+) {
+	t.Helper()
+	const level = string(compozyconfig.PermissionModeApproveReads)
+	check := func(where, permission, grant string, creator store.SessionStartedBy, lineage *store.SessionLineage) {
+		t.Helper()
+		if creator != startedBy || permission != level || grant != "" || lineage == nil ||
+			lineage.ParentSessionID != parent || lineage.PermissionPolicy.ToolsMode != store.PermissionList ||
+			!slices.Equal(lineage.PermissionPolicy.Tools, tools) {
+			t.Fatalf(
+				"%s level = %s, grant = %q, creator = %+v, lineage = %+v",
+				where,
+				permission,
+				grant,
+				creator,
+				lineage,
+			)
+		}
+	}
+	check("live", info.EffectivePermissions, info.EffectiveWorkspaceAccess, info.StartedBy, info.Lineage)
+	meta := h.childMeta(t, info.ID)
+	check("stored", meta.EffectivePermissionsValue(), meta.EffectiveWorkspaceAccess, meta.StartedBy, meta.Lineage)
+	limits := meta.CreatorLimits
+	if limits == nil || limits.Level != level || limits.WorkspaceAccess != "" || limits.Tools == nil ||
+		!slices.Equal(*limits.Tools, tools) {
+		t.Fatalf("stored creator limits = %+v, want %s without wider access and tools %v", limits, level, tools)
+	}
+}
+
 // UT-011. Admission persists creator limits independently of family links.
 func TestSessionCreator(t *testing.T) {
 	t.Parallel()
 	t.Run("Should recover a remote creator and its ceiling before the first prompt", func(t *testing.T) {
 		t.Parallel()
-		withTools := func(*globaldb.GlobalDB) Option {
-			return WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec})
-		}
-		h := newDeriveHarness(t, withTools)
-		setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
-		grantCreatorTestTargets(t, h.harness)
+		h, info, creator := newRemoteCreatorSession(t)
 		list := []string{toolspkg.ToolIDSkillView.String()}
-		creator := RemoteCreator(
-			&toolspkg.RemoteCaller{
-				ComputerID:  "computer",
-				DisplayName: "Laptop",
-				SessionID:   "foreign",
-				Title:       "Review",
-				WorkspaceID: "other",
-				ProfileID:   "owner",
-				Ceiling:     toolspkg.CallerCeiling{Level: "approve-reads", Tools: &list},
-			},
-		)
-		info, err := h.manager.CreateAccepted(
-			t.Context(),
-			&CreateAcceptedOpts{
-				Session: CreateOpts{
-					Workspace: h.workspaceID,
-					AgentName: "coder",
-					Creator:   creator,
-					Origin:    creator.Origin,
-				},
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
 		if info.Lineage.ParentSessionID != "" || info.StartedBy != creator.StartedBy ||
 			info.EffectivePermissions != "approve-reads" {
 			t.Fatalf("unexpected admission: %+v", info)
@@ -78,7 +121,7 @@ func TestSessionCreator(t *testing.T) {
 			!slices.Equal(*meta.CreatorLimits.Tools, list) {
 			t.Fatalf("creator limits = %+v", meta.CreatorLimits)
 		}
-		h.restartManager(t, withTools)
+		h.restartManager(t, creatorTestTools, creatorTestLauncher)
 		recovered, err := h.manager.StoredStatus(t.Context(), info.ID)
 		if err != nil {
 			t.Fatal(err)

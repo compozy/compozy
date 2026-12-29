@@ -286,6 +286,55 @@ func assertCarriedWorkerHistory(ctx context.Context, t *testing.T, h *deriveHarn
 	}
 }
 
+func deriveTestCreator(origin, level string, tools []string) Creator {
+	creator := Creator{
+		Origin: workspaceaccess.Origin{
+			Kind:    workspaceaccess.ActorAgentSession,
+			Ceiling: workspaceaccess.Unrestricted,
+		},
+		StartedBy: store.SessionStartedBy{
+			Kind:        origin,
+			SessionID:   "caller",
+			Title:       "Review",
+			WorkspaceID: "other",
+		},
+		Limits: &store.CreatorLimits{
+			Level:           level,
+			WorkspaceAccess: workspaceaccess.Unrestricted,
+			Tools:           &tools,
+			PathsMode:       store.PermissionInherit,
+		},
+	}
+	if origin == "computer" {
+		creator.StartedBy.ComputerID = "laptop"
+		creator.Origin.Kind = workspaceaccess.ActorRemoteAgent
+	}
+	return creator
+}
+
+func (h *deriveHarness) deriveWithCreator(t *testing.T, kind string, source *Session, creator Creator) *Info {
+	t.Helper()
+	var result DeriveResult
+	var err error
+	if kind == "continue" {
+		opts := h.continueOpts(source, "creator")
+		opts.Creator = creator
+		result, err = h.manager.ContinueSession(t.Context(), opts)
+	} else {
+		opts := h.forkOpts(source, "creator")
+		opts.Creator = creator
+		result, err = h.manager.ForkSession(t.Context(), opts)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := h.manager.Status(t.Context(), result.ChildSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
+}
+
 // UT-011. A derived session cannot exceed the source or the initiating agent.
 func TestDerivedCreatorLimits(t *testing.T) {
 	t.Parallel()
@@ -293,9 +342,7 @@ func TestDerivedCreatorLimits(t *testing.T) {
 		for _, origin := range []string{"session", "computer"} {
 			t.Run("Should intersect the "+origin+" creator and source for "+kind, func(t *testing.T) {
 				t.Parallel()
-				h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option {
-					return WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec})
-				})
+				h := newDeriveHarness(t, creatorTestTools)
 				setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
 				grantCreatorTestTargets(t, h.harness)
 				source := h.newDeriveSource(t)
@@ -310,58 +357,25 @@ func TestDerivedCreatorLimits(t *testing.T) {
 						return policy, err
 					}),
 				)
-				tools := []string{toolspkg.ToolIDTerminalExec.String()}
-				creator := Creator{
-					Origin: workspaceaccess.Origin{
-						Kind:    workspaceaccess.ActorAgentSession,
-						Ceiling: workspaceaccess.Unrestricted,
-					},
-					StartedBy: store.SessionStartedBy{
-						Kind:        origin,
-						SessionID:   "caller",
-						Title:       "Review",
-						WorkspaceID: "other",
-					},
-					Limits: &store.CreatorLimits{
-						Level:           "approve-reads",
-						WorkspaceAccess: "unrestricted",
-						Tools:           &tools,
-						PathsMode:       store.PermissionInherit,
-					},
+				creator := deriveTestCreator(origin, "approve-reads", []string{toolspkg.ToolIDTerminalExec.String()})
+				child := h.deriveWithCreator(t, kind, source, creator)
+				requireCreatorCeiling(t, h, child, source.ID, creator.StartedBy, nil)
+			})
+			t.Run("Should keep earlier remote limits for "+kind+" by a wider "+origin+" creator", func(t *testing.T) {
+				t.Parallel()
+				h, info, previous := newRemoteCreatorSession(t)
+				h.promptSource(t, info.ID, "Review this change")
+				source, ok := h.manager.Get(info.ID)
+				if !ok {
+					t.Fatalf("missing source %q", info.ID)
 				}
-				if origin == "computer" {
-					creator.StartedBy.ComputerID = "laptop"
-					creator.Origin.Kind = workspaceaccess.ActorRemoteAgent
-				}
-				var result DeriveResult
-				var err error
-				if kind == "continue" {
-					opts := h.continueOpts(source, "creator")
-					opts.Creator = creator
-					result, err = h.manager.ContinueSession(t.Context(), opts)
-				} else {
-					opts := h.forkOpts(source, "creator")
-					opts.Creator = creator
-					result, err = h.manager.ForkSession(t.Context(), opts)
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				meta := h.childMeta(t, result.ChildSessionID)
-				if meta.StartedBy != creator.StartedBy || meta.EffectivePermissionsValue() != "approve-reads" ||
-					meta.EffectiveWorkspaceAccess != "" ||
-					meta.CreatorLimits == nil || meta.CreatorLimits.Tools == nil || len(*meta.CreatorLimits.Tools) != 0 ||
-					meta.Lineage.PermissionPolicy.ToolsMode != store.PermissionList ||
-					len(meta.Lineage.PermissionPolicy.Tools) != 0 ||
-					meta.Lineage.ParentSessionID != source.ID {
-					t.Fatalf(
-						"derived level=%s grant=%q creator=%+v lineage=%+v",
-						meta.EffectivePermissionsValue(),
-						meta.EffectiveWorkspaceAccess,
-						meta.StartedBy,
-						meta.Lineage,
-					)
-				}
+				allowed := []string{toolspkg.ToolIDSkillView.String()}
+				requireCreatorCeiling(t, h, source.Info(), "", previous.StartedBy, allowed)
+				creator := deriveTestCreator(origin, "approve-all", []string{
+					toolspkg.ToolIDSkillView.String(), toolspkg.ToolIDTerminalExec.String(),
+				})
+				child := h.deriveWithCreator(t, kind, source, creator)
+				requireCreatorCeiling(t, h, child, source.ID, creator.StartedBy, allowed)
 			})
 		}
 	}
