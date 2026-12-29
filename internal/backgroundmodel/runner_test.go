@@ -44,10 +44,16 @@ func TestRun(t *testing.T) {
 				}, nil
 			})
 			result, err := runner.Run(t.Context(), Request{
-				Role: RoleActionReview, InstanceID: "agent", Prompt: "Review", Timeout: time.Minute,
-				Schema: json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`),
+				Role:       RoleActionReview,
+				InstanceID: "agent",
+				Prompt:     "Review",
+				Timeout:    time.Minute,
+				Schema: json.RawMessage(
+					`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`,
+				),
 			})
-			if charges != 1 || (err == nil) != tc.wantOK || tc.wantOK && string(result.JSON) != tc.output || !tc.wantOK && result.JSON != nil {
+			if charges != 1 || (err == nil) != tc.wantOK || tc.wantOK && string(result.JSON) != tc.output ||
+				!tc.wantOK && result.JSON != nil {
 				t.Fatalf("Run() = %+v, %v with %d charges", result, err, charges)
 			}
 		})

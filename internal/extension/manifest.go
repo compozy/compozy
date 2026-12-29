@@ -245,7 +245,7 @@ type ToolApproval struct {
 
 // ToolConfig declares one static tool packaged with the extension.
 type ToolConfig struct {
-	Approval             ToolApproval      `toml:"approval,omitempty" json:"approval,omitzero"`
+	Approval             ToolApproval      `toml:"approval,omitempty"              json:"approval,omitzero"`
 	Profile              string            `toml:"profile,omitempty"               json:"profile,omitempty"`
 	ID                   string            `toml:"id,omitempty"                    json:"id,omitempty"`
 	DisplayTitle         string            `toml:"display_title,omitempty"         json:"display_title,omitempty"`

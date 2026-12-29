@@ -56,7 +56,8 @@ func TestAutomationResourceCodecsRejectInvalidSpecs(t *testing.T) {
 			t.Fatalf("forged author: %v", err)
 		}
 		public := PublicResourceSpec(resources.RawRecord{Kind: JobResourceKind, SpecJSON: raw})
-		if !json.Valid(public) || strings.Contains(string(public), "private instruction") || strings.Contains(string(mustAutomationJSON(t, got)), "private instruction") {
+		if !json.Valid(public) || strings.Contains(string(public), "private instruction") ||
+			strings.Contains(string(mustAutomationJSON(t, got)), "private instruction") {
 			t.Fatal("public job exposed operator text")
 		}
 	})

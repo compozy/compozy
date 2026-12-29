@@ -312,16 +312,30 @@ func TestNativeInstanceAuthority(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		repo := openDaemonTestGlobalDB(t).Instances()
-		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 1)
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         store.DefaultProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			1,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 			AgentInstances: func() *core.AgentInstanceAPI { return &core.AgentInstanceAPI{Store: repo} },
 		}, nativeApproveAllPolicyInputs())
-		result, err := registry.Call(ctx, toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true}, toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDAgentInstanceProposalKinds, Input: []byte(`{"agent":"coder","workspace":"@user"}`),
-		})
+		result, err := registry.Call(
+			ctx,
+			toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDAgentInstanceProposalKinds,
+				Input:  []byte(`{"agent":"coder","workspace":"@user"}`),
+			},
+		)
 		if err != nil || !bytes.Contains(result.Structured, []byte(`"kinds":[]`)) {
 			t.Fatalf("proposal kinds = %s, %v", result.Structured, err)
 		}

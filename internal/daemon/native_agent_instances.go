@@ -75,7 +75,11 @@ func (n *daemonNativeTools) agentInstanceCall(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (result toolspkg.ToolResult, callErr error) {
-	if verb, ok := strings.CutPrefix(req.ToolID.String(), "compozy__agent_instance_proposal_"); ok && req.ToolID != toolspkg.ToolIDAgentInstanceProposalKinds {
+	if verb, ok := strings.CutPrefix(
+		req.ToolID.String(),
+		"compozy__agent_instance_proposal_",
+	); ok &&
+		req.ToolID != toolspkg.ToolIDAgentInstanceProposalKinds {
 		return n.nativeProposal(ctx, scope, req, verb)
 	}
 	var input nativeInstanceInput

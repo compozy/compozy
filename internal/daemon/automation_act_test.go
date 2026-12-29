@@ -21,7 +21,10 @@ func TestActChildLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			main := &session.Info{EffectivePermissions: "auto", EffectiveWorkspaceAccess: unlimited}
-			limits, err := actChildLimits(automation.Job{AuthoredBy: tc.author, AuthorLevel: tc.level, GrantCeiling: tc.grant}, main)
+			limits, err := actChildLimits(
+				automation.Job{AuthoredBy: tc.author, AuthorLevel: tc.level, GrantCeiling: tc.grant},
+				main,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

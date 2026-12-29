@@ -80,12 +80,18 @@ func (s *service) updateAlwaysOnSection(ctx context.Context, req SectionUpdateRe
 				for i, p := range desired.Terminal.Inspection {
 					rows[i] = map[string]any{"argv": p.Argv}
 				}
-				if err := editor.SetTable([]string{"tools", "terminal"}, map[string]any{"inspection": rows}); err != nil {
+				if err := editor.SetTable(
+					[]string{"tools", "terminal"},
+					map[string]any{"inspection": rows},
+				); err != nil {
 					return err
 				}
 				continue
 			}
-			if err := editor.SetValue(strings.Split(field, "."), values[strings.TrimPrefix(field, "agents.always_on.")]); err != nil {
+			if err := editor.SetValue(
+				strings.Split(field, "."),
+				values[strings.TrimPrefix(field, "agents.always_on.")],
+			); err != nil {
 				return err
 			}
 		}

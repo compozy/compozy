@@ -42,7 +42,10 @@ func (d *Daemon) bindActRuntime(state *bootState, runtime automationRuntime) {
 		return
 	}
 	definitions := d.bootInstanceDefinitions(state, sessions)
-	catalog := agentCatalogDependency(state.agentCatalog, agentSidecarCatalogs{soul: state.soulCatalog, heartbeat: state.heartbeatCatalog})
+	catalog := agentCatalogDependency(
+		state.agentCatalog,
+		agentSidecarCatalogs{soul: state.soulCatalog, heartbeat: state.heartbeatCatalog},
+	)
 	manager.BindActRuntime(&automationActRuntime{
 		Manager: sessions, instances: provider.Instances(), definitions: definitions, policies: catalog,
 		now: d.now, childTTL: state.cfg.Agents.AlwaysOn.ApprovalTimeout,
@@ -56,7 +59,16 @@ func (d *Daemon) bindActRuntime(state *bootState, runtime automationRuntime) {
 			err = manager.SettleActTurn(ctx, identity)
 		}
 		if err != nil {
-			state.logger.ErrorContext(ctx, "automation: settle Act turn", "session_id", identity.SessionID, "turn_id", identity.TurnID, "error", err)
+			state.logger.ErrorContext(
+				ctx,
+				"automation: settle Act turn",
+				"session_id",
+				identity.SessionID,
+				"turn_id",
+				identity.TurnID,
+				"error",
+				err,
+			)
 		}
 	})
 }
@@ -95,7 +107,8 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 	if err != nil {
 		return nil, err
 	}
-	if info == nil || info.ProfileID != job.ProfileID || info.WorkspaceID != job.WorkspaceID || info.AgentName != job.AgentName {
+	if info == nil || info.ProfileID != job.ProfileID || info.WorkspaceID != job.WorkspaceID ||
+		info.AgentName != job.AgentName {
 		return nil, agentinstance.ErrScopeMismatch
 	}
 	return info, nil
@@ -120,7 +133,11 @@ func actChildLimits(job automation.Job, main *session.Info) (*store.CreatorLimit
 	return &store.CreatorLimits{Level: string(level), WorkspaceAccess: grant, PathsMode: store.PermissionInherit}, nil
 }
 
-func (r *automationActRuntime) SelectActSession(ctx context.Context, job automation.Job, runID string) (string, string, error) {
+func (r *automationActRuntime) SelectActSession(
+	ctx context.Context,
+	job automation.Job,
+	runID string,
+) (string, string, error) {
 	main, err := r.target(ctx, job)
 	if err != nil {
 		return "", "", err

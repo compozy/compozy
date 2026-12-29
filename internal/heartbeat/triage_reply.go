@@ -128,7 +128,13 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 		utf8.RuneCountInString(*raw.Body) > TriageBodyMaxRunes {
 		return TriageProposal{}, ErrTriageOutputInvalid
 	}
-	p := TriageProposal{Action: strings.TrimSpace(raw.Action), Title: *raw.Title, Body: *raw.Body, ItemKeys: *raw.ItemKeys, Confidence: raw.Confidence}
+	p := TriageProposal{
+		Action:     strings.TrimSpace(raw.Action),
+		Title:      *raw.Title,
+		Body:       *raw.Body,
+		ItemKeys:   *raw.ItemKeys,
+		Confidence: raw.Confidence,
+	}
 	if utf8.RuneCountInString(p.Action) > TriageBodyMaxRunes || len(p.Confidence) > 32 {
 		return TriageProposal{}, ErrTriageOutputInvalid
 	}

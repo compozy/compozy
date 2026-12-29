@@ -55,7 +55,11 @@ func (b *toolApprovalBridge) approveInspection(
 	return true, nil
 }
 
-func (b *toolApprovalBridge) inspectionInput(ctx context.Context, scope toolspkg.Scope, call *toolspkg.CallRequest) bool {
+func (b *toolApprovalBridge) inspectionInput(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	call *toolspkg.CallRequest,
+) bool {
 	switch call.ToolID {
 	case toolspkg.ToolIDTerminalExec:
 		var input terminalExecInput

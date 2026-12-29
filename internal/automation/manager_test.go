@@ -3075,9 +3075,24 @@ func TestAutomationGrantCeiling(t *testing.T) {
 	t.Run("Should persist only verified operator words and replace authors on executable edits", func(t *testing.T) {
 		t.Parallel()
 		h := newManagerHarness(t)
-		manager := h.newManager(t, compozyconfig.AutomationConfig{Enabled: true, Timezone: DefaultTimezone, MaxConcurrentJobs: DefaultMaxConcurrentJobs, DefaultFireLimit: DefaultFireLimitConfig()})
+		manager := h.newManager(
+			t,
+			compozyconfig.AutomationConfig{
+				Enabled:           true,
+				Timezone:          DefaultTimezone,
+				MaxConcurrentJobs: DefaultMaxConcurrentJobs,
+				DefaultFireLimit:  DefaultFireLimitConfig(),
+			},
+		)
 		operator := workspaceaccess.WithOrigin(h.ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
-		agent := workspaceaccess.WithOrigin(h.ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, Level: "approve-reads", Ceiling: workspaceaccess.Unrestricted})
+		agent := workspaceaccess.WithOrigin(
+			h.ctx,
+			workspaceaccess.Origin{
+				Kind:    workspaceaccess.ActorAgentSession,
+				Level:   "approve-reads",
+				Ceiling: workspaceaccess.Unrestricted,
+			},
+		)
 		job := testJob(AutomationScopeWorkspace, "act-author", h.workspace.ID)
 		job.Enabled = false
 		job.TargetKind, job.DeliveryMode, job.Prompt = TargetKindAgentInstance, DeliveryModeAct, "Email Ana."
@@ -3087,7 +3102,8 @@ func TestAutomationGrantCeiling(t *testing.T) {
 			t.Fatal(err)
 		}
 		stored, err := h.db.GetJob(h.ctx, created.ID)
-		if err != nil || stored.AuthoredBy != "operator" || stored.AuthorLevel != "" || stored.AuthorWordsJSON != `["Email Ana."]` {
+		if err != nil || stored.AuthoredBy != "operator" || stored.AuthorLevel != "" ||
+			stored.AuthorWordsJSON != `["Email Ana."]` {
 			t.Fatalf("operator job: %+v %v", stored, err)
 		}
 		stored.Name = "Renamed"
@@ -3101,7 +3117,9 @@ func TestAutomationGrantCeiling(t *testing.T) {
 			t.Fatal(err)
 		}
 		stored, err = h.db.GetJob(h.ctx, edited.ID)
-		if err != nil || stored.AuthoredBy != "agent" || stored.AuthorLevel != "approve-reads" || stored.AuthorWordsJSON != "[]" || stored.GrantCeiling != workspaceaccess.Unrestricted {
+		if err != nil || stored.AuthoredBy != "agent" || stored.AuthorLevel != "approve-reads" ||
+			stored.AuthorWordsJSON != "[]" ||
+			stored.GrantCeiling != workspaceaccess.Unrestricted {
 			t.Fatalf("agent job: %+v %v", stored, err)
 		}
 		stored.DeliveryMode = "check"

@@ -382,7 +382,11 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		h := newHarness(t)
 		repo := h.registry.Instances()
 		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
-			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}",
+			ProfileID:         store.DefaultProfileID,
+			WorkspaceID:       h.workspaceID,
+			AgentName:         "coder",
+			CreatedByKind:     "human",
+			PermissionCeiling: "{}",
 		}, 10)
 		if err != nil {
 			t.Fatal(err)

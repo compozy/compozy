@@ -1341,11 +1341,17 @@ func TestAgentInstanceLanguage(t *testing.T) {
 			{Kind: "source/calendar", Seen: 2000, Picked: 500, PickRate: 0.25, HeldUntil: &until},
 		}}
 		text := proposalKindsText(result)
-		if !strings.Contains(text, "Taxa de seleção") || !strings.Contains(text, "source/calendar\t2.000\t500\t25,0%\t09/01/2027 08:00:00 +00:00") {
+		if !strings.Contains(text, "Taxa de seleção") ||
+			!strings.Contains(text, "source/calendar\t2.000\t500\t25,0%\t09/01/2027 08:00:00 +00:00") {
 			t.Fatalf("proposal kinds = %q", text)
 		}
 		t.Setenv("COMPOZY_LANG", "en")
-		if text = proposalKindsText(result); !strings.Contains(text, "source/calendar\t2000\t500\t25.0%\t2027-01-09T08:00:00Z") {
+		if text = proposalKindsText(
+			result,
+		); !strings.Contains(
+			text,
+			"source/calendar\t2000\t500\t25.0%\t2027-01-09T08:00:00Z",
+		) {
 			t.Fatalf("proposal kinds = %q", text)
 		}
 	})
@@ -1491,7 +1497,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 					}
 					body = `{"kinds":[{"kind":"source/calendar","seen":4,"picked":1,"pick_rate":0.25,"held_until":"2027-01-09T08:00:00Z"}]}`
 				case "/api/agent-instances/ainst-test/proposal-kinds/source/calendar/release":
-					if r.Method != http.MethodPost || r.URL.EscapedPath() != "/api/agent-instances/ainst-test/proposal-kinds/source%2Fcalendar/release" {
+					if r.Method != http.MethodPost ||
+						r.URL.EscapedPath() != "/api/agent-instances/ainst-test/proposal-kinds/source%2Fcalendar/release" {
 						t.Errorf("release = %s %s", r.Method, r.URL.EscapedPath())
 					}
 					body = `{"kinds":[]}`
@@ -1654,7 +1661,17 @@ func TestAgentInstanceCommands(t *testing.T) {
 			t.Error("release reached the client")
 			return nil, errors.New("unexpected client")
 		}
-		_, _, err := executeRootCommand(t, deps, "agent", "instance", "proposal-kinds", "release", "ainst-test", "source/calendar", "--global")
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"agent",
+			"instance",
+			"proposal-kinds",
+			"release",
+			"ainst-test",
+			"source/calendar",
+			"--global",
+		)
 		if err == nil || !strings.Contains(err.Error(), "proposal_disposition_operator_only") {
 			t.Fatalf("release error = %v", err)
 		}

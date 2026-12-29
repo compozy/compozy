@@ -1914,11 +1914,33 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 	t.Run("Should warn only for an omitted instance delivery mode", func(t *testing.T) {
 		t.Parallel()
 		var created AutomationJobCreateRequest
-		deps := newDefaultProfileTestDeps(t, &stubClient{createAutomationJobFn: func(_ context.Context, req AutomationJobCreateRequest) (JobRecord, error) {
-			created = req
-			return sampleAutomationJobRecord(), nil
-		}})
-		args := []string{"automation", "jobs", "create", "--scope", "global", "--name", "brief", "--agent", "coder", "--target-kind", "agent_instance", "--schedule", "0 8 * * *", "--prompt", "Prepare the report.", "--json"}
+		deps := newDefaultProfileTestDeps(
+			t,
+			&stubClient{
+				createAutomationJobFn: func(_ context.Context, req AutomationJobCreateRequest) (JobRecord, error) {
+					created = req
+					return sampleAutomationJobRecord(), nil
+				},
+			},
+		)
+		args := []string{
+			"automation",
+			"jobs",
+			"create",
+			"--scope",
+			"global",
+			"--name",
+			"brief",
+			"--agent",
+			"coder",
+			"--target-kind",
+			"agent_instance",
+			"--schedule",
+			"0 8 * * *",
+			"--prompt",
+			"Prepare the report.",
+			"--json",
+		}
 		out, stderr, err := executeRootCommand(t, deps, args...)
 		if err != nil || !json.Valid([]byte(out)) || !strings.Contains(stderr, automationpkg.DeliveryModeWarning) {
 			t.Fatalf("omitted mode: %s %s %v", out, stderr, err)

@@ -12,7 +12,10 @@ import (
 
 var errPaceUnavailable = errors.New("proposal history is unavailable")
 
-func (api *AgentInstanceAPI) ProposalKinds(ctx context.Context, id string) (contract.AgentInstanceProposalKindsResponse, error) {
+func (api *AgentInstanceAPI) ProposalKinds(
+	ctx context.Context,
+	id string,
+) (contract.AgentInstanceProposalKindsResponse, error) {
 	var result contract.AgentInstanceProposalKindsResponse
 	repo, ok := api.Store.(agentinstance.ProposalPaceStore)
 	if !ok {
@@ -26,7 +29,10 @@ func (api *AgentInstanceAPI) ProposalKinds(ctx context.Context, id string) (cont
 func (h *BaseHandlers) AgentInstanceProposalKinds(c *gin.Context) {
 	release := c.Request.Method == http.MethodPost
 	if release && hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
-		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: "person_only", Error: "Only the operator can release a proposal kind."})
+		c.JSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can release a proposal kind."},
+		)
 		return
 	}
 	instance, ok := h.instanceTarget(c, "reports")

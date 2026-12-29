@@ -44,7 +44,12 @@ func (d *TriageDispatcher) continueTriage(
 	if err != nil {
 		return "", 0, err
 	}
-	if _, err := d.Manager.SetRuntimeSelection(ctx, child.ID, agent, child.Info().RuntimeSelectionRevision); err != nil {
+	if _, err := d.Manager.SetRuntimeSelection(
+		ctx,
+		child.ID,
+		agent,
+		child.Info().RuntimeSelectionRevision,
+	); err != nil {
 		return "", 0, fmt.Errorf("session: select agent model for triage: %w", err)
 	}
 	prompt := "Continue this check. Return the final result in the original format. Do not escalate again. " +

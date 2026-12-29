@@ -1588,5 +1588,7 @@
     "Reply watch identity": "Identidade da espera por resposta",
     "Revisions after each cursor": "Revisões depois de cada cursor",
     "Start time within the last seven days. The default is one hour ago.": "Hora inicial dentro dos últimos sete dias. O padrão é uma hora atrás.",
-    "Workspace ID or path": "ID ou caminho do projeto"
+    "Workspace ID or path": "ID ou caminho do projeto",
+    "Proposal kind": "Tipo de proposta",
+    "Proposal kinds": "Tipos de proposta"
 }

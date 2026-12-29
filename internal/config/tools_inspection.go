@@ -37,7 +37,8 @@ func (c ToolsTerminalConfig) Validate() error {
 			return ValidationError{Path: path, Message: "Specify an executable name as the first argument."}
 		}
 		for _, arg := range p.Argv {
-			if strings.TrimSpace(arg) == "" || strings.ContainsAny(arg, "\x00\r\n") || (arg != "*" && strings.Contains(arg, "*")) {
+			if strings.TrimSpace(arg) == "" || strings.ContainsAny(arg, "\x00\r\n") ||
+				(arg != "*" && strings.Contains(arg, "*")) {
 				return ValidationError{Path: path, Message: "Use a nonempty argument or a single * for a wildcard."}
 			}
 		}

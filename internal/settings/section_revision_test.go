@@ -727,7 +727,8 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			t.Fatalf("save %+v: %v", saved, err)
 		}
 		live, err := svc.ActiveConfig(ctx)
-		if err != nil || len(live.Tools.Terminal.Inspection) != 1 || strings.Join(live.Tools.Terminal.Inspection[0].Argv, " ") != "git status *" {
+		if err != nil || len(live.Tools.Terminal.Inspection) != 1 ||
+			strings.Join(live.Tools.Terminal.Inspection[0].Argv, " ") != "git status *" {
 			t.Fatalf("active inspection %+v: %v", live.Tools.Terminal, err)
 		}
 		live.Tools.Terminal.Inspection[0].Argv[0] = "changed"
@@ -744,7 +745,12 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 		if _, err := svc.ApplySection(ctx, patch); !errors.Is(err, ErrValidation) {
 			t.Fatalf("invalid pattern: %v", err)
 		}
-		patch.AlwaysOn = &AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{RotationThreshold: new(0.66), CheckInAuditRetention: new(48 * time.Hour)}}
+		patch.AlwaysOn = &AlwaysOnPatch{
+			Config: compozyconfig.AlwaysOnOverlay{
+				RotationThreshold:     new(0.66),
+				CheckInAuditRetention: new(48 * time.Hour),
+			},
+		}
 		updated, err := svc.ApplySection(ctx, patch)
 		if err != nil || !updated.Applied || updated.RestartRequired {
 			t.Fatalf("partial edit %+v: %v", updated, err)
@@ -756,13 +762,17 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			t.Fatalf("saved settings %+v: %v", after.AlwaysOn, err)
 		}
 		patch.ExpectedRevision = updated.Revision
-		patch.AlwaysOn = &AlwaysOnPatch{Inspection: []compozyconfig.InspectionPattern{}, Config: compozyconfig.AlwaysOnOverlay{AutoAcceptPerDay: new(0)}}
+		patch.AlwaysOn = &AlwaysOnPatch{
+			Inspection: []compozyconfig.InspectionPattern{},
+			Config:     compozyconfig.AlwaysOnOverlay{AutoAcceptPerDay: new(0)},
+		}
 		cleared, err := svc.ApplySection(ctx, patch)
 		if err != nil || !cleared.RestartRequired {
 			t.Fatalf("mixed lifecycle %+v: %v", cleared, err)
 		}
 		live, err = svc.ActiveConfig(ctx)
-		if err != nil || len(live.Tools.Terminal.Inspection) != 0 || live.Agents.AlwaysOn.AutoAcceptPerDay != initial.AlwaysOn.Config.AutoAcceptPerDay {
+		if err != nil || len(live.Tools.Terminal.Inspection) != 0 ||
+			live.Agents.AlwaysOn.AutoAcceptPerDay != initial.AlwaysOn.Config.AutoAcceptPerDay {
 			t.Fatalf("mixed active settings %+v: %v", live.Agents.AlwaysOn, err)
 		}
 		stored, err := svc.GetSection(ctx, req)

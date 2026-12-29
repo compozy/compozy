@@ -364,7 +364,14 @@ func (m *Manager) resolveTriageModel(
 		TriageModel: runtimeConfig.Agents.Heartbeat.TriageModels[resolved.Provider],
 	}
 	if selection.Role.Enabled && selection.Role.Model == "" && selection.TriageModel == "" && m.modelCatalog != nil {
-		selection.Catalog = backgroundmodel.ListForAgent(ctx, m.modelCatalog, runtimeConfig, resolved, spec.profileID, spec.workspace.ID)
+		selection.Catalog = backgroundmodel.ListForAgent(
+			ctx,
+			m.modelCatalog,
+			runtimeConfig,
+			resolved,
+			spec.profileID,
+			spec.workspace.ID,
+		)
 	}
 	choice := backgroundmodel.SelectTriage(selection)
 	if choice.Model == resolved.Model && choice.Provider == resolved.Provider && choice.ReasoningEffort == "" {

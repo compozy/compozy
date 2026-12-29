@@ -31,9 +31,15 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 		} {
 			eventMetrics{}.RecordUsage(t.Context(), usage)
 		}
-		requireMetricSeries(t, collector.FlushMetrics(t), telemetry.MetricBackgroundTokens, "{token}", map[string]float64{
-			"role=background": 32, "role=action_review": 10,
-		})
+		requireMetricSeries(
+			t,
+			collector.FlushMetrics(t),
+			telemetry.MetricBackgroundTokens,
+			"{token}",
+			map[string]float64{
+				"role=background": 32, "role=action_review": 10,
+			},
+		)
 	})
 
 	t.Run("Should export tokens per type and only actual or estimated USD cost", func(t *testing.T) {

@@ -115,7 +115,8 @@ func (m *Manager) AdmitActTurn(ctx context.Context, sessionID, runID string) err
 	if err != nil {
 		return err
 	}
-	if !isActRun(run) || run.Status != RunRunning || run.SessionID != sessionID || run.QueueSessionID != sessionID || run.QueueMessageID != "job:"+runID {
+	if !isActRun(run) || run.Status != RunRunning || run.SessionID != sessionID || run.QueueSessionID != sessionID ||
+		run.QueueMessageID != "job:"+runID {
 		return ErrRunReservationConflict
 	}
 	job, err := m.actJob(ctx, run)
@@ -171,7 +172,13 @@ func (m *Manager) endActTurn(ctx context.Context, identity session.PromptRunIden
 	}
 }
 
-func (m *Manager) finishAct(ctx context.Context, run Run, status RunStatus, reason string, details map[string]any) error {
+func (m *Manager) finishAct(
+	ctx context.Context,
+	run Run,
+	status RunStatus,
+	reason string,
+	details map[string]any,
+) error {
 	repo, ok := m.store.(actStore)
 	if !ok {
 		return errors.New("automation: missing Act store")
@@ -202,7 +209,9 @@ func actPrompt(run Run, prompt string) (string, error) {
 		return prompt, nil
 	}
 	return prompt + "\n\nComplete each required read. Count tool calls from 1. Return a JSON object with read_evidence and answer. " +
-		"Each read_evidence entry needs read_id, tool_id, call_seq, resource_ref, summary and complete.\n" + string(raw), nil
+		"Each read_evidence entry needs read_id, tool_id, call_seq, resource_ref, summary and complete.\n" + string(
+		raw,
+	), nil
 }
 
 func verifyActReads(run Run, text string, details map[string]any) error {
@@ -226,7 +235,11 @@ func verifyActReads(run Run, text string, details map[string]any) error {
 	if err := json.Unmarshal([]byte(text), &reply); err != nil {
 		reply.Evidence = nil
 	}
-	out := heartbeat.VerifyRequiredReads(record.Reads, record.Calls, heartbeat.TriageOutcome{ReadAudit: agentinstance.ReadAudit{ReadEvidence: reply.Evidence}})
+	out := heartbeat.VerifyRequiredReads(
+		record.Reads,
+		record.Calls,
+		heartbeat.TriageOutcome{ReadAudit: agentinstance.ReadAudit{ReadEvidence: reply.Evidence}},
+	)
 	details["read_status"] = out.ReadStatus
 	if len(out.UnsatisfiedReads) > 0 {
 		details["unsatisfied_reads"] = out.UnsatisfiedReads

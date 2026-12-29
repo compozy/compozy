@@ -4394,7 +4394,11 @@ func TestPromptCompletionOwnership(t *testing.T) {
 	t.Parallel()
 	t.Run("Should exclude synthetic turns from schedule authorization", func(t *testing.T) {
 		t.Parallel()
-		s := &Session{currentTurnID: "turn", currentTurnSource: TurnSourceUser, currentPromptMessage: "Send the report."}
+		s := &Session{
+			currentTurnID:        "turn",
+			currentTurnSource:    TurnSourceUser,
+			currentPromptMessage: "Send the report.",
+		}
 		if s.CurrentOperatorInstruction() != "Send the report." {
 			t.Fatal("lost operator instruction")
 		}

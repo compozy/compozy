@@ -50,7 +50,8 @@ func (p *CheckInPolicy) denial(ctx context.Context, d Descriptor, input json.Raw
 	if p.Unbound {
 		return ReasonPolicyDenied
 	}
-	if (!p.AllowsApprovedWrites() || strings.HasPrefix(d.ID.String(), "compozy__browser_")) && AccessOf(d) == AccessWrite {
+	if (!p.AllowsApprovedWrites() || strings.HasPrefix(d.ID.String(), "compozy__browser_")) &&
+		AccessOf(d) == AccessWrite {
 		return ReasonCheckInWriteNotAllowed
 	}
 	if p.NoMainSession {

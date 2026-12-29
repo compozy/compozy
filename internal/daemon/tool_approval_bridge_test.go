@@ -943,7 +943,13 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 			if tc.reject {
 				grants.lookupGrant = &toolspkg.ApprovalGrant{Decision: toolspkg.ApprovalGrantReject}
 			}
-			bridge := newToolApprovalBridge(func() sessionPermissionRequester { return requester }, time.Second, nil, grants, nil)
+			bridge := newToolApprovalBridge(
+				func() sessionPermissionRequester { return requester },
+				time.Second,
+				nil,
+				grants,
+				nil,
+			)
 			root := t.TempDir()
 			bridge.inspectExec = func(_ context.Context, request terminalpkg.ExecRequest) bool {
 				request.Cwd = root
@@ -958,7 +964,12 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 			}
 			if (len(requester.requests) != 0) != tc.ask || call.ApprovalGranted == tc.reject ||
 				(call.ApprovalLabel == terminalpkg.ApprovalInspection) != (!tc.ask && !tc.reject) {
-				t.Fatalf("questions = %d, granted = %v, label = %q", len(requester.requests), call.ApprovalGranted, call.ApprovalLabel)
+				t.Fatalf(
+					"questions = %d, granted = %v, label = %q",
+					len(requester.requests),
+					call.ApprovalGranted,
+					call.ApprovalLabel,
+				)
 			}
 		})
 	}

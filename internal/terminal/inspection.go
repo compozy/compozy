@@ -26,7 +26,9 @@ func ClassifyInspection(command, cwd string, roots []string, extra [][]string) (
 	for len(pending) > 0 {
 		stmt := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if stmt.Semicolon.IsValid() || stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Disown || len(stmt.Comments) > 0 || !inspectionRedirects(stmt.Redirs) {
+		if stmt.Semicolon.IsValid() || stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Disown ||
+			len(stmt.Comments) > 0 ||
+			!inspectionRedirects(stmt.Redirs) {
 			return false, "inspection_syntax"
 		}
 		switch expr := stmt.Cmd.(type) {
@@ -60,7 +62,8 @@ func ClassifyInspection(command, cwd string, roots []string, extra [][]string) (
 
 func inspectionRedirects(redirs []*syntax.Redirect) bool {
 	for _, r := range redirs {
-		if r.N == nil || r.N.Value != "2" || !(r.Op == syntax.DplOut && r.Word.Lit() == "1" || r.Op == syntax.RdrOut && r.Word.Lit() == "/dev/null") {
+		if r.N == nil || r.N.Value != "2" ||
+			!(r.Op == syntax.DplOut && r.Word.Lit() == "1" || r.Op == syntax.RdrOut && r.Word.Lit() == "/dev/null") {
 			return false
 		}
 	}
@@ -140,7 +143,8 @@ func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][
 
 func inspectionPath(arg, cwd string, roots []string) bool {
 	slash := filepath.ToSlash(arg)
-	if arg == "" || strings.TrimSpace(arg) != arg || strings.HasPrefix(arg, "~") || strings.ContainsAny(slash, "\x00\\") {
+	if arg == "" || strings.TrimSpace(arg) != arg || strings.HasPrefix(arg, "~") ||
+		strings.ContainsAny(slash, "\x00\\") {
 		return false
 	}
 	// Only leading parents start from the canonical cwd. A link before a parent can change its destination.
@@ -151,10 +155,18 @@ func inspectionPath(arg, cwd string, roots []string) bool {
 	if slices.Contains(parts, "..") {
 		return false
 	}
-	if _, suffix, found := strings.Cut(strings.TrimPrefix(arg, filepath.VolumeName(arg)), ":"); found && (fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {
+	if _, suffix, found := strings.Cut(
+		strings.TrimPrefix(arg, filepath.VolumeName(arg)),
+		":",
+	); found &&
+		(fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {
 		return false
 	}
-	if _, suffix, found := strings.Cut(arg, "="); found && (fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {
+	if _, suffix, found := strings.Cut(
+		arg,
+		"=",
+	); found &&
+		(fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {
 		return false
 	}
 	target := arg
@@ -219,7 +231,21 @@ func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 }
 
 func inspectionInstallDir(path string) bool {
-	dirs := []string{"/usr/bin", "/bin", "/usr/local/bin", "/usr/local/Cellar", "/opt/homebrew/bin", "/opt/homebrew/Cellar", "/opt/local/bin", "/usr/local/go/bin", "/usr/lib/git-core", "/usr/local/opt", "/opt/homebrew/opt", "/opt/hostedtoolcache/go", "/opt/hostedtoolcache/node"}
+	dirs := []string{
+		"/usr/bin",
+		"/bin",
+		"/usr/local/bin",
+		"/usr/local/Cellar",
+		"/opt/homebrew/bin",
+		"/opt/homebrew/Cellar",
+		"/opt/local/bin",
+		"/usr/local/go/bin",
+		"/usr/lib/git-core",
+		"/usr/local/opt",
+		"/opt/homebrew/opt",
+		"/opt/hostedtoolcache/go",
+		"/opt/hostedtoolcache/node",
+	}
 	if runtime.GOOS == "windows" {
 		dirs = []string{os.Getenv("ProgramFiles"), filepath.Join(os.Getenv("SystemRoot"), "System32")}
 	}

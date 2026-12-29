@@ -749,7 +749,12 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 			}
 			return response.Body.Bytes()
 		}
-		refused := request(http.MethodPost, "/triggers", `{"scope":"global","name":"incoming","agent_name":"coder","target_kind":"agent_instance","event":"webhook","delivery_mode":"act"}`, http.StatusUnprocessableEntity)
+		refused := request(
+			http.MethodPost,
+			"/triggers",
+			`{"scope":"global","name":"incoming","agent_name":"coder","target_kind":"agent_instance","event":"webhook","delivery_mode":"act"}`,
+			http.StatusUnprocessableEntity,
+		)
 		if !strings.Contains(string(refused), "act_mode_requires_schedule") {
 			t.Fatalf("trigger error: %s", refused)
 		}
@@ -768,13 +773,26 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 		)
 		legacy := call(toolspkg.ToolIDAutomationJobsCreate, definition)
 		var resultJob contract.JobResponse
-		if err := json.Unmarshal(legacy.Structured, &resultJob); err != nil || resultJob.Job.Warning != automationpkg.DeliveryModeWarning || resultJob.Job.DeliveryMode != "check" {
+		if err := json.Unmarshal(
+			legacy.Structured,
+			&resultJob,
+		); err != nil || resultJob.Job.Warning != automationpkg.DeliveryModeWarning ||
+			resultJob.Job.DeliveryMode != "check" {
 			t.Fatalf("legacy job: %s %v", legacy.Structured, err)
 		}
 		jobID := nativeAutomationResultResourceID(t, legacy, "job")
-		act := request(http.MethodPatch, "/jobs/"+jobID, `{"delivery_mode":"act","prompt":"Prepare the report."}`, http.StatusOK)
+		act := request(
+			http.MethodPatch,
+			"/jobs/"+jobID,
+			`{"delivery_mode":"act","prompt":"Prepare the report."}`,
+			http.StatusOK,
+		)
 		var acting contract.JobResponse
-		if err := json.Unmarshal(act, &acting); err != nil || acting.Job.DeliveryMode != "act" || acting.Job.AuthoredBy != "operator" || strings.Contains(string(act), "author_words_json") {
+		if err := json.Unmarshal(
+			act,
+			&acting,
+		); err != nil || acting.Job.DeliveryMode != "act" || acting.Job.AuthoredBy != "operator" ||
+			strings.Contains(string(act), "author_words_json") {
 			t.Fatalf("Act job: %s %v", act, err)
 		}
 		if stored, err := manager.GetJob(

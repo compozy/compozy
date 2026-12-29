@@ -61,38 +61,48 @@ func TestBackgroundRoleTransportParity(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
 
-	t.Run("Should expose the same review and background settings and role errors over HTTP and UDS", func(t *testing.T) {
-		t.Parallel()
-		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
-			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
-				cfg.Roles.ActionReview.Model = "review-model"
-				cfg.Roles.Background.Enabled = false
-			}},
-		})
-		clients, err := harness.TransportClients()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, tc := range []struct {
-			path     string
-			status   int
-			fragment string
-		}{
-			{"/api/settings/roles", http.StatusOK, `"model":"review-model"`},
-			{"/api/roles/action_review", http.StatusOK, `"model":"review-model"`},
-			{"/api/roles/background", http.StatusOK, `"enabled":false`},
-			{"/api/roles/not-a-role", http.StatusNotFound, string(compozycontract.CodeRoleUnknown)},
-		} {
-			httpResp := mustHTTPRequest(t, clients.HTTPClient, http.MethodGet, harness.HTTPURL(tc.path), nil, nil)
-			httpBody := readAndCloseHTTPBody(t, httpResp)
-			udsResp := mustHTTPRequest(t, clients.UDSClient, http.MethodGet, harness.UDSURL(tc.path), nil, nil)
-			udsBody := readAndCloseHTTPBody(t, udsResp)
-			if httpResp.StatusCode != tc.status || udsResp.StatusCode != tc.status ||
-				!reflect.DeepEqual(httpBody, udsBody) || !strings.Contains(string(httpBody), tc.fragment) {
-				t.Fatalf("%s HTTP %d %s, UDS %d %s", tc.path, httpResp.StatusCode, httpBody, udsResp.StatusCode, udsBody)
+	t.Run(
+		"Should expose the same review and background settings and role errors over HTTP and UDS",
+		func(t *testing.T) {
+			t.Parallel()
+			harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+				ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+					cfg.Roles.ActionReview.Model = "review-model"
+					cfg.Roles.Background.Enabled = false
+				}},
+			})
+			clients, err := harness.TransportClients()
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-	})
+			for _, tc := range []struct {
+				path     string
+				status   int
+				fragment string
+			}{
+				{"/api/settings/roles", http.StatusOK, `"model":"review-model"`},
+				{"/api/roles/action_review", http.StatusOK, `"model":"review-model"`},
+				{"/api/roles/background", http.StatusOK, `"enabled":false`},
+				{"/api/roles/not-a-role", http.StatusNotFound, string(compozycontract.CodeRoleUnknown)},
+			} {
+				httpResp := mustHTTPRequest(t, clients.HTTPClient, http.MethodGet, harness.HTTPURL(tc.path), nil, nil)
+				httpBody := readAndCloseHTTPBody(t, httpResp)
+				udsResp := mustHTTPRequest(t, clients.UDSClient, http.MethodGet, harness.UDSURL(tc.path), nil, nil)
+				udsBody := readAndCloseHTTPBody(t, udsResp)
+				if httpResp.StatusCode != tc.status || udsResp.StatusCode != tc.status ||
+					!reflect.DeepEqual(httpBody, udsBody) || !strings.Contains(string(httpBody), tc.fragment) {
+					t.Fatalf(
+						"%s HTTP %d %s, UDS %d %s",
+						tc.path,
+						httpResp.StatusCode,
+						httpBody,
+						udsResp.StatusCode,
+						udsBody,
+					)
+				}
+			}
+		},
+	)
 }
 
 func TestHTTPTransportApprovalFlowUsesSharedRuntimeHarness(t *testing.T) {

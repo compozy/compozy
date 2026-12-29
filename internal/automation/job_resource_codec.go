@@ -20,7 +20,11 @@ func (c jobResourceCodec) Encode(job Job) ([]byte, error) {
 	return c.KindCodec.Encode(storedJob{Job: job, Words: job.AuthorWordsJSON})
 }
 
-func (c jobResourceCodec) DecodeAndValidate(ctx context.Context, scope resources.ResourceScope, raw []byte) (Job, error) {
+func (c jobResourceCodec) DecodeAndValidate(
+	ctx context.Context,
+	scope resources.ResourceScope,
+	raw []byte,
+) (Job, error) {
 	record, err := c.KindCodec.DecodeAndValidate(ctx, scope, raw)
 	return record.Job, err
 }

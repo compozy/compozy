@@ -939,7 +939,8 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		again, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
-		if err != nil || again.ID != entry.ID || entry.HumanIngress || entry.OriginClass != store.SessionInputOriginClassSynthetic {
+		if err != nil || again.ID != entry.ID || entry.HumanIngress ||
+			entry.OriginClass != store.SessionInputOriginClassSynthetic {
 			t.Fatalf("queued Act retry = %+v, error = %v", again, err)
 		}
 		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
@@ -1070,7 +1071,8 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		row, err := db.GetSessionInputQueueEntry(t.Context(), sess.ID, entry.ID)
-		if err != nil || row.Status != store.SessionInputQueueStatusFailed || !strings.Contains(row.FailureSummary, "paused") {
+		if err != nil || row.Status != store.SessionInputQueueStatusFailed ||
+			!strings.Contains(row.FailureSummary, "paused") {
 			t.Fatalf("denied entry = %+v, error = %v", row, err)
 		}
 		h.driver.mu.Lock()

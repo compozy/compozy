@@ -177,7 +177,10 @@ func (n *daemonNativeTools) limitCreatedAgent(
 		if info == nil || compozyconfig.PermissionMode(info.EffectivePermissions).Rank() < 0 {
 			return errors.New("daemon: creator permissions are unavailable")
 		}
-		if level := compozyconfig.PermissionMode(info.EffectivePermissions); ceiling == "" || level.Rank() < ceiling.Rank() {
+		if level := compozyconfig.PermissionMode(
+			info.EffectivePermissions,
+		); ceiling == "" ||
+			level.Rank() < ceiling.Rank() {
 			ceiling = level
 		}
 	}

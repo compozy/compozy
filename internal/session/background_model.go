@@ -50,7 +50,12 @@ func (m *Manager) RunBackgroundModel(
 	if err != nil {
 		return nil, terminal, err
 	}
-	spec := &sessionStartSpec{sessionID: id, agentName: agent.Name, provider: agent.Provider, startAction: launch.SpawnRole}
+	spec := &sessionStartSpec{
+		sessionID:   id,
+		agentName:   agent.Name,
+		provider:    agent.Provider,
+		startAction: launch.SpawnRole,
+	}
 	spec.workspace.ID = launch.WorkspaceID
 	proc, err := m.startAgentProcess(ctx, spec, opts)
 	if proc != nil {
@@ -71,7 +76,11 @@ func (m *Manager) RunBackgroundModel(
 	return collectBackgroundOutput(ctx, events, turn)
 }
 
-func (m *Manager) backgroundStartOpts(ctx context.Context, child *Session, agent config.ResolvedAgent) (acp.StartOpts, error) {
+func (m *Manager) backgroundStartOpts(
+	ctx context.Context,
+	child *Session,
+	agent config.ResolvedAgent,
+) (acp.StartOpts, error) {
 	provider := cmp.Or(agent.RuntimeProvider, agent.Provider)
 	transport, err := m.resolveCatalogTransportModel(ctx, provider, RuntimeSelection{
 		Provider: agent.Provider, Model: agent.Model, ReasoningEffort: agent.ReasoningEffort,
@@ -109,7 +118,11 @@ func (m *Manager) backgroundStartOpts(ctx context.Context, child *Session, agent
 	return m.finalizeProviderProbeEnvForStart(child, agent, opts), nil
 }
 
-func collectBackgroundOutput(ctx context.Context, events <-chan acp.AgentEvent, turnID string) ([]byte, acp.AgentEvent, error) {
+func collectBackgroundOutput(
+	ctx context.Context,
+	events <-chan acp.AgentEvent,
+	turnID string,
+) ([]byte, acp.AgentEvent, error) {
 	var output bytes.Buffer
 	var failure error
 	for {

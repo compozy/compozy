@@ -1703,7 +1703,12 @@ func TestInstanceProposalPicks(t *testing.T) {
 				NextWakeAt: now.Add(time.Hour), MaxConcurrent: 2,
 			}
 			if mode == "check" || mode == "report_always" {
-				job := automationJobForTest(automation.AutomationScopeWorkspace, "picks", workspace, automation.JobSourceDynamic)
+				job := automationJobForTest(
+					automation.AutomationScopeWorkspace,
+					"picks",
+					workspace,
+					automation.JobSourceDynamic,
+				)
 				job.TargetKind, job.AgentName, job.DeliveryMode = automation.TargetKindAgentInstance, instance.AgentName, mode
 				job, err = db.CreateJob(t.Context(), job)
 				if err != nil {

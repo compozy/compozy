@@ -2200,8 +2200,14 @@ func TestCheckInActions(t *testing.T) {
 			t.Fatalf("got=%+v err=%v", got, err)
 		}
 		mixed := `{"proposals":[{"title":"Title","body":"Body","item_keys":["task:1"],"action":"report"},{"title":"Draft","body":"Task blocked","item_keys":["task:2"],"action":"draft"}]}`
-		outcome := TriageReplyOutcome(mixed, CheckDigest{Items: []DigestItem{{Key: "task:1"}, {Key: "task:2"}}}, 2, ActionDecl{ID: "draft"})
-		if outcome.Report == nil || !strings.Contains(string(outcome.Report.Payload), "check_in_action_unknown") || !strings.Contains(outcome.Detail, "verification_required") {
+		outcome := TriageReplyOutcome(
+			mixed,
+			CheckDigest{Items: []DigestItem{{Key: "task:1"}, {Key: "task:2"}}},
+			2,
+			ActionDecl{ID: "draft"},
+		)
+		if outcome.Report == nil || !strings.Contains(string(outcome.Report.Payload), "check_in_action_unknown") ||
+			!strings.Contains(outcome.Detail, "verification_required") {
 			t.Fatalf("unknown action outcome=%+v", outcome)
 		}
 		for _, id := range []string{"report", "other", ""} {
@@ -2785,7 +2791,9 @@ func TestTriageProposalEvidence(t *testing.T) {
 			if err := json.Unmarshal(out.Report.Payload, &payload); err != nil {
 				t.Fatal(err)
 			}
-			if len(payload.Proposals) != 1 || payload.Proposals[0].Fact != tc.fact || payload.Proposals[0].Kind != tc.kind || payload.Proposals[0].NextStep != "act" {
+			if len(payload.Proposals) != 1 || payload.Proposals[0].Fact != tc.fact ||
+				payload.Proposals[0].Kind != tc.kind ||
+				payload.Proposals[0].NextStep != "act" {
 				t.Fatalf("published proposals=%+v", payload.Proposals)
 			}
 		})
@@ -2793,12 +2801,17 @@ func TestTriageProposalEvidence(t *testing.T) {
 	t.Run("Should retain a failed login without a model proposal", func(t *testing.T) {
 		t.Parallel()
 		var d CheckDigest
-		batch := PollBatch{Sources: []PolledSource{{Ref: SourceDecl{ID: "mail"}, Err: source.Failure("source_login_expired", "Expired"), FailureStreak: 1}}}
+		batch := PollBatch{
+			Sources: []PolledSource{
+				{Ref: SourceDecl{ID: "mail"}, Err: source.Failure("source_login_expired", "Expired"), FailureStreak: 1},
+			},
+		}
 		if err := AppendSourceDigest(&d, batch, 3); err != nil {
 			t.Fatal(err)
 		}
 		report := d.sourceFailureReport()
-		if len(d.Items) != 1 || report == nil || report.Kind != "failure" || !strings.Contains(string(report.Payload), "source_login_expired") {
+		if len(d.Items) != 1 || report == nil || report.Kind != "failure" ||
+			!strings.Contains(string(report.Payload), "source_login_expired") {
 			t.Fatalf("digest=%+v failure=%+v", d, report)
 		}
 	})
@@ -2806,7 +2819,8 @@ func TestTriageProposalEvidence(t *testing.T) {
 		t.Parallel()
 		out := ReviewTriageReply(valid, digest, 1, actions, nil)
 		out = VerifyRequiredReads([]RequiredReadSpec{{ID: "mail", Tool: "mcp__mail__get"}}, nil, out)
-		if out.Report == nil || out.Report.Kind != "failure" || !strings.Contains(out.Detail, "Draft a reply") || !strings.Contains(out.Detail, ReasonIncompleteRead) {
+		if out.Report == nil || out.Report.Kind != "failure" || !strings.Contains(out.Detail, "Draft a reply") ||
+			!strings.Contains(out.Detail, ReasonIncompleteRead) {
 			t.Fatalf("read audit=%+v", out)
 		}
 	})

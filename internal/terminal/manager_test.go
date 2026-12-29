@@ -7328,10 +7328,33 @@ func TestInspectionCatalog(t *testing.T) {
 	t.Run("Should accept each read shape and reject unknown flags", func(t *testing.T) {
 		t.Parallel()
 		commands := []string{
-			"ls -lah", "pwd", "cat -n README.md", "head -n 20", "tail -10", "wc -l", "stat README.md", "file README.md", "which git",
-			"tree -L 2", "rg -n needle src", "grep -ri needle src", "find . -type f -name *.go", "jq -r .name package.json", "sort -u", "uniq -c", "cut -d , -f 1",
-			"git status --short", "git diff --cached", "git log --oneline -n 3", "git show HEAD", "git branch --list", "git rev-parse --show-toplevel", "git blame README.md", "git ls-files --cached",
-			"git --version", "node --version",
+			"ls -lah",
+			"pwd",
+			"cat -n README.md",
+			"head -n 20",
+			"tail -10",
+			"wc -l",
+			"stat README.md",
+			"file README.md",
+			"which git",
+			"tree -L 2",
+			"rg -n needle src",
+			"grep -ri needle src",
+			"find . -type f -name *.go",
+			"jq -r .name package.json",
+			"sort -u",
+			"uniq -c",
+			"cut -d , -f 1",
+			"git status --short",
+			"git diff --cached",
+			"git log --oneline -n 3",
+			"git show HEAD",
+			"git branch --list",
+			"git rev-parse --show-toplevel",
+			"git blame README.md",
+			"git ls-files --cached",
+			"git --version",
+			"node --version",
 		}
 		for _, noun := range []string{"pr", "issue", "run"} {
 			for _, verb := range []string{"view", "list", "status"} {
@@ -7380,7 +7403,13 @@ func TestInspectionCatalog(t *testing.T) {
 				t.Errorf("unexpected verdict for %q: %v, %s", command, ok, reason)
 			}
 		}
-		if ok, reason := ClassifyInspection("rm -rf /", root, roots, [][]string{{"rm", "-rf", "*"}}); ok || reason != commandReasonIrreversible {
+		if ok, reason := ClassifyInspection(
+			"rm -rf /",
+			root,
+			roots,
+			[][]string{{"rm", "-rf", "*"}},
+		); ok ||
+			reason != commandReasonIrreversible {
 			t.Fatalf("irreversible verdict = %v, %s", ok, reason)
 		}
 		if ok, _ := ClassifyInspection("ls", t.TempDir(), roots, nil); ok {
@@ -7445,7 +7474,13 @@ func TestInspectionCatalog(t *testing.T) {
 			if err := os.Symlink(path, filepath.Join(root, name)); err != nil {
 				t.Fatal(err)
 			}
-			if ok, reason := ClassifyInspection("cat "+name, root, []string{root}, nil); ok || reason != "inspection_path" {
+			if ok, reason := ClassifyInspection(
+				"cat "+name,
+				root,
+				[]string{root},
+				nil,
+			); ok ||
+				reason != "inspection_path" {
 				t.Errorf("symlink %s = %v, %s", name, ok, reason)
 			}
 		}
@@ -7462,23 +7497,46 @@ func TestInspectionCatalog(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "config"), []byte("[include]\npath = settings\n"), 0o600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "config"),
+			[]byte("[include]\npath = settings\n"),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, setting := range []string{"[diff]\nexternal", "[core]\nfsmonitor", "[filter \"x\"]\nprocess", "[diff \"x\"]\ncommand", "[diff \"x\"]\ntextconv"} {
 			if err := os.WriteFile(filepath.Join(dir, "settings"), []byte(setting+" = run\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if ok, reason := ClassifyInspection("git diff", root, []string{root}, nil); ok || reason != "inspection_git_config" {
+			if ok, reason := ClassifyInspection(
+				"git diff",
+				root,
+				[]string{root},
+				nil,
+			); ok ||
+				reason != "inspection_git_config" {
 				t.Errorf("Git setting %q = %v, %s", setting, ok, reason)
 			}
 		}
 	})
 	t.Run("Should pin Git and remove launch overrides", func(t *testing.T) {
 		t.Parallel()
-		spec := ProcSpec{Argv: []string{"git", "status"}, Cwd: t.TempDir(), Env: map[string]string{"PATH": ".", "GIT_EXTERNAL_DIFF": "run", "GIT_CONFIG_PARAMETERS": "run", "RIPGREP_CONFIG_PATH": "run", "GIT_CONFIG_COUNT": "55"}}
+		spec := ProcSpec{
+			Argv: []string{"git", "status"},
+			Cwd:  t.TempDir(),
+			Env: map[string]string{
+				"PATH":                  ".",
+				"GIT_EXTERNAL_DIFF":     "run",
+				"GIT_CONFIG_PARAMETERS": "run",
+				"RIPGREP_CONFIG_PATH":   "run",
+				"GIT_CONFIG_COUNT":      "55",
+			},
+		}
 		ApplyInspectionEnvironment(&spec)
-		if !filepath.IsAbs(spec.Argv[0]) || spec.Env["PATH"] != os.Getenv("PATH") || spec.Env["GIT_CONFIG_COUNT"] != "4" || spec.Env["GIT_CONFIG_VALUE_0"] != "false" || spec.Env["GIT_CONFIG_VALUE_1"] != os.DevNull {
+		if !filepath.IsAbs(spec.Argv[0]) || spec.Env["PATH"] != os.Getenv("PATH") ||
+			spec.Env["GIT_CONFIG_COUNT"] != "4" ||
+			spec.Env["GIT_CONFIG_VALUE_0"] != "false" ||
+			spec.Env["GIT_CONFIG_VALUE_1"] != os.DevNull {
 			t.Fatal("inspection did not pin Git and its configuration")
 		}
 		for _, key := range []string{"GIT_EXTERNAL_DIFF", "GIT_CONFIG_PARAMETERS", "RIPGREP_CONFIG_PATH"} {
@@ -7496,7 +7554,13 @@ func TestInspectionExecutable(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
-		if ok, reason := ClassifyInspection("git status", root, []string{root}, nil); ok || reason != "inspection_executable" {
+		if ok, reason := ClassifyInspection(
+			"git status",
+			root,
+			[]string{root},
+			nil,
+		); ok ||
+			reason != "inspection_executable" {
 			t.Fatalf("workspace git = %v, %s", ok, reason)
 		}
 	})

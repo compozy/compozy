@@ -96,7 +96,10 @@ func deadlineProposal(keys []string) bool {
 }
 
 // SuppressProposalNotification preserves the durable event when all proposals are on hold.
-func (api *AgentInstanceAPI) SuppressProposalNotification(ctx context.Context, report agentinstance.Report) (bool, error) {
+func (api *AgentInstanceAPI) SuppressProposalNotification(
+	ctx context.Context,
+	report agentinstance.Report,
+) (bool, error) {
 	if report.Kind != agentinstance.ReportKindProposal || strings.HasPrefix(report.SourceKey, "skill_review:") {
 		return false, nil
 	}

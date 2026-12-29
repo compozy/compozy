@@ -57,7 +57,10 @@ func actQueueInput(ctx context.Context, q *sqlcgen.Queries, runID string) (store
 }
 
 func (g *SessionRepo) EnqueueAutomationActInput(
-	ctx context.Context, runID, interruptedTurn string, previous *store.SessionInputQueueEntry, req store.SessionInputQueueInsert,
+	ctx context.Context,
+	runID, interruptedTurn string,
+	previous *store.SessionInputQueueEntry,
+	req store.SessionInputQueueInsert,
 ) (store.SessionInputQueueEntry, error) {
 	var entry store.SessionInputQueueEntry
 	if err := g.checkReady(ctx, "enqueue Act turn"); err != nil {
@@ -90,7 +93,8 @@ func (g *SessionRepo) EnqueueAutomationActInput(
 			return nil
 		}
 		// The session event lookup cannot run under the global writer. Fence its result against the exact entry.
-		if previous == nil || previous.ID != current.ID || previous.TurnID != current.TurnID || previous.Status != current.Status {
+		if previous == nil || previous.ID != current.ID || previous.TurnID != current.TurnID ||
+			previous.Status != current.Status {
 			return errors.New("store: synthetic receipt changed during recovery")
 		}
 		entry, err = replaceSyntheticReceiptInput(ctx, exec, &current, req)

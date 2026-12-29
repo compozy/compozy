@@ -92,10 +92,17 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			if call.Permissions != compozyconfig.PermissionModeDenyAll || !call.InputOnly || len(call.MCPServers) != 0 ||
 				call.SystemPrompt != "" || call.ResumeSessionID != "" ||
 				call.ProfileID != store.DefaultProfileID || call.Command != "account-driver" ||
-				call.PreferredModel != "model" || h.driver.promptCalls[i].Message != "only this prompt" {
+				call.PreferredModel != "model" ||
+				h.driver.promptCalls[i].Message != "only this prompt" {
 				t.Fatal("background launch lost isolation or account identity")
 			}
-			if _, err := call.ToolGateway.Intercept(t.Context(), acp.ToolExecutionRequest{}); !errors.Is(err, acp.ErrPermissionDenied) {
+			if _, err := call.ToolGateway.Intercept(
+				t.Context(),
+				acp.ToolExecutionRequest{},
+			); !errors.Is(
+				err,
+				acp.ErrPermissionDenied,
+			) {
 				t.Fatalf("tool error = %v", err)
 			}
 			for _, dir := range []string{call.Cwd, filepath.Join(h.homePaths.SessionsDir, call.CompozySessionID)} {

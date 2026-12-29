@@ -53,7 +53,16 @@ func (r *RuntimeRegistry) dispatch(
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := r.recordActCall(finishCtx, scope, audit, callErr); err != nil {
-			slog.ErrorContext(finishCtx, "automation: record Act tool call", "session_id", scope.SessionID, "tool_id", req.ToolID, "error", err)
+			slog.ErrorContext(
+				finishCtx,
+				"automation: record Act tool call",
+				"session_id",
+				scope.SessionID,
+				"tool_id",
+				req.ToolID,
+				"error",
+				err,
+			)
 		}
 		if err := audit.finish(finishCtx, callErr); err != nil {
 			callErr = err

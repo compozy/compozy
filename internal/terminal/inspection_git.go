@@ -33,11 +33,19 @@ func inspectionGitConfig(path, cwd string) bool {
 	}
 	for key := range strings.SplitSeq(strings.ToLower(keys.buf.String()), "\x00") {
 		switch key {
-		case "core.fsmonitor", "diff.external", "core.sshcommand", "core.worktree", "gpg.program", "log.showsignature", "core.pager":
+		case "core.fsmonitor",
+			"diff.external",
+			"core.sshcommand",
+			"core.worktree",
+			"gpg.program",
+			"log.showsignature",
+			"core.pager":
 			return false
 		}
 		section, _, _ := strings.Cut(key, ".")
-		if section == "pager" || section == "filter" && (strings.HasSuffix(key, ".process") || strings.HasSuffix(key, ".clean") || strings.HasSuffix(key, ".smudge")) ||
+		if section == "pager" ||
+			section == "filter" &&
+				(strings.HasSuffix(key, ".process") || strings.HasSuffix(key, ".clean") || strings.HasSuffix(key, ".smudge")) ||
 			section == "diff" && (strings.HasSuffix(key, ".command") || strings.HasSuffix(key, ".textconv")) {
 			return false
 		}
@@ -112,7 +120,28 @@ func inspectionOverride(name string) bool {
 		}
 	}
 	switch key {
-	case "PATH", "HOME", "XDG_CONFIG_HOME", "USERPROFILE", "PAGER", "GH_PAGER", "GH_CONFIG_DIR", "RIPGREP_CONFIG_PATH", "GREP_OPTIONS", "MAGIC", "BASH_ENV", "ENV", "SHELLOPTS", "NODE_OPTIONS", "MAKEFLAGS", "MAKEFILES", "PYTHONPATH", "PYTHONHOME", "PERL5OPT", "RUBYOPT", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS":
+	case "PATH",
+		"HOME",
+		"XDG_CONFIG_HOME",
+		"USERPROFILE",
+		"PAGER",
+		"GH_PAGER",
+		"GH_CONFIG_DIR",
+		"RIPGREP_CONFIG_PATH",
+		"GREP_OPTIONS",
+		"MAGIC",
+		"BASH_ENV",
+		"ENV",
+		"SHELLOPTS",
+		"NODE_OPTIONS",
+		"MAKEFLAGS",
+		"MAKEFILES",
+		"PYTHONPATH",
+		"PYTHONHOME",
+		"PERL5OPT",
+		"RUBYOPT",
+		"JAVA_TOOL_OPTIONS",
+		"JDK_JAVA_OPTIONS":
 		return true
 	}
 	return false

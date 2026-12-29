@@ -185,7 +185,14 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 							t.Fatalf("write decision %+v: %v", decision, err)
 						}
 						if tc.write == "done" {
-							if err := repo.FinishToolCall(ctx, occ, decision.Seq, "ok", "", time.Millisecond); err != nil {
+							if err := repo.FinishToolCall(
+								ctx,
+								occ,
+								decision.Seq,
+								"ok",
+								"",
+								time.Millisecond,
+							); err != nil {
 								t.Fatal(err)
 							}
 						}

@@ -13,12 +13,20 @@ import (
 
 var _ agentinstance.ProposalPaceStore = (*InstanceRepo)(nil)
 
-func proposalKinds(ctx context.Context, q *sqlcgen.Queries, id string, now time.Time) ([]agentinstance.ProposalKind, error) {
+func proposalKinds(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+	now time.Time,
+) ([]agentinstance.ProposalKind, error) {
 	kinds, err := q.ListProposalKinds(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	history, err := q.ListProposalOutcomes(ctx, sqlcgen.ListProposalOutcomesParams{InstanceID: id, At: now.Add(-14 * 24 * time.Hour).UnixMicro()})
+	history, err := q.ListProposalOutcomes(
+		ctx,
+		sqlcgen.ListProposalOutcomesParams{InstanceID: id, At: now.Add(-14 * 24 * time.Hour).UnixMicro()},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +63,13 @@ func (r *InstanceRepo) ProposalKinds(ctx context.Context, id string) ([]agentins
 	return proposalKinds(ctx, r.readQueries, id, r.now())
 }
 
-func savePace(ctx context.Context, q *sqlcgen.Queries, id string, kind agentinstance.ProposalKind, now time.Time) error {
+func savePace(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+	kind agentinstance.ProposalKind,
+	now time.Time,
+) error {
 	params := sqlcgen.SaveProposalKindParams{InstanceID: id, Kind: kind.Kind, UpdatedAt: now.UnixMicro()}
 	if kind.HeldUntil != nil {
 		params.HeldUntil = sql.NullInt64{Int64: kind.HeldUntil.UnixMicro(), Valid: true}
@@ -70,21 +84,26 @@ func (r *InstanceRepo) ReleaseProposalKind(ctx context.Context, id, kind string)
 	if err := r.checkReady(ctx, "release proposal kind"); err != nil {
 		return err
 	}
-	_, err := executeWriteQueryResult(ctx, r.repoBase, "release proposal kind", func(ctx context.Context, q *sqlcgen.Queries) (struct{}, error) {
-		now := r.now()
-		kinds, err := proposalKinds(ctx, q, id, now)
-		if err != nil {
-			return struct{}{}, err
-		}
-		for _, k := range kinds {
-			if k.Kind == kind {
-				k.HeldUntil = nil
-				k.ReleasedAt = &now
-				return struct{}{}, savePace(ctx, q, id, k, now)
+	_, err := executeWriteQueryResult(
+		ctx,
+		r.repoBase,
+		"release proposal kind",
+		func(ctx context.Context, q *sqlcgen.Queries) (struct{}, error) {
+			now := r.now()
+			kinds, err := proposalKinds(ctx, q, id, now)
+			if err != nil {
+				return struct{}{}, err
 			}
-		}
-		return struct{}{}, agentinstance.ErrReportNotFound
-	})
+			for _, k := range kinds {
+				if k.Kind == kind {
+					k.HeldUntil = nil
+					k.ReleasedAt = &now
+					return struct{}{}, savePace(ctx, q, id, k, now)
+				}
+			}
+			return struct{}{}, agentinstance.ErrReportNotFound
+		},
+	)
 	return err
 }
 
@@ -92,30 +111,47 @@ func (r *InstanceRepo) SeeProposals(ctx context.Context, id string, items []agen
 	if err := r.checkReady(ctx, "record visible proposals"); err != nil {
 		return err
 	}
-	_, err := executeWriteQueryResult(ctx, r.repoBase, "record visible proposals", func(ctx context.Context, q *sqlcgen.Queries) (struct{}, error) {
-		now := r.now()
-		for _, item := range items {
-			key := sqlcgen.GetProposalDispositionParams{InstanceID: id, ReportID: item.ReportID, ProposalIndex: int64(item.ProposalIndex)}
-			proposal, current, err := proposalForMutation(ctx, q, key, nil)
-			if errors.Is(err, agentinstance.ErrAlreadyPicked) || errors.Is(err, agentinstance.ErrReportNotFound) || errors.Is(err, agentinstance.ErrNotDispositionTracked) {
-				continue
+	_, err := executeWriteQueryResult(
+		ctx,
+		r.repoBase,
+		"record visible proposals",
+		func(ctx context.Context, q *sqlcgen.Queries) (struct{}, error) {
+			now := r.now()
+			for _, item := range items {
+				key := sqlcgen.GetProposalDispositionParams{
+					InstanceID:    id,
+					ReportID:      item.ReportID,
+					ProposalIndex: int64(item.ProposalIndex),
+				}
+				proposal, current, err := proposalForMutation(ctx, q, key, nil)
+				if errors.Is(err, agentinstance.ErrAlreadyPicked) || errors.Is(err, agentinstance.ErrReportNotFound) ||
+					errors.Is(err, agentinstance.ErrNotDispositionTracked) {
+					continue
+				}
+				if err != nil {
+					return struct{}{}, err
+				}
+				if current.State == "dismissed" {
+					continue
+				}
+				if err := recordProposalOutcome(ctx, q, key, proposal, "seen", now); err != nil {
+					return struct{}{}, err
+				}
 			}
-			if err != nil {
-				return struct{}{}, err
-			}
-			if current.State == "dismissed" {
-				continue
-			}
-			if err := recordProposalOutcome(ctx, q, key, proposal, "seen", now); err != nil {
-				return struct{}{}, err
-			}
-		}
-		return struct{}{}, nil
-	})
+			return struct{}{}, nil
+		},
+	)
 	return err
 }
 
-func recordProposalOutcome(ctx context.Context, q *sqlcgen.Queries, key sqlcgen.GetProposalDispositionParams, p agentinstance.ProposalPayload, outcome string, now time.Time) error {
+func recordProposalOutcome(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	key sqlcgen.GetProposalDispositionParams,
+	p agentinstance.ProposalPayload,
+	outcome string,
+	now time.Time,
+) error {
 	kind := p.Kind
 	if kind == "" {
 		kind = agentinstance.ProposalSourceKind(p.ItemKeys)
@@ -124,12 +160,20 @@ func recordProposalOutcome(ctx context.Context, q *sqlcgen.Queries, key sqlcgen.
 		return nil
 	}
 	err := q.RecordProposalOutcome(ctx, sqlcgen.RecordProposalOutcomeParams{
-		InstanceID: key.InstanceID, ReportID: key.ReportID, ProposalIndex: key.ProposalIndex, Kind: kind, Outcome: outcome, At: now.UnixMicro(),
+		InstanceID:    key.InstanceID,
+		ReportID:      key.ReportID,
+		ProposalIndex: key.ProposalIndex,
+		Kind:          kind,
+		Outcome:       outcome,
+		At:            now.UnixMicro(),
 	})
 	if err != nil || outcome == "seen" {
 		return err
 	}
-	if err := q.PruneProposalOutcomes(ctx, sqlcgen.PruneProposalOutcomesParams{InstanceID: key.InstanceID, At: now.Add(-30 * 24 * time.Hour).UnixMicro()}); err != nil {
+	if err := q.PruneProposalOutcomes(
+		ctx,
+		sqlcgen.PruneProposalOutcomesParams{InstanceID: key.InstanceID, At: now.Add(-30 * 24 * time.Hour).UnixMicro()},
+	); err != nil {
 		return err
 	}
 	kinds, err := proposalKinds(ctx, q, key.InstanceID, now)

@@ -94,7 +94,12 @@ func (d CheckDigest) sourceFailureReport() *agentinstance.ReportInput {
 	if len(d.failedSources) == 0 {
 		return nil
 	}
-	payload, err := json.Marshal(map[string]string{"reason": "source_failed", "detail": "Could not read " + strings.Join(d.failedSources, ", ") + "."})
+	payload, err := json.Marshal(
+		map[string]string{
+			"reason": "source_failed",
+			"detail": "Could not read " + strings.Join(d.failedSources, ", ") + ".",
+		},
+	)
 	if err != nil {
 		return failedTriage("triage_failed").Report
 	}

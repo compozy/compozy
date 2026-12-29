@@ -3039,7 +3039,14 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 	t.Run("Should preserve inspection changes across HTTP and UDS", func(t *testing.T) {
 		const path = "/api/settings/always-on"
 		var initial compozycontract.SettingsAlwaysOnResponse
-		if err := runtimeHarness.HTTPJSON(ctx, http.MethodGet, path, nil, &initial); err != nil || initial.Revision == "" {
+		if err := runtimeHarness.HTTPJSON(
+			ctx,
+			http.MethodGet,
+			path,
+			nil,
+			&initial,
+		); err != nil ||
+			initial.Revision == "" {
 			t.Fatalf("initial settings %+v: %v", initial, err)
 		}
 		patterns := []compozycontract.SettingsInspectionPattern{{Argv: []string{"fixture-read", "status"}}}
@@ -3047,19 +3054,47 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 			ExpectedRevision: initial.Revision, Config: compozycontract.SettingsAlwaysOnPatch{Inspection: &patterns},
 		}
 		var applied compozycontract.SettingsApplyResponse
-		if err := runtimeHarness.UDSJSON(ctx, http.MethodPatch, path, patch, &applied); err != nil || !applied.Applied || applied.RestartRequired {
+		if err := runtimeHarness.UDSJSON(
+			ctx,
+			http.MethodPatch,
+			path,
+			patch,
+			&applied,
+		); err != nil || !applied.Applied ||
+			applied.RestartRequired {
 			t.Fatalf("UDS inspection update %+v: %v", applied, err)
 		}
 		var current compozycontract.SettingsAlwaysOnResponse
-		if err := runtimeHarness.HTTPJSON(ctx, http.MethodGet, path, nil, &current); err != nil || current.Revision != applied.Revision || !reflect.DeepEqual(current.Config.Inspection, patterns) {
+		if err := runtimeHarness.HTTPJSON(
+			ctx,
+			http.MethodGet,
+			path,
+			nil,
+			&current,
+		); err != nil || current.Revision != applied.Revision ||
+			!reflect.DeepEqual(current.Config.Inspection, patterns) {
 			t.Fatalf("HTTP inspection read %+v: %v", current, err)
 		}
 		patch.ExpectedRevision = current.Revision
 		patch.Config.Inspection = &initial.Config.Inspection
-		if err := runtimeHarness.HTTPJSON(ctx, http.MethodPatch, path, patch, &applied); err != nil || !applied.Applied {
+		if err := runtimeHarness.HTTPJSON(
+			ctx,
+			http.MethodPatch,
+			path,
+			patch,
+			&applied,
+		); err != nil ||
+			!applied.Applied {
 			t.Fatalf("HTTP inspection update %+v: %v", applied, err)
 		}
-		if err := runtimeHarness.UDSJSON(ctx, http.MethodGet, path, nil, &current); err != nil || current.Revision != applied.Revision || !reflect.DeepEqual(current.Config.Inspection, initial.Config.Inspection) {
+		if err := runtimeHarness.UDSJSON(
+			ctx,
+			http.MethodGet,
+			path,
+			nil,
+			&current,
+		); err != nil || current.Revision != applied.Revision ||
+			!reflect.DeepEqual(current.Config.Inspection, initial.Config.Inspection) {
 			t.Fatalf("UDS inspection read %+v: %v", current, err)
 		}
 	})

@@ -36,8 +36,14 @@ func pickProposals(data []byte, actions []agentinstance.ActionSnapshot) ([]agent
 	out := make([]agentinstance.ProposalPayload, 0, len(payload.Proposals))
 	for _, raw := range payload.Proposals {
 		p := agentinstance.ProposalPayload{
-			Title: raw.Title, Body: raw.Body, ItemKeys: raw.ItemKeys,
-			Kind: raw.Kind, Fact: raw.Fact, Confidence: raw.Confidence, NextStep: raw.NextStep, ActionText: raw.ActionText,
+			Title:      raw.Title,
+			Body:       raw.Body,
+			ItemKeys:   raw.ItemKeys,
+			Kind:       raw.Kind,
+			Fact:       raw.Fact,
+			Confidence: raw.Confidence,
+			NextStep:   raw.NextStep,
+			ActionText: raw.ActionText,
 		}
 		for _, action := range actions {
 			if action.ID == raw.Action {

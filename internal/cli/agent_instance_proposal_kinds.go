@@ -56,7 +56,10 @@ func newAgentInstanceProposalKindsCommand(deps commandDeps) *cobra.Command {
 			kind := ""
 			if command == release {
 				if agentIdentityEnvironmentPresent(deps) {
-					return proposalInputError(agentinstance.ErrDispositionOperatorOnly, commandLabel(cmd, "only the operator can change a proposal"))
+					return proposalInputError(
+						agentinstance.ErrDispositionOperatorOnly,
+						commandLabel(cmd, "only the operator can change a proposal"),
+					)
 				}
 				kind = strings.TrimSpace(args[1])
 				if kind == "" || kind == "." || kind == ".." {

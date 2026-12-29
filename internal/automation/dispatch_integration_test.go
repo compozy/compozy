@@ -292,12 +292,17 @@ func (r *actTestRuntime) SelectActSession(context.Context, Job, string) (string,
 	return "child", "main", nil
 }
 func (r *actTestRuntime) AdmitAct(context.Context, Job, Run) error { return r.admission }
-func (r *actTestRuntime) EnqueueAutomationAct(ctx context.Context, id, runID, prompt string) (store.SessionInputQueueEntry, error) {
+
+func (r *actTestRuntime) EnqueueAutomationAct(
+	ctx context.Context,
+	id, runID, prompt string,
+) (store.SessionInputQueueEntry, error) {
 	r.deliveries++
 	if prompt == "" {
 		return store.SessionInputQueueEntry{}, errors.New("missing instruction")
 	}
-	_, err := r.db.DB().ExecContext(ctx, `UPDATE automation_runs SET queue_session_id=?, queue_message_id=?, turn_id='turn'
+	_, err := r.db.DB().
+		ExecContext(ctx, `UPDATE automation_runs SET queue_session_id=?, queue_message_id=?, turn_id='turn'
         WHERE id=? AND status='running' AND queue_message_id IS NULL`, id, "job:"+runID, runID)
 	r.state = "queued"
 	return store.SessionInputQueueEntry{SessionID: id, MessageID: "job:" + runID, TurnID: "turn"}, err
@@ -365,7 +370,8 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			current, err := manager.GetRun(ctx, run.ID)
-			if err != nil || runtime.deliveries != 1 || current.QueueMessageID != "job:"+run.ID || current.SessionID != "child" ||
+			if err != nil || runtime.deliveries != 1 || current.QueueMessageID != "job:"+run.ID ||
+				current.SessionID != "child" ||
 				current.Metadata["act_prompt"] != nil {
 				t.Fatalf("receipt=%+v, deliveries=%d err=%v", current, runtime.deliveries, err)
 			}
@@ -384,7 +390,10 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 						t.Fatal(err)
 					}
 					runtime.result.Outcome = store.ReplyOutcomeCompleted
-					if err := manager.SettleActTurn(ctx, session.PromptRunIdentity{SessionID: "child", TurnID: "operator"}); err != nil {
+					if err := manager.SettleActTurn(
+						ctx,
+						session.PromptRunIdentity{SessionID: "child", TurnID: "operator"},
+					); err != nil {
 						t.Fatal(err)
 					}
 					if runtime.stops != 0 {
@@ -393,11 +402,17 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 				}
 			}
 			for range 2 {
-				if err := manager.SettleActTurn(ctx, session.PromptRunIdentity{SessionID: "child", TurnID: "turn"}); err != nil {
+				if err := manager.SettleActTurn(
+					ctx,
+					session.PromptRunIdentity{SessionID: "child", TurnID: "turn"},
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
-			runs, err := manager.ListRuns(ctx, RunQuery{JobID: job.ID, ReadScope: store.ReadScope{ProfileID: job.ProfileID}})
+			runs, err := manager.ListRuns(
+				ctx,
+				RunQuery{JobID: job.ID, ReadScope: store.ReadScope{ProfileID: job.ProfileID}},
+			)
 			if err != nil || len(runs) != 1 || runs[0].EndedAt == nil || runtime.stops != 1 {
 				t.Fatalf("runs=%+v stops=%d err=%v", runs, runtime.stops, err)
 			}

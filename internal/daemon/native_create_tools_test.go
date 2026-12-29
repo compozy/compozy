@@ -111,7 +111,12 @@ func TestNativeAgentCreate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := n.limitCreatedAgent(t.Context(), scope, &req.Agent); err != nil || req.Agent.Permissions != "approve-edits" {
+			if err := n.limitCreatedAgent(
+				t.Context(),
+				scope,
+				&req.Agent,
+			); err != nil ||
+				req.Agent.Permissions != "approve-edits" {
 				t.Fatalf("requested %q, result %q, error %v", requested, req.Agent.Permissions, err)
 			}
 		}

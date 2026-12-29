@@ -73,7 +73,8 @@ func ListForAgent(
 	ctx context.Context, catalog Catalog, cfg *config.Config, agent config.ResolvedAgent, profileID, workspaceID string,
 ) []modelcatalog.Model {
 	provider, err := cfg.ResolveProvider(agent.Provider)
-	if err != nil || len(agent.SessionEnv) != 0 || strings.TrimSpace(provider.Command) != strings.TrimSpace(agent.Command) {
+	if err != nil || len(agent.SessionEnv) != 0 ||
+		strings.TrimSpace(provider.Command) != strings.TrimSpace(agent.Command) {
 		return nil
 	}
 	return List(ctx, catalog, agent.Provider, profileID, workspaceID)

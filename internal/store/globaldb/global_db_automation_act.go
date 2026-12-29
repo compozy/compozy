@@ -33,8 +33,11 @@ func (g *AutomationRepo) StartAct(ctx context.Context, run automation.Run) error
 	n, err := executeWriteQueryResult(ctx, g.repoBase, "globaldb.StartAutomationAct",
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 			return q.StartAutomationAct(ctx, sqlcgen.StartAutomationActParams{
-				ID: run.ID, SessionID: nullableAutomationString(run.SessionID), JobID: nullableAutomationString(run.JobID),
-				ProfileID: nullableAutomationString(run.ProfileID), MetadataJson: raw,
+				ID:           run.ID,
+				SessionID:    nullableAutomationString(run.SessionID),
+				JobID:        nullableAutomationString(run.JobID),
+				ProfileID:    nullableAutomationString(run.ProfileID),
+				MetadataJson: raw,
 			})
 		})
 	if err == nil && n == 0 {
@@ -56,7 +59,11 @@ func (g *AutomationRepo) ActByTurn(ctx context.Context, sessionID, turnID string
 	return g.GetRun(ctx, id)
 }
 
-func (g *AutomationRepo) AppendActCall(ctx context.Context, run automation.Run, call agentinstance.CheckInToolCall) error {
+func (g *AutomationRepo) AppendActCall(
+	ctx context.Context,
+	run automation.Run,
+	call agentinstance.CheckInToolCall,
+) error {
 	data, err := json.Marshal(call)
 	if err != nil {
 		return err
@@ -78,8 +85,12 @@ func (g *AutomationRepo) FinishAct(ctx context.Context, run automation.Run, deta
 	n, err := executeWriteQueryResult(ctx, g.repoBase, "globaldb.FinishAutomationAct",
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 			return q.FinishAutomationAct(ctx, sqlcgen.FinishAutomationActParams{
-				ID: run.ID, ExpectedTurn: run.TurnID, Status: string(run.Status), Error: nullableAutomationString(run.Error),
-				EndedAt: nullableAutomationString(store.FormatTimestamp(*run.EndedAt)), Details: raw,
+				ID:           run.ID,
+				ExpectedTurn: run.TurnID,
+				Status:       string(run.Status),
+				Error:        nullableAutomationString(run.Error),
+				EndedAt:      nullableAutomationString(store.FormatTimestamp(*run.EndedAt)),
+				Details:      raw,
 			})
 		})
 	return n == 1, err

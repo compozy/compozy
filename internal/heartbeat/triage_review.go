@@ -75,7 +75,10 @@ func ReviewTriageReply(reply string, digest CheckDigest, limit int, actions []Ac
 	out := TriageOutcome{Result: string(WakeResultQuiet), Reason: string(WakeReasonQuiet)}
 	if len(review.valid) > 0 {
 		if len(review.valid) > limit {
-			if slices.ContainsFunc(digest.Items, func(i DigestItem) bool { return i.Source != nil && i.Source.Kind == itemSourceKind }) {
+			if slices.ContainsFunc(
+				digest.Items,
+				func(i DigestItem) bool { return i.Source != nil && i.Source.Kind == itemSourceKind },
+			) {
 				review.valid = foldSourceProposals(review.valid, limit, digest)
 				last := &review.valid[limit-1]
 				last.Kind = ProposalKind(*last, actions)
@@ -153,7 +156,10 @@ func (r *proposalReview) consider(p TriageProposal, repaired bool) {
 		return
 	}
 	if repaired {
-		index := slices.IndexFunc(r.pending, func(initial TriageProposal) bool { return slices.Equal(initial.ItemKeys, p.ItemKeys) })
+		index := slices.IndexFunc(
+			r.pending,
+			func(initial TriageProposal) bool { return slices.Equal(initial.ItemKeys, p.ItemKeys) },
+		)
 		if index < 0 {
 			r.drop(p, "unrequested_repair")
 			return
@@ -167,5 +173,11 @@ func (r *proposalReview) drop(p TriageProposal, reason string) {
 	if len(r.history) >= 20 {
 		return
 	}
-	r.history = append(r.history, reason+" — "+diagnostics.RedactAndBound(strings.Join(strings.Fields(p.Title+" "+p.Body), " "), TriageTitleMaxRunes+TriageBodyMaxRunes+1))
+	r.history = append(
+		r.history,
+		reason+" — "+diagnostics.RedactAndBound(
+			strings.Join(strings.Fields(p.Title+" "+p.Body), " "),
+			TriageTitleMaxRunes+TriageBodyMaxRunes+1,
+		),
+	)
 }

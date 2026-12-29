@@ -3852,7 +3852,15 @@ func TestHostAPIHandlerAutomationInstanceSettings(t *testing.T) {
 		t.Parallel()
 		env := newHostAPITestEnv(t)
 		grantWrites(env)
-		params := map[string]any{"name": "legacy", "scope": "workspace", "workspace_id": env.workspace.RootDir, "target_kind": "agent_instance", "agent_name": "coder", "prompt": "Prepare the report.", "schedule": map[string]any{"mode": "every", "interval": "5m"}}
+		params := map[string]any{
+			"name":         "legacy",
+			"scope":        "workspace",
+			"workspace_id": env.workspace.RootDir,
+			"target_kind":  "agent_instance",
+			"agent_name":   "coder",
+			"prompt":       "Prepare the report.",
+			"schedule":     map[string]any{"mode": "every", "interval": "5m"},
+		}
 		legacy, err := env.call(t, extName, "automation/jobs/create", params)
 		if err != nil {
 			t.Fatal(err)

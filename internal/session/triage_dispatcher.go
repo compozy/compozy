@@ -458,12 +458,18 @@ func (d *TriageDispatcher) checkInGuidance(ctx context.Context, target *heartbea
 	if len(actions) > 0 {
 		example, err := json.Marshal(struct {
 			Proposals []heartbeat.TriageProposal `json:"proposals"`
-		}{Proposals: []heartbeat.TriageProposal{{
-			Action: actions[0].ID, Kind: actions[0].ID, Fact: "The task is blocked.", NextStep: "act", Confidence: "high",
-			Title:    "Review blocked task",
-			Body:     "The task is blocked and needs attention.",
-			ItemKeys: []string{"task:example:blocked"},
-		}}})
+		}{Proposals: []heartbeat.TriageProposal{
+			{
+				Action:     actions[0].ID,
+				Kind:       actions[0].ID,
+				Fact:       "The task is blocked.",
+				NextStep:   "act",
+				Confidence: "high",
+				Title:      "Review blocked task",
+				Body:       "The task is blocked and needs attention.",
+				ItemKeys:   []string{"task:example:blocked"},
+			},
+		}})
 		if err != nil {
 			return "", err
 		}

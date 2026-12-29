@@ -767,5 +767,9 @@
     "Find a reply watch by request ID": "Encontrar uma espera por resposta pelo ID da solicitação",
     "List message deliveries without message text": "Listar entregas de mensagens sem o texto",
     "Read the agent protocol and the current nonce": "Ler o protocolo de agentes e o nonce atual",
-    "Wait up to 25 seconds for reply revisions": "Aguardar revisões da resposta por até 25 segundos"
+    "Wait up to 25 seconds for reply revisions": "Aguardar revisões da resposta por até 25 segundos",
+    "End the hold on a proposal kind": "Retomar um tipo de proposta",
+    "List pick rates and active holds for each proposal kind": "Listar a taxa de seleção e as pausas ativas por tipo de proposta",
+    "Read the always-on settings": "Consultar as configurações dos agentes sempre ativos",
+    "Update the always-on settings": "Atualizar as configurações dos agentes sempre ativos"
 }

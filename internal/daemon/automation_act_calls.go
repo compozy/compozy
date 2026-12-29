@@ -57,8 +57,14 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 			return err
 		}
 		call := agentinstance.CheckInToolCall{
-			ToolID: string(descriptor.ID), Backend: string(descriptor.Backend.Kind), MCPServer: descriptor.Backend.MCPServer,
-			Access: string(tools.AccessOf(descriptor)), Outcome: outcome, Decision: "allowed",
+			ToolID: string(
+				descriptor.ID,
+			),
+			Backend:        string(descriptor.Backend.Kind),
+			MCPServer:      descriptor.Backend.MCPServer,
+			Access:         string(tools.AccessOf(descriptor)),
+			Outcome:        outcome,
+			Decision:       "allowed",
 			MatchedReadIDs: tools.MatchRequiredReads(descriptor, input, reads),
 		}
 		if approval != "" {
