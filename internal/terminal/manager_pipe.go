@@ -39,7 +39,7 @@ func (m *Service) OpenPipe(ctx context.Context, request PipeRequest) (Handle, er
 	}
 	defer releaseMove()
 	request.Title = SanitizeTitle(request.Title)
-	cwd, workspaceID, _, err := m.resolveOpenWorkspace(
+	cwd, workspaceID, _, _, err := m.resolveOpenWorkspace(
 		ctx, request.WS, "", request.Cwd, request.Actor.ProfileID, &request.Actor, request.AllowedRoots...,
 	)
 	if err != nil {

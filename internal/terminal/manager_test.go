@@ -7387,6 +7387,54 @@ func TestInspectionCatalog(t *testing.T) {
 			t.Fatal("accepted cwd outside the workspace")
 		}
 	})
+	t.Run("Should inspect siblings only within the active workspace or worktree", func(t *testing.T) {
+		t.Parallel()
+		project, additional, worktree := t.TempDir(), t.TempDir(), t.TempDir()
+		for _, root := range []string{project, worktree} {
+			if err := os.MkdirAll(filepath.Join(root, "src", "nested"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		manager, _, _ := newTestManager(t, DefaultSettings(),
+			WithWorkspaceResolver(&staticWorkspaceResolver{workspace: workspacepkg.ResolvedWorkspace{
+				ID: "workspace-a", RootDir: project, AdditionalDirs: []string{additional},
+			}}),
+			WithExecutionRootResolver(func(_ context.Context, _ string, actor Actor) (string, error) {
+				if actor.SessionID == "bound" {
+					return worktree, nil
+				}
+				return "", nil
+			}),
+		)
+		request := ExecRequest{
+			Actor: testAgentActor(), WS: "workspace-a", Command: "cat", Cwd: filepath.Join("src", "nested"),
+		}
+		for _, tc := range []struct {
+			path           string
+			project, bound bool
+		}{
+			{"../sibling", true, true},
+			{"../../README.md", true, true},
+			{"../../../outside", false, false},
+			{"../../.ssh/id_ed25519", false, false},
+			{"../link/../outside", false, false},
+			{filepath.Join(project, "notes"), true, false},
+			{filepath.Join(additional, "notes"), true, false},
+			{filepath.Join(worktree, "notes"), false, true},
+		} {
+			request.Args = []string{tc.path}
+			for sessionID, want := range map[string]bool{"project": tc.project, "bound": tc.bound} {
+				request.Actor.SessionID = sessionID
+				if got := manager.InspectExec(t.Context(), request); got != want {
+					t.Errorf("InspectExec(%s, %q) = %v, want %v", sessionID, tc.path, got, want)
+				}
+			}
+		}
+		request.Command, request.Args = "rm", []string{"-rf", "/"}
+		if manager.InspectExec(t.Context(), request) {
+			t.Fatal("inspection accepted an irreversible command")
+		}
+	})
 	t.Run("Should reject symlinks to sensitive files and other roots", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()

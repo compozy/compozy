@@ -38,7 +38,7 @@ func (n *daemonNativeTools) terminalExec(
 	req.WorkspaceID = workspaceID
 	execution := input.execRequest()
 	execution.WS, execution.Actor = workspaceID, actor
-	classification := terminalpkg.ClassifyExec(execution, nil)
+	classification := terminalpkg.ClassifyExec(execution, nil, nil)
 	approval, err := n.authorizeNativeTerminalExec(ctx, scope, req, classification)
 	if err != nil {
 		return toolspkg.ToolResult{}, err

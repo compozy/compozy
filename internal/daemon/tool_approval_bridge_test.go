@@ -947,7 +947,7 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 			root := t.TempDir()
 			bridge.inspectExec = func(_ context.Context, request terminalpkg.ExecRequest) bool {
 				request.Cwd = root
-				return terminalpkg.ClassifyExec(request, &terminalpkg.Settings{}).Reason == terminalpkg.ApprovalInspection
+				return terminalpkg.ClassifyExec(request, []string{root}, nil).Reason == terminalpkg.ApprovalInspection
 			}
 			scope := toolspkg.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}
 			call := toolApprovalTestCall(tc.id, scope.WorkspaceID)
@@ -1825,7 +1825,7 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 				bridge.inspectExec = func(_ context.Context, request terminalpkg.ExecRequest) bool {
 					request.Cwd = root
 					return request.WS == "workspace-a" && request.Actor.RunID == "run-a" &&
-						terminalpkg.ClassifyExec(request, &terminalpkg.Settings{}).Reason == terminalpkg.ApprovalInspection
+						terminalpkg.ClassifyExec(request, []string{root}, nil).Reason == terminalpkg.ApprovalInspection
 				}
 			}
 			registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, deps,

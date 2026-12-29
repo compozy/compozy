@@ -9,15 +9,15 @@ import (
 const ApprovalInspection = "inspection"
 
 // ClassifyExec preserves the irreversible command policy before the inspection catalog.
-// Only the terminal service supplies settings after it resolves the workspace.
-func ClassifyExec(request ExecRequest, settings *Settings) CommandClassification {
+// Only the terminal service supplies roots after it resolves the workspace.
+func ClassifyExec(request ExecRequest, roots []string, patterns [][]string) CommandClassification {
 	argv := append([]string{strings.TrimSpace(request.Command)}, request.Args...)
 	classification := ClassifyArgv(argv, nil)
-	if classification.Reason != commandReasonApprovalRequired || settings == nil || request.Cwd == "" ||
+	if classification.Reason != commandReasonApprovalRequired || len(roots) == 0 || request.Cwd == "" ||
 		len(request.Env) != 0 || len(request.Credentials) != 0 {
 		return classification
 	}
-	if ok, _ := ClassifyInspectionArgv(argv, request.Cwd, []string{request.Cwd}, settings.Inspection); ok {
+	if ok, _ := ClassifyInspectionArgv(argv, request.Cwd, roots, patterns); ok {
 		classification.Verdict = CommandVerdictAllowlisted
 		classification.Reason = ApprovalInspection
 	}
@@ -29,16 +29,19 @@ func (m *Service) InspectExec(ctx context.Context, request ExecRequest) bool {
 	if m == nil || m.workspaces == nil || request.Actor.Kind != ActorKindAgent {
 		return false
 	}
-	cwd, err := m.CredentialCwd(ctx, request.WS, request.Worktree, request.Cwd, request.Actor)
+	cwd, workspaceID, roots, release, err := m.resolveOpenWorkspace(
+		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor,
+	)
 	if err != nil {
 		return false
 	}
-	settings, err := m.settings(ctx, request.WS, request.Actor.ProfileID)
+	defer releaseWorktreeNow(release)
+	settings, err := m.settings(ctx, workspaceID, request.Actor.ProfileID)
 	if err != nil {
 		return false
 	}
 	request.Cwd = cwd
-	return ClassifyExec(request, &settings).Reason == ApprovalInspection
+	return ClassifyExec(request, roots, settings.Inspection).Reason == ApprovalInspection
 }
 
 func terminalApprovalLabel(value string) string {

@@ -140,7 +140,15 @@ func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][
 
 func inspectionPath(arg, cwd string, roots []string) bool {
 	slash := filepath.ToSlash(arg)
-	if arg == "" || strings.TrimSpace(arg) != arg || strings.HasPrefix(arg, "~") || strings.ContainsAny(slash, "\x00\\") || slices.Contains(strings.Split(slash, "/"), "..") {
+	if arg == "" || strings.TrimSpace(arg) != arg || strings.HasPrefix(arg, "~") || strings.ContainsAny(slash, "\x00\\") {
+		return false
+	}
+	// Only leading parents start from the canonical cwd. A link before a parent can change its destination.
+	parts := strings.Split(slash, "/")
+	for len(parts) > 0 && (parts[0] == ".." || parts[0] == ".") {
+		parts = parts[1:]
+	}
+	if slices.Contains(parts, "..") {
 		return false
 	}
 	if _, suffix, found := strings.Cut(strings.TrimPrefix(arg, filepath.VolumeName(arg)), ":"); found && (fileutil.Sensitive(suffix) || strings.HasPrefix(suffix, "/")) {

@@ -62,7 +62,7 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err := m.commandPace.wait(ctx, request.Actor); err != nil {
 		return nil, err
 	}
-	cwd, workspaceID, releaseWorktree, err := m.resolveOpenWorkspace(
+	cwd, workspaceID, roots, releaseWorktree, err := m.resolveOpenWorkspace(
 		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor,
 	)
 	if err != nil {
@@ -86,7 +86,7 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err != nil {
 		return nil, err
 	}
-	request, err = m.authorizeExec(ctx, request, settings)
+	request, err = m.authorizeExec(ctx, request, roots, settings.Inspection)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +186,13 @@ func (m *Service) startExecLifecycle(run *execRun, request ExecRequest, argv []s
 	run.item.start()
 }
 
-func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, settings Settings) (ExecRequest, error) {
+func (m *Service) authorizeExec(
+	ctx context.Context, request ExecRequest, roots []string, patterns [][]string,
+) (ExecRequest, error) {
 	if !request.Actor.IsAgent() {
 		return request, nil
 	}
-	classification := ClassifyExec(request, &settings)
+	classification := ClassifyExec(request, roots, patterns)
 	if classification.Verdict == CommandVerdictDenied {
 		return ExecRequest{}, fmt.Errorf(
 			"terminal command is blocked by the irreversible-operation policy: %w",

@@ -24,7 +24,7 @@ func (m *Service) Open(ctx context.Context, request OpenRequest) (Handle, error)
 		return nil, err
 	}
 	defer releaseMove()
-	cwd, workspaceID, releaseWorktree, err := m.resolveOpenWorkspace(
+	cwd, workspaceID, _, releaseWorktree, err := m.resolveOpenWorkspace(
 		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor,
 	)
 	if err != nil {

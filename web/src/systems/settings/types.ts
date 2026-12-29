@@ -38,7 +38,7 @@ export type SettingsHooksExtensionsInstalled = NonNullable<
 // projection (listRoles). All derived from generated operations — never hand-rolled.
 export type SettingsRolesSection = OperationResponse<"getSettingsRoles", 200>;
 export type SettingsRolesConfig = SettingsRolesSection["config"];
-export type RoleName = keyof SettingsRolesConfig;
+export type RoleName = Extract<keyof SettingsRolesConfig, "auto_title">;
 export type RoleFallbackEntry = SettingsRolesConfig[RoleName]["fallback_chain"][number];
 
 export type RolesStatusResponse = OperationResponse<"listRoles", 200>;

@@ -198,7 +198,7 @@ func terminalApprovalPromptPolicy(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
-	classification := terminalpkg.ClassifyExec(input.execRequest(), nil)
+	classification := terminalpkg.ClassifyExec(input.execRequest(), nil, nil)
 	if classification.Verdict == terminalpkg.CommandVerdictDenied {
 		return toolApprovalPromptPolicy{}, nativeCommandToolError(
 			toolspkg.ErrorCodeDenied,
