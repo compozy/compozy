@@ -193,8 +193,9 @@ compozy agent instance show assistant --workspace site --json
 Each monthly update replaces both agent limits. Omit a monthly limit or set it to zero to remove it.
 Set daily limits in a separate command. Use `off` to remove a daily limit.
 
-Model calls for delivery checks, follow-ups, memory and check-in triage count toward daily and monthly limits and can pause the agent sooner.
+Model calls for delivery checks, follow-ups, memory, check-in triage and Auto-review count toward daily and monthly limits and can pause the agent sooner.
 Set `roles.background.enabled = false` to disable the first three and `agents.heartbeat.enabled = false` to disable check-ins.
+With `roles.action_review.enabled = false`, actions that need review wait for your decision.
 
 The computer totals usage for each calendar month in local time. A warning appears once at 80% of a limit.
 At 100%, new autonomous turns wait. Active turns finish and can exceed the limit.

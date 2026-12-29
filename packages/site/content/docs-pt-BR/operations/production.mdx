@@ -177,8 +177,10 @@ compozy agent instance show assistant --workspace site --json
 Cada alteração mensal substitui os dois limites do agente. Omitir um limite mensal ou usar zero remove esse limite.
 Configure os limites diários em outro comando. Para remover um limite diário, use `off`.
 
-Chamadas ao modelo para verificar entregas, extrair follow-ups, atualizar a memória e triar check-ins contam nos limites diário e mensal e podem antecipar a pausa.
+Chamadas ao modelo para verificações de entrega, follow-ups, memória, triagem de check-ins e Revisão automática contam nos limites diário e mensal.
+Essas chamadas podem antecipar a pausa do agente.
 Use `roles.background.enabled = false` para desativar as três primeiras funções e `agents.heartbeat.enabled = false` para desativar os check-ins.
+Com `roles.action_review.enabled = false`, as ações que precisam de revisão aguardam sua decisão.
 
 O computador soma o consumo do mês no horário local. Um alerta aparece uma vez ao atingir 80% do limite.
 Ao atingir 100%, novos turnos autônomos aguardam. Os turnos em andamento terminam e podem exceder o limite.
