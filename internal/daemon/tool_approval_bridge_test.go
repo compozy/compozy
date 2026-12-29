@@ -1678,6 +1678,7 @@ func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 							ProfileID:         "profile-a",
 							WorkspaceID:       "workspace-a",
 							AgentName:         "agent-a",
+							State:             sessionpkg.StateActive,
 							RuntimeGeneration: 1,
 						}, nil
 					},

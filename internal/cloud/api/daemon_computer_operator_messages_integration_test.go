@@ -437,6 +437,7 @@ func TestDaemonComputerAgentRevocation(t *testing.T) {
 		entered := make(chan struct{})
 		var hold atomic.Bool
 		b := newRevocationBridge(t, &hold, entered)
+		b.trustHost()
 		holdReachTurn(t, b.controller, b.source)
 		// Prove that the same device can commit a prompt before revocation.
 		b.call(b.source, toolspkg.ToolIDSessionPrompt, reachMessage(b.target, "before-revoke")).

@@ -1901,6 +1901,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	}
 	ancestor := []string{"filesystem"}
 	inherited := store.SessionPermissionPolicy{
+		WorkspacePathsMode: store.PermissionInherit,
 		ToolsMode:          store.PermissionInherit,
 		MCPServersMode:     store.PermissionInherit,
 		AncestorMCPCeiling: &ancestor,
@@ -1936,6 +1937,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should inherit scope intent but leave omitted skills empty without inheritance",
 			opts: SpawnOpts{},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionInherit,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1954,6 +1956,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				PermissionNarrowing: &SubagentPermissionNarrowing{Tools: []string{testToolRead}, Skills: []string{}},
 			},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1964,6 +1967,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should select only parent-granted toolset members",
 			opts: SpawnOpts{Toolsets: []string{"compozy__files"}},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1974,6 +1978,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should let toolsets replace an inherited tool ceiling",
 			opts: SpawnOpts{InheritPermissions: true, Toolsets: []string{"compozy__files"}},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,

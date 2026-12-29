@@ -271,12 +271,18 @@ func (b *reachBridge) setConnected(enabled bool) {
 	}
 }
 
+// The source signed in first, so it is the admin. The host needs that trust to remove another device.
+// This change writes the security snapshot on the host, so make it before a test holds the SQLite writer.
+func (b *reachBridge) trustHost() {
+	t := b.t
+	t.Helper()
+	b.controller.uds(t, http.MethodPatch, contract.AccountPath+"/devices/"+b.accountDevice(b.host),
+		remoteproto.AccountDevicePatch{Admin: new(true)}).expect(t, http.StatusOK, `"admin":true`)
+}
+
 func (b *reachBridge) revokeSource() {
 	t := b.t
 	t.Helper()
-	// The source signed in first, so it is the admin. The host needs that trust to remove another device.
-	b.controller.uds(t, http.MethodPatch, contract.AccountPath+"/devices/"+b.accountDevice(b.host),
-		remoteproto.AccountDevicePatch{Admin: new(true)}).expect(t, http.StatusOK, `"admin":true`)
 	b.host.uds(t, http.MethodDelete, contract.RemoteDevicesPath+"/"+b.accountDevice(b.controller), nil).
 		expect(t, http.StatusNoContent, "")
 }
