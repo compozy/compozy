@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
-
-	"github.com/compozy/compozy/internal/hostmodel"
 )
 
 const descriptorBodyLimit = 64 << 10
@@ -78,8 +76,7 @@ func FetchDescriptor(ctx context.Context, origin *url.URL, client *http.Client) 
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &descriptor) != nil {
 		return Descriptor{}, ErrDescriptorUnavailable
 	}
-	machine := hostmodel.Clean(descriptor.DeviceKind, descriptor.Model)
-	descriptor.DeviceKind, descriptor.Model = machine.DeviceKind, machine.Name
+	descriptor.DeviceKind, descriptor.Model = CleanMachine(descriptor.DeviceKind, descriptor.Model)
 	return descriptor, nil
 }
 
