@@ -10,19 +10,28 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func requiresInstanceScopeCheck(cmd *cobra.Command) bool {
+	if !cmd.Flags().Changed(workspaceSkillSource) && !cmd.Flags().Changed("global") {
+		return false
+	}
+	switch cmd.Name() {
+	case agentInstanceUnarchiveAction, proposalPick, proposalDismiss, proposalSnooze, proposalUnsnooze,
+		proposalKindsCommand, "operations", "decisions", "always-ask", suspiciousContentCommand:
+		return true
+	}
+	if parent := cmd.Parent(); parent != nil {
+		switch parent.Name() {
+		case proposalKindsCommand, suspiciousContentCommand, "always-ask", followUpsCommand, autoMemoryCommand:
+			return true
+		}
+	}
+	return false
+}
+
 func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, workspace string) (string, error) {
 	restore := cmd.Name() == agentInstanceUnarchiveAction
 	if strings.HasPrefix(target, "ainst-") {
-		proposal := cmd.Name() == proposalPick || cmd.Name() == proposalDismiss || cmd.Name() == proposalSnooze ||
-			cmd.Name() == proposalUnsnooze || cmd.Name() == proposalKindsCommand ||
-			(cmd.Parent() != nil && cmd.Parent().Name() == proposalKindsCommand)
-		decision := cmd.Name() == "operations" || cmd.Name() == "decisions" || cmd.Name() == "always-ask" ||
-			cmd.Name() == suspiciousContentCommand || (cmd.Parent() != nil && cmd.Parent().Name() == suspiciousContentCommand) ||
-			(cmd.Parent() != nil && cmd.Parent().Name() == "always-ask")
-		controls := cmd.Parent() != nil &&
-			(cmd.Parent().Name() == followUpsCommand || cmd.Parent().Name() == autoMemoryCommand)
-		if (restore || proposal || decision || controls) &&
-			(cmd.Flags().Changed(workspaceSkillSource) || cmd.Flags().Changed("global")) {
+		if requiresInstanceScopeCheck(cmd) {
 			current, err := client.MutateAgentInstance(cmd.Context(), target, configShowKey)
 			if err != nil {
 				return "", err

@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+const approvalEditNotAllowed = "approval_edit_not_allowed"
+
 type cmdPaletteAPIError struct {
 	statusCode int
 	status     string
@@ -62,7 +64,7 @@ func (e *cmdPaletteAPIError) message(format OutputFormat) string {
 }
 
 func (e *cmdPaletteAPIError) cliExitCode() int {
-	if e != nil && (e.statusCode == 422 || e.payload.Error == "approval_edit_not_allowed") {
+	if e != nil && (e.statusCode == 422 || e.payload.Error == approvalEditNotAllowed) {
 		return 2
 	}
 	return 1
@@ -125,7 +127,8 @@ func cmdPaletteErrorCode(code string) bool {
 	switch strings.TrimSpace(code) {
 	case cmdPaletteNotFound, cmdPaletteInvalidArgs, "command_unavailable", cmdPaletteNoShell,
 		"multiple_clients", "already_running", "cannot_defer_secrets", "client_unauthorized",
-		"approval_not_found", "approval_terminal", "approval_edit_not_allowed", "approval_no_longer_valid", "person_only", "runtime_unavailable":
+		"approval_not_found", "approval_terminal", approvalEditNotAllowed,
+		"approval_no_longer_valid", "person_only", "runtime_unavailable":
 		return true
 	default:
 		return false

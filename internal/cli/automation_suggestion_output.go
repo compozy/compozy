@@ -57,7 +57,7 @@ func automationSuggestionListBundle(response AutomationSuggestionListRecord) out
 			automationStatusKey,
 			automationScheduleKey,
 			automationAgentNameKey,
-			"evidence",
+			cliEvidenceKey,
 		},
 		func(item contract.AutomationSuggestionPayload) []string {
 			return []string{
@@ -67,13 +67,13 @@ func automationSuggestionListBundle(response AutomationSuggestionListRecord) out
 				stringOrDash(item.Payload.Name),
 				stringOrDash(humanAutomationValue(string(item.Status))),
 				stringOrDash(humanAutomationSchedule(item.Payload.Schedule)),
-				stringOrDash(item.Payload.AgentName), stringOrDash(suggestionEvidence(item)),
+				stringOrDash(item.Payload.AgentName), stringOrDash(suggestionEvidence(&item)),
 			}
 		},
 		func(item contract.AutomationSuggestionPayload) []string {
 			return []string{
 				item.ID, item.Payload.Name, string(item.Status),
-				formatAutomationSchedule(item.Payload.Schedule), item.Payload.AgentName, suggestionEvidence(item),
+				formatAutomationSchedule(item.Payload.Schedule), item.Payload.AgentName, suggestionEvidence(&item),
 			}
 		},
 	)
@@ -107,7 +107,7 @@ func automationSuggestionAcceptanceBundle(response *AutomationSuggestionAcceptan
 	}
 }
 
-func suggestionEvidence(item contract.AutomationSuggestionPayload) string {
+func suggestionEvidence(item *contract.AutomationSuggestionPayload) string {
 	links := make([]string, 0, len(item.Evidence))
 	for _, e := range item.Evidence {
 		links = append(links, e.SessionID+"/"+e.MessageID)

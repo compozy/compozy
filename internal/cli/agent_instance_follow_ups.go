@@ -27,11 +27,11 @@ func newInstanceAutomationCommand(deps commandDeps, name string) *cobra.Command 
 	parent := &cobra.Command{Use: name, Short: "Control automatic memory for an agent instance"}
 	if name == followUpsCommand {
 		parent.Short = "Manage commitments and expected replies"
-		for _, action := range []string{"list", "add", "snooze", "done", "dismiss", "reschedule"} {
+		for _, action := range []string{cliListVerb, cliAddVerb, "snooze", cliDoneKey, "dismiss", "reschedule"} {
 			parent.AddCommand(newFollowUpAction(deps, name, action))
 		}
 	}
-	for _, action := range []string{"on", "off"} {
+	for _, action := range []string{"on", cliOffValue} {
 		parent.AddCommand(newFollowUpAction(deps, name, action))
 	}
 	return parent
@@ -45,37 +45,37 @@ type followUpOptions struct {
 func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command {
 	var opts followUpOptions
 	descriptions := map[string]string{
-		"list":       "List follow-ups",
-		"add":        "Add a follow-up",
-		"done":       "Complete a follow-up",
+		cliListVerb:  "List follow-ups",
+		cliAddVerb:   "Add a follow-up",
+		cliDoneKey:   "Complete a follow-up",
 		"snooze":     "Snooze a follow-up",
 		"dismiss":    "Dismiss a follow-up",
 		"reschedule": "Change the due date of a follow-up",
 		"on":         "Enable this feature",
-		"off":        "Disable this feature",
+		cliOffValue:  "Disable this feature",
 	}
 	cmd := &cobra.Command{Use: action + " <follow-up-id>", Short: descriptions[action], Args: exactOneNonBlankArg()}
 	flags := cmd.Flags()
 	switch action {
-	case "list", "add", "on", "off":
+	case cliListVerb, cliAddVerb, "on", cliOffValue:
 		cmd.Use = action + " <agent-or-instance-id>"
 		flags.String(workspaceSkillSource, "", "Workspace ID, name, or path")
 		flags.BoolVar(&opts.global, "global", false, "Use the global scope")
 		cmd.MarkFlagsMutuallyExclusive("global", workspaceSkillSource)
 	}
 	switch action {
-	case "add":
+	case cliAddVerb:
 		flags.StringVar(&opts.title, "title", "", "Follow-up title")
 		flags.StringVar(&opts.kind, "kind", "commitment", "Follow-up kind (commitment or reply)")
 		flags.StringVar(&opts.owner, "owner", "person", "Owner (person, agent or third_party)")
-	case "list":
-		flags.StringVar(&opts.state, "state", "", "Filter by state")
+	case cliListVerb:
+		flags.StringVar(&opts.state, cliOutputStateKey, "", "Filter by state")
 	case "snooze":
 		flags.StringVar(&opts.until, "until", "", "Date or time to resume the follow-up")
-	case "done":
-		flags.StringVar(&opts.evidence, "evidence", "", "Evidence of completion")
+	case cliDoneKey:
+		flags.StringVar(&opts.evidence, cliEvidenceKey, "", "Evidence of completion")
 	}
-	if action == "add" || action == "reschedule" {
+	if action == cliAddVerb || action == "reschedule" {
 		flags.StringVar(&opts.due, "due", "", "Due date or time")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -108,7 +108,7 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature, action, id string) error {
 	path := "/api/agent-instances/" + url.PathEscape(id)
 	switch action {
-	case "on", "off":
+	case "on", cliOffValue:
 		enabled := action == "on"
 		input := contract.AgentInstanceUpdateRequest{}
 		if feature == autoMemoryCommand {
@@ -134,11 +134,11 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 				result.Instance.AgentName,
 			),
 		)
-	case "list":
+	case cliListVerb:
 		var result contract.FollowUpsResponse
 		query := url.Values{}
 		if o.state != "" {
-			query.Set("state", o.state)
+			query.Set(cliOutputStateKey, o.state)
 		}
 		if err := client.doJSON(cmd.Context(), http.MethodGet, path+"/follow-ups", query, nil, &result); err != nil {
 			return err
@@ -172,8 +172,8 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 			return err
 		}
 		input.State, input.SnoozedUntil = "snoozed", until
-	case "done":
-		input.State, input.Evidence = "done", o.evidence
+	case cliDoneKey:
+		input.State, input.Evidence = cliDoneKey, o.evidence
 	case "dismiss":
 		input.State = "dismissed"
 	case "reschedule":

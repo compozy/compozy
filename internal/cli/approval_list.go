@@ -26,7 +26,7 @@ func approvalEdits(changes []string, outcome toolspkg.ApprovalOutcome) (map[stri
 		if !found || !jsontext.Pointer(path).IsValid() || path == "" || len(path) == 1 || entries[path] != nil ||
 			outcome != toolspkg.ApprovalApproved {
 			return nil, &cmdPaletteAPIError{statusCode: http.StatusBadRequest, payload: contract.CmdPaletteError{
-				Error:   "approval_edit_not_allowed",
+				Error:   approvalEditNotAllowed,
 				Message: "Use --set /path=value once per field with --decision approved.",
 			}}
 		}
@@ -52,7 +52,7 @@ func newApprovalListCommand(deps commandDeps) *cobra.Command {
 	var agent, instance, sessionID, state string
 	var options agentInstanceOptions
 	cmd := &cobra.Command{
-		Use:   "list",
+		Use:   cliListVerb,
 		Short: "List held actions",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -91,7 +91,7 @@ func newApprovalListCommand(deps commandDeps) *cobra.Command {
 				query.Set("session_id", sessionID)
 			}
 			if state != "" {
-				query.Set("state", state)
+				query.Set(cliOutputStateKey, state)
 			}
 			result, err := client.ListPendingToolApprovals(cmd.Context(), query)
 			if err != nil {
@@ -108,7 +108,7 @@ func newApprovalListCommand(deps commandDeps) *cobra.Command {
 	flags.StringVar(&agent, "agent", "", "Filter by agent name")
 	flags.StringVar(&instance, "instance-id", "", "Filter by agent instance ID")
 	flags.StringVar(&sessionID, "session-id", "", "Session ID")
-	flags.StringVar(&state, "state", "", "Filter by state")
+	flags.StringVar(&state, cliOutputStateKey, "", "Filter by state")
 	flags.String(workspaceSkillSource, "", "Workspace ID, name, or path")
 	flags.BoolVar(&options.global, "global", false, "Use the global scope")
 	cmd.MarkFlagsMutuallyExclusive("global", workspaceSkillSource)

@@ -78,7 +78,7 @@ func (options agentInstanceOptions) updateMonthlyBudget(cmd *cobra.Command, base
 
 func resumeAllAgentBudgets(cmd *cobra.Command, base any, action string) error {
 	flags := cmd.Flags()
-	if action != "resume" || flags.Changed(workspaceSkillSource) || flags.Changed("global") ||
+	if action != agentInstanceResumeAction || flags.Changed(workspaceSkillSource) || flags.Changed("global") ||
 		flags.Changed("tokens") ||
 		flags.Changed("usd") ||
 		flags.Changed("clear") ||

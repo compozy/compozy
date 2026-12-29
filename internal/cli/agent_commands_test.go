@@ -1611,11 +1611,12 @@ func TestAgentInstanceCommands(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&rule); err != nil || rule.Subject != "command:git push" {
 						t.Errorf("rule: %+v, %v", rule, err)
 					}
-					if tc.name == "add rule" && r.Method == http.MethodPut {
+					switch {
+					case tc.name == "add rule" && r.Method == http.MethodPut:
 						body = `{"subjects":["command:git push"]}`
-					} else if tc.name == "remove rule" && r.Method == http.MethodDelete {
+					case tc.name == "remove rule" && r.Method == http.MethodDelete:
 						body = `{"subjects":[]}`
-					} else {
+					default:
 						t.Errorf("unexpected rule change: %s", r.Method)
 					}
 				case "/api/agent-instances/ainst-test/follow-ups":

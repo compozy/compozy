@@ -96,6 +96,11 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 			return writeCommandOutput(cmd, agentMemoryBundle(operation, result))
 		},
 	}
+	options.bindFlags(cmd, operation)
+	return cmd
+}
+
+func (options *agentMemoryOptions) bindFlags(cmd *cobra.Command, operation string) {
 	addWorkspaceFlag(cmd)
 	switch operation {
 	case agentMemoryAddOperation:
@@ -111,7 +116,6 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 	if operation == terminalStreamModeWrite {
 		cmd.Flags().StringVar(&options.expectedDigest, "expected-digest", "", "Digest returned by inspect")
 	}
-	return cmd
 }
 
 func agentMemoryBundle(operation string, raw json.RawMessage) outputBundle {

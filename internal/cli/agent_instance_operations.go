@@ -19,7 +19,7 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 	}
 	decisionScopeFlags(list, &options)
-	list.Flags().StringVar(&state, "state", "", "Filter by operation state")
+	list.Flags().StringVar(&state, cliOutputStateKey, "", "Filter by operation state")
 	list.RunE = func(cmd *cobra.Command, args []string) error {
 		client, path, err := instanceDecisionTarget(cmd, deps, options, args[0])
 		if err != nil {
@@ -30,7 +30,7 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 			cmd.Context(),
 			http.MethodGet,
 			path+"/operations",
-			url.Values{"state": {state}},
+			url.Values{cliOutputStateKey: {state}},
 			nil,
 			&out,
 		); err != nil {
@@ -56,6 +56,11 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 			return b.String()
 		})
 	}
+	list.AddCommand(newResolveOperationCommand(deps))
+	return list
+}
+
+func newResolveOperationCommand(deps commandDeps) *cobra.Command {
 	var sent, notSent bool
 	resolve := &cobra.Command{
 		Use:   "resolve <operation-id>",
@@ -96,6 +101,5 @@ func newInstanceOperationsCommand(deps commandDeps) *cobra.Command {
 			func() string { return result.ID + "\t" + humanLabel(result.State) + "\n" },
 		)
 	}
-	list.AddCommand(resolve)
-	return list
+	return resolve
 }

@@ -167,7 +167,8 @@ func proposalDispositionText(d agentinstance.ProposalDisposition) string {
 
 func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
 	var text strings.Builder
-	for _, report := range result.Reports {
+	for i := range result.Reports {
+		report := &result.Reports[i]
 		fmt.Fprintf(&text, "%s\t%s\t%s\n", report.ID, humanLabel(report.Kind), humanLabel(report.State))
 		for index, proposal := range report.Proposals {
 			state := humanLabel("waiting")

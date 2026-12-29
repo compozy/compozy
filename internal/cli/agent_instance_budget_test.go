@@ -134,7 +134,8 @@ func TestAgentInstanceMonthlyBudgetCLI(t *testing.T) {
 						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
 					case tc.path:
 						mutated = true
-						if r.Method == http.MethodPatch {
+						switch r.Method {
+						case http.MethodPatch:
 							var change contract.AgentInstanceUpdateRequest
 							if err := json.NewDecoder(r.Body).
 								Decode(&change); err != nil || change.DailyBudget != nil || change.MonthlyBudget == nil || change.MonthlyBudget.USD != 20 ||
@@ -144,11 +145,11 @@ func TestAgentInstanceMonthlyBudgetCLI(t *testing.T) {
 							res.Body.WriteString(
 								`{"instance":{"id":"ainst-test","monthly_budget":{"usd":20,"month":"2027-01","used_usd":12.4,"has_unpriced_usage":true}}}`,
 							)
-						} else if r.Method == http.MethodPost {
+						case http.MethodPost:
 							res.Body.WriteString(
 								`{"global_monthly_budget":{"usd":100,"month":"2027-01","resumed":true}}`,
 							)
-						} else {
+						default:
 							t.Fatalf("unexpected %s", r.Method)
 						}
 					default:

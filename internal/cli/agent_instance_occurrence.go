@@ -168,7 +168,8 @@ func instanceOccurrenceText(
 		if err != nil {
 			return "", err
 		}
-		for _, report := range page.Reports {
+		for i := range page.Reports {
+			report := &page.Reports[i]
 			if report.ID != result.ReportID {
 				continue
 			}

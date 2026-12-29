@@ -17,7 +17,7 @@ const computerUninstallFailed = "failed"
 
 func newComputerCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: computerFlagName, Short: "Manage computers used by this controller"}
-	add := &cobra.Command{Use: "add", Short: "Add a computer to this controller"}
+	add := &cobra.Command{Use: cliAddVerb, Short: "Add a computer to this controller"}
 	add.AddCommand(&cobra.Command{
 		Use: "account <id>", Args: cobra.ExactArgs(1), Short: "Add a computer already linked to your account",
 		RunE: func(command *cobra.Command, args []string) error {
