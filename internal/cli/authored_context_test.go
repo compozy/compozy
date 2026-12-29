@@ -25,6 +25,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -944,6 +945,15 @@ func TestAgentMemoryCommands(t *testing.T) {
 			withWorkspaceResolution(stub)
 			deps := newTestDeps(t, &memoryHTTPClient{stubClient: stub, transport: transport})
 			if tc.name == "shell rule" {
+				stub.getSessionFn = func(_ context.Context, id string) (SessionRecord, error) {
+					if id != "session" {
+						t.Fatalf("unexpected session lookup %q", id)
+					}
+					return SessionRecord{
+						ID: "session", ProfileID: store.DefaultProfileID, AgentName: "triage",
+						State: session.StateActive, WorkspaceID: "checkout-api",
+					}, nil
+				}
 				deps.getenv = testAgentIdentityEnv("session", "triage")
 			}
 			args := append([]string{"agent", "memory"}, tc.args...)

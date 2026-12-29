@@ -22,6 +22,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
@@ -1387,6 +1389,15 @@ func TestConfigSetWindowManagerWritesOverlayAndReloadsWhenDaemonRuns(t *testing.
 	}
 
 	t.Run("Should save a permitted shell edit without a global settings reload", func(t *testing.T) {
+		client.getSessionFn = func(_ context.Context, id string) (SessionRecord, error) {
+			if id != "session" {
+				t.Fatalf("unexpected session lookup %q", id)
+			}
+			return SessionRecord{
+				ID: "session", ProfileID: store.DefaultProfileID, AgentName: "coder",
+				State: session.StateActive,
+			}, nil
+		}
 		deps.getenv = testAgentIdentityEnv("session", "coder")
 		for _, args := range [][]string{
 			{"config", "set", "window_manager.nav_stack_limit", "2", "-o", "json"},
