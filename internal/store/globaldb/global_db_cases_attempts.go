@@ -147,6 +147,9 @@ func recordCaseFinish(
 	req *heartbeat.FinishRequest,
 	wake sqlcgen.AgentInstanceWakeState,
 ) {
+	if req.NoSession {
+		wake.TriageSessionID = ""
+	}
 	recordCaseChecks(ctx, exec, req, wake)
 	if req.Report == nil {
 		return

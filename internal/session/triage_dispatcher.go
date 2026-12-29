@@ -72,8 +72,9 @@ func (d *TriageDispatcher) Dispatch(
 	child, err := d.startBound(ctx, target, bind)
 	if err != nil {
 		if refused, ok := triageStartRefusal(err); ok {
-			return refused, nil
+			outcome, err = refused, nil
 		}
+		outcome.NoSession = true
 		return outcome, err
 	}
 	defer func() { outcome.ToolsStatus = child.checkInToolsStatus }()

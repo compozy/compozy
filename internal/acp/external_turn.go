@@ -168,6 +168,7 @@ func (p *AgentProcess) openExternalTurn(
 			boundary = newExternalTurnBoundary(p, a, cfg)
 			boundary.replaying.Store(predecessor != "")
 			a.externalBoundary.Store(boundary)
+			p.threadUnused = false
 			return nil
 		},
 	)

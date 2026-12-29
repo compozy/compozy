@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/tools"
@@ -95,6 +96,7 @@ func (s *HostedService) BoundActivationCatalog(sessionID string) (tools.Advertis
 func cloneHostedCatalog(catalog tools.AdvertisedCatalog) tools.AdvertisedCatalog {
 	catalog.Servers = maps.Clone(catalog.Servers)
 	catalog.ServerDigests = maps.Clone(catalog.ServerDigests)
+	catalog.NativeTools = slices.Clone(catalog.NativeTools)
 	return catalog
 }
 

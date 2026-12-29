@@ -100,8 +100,9 @@ type mcpSecretMatches struct{ shared, binding [sha256.Size]byte }
 
 const mcpDescriptorViewAttempts = 3
 
-// currentDescriptors retries a read that a secret registration overtook. Each attempt leaves its
-// view in the cache, so concurrent readers do not repeat the build.
+// currentDescriptors retries a read that a secret registration overtook. The result equals a read that
+// starts after the last registration or release. Each attempt leaves its view in the cache, so concurrent
+// readers do not repeat the build.
 func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
 	for range mcpDescriptorViewAttempts - 1 {
 		view := s.viewAt(redact.RegisteredSecretSnapshot)
@@ -165,8 +166,10 @@ func (s *mcpDiscoverySnapshot) viewLocked(snapshot *redact.SecretSnapshot) *mcpD
 	return view
 }
 
-// secretMatches applies one corpus revision to all published text. Discovery masks can hide unsafe raw
-// text, so a masked catalog indexes its complete published text in the binding corpus instead.
+// secretMatches applies one corpus revision to all published text. A mask in a schema gives a new schema
+// digest that no corpus holds. A match with that digest is a coincidence and reveals no secret.
+// Discovery masks can hide unsafe raw text, so a masked catalog indexes its complete published text in
+// the binding corpus instead.
 func (s *mcpDiscoverySnapshot) secretMatches(
 	revision func(*redact.BinaryCorpus) ([sha256.Size]byte, bool),
 ) (mcpSecretMatches, bool) {

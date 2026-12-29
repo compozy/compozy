@@ -324,19 +324,18 @@ func (s *HostedService) storeObservedProjection(
 	record *hostedBindRecord, snapshot *hostedUnversionedProjection,
 ) (current, owned bool) {
 	// The fence hashes the redaction state, so it stays outside the lock that every bind shares.
-	fence := s.projectionFence()
+	current = s.projectionFence() == snapshot.fence
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.ownsBindRecord(record) {
-		return false, false
+	owned = s.ownsBindRecord(record)
+	if owned && current {
+		previous := s.projectionCache.unversionedEntry(record.bindID)
+		if !previous.builtAt.After(snapshot.builtAt) {
+			s.projectionCache.storeUnversioned(record, *snapshot)
+		}
 	}
-	if fence != snapshot.fence {
-		return false, true
-	}
-	if previous := s.projectionCache.unversionedEntry(record.bindID); !previous.builtAt.After(snapshot.builtAt) {
-		s.projectionCache.storeUnversioned(record, *snapshot)
-	}
-	return true, true
+	s.mu.Unlock()
+	// A secret can register while this read waits for the lock. The caller must not return that snapshot.
+	return owned && current && s.projectionFence() == snapshot.fence, owned
 }
 
 func hostedStreamProjectionAfter(response HostedProjectionResponse, lastDigest string) HostedProjectionResponse {

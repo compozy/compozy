@@ -358,6 +358,19 @@ func TestPromptPrependsSystemPromptOnce(t *testing.T) {
 	if !proc.ThreadUnused() {
 		t.Fatal("a new thread was reported as used before its first prompt")
 	}
+	refused, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
+		TurnID:      "turn-refused",
+		Attachments: []PromptAttachment{{Name: "image.png", MIMEType: "image/png", Data: []byte("image")}},
+	})
+	if err != nil {
+		t.Fatalf("Prompt(refused) error = %v", err)
+	}
+	if events := collectEvents(t, refused); len(events) != 1 || events[0].Type != EventTypeError {
+		t.Fatalf("refused prompt events = %#v, want one local error", events)
+	}
+	if !proc.ThreadUnused() {
+		t.Fatal("a prompt that never left the daemon marked the thread as used")
+	}
 	firstEventsCh, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
 		TurnID:  "turn-1",
 		Message: "first request",

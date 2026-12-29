@@ -103,16 +103,19 @@ func TestEffectiveCorpusRevisionEdgeCases(t *testing.T) {
 		t.Fatal("a new registration of the matching secret reused the old one")
 	}
 
-	// Each reversible form must match, also when its alphabets or letter cases differ.
-	encodedSecret := "corpus-encoding-??>>~~-fixture"
+	// Each reversible form must match, also when its alphabets, padding or letter cases differ. The private
+	// registry holds one secret, so the scan does not use the matcher for many secrets.
+	encodedSecret := "corpus-encoding-??>>~~-fixture!"
+	registry := newDynamicSecretRegistry()
+	registry.register(encodedSecret)
+	encoded := registry.snapshot.Load()
 	for i, form := range encodeSingleSecret(encodedSecret) {
 		var builder BinaryCorpusBuilder
 		builder.AddString("prefix " + form + " suffix")
-		release := RegisterRequiredSecret(encodedSecret)
-		affected := RegisteredSecretSnapshot().MayAffectCorpus(builder.Build())
-		release()
-		if !affected {
-			t.Fatalf("encoding %d of a registered secret did not match", i)
+		corpus := builder.Build()
+		registration, ok := encoded.EffectiveCorpusRegistration(corpus)
+		if !encoded.MayAffectCorpus(corpus) || !ok || registration == [32]byte{} {
+			t.Fatalf("encoding %d of a registered secret did not match: registration=%x, known=%t", i, registration, ok)
 		}
 	}
 

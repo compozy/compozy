@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -142,9 +143,13 @@ func testHostedSchemaSharing(t *testing.T) {
 	first := &hostedBindRecord{digestMemo: new(hostedProjectionDigestMemo)}
 	second := &hostedBindRecord{digestMemo: new(hostedProjectionDigestMemo)}
 	short := service.listedProjectionForBind(first, full)
+	if &short.Tools[0] == &full.Tools[0] || len(short.Tools[0].Descriptor.InputSchema) > limit {
+		t.Fatal("the listed form kept the full schema")
+	}
 	if shared := service.listedProjectionForBind(second, full); &shared.Tools[0] != &short.Tools[0] {
 		t.Fatal("binds of one snapshot did not share its listed form")
 	}
+	runtime.KeepAlive(first)
 	limit = 5000
 	if listed := service.listedProjectionForBind(second, full); &listed.Tools[0] != &full.Tools[0] {
 		t.Fatal("a new limit kept the listed form of the previous limit")

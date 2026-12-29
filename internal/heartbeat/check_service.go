@@ -38,6 +38,8 @@ type TriageOutcome struct {
 	Result, Reason, Detail string
 	DeniedCalls            int64
 	Report                 *agentinstance.ReportInput
+	// NoSession reports that the bound session ID never became a session.
+	NoSession bool
 }
 type TriageDispatcher interface {
 	Dispatch(context.Context, *CheckTarget, CheckDigest, func(string) error) (TriageOutcome, error)

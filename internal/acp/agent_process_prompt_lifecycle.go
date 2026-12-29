@@ -12,14 +12,13 @@ func (p *AgentProcess) publishPromptLocked(ctx context.Context, active *activePr
 		retired = p.clearAsyncResumeLocked()
 	}
 	p.activePrompt = active
-	p.threadUnused = false
 	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
 	return retired
 }
 
-func (p *AgentProcess) markThreadCreated() {
+func (p *AgentProcess) setThreadUnused(unused bool) {
 	p.promptMu.Lock()
-	p.threadUnused = true
+	p.threadUnused = unused
 	p.promptMu.Unlock()
 }
 

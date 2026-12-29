@@ -419,7 +419,13 @@ func TestCaseLedgerSightings(t *testing.T) {
 				OccurrenceID: "proposed-again",
 				Report:       &agentinstance.ReportInput{},
 				Now:          at.Add(7 * time.Hour),
-			}, sqlcgen.AgentInstanceWakeState{OccurrenceStartedAt: store.FormatTimestamp(at.Add(7 * time.Hour))})
+				NoSession:    true,
+			}, sqlcgen.AgentInstanceWakeState{
+				OccurrenceStartedAt: store.FormatTimestamp(
+					at.Add(7 * time.Hour),
+				),
+				TriageSessionID: "sess-never-started",
+			})
 			return nil
 		},
 	); err != nil {
@@ -431,6 +437,9 @@ func TestCaseLedgerSightings(t *testing.T) {
 	}
 	if actual := len(snapshot.Attempts); actual != 4 {
 		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 4)
+	}
+	if slices.ContainsFunc(snapshot.Attempts, func(a cases.AttemptRecord) bool { return a.Deleted }) {
+		t.Fatal("a check whose session never started was recorded as a deleted session")
 	}
 	q := sqlcgen.New(db.readDB)
 	absenceQuery := sqlcgen.ListCaseSourceCasesParams{ProfileID: store.DefaultProfileID, WorkspaceID: workspace,

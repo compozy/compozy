@@ -1297,7 +1297,7 @@ func TestTriageDispatcher(t *testing.T) {
 		if binds != 1 {
 			t.Fatalf("binds=%d, want only the bind before the start", binds)
 		}
-		if err != nil || outcome.Reason != "triage_unsupported" {
+		if err != nil || outcome.Reason != "triage_unsupported" || !outcome.NoSession {
 			t.Fatalf("outcome=%+v error=%v", outcome, err)
 		}
 		infos, err := h.manager.ListAll(t.Context())
@@ -2095,8 +2095,8 @@ func TestTriageDispatcher(t *testing.T) {
 			if tc.atPrompt {
 				wantBinds = 2
 			}
-			if binds != wantBinds {
-				t.Fatalf("binds=%d, want %d", binds, wantBinds)
+			if binds != wantBinds || outcome.NoSession == tc.atPrompt {
+				t.Fatalf("binds=%d, want %d; no session=%t", binds, wantBinds, outcome.NoSession)
 			}
 			if tc.reason == "" {
 				if !errors.Is(err, context.DeadlineExceeded) || outcome.Reason != "" {
