@@ -35,12 +35,15 @@ func (s *Service) rollbackCreate(
 	commonDir string,
 	item Worktree,
 ) error {
+	if !creationInRepository(item, commonDir) {
+		return errCheckoutReplaced
+	}
 	if checkoutStarted(item) {
 		if err := s.rollbackCheckout(ctx, workspace.Root, commonDir, item); err != nil {
 			return err
 		}
 	}
-	return s.rollbackCreatedBranch(ctx, workspace.Root, item)
+	return s.rollbackCreatedBranch(ctx, commonDir, item)
 }
 
 func (s *Service) rollbackCreatedBranch(ctx context.Context, root string, item Worktree) error {
@@ -57,8 +60,23 @@ func (s *Service) rollbackCreatedBranch(ctx context.Context, root string, item W
 	return nil
 }
 
+// The checkout path can disappear before recovery. Compare the stored canonical
+// path without requiring the linked admin directory to remain on disk.
+func creationInRepository(item Worktree, commonDir string) bool {
+	if item.GitDir == "" {
+		// Older rows had no Git directory before checkout.
+		return true
+	}
+	if item.GitDir == commonDir {
+		return item.PendingPhase == PhaseBranch || item.PendingPhase == PhaseCheckout
+	}
+	return item.PendingPhase != PhaseBranch && filepath.Dir(item.GitDir) == filepath.Join(commonDir, "worktrees")
+}
+
 func checkoutStarted(item Worktree) bool {
 	switch item.PendingPhase {
+	case PhaseBranch:
+		return false
 	case PhaseCheckout, PhaseCopy, PhaseSetup:
 		return true
 	default:

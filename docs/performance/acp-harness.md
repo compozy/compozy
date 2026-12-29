@@ -22,6 +22,10 @@ Use a single process tree sample per observation. Count each descendant once.
 | Read a session page | Project only requested data, reuse the selected placements and fetch label keys with the page. | Keep manual ordering, ancestor visibility, effective runtime, profile and workspace filters. |
 | Retain output | Preserve the start and end of terminal output with a bounded ring. Sort terminal IDs only for a refusal. | Keep byte totals, truncation status and output order. |
 
+Before a checkout waits, the creation record stores the canonical Git common directory.
+After checkout, it stores the linked admin directory. Recovery checks the repository before cleanup, even if the destination no longer exists.
+Older records can lack a directory before checkout. They retain their existing branch and commit checks.
+
 ## Protocol baseline
 
 The SDK changes start at [Coder 3527267](https://github.com/coder/acp-go-sdk/tree/35272678141a7533a7dc58977ee419ceceb6af3b).

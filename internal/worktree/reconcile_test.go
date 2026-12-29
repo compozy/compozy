@@ -90,6 +90,65 @@ func TestRecoverInterruptedCreations(t *testing.T) {
 		return filepath.Join(loop, "checkout")
 	}
 
+	for _, tc := range []struct {
+		name  string
+		phase PendingPhase
+	}{
+		{"Should refuse a different repository before checkout", PhaseBranch},
+		{"Should refuse a different repository during checkout", PhaseCheckout},
+		{"Should refuse a different repository after the linked checkout disappears", PhaseCopy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			workspaces := map[string]Workspace{f.ws.ID: f.ws}
+			s := f.service(f.runner, config.DefaultWorktreesConfig(),
+				WithWorkspaceResolver(staticWorkspaceResolver{workspaces: workspaces}))
+			const branch = "queued-recovery"
+			const ref = "refs/heads/" + branch
+			f.git(f.source, "branch", branch)
+			f.git(f.target, "branch", branch)
+			head := f.git(f.source, "rev-parse", ref)
+			checkMoveEqual(t, f.git(f.target, "rev-parse", ref), head)
+			gitDir, err := s.commonDir(t.Context(), f.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.phase == PhaseCopy {
+				gitDir = filepath.Join(gitDir, "worktrees", branch)
+			}
+			row := Worktree{
+				ID: "wt-queued", WorkspaceID: f.ws.ID, Name: branch, Branch: branch,
+				Path: filepath.Join(f.ws.WorktreesRoot, branch), GitDir: gitDir,
+				CreatedBranch: true, CreatedHead: head, State: StateFailed, PendingPhase: tc.phase,
+				CreateRollbackError: "repository unavailable",
+			}
+			if err := s.store.Insert(t.Context(), row); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.RecoverCreations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			checkMoveEqual(t, f.git(f.target, "rev-parse", ref), head)
+			current, err := s.store.Get(t.Context(), row.WorkspaceID, row.ID)
+			if err != nil || current == nil || current.CreateRollbackError == "" {
+				t.Fatalf("repository mismatch lost the recovery marker: %+v, %v", current, err)
+			}
+			original := f.ws
+			original.Root = f.source
+			workspaces[f.ws.ID] = original
+			if err := s.RecoverCreations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			checkMoveEqual(t, f.git(f.source, "for-each-ref", ref), "")
+			checkMoveEqual(t, f.git(f.target, "rev-parse", ref), head)
+			current, err = s.store.Get(t.Context(), row.WorkspaceID, row.ID)
+			if err != nil || current == nil || current.CreateRollbackError != "" {
+				t.Fatalf("original repository did not complete recovery: %+v, %v", current, err)
+			}
+		})
+	}
+
 	t.Run("Should settle the other rows when one checkout cannot be read", func(t *testing.T) {
 		t.Parallel()
 		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())

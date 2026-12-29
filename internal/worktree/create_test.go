@@ -1030,6 +1030,10 @@ func TestServiceCreate(t *testing.T) {
 			t.Parallel()
 			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
 			f.service.locks = NewRepositoryLocks(0)
+			commonDir, err := f.service.commonDir(t.Context(), f.workspace.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
 			synctest.Test(t, func(t *testing.T) {
 				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
 					t.Fatal("checkout slots are busy")
@@ -1066,7 +1070,7 @@ func TestServiceCreate(t *testing.T) {
 				synctest.Wait()
 				pending, err := f.store.Get(t.Context(), f.workspace.ID, opts.ID)
 				if err != nil || pending == nil || pending.State != StatePending ||
-					pending.PendingPhase != PhaseBranch {
+					pending.PendingPhase != PhaseBranch || pending.GitDir != commonDir {
 					t.Fatalf("queued creation = %+v, %v", pending, err)
 				}
 				if tc.child {

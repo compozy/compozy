@@ -404,6 +404,7 @@ func (s *Service) materializePending(
 ) error {
 	_, placementRoot := s.worktreeSettings(workspace)
 	explicitPath := options.Path != ""
+	item.GitDir = commonDir
 	if err := s.setPending(ctx, item, PhaseBranch); err != nil {
 		return err
 	}

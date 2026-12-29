@@ -46,7 +46,7 @@ func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, update
 	if err != nil {
 		return err
 	}
-	if !update.ownsCheckout(item, ws.ID) {
+	if !update.ownsCheckout(item, ws.ID) || !creationInRepository(*item, commonDir) {
 		return errCheckoutReplaced
 	}
 	switch item.State {
