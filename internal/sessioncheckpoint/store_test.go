@@ -1035,8 +1035,8 @@ func TestSeed(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := f.store.Prune(t.Context(), 0)
-		var pathErr *os.PathError
-		if !errors.As(err, &pathErr) || pathErr.Path != objects || errors.Is(err, os.ErrNotExist) {
+		pathErr, ok := errors.AsType[*os.PathError](err)
+		if !ok || pathErr.Path != objects || errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("object directory read error = %v", err)
 		}
 	})
