@@ -1,4 +1,5 @@
 {
+    "session_background_activity_request_number": "Pedido {number}",
     "session_background_uncertain_sent": "Foi enviado",
     "session_background_uncertain_not_sent": "Não foi enviado",
     "session_background_uncertain_unavailable": "Não foi possível carregar as ações com resultado desconhecido.",
@@ -41,7 +42,7 @@
     "session_background_needs_review": "Revise este texto antes de permitir que o agente o leia.",
     "session_background_needs_cancel": "Cancelar",
     "session_background_needs_all": "Mostrar tudo",
-    "session_background_needs_paused": "{kind} em pausa por 24 horas.",
+    "session_background_needs_paused": "{kind} em pausa até",
     "session_background_needs_stale": "Sessões inativas",
     "session_background_needs_again": "Mostrar de novo",
     "session_background_needs_loading": "Carregando pedidos…",

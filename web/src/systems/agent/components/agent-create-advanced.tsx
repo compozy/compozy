@@ -29,7 +29,7 @@ export function AgentCreateAdvanced({
 }) {
   const locale = useLocale();
 
-  const reviewer = useActionReviewer(draft.place, open && draft.kind === "always_on");
+  const reviewer = useActionReviewer(draft.place, open);
   const fold = useRef<HTMLDivElement>(null);
   return (
     <Disclosure

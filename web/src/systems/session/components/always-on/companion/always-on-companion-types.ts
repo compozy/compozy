@@ -12,6 +12,7 @@ import {
 } from "@/systems/agent/companion-view";
 import { describeSchedule, type AutomationJob } from "@/systems/automation/schedule-view";
 
+import { monthlyHolds } from "../../../lib/companion-budget";
 import type { SessionPayload } from "../../../types";
 import { activeProposalDisposition, webLink } from "../../../lib/session-report";
 
@@ -332,6 +333,13 @@ export function companionStateBadge(
     return {
       label,
       tone: instance.pause_reason === "manual" ? "neutral" : "warning",
+      avatarState: "paused",
+    };
+  }
+  if (monthlyHolds(instance.monthly_budget, instance.global_monthly_budget).agent) {
+    return {
+      label: m.session_background_budget_paused({}, { locale }),
+      tone: "warning",
       avatarState: "paused",
     };
   }

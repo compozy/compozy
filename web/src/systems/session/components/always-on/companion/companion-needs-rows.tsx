@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
-import { Button } from "@compozy/ui";
+import { Button, Time } from "@compozy/ui";
 import { useState, type ReactNode } from "react";
 import type { CompanionNeeds } from "../../../hooks/use-companion-needs";
 import type { useCompanionFollowUps } from "../../../hooks/use-companion-follow-ups";
@@ -112,7 +112,7 @@ export function HeldKinds({ needs, readOnly }: { needs?: CompanionNeeds; readOnl
   return (
     <div className="flex flex-col gap-2" data-testid="companion-held-kinds">
       <CompanionRows
-        rows={needs.heldKinds.map(({ kind }) => (
+        rows={needs.heldKinds.map(({ kind, held_until }) => (
           <div
             key={kind}
             className="flex flex-wrap items-center justify-between gap-1 text-small-body text-muted-foreground"
@@ -126,7 +126,8 @@ export function HeldKinds({ needs, readOnly }: { needs?: CompanionNeeds; readOnl
                       : kind.replaceAll(/[_-]/g, " "),
                 },
                 { locale }
-              )}
+              )}{" "}
+              {held_until && <Time mode="absolute" iso={held_until} />}
             </span>
             {!readOnly && needs.onReleaseKind ? (
               <Button

@@ -41,7 +41,7 @@ const PERMISSION_LEVELS = [
   {
     value: "auto",
     label: m.agent_editors_auto_review,
-    description: m.agent_editors_the_providers_ai_reviewer_approves_routine_work_and,
+    description: m.agent_editors_policy_review,
     reach: m.agent_editors_reach_asks,
     icon: ShieldCheck,
   },
@@ -75,19 +75,18 @@ export function agentPermissionLevels(
   locale: Locale,
   {
     widerAccess = false,
-    alwaysOn = false,
     noModel = false,
   }: {
     widerAccess?: boolean;
-    alwaysOn?: boolean;
     noModel?: boolean;
   } = {}
 ): AgentPermissionLevelOption[] {
   return PERMISSION_LEVELS.map(({ value, icon, label, description }) => {
-    const automaticReview = alwaysOn && value === "auto";
+    const automaticReview = value === "auto";
     const details = [
       agentReachText(value, widerAccess, locale),
-      automaticReview ? m.agent_editors_policy_review({}, { locale }) : description({}, { locale }),
+      description({}, { locale }),
+      automaticReview && !noModel && m.agent_editors_policy_unconfirmed({}, { locale }),
       automaticReview && noModel && m.agent_editors_policy_wait({}, { locale }),
     ];
     return {

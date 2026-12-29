@@ -36,9 +36,15 @@ function DeliveryLog({ activity }: { activity: Model }) {
   return (
     <ActivityLog
       className="px-4"
-      entries={activity.deliveries.map(row => ({
+      entries={activity.deliveries.map((row, index) => ({
         id: row.id,
         action: states[row.state]({}, { locale }),
+        quote:
+          row.quote ??
+          m.session_background_activity_request_number(
+            { number: activity.deliveries.length - index },
+            { locale }
+          ),
         detail: row.request,
         timeLabel: clock(locale).format(new Date(row.createdAt)),
       }))}

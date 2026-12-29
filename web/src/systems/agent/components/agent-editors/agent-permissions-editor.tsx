@@ -7,7 +7,7 @@ import { useSettingsGeneral } from "@/systems/settings";
 
 import { useAgentSessions } from "../../hooks/use-agent-sessions";
 import { useAgentSettingsPage } from "../../hooks/use-agent-settings-page";
-import { usePermissionsProvider } from "../../hooks/use-permissions-provider";
+import { useActionReviewer } from "../../hooks/use-permissions-provider";
 import {
   invalidPermissionRule,
   permissionRuleErrorFromDaemon,
@@ -66,7 +66,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
   const locale = useLocale();
 
   const page = useAgentSettingsPage({ name: agent.name, section: "runtime" });
-  const provider = usePermissionsProvider(agent, workspace);
+  const reviewer = useActionReviewer(workspace, true);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const offerKey = reviewOfferKey(agent, workspace, page.destination);
   const settings = useSettingsGeneral();
@@ -88,7 +88,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
         </Alert>
       ) : null}
       <AgentPermissionsView
-        {...provider}
+        reviewer={reviewer}
         agent={agent}
         offer={
           showOffer

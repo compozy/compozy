@@ -1,4 +1,10 @@
 {
+    "automation_run_action_wait": "{tool} aguarda aprovação.",
+    "automation_run_action_denied": "{tool} foi bloqueado.",
+    "automation_run_action_done": "{tool} foi concluído.",
+    "automation_run_action_cancelled": "{tool} foi cancelado.",
+    "automation_run_action_failed": "{tool} falhou.",
+    "automation_run_action_unknown": "{tool} não tem resultado registrado.",
     "automation_routine_review": "Revisar e criar",
     "automation_routine_count": "Você pediu isso {count} vezes",
     "automation_routine_conversation": "Conversa {number}",

@@ -2769,29 +2769,36 @@ describe("Permissions", () => {
     expect(onPatch).not.toHaveBeenCalled();
   });
 
-  it("Should mark Auto unavailable from the provider's empty reviewer_mode", async () => {
+  it("Should use daemon review for an on-demand agent without a provider reviewer", async () => {
     const user = userEvent.setup();
     const onDemand = { ...alwaysOn, kind: "on_demand" } satisfies AgentPayload;
     serveAgent(onDemand);
     serveProvider("claude", "");
     renderEditor(<AgentPermissionsEditor {...props({ agent: onDemand })} />);
     const auto = await screen.findByTestId("agent-permissions-level-auto");
-    await waitFor(() => expect(auto).toHaveTextContent("Not available"));
-    // As in the draft, the named alert explains the choice only once it is the selected level.
-    expect(screen.queryByTestId("agent-permissions-no-reviewer")).toBeNull();
     await user.click(auto);
-    expect(await screen.findByText("Claude Code has no AI reviewer")).toBeTruthy();
+    expect(auto).toHaveTextContent("Runs routine work after an automatic review");
+    expect(auto).toHaveTextContent("If no model can review, you decide.");
+    expect(auto).not.toHaveTextContent("Not available");
   });
 
-  it("Should name the provider with no reviewer for an on-demand agent saved at Auto-review", async () => {
+  it("Should explain a disabled review role for an on-demand agent saved at Auto-review", async () => {
     const reviewer: AgentPayload = { ...alwaysOn, kind: "on_demand", permissions: "auto" };
     serveAgent(reviewer);
     serveProvider("claude", "");
-    renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
-    expect(await screen.findByText("Claude Code has no AI reviewer")).toBeTruthy();
-    expect(screen.getByTestId("agent-permissions-no-reviewer")).toHaveTextContent(
-      "This agent will use Accept edits instead."
+    server.use(
+      http.get("*/api/roles", () =>
+        HttpResponse.json({ roles: [{ role: "action_review", enabled: false, diagnostics: [] }] })
+      )
     );
+    renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
+    const auto = await screen.findByTestId("agent-permissions-level-auto");
+    await waitFor(() =>
+      expect(auto).toHaveTextContent(
+        "No model can review now. All these actions will wait for you."
+      )
+    );
+    expect(auto).toHaveAttribute("aria-checked", "true");
   });
 
   it("Should not warn about the reviewer when an older daemon sends no reviewer_mode", async () => {

@@ -14,7 +14,6 @@ export function permissionsProps(
 ): AgentPermissionsViewProps {
   return {
     agent: alwaysOnAgent,
-    providerName: "Claude Code",
     level: "",
     sessionApproval: "",
     rules: [],

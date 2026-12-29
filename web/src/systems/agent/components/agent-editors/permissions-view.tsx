@@ -39,8 +39,6 @@ const EDITS_FILES = new Set<AgentPermissionLevel>(["approve-edits", "auto", "app
 export interface AgentPermissionsViewProps {
   agent: AgentPayload;
   offer?: { accept: () => void; dismiss: () => void };
-  /** The display name of the provider the agent resolves to. */
-  providerName: string;
   /** `""` is nothing set; `null` is a stored value this version doesn't know. */
   level: AgentPermissionLevel | "" | null;
   legacyLevel?: string | null;
@@ -64,30 +62,10 @@ export interface AgentPermissionsViewProps {
 }
 
 function LevelNote({
-  providerName,
   level,
-  reviewer,
   degraded,
-}: Pick<AgentPermissionsViewProps, "providerName" | "reviewer" | "degraded"> & {
-  level: AgentPermissionLevel;
-}) {
+}: Pick<AgentPermissionsViewProps, "degraded"> & { level: AgentPermissionLevel }) {
   const locale = useLocale();
-
-  if (level === "auto" && reviewer === "unavailable") {
-    return (
-      <Alert data-testid="agent-permissions-no-reviewer" variant="warning">
-        <AlertTitle>
-          {m.agent_editors_no_reviewer({ provider: providerName }, { locale })}
-        </AlertTitle>
-        <AlertDescription>
-          {m.agent_editors_fallback_mode(
-            { mode: permissionLabel("approve-edits", locale) },
-            { locale }
-          )}
-        </AlertDescription>
-      </Alert>
-    );
-  }
   if (level === "auto" && degraded) {
     return (
       <Alert data-testid="agent-permissions-degraded" variant="warning">
@@ -145,14 +123,12 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
   const noModel = props.reviewer === "unavailable" || props.degraded;
   const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale, {
     widerAccess,
-    alwaysOn,
     noModel,
   }).map(option => ({
     value: option.value,
     title: option.label,
     description:
-      selectedValue === option.value ||
-      (alwaysOn && option.value === "auto" && (noModel || props.offer))
+      selectedValue === option.value || (option.value === "auto" && (noModel || props.offer))
         ? option.description
         : undefined,
     icon: option.icon,
@@ -161,10 +137,6 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
       alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
         <Pill size="sm" tone="neutral">
           {m.agent_editors_default({}, { locale })}
-        </Pill>
-      ) : !alwaysOn && option.value === "auto" && props.reviewer === "unavailable" ? (
-        <Pill size="sm" tone="warning">
-          {m.agent_editors_not_available({}, { locale })}
         </Pill>
       ) : undefined,
   }));
@@ -305,12 +277,7 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
           <ReviewOffer agent={agent} level={effective} readOnly={readOnly} offer={props.offer} />
           <LevelGroup {...props} alwaysOn={alwaysOn} />
           {effective && !alwaysOn ? (
-            <LevelNote
-              degraded={props.degraded}
-              level={effective}
-              providerName={props.providerName}
-              reviewer={props.reviewer}
-            />
+            <LevelNote degraded={props.degraded} level={effective} />
           ) : null}
         </FormSection>
         {alwaysOn ? (

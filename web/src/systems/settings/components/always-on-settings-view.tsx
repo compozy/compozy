@@ -1,5 +1,4 @@
 import { createClientId } from "@/lib/client-id";
-import { formatArgument } from "../lib/always-on-settings";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { Button, Input, Switch } from "@compozy/ui";
@@ -66,8 +65,7 @@ function InspectionSettings({ config, draft, errors, disabled, onChange }: Props
             data-testid={id}
             label={label}
             description={
-              config.inspection[i] &&
-              pattern.value === config.inspection[i].argv.map(formatArgument).join(" ")
+              pattern.value === pattern.initialValue
                 ? m.settings_forms_ao_file({}, { locale })
                 : undefined
             }

@@ -1,4 +1,5 @@
 {
+    "session_background_activity_request_number": "Request {number}",
     "session_background_uncertain_sent": "It was sent",
     "session_background_uncertain_not_sent": "It was not sent",
     "session_background_uncertain_unavailable": "Could not load actions with an unknown result.",
@@ -41,7 +42,7 @@
     "session_background_needs_review": "Review this text before you let the agent read it.",
     "session_background_needs_cancel": "Cancel",
     "session_background_needs_all": "Show all",
-    "session_background_needs_paused": "{kind}: paused for 24 hours.",
+    "session_background_needs_paused": "{kind}: paused until",
     "session_background_needs_stale": "Stale sessions",
     "session_background_needs_again": "Show again",
     "session_background_needs_loading": "Loading requests…",

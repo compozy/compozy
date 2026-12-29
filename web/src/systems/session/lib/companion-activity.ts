@@ -1,6 +1,7 @@
 import { isAgentEventPayload } from "@compozy/client-core";
 import type { OperationResponse } from "@/lib/api-contract";
 import type { AgentInstanceReport } from "@/systems/agent";
+import { sessionMessageMetadata } from "./session-message-payload";
 import type { SessionTranscriptData } from "./session-transcript-query";
 
 export type ActivityDecision = OperationResponse<
@@ -29,11 +30,32 @@ export interface CompanionActivity {
 interface Delivery {
   id: string;
   request: string;
+  quote?: string;
   createdAt: string;
   state: "done" | "waiting" | "blocked" | "needs_you" | "unchecked";
 }
 
-export function requestDeliveries(reports: readonly AgentInstanceReport[]): Delivery[] {
+export function requestQuotes(data: SessionTranscriptData) {
+  const quotes = new Map<string, string>();
+  for (const page of data.pages) {
+    for (const { message } of page.entries) {
+      if (message.role !== "user") continue;
+      const authored = sessionMessageMetadata(message.metadata)?.message_id;
+      const id = typeof authored === "string" && authored ? authored : message.id;
+      const part = message.parts.find(item => item.type === "text" && item.text.trim());
+      if (part?.type !== "text" || quotes.has(id)) continue;
+      const text = part.text.trim().replace(/\s+/g, " ");
+      quotes.set(id, text.length > 100 ? text.slice(0, 99) + "…" : text);
+    }
+  }
+  return quotes;
+}
+
+export function requestDeliveries(
+  reports: readonly AgentInstanceReport[],
+  sessionId?: string,
+  quotes?: ReadonlyMap<string, string>
+): Delivery[] {
   const latest = new Map<string, Delivery>();
   for (const report of reports) {
     if (report.reason !== "delivery_check" || !report.request_id || !report.origin_session_id)
@@ -53,6 +75,7 @@ export function requestDeliveries(reports: readonly AgentInstanceReport[]): Deli
     latest.set(key, {
       id: report.id,
       request: report.request_id,
+      quote: sessionId === report.origin_session_id ? quotes?.get(report.request_id) : undefined,
       createdAt: report.created_at,
       state,
     });

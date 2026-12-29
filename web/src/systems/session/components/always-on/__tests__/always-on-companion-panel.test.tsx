@@ -29,7 +29,10 @@ import * as budgetApi from "../../../adapters/companion-budget-api";
 import { useCompanionBudget } from "../../../hooks/use-companion-budget";
 import { companionBudgetFixture } from "../../../mocks/companion-budget";
 import { CompanionBudgetSection } from "../companion/always-on-companion-budget";
-import { extractCompanionBudget } from "../companion/always-on-companion-types";
+import {
+  companionStateBadge,
+  extractCompanionBudget,
+} from "../companion/always-on-companion-types";
 import { UncertainActionDock, UncertainActionRow } from "../../uncertain-action-row";
 import { companionUncertainFixture, uncertainMail } from "../../../mocks/companion-uncertain";
 import {
@@ -47,7 +50,11 @@ import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs
 import { extractCompanionProposals } from "../companion/always-on-companion-types";
 import * as decisionTransport from "@/systems/agent/adapters/agent-decision-api";
 import { useCompanionActivity } from "../../../hooks/use-companion-activity";
-import { requestDeliveries, reviewInProgress } from "../../../lib/companion-activity";
+import {
+  requestDeliveries,
+  requestQuotes,
+  reviewInProgress,
+} from "../../../lib/companion-activity";
 import {
   commandDecisionFixture,
   companionActivityFixture,
@@ -909,6 +916,21 @@ describe("Companion budget", () => {
       ...capped,
       monthly_budget: { ...month, has_unpriced_usage: false, used_usd: month.usd, paused: true },
     };
+    for (const paused of [instance, held]) {
+      expect(companionStateBadge(paused, 0, false, "en")).toEqual({
+        label: "Budget paused",
+        tone: "warning",
+        avatarState: "paused",
+      });
+    }
+    expect(
+      companionStateBadge({ ...instance, state: "paused", pause_reason: "manual" }, 0, false, "en")
+        .tone
+    ).toBe("neutral");
+    expect(
+      companionStateBadge({ ...held, monthly_budget: { ...month, resumed: true } }, 0, false, "en")
+        .avatarState
+    ).not.toBe("paused");
     const { rerender } = render(<CompanionBudgetHarness instance={instance} />, {
       wrapper: Wrapper,
     });
@@ -1243,7 +1265,11 @@ describe("Needs you decisions [UT-024]", () => {
     const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith("mail-28", "dismiss");
-    expect(screen.getByText("Stale sessions: paused for 24 hours.")).toBeVisible();
+    expect(screen.getByText("Stale sessions: paused until")).toBeVisible();
+    expect(screen.getByTestId("companion-held-kinds").querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2027-01-01T12:00:00Z"
+    );
     fireEvent.click(screen.getByRole("button", { name: "Show again" }));
     expect(props.needs.onReleaseKind).toHaveBeenCalledWith("stale_sessions");
     view.rerender(
@@ -1251,7 +1277,7 @@ describe("Needs you decisions [UT-024]", () => {
         <CompanionNeedsYouSection {...props} readOnly />
       </LocaleProvider>
     );
-    expect(screen.getByText("Sessões inativas em pausa por 24 horas.")).toBeVisible();
+    expect(screen.getByText("Sessões inativas em pausa até")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
   });
 
@@ -1370,19 +1396,48 @@ describe("Companion activity [UT-024]", () => {
       delivery_state: "waiting",
       created_at: "2026-12-18T11:00:00Z",
     } as const;
-    const deliveries = requestDeliveries([
-      { ...earlier, id: "new", delivery_state: "done", created_at: "2026-12-18T12:00:00Z" },
-      earlier,
-      {
-        ...earlier,
-        id: "unchecked",
-        kind: "delivery_unchecked",
-        request_id: "two",
-        delivery_state: "unchecked",
-      },
-      { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
-      { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
-    ]);
+    const quotes = requestQuotes({
+      pageParams: [undefined],
+      pages: [
+        {
+          epoch: 1,
+          generation: 1,
+          cursor: 1,
+          limit: 200,
+          max_sequence: 1,
+          has_older: false,
+          entries: [
+            {
+              sequence: 1,
+              start_sequence: 1,
+              message: {
+                id: "one-2",
+                role: "user",
+                metadata: { message_id: "one" },
+                parts: [{ type: "text", text: "Prepare the report" }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const deliveries = requestDeliveries(
+      [
+        { ...earlier, id: "new", delivery_state: "done", created_at: "2026-12-18T12:00:00Z" },
+        earlier,
+        {
+          ...earlier,
+          id: "unchecked",
+          kind: "delivery_unchecked",
+          request_id: "two",
+          delivery_state: "unchecked",
+        },
+        { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
+        { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
+      ],
+      "origin",
+      quotes
+    );
     render(
       <CompanionActivitySection
         activity={{ ...companionActivityFixture, deliveries, reviewing: true }}
@@ -1390,6 +1445,8 @@ describe("Companion activity [UT-024]", () => {
       />,
       { wrapper: Wrapper }
     );
+    expect(screen.getAllByText("Prepare the report")).toHaveLength(1);
+    expect(screen.getAllByText(/^Request [0-9]/)).toHaveLength(3);
     expect(screen.getByText("Reviewing")).toBeInTheDocument();
     expect(screen.getByText("Done")).toBeInTheDocument();
     expect(screen.getByText("Blocked")).toBeInTheDocument();

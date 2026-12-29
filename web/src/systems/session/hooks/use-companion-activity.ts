@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -10,9 +10,11 @@ import {
 import type { CompanionScope } from "../components/always-on/companion/always-on-companion-types";
 import {
   requestDeliveries,
+  requestQuotes,
   reviewInProgress,
   type CompanionActivity,
 } from "../lib/companion-activity";
+import type { SessionTranscriptData } from "../lib/session-transcript-query";
 import { sessionTranscriptOptions } from "../lib/query-options";
 
 const empty = { id: "", profile_name: "" };
@@ -23,9 +25,18 @@ function useReviewProgress({ session, computerId }: CompanionScope) {
   const progress = useInfiniteQuery({
     ...sessionTranscriptOptions(session?.workspace_id ?? "", session?.id ?? "", computerId, locale),
     enabled: false,
-    select: data => reviewInProgress(data, turn),
+    select: useCallback(
+      (data: SessionTranscriptData) => ({
+        reviewing: reviewInProgress(data, turn),
+        quotes: requestQuotes(data),
+      }),
+      [turn]
+    ),
   });
-  return progress.data ?? session?.activity?.last_activity_kind === "reviewing";
+  return {
+    reviewing: progress.data?.reviewing ?? session?.activity?.last_activity_kind === "reviewing",
+    quotes: progress.data?.quotes,
+  };
 }
 
 function useAskRules(
@@ -65,12 +76,12 @@ export function useCompanionActivity(scope: CompanionScope): CompanionActivity {
   const active = !!instance && !archived;
   const fullAccess = session?.effective_permissions === "approve-all";
   const [visible, onDecisionFilter] = useState(false);
-  const reviewing = useReviewProgress(scope);
+  const { reviewing, quotes } = useReviewProgress(scope);
   const rules = useAskRules(scope, fullAccess, visible);
   const reports = useQuery({
     ...agentInstanceProjectedReportsOptions(instance ?? empty, computerId),
     enabled: active,
-    select: requestDeliveries,
+    select: data => requestDeliveries(data, session?.id, quotes),
   });
   const list = useInfiniteQuery({
     ...automaticDecisionOptions(instance ?? empty, computerId),

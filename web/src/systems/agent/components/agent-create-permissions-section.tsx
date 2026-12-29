@@ -51,7 +51,7 @@ export function AgentCreatePermissionsSection({
             "data-testid": "agent-create-permissions-inherit",
           },
         ]),
-    ...agentPermissionLevels(locale, { alwaysOn, noModel }).map(option => ({
+    ...agentPermissionLevels(locale, { noModel }).map(option => ({
       value: option.value,
       title: option.label,
       description: option.description,

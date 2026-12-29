@@ -21,6 +21,33 @@ import {
 } from "../../mocks/detail-fixtures";
 
 describe("buildAutomationRunView", () => {
+  it("Should show provider actions and pending decisions without tool arguments", () => {
+    const run = makeDetailRun({
+      metadata: {
+        actions: [
+          { backend: "acp", tool_id: "edit", outcome: "ok" },
+          {
+            tool_id: "mail.send",
+            decision: "held",
+            outcome: "awaiting_approval",
+            args_preview: "secret",
+          },
+          { tool_id: "delete", outcome: "denied", deny_reason: "permission_denied" },
+          null,
+          { tool_id: 123 },
+        ],
+      },
+    });
+    const lines = buildAutomationRunView(run, morningDigestJob, undefined, "en").drawerLines;
+    expect(lines.slice(1).map(line => line.text)).toEqual([
+      "edit completed.",
+      "mail.send is waiting for approval.",
+      "delete was blocked. (permission_denied)",
+    ]);
+    expect(
+      buildAutomationRunView(run, morningDigestJob, undefined, "pt-BR").drawerLines[2]?.text
+    ).toBe("mail.send aguarda aprovação.");
+  });
   it.each([
     { name: "session", run: makeDetailRun(), link: { kind: "session", id: "sess_9f2a1c" } },
     {

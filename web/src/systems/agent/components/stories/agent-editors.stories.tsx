@@ -181,9 +181,7 @@ export const PermissionsReviewDismissed: Story = {
 
 export const PermissionsReviewerUnavailable: Story = {
   render: () => (
-    <AgentPermissionsView
-      {...permissionsProps({ level: "auto", providerName: "Cursor", reviewer: "unavailable" })}
-    />
+    <AgentPermissionsView {...permissionsProps({ level: "auto", reviewer: "unavailable" })} />
   ),
 };
 

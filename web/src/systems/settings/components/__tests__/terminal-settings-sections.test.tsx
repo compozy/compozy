@@ -344,9 +344,14 @@ describe("readTerminalSettings", () => {
   });
 });
 
-function AlwaysOnHarness({ panel }: { panel: AlwaysOnPanel }) {
+function AlwaysOnHarness({
+  panel,
+  config = alwaysOnFixture.config,
+}: {
+  panel: AlwaysOnPanel;
+  config?: Parameters<typeof alwaysOnDraft>[0];
+}) {
   const locale = useLocale();
-  const config = alwaysOnFixture.config;
   const [draft, setDraft] = useState(() => alwaysOnDraft(config));
   return (
     <UIProvider reducedMotion="never" skipAnimations>
@@ -388,6 +393,18 @@ describe("Always-on controls", () => {
     await user.click(screen.getByRole("button", { name: "Remove pattern 1" }));
     expect(screen.getByRole("textbox", { name: "Pattern 1" })).toBe(second);
     expect(second).toHaveValue("make -n *");
+    expect(screen.queryByText("From config.toml")).toBeNull();
+  });
+  it("Should keep the file source when an earlier pattern is removed", async () => {
+    const user = userEvent.setup();
+    const config = {
+      ...alwaysOnFixture.config,
+      inspection: [{ argv: ["make", "-n", "*"] }, { argv: ["git", "stash", "list"] }],
+    };
+    render(<AlwaysOnHarness panel="inspection" config={config} />);
+    await user.click(screen.getByRole("button", { name: "Remove pattern 1" }));
+    expect(screen.getByRole("textbox", { name: "Pattern 1" })).toHaveValue("git stash list");
+    expect(screen.getByText("From config.toml")).toBeVisible();
   });
   it("Should keep the edited second reminder when it becomes the first reminder", async () => {
     const user = userEvent.setup();
@@ -455,6 +472,11 @@ describe("Always-on controls", () => {
         alwaysOnPatch("agents", { ...draft, tokens: "-2", usd: "-1", expiry: "0s" }, "en").errors
       )
     ).toEqual(["tokens", "usd", "expiry"]);
+    expect(
+      alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "pt-BR").config.monthly_usd_limit
+    ).toBe(1.25);
+    expect(alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "en").errors.usd).toBeTruthy();
+    expect(alwaysOnPatch("agents", { ...draft, usd: "1.2,5" }, "pt-BR").errors.usd).toBeTruthy();
     expect(alwaysOnPatch("agents", { ...draft, tokens: "0", usd: "0" }, "en").config).toEqual({
       monthly_token_limit: 0,
       monthly_usd_limit: 0,

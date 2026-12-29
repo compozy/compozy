@@ -8,6 +8,7 @@ export type AlwaysOnConfig = SettingsAlwaysOnSection["config"];
 interface DraftRow {
   id: string;
   value: string;
+  initialValue?: string;
 }
 
 export interface AlwaysOnDraft {
@@ -32,7 +33,7 @@ function initialRows(values: string[]): DraftRow[] {
   return values.map(value => {
     const ordinal = counts.get(value) ?? 0;
     counts.set(value, ordinal + 1);
-    return { id: ordinal + ":" + value, value };
+    return { id: ordinal + ":" + value, value, initialValue: value };
   });
 }
 
@@ -117,11 +118,12 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
     config.reminder_delays = draft.delays.map(row => row.value);
     config.quiet_hours = draft.quiet;
   } else {
+    const amount = locale === "pt-BR" ? draft.usd.replace(",", ".") : draft.usd;
     const tokens = Number(draft.tokens),
-      usd = Number(draft.usd);
+      usd = Number(amount);
     if (!/^\d+$/.test(draft.tokens) || !Number.isSafeInteger(tokens))
       errors.tokens = m.settings_forms_ao_tokens_error({}, { locale });
-    if (!/^\d+(\.\d+)?$/.test(draft.usd) || !Number.isFinite(usd))
+    if (!/^\d+(\.\d+)?$/.test(amount) || !Number.isFinite(usd))
       errors.usd = m.settings_forms_ao_usd_error({}, { locale });
     const ms = parsePositiveDurationMilliseconds(draft.expiry);
     if (!ms || !Number.isFinite(ms) || ms < 1)
