@@ -1174,6 +1174,29 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 		}
 	})
 
+	t.Run("Should ignore provider waits even when the result has a generic read type", func(t *testing.T) {
+		t.Parallel()
+		for _, tool := range []string{"TaskOutput", "BashOutput", "wait_agent", "Wait"} {
+			g := repeatGuard{turn: "turn"}
+			for _, id := range []string{"1", "2", "3", "4", "5"} {
+				call := acp.ProviderRepeatCall{CallID: id, Permission: true, Wait: true}
+				if deny, stop := g.observe(
+					call,
+					repeatInput{tool: tool, provider: true},
+					repeatOutput{},
+					4,
+				); deny ||
+					stop {
+					t.Fatalf("refused %s %s", tool, id)
+				}
+				call.Permission, call.Completed, call.Wait = false, true, false
+				g.observe(call, repeatInput{tool: "Read", provider: true}, repeatOutput{}, 4)
+			}
+			if g.count != 0 || g.blockedTurn != "" {
+				t.Fatalf("%s count=%d blocked=%q", tool, g.count, g.blockedTurn)
+			}
+		}
+	})
 	t.Run("Should distinguish permissions from provider calls already in progress", func(t *testing.T) {
 		t.Parallel()
 		for _, permission := range []bool{true, false} {

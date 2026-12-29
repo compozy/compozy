@@ -12,9 +12,21 @@ import (
 type RepeatGate func(ProviderRepeatCall) bool
 
 type ProviderRepeatCall struct {
-	TurnID, CallID, ToolID                 string
-	Input, Result                          json.RawMessage
-	Permission, Pending, Completed, Failed bool
+	TurnID, CallID, ToolID                       string
+	Input, Result                                json.RawMessage
+	Permission, Pending, Completed, Failed, Wait bool
+}
+
+// Repeat checks need the native name of a wait even when the provider
+// classifies it as a generic read. Keep permission identities unchanged.
+func repeatWait(payload providerNativeToolUpdatePayload, id string) bool {
+	payload.Kind = ""
+	name := payload.toolID(id)
+	switch strings.ToLower(name) {
+	case "taskoutput", "bashoutput", "wait_agent", "wait":
+		return true
+	}
+	return false
 }
 
 func (p *AgentProcess) denyRepeatedCall(turnID string, request acpsdk.RequestPermissionRequest) bool {
@@ -28,9 +40,12 @@ func (p *AgentProcess) denyRepeatedCall(turnID string, request acpsdk.RequestPer
 	if !ok || err != nil {
 		return false
 	}
+	name, _ := request.ToolCall.Name.Value()
+	meta, _ := request.ToolCall.Meta.Value()
+	payload := providerNativeToolUpdatePayload{Name: name, Meta: meta}
 	return p.permissions.repeatGate(ProviderRepeatCall{
 		TurnID: turnID, CallID: string(request.ToolCall.ToolCallId),
-		ToolID: tool.ToolID, Input: tool.Input, Permission: true,
+		ToolID: tool.ToolID, Wait: repeatWait(payload, tool.ToolID), Input: tool.Input, Permission: true,
 	})
 }
 
@@ -75,15 +90,21 @@ func (p *AgentProcess) observeRepeatedCall(event AgentEvent) {
 	if _, hosted := codexHostedToolCall(event.ToolInput()); hosted {
 		return
 	}
-	id, input, _ := decodeProviderNativeToolUpdate(event.Raw, event.Title)
+	var payload providerNativeToolUpdatePayload
+	var id string
+	var input json.RawMessage
+	if json.Unmarshal(event.Raw, &payload) == nil {
+		input = payload.ToolInput
+		id = payload.toolID(event.Title)
+	}
 	if len(input) == 0 {
 		input = event.ToolInput()
 	}
 	status := acpsdk.ToolCallStatus(event.ToolStatus())
 	call := ProviderRepeatCall{
-		TurnID:  event.TurnID,
-		CallID:  event.ToolCallID,
-		ToolID:  id,
+		TurnID: event.TurnID,
+		CallID: event.ToolCallID,
+		ToolID: id, Wait: repeatWait(payload, id),
 		Input:   input,
 		Pending: status == acpsdk.ToolCallStatusPending,
 		Failed:  event.ToolError() || status == acpsdk.ToolCallStatusFailed,

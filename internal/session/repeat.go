@@ -235,6 +235,11 @@ func (g *repeatGuard) observe(
 	if attempt.completed || attempt.denied {
 		return attempt.denied, false
 	}
+	// Later updates may carry only a call ID, or a generic read type.
+	if call.Wait {
+		g.provider[call.CallID] = providerAttempt{completed: true}
+		return false, false
+	}
 	if input.tool != "" && (attempt.input.tool == "" || !attempt.checked && len(call.Input) > 0) {
 		attempt.input = input
 	}

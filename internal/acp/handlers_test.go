@@ -4488,6 +4488,39 @@ func TestRepeatedProviderCall(t *testing.T) {
 			t.Fatalf("cancellation: %+v %v", response, err)
 		}
 	})
+	t.Run("Should preserve native waits on permission and read events", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		for _, name := range []string{"TaskOutput", "BashOutput", "wait", "wait_agent", "Read"} {
+			var seen []bool
+			proc.permissions.repeatGate = func(call ProviderRepeatCall) bool {
+				seen = append(seen, call.Wait)
+				return false
+			}
+			proc.denyRepeatedCall(
+				"turn",
+				acpsdk.RequestPermissionRequest{
+					ToolCall: acpsdk.ToolCallUpdate{
+						ToolCallId: "one",
+						Kind:       acpsdk.PatchSet(acpsdk.ToolKindRead),
+						Name:       acpsdk.PatchSet(name),
+					},
+				},
+			)
+			proc.observeRepeatedCall(
+				AgentEvent{
+					Type:       EventTypeToolCall,
+					TurnID:     "turn",
+					ToolCallID: "one",
+					Raw:        []byte(`{"kind":"read","name":"` + name + `"}`),
+				},
+			)
+			wait := name != "Read"
+			if !slices.Equal(seen, []bool{wait, wait}) {
+				t.Fatalf("%s waits=%v", name, seen)
+			}
+		}
+	})
 	t.Run("Should compare result data without provider call IDs", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
