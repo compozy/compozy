@@ -72,11 +72,13 @@ func (r *InstanceRepo) SetProposalDisposition(
 	if err := r.checkReady(ctx, "set proposal disposition"); err != nil {
 		return empty, err
 	}
-	return executeWriteQueryResult(
+	var metrics proposalMetrics
+	disposition, err := executeWriteQueryResult(
 		ctx,
 		r.repoBase,
 		"set proposal disposition",
 		func(ctx context.Context, q *sqlcgen.Queries) (agentinstance.ProposalDisposition, error) {
+			metrics = metrics[:0] // A busy write can run this callback again.
 			key := sqlcgen.GetProposalDispositionParams{
 				InstanceID:    req.InstanceID,
 				ReportID:      req.ReportID,
@@ -116,7 +118,7 @@ func (r *InstanceRepo) SetProposalDisposition(
 			if err != nil {
 				return empty, err
 			}
-			if err := recordProposalOutcome(ctx, q, key, proposal, string(req.State), now); err != nil {
+			if err := metrics.recordProposalOutcome(ctx, q, key, proposal, string(req.State), now); err != nil {
 				return empty, err
 			}
 			return agentinstance.ProposalDisposition{
@@ -130,6 +132,8 @@ func (r *InstanceRepo) SetProposalDisposition(
 			}, nil
 		},
 	)
+	metrics.publish(ctx, err)
+	return disposition, err
 }
 
 func (r *InstanceRepo) ClearProposalSnooze(ctx context.Context, instanceID, reportID string, index int) (bool, error) {

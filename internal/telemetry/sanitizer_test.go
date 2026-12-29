@@ -41,6 +41,8 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrOutcome.String(telemetry.OutcomeOK),
 		telemetry.AttrMCPProjectionLoop.String(telemetry.MCPProjectionHostedStream),
 		telemetry.AttrMCPProjectionReason.String(telemetry.MCPProjectionReasonRedaction),
+		telemetry.AttrProposalKind.String("source/inbox"),
+		telemetry.AttrProposalResult.String("picked"),
 		telemetry.AttrCaseTransition.String("turn_end"),
 		telemetry.AttrBackgroundRole.String("action_review"),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
@@ -275,6 +277,10 @@ var catalogInstruments = []struct {
 		kind:       typeCounter,
 		unit:       "{failure}",
 		want:       []attribute.Key{telemetry.AttrCaseTransition},
+	},
+	{
+		name: "Should export only the proposal kind and result", instrument: telemetry.MetricProposals,
+		kind: typeCounter, unit: "{proposal}", want: []attribute.Key{telemetry.AttrProposalKind, telemetry.AttrProposalResult},
 	},
 	{
 		name: "Should keep no pending case gauge dimensions", instrument: telemetry.MetricCaseSummaryPending,
@@ -633,6 +639,14 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 		{
 			name: "Should omit an unknown cost status", instrument: telemetry.MetricCost,
 			key: telemetry.AttrCostStatus, value: "unknown", omitted: true,
+		},
+		{
+			name: "Should replace free text in a proposal kind", instrument: telemetry.MetricProposals,
+			key: telemetry.AttrProposalKind, value: "source/mail/secret", want: telemetry.ValueOther,
+		},
+		{
+			name: "Should omit an unknown proposal result", instrument: telemetry.MetricProposals,
+			key: telemetry.AttrProposalResult, value: "private text", omitted: true,
 		},
 		{
 			name: "Should export an unknown case transition as other", instrument: telemetry.MetricCaseWriteFailures,

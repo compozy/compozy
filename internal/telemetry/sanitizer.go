@@ -166,6 +166,10 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 			kv,
 			func(value string) bool { return interactionSources.has(value) || frameSources.has(value) },
 		)
+	case AttrProposalKind:
+		return s.member(kv, proposalKindPattern.MatchString), true
+	case AttrProposalResult:
+		return s.matching(kv, proposalResults.has)
 	case AttrCaseTransition:
 		return s.member(kv, caseTransitions.has), true
 	case AttrTool:

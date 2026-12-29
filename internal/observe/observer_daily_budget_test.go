@@ -379,7 +379,7 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 	t.Run("Should charge one background receipt to the instance across replay", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
-		h := newHarness(t)
+		h, metrics := newMetricsHarness(t)
 		repo := h.registry.Instances()
 		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
 			ProfileID:         store.DefaultProfileID,
@@ -405,6 +405,10 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 			if err := h.observer.ChargeBackgroundModel(ctx, &instance, agent, "background", event); err != nil {
 				t.Fatal(err)
 			}
+		}
+		points := metrics.usageSnapshot()
+		if len(points) != 1 || points[0].BackgroundRole != "background" || points[0].TotalTokens != 12 {
+			t.Fatalf("expected one 12-token background metric, got %+v", points)
 		}
 		usage, err := repo.ReadDailyBudgetUsage(ctx, instance.ID, h.now)
 		if err != nil || usage.Tokens != 12 {

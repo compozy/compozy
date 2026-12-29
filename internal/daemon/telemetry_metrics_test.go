@@ -28,6 +28,8 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 			{BackgroundRole: "background", TotalTokens: 32, InputTokens: 12, OutputTokens: 8},
 			{BackgroundRole: "action_review", InputTokens: 4, OutputTokens: 6},
 			{TotalTokens: 96},
+			{BackgroundRole: "unexpected", TotalTokens: 45},
+			{BackgroundRole: "background", TotalTokens: -1},
 		} {
 			eventMetrics{}.RecordUsage(t.Context(), usage)
 		}

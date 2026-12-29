@@ -1,4 +1,4 @@
--- name: RecordProposalOutcome :exec
+-- name: RecordProposalOutcome :execrows
 INSERT OR IGNORE INTO agent_proposal_outcomes(report_id, proposal_index, instance_id, kind, outcome, at)
 SELECT sqlc.arg(report_id), sqlc.arg(proposal_index), sqlc.arg(instance_id), sqlc.arg(kind), sqlc.arg(outcome), sqlc.arg(at)
 WHERE sqlc.arg(outcome) <> 'seen' OR NOT EXISTS (

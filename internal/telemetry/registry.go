@@ -188,6 +188,12 @@ const (
 	AttrDesktopProcessType          attribute.Key = "compozy.desktop.process.type"
 )
 
+const (
+	MetricProposals                  = "compozy.proposals"
+	AttrProposalKind   attribute.Key = "kind"
+	AttrProposalResult attribute.Key = "result"
+)
+
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
 
 const (
@@ -401,6 +407,7 @@ var instruments = map[string]instrument{
 		kind: kindCounter, unit: "{observation}",
 		keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome, AttrMCPProjectionReason),
 	},
+	MetricProposals:            {kind: kindCounter, unit: "{proposal}", keys: newKeySet(AttrProposalKind, AttrProposalResult)},
 	MetricCaseWriteFailures:    {kind: kindCounter, unit: "{failure}", keys: newKeySet(AttrCaseTransition)},
 	MetricCaseSummaryPending:   {kind: kindGauge, unit: "{case}", keys: newKeySet()},
 	MetricCaseSummaryAge:       {kind: kindGauge, unit: "s", keys: newKeySet()},

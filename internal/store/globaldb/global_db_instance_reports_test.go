@@ -22,6 +22,8 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/telemetry"
+	"github.com/compozy/compozy/internal/testutil/otlptest"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -1706,6 +1708,83 @@ func TestCheckInActivityReports(t *testing.T) {
 }
 
 func TestInstanceProposalPicks(t *testing.T) {
+	// This subtest owns the global telemetry provider and must run serially.
+	t.Run("Should export each committed proposal outcome once", func(t *testing.T) {
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "metrics", "sess-proposals")
+		repo := db.Instances()
+		instance, err := repo.Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+			Kind: "proposal", SourceKey: "occ:metrics",
+			Payload: []byte(`{"proposals":[
+ {"title":"First","body":"Inspect","kind":"inspect","item_keys":["one"]},
+ {"title":"Second","body":"Review","item_keys":["source:inbox:two"]}
+ ]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector := otlptest.NewCollector(t)
+		collector.ExportWithMetrics(t, 1, telemetry.Registries{})
+		first := agentinstance.ProposalRef{ReportID: report.ID}
+		second := agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: 1}
+		invalid := agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: 2}
+		err = repo.SeeProposals(ctx, instance.ID, []agentinstance.ProposalRef{first, invalid})
+		if !errors.Is(err, agentinstance.ErrProposalRange) {
+			t.Fatalf("failed batch = %v, want proposal range error", err)
+		}
+		for range 2 {
+			if err := repo.SeeProposals(ctx, instance.ID, []agentinstance.ProposalRef{first, second}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := repo.SetProposalDisposition(ctx, agentinstance.ProposalDispositionRequest{
+			InstanceID: instance.ID, ReportID: report.ID, Actor: "operator",
+			State: agentinstance.ProposalDispositionSnoozed, SnoozedUntil: new(time.Now().Add(time.Hour)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		dismiss := agentinstance.ProposalDispositionRequest{
+			InstanceID: instance.ID, ReportID: report.ID, ProposalIndex: 1, Actor: "operator",
+			State: agentinstance.ProposalDispositionDismissed,
+		}
+		for range 2 {
+			if _, err := repo.SetProposalDisposition(ctx, dismiss); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := repo.PickProposal(ctx, agentinstance.PickRequest{
+			InstanceID: instance.ID, ReportID: report.ID, Actor: "operator", QueueCap: 10,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		metric := collector.FlushMetrics(t)[telemetry.MetricProposals]
+		want := map[string]bool{
+			"inspect:seen": true, "inspect:snoozed": true, "inspect:picked": true,
+			"source/inbox:seen": true, "source/inbox:dismissed": true,
+		}
+		if !metric.Monotonic || metric.Unit != "{proposal}" {
+			t.Fatalf("proposal metric = %+v", metric)
+		}
+		for _, point := range metric.Points {
+			label := fmt.Sprintf("%s:%s", point.Attributes["kind"], point.Attributes["result"])
+			if !want[label] || len(point.Attributes) != 2 || point.Value != 1 {
+				t.Fatalf("unexpected proposal point: %+v", point)
+			}
+			delete(want, label)
+		}
+		if len(want) > 0 {
+			t.Fatalf("missing proposal points: %v", want)
+		}
+	})
+
 	for _, mode := range []string{"auto", "check", "report_always", "unknown_source", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
 		t.Run("Should enforce pick transaction and lifecycle for "+mode+" [IT-003 IT-004]", func(t *testing.T) {
 			db := openTestGlobalDB(t)
