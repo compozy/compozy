@@ -455,7 +455,7 @@ func automationSQLiteBool(value any) (bool, error) {
 	}
 }
 
-func automationJobFromHydrated(row sqlcgen.HydrateAutomationJobCatalogRow) (automation.Job, error) {
+func automationJobFromHydrated(row *sqlcgen.HydrateAutomationJobCatalogRow) (automation.Job, error) {
 	enabled, err := automationSQLiteBool(row.Enabled)
 	if err != nil {
 		return automation.Job{}, err
