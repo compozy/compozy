@@ -11,7 +11,7 @@ import {
   ComputerIcon as MachineIcon,
   computerPlatformSign,
   type ComputerIconProps as MachineIconProps,
-} from "@/systems/computers";
+} from "@/systems/computers/machine";
 
 import type { FleetComputer } from "../contract";
 
