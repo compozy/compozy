@@ -1451,6 +1451,46 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
+		flag string
+		sent bool
+	}{
+		{"--sent", true},
+		{"--not-sent", false},
+	} {
+		t.Run("Should resolve by operation ID without an instance lookup for "+tc.flag, func(t *testing.T) {
+			t.Parallel()
+			var resolutions atomic.Int32
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					switch r.URL.Path {
+					case "/api/profiles":
+						res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+					case "/api/agent-instances/@operation/operations/op_9/resolve":
+						resolutions.Add(1)
+						var decision contract.ResolveOperationRequest
+						err := json.NewDecoder(r.Body).Decode(&decision)
+						if err != nil || decision.Sent == nil || *decision.Sent != tc.sent || r.Method != http.MethodPost {
+							t.Errorf("operation decision %+v method=%s err=%v", decision, r.Method, err)
+						}
+						res.Body.WriteString(`{"id":"op_9","state":"resolved"}`)
+					default:
+						t.Errorf("unexpected request: %s", r.URL)
+					}
+					return res.Result(), nil
+				})},
+			}
+			out, _, err := executeRootCommand(
+				t, newWorkspaceTestDeps(t, client), "agent", "instance", "operations", "resolve", "op_9", tc.flag,
+			)
+			if err != nil || out != "op_9\tresolved\n" || resolutions.Load() != 1 {
+				t.Fatalf("output=%q resolutions=%d err=%v", out, resolutions.Load(), err)
+			}
+		})
+	}
+	for _, tc := range []struct {
 		name string
 		args []string
 		want string
@@ -1458,8 +1498,6 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"operations", []string{"operations", "ainst-test", "--state", "uncertain"}, "No external actions.\n"},
-		{"resolve sent", []string{"operations", "resolve", "op_9", "--sent"}, "op_9\tresolved\n"},
-		{"resolve not sent", []string{"operations", "resolve", "op_9", "--not-sent"}, "op_9\tresolved\n"},
 		{"decisions", []string{"decisions", "ainst-test", "--since", "24h"}, "No action decisions.\n"},
 		{"add rule", []string{"always-ask", "add", "ainst-test", "command:git push"}, "command:git push\n"},
 		{"remove rule", []string{"always-ask", "remove", "ainst-test", "command:git push", "--json"}, "{\"subjects\":[]}\n"},
@@ -1562,14 +1600,6 @@ func TestAgentInstanceCommands(t *testing.T) {
 						t.Errorf("wrong operations query: %s", r.URL)
 					}
 					body = `{"operations":[]}`
-				case "/api/agent-instances/@operation/operations/op_9/resolve":
-					var decision contract.ResolveOperationRequest
-					if err := json.NewDecoder(r.Body).
-						Decode(&decision); err != nil || decision.Sent == nil || *decision.Sent != (tc.name == "resolve sent") ||
-						r.Method != http.MethodPost {
-						t.Errorf("operation decision %+v: %v", decision, err)
-					}
-					body = `{"id":"op_9","state":"resolved"}`
 				case "/api/agent-instances/ainst-test/decisions":
 					if r.Method != http.MethodGet || r.URL.Query().Get("since") == "" {
 						t.Errorf("missing since on %s", r.URL)
