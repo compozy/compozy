@@ -6729,6 +6729,8 @@ func addAlwaysOnAdditiveSchemas(value any) {
 			}
 			for _, pair := range [][2]string{
 				{"turn.end", "turn.delivery_checked"},
+				{"permission.resolved", "approval.held"},
+				{"permission.resolved", "approval.executed"},
 				{"permission.resolved", "permission.reviewed"},
 			} {
 				if index := slices.Index(values, any(pair[0])); index >= 0 {

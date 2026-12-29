@@ -2,6 +2,8 @@ package agentinstance
 
 // Metrics counts live paused instances and held inputs within one profile and workspace.
 type Metrics struct {
+	HeldActions map[string]int64 `json:"compozy_held_actions"`
+	HeldActionAgeSeconds float64 `json:"compozy_held_action_age_seconds"`
 	ActionDecisions  map[string]map[string]int64 `json:"compozy_action_decisions_total"`
 	FollowUps        map[string]int64            `json:"compozy_follow_ups_total"`
 	ReadPreviews     map[string]int64            `json:"compozy_instance_read_previews_total"`

@@ -710,6 +710,33 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should change only the expiry of new holds without a restart", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || first.AlwaysOn.Config.HoldTimeout != 72*time.Hour {
+			t.Fatalf("initial hold: %+v, %v", first.AlwaysOn, err)
+		}
+		for _, duration := range []time.Duration{0, -time.Second, 90*time.Minute} {
+			saved, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: first.Revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{HoldTimeout: &duration},
+			}})
+			if duration <= 0 {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("invalid hold %s returned %v", duration, err)
+				}
+				continue
+			}
+			if err != nil || !saved.Applied || saved.RestartRequired {
+				t.Fatalf("hold %s: %+v, %v", duration, saved, err)
+			}
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || active.Agents.AlwaysOn.HoldTimeout != duration || active.Agents.AlwaysOn.ApprovalTimeout != 12*time.Hour {
+				t.Fatalf("active settings = %+v, %v", active.Agents.AlwaysOn, err)
+			}
+		}
+	})
 	t.Run("Should apply the repeat limit live and preserve zero", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

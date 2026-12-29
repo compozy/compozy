@@ -120,6 +120,8 @@ const (
 	HookToolPostError HookEvent = "tool.post_error"
 
 	HookPermissionRequest  HookEvent = "permission.request"
+	HookApprovalHeld HookEvent = "approval.held"
+	HookApprovalExecuted HookEvent = "approval.executed"
 	HookPermissionReviewed HookEvent = "permission.reviewed"
 	HookPermissionResolved HookEvent = "permission.resolved"
 	HookPermissionDenied   HookEvent = "permission.denied"
@@ -268,6 +270,8 @@ var baseHookEventDefinitions = []hookEventDefinition{
 		family:       HookEventFamilyPermission,
 		syncEligible: true,
 	},
+	{event: HookApprovalHeld, family: HookEventFamilyPermission},
+	{event: HookApprovalExecuted, family: HookEventFamilyPermission},
 	{event: HookPermissionReviewed, family: HookEventFamilyPermission},
 	{event: HookPermissionResolved,
 		family:       HookEventFamilyPermission,

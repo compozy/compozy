@@ -74,6 +74,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		dst  **time.Duration
 	}{
 		{p.CheckInAuditRetention, "agents.always_on.check_in_audit_retention", &patch.Config.CheckInAuditRetention},
+		{p.HoldTimeout, "agents.always_on.hold_timeout", &patch.Config.HoldTimeout},
 		{p.ApprovalTimeout, "agents.always_on.approval_timeout", &patch.Config.ApprovalTimeout},
 		{p.TriageTimeout, "agents.always_on.triage_timeout", &patch.Config.TriageTimeout},
 	} {
@@ -115,6 +116,7 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			CheckInAuditRetention: c.CheckInAuditRetention.String(),
 			UnattendedTurnLimit:   c.UnattendedTurnLimit,
 			RotationThreshold:     c.RotationThreshold,
+			HoldTimeout:       c.HoldTimeout.String(),
 			ApprovalTimeout:       c.ApprovalTimeout.String(),
 			MaxProposals:          c.MaxProposals,
 			TriageTimeout:         c.TriageTimeout.String(),

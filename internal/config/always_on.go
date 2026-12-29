@@ -12,6 +12,7 @@ type AlwaysOnConfig struct {
 
 	UnattendedTurnLimit int64         `toml:"unattended_turn_limit"`
 	RotationThreshold   float64       `toml:"rotation_threshold"`
+	HoldTimeout     time.Duration `toml:"hold_timeout"`
 	ApprovalTimeout     time.Duration `toml:"approval_timeout"`
 	MaxProposals        int           `toml:"max_proposals"`
 	TriageTimeout       time.Duration `toml:"triage_timeout"`
@@ -29,6 +30,7 @@ type AlwaysOnOverlay struct {
 
 	UnattendedTurnLimit *int64         `toml:"unattended_turn_limit"`
 	RotationThreshold   *float64       `toml:"rotation_threshold"`
+	HoldTimeout     *time.Duration `toml:"hold_timeout"`
 	ApprovalTimeout     *time.Duration `toml:"approval_timeout"`
 	MaxProposals        *int           `toml:"max_proposals"`
 	TriageTimeout       *time.Duration `toml:"triage_timeout"`
@@ -62,6 +64,9 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.RotationThreshold != nil {
 		dst.RotationThreshold = *o.RotationThreshold
 	}
+	if o.HoldTimeout != nil {
+		dst.HoldTimeout = *o.HoldTimeout
+	}
 	if o.ApprovalTimeout != nil {
 		dst.ApprovalTimeout = *o.ApprovalTimeout
 	}
@@ -91,6 +96,7 @@ func DefaultAlwaysOnConfig() AlwaysOnConfig {
 		RotationThreshold:     0.8,
 		MaxActiveInstances:    10,
 		RepeatLimit:           4,
+		HoldTimeout:       72 * time.Hour,
 		ApprovalTimeout:       12 * time.Hour,
 		MaxProposals:          2,
 		TriageTimeout:         10 * time.Minute,

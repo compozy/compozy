@@ -13,6 +13,7 @@ type SettingsAlwaysOnConfigPayload struct {
 	CheckInAuditRetention string                      `json:"check_in_audit_retention"`
 	UnattendedTurnLimit   int64                       `json:"unattended_turn_limit"`
 	RotationThreshold     float64                     `json:"rotation_threshold"`
+	HoldTimeout       string                      `json:"hold_timeout"`
 	ApprovalTimeout       string                      `json:"approval_timeout"`
 	MaxProposals          int                         `json:"max_proposals"`
 	TriageTimeout         string                      `json:"triage_timeout"`
@@ -30,6 +31,7 @@ type SettingsAlwaysOnPatch struct {
 	CheckInAuditRetention *string                      `json:"check_in_audit_retention,omitempty"`
 	UnattendedTurnLimit   *int64                       `json:"unattended_turn_limit,omitempty"`
 	RotationThreshold     *float64                     `json:"rotation_threshold,omitempty"`
+	HoldTimeout       *string                      `json:"hold_timeout,omitempty"`
 	ApprovalTimeout       *string                      `json:"approval_timeout,omitempty"`
 	MaxProposals          *int                         `json:"max_proposals,omitempty"`
 	TriageTimeout         *string                      `json:"triage_timeout,omitempty"`

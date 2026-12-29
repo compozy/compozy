@@ -88,6 +88,7 @@ var (
 		"agents.always_on.repeat_limit":                            ConfigValueInt,
 		"agents.always_on.max_proposals":                           ConfigValueInt,
 		"agents.always_on.triage_timeout":                          ConfigValueDuration,
+		"agents.always_on.hold_timeout":                        ConfigValueDuration,
 		"agents.always_on.approval_timeout":                        ConfigValueDuration,
 		"agents.soul.enabled":                                      ConfigValueBool,
 		toolSurfaceAgentsSoulMaxBodyBytesPath:                      ConfigValueInt64,

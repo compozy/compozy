@@ -45,6 +45,9 @@ func (c AgentsConfig) Validate() error {
 	if err := c.AlwaysOn.validateCheckInTools(); err != nil {
 		return err
 	}
+	if c.AlwaysOn.HoldTimeout < time.Millisecond {
+		return errors.New("agents.always_on.hold_timeout must be at least 1ms")
+	}
 	if c.AlwaysOn.ApprovalTimeout < time.Minute || c.AlwaysOn.ApprovalTimeout > 72*time.Hour {
 		return fmt.Errorf("agents.always_on.approval_timeout must be between 1m and 72h")
 	}

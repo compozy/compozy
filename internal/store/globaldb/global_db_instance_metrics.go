@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -12,6 +13,23 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 	result := agentinstance.Metrics{PauseCounts: map[string]int64{}}
 	if err := r.checkReady(ctx, "read instance metrics"); err != nil {
 		return result, err
+	}
+	holds, err := r.readQueries.CountScopedHeldActions(ctx, sqlcgen.CountScopedHeldActionsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return result, err
+	}
+	result.HeldActions = make(map[string]int64, len(holds))
+	for _, hold := range holds {
+		state := hold.ExecutionState
+		if state == "" {
+			state = hold.ApprovalStatus
+		}
+		result.HeldActions[state] += hold.Count
+		if state == "pending" {
+			result.HeldActionAgeSeconds = max(0, r.now().Sub(time.UnixMilli(hold.FirstAt)).Seconds())
+		}
 	}
 	rows, err := r.readQueries.CountInstancePausesByReason(ctx, sqlcgen.CountInstancePausesByReasonParams{
 		ProfileID: profileID, WorkspaceID: workspaceID,

@@ -3429,7 +3429,7 @@ See [User scope](/docs/user-scope) for the walkthrough.
 
 The `[agents.always_on]` section bounds instance lifecycle and triage execution. Changes to
 `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`,
-`check_in_audit_retention`, `delivery_check` and `repeat_limit` apply live. The other settings apply after a daemon restart.
+`check_in_audit_retention`, `hold_timeout`, `delivery_check` and `repeat_limit` apply live. The other settings apply after a daemon restart.
 
 v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
 `[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
@@ -3444,6 +3444,7 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables        |
 | `delivery_check` | `true` | Checks delivery when the main turn ends |
 | `repeat_limit` | `4` | 2 to 20. Set `0` to disable |
+| `hold_timeout` | `"72h"` | New held actions only. Existing requests keep their expiry time. |
 | `approval_timeout`         | `"12h"`     | 1m–72h                           |
 | `max_proposals`            | `2`         | 1–20                             |
 | `triage_timeout`           | `"10m"`     | Positive duration                |

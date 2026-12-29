@@ -192,6 +192,8 @@ max_global_bytes = 1073741824
 level = "info"
 
 [agents.always_on]
+# Each new held action keeps its own expiry time.
+hold_timeout = "72h"
 delivery_check = true
 rotation_threshold = 0.8
 # Refuse this consecutive call if the previous results match. Set 0 to disable the check.
