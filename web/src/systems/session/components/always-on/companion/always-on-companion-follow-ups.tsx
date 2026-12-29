@@ -226,9 +226,12 @@ export function CompanionFollowUpsSection({
   const locale = useLocale();
   const label = m.session_background_follow_heading({}, { locale });
   const model = readOnly ? { ...followUps, readOnly } : followUps;
+  const loadError = model.loadFailed
+    ? new Error(m.session_background_follow_load_error({}, { locale }))
+    : null;
   const state = resolveDataSurfaceState({
     isLoading: model.loading,
-    error: model.loadFailed && !model.items.length,
+    error: model.items.length === 0 ? loadError : null,
     isEmpty: model.items.length === 0,
   });
   return (
@@ -251,9 +254,9 @@ export function CompanionFollowUpsSection({
           {m.session_background_follow_save_error({}, { locale })}
         </p>
       )}
-      {model.loadFailed && (
+      {loadError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-small-body">
-          {m.session_background_follow_load_error({}, { locale })}
+          {loadError.message}
           <Button size="xs" variant="secondary" onClick={model.onRetry}>
             {m.session_background_try_again_2({}, { locale })}
           </Button>
