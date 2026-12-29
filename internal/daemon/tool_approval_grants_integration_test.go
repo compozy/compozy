@@ -136,7 +136,18 @@ func testDaemonE2EToolApprovalGrantsPersistAcrossRestartAndMatchSurfaces(t *test
 	)
 	firstSession = bindFixtureBackedSession(t, ctx, first, firstSession, "noop")
 	firstClient := approvalGrantHostedClient(t, ctx, first, mockSpec.AgentName)
-	missingIDs := []string{"missing-http", "missing-uds", "missing-cli", "missing-native"}
+	// A grant mutation allows one use. A missing grant must fail without creating a remembered decision.
+	missingGrant := callApprovalToolWithDecision(
+		t, ctx, first, firstSession.ID, firstClient, toolspkg.ToolIDToolApprovalsRevoke,
+		"approval-missing-revoke", map[string]any{"id": "missing-native", "workspace": workspaceID}, "allow-once",
+	)
+	assertApprovalToolNotFound(t, missingGrant, toolspkg.ToolIDToolApprovalsRevoke)
+	if grants := listApprovalGrantsHTTP(t, ctx, first, workspaceID); grants.Total != 0 {
+		t.Fatalf("one-time revoke created grants: %#v", grants)
+	}
+
+	// A monitor cancellation accepts a durable grant even when the handler cannot find the monitor.
+	missingIDs := []string{"mon-000000000000", "mon-000000000001", "mon-000000000002", "mon-000000000003"}
 	for index, missingID := range missingIDs {
 		result := callApprovalToolWithDecision(
 			t,
@@ -144,14 +155,12 @@ func testDaemonE2EToolApprovalGrantsPersistAcrossRestartAndMatchSurfaces(t *test
 			first,
 			firstSession.ID,
 			firstClient,
-			toolspkg.ToolIDToolApprovalsRevoke,
+			toolspkg.ToolIDMonitorCancel,
 			fmt.Sprintf("approval-bootstrap-%d", index),
-			map[string]any{"id": missingID, "workspace": workspaceID},
+			map[string]any{"monitor_id": missingID},
 			"allow-always",
 		)
-		if result == nil || !result.IsError {
-			t.Fatalf("bootstrap revoke %q result = %#v, want not-found tool result", missingID, result)
-		}
+		assertApprovalToolNotFound(t, result, toolspkg.ToolIDMonitorCancel)
 	}
 	httpSet := setApprovalGrantHTTP(t, ctx, first, workspaceID, compozycontract.ToolApprovalGrantSetRequest{
 		ToolID:   toolspkg.ToolIDWorkspaceList,
@@ -241,16 +250,13 @@ func testDaemonE2EToolApprovalGrantsPersistAcrossRestartAndMatchSurfaces(t *test
 
 	autoApproveCtx, autoApproveCancel := context.WithTimeout(ctx, 3*time.Second)
 	defer autoApproveCancel()
-	autoApproved := callHostedApprovalTool(
-		t,
-		autoApproveCtx,
-		secondClient,
-		"approval-after-restart",
-		map[string]any{"id": missingIDs[0], "workspace": workspaceID},
-	)
-	if autoApproved == nil || !autoApproved.IsError {
-		t.Fatalf("post-restart exact revoke result = %#v, want handler not-found without a new prompt", autoApproved)
+	autoApproved, err := secondClient.CallTool(autoApproveCtx, approvalToolCall(
+		toolspkg.ToolIDMonitorCancel, "approval-after-restart", map[string]any{"monitor_id": missingIDs[0]},
+	))
+	if err != nil {
+		t.Fatalf("post-restart exact monitor cancellation failed: %v", err)
 	}
+	assertApprovalToolNotFound(t, autoApproved, toolspkg.ToolIDMonitorCancel)
 
 	readCtx, readCancel := context.WithTimeout(ctx, 3*time.Second)
 	readResult, err = secondClient.CallTool(readCtx,
@@ -432,23 +438,22 @@ func callApprovalToolWithDecision(
 	}
 }
 
-func callHostedApprovalTool(
-	t testing.TB,
-	ctx context.Context,
-	client *sdkmcp.ClientSession,
-	toolCallID string,
-	arguments map[string]any,
-) *sdkmcp.CallToolResult {
+func assertApprovalToolNotFound(t testing.TB, result *sdkmcp.CallToolResult, toolID toolspkg.ToolID) {
 	t.Helper()
-
-	result, err := client.CallTool(
-		ctx,
-		approvalToolCall(toolspkg.ToolIDToolApprovalsRevoke, toolCallID, arguments),
-	)
-	if err != nil {
-		t.Fatalf("CallTool(%s) error = %v", toolspkg.ToolIDToolApprovalsRevoke, err)
+	if result == nil || !result.IsError {
+		t.Fatalf("CallTool(%s) result = %#v, want not found", toolID, result)
 	}
-	return result
+	payload, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response compozycontract.ToolErrorResponse
+	if err := json.Unmarshal(payload, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Error.Code != toolspkg.ErrorCodeNotFound || response.Error.ToolID != toolID {
+		t.Fatalf("CallTool(%s) error = %s, want not found", toolID, payload)
+	}
 }
 
 func approvalToolCall(
