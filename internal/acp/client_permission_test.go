@@ -1568,6 +1568,24 @@ func TestProviderActionGate(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should deny provider working directories outside the allowed roots", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)
+		for _, key := range []string{"cwd", "Cwd", "workdir"} {
+			var denied bool
+			proc.actionGate = func(_ context.Context, a ProviderAction) (ProviderActionResult, error) {
+				denied = a.Denied
+				return ProviderActionResult{Decision: PermissionDecisionRejectOnce}, nil
+			}
+			req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+				Kind:     acpsdk.PatchSet(acpsdk.ToolKindExecute),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]string{key: t.TempDir()})),
+			}}
+			if _, err := proc.providerAction(t.Context(), req, "turn", decisionPending, permissionSourcePolicy); err != nil || !denied {
+				t.Fatalf("key=%s denied=%v err=%v", key, denied, err)
+			}
+		}
+	})
 	t.Run("Should use the caller's rules and roots for a held provider action", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)

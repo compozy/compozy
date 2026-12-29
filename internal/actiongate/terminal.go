@@ -27,7 +27,7 @@ func classifyTerminal(c Call, input map[string]json.RawMessage) Classification {
 	}
 	argv := c.Argv
 	if len(argv) == 0 && c.Command == "" {
-		c.Command = field(input, commandToken, "cmd")
+		c.Command = field(input, commandToken, "cmd", "CommandLine")
 		if c.Command == "" {
 			if json.Unmarshal(input[commandToken], &argv) != nil {
 				argv = nil

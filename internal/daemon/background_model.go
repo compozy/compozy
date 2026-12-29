@@ -125,7 +125,10 @@ func backgroundOwner(
 		if !ok {
 			return agentinstance.Instance{}, route, session.ErrPromptNotActive
 		}
-		info := active.Info()
+		info, err := actionSession(ctx, sessions.Status, active.Info())
+		if err != nil {
+			return agentinstance.Instance{}, route, err
+		}
 		if info.InstanceID != req.InstanceID {
 			return agentinstance.Instance{}, route, agentinstance.ErrScopeMismatch
 		}

@@ -61,7 +61,7 @@ func TestSuspiciousPageActionGate(t *testing.T) {
 				},
 			},
 		)
-		if err != nil || result.record.Verdict != string(want) {
+		if err != nil || result.record.Verdict != string(want) || want == actiongate.Ask && !result.onceOnly {
 			t.Fatalf("decision for %s = %+v, %v", call.Tool, result.record, err)
 		}
 	}

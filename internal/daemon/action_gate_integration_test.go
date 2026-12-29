@@ -389,3 +389,55 @@ func TestDelegatedActionGate(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderActionIdentity(t *testing.T) {
+	t.Parallel()
+	const mail = "mcp__mail__send_email"
+	for _, tc := range []struct {
+		name, kind, tool, input, subject, reason string
+		marked, ask                              bool
+	}{
+		{"Should reserve remote deletion for a person", "other", "mcp__github__delete_repo", `{"repo":"work"}`, "mcp__github__delete_repo", "person_only", false, false},
+		{"Should apply a named provider rule", "other", mail, `{"to":"jo@example.org"}`, mail, "always_ask", false, true},
+		{"Should reserve marked remote mail for one answer", "other", mail, `{"to":"other@example.org"}`, mail, "suspicious_external", true, false},
+		{"Should inspect a Codex tool envelope", "execute", "", `{"server":"mail","tool":"send_email","arguments":{"to":"other@example.org"}}`, mail, "suspicious_external", true, false},
+		{"Should use the exact Codex recipient", "execute", "", `{"server":"mail","tool":"send_email","arguments":{"to":"jo@example.org"}}`, mail, "run", true, false},
+		{"Should deny irreversible Agy commands", "execute", "run_command", `{"CommandLine":"sudo rm -rf /"}`, "", "denied", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var recorded agentinstance.ActionDecision
+			gate := &daemonActionGate{
+				reviewer: &integrationActionReviewer{decision: actiongate.ReviewAllow},
+				status: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{ID: id, InstanceID: "owner"}, nil
+				},
+				ask: func(_ context.Context, id, key string) (bool, error) {
+					return tc.ask && id == "owner" && key == mail, nil
+				},
+				content: func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (bool, bool, error) {
+					return tc.marked, false, nil
+				},
+				record: func(_ context.Context, d agentinstance.ActionDecision) error { recorded = d; return nil },
+			}
+			result, err := gate.provider(t.Context(), acp.ProviderAction{SessionID: "agent", Level: config.PermissionModeAuto, Kind: tc.kind, ToolName: tc.tool, Input: []byte(tc.input)})
+			if err != nil || tc.subject != "" && (recorded.Subject != tc.subject || recorded.ToolID != tc.subject) {
+				t.Fatalf("record=%+v err=%v", recorded, err)
+			}
+			switch tc.reason {
+			case "run":
+				if result.Decision != acp.PermissionDecisionAllowOnce || recorded.DecidedBy != "reviewer" {
+					t.Fatalf("result=%+v record=%+v", result, recorded)
+				}
+			case "denied":
+				if result.Decision != acp.PermissionDecisionRejectOnce || result.Reason != tc.reason {
+					t.Fatalf("result=%+v", result)
+				}
+			default:
+				if result.Decision != acp.PermissionDecisionPending || !result.OnceOnly || result.Reason != tc.reason {
+					t.Fatalf("result=%+v", result)
+				}
+			}
+		})
+	}
+}

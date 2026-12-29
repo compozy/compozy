@@ -219,3 +219,48 @@ func providerHoldPayload(input acp.ProviderAction, tool, subject, reason string)
 		"subject":             actiongate.RedactText(subject),
 	})
 }
+
+// Keep the original input for grant matching, decision digests and review. Only the classifier unwraps MCP arguments.
+func providerGateCall(input acp.ProviderAction) (actiongate.Call, json.RawMessage) {
+	call := actiongate.Call{
+		Tool: "acp__" + cmp.Or(input.Kind, "other"), Kind: input.Kind, Input: input.Input,
+		Inspection: input.Inspection, ContainedEdit: input.ContainedEdit, Cwd: input.Cwd, Roots: input.Roots,
+	}
+	name := strings.TrimSpace(input.ToolName)
+	var args json.RawMessage
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+		if server, tool, ok := strings.Cut(rest, "__"); ok {
+			name = providerMCPName(server, tool)
+		}
+	} else if !strings.HasPrefix(name, "ext__") {
+		var envelope struct {
+			Server      string          `json:"server"`
+			Tool        string          `json:"tool"`
+			Arguments   json.RawMessage `json:"arguments"`
+			Command     json.RawMessage `json:"command"`
+			Cmd         json.RawMessage `json:"cmd"`
+			CommandLine json.RawMessage `json:"CommandLine"`
+		}
+		if input.Kind != actionKindExecute || json.Unmarshal(input.Input, &envelope) != nil ||
+			envelope.Server == "" || envelope.Tool == "" || envelope.Arguments == nil ||
+			envelope.Command != nil || envelope.Cmd != nil || envelope.CommandLine != nil {
+			return call, nil
+		}
+		name = providerMCPName(envelope.Server, envelope.Tool)
+		args = envelope.Arguments
+	}
+	if !actiongate.ValidSubject(name) {
+		name = "acp__unknown_remote"
+		call.Destructive = true
+	}
+	call.Tool, call.RemoteTool, call.ReadOnly = name, true, input.Kind == "read"
+	call.Kind, call.Inspection, call.ContainedEdit = "", false, false
+	return call, args
+}
+
+func providerMCPName(server, tool string) string {
+	if id, err := tools.Canonicalize(server, tool); err == nil {
+		return id.String()
+	}
+	return ""
+}

@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -58,10 +59,11 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 	cwd := p.permissions.root
 	if kind == acpsdk.ToolKindExecute {
 		var input struct {
-			Cwd string `json:"cwd"`
+			Cwd     string `json:"cwd"`
+			Workdir string `json:"workdir"`
 		}
-		if json.Unmarshal(raw, &input) == nil && input.Cwd != "" {
-			resolved, err := p.permissions.resolvePath(input.Cwd)
+		if json.Unmarshal(raw, &input) == nil && (input.Cwd != "" || input.Workdir != "") {
+			resolved, err := p.permissions.resolvePath(cmp.Or(input.Cwd, input.Workdir))
 			if err != nil {
 				decision = decisionRejectOnce
 			} else {

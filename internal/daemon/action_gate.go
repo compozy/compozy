@@ -60,6 +60,7 @@ func newDaemonActionGate(state *bootState) *daemonActionGate {
 }
 
 type boundAction struct {
+	remoteArguments   []byte
 	provider          *providerRequest
 	sessionID, turnID string
 	requesterID       string
@@ -92,7 +93,7 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 		return actionResult{}, err
 	}
 	subject := class.Subject
-	if a.facts.Origin == actiongate.OriginProviderRequest && subject == a.call.Tool {
+	if a.facts.Origin == actiongate.OriginProviderRequest && !a.call.RemoteTool && subject == a.call.Tool {
 		subject = ""
 	}
 	if a.provider != nil {
@@ -115,7 +116,11 @@ func (g *daemonActionGate) classify(ctx context.Context, info *session.Info, a *
 	if g.collect != nil {
 		g.collect(ctx, info, &a.call)
 	}
-	class := actiongate.Classify(a.call)
+	call := a.call
+	if a.remoteArguments != nil {
+		call.Input = a.remoteArguments
+	}
+	class := actiongate.Classify(call)
 	if a.facts.Origin == actiongate.OriginProviderRequest && a.call.Kind == "edit" && !a.call.ContainedEdit &&
 		a.facts.Level == config.PermissionModeAuto && (a.provider == nil || len(a.provider.input.Locations) != 0) {
 		// The policy withholds contained edit permission for sensitive home paths.
@@ -262,8 +267,9 @@ func (g *daemonActionGate) reviewAndRecord(
 		verdict, reason = actiongate.Decide(a.facts)
 	}
 	out := actionResult{
-		class:    class.Class,
-		onceOnly: class.Class == actiongate.ClassPersonOnly || a.facts.AlwaysAsk,
+		class: class.Class,
+		onceOnly: class.Class == actiongate.ClassPersonOnly || a.facts.AlwaysAsk ||
+			a.facts.Suspicious && class.External,
 		record: agentinstance.ActionDecision{
 			SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, Subject: subject,
 			InputDigest: digest, Verdict: string(verdict), Reason: string(reason), DecidedBy: "policy",
@@ -412,15 +418,13 @@ func boundProviderAction(input acp.ProviderAction) boundAction {
 	if input.Permitted {
 		remembered = actiongate.DecisionAllow
 	}
+	call, args := providerGateCall(input)
 	return boundAction{
 		sessionID: input.SessionID, turnID: input.TurnID,
 		facts: actiongate.Facts{
 			Level: input.Level, Origin: actiongate.OriginProviderRequest, Denied: input.Denied,
 			Remembered: remembered, ProviderEscalated: input.Escalated,
 		},
-		call: actiongate.Call{
-			Tool: "acp__" + cmp.Or(input.Kind, "other"), Kind: input.Kind, Input: input.Input,
-			Inspection: input.Inspection, ContainedEdit: input.ContainedEdit, Cwd: input.Cwd, Roots: input.Roots,
-		},
+		call: call, remoteArguments: args,
 	}
 }
