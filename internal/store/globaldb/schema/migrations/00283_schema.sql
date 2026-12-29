@@ -105,7 +105,7 @@ CREATE INDEX `idx_agent_instance_reports_pending` ON `agent_instance_reports` (`
 -- create index "idx_agent_instance_reports_unnoted" to table: "agent_instance_reports"
 CREATE INDEX `idx_agent_instance_reports_unnoted` ON `agent_instance_reports` (`id`) WHERE state = 'indeterminate' AND recovery_noted = 0;
 -- create "new_automation_jobs" table
-CREATE TABLE `new_automation_jobs` (`id` text NULL, `profile_id` text NOT NULL, `scope` text NOT NULL, `name` text NOT NULL, `agent_name` text NOT NULL, `workspace_id` text NULL, `prompt` text NOT NULL, `schedule` text NULL, `task` text NULL, `enabled` boolean NOT NULL DEFAULT 1, `retry` text NOT NULL, `fire_limit` text NOT NULL, `source` text NOT NULL DEFAULT 'dynamic', `target_kind` text NOT NULL DEFAULT 'agent', `loop_workspace_id` text NULL, `loop_name` text NULL, `loop_inputs` text NULL, `loop_input_mapping` text NULL, `loop_input_command` text NULL, `created_at` text NOT NULL, `updated_at` text NOT NULL, `grant_ceiling` text NOT NULL DEFAULT '', `target_instance_scope` text NOT NULL DEFAULT '', `expires_at` text NULL, `delivery_mode` text NOT NULL DEFAULT 'check', `respect_quiet_window` integer NOT NULL DEFAULT 1, `required_reads` text NOT NULL DEFAULT '[]', `failure_limit` integer NOT NULL DEFAULT 0, `authored_by` text NOT NULL DEFAULT '', `author_level` text NOT NULL DEFAULT '', `author_words_json` text NOT NULL DEFAULT '', PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`loop_workspace_id`) REFERENCES `workspaces` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CONSTRAINT `1` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CONSTRAINT `2` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE NO ACTION, CHECK (scope IN ('global', 'workspace')), CHECK (target_kind IN ('agent', 'loop', 'agent_instance')), CHECK (delivery_mode IN ('check', 'report_always', 'act')), CHECK (respect_quiet_window IN (0, 1)), CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'), CHECK (failure_limit >= 0), CHECK (authored_by IN ('', 'operator', 'agent', 'config', 'package')), CHECK (author_level IN ('', 'deny-all', 'approve-reads', 'approve-edits', 'auto', 'approve-all')), CHECK (author_words_json = '' OR json_valid(author_words_json)), CHECK (delivery_mode <> 'act' OR (
+CREATE TABLE `new_automation_jobs` (`id` text NULL, `profile_id` text NOT NULL, `scope` text NOT NULL, `name` text NOT NULL, `agent_name` text NOT NULL, `workspace_id` text NULL, `prompt` text NOT NULL, `schedule` text NULL, `task` text NULL, `enabled` boolean NOT NULL DEFAULT 1, `retry` text NOT NULL, `fire_limit` text NOT NULL, `source` text NOT NULL DEFAULT 'dynamic', `target_kind` text NOT NULL DEFAULT 'agent', `loop_workspace_id` text NULL, `loop_name` text NULL, `loop_inputs` text NULL, `loop_input_mapping` text NULL, `loop_input_command` text NULL, `created_at` text NOT NULL, `updated_at` text NOT NULL, `grant_ceiling` text NOT NULL DEFAULT '', `target_instance_scope` text NOT NULL DEFAULT '', `expires_at` text NULL, `delivery_mode` text NOT NULL DEFAULT 'check', `respect_quiet_window` integer NOT NULL DEFAULT 1, `required_reads` text NOT NULL DEFAULT '[]', `failure_limit` integer NOT NULL DEFAULT 0, `authored_by` text NOT NULL DEFAULT '', `author_level` text NOT NULL DEFAULT '', `author_words_json` text NOT NULL DEFAULT '', `author_instance_id` text NOT NULL DEFAULT '', PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`loop_workspace_id`) REFERENCES `workspaces` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CONSTRAINT `1` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CONSTRAINT `2` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE NO ACTION, CHECK (scope IN ('global', 'workspace')), CHECK (target_kind IN ('agent', 'loop', 'agent_instance')), CHECK (delivery_mode IN ('check', 'report_always', 'act')), CHECK (respect_quiet_window IN (0, 1)), CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'), CHECK (failure_limit >= 0), CHECK (authored_by IN ('', 'operator', 'agent', 'config', 'package')), CHECK (author_level IN ('', 'deny-all', 'approve-reads', 'approve-edits', 'auto', 'approve-all')), CHECK (author_words_json = '' OR json_valid(author_words_json)), CHECK (delivery_mode <> 'act' OR (
 			authored_by <> '' AND author_words_json <> '' AND (authored_by <> 'agent' OR author_level <> '')
 		)), CHECK (
 			(scope = 'global' AND workspace_id IS NULL) OR
@@ -136,13 +136,21 @@ CREATE INDEX `idx_action_decisions_history` ON `action_decisions` (`instance_id`
 -- create index "idx_action_decisions_session" to table: "action_decisions"
 CREATE INDEX `idx_action_decisions_session` ON `action_decisions` (`session_id`, `created_at`, `id`);
 -- create "request_reminders" table
-CREATE TABLE `request_reminders` (`profile_id` text NOT NULL, `request_kind` text NOT NULL, `session_id` text NOT NULL DEFAULT '', `workspace_id` text NOT NULL DEFAULT '', `ended_at` integer NULL, `request_id` text NOT NULL, `step` integer NOT NULL, `due_at` integer NOT NULL, `event_id` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'waiting', PRIMARY KEY (`request_kind`, `request_id`, `step`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (step IN (0, 1, 2)), CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')));
+CREATE TABLE `request_reminders` (`profile_id` text NOT NULL, `request_kind` text NOT NULL, `session_id` text NOT NULL DEFAULT '', `workspace_id` text NOT NULL DEFAULT '', `ended_at` integer NULL, `request_id` text NOT NULL, `step` integer NOT NULL, `due_at` integer NOT NULL, `event_id` text NOT NULL DEFAULT '', `delivery_request_id` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'waiting', PRIMARY KEY (`request_kind`, `request_id`, `step`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (step IN (0, 1, 2)), CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')));
 -- create index "idx_request_reminders_due" to table: "request_reminders"
 CREATE INDEX `idx_request_reminders_due` ON `request_reminders` (`state`, `due_at`);
 -- create index "idx_request_reminders_profile" to table: "request_reminders"
 CREATE INDEX `idx_request_reminders_profile` ON `request_reminders` (`profile_id`);
+-- create index "idx_request_reminders_session" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_session` ON `request_reminders` (`session_id`) WHERE ended_at IS NULL;
+-- create index "idx_request_reminders_end" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_end` ON `request_reminders` (`ended_at`) WHERE ended_at IS NOT NULL;
+-- create index "idx_request_reminders_event" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_event` ON `request_reminders` (`event_id`) WHERE state='sending';
+-- create index "idx_request_reminders_group" to table: "request_reminders"
+CREATE INDEX `idx_request_reminders_group` ON `request_reminders` (`event_id`) WHERE delivery_request_id<>'';
 -- create "agent_follow_ups" table
-CREATE TABLE `agent_follow_ups` (`id` text NOT NULL, `instance_id` text NOT NULL, `origin` text NOT NULL, `kind` text NOT NULL, `owner` text NOT NULL, `title` text NOT NULL, `quote` text NULL, `quote_digest` text NULL, `due_at` integer NULL, `due_date_only` integer NOT NULL DEFAULT 0, `timezone` text NOT NULL DEFAULT '', `person` text NOT NULL DEFAULT '', `subject` text NOT NULL DEFAULT '', `source_tool` text NOT NULL DEFAULT '', `source_account` text NOT NULL DEFAULT '', `source_ref` text NOT NULL DEFAULT '', `source_session_id` text NULL, `source_turn_id` text NULL, `state` text NOT NULL DEFAULT 'open', `snoozed_until` integer NULL, `deadline_generation` integer NOT NULL DEFAULT 1, `nudged_generation` integer NOT NULL DEFAULT 0, `last_check_at` integer NULL, `last_check_error` text NOT NULL DEFAULT '', `closed_reason` text NOT NULL DEFAULT '', `closed_at` integer NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (origin IN ('conversation', 'manual')), CHECK (kind IN ('commitment', 'reply')), CHECK (owner IN ('agent', 'person', 'third_party')), CHECK (due_date_only IN (0, 1)), CHECK (state IN ('open', 'snoozed', 'done', 'dismissed')), CHECK ((origin = 'manual' AND quote IS NULL AND quote_digest IS NULL)
+CREATE TABLE `agent_follow_ups` (`id` text NOT NULL, `instance_id` text NOT NULL, `origin` text NOT NULL, `kind` text NOT NULL, `owner` text NOT NULL, `title` text NOT NULL, `quote` text NULL, `quote_digest` text NULL, `due_at` integer NULL, `due_date_only` integer NOT NULL DEFAULT 0, `timezone` text NOT NULL DEFAULT '', `person` text NOT NULL DEFAULT '', `subject` text NOT NULL DEFAULT '', `source_tool` text NOT NULL DEFAULT '', `source_account` text NOT NULL DEFAULT '', `source_ref` text NOT NULL DEFAULT '', `source_session_id` text NULL, `source_turn_id` text NULL, `evidence_after` integer NULL, `source_anchor` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'open', `snoozed_until` integer NULL, `deadline_generation` integer NOT NULL DEFAULT 1, `nudged_generation` integer NOT NULL DEFAULT 0, `last_check_at` integer NULL, `last_check_error` text NOT NULL DEFAULT '', `closed_reason` text NOT NULL DEFAULT '', `closed_at` integer NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (origin IN ('conversation', 'manual')), CHECK (kind IN ('commitment', 'reply')), CHECK (owner IN ('agent', 'person', 'third_party')), CHECK (due_date_only IN (0, 1)), CHECK (state IN ('open', 'snoozed', 'done', 'dismissed')), CHECK ((origin = 'manual' AND quote IS NULL AND quote_digest IS NULL)
         OR (origin = 'conversation' AND quote IS NOT NULL AND quote <> ''
             AND quote_digest IS NOT NULL AND quote_digest <> ''
             AND source_session_id IS NOT NULL AND source_session_id <> ''
@@ -172,15 +180,29 @@ CREATE UNIQUE INDEX `idx_external_operations_active_effect` ON `external_operati
 -- create index "idx_external_operations_history" to table: "external_operations"
 CREATE INDEX `idx_external_operations_history` ON `external_operations` (`instance_id`, `state`, `created_at`);
 -- create "turn_checks" table
-CREATE TABLE `turn_checks` (`origin_session_id` text NOT NULL, `request_id` text NOT NULL, `state` text NOT NULL, `correction_session_id` text NULL, `correction_message_id` text NOT NULL DEFAULT '', `checked_turn_id` text NOT NULL, `updated_at` integer NOT NULL, PRIMARY KEY (`origin_session_id`, `request_id`), CONSTRAINT `0` FOREIGN KEY (`correction_session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE SET NULL, CONSTRAINT `1` FOREIGN KEY (`origin_session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE TABLE `turn_checks` (`origin_session_id` text NOT NULL, `request_id` text NOT NULL, `state` text NOT NULL, `correction_session_id` text NULL, `correction_message_id` text NOT NULL DEFAULT '', `checked_turn_id` text NOT NULL, `published_at` integer NOT NULL DEFAULT 0, `updated_at` integer NOT NULL, PRIMARY KEY (`origin_session_id`, `request_id`), CONSTRAINT `0` FOREIGN KEY (`correction_session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE SET NULL, CONSTRAINT `1` FOREIGN KEY (`origin_session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (state IN (
+        'checking', 'due', 'queued', 'unchecked', 'blocked', 'waiting', 'done', 'needs_you', 'superseded'
+    )));
 -- create "monthly_budget_state" table
-CREATE TABLE `monthly_budget_state` (`profile_id` text NOT NULL, `scope` text NOT NULL, `month` text NOT NULL, `notified_80_at` integer NULL, `paused_at` integer NULL, `resumed_at` integer NULL, PRIMARY KEY (`profile_id`, `scope`, `month`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE TABLE `monthly_budget_state` (`profile_id` text NOT NULL, `scope` text NOT NULL, `month` text NOT NULL, `notified_80_at` integer NULL, `paused_at` integer NULL, `resumed_at` integer NULL, `global_resumed_at` integer NULL, PRIMARY KEY (`profile_id`, `scope`, `month`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
 -- create "agent_always_ask" table
 CREATE TABLE `agent_always_ask` (`instance_id` text NOT NULL, `subject` text NOT NULL, `created_at` integer NOT NULL, PRIMARY KEY (`instance_id`, `subject`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
 -- create "agent_memory_origins" table
-CREATE TABLE `agent_memory_origins` (`profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `entry_digest` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `quote` text NOT NULL, `created_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `origin`, `agent_name`, `entry_digest`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE TABLE `agent_memory_origins` (`profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `entry_digest` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `quote` text NOT NULL, `created_at` integer NOT NULL, `pending_replace` text NULL, PRIMARY KEY (`profile_id`, `origin`, `agent_name`, `entry_digest`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
 -- create "agent_memory_removed" table
-CREATE TABLE `agent_memory_removed` (`profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `entry_digest` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `state` text NOT NULL, `removed_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `origin`, `agent_name`, `entry_digest`, `session_id`, `turn_id`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (state IN ('intent', 'applied')));
+CREATE TABLE `agent_memory_removed` (`profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `entry_digest` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `state` text NOT NULL, `target_digest` text NOT NULL DEFAULT '', `removed_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `origin`, `agent_name`, `entry_digest`, `session_id`, `turn_id`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (state IN ('intent', 'applied')));
+-- create "agent_extraction_turns" table
+CREATE TABLE `agent_extraction_turns` (`seq` integer NULL PRIMARY KEY AUTOINCREMENT, `instance_id` text NOT NULL, `extractor` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `turn_at` integer NOT NULL, `profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `attempts` integer NOT NULL DEFAULT 0, `transient_failures` integer NOT NULL DEFAULT 0, `next_attempt_at` integer NOT NULL DEFAULT 0, `state` text NOT NULL DEFAULT 'pending', CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (extractor IN ('memory', 'follow_up')), CHECK (attempts >= 0), CHECK (transient_failures >= 0), CHECK (state IN ('pending', 'complete', 'failed')));
+-- create index "agent_extraction_turns_instance_id_extractor_session_id_turn_id" to table: "agent_extraction_turns"
+CREATE UNIQUE INDEX `agent_extraction_turns_instance_id_extractor_session_id_turn_id` ON `agent_extraction_turns` (`instance_id`, `extractor`, `session_id`, `turn_id`);
+-- create index "idx_agent_extraction_pending" to table: "agent_extraction_turns"
+CREATE INDEX `idx_agent_extraction_pending` ON `agent_extraction_turns` (`instance_id`, `extractor`, `seq`) WHERE state = 'pending';
+-- create "agent_extraction_cursors" table
+CREATE TABLE `agent_extraction_cursors` (`instance_id` text NOT NULL, `extractor` text NOT NULL, `last_seq` integer NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, PRIMARY KEY (`instance_id`, `extractor`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (extractor IN ('memory', 'follow_up')));
+-- create "session_content_marks" table
+CREATE TABLE `session_content_marks` (`session_id` text NOT NULL, `rule` text NOT NULL, PRIMARY KEY (`session_id`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+-- create "session_result_urls" table
+CREATE TABLE `session_result_urls` (`session_id` text NOT NULL, `digest` text NOT NULL, PRIMARY KEY (`session_id`, `digest`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (length(digest) = 64));
 -- Keep the existing component dispatcher and its original invocation.
 UPDATE tool_approval_pending SET origin = 'component'
 WHERE target_kind = 'tool' AND command_id = 'transcript-component';
@@ -395,24 +417,6 @@ BEGIN
 	DELETE FROM skill_exposures WHERE workspace_id = OLD.id;
 END;
 -- +goose StatementEnd
--- create "session_content_marks" table
-CREATE TABLE `session_content_marks` (`session_id` text NOT NULL, `rule` text NOT NULL, PRIMARY KEY (`session_id`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
--- create "session_result_urls" table
-CREATE TABLE `session_result_urls` (`session_id` text NOT NULL, `digest` text NOT NULL, PRIMARY KEY (`session_id`, `digest`), CONSTRAINT `0` FOREIGN KEY (`session_id`) REFERENCES `sessions` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (length(digest) = 64));
--- create index "idx_request_reminders_session" to table: "request_reminders"
-CREATE INDEX `idx_request_reminders_session` ON `request_reminders` (`session_id`) WHERE ended_at IS NULL;
--- create index "idx_request_reminders_end" to table: "request_reminders"
-CREATE INDEX `idx_request_reminders_end` ON `request_reminders` (`ended_at`) WHERE ended_at IS NOT NULL;
--- create index "idx_request_reminders_event" to table: "request_reminders"
-CREATE INDEX `idx_request_reminders_event` ON `request_reminders` (`event_id`) WHERE state='sending';
--- create "agent_extraction_turns" table
-CREATE TABLE `agent_extraction_turns` (`seq` integer NULL PRIMARY KEY AUTOINCREMENT, `instance_id` text NOT NULL, `extractor` text NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, `turn_at` integer NOT NULL, `profile_id` text NOT NULL, `origin` text NOT NULL, `agent_name` text NOT NULL, `attempts` integer NOT NULL DEFAULT 0, `transient_failures` integer NOT NULL DEFAULT 0, `next_attempt_at` integer NOT NULL DEFAULT 0, `state` text NOT NULL DEFAULT 'pending', CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (extractor IN ('memory', 'follow_up')), CHECK (attempts >= 0), CHECK (transient_failures >= 0), CHECK (state IN ('pending', 'complete', 'failed')));
--- create index "agent_extraction_turns_instance_id_extractor_session_id_turn_id" to table: "agent_extraction_turns"
-CREATE UNIQUE INDEX `agent_extraction_turns_instance_id_extractor_session_id_turn_id` ON `agent_extraction_turns` (`instance_id`, `extractor`, `session_id`, `turn_id`);
--- create index "idx_agent_extraction_pending" to table: "agent_extraction_turns"
-CREATE INDEX `idx_agent_extraction_pending` ON `agent_extraction_turns` (`instance_id`, `extractor`, `seq`) WHERE state = 'pending';
--- create "agent_extraction_cursors" table
-CREATE TABLE `agent_extraction_cursors` (`instance_id` text NOT NULL, `extractor` text NOT NULL, `last_seq` integer NOT NULL, `session_id` text NOT NULL, `turn_id` text NOT NULL, PRIMARY KEY (`instance_id`, `extractor`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (extractor IN ('memory', 'follow_up')));
 -- apply declarative trigger "reminder_approval_close" on table "tool_approval_pending"
 -- +goose StatementBegin
 CREATE TRIGGER reminder_approval_close AFTER UPDATE OF approval_status ON tool_approval_pending
@@ -516,11 +520,22 @@ BEGIN
   WHERE session_id=OLD.id AND ended_at IS NULL;
 END;
 -- +goose StatementEnd
+-- apply declarative trigger "reminder_transfer_group" on table "request_reminders"
+-- +goose StatementBegin
+CREATE TRIGGER reminder_transfer_group AFTER UPDATE OF state ON request_reminders
+WHEN OLD.state IN ('sending','sent') AND NEW.state='canceled' AND NEW.event_id<>''
+ AND OLD.delivery_request_id=OLD.request_id AND OLD.step>0
+BEGIN
+  UPDATE request_reminders SET state='waiting',event_id='',delivery_request_id=''
+  WHERE event_id=OLD.event_id AND delivery_request_id<>'' AND profile_id=OLD.profile_id
+    AND state IN ('sending','sent');
+END;
+-- +goose StatementEnd
 -- apply declarative trigger "reminder_withdraw" on table "request_reminders"
 -- +goose StatementBegin
 CREATE TRIGGER reminder_withdraw AFTER UPDATE OF state ON request_reminders
 WHEN NEW.request_kind IN ('approval','question')
- AND OLD.state IN ('sending','sent') AND NEW.state='canceled'
+ AND OLD.state IN ('sending','sent') AND NEW.state='canceled' AND NEW.event_id<>''
 BEGIN
   INSERT INTO request_reminders(profile_id,session_id,workspace_id,request_kind,request_id,step,due_at,ended_at)
   SELECT NEW.profile_id,NEW.session_id,NEW.workspace_id,NEW.request_kind||'_resolved',NEW.request_id,
