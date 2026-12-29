@@ -19,6 +19,7 @@ import (
 )
 
 type daemonRuntimeWorkers struct {
+	memoryUpkeep          *memoryUpkeep
 	keepAwake             *ownedWorkerGroup
 	account               *account.Service
 	signInRecovery        *ownedWorkerGroup
@@ -65,6 +66,9 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 	workers.owned("daemon: stop terminal window retirement", "terminal window retirement", w.terminalWindows)
 	workers.owned("daemon: stop archived session terminals", archivedTerminalsLabel, w.archivedTerminals)
 	workers.owned("daemon: stop MCP declarations watcher", mcpDeclarationWatcherLabel, w.mcpDeclarations)
+	if w.memoryUpkeep != nil {
+		workers.owned("daemon: stop memory upkeep", "memory upkeep", w.memoryUpkeep.workers)
+	}
 	if w.proactiveChecks != nil {
 		workers.run("daemon: shutdown proactive checks", w.proactiveChecks.Shutdown)
 	}

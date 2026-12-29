@@ -146,6 +146,11 @@ func (x *Indexer) openStore(ctx context.Context) (*searchdb.Store, error) {
 	// The last process can stop between a removal and its scrub, and no file records the request.
 	x.scrubAt = time.Now()
 	x.mu.Unlock()
+	if x.rebuildMemory != nil {
+		if err := x.rebuildMemory(ctx); err != nil && ctx.Err() == nil {
+			x.logger.Warn("session search: could not rebuild all memory notes")
+		}
+	}
 	return store, nil
 }
 

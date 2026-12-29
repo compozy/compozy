@@ -447,6 +447,6 @@ func (d *Daemon) bootHarnessPromptRuntime(
 	if err != nil {
 		return fmt.Errorf("daemon: build prompt input composite: %w", err)
 	}
-	state.promptAugmenter = promptAugmenter
+	state.promptAugmenter = state.standingContext.withMemoryRecall(promptAugmenter)
 	return nil
 }

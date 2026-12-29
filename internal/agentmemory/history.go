@@ -134,5 +134,6 @@ func (s *Store) Retire(key Key, now time.Time) error {
 		}
 		return err
 	}
+	s.refreshIndex(key, dir)
 	return fileutil.SyncDir(filepath.Dir(dir))
 }

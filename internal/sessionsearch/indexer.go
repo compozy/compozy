@@ -51,17 +51,23 @@ func WithLogger(logger *slog.Logger) Option {
 	}
 }
 
-// Indexer is the only writer of the search database. One worker writes the pages that a small number
+// WithMemoryRebuild restores memory from Markdown each time the search database opens.
+func WithMemoryRebuild(rebuild func(context.Context) error) Option {
+	return func(x *Indexer) { x.rebuildMemory = rebuild }
+}
+
+// Indexer owns the session search tables. One worker writes the pages that a small number
 // of goroutines read. The other methods record work for it, because session code calls them while it
 // holds its own locks.
 type Indexer struct {
-	path        string
-	catalog     Catalog
-	transcripts Transcripts
-	events      Events
-	logger      *slog.Logger
-	timing      timing
-	wake        chan struct{}
+	rebuildMemory func(context.Context) error
+	path          string
+	catalog       Catalog
+	transcripts   Transcripts
+	events        Events
+	logger        *slog.Logger
+	timing        timing
+	wake          chan struct{}
 	// pages has the finished reads.
 	pages chan *activeRead
 
@@ -295,4 +301,17 @@ func (x *Indexer) signal() {
 	case x.wake <- struct{}{}:
 	default:
 	}
+}
+
+// MemoryIndex returns the current derived store. A reset can retire it at any time.
+func (x *Indexer) MemoryIndex() *searchdb.Store {
+	if x == nil {
+		return nil
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.reset != "" || x.failing {
+		return nil
+	}
+	return x.store
 }

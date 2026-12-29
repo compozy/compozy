@@ -525,3 +525,169 @@ func TestMemoryBoundaries(t *testing.T) {
 		}
 	})
 }
+
+// Store keys serialize ledger access, including the pause between intent and file write.
+type learningLedger struct {
+	origins     map[string]Source
+	intents     map[string]Source
+	removed     map[[2]string]bool
+	afterIntent func()
+}
+
+func (l *learningLedger) MemoryOrigins(Key) (map[string]Source, error) { return l.origins, nil }
+func (l *learningLedger) MemoryIntents(Key) ([]string, error) {
+	var pending []string
+	for id := range l.intents {
+		pending = append(pending, id)
+	}
+	return pending, nil
+}
+func (l *learningLedger) MemoryRemoved(_ Key, source Source) (bool, error) {
+	return l.removed[[2]string{source.SessionID, source.TurnID}], nil
+}
+func (l *learningLedger) BeginMemoryRemoval(_ Key, entries map[string]Source) error {
+	for id, source := range entries {
+		l.intents[id] = source
+		l.removed[[2]string{source.SessionID, source.TurnID}] = true
+	}
+	if l.afterIntent != nil {
+		l.afterIntent()
+	}
+	return nil
+}
+func (l *learningLedger) CommitMemoryOrigin(_ Key, old, next string, source Source) error {
+	delete(l.origins, old)
+	delete(l.intents, old)
+	if next != "" {
+		l.origins[next] = source
+	}
+	return nil
+}
+
+func TestStoreLearning(t *testing.T) {
+	t.Parallel()
+	key := Key{ProfileID: "p", Origin: "user", Agent: "triage"}
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	proposal := Learning{Action: "add", TurnID: "turn1", Quote: "use pnpm", Text: "use pnpm"}
+	const rule = "- [rule] Never publish · until 2025-01-01\n"
+	setup := func(t *testing.T) (*Store, *learningLedger) {
+		t.Helper()
+		s := NewStore(t.TempDir())
+		ledger := &learningLedger{origins: map[string]Source{}, intents: map[string]Source{}, removed: map[[2]string]bool{}}
+		s.BindLedger(ledger)
+		if _, err := s.AddRule(key, "Never publish · until 2025-01-01"); err != nil {
+			t.Fatal(err)
+		}
+		return s, ledger
+	}
+	read := func(t *testing.T, s *Store, count int) Document {
+		t.Helper()
+		doc, err := s.Read(key)
+		if err != nil || len(doc.Entries) != count || !strings.HasPrefix(doc.Content, rule) {
+			t.Fatalf("memory = %+v, %v", doc, err)
+		}
+		return doc
+	}
+	learn := func(t *testing.T, s *Store, p Learning) {
+		t.Helper()
+		if err := s.Learn(key, now, "session", p.Quote, p, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("Should preserve rules and the source of a corrected note through edits and archival", func(t *testing.T) {
+		t.Parallel()
+		s, _ := setup(t)
+		learn(t, s, proposal)
+		entry := read(t, s, 1).Entries[0]
+		if !entry.Learned || entry.TurnID != "turn1" {
+			t.Fatalf("source = %+v", entry)
+		}
+		update := Learning{Action: "replace", Replace: entry.EntryDigest, TurnID: "turn2", Quote: "use bun", Text: "use bun", Until: "2026-11-02"}
+		learn(t, s, update)
+		doc := read(t, s, 1)
+		if strings.Contains(doc.Content, "pnpm") || !strings.Contains(doc.Content, "use bun") {
+			t.Fatal(doc.Content)
+		}
+		edited, err := s.EditEntry(key, doc.Entries[0].EntryDigest, "use bun here")
+		if err != nil || len(edited.Entries) != 1 || edited.Entries[0].TurnID != "turn2" || edited.Entries[0].EntryDigest == doc.Entries[0].EntryDigest {
+			t.Fatalf("edit = %+v, %v", edited, err)
+		}
+		update.Replace = digest(strings.TrimSpace(rule))
+		if err := s.Learn(key, now, "session", update.Quote, update, true); !errors.Is(err, ErrRuleProtected) {
+			t.Fatalf("replace rule = %v", err)
+		}
+		if _, err := s.ForgetEntry(key, update.Replace); !errors.Is(err, ErrRuleProtected) {
+			t.Fatalf("forget rule = %v", err)
+		}
+		if err := s.Sweep(t.Context(), now.Add(48*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		read(t, s, 0)
+		archive, err := s.Archive(key)
+		if err != nil || len(archive.Entries) != 1 || !archive.Entries[0].Learned || !strings.Contains(archive.Content, "use bun here") {
+			t.Fatalf("archive = %+v, %v", archive, err)
+		}
+	})
+	t.Run("Should finish a durable removal after a crash before extraction", func(t *testing.T) {
+		t.Parallel()
+		s, l := setup(t)
+		learn(t, s, proposal)
+		id := read(t, s, 1).Entries[0].EntryDigest
+		if err := l.BeginMemoryRemoval(key, map[string]Source{id: l.origins[id]}); err != nil {
+			t.Fatal(err)
+		}
+		restarted := NewStore(s.home)
+		restarted.BindLedger(l)
+		learn(t, restarted, proposal)
+		read(t, restarted, 0)
+		if len(l.intents)+len(l.origins) != 0 {
+			t.Fatal("pending deletion")
+		}
+		later := proposal
+		later.TurnID = "later"
+		learn(t, restarted, later)
+		read(t, restarted, 1)
+	})
+	t.Run("Should reject an extraction that overlaps a deletion", func(t *testing.T) {
+		t.Parallel()
+		s, l := setup(t)
+		learn(t, s, proposal)
+		id := read(t, s, 1).Entries[0].EntryDigest
+		intent, release := make(chan struct{}), make(chan struct{})
+		l.afterIntent = func() { close(intent); <-release }
+		forgotten, learned := make(chan error, 1), make(chan error, 1)
+		go func() { _, err := s.ForgetEntry(key, id); forgotten <- err }()
+		<-intent
+		started := make(chan struct{})
+		go func() { close(started); learned <- s.Learn(key, now, "session", proposal.Quote, proposal, true) }()
+		<-started
+		close(release)
+		if err := errors.Join(<-forgotten, <-learned); err != nil {
+			t.Fatal(err)
+		}
+		read(t, s, 0)
+	})
+	t.Run("Should exclude secrets, transient details, rules and disabled learning", func(t *testing.T) {
+		t.Parallel()
+		s, _ := setup(t)
+		if err := s.Learn(key, now, "session", proposal.Quote, proposal, false); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"verification code 123456", "seat 12A"} {
+			p := proposal
+			p.Text, p.Quote = text, text
+			learn(t, s, p)
+		}
+		p := proposal
+		p.Quote = "token=sk-abcdefghijklmnopqrstuvwxyz1234567890"
+		if err := s.Learn(key, now, "session", p.Quote, p, true); err == nil {
+			t.Fatal("accepted a secret")
+		}
+		p = proposal
+		p.Text = rule
+		if err := s.Learn(key, now, "session", p.Quote, p, true); !errors.Is(err, ErrRuleProtected) {
+			t.Fatalf("create rule = %v", err)
+		}
+		read(t, s, 0)
+	})
+}

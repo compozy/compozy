@@ -1,0 +1,159 @@
+package searchdb
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/compozy/compozy/internal/searchtext"
+	"github.com/compozy/compozy/internal/store/searchdb/sqlcgen"
+)
+
+type MemoryScope struct{ ProfileID, Origin, Agent string }
+
+type MemoryNote struct {
+	Digest, Text   string
+	Archived, Rule bool
+	Line           int
+	Score          float64
+}
+
+func (s *Store) replaceMemory(ctx context.Context, k MemoryScope, notes []MemoryNote) error {
+	return s.write(ctx, "replace memory index", func(ctx context.Context, q *sqlcgen.Queries) error {
+		if err := q.ClearMemoryNotes(ctx, sqlcgen.ClearMemoryNotesParams{
+			ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
+		}); err != nil {
+			return err
+		}
+		for _, note := range notes {
+			var archived int64
+			if note.Archived {
+				archived = 1
+			}
+			if err := q.AddMemoryNote(ctx, sqlcgen.AddMemoryNoteParams{
+				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: note.Digest, Archived: archived, Content: note.Text,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SyncMemory compares the index with the ordered Markdown entries. A repaired index serves recall on the next turn.
+func (s *Store) SyncMemory(ctx context.Context, k MemoryScope, notes []MemoryNote) (bool, error) {
+	rows, err := sqlcgen.New(s.readDB).ListMemoryDigests(ctx, sqlcgen.ListMemoryDigestsParams{
+		ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
+	})
+	if err != nil {
+		return false, err
+	}
+	if slices.EqualFunc(rows, notes, func(row sqlcgen.ListMemoryDigestsRow, note MemoryNote) bool {
+		return row.EntryDigest == note.Digest && (row.Archived != 0) == note.Archived
+	}) {
+		return true, nil
+	}
+	return false, s.replaceMemory(ctx, k, notes)
+}
+
+const findMemoryNotes = `SELECT n.entry_digest
+FROM memory_notes_fts JOIN memory_notes n ON memory_notes_fts.rowid=n.id
+WHERE memory_notes_fts MATCH ? AND n.profile_id=? AND n.origin=? AND n.agent_name=?
+AND (? OR n.archived=0) ORDER BY rank,n.id`
+
+// FindMemory returns text from the files only. The index supplies scoped candidates.
+func (s *Store) FindMemory(ctx context.Context, k MemoryScope, notes []MemoryNote, query string, recall bool, startup map[string]bool) ([]MemoryNote, error) {
+	terms := memoryTerms(query, recall)
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	var hits map[string]bool
+	if s != nil {
+		fresh, err := s.SyncMemory(ctx, k, notes)
+		if err != nil || (!fresh && recall) {
+			return nil, err
+		}
+		// Short terms have no trigrams. Explicit search still accepts them.
+		if !slices.ContainsFunc(terms, func(term string) bool { return utf8.RuneCountInString(term) < 3 }) {
+			hits = make(map[string]bool)
+			err = s.snapshot(ctx, func(tx *sql.Tx) error {
+				// dynamic-sql: sqlc cannot parse MATCH on a virtual table.
+				return readRows(ctx, tx, findMemoryNotes, []any{matchExpression(terms, " OR "), k.ProfileID, k.Origin, k.Agent, !recall}, func(rows *sql.Rows) error {
+					var id string
+					if err := rows.Scan(&id); err != nil {
+						return err
+					}
+					hits[id] = true
+					return nil
+				})
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else if recall {
+		return nil, nil
+	}
+	results := make([]MemoryNote, 0)
+	for _, note := range notes {
+		if hits != nil && !hits[note.Digest] || recall && (note.Archived || note.Rule || startup[note.Digest]) {
+			continue
+		}
+		text := searchtext.MatchKey(note.Text)
+		count := 0
+		for _, term := range terms {
+			if strings.Contains(text, term) {
+				count++
+			}
+		}
+		if count == 0 {
+			continue
+		}
+		note.Score = float64(count) / float64(len(terms))
+		results = append(results, note)
+	}
+	slices.SortStableFunc(results, func(a, b MemoryNote) int { return cmp.Compare(b.Score, a.Score) })
+	if !recall {
+		return results, nil
+	}
+	selected := results[:0]
+	remaining := 1500
+	for _, note := range results {
+		if len(selected) == 3 {
+			break
+		}
+		size := utf8.RuneCountInString(note.Text)
+		if size > remaining {
+			continue
+		}
+		selected = append(selected, note)
+		remaining -= size + 1
+	}
+	return selected, nil
+}
+
+func memoryTerms(query string, recall bool) []string {
+	query = searchtext.MatchKey(query)
+	if !recall {
+		return strings.Fields(query)
+	}
+	var terms []string
+	for _, term := range strings.FieldsFunc(query, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
+		if utf8.RuneCountInString(term) < 3 || slices.Contains(terms, term) {
+			continue
+		}
+		switch term {
+		case "use", "the", "and", "for", "from", "that", "this", "with", "what", "how", "can", "you", "please", "que", "uma", "para", "com", "por", "como", "qual", "dos", "das":
+			continue
+		}
+		terms = append(terms, term)
+		if len(terms) == 32 {
+			break
+		}
+	}
+	return terms
+}

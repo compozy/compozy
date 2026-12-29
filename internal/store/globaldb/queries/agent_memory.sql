@@ -28,3 +28,8 @@ ON CONFLICT(profile_id, origin, agent_name, entry_digest, session_id, turn_id) D
 -- name: CompleteMemoryRemoval :exec
 UPDATE agent_memory_removed SET state='applied'
 WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ? AND state='intent';
+
+-- name: PruneMemoryRemovals :exec
+DELETE FROM agent_memory_removed
+WHERE state = 'applied' AND removed_at < ?
+AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.session_id);

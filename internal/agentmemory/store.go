@@ -17,19 +17,32 @@ import (
 
 type Key struct{ ProfileID, Origin, Agent string }
 type Document struct {
-	Content string `json:"content"`
-	Digest  string `json:"digest"`
-	Budget  Budget `json:"budget"`
+	Entries []Entry `json:"entries"`
+	Content string  `json:"content"`
+	Digest  string  `json:"digest"`
+	Budget  Budget  `json:"budget"`
 }
 
 // Store is owned by the daemon; all transports share this instance.
 type Store struct {
-	home  string
-	mu    sync.Mutex
-	locks map[Key]*sync.Mutex
+	ledger Ledger
+	index  IndexProvider
+	home   string
+	mu     sync.Mutex
+	locks  map[Key]*sync.Mutex
 }
 
 func NewStore(home string) *Store { return &Store{home: home, locks: make(map[Key]*sync.Mutex)} }
+
+// BindLedger connects the global store before the daemon starts sessions.
+func (s *Store) BindLedger(ledger Ledger) { s.ledger = ledger }
+
+// BindIndex connects the derived search database during boot.
+func (s *Store) BindIndex(index IndexProvider) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.index = index
+}
 
 func (s *Store) lock(key Key) func() {
 	s.mu.Lock()
@@ -89,20 +102,24 @@ func document(content string) Document {
 
 func (s *Store) Read(key Key) (Document, error) {
 	defer s.lock(key)()
-	dir, err := s.directory(key)
+	return s.read(key, activeFile)
+}
+
+func (s *Store) read(key Key, file string) (Document, error) {
+	dir, err := s.prepare(key)
 	if err != nil {
 		return Document{}, err
 	}
-	content, err := readFile(filepath.Join(dir, "MEMORY.md"))
+	content, err := readFile(filepath.Join(dir, file))
 	if err != nil {
 		return Document{}, err
 	}
-	return document(content), nil
+	return s.describe(key, content)
 }
 
 func (s *Store) Load(key Key) (string, error) {
 	defer s.lock(key)()
-	dir, err := s.directory(key)
+	dir, err := s.prepare(key)
 	if err != nil {
 		return "", err
 	}
@@ -122,7 +139,8 @@ func (s *Store) Load(key Key) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return doc.Content, nil
+		s.refreshIndex(key, dir)
+		return redact.String(doc.Content), nil
 	}
 	return redact.String(kept), nil
 }
@@ -177,7 +195,7 @@ func (s *Store) update(
 	key Key, change func(string) (string, error), tool, guardRules bool,
 ) (Document, error) {
 	defer s.lock(key)()
-	dir, err := s.directory(key)
+	dir, err := s.prepare(key)
 	if err != nil {
 		return Document{}, err
 	}
@@ -205,7 +223,20 @@ func (s *Store) update(
 	if err != nil {
 		return Document{}, err
 	}
-	return s.save(dir, old, kept, archived)
+	if !guardRules {
+		if err := s.beginRemoval(key, old, content); err != nil {
+			return Document{}, err
+		}
+	}
+	doc, err := s.save(dir, old, kept, archived)
+	if err != nil {
+		return Document{}, err
+	}
+	if _, err := s.prepare(key); err != nil {
+		return Document{}, err
+	}
+	s.refreshIndex(key, dir)
+	return s.describe(key, doc.Content)
 }
 
 func (s *Store) save(dir, old, kept, archived string) (Document, error) {
@@ -229,11 +260,18 @@ func (s *Store) save(dir, old, kept, archived string) (Document, error) {
 			return Document{}, err
 		}
 	}
-	kept = redact.String(kept)
+	// Never rewrite an existing rule during automatic maintenance.
+	keptLines := strings.Split(kept, "\n")
+	for i, line := range keptLines {
+		if !IsRule(line) {
+			keptLines[i] = redact.String(line)
+		}
+	}
+	kept = strings.Join(keptLines, "\n")
 	if err := fileutil.AtomicWriteFile(filepath.Join(dir, "MEMORY.md"), []byte(kept), 0o600); err != nil {
 		return Document{}, err
 	}
-	if err := saveRevision(dir, kept); err != nil {
+	if err := saveRevision(dir, redact.String(kept)); err != nil {
 		return Document{}, err
 	}
 	return document(kept), nil
