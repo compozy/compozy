@@ -1,14 +1,15 @@
 import * as m from "@compozy/i18n/messages/mobile_notifications";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { Button, Notice, Text, TextField } from "@/components/ui";
-import type { ReminderChange, ReminderSettingsApi } from "@/data/reminder-settings";
+import type { ReminderSettingsApi } from "@/data/reminder-settings";
 import { SettingsRow, SettingsRowSkeleton } from "@/features/settings/settings-row";
 import { SettingsSwitch } from "@/features/settings/settings-switch";
 
 import type { NotificationComputer } from "./notification-settings-view";
+import { useComputerReminders } from "./use-computer-reminders";
 
 interface Props {
   api: ReminderSettingsApi;
@@ -18,60 +19,13 @@ interface Props {
 
 export function ComputerReminders({ api, computer, disabled }: Props) {
   const locale = useLocale();
-  const { id, connected } = computer;
-  const [settings, setSettings] = useState(() => api.cached(id));
-  const [retry, setRetry] = useState(0);
-  const request = useMemo(() => ({ api, id, connected, retry }), [api, id, connected, retry]);
-  const [response, setResponse] = useState<{
-    request: typeof request;
-    status: "ready" | "failed" | "saving";
-  } | null>(null);
-  const status = response?.request === request ? response.status : "loading";
-  const pending = useRef({ generation: 0 });
-  // Keep a custom schedule when the operator turns reminders off and on in this view.
-  const delays = useRef(["15m", "4h"]);
-  useEffect(() => {
-    if (!request.connected) return;
-    const pendingRequest = pending.current;
-    const current = ++pendingRequest.generation;
-    void request.api.read(request.id).then(
-      value => {
-        if (current !== pendingRequest.generation) return;
-        if (value.delays.length) delays.current = value.delays;
-        request.api.remember(request.id, value);
-        setSettings(value);
-        setResponse({ request, status: "ready" });
-      },
-      () => {
-        if (current === pendingRequest.generation) setResponse({ request, status: "failed" });
-      }
-    );
-    return () => {
-      pendingRequest.generation++;
-    };
-  }, [request]);
-
-  const unavailable = disabled || !connected || !settings?.pushEnabled || status !== "ready";
-  async function change(patch: ReminderChange) {
-    if (unavailable || !settings) return;
-    const pendingRequest = pending.current;
-    const current = ++pendingRequest.generation;
-    setResponse({ request, status: "saving" });
-    try {
-      const saved = await api.update(id, patch, settings.revision);
-      if (current !== pendingRequest.generation) return;
-      api.remember(id, saved);
-      setSettings(saved);
-      setResponse({ request, status: "ready" });
-    } catch {
-      if (current === pendingRequest.generation) setResponse({ request, status: "failed" });
-    }
-  }
-  const reason = !connected
-    ? m.mobile_notifications_reminders_offline({}, { locale })
-    : settings && !settings.pushEnabled
-      ? m.mobile_notifications_reminders_push_off({}, { locale })
-      : null;
+  const { connected } = computer;
+  const { settings, status, unavailable, retryRead, toggle, saveHours } = useComputerReminders(
+    api,
+    computer.id,
+    connected,
+    disabled
+  );
   return (
     <View className="pb-3">
       {settings && (
@@ -88,9 +42,7 @@ export function ComputerReminders({ api, computer, disabled }: Props) {
                 )}
                 value={settings.delays.length > 0}
                 disabled={unavailable}
-                onChange={enabled =>
-                  void change({ reminder_delays: enabled ? delays.current : [] })
-                }
+                onChange={toggle}
               />
             }
           />
@@ -99,10 +51,37 @@ export function ComputerReminders({ api, computer, disabled }: Props) {
             name={computer.name}
             hours={settings.quietHours}
             disabled={unavailable || settings.delays.length === 0}
-            save={quiet_hours => void change({ quiet_hours })}
+            save={saveHours}
           />
         </>
       )}
+
+      <ReminderFeedback
+        settings={settings}
+        status={status}
+        connected={connected}
+        retryRead={retryRead}
+      />
+    </View>
+  );
+}
+
+function ReminderFeedback({
+  settings,
+  status,
+  connected,
+  retryRead,
+}: Pick<ReturnType<typeof useComputerReminders>, "settings" | "status" | "retryRead"> & {
+  connected: boolean;
+}) {
+  const locale = useLocale();
+  const reason = !connected
+    ? m.mobile_notifications_reminders_offline({}, { locale })
+    : settings && !settings.pushEnabled
+      ? m.mobile_notifications_reminders_push_off({}, { locale })
+      : null;
+  return (
+    <>
       {reason && (
         <Text variant="meta" tone="muted" className="px-4">
           {reason}
@@ -119,11 +98,11 @@ export function ComputerReminders({ api, computer, disabled }: Props) {
             variant="secondary"
             size="sm"
             label={m.mobile_notifications_try_again({}, { locale })}
-            onPress={() => setRetry(value => value + 1)}
+            onPress={retryRead}
           />
         </View>
       )}
-    </View>
+    </>
   );
 }
 
