@@ -4795,6 +4795,7 @@ func TestServiceRemoteMonitors(t *testing.T) {
 	})
 	t.Run("Should wake on a remote match and a deleted session after reconnect [UT-012]", func(t *testing.T) {
 		t.Parallel()
+		const providerKey = "sk-proj-AbCdEf0123456789xyzQRS"
 		synctest.Test(t, func(t *testing.T) {
 			reader := &remoteWatchFixture{
 				session: SessionState{State: "running"},
@@ -4825,7 +4826,7 @@ func TestServiceRemoteMonitors(t *testing.T) {
 				t.Fatalf("unknown states woke the owner: %+v", got)
 			}
 			reader.change(func() {
-				reader.terminal = TerminalState{Reason: ReasonMatch, Output: "ready"}
+				reader.terminal = TerminalState{Reason: ReasonMatch, Output: "ready " + providerKey}
 				reader.session.State = TargetStateGone
 			})
 			time.Sleep(remoteInterval)
@@ -4837,7 +4838,8 @@ func TestServiceRemoteMonitors(t *testing.T) {
 			for _, wake := range got {
 				switch wake.Monitor.Kind {
 				case KindTerminal:
-					if wake.Outcome.Reason != ReasonMatch || wake.Outcome.Output != "ready" {
+					if wake.Outcome.Reason != ReasonMatch || !strings.HasPrefix(wake.Outcome.Output, "ready ") ||
+						strings.Contains(wake.Outcome.Output, providerKey) {
 						t.Fatalf("terminal wake=%+v", wake)
 					}
 				case KindSession:

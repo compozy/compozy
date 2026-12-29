@@ -373,7 +373,7 @@ Automatic folders impose no reach limit. A check-in leaves changes elsewhere to 
 
 [Agent reach](#agent-reach) outside the current workspace or User scope. The same workspace in another profile counts as another place.
 A session ID selects its own workspace and profile. Refusals do not reveal whether the target session exists.
-The native dispatcher redacts secrets in results from other workspaces or profiles.
+The native dispatcher redacts secrets in results from other workspaces, profiles, or computers.
 
 **Orchestration and monitors (#1779).** `session_wait`, `session_stop`, `session_approve`,
 `session_clarify_answer`, `session_prompt_cancel`, and `session_compact` authorize the named session's

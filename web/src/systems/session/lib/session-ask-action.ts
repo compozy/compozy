@@ -11,7 +11,7 @@ import {
   isTerminalPermission,
   reachTerminalPermissionDetail,
   terminalPermissionDetail,
-} from "@/systems/terminal/lib/terminal-permission";
+} from "@/systems/terminal/parts";
 
 import type { SessionPendingInteraction } from "../types";
 

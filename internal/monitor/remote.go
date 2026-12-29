@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 const remoteInterval = 5 * time.Second
@@ -142,7 +144,9 @@ func (r remoteSnapshot) evaluate(spec Spec) (Outcome, bool) {
 		default:
 			return Outcome{}, false
 		}
-		return Outcome{Reason: state.Reason, ExitCode: state.ExitCode, Output: state.Output}, true
+		return Outcome{
+			Reason: state.Reason, ExitCode: state.ExitCode, Output: redact.CrossScopeString(state.Output),
+		}, true
 	}
 	statuses := unknownTargets(spec)
 	for i, id := range spec.Targets {

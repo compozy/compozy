@@ -196,6 +196,7 @@ export {
   normalizeComputerDevice,
   type ComputerDevice,
 } from "./lib/computer-device";
+export { computerPlatformSign } from "./lib/computer-platform-sign";
 export { modelLine } from "./lib/model-line";
 export {
   computerIconKind,

@@ -326,6 +326,13 @@ func (r *RuntimeRegistry) invokeComputerCall(
 		)
 	}
 	result.ComputerID = id
+	if callScopeAccessFrom(ctx).outsideCallerScope() {
+		// The destination sees operator authority, so only the source can redact for its agent.
+		result = redactOutsideScopeResult(result)
+		if err := refreshResultEnvelopeBytes(&result); err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallFailed)
+		}
+	}
 	if err := r.emit(
 		ctx,
 		target,

@@ -186,7 +186,7 @@ Diagnósticos de processos e monitores de pull request usam o workspace de orige
 
 ### Ocultação de dados sensíveis fora do escopo do agente
 
-Quando um agente lê dados fora do próprio workspace ou perfil, o CompozyOS oculta segredos nos nomes de sessões, mensagens, entradas e saídas de ferramentas e prévias da resposta. O sistema substitui por `[REDACTED]` textos que parecem credenciais. Isso inclui cabeçalhos de autorização e tokens bearer, pares `key=value` cuja chave identifica um segredo, prefixos conhecidos de chaves de providers, senhas em URLs e tokens longos com aparência aleatória. A ocultação depende de padrões. Um segredo sem formato reconhecível ainda pode aparecer. As leituras no próprio workspace e perfil do agente permanecem inalteradas.
+Quando um agente lê dados fora do próprio workspace ou perfil, ou em outro computador, o CompozyOS oculta segredos nos nomes de sessões, mensagens, entradas e saídas de ferramentas e prévias da resposta. O sistema substitui por `[REDACTED]` textos que parecem credenciais. Isso inclui cabeçalhos de autorização e tokens bearer, pares `key=value` cuja chave identifica um segredo, prefixos conhecidos de chaves de providers, senhas em URLs e tokens longos com aparência aleatória. A ocultação depende de padrões. Um segredo sem formato reconhecível ainda pode aparecer. As leituras no próprio workspace e perfil do agente permanecem inalteradas.
 
 Essa política se aplica às sessões de agentes. Operadores ficam fora dela. Extensões, automações e o próprio daemon mantêm o comportamento atual. Um modo permissivo nunca amplia o acesso deles.
 

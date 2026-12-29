@@ -458,6 +458,7 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 }
 
 type recordingComputerForwarder struct {
+	outside    bool
 	prepareErr error
 	authorize  func(CallRequest) error
 	check      func() error
@@ -479,7 +480,10 @@ func (f recordingComputerForwarder) PrepareComputer(
 ) (ComputerCall, error) {
 	return f, f.prepareErr
 }
-func (f recordingComputerForwarder) Authorize(_ context.Context, req CallRequest) error {
+func (f recordingComputerForwarder) Authorize(ctx context.Context, req CallRequest) error {
+	if f.outside {
+		MarkOutsideCallerScope(ctx)
+	}
 	if f.authorize != nil {
 		return f.authorize(req)
 	}
@@ -558,6 +562,53 @@ func TestRuntimeRegistryComputerForwarding(t *testing.T) {
 		view, err = newRegistry(t, complete).Get(t.Context(), scope, ToolIDGoalReport)
 		if err != nil || bytes.Contains(view.Descriptor.InputSchema, []byte(`"computer"`)) {
 			t.Fatalf("lease tool projection advertises a computer: %s, %v", view.Descriptor.InputSchema, err)
+		}
+	})
+
+	t.Run("Should redact a remote result for an agent and keep it for a person", func(t *testing.T) {
+		t.Parallel()
+		const providerKey = "sk-proj-AbCdEf0123456789xyzQRS"
+		for _, outside := range []bool{true, false} {
+			events := &recordingToolEventSink{}
+			registry := newRegistry(
+				t,
+				list,
+				WithToolEventSink(events),
+				WithComputerForwarder(recordingComputerForwarder{
+					outside: outside,
+					resolve: func(CallRequest) (remoteproto.ComputerID, error) { return computer, nil },
+					call: func(remoteproto.ComputerID, CallRequest) (ToolResult, error) {
+						return ToolResult{
+							Preview: providerKey,
+							Structured: json.RawMessage(
+								`{"session_id":"sess-remote-1","output":"` + providerKey + `"}`,
+							),
+							Content: []ToolContent{{Type: "text", Text: providerKey}},
+						}, nil
+					},
+				}),
+			)
+			result, err := registry.Call(t.Context(), Scope{SessionID: "sender"}, CallRequest{
+				ToolID: ToolIDSessionList, Input: json.RawMessage(`{"computer":"devbox"}`),
+			})
+			if err != nil || result.ComputerID != computer {
+				t.Fatalf("outside=%v: result = %+v, %v", outside, result, err)
+			}
+			data, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), "sess-remote-1") ||
+				strings.Contains(string(data), providerKey) == outside {
+				t.Fatalf("outside=%v: result = %s", outside, data)
+			}
+			published, err := json.Marshal(events.snapshot())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if outside && strings.Contains(string(published), providerKey) {
+				t.Fatalf("event leaked the key: %s", published)
+			}
 		}
 	})
 

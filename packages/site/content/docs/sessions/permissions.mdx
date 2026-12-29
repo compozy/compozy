@@ -273,7 +273,7 @@ Process diagnostics and pull request monitors use the caller's workspace. Agent 
 
 ### Redaction outside the agent's own scope
 
-When an agent reads something outside its own workspace or profile, CompozyOS redacts secrets in
+When an agent reads something outside its own workspace or profile, or on another computer, CompozyOS redacts secrets in
 what comes back: session names, messages, tool inputs and outputs, and previews. It replaces
 credential-shaped text with `[REDACTED]`: authorization headers and bearer tokens, `key=value` pairs
 whose key names a secret, well-known provider key prefixes, URL passwords, and long random-looking

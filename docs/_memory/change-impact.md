@@ -10,6 +10,7 @@
   Session wait, clarification answers, continue, fork and instance tools accept `computer`.
   Remote terminal exec, open and list require `workspace`. Session and terminal monitors stay on the source.
   An offline target gives unknown state. A reply watch works over a one-way link.
+  The source redacts secrets in remote tool results and remote terminal monitor output before an agent receives them.
 - **HTTP, UDS and SDKs.** Add `GET /api/sessions/messages`, `compozy session messages` and catalog event `session.message`.
   The receiver scope selects receipts. An unreadable sender has only `hidden: true`.
   OpenAPI and the Go and TypeScript clients include the new fields and routes.

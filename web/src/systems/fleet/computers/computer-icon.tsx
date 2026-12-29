@@ -9,9 +9,9 @@ import { cn } from "@compozy/ui";
 
 import {
   ComputerIcon as MachineIcon,
+  computerPlatformSign,
   type ComputerIconProps as MachineIconProps,
-} from "@/systems/computers/components/computer-icon";
-import { computerPlatformSign } from "@/systems/computers/lib/computer-platform-sign";
+} from "@/systems/computers";
 
 import type { FleetComputer } from "../contract";
 
