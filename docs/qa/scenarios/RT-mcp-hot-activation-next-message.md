@@ -91,3 +91,25 @@ and call the deferred tool in the resumed turn.
 5. Confirm that both clients see the change on their next `tools/list`. The agent refreshes at the next turn.
 6. Close the first client. Call a tool from the second client and verify that the session count stays constant.
 7. Repeat with explicit `stdio`. Check `hosted_sessions_stdio` and verify that existing HTTP sessions still work.
+
+### Codex proxy replacement (#2625)
+
+Select `stdio` for hosted tools. Direct HTTP uses one daemon bind for all clients.
+
+1. Use an isolated, authenticated Codex home with an empty `config.toml`.
+2. Start `spec_conductor` and send a prompt that requests `compozy__workspace_info`.
+3. Repeat with the first assignment of a `swarm-member` session.
+4. Resume each session and repeat the call. Then reload MCP and repeat the call.
+5. Repeat the sequence with Claude. Verify tool discovery and successful calls after each transition.
+6. Correlate the Codex `refreshing MCP runtime` reasons with proxy PIDs, list receipts, bind outcomes and process exits.
+7. Record whether Codex still uses the first proxy when the second starts. Omit nonces and private paths.
+8. After five minutes, use `/mcp reconnect`. Repeat the hosted call.
+9. With native Codex subagents enabled, alternate calls between the main thread and two children.
+10. End one child. Repeat the call from each surviving thread.
+11. Delay the first projection. Start another proxy from the same Codex parent before the initial deadline.
+12. Confirm the second proxy first. Finish the first projection. List and call tools through each proxy.
+13. Repeat on Windows. Verify that the daemon rejects a proxy from another parent, even after the original proxy exits.
+
+Each proxy from the same Codex process can list and call tools until its own connection ends.
+The first confirmed proxy supplies readiness, the initial digest and the served receipt until it exits.
+A sibling's `tools/list` updates only its own receipt. After the owner exits, the oldest remaining confirmed proxy supplies all three.

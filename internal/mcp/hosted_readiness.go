@@ -102,24 +102,54 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	launch := s.launches[record.sessionID]
-	if launch == nil || launch.bindID != record.bindID || !s.ownsBindRecord(record) ||
-		!s.now().UTC().Before(launch.expiresAt) {
+	if launch == nil || !s.ownsBindRecord(record) {
 		return false
 	}
-	first := launch.readyBindID != record.bindID
-	launch.projectionFailed = false
-	launch.readyBindID = record.bindID
-	s.binds[record.bindID].flight = nil
-	launch.readiness.notify(nil)
-	return first
+	active := s.binds[record.bindID]
+	if active.flight == nil || active.validatePeerCredentials(record.peer) != nil {
+		return false
+	}
+	deadline := launch.expiresAt
+	if launch.codex {
+		deadline = active.initialDeadline
+	}
+	if !s.now().UTC().Before(deadline) {
+		return false
+	}
+	active.flight = nil
+	if launch.readyBindID == "" {
+		launch.projectionFailed = false
+		launch.everReady = true
+		launch.bindID = active.bindID
+		launch.readyBindID = active.bindID
+		launch.readiness.notify(nil)
+	}
+	return true
 }
 
-// failHostedProjection keeps only a safe failure marker, because upstream errors may contain credentials. It
-// reports whether the launch waited for record.
-func (s *HostedService) failHostedProjection(record *hostedBindRecord) bool {
+// Decide and release under one lock so simultaneous startup failures report exactly once.
+func (s *HostedService) releaseFailedBuild(record *hostedBindRecord) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if launch := s.launches[record.sessionID]; launch != nil && launch.bindID == record.bindID &&
+	active := s.binds[record.bindID]
+	if active == nil || active.flight != record.flight {
+		s.mu.Unlock()
+		return false
+	}
+	failed := record.eagerTools && s.failHostedProjectionLocked(record)
+	s.releaseAndWatchLocked(active)
+	s.mu.Unlock()
+	s.releaseProjectionCaches([]string{record.bindID})
+	return failed
+}
+
+// Keep only a safe failure marker because upstream errors may contain credentials.
+func (s *HostedService) failHostedProjectionLocked(record *hostedBindRecord) bool {
+	launch := s.launches[record.sessionID]
+	if launch != nil && launch.codex && (launch.everReady || len(launch.bindIDs) > 1) {
+		// A sibling may still confirm. After startup the reconnect window owns loss reports.
+		return false
+	}
+	if launch != nil && launch.bindID == record.bindID &&
 		s.ownsBindRecord(record) && launch.readyBindID != record.bindID {
 		launch.projectionFailed = true
 		launch.readiness.notify(nil)

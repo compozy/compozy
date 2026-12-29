@@ -231,6 +231,11 @@ func (m *Manager) runtimeStopContext() (context.Context, context.CancelFunc) {
 // stopReleasedRuntime stops the released process and settles the release outcome; a
 // failed stop stays recorded so the process is not treated as exited.
 func (m *Manager) stopReleasedRuntime(session *Session, release *runtimeRelease) error {
+	// The detached process can close its MCP stream during Stop. Retire the launch
+	// before that happens. The release barrier excludes a new runtime until finish.
+	if m.hostedMCP != nil {
+		m.hostedMCP.ReleaseSession(session.ID)
+	}
 	err := m.stopReplacedRuntime(session, release.process, true)
 	if err != nil {
 		release.finish(err)

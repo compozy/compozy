@@ -60,13 +60,15 @@ type HostedResumeWaiter func(
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
-	SchemaMaxBytes       func() int
-	ProxyClient          HostedProxyClient
-	ComponentRenderer    ComponentRenderer
-	ActiveTurnID         func(context.Context, string, string, int64) string
-	AwaitResume          HostedResumeWaiter
-	Enabled              bool
-	BindNonceTTL         time.Duration
+	SchemaMaxBytes    func() int
+	ProxyClient       HostedProxyClient
+	ComponentRenderer ComponentRenderer
+	ActiveTurnID      func(context.Context, string, string, int64) string
+	AwaitResume       HostedResumeWaiter
+	Enabled           bool
+	BindNonceTTL      time.Duration
+	// MaxCodexProxies limits concurrent projections per launch. Zero selects the maximum of 16.
+	MaxCodexProxies      int
 	ExpectedBinary       string
 	HomePaths            compozyconfig.HomePaths
 	Registry             HostedRegistry
@@ -97,6 +99,7 @@ type HostedService struct {
 
 	enabled              bool
 	bindNonceTTL         time.Duration
+	maxCodexProxies      int
 	expectedBinary       string
 	homePaths            compozyconfig.HomePaths
 	registry             HostedRegistry
@@ -109,6 +112,10 @@ type HostedService struct {
 	now                  func() time.Time
 	nonceReader          func([]byte) error
 	peerAlive            func(pid int) bool
+	inspectProcess       func(int) (procutil.ScannedProcess, error)
+	watchesStopped       bool
+	watchCallbacks       int
+	watchesDrained       chan struct{}
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -124,6 +131,7 @@ type HostedService struct {
 
 // HostedLaunchRequest describes one session-bound MCP launch.
 type HostedLaunchRequest struct {
+	Codex       bool
 	EagerTools  bool
 	Automation  bool
 	SessionID   string
@@ -185,6 +193,14 @@ type HostedReleaseRequest struct {
 
 type hostedLaunchRecord struct {
 	direct           *hostedHTTPServer
+	codex            bool
+	parent           hostedParent
+	bindIDs          []string
+	everReady        bool
+	retired          map[int]time.Time
+	watch            *time.Timer
+	lossBase         context.Context
+	cancelLoss       context.CancelFunc
 	eagerTools       bool
 	projectionFailed bool
 	readiness        changeSignal
@@ -212,6 +228,9 @@ type hostedLaunchRecord struct {
 }
 
 type hostedBindRecord struct {
+	proxyStarted      time.Time
+	openStreams       int
+	codex             bool
 	initialToolDigest string
 	initialCatalog    tools.AdvertisedCatalog
 	servedDigest      string
@@ -262,6 +281,13 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	if ttl <= 0 {
 		ttl = compozyconfig.DefaultHostedMCPBindNonceTTLSeconds * time.Second
 	}
+	limit := cfg.MaxCodexProxies
+	if limit < 0 || limit > maxHostedCodexProxies {
+		return nil, fmt.Errorf("mcp: MaxCodexProxies must be between 0 and %d", maxHostedCodexProxies)
+	}
+	if limit == 0 {
+		limit = maxHostedCodexProxies
+	}
 	expected, err := normalizeExecutablePath(cfg.ExpectedBinary)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
@@ -274,6 +300,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		awaitResume:          cfg.AwaitResume,
 		enabled:              cfg.Enabled,
 		bindNonceTTL:         ttl,
+		maxCodexProxies:      limit,
 		expectedBinary:       expected,
 		homePaths:            cfg.HomePaths,
 		registry:             cfg.Registry,
@@ -286,6 +313,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		now:                  now,
 		nonceReader:          nonceReader,
 		peerAlive:            procutil.Alive,
+		inspectProcess:       procutil.InspectProcess,
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),
@@ -293,7 +321,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	}, nil
 }
 
-// Launch mints a session-bound hosted MCP launch record that admits at most one active bind.
+// Launch mints a nonce for one provider runtime and retires every proxy of the previous launch.
 func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (compozyconfig.MCPServer, error) {
 	if err := ctxErr(ctx); err != nil {
 		return compozyconfig.MCPServer{}, err
@@ -315,6 +343,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 	}
 	now := s.now().UTC()
 	record := &hostedLaunchRecord{
+		codex:         req.Codex,
 		eagerTools:    req.EagerTools,
 		sessionID:     sessionID,
 		profileID:     strings.TrimSpace(req.ProfileID),
@@ -326,6 +355,9 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		expectedBin:   s.expectedBinary,
 		createdAt:     now,
 		correlationID: correlation,
+	}
+	if req.Codex {
+		record.lossBase = context.WithoutCancel(ctx)
 	}
 	s.mu.Lock()
 	previous := s.revokeLaunchLocked(sessionID)
@@ -431,6 +463,7 @@ type revokedHostedLaunch struct {
 func (s *HostedService) revokeLaunchLocked(sessionID string) revokedHostedLaunch {
 	var previous revokedHostedLaunch
 	if launch := s.launches[sessionID]; launch != nil {
+		s.stopWatchLocked(launch)
 		launch.revoke()
 		previous.direct = launch.direct
 		delete(s.launches, sessionID)

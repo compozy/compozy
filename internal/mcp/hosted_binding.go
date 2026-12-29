@@ -150,6 +150,9 @@ func (s *HostedService) logBindOutcome(
 }
 
 func hostedBindFailureReason(err error) string {
+	if refusal, ok := errors.AsType[hostedRefusal](err); ok {
+		return string(refusal)
+	}
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "request_canceled"
@@ -305,7 +308,13 @@ func (s *HostedService) callRecord(
 	if err := toolID.Validate(); err != nil {
 		return HostedCallResponse{}, err
 	}
-	if tools.RequiresPromptRun(toolID) && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
+	requiresRun := tools.RequiresPromptRun(toolID)
+	if record.codex {
+		if err := s.validateProxyCall(record, requiresRun); err != nil {
+			return HostedCallResponse{}, err
+		}
+	}
+	if requiresRun && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
 		return HostedCallResponse{}, ErrHostedRunRequired
 	}
 	input := cloneRaw(req.Input)
@@ -386,7 +395,11 @@ func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, ge
 	launch.runID = runID
 	launch.generation = generation
 	launch.runTrace.bind(trace.SpanContextFromContext(ctx))
-	if bind := s.binds[launch.bindID]; bind != nil {
+	for _, id := range launch.bindIDs {
+		bind := s.binds[id]
+		if bind == nil {
+			continue
+		}
 		started := bind.runID != runID
 		bind.runID = runID
 		bind.generation = generation
@@ -412,7 +425,11 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 		launch.runID = ""
 		launch.generation = 0
 		launch.runTrace.release()
-		if bind := s.binds[launch.bindID]; bind != nil && bind.runID == runID && bind.generation == generation {
+		for _, id := range launch.bindIDs {
+			bind := s.binds[id]
+			if bind == nil || bind.runID != runID || bind.generation != generation {
+				continue
+			}
 			bind.lastRunID = runID
 			bind.runID = ""
 			bind.generation = 0
@@ -421,9 +438,7 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 	}
 }
 
-// ReleaseBind removes one active bind record. Releasing the launch's current
-// bind also clears its established state and re-arms the nonce for one
-// replacement proxy within bindNonceTTL.
+// ReleaseBind removes only this proxy. Another confirmed proxy can keep the launch ready.
 func (s *HostedService) ReleaseBind(bindID string) {
 	if s == nil {
 		return
@@ -432,28 +447,17 @@ func (s *HostedService) ReleaseBind(bindID string) {
 	if bindID == "" {
 		return
 	}
-	s.mu.Lock()
-	record := s.removeBindLocked(bindID)
-	if record != nil {
-		if launch := s.launches[record.sessionID]; launch != nil && launch.bindID == bindID {
-			// Providers may replace their stdio proxy while retaining the same ACP session.
-			launch.established = false
-			launch.readyBindID = ""
-			launch.readiness.notify(nil)
-			launch.bindID = ""
-			launch.expiresAt = s.now().UTC().Add(s.bindNonceTTL)
-		}
-	}
-	s.mu.Unlock()
-	s.releaseProjectionCaches([]string{bindID})
+	s.releaseProxy(bindID, nil)
 }
 
-// ReleaseBindForPeer removes a bind only after validating the requesting peer still owns it.
+// ReleaseBindForPeer checks ownership under the same lock that removes the bind.
 func (s *HostedService) ReleaseBindForPeer(ctx context.Context, bindID string, peer PeerInfo) error {
 	record, err := s.recordForBind(ctx, bindID, peer)
 	if err != nil {
 		return err
 	}
-	s.ReleaseBind(record.bindID)
+	if !s.releaseProxy(record.bindID, &peer) {
+		return ErrHostedBindNotFound
+	}
 	return nil
 }

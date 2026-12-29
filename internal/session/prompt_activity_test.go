@@ -1527,6 +1527,27 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		})
 	}
 
+	t.Run("Should retire the hosted launch before an idle process exits", func(t *testing.T) {
+		t.Parallel()
+		hosted := newRecordingReplayLauncher()
+		h, target, clock, advance := idleReleaseHarness(t, nil, WithHostedMCPLauncher(hosted))
+		setStopHook(h, func(proc *fakeProcess) error {
+			if got := hosted.releaseSessionIDs(); !slices.Equal(got, []string{target.ID}) {
+				t.Errorf("released launches before process exit = %v, want only %q", got, target.ID)
+			}
+			proc.exit()
+			return nil
+		})
+		superviseFor(t, h, clock, advance, 3)
+		if got := hosted.releaseSessionIDs(); !slices.Equal(got, []string{target.ID}) {
+			t.Fatalf("released launches = %v, want only %q", got, target.ID)
+		}
+		h.manager.ReportHostedToolsUnavailable(t.Context(), target.ID)
+		if got := countTranscriptMarkers(t, h.manager, target.ID, transcript.MarkerToolsUnavailable); got != 0 {
+			t.Fatalf("idle release emitted %d tool loss markers", got)
+		}
+	})
+
 	// Idle detachment must retain the latest provider observation, not startup confirmation.
 	t.Run("Should preserve revoked Fast and reduced effort through idle release", func(t *testing.T) {
 		h, target, clock, advance := idleReleaseHarness(t, nil)

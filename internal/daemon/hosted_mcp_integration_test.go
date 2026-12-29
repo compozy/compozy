@@ -50,6 +50,7 @@ func TestHostedMCPDelegationIntegration(t *testing.T) {
 			}, nativeApproveAllPolicyInputs())
 			req := mcp.HostedLaunchRequest{
 				SessionID:   parent.ID,
+				Codex:       transport == "http",
 				WorkspaceID: workspace,
 				ProfileID:   parent.Info().ProfileID,
 				AgentName:   parent.Info().AgentName,

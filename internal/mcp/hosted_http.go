@@ -44,7 +44,7 @@ func (s *HostedService) StartHostedHTTP(
 	}
 	s.mu.Lock()
 	launch := s.launches[sessionID]
-	if launch == nil || !launch.armed || launch.direct != nil ||
+	if launch == nil || !launch.armed || launch.everBound || launch.direct != nil ||
 		!constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
 		s.mu.Unlock()
 		cancel()

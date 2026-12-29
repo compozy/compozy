@@ -114,7 +114,7 @@ func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate
 // It writes nothing for a start that reports its own failure.
 func (m *Manager) ReportHostedToolsUnavailable(ctx context.Context, sessionID string) {
 	session, err := m.lookup(sessionID)
-	if err != nil || session.hostedToolsReported() {
+	if err != nil || m.daemonShutdown.Load() != nil || !session.canReportHostedLoss() {
 		return
 	}
 	m.recordHostedToolsUnavailable(ctx, session)
@@ -129,6 +129,10 @@ func (m *Manager) recordHostedToolsUnavailable(ctx context.Context, session *Ses
 			return
 		}
 	}
+	// The hosted launch cancels an outstanding loss report if its tools return.
+	if ctx.Err() != nil {
+		return
+	}
 	m.emitTranscriptMarker(
 		ctx, session, turnID, transcript.MarkerToolsUnavailable, hostedToolsUnavailableSummary, nil,
 	)
@@ -140,8 +144,10 @@ func (s *Session) setHostedToolsReported(reported bool) {
 	s.startReportsHostedTools = reported
 }
 
-func (s *Session) hostedToolsReported() bool {
+func (s *Session) canReportHostedLoss() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.startReportsHostedTools
+	// An ungated provider can fail its first projection before the driver returns.
+	return !s.startReportsHostedTools && (s.State == StateStarting || s.State == StateActive) &&
+		s.RuntimeStatus != RuntimeStatusUnbound
 }

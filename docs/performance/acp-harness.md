@@ -96,6 +96,12 @@ A direct readiness failure stops the start and records `hosted_mcp.transport_fal
 Further starts with the same command use the helper until the daemon restarts.
 Cancellation does not change the selection.
 
+Codex can replace a stdio proxy while the previous proxy still serves calls.
+Up to 16 proxies with the same verified parent can share one launch.
+Each proxy has a separate bind. The first confirmed proxy owns readiness and the served digest.
+After it exits, the oldest confirmed proxy takes ownership.
+Direct HTTP uses one daemon bind and requires no child process.
+
 The doctor counts ready launches in `hosted_sessions_http` and `hosted_sessions_stdio`.
 Two clients of one endpoint count as one session.
 Stdio calls use the bind ID and the JSON-RPC ID. Each HTTP POST has a new call identity.

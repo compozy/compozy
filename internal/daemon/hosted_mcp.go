@@ -123,6 +123,7 @@ func (l hostedMCPLauncherAdapter) Launch(
 		return compozyconfig.MCPServer{}, mcppkg.ErrHostedDisabled
 	}
 	return l.service.Launch(ctx, mcppkg.HostedLaunchRequest{
+		Codex:       req.Codex,
 		EagerTools:  req.EagerTools,
 		Automation:  req.Automation,
 		SessionID:   req.SessionID,
@@ -165,6 +166,13 @@ func (l hostedMCPLauncherAdapter) CancelLaunch(sessionID string) {
 	if l.service != nil {
 		l.service.CancelLaunch(sessionID)
 	}
+}
+
+func (l hostedMCPLauncherAdapter) StopHostedWatches(ctx context.Context) error {
+	if l.service == nil {
+		return nil
+	}
+	return l.service.StopHostedWatches(ctx)
 }
 
 func (l hostedMCPLauncherAdapter) ReleaseSession(sessionID string) {

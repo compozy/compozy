@@ -508,6 +508,33 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should report a failed projection before ungated startup completes", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, WithHostedMCPLauncher(newRecordingReplayLauncher()))
+		setHarnessProviderEnabled(t, h, "agy", true)
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			starting, err := h.manager.lookup(opts.CompozySessionID)
+			if err != nil {
+				return nil, err
+			}
+			if starting.Info().State != StateStarting || len(opts.MCPServers) == 0 {
+				return nil, errors.New("expected a starting session with hosted tools")
+			}
+			h.manager.ReportHostedToolsUnavailable(t.Context(), opts.CompozySessionID)
+			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-ungated"), nil
+		}
+		active, err := h.manager.Create(t.Context(), &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Provider: "agy",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
+			t.Fatalf("unavailable notices after activation = %d, want one", got)
+		}
+	})
+
 	// Invariant: an agent behind a custom command starts without tools that fail to load, and one notice says so.
 	// Owner: session lifecycle; canonical suite: provider lifecycle.
 	for _, tc := range []struct {
