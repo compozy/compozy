@@ -201,7 +201,10 @@ func computerPromptResponse(t *testing.T, id, key string) ToolInvokeResponseReco
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ToolInvokeResponseRecord{Result: toolspkg.ToolResult{Structured: data}}
+	return ToolInvokeResponseRecord{
+		ToolID: toolspkg.ToolIDSessionPrompt,
+		Result: toolspkg.ToolResult{Structured: data},
+	}
 }
 
 func testComputerPromptReceipt(t *testing.T) {
