@@ -316,7 +316,7 @@ func checkOperationRetryOwner(ctx context.Context, q *sqlcgen.Queries, current, 
 		return operations.ErrTransition
 	}
 	count, err := q.CountOperationRetryOwners(ctx, sqlcgen.CountOperationRetryOwnersParams{
-		SessionID: requested.SessionID, InstanceID: current.InstanceID,
+		SessionID: nullableApprovalString(requested.SessionID), InstanceID: current.InstanceID,
 		ApprovalID: requested.ApprovalID, ToolID: current.ToolID,
 	})
 	if err != nil {
