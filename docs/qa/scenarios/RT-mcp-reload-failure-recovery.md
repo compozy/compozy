@@ -51,8 +51,16 @@ Steps:
    Clear the fault and send a message. The agent has the tools, and the history is complete.
 10. Delay the first projection for 25 seconds. Stop the proxy process after 5 seconds, and let the
     agent start a second one. The second proxy gets the tools, and the daemon builds them only once.
+11. For one Codex launch, start a second hosted proxy under the same runtime before the first proxy
+    exits. Repeat before and after the first `tools/list`. List and call an allowed tool through both proxies.
+    Stop the first proxy. List and call the tool again through the second proxy.
+12. Stop the last proxy while Codex stays active. Wait for the unavailable tools notice in the Web
+    transcript. Repeat with a forceful exit. Confirm the notice appears once. Restart the proxy within
+    the grace period and confirm the transcript omits the notice.
+13. Repeat start, resume, and MCP reload with the Spec conductor and a Swarm member in Codex.
+    Repeat with Claude. List and call a hosted tool after each operation.
 
-Pass: steps 2, 4, 6, 7, 8, 9 and 10 as described. Failed binds leave the previous activation fingerprint
+Pass: Steps 2, 4, and 6 through 13 match their expected results. Failed binds leave the previous activation fingerprint
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md

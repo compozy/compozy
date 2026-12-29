@@ -72,7 +72,7 @@ func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate
 	if !gate.required {
 		state, ok := m.hostedMCP.(hostedMCPBindState)
 		if !ok || !state.BindStarted(session.ID) {
-			session.setHostedToolsReported(false)
+			m.recordHostedToolsUnavailable(ctx, session)
 			return nil
 		}
 	}
@@ -118,6 +118,24 @@ func (m *Manager) ReportHostedToolsUnavailable(ctx context.Context, sessionID st
 		return
 	}
 	m.recordHostedToolsUnavailable(ctx, session)
+}
+
+// ReportHostedToolsLost records the loss only while the provider is running.
+func (m *Manager) ReportHostedToolsLost(ctx context.Context, sessionID string) {
+	session, err := m.lookup(sessionID)
+	if err != nil {
+		return
+	}
+	process := session.processHandle()
+	if process == nil {
+		return
+	}
+	select {
+	case <-process.Done():
+		return
+	default:
+		m.recordHostedToolsUnavailable(ctx, session)
+	}
 }
 
 func (m *Manager) recordHostedToolsUnavailable(ctx context.Context, session *Session) {
