@@ -103,6 +103,7 @@ type AgentProcess struct {
 	permissionRequestSeq   uint64
 	permissionTimeout      time.Duration
 	actionGate             ProviderActionGate
+	contentObserver        ToolContentObserver
 	permissionWaitResolver PermissionWaitResolver
 	permissionEventHandler func(AgentEvent, bool)
 	sessionStateHandler    atomic.Pointer[func(*AgentProcess)]

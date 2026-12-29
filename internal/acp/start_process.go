@@ -201,6 +201,7 @@ func (d *Driver) newAgentProcess(
 		pendingPermissions:       make(map[string]*pendingPermission),
 		permissionTimeout:        d.permissionWait,
 		actionGate:               d.actionGate,
+		contentObserver:          d.contentObserver,
 		permissionWaitResolver:   d.permissionWaitResolver,
 		permissionEventHandler:   normalized.PermissionEventHandler,
 		elicitationAsker:         startElicitationAsker(normalized),

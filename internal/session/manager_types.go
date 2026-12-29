@@ -162,6 +162,7 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
+	operatorMessageObserver       func(context.Context, string)
 	followUpReads                 sync.Map
 	databaseUpgrades              sessionDatabaseUpgrades
 	pendingSidePromotions         sync.Map

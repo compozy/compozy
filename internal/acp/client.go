@@ -78,6 +78,7 @@ type Driver struct {
 	promptDrainWait        time.Duration
 	permissionWait         time.Duration
 	actionGate             ProviderActionGate
+	contentObserver        ToolContentObserver
 	permissionWaitResolver PermissionWaitResolver
 	processRecordTimeout   time.Duration
 	configSettleBudget     time.Duration

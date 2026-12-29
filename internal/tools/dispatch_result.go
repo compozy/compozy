@@ -31,6 +31,9 @@ func (r *RuntimeRegistry) completeDispatch(
 	if err != nil {
 		return r.failResultProcessing(ctx, scope, target, req, started, finalized, err)
 	}
+	if err := r.observeToolContent(ctx, scope, target.descriptor, &finalized); err != nil {
+		return r.failResultProcessing(ctx, scope, target, req, started, ToolResult{}, err)
+	}
 	if err := r.emit(ctx, target, req, ToolCallCompleted, ToolEventData{
 		StartedAt: started,
 		Result:    finalized,

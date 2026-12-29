@@ -140,6 +140,7 @@ func (m *Manager) recordPromptInputEvent(
 			req.inputIdempotent,
 		); err == nil {
 			if inserted {
+				m.observeOperatorMessage(ctx, req)
 				m.notifyAgentEvent(ctx, session, event)
 			}
 			req.inputRecorded = true
@@ -149,14 +150,18 @@ func (m *Manager) recordPromptInputEvent(
 			return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
 		}
 	}
-	if _, err := m.recordInactivePromptInputEvent(
+	inserted, err := m.recordInactivePromptInputEvent(
 		ctx,
 		req.target,
 		event,
 		req.authoredMessage,
 		req.eventID,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
+	}
+	if inserted {
+		m.observeOperatorMessage(ctx, req)
 	}
 	req.inputRecorded = true
 	m.markSearchPending(ctx, req.target)
@@ -243,4 +248,16 @@ func clonePromptSyntheticMeta(meta *acp.PromptSyntheticMeta) *acp.PromptSyntheti
 		return nil
 	}
 	return &cloned
+}
+
+// WithOperatorMessageObserver observes a new persisted operator message once.
+func WithOperatorMessageObserver(observe func(context.Context, string)) Option {
+	return func(m *Manager) { m.operatorMessageObserver = observe }
+}
+
+func (m *Manager) observeOperatorMessage(ctx context.Context, req *promptRequest) {
+	if m.operatorMessageObserver != nil && req.operatorAuthored() && isOperatorPromptMeta(req.meta) && !req.appIngress &&
+		(req.meta.Origin == nil || req.meta.Origin.Kind == acp.PromptOriginKindOperator) {
+		m.operatorMessageObserver(ctx, req.target)
+	}
 }

@@ -24,6 +24,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 		}
 		return session.NewManager(
 			session.WithHomePaths(deps.HomePaths),
+			session.WithOperatorMessageObserver(deps.OperatorMessage),
 			session.WithSessionCheckpoints(deps.Checkpoints),
 			session.WithNow(d.now),
 			session.WithLifecycleContext(ctx),
@@ -83,6 +84,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 				acp.WithLogger(deps.Logger),
 				acp.WithPermissionWaitResolver(deps.PermissionWaitResolver),
 				acp.WithProviderActionGate(deps.ActionGate),
+				acp.WithToolContentObserver(deps.ContentObserver),
 				acp.WithProcessRegistry(deps.ProcessRegistry),
 				acp.WithTerminalManager(deps.Terminals),
 				acp.WithProviderPreStarter(d.providerPreStarter),

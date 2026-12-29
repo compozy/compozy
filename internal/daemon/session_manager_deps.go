@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -16,6 +17,8 @@ import (
 // SessionManagerDeps captures the composition-root dependencies needed to create a session manager.
 type SessionManagerDeps struct {
 	ActionGate              acp.ProviderActionGate
+	ContentObserver         acp.ToolContentObserver
+	OperatorMessage         func(context.Context, string)
 	Checkpoints             session.CheckpointDependencies
 	PermissionWaitResolver  acp.PermissionWaitResolver
 	HomePaths               compozyconfig.HomePaths
@@ -77,6 +80,8 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 	}
 	return SessionManagerDeps{
 		ActionGate:             state.actions.provider,
+		ContentObserver:        state.actions.observer.observe,
+		OperatorMessage:        state.actions.observer.clear,
 		Checkpoints:            sessionCheckpointDependencies(state),
 		HomePaths:              d.homePaths,
 		ComponentLifetimeID:    state.componentLifetimeID,

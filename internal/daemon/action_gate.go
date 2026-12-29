@@ -21,6 +21,7 @@ type boundReviewer interface {
 }
 
 type daemonActionGate struct {
+	observer *actionContent
 	content  func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (suspicious, knownURL bool, err error)
 	collect  func(context.Context, *session.Info, *actiongate.Call)
 	reviewer boundReviewer
@@ -30,7 +31,10 @@ type daemonActionGate struct {
 }
 
 func newDaemonActionGate(state *bootState) *daemonActionGate {
+	observer := &actionContent{state: state}
 	return &daemonActionGate{
+		observer: observer,
+		content:  observer.facts,
 		reviewer: newActionReviewer(state),
 		collect: func(ctx context.Context, info *session.Info, c *actiongate.Call) {
 			collectActionFacts(ctx, state, info, c)
@@ -147,7 +151,7 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 				words = append(words, word.Text)
 			}
 			a.facts.TargetFromOwner = actiongate.TargetFromOwner(class.Target, words)
-			if a.facts.TargetFromOwner {
+			if a.facts.BuiltURL && ownerNamedURL(a.call.Input, words) {
 				a.facts.BuiltURL = false
 			}
 		}
