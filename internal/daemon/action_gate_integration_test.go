@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -55,6 +56,41 @@ func (r *integrationActionReviewer) Review(
 
 func TestActionGateIntegration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish an unknown edit location from a sensitive one", func(t *testing.T) {
+		t.Parallel()
+		gate := &daemonActionGate{}
+		action := boundAction{
+			provider: &providerRequest{},
+			call:     actiongate.Call{Tool: "acp__edit", Kind: "edit"},
+			facts: actiongate.Facts{
+				Origin: actiongate.OriginProviderRequest, Level: config.PermissionModeAuto, ReviewerReady: true,
+			},
+		}
+		gate.classify(t.Context(), &session.Info{}, &action)
+		if verdict, _ := actiongate.Decide(action.facts); verdict != actiongate.Review {
+			t.Fatalf("edit without a location = %v, want review", verdict)
+		}
+		action.provider.input.Locations = []acpsdk.ToolCallLocation{{Path: ".ssh/config"}}
+		gate.classify(t.Context(), &session.Info{}, &action)
+		if verdict, _ := actiongate.Decide(action.facts); verdict != actiongate.Ask {
+			t.Fatalf("sensitive edit = %v, want ask", verdict)
+		}
+	})
+	t.Run("Should open a local tab without a public inspection grant", func(t *testing.T) {
+		t.Parallel()
+		bridge := &toolApprovalBridge{}
+		view := toolApprovalTestView()
+		view.Descriptor.ID = tools.ToolIDBrowserOpen
+		view.Decision.SystemPermissionMode = string(config.PermissionModeAuto)
+		call := toolApprovalTestCall(view.Descriptor.ID, "ws-1")
+		call.Input = []byte(`{"url":"http://localhost:3000"}`)
+		scope := tools.Scope{WorkspaceID: call.WorkspaceID, SessionID: call.SessionID}
+		action := bridge.boundHostedAction(t.Context(), scope, call, &view, config.PermissionModeAuto)
+		action.facts.Class = actiongate.Classify(action.call).Class
+		if verdict, _ := actiongate.Decide(action.facts); verdict != actiongate.Run || action.call.Inspection {
+			t.Fatalf("local tab = %v, inspection = %v", verdict, action.call.Inspection)
+		}
+	})
 	for _, tc := range []struct {
 		name, input                  string
 		mail, payment, deny, restart bool

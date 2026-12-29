@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/compozy/compozy/internal/outboundpolicy"
@@ -30,7 +32,13 @@ func (b *toolApprovalBridge) approveInspection(
 		}
 		view = &current
 	}
-	if !view.AllowsInspection(ctx) || !b.inspectionInput(ctx, scope, call) {
+	if !view.AllowsInspection(ctx) {
+		return false, nil
+	}
+	label := terminalpkg.ApprovalInspection
+	if localBrowserOpen(call) {
+		label = toolApprovalApprovedOnceLabel
+	} else if !b.inspectionInput(ctx, scope, call) {
 		return false, nil
 	}
 	if b.grants != nil {
@@ -48,8 +56,8 @@ func (b *toolApprovalBridge) approveInspection(
 			return true, toolApprovalRejectedError(call.ToolID)
 		}
 	}
-	setToolApprovalLabel(call, terminalpkg.ApprovalInspection)
-	b.logToolApprovalApplied(ctx, scope, *call, terminalpkg.ApprovalInspection)
+	setToolApprovalLabel(call, label)
+	b.logToolApprovalApplied(ctx, scope, *call, label)
 	return true, nil
 }
 
@@ -78,17 +86,47 @@ func (b *toolApprovalBridge) inspectionInput(
 		request := terminalInspectionRequest(scope, call, input)
 		return b.inspectExec(ctx, request)
 	case toolspkg.ToolIDBrowserOpen, toolspkg.ToolIDBrowserNavigate:
-		var input struct {
-			URL       string          `json:"url"`
-			Direction string          `json:"direction"`
-			Reload    bool            `json:"reload"`
-			Body      json.RawMessage `json:"body"`
-		}
-		return json.Unmarshal(call.Input, &input) == nil && !input.Reload && strings.TrimSpace(input.Direction) == "" &&
-			len(input.Body) == 0 && outboundpolicy.PublicWebRead(ctx, input.URL)
+		target := browserReadTarget(call.Input)
+		return target != "" && outboundpolicy.PublicWebRead(ctx, target)
 	default:
 		return false
 	}
+}
+
+func browserReadTarget(raw json.RawMessage) string {
+	var input struct {
+		URL       string `json:"url"`
+		Direction string `json:"direction"`
+		Reload    bool   `json:"reload"`
+		Method    string `json:"method"`
+		Body      string `json:"body"`
+		Data      string `json:"data"`
+	}
+	if json.Unmarshal(raw, &input) != nil || input.Reload || strings.TrimSpace(input.Direction) != "" ||
+		input.Body != "" || input.Data != "" {
+		return ""
+	}
+	switch strings.ToUpper(input.Method) {
+	case "", http.MethodGet, http.MethodHead:
+		return input.URL
+	default:
+		return ""
+	}
+}
+
+// Opening a local development tab is coordination. It does not grant navigation
+// to private networks or make the target a public inspection.
+func localBrowserOpen(call *toolspkg.CallRequest) bool {
+	if call.ToolID != toolspkg.ToolIDBrowserOpen {
+		return false
+	}
+	raw := browserReadTarget(call.Input)
+	target, err := url.Parse(raw)
+	if err != nil || strings.Contains(raw, "\\") || !outboundpolicy.IsExplicitLoopbackHost(target.Hostname()) {
+		return false
+	}
+	target.Fragment = ""
+	return outboundpolicy.New(true).ValidateURL(target) == nil
 }
 
 func terminalInspectionRequest(

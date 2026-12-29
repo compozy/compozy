@@ -851,6 +851,13 @@ func TestEditLevelPermissionRequests(t *testing.T) {
 			input string
 			allow bool
 		}{
+			{"Should inspect a query-only web search", acpsdk.ToolKindFetch, `{"query":"ACP docs"}`, true},
+			{"Should check a destination even with a query", acpsdk.ToolKindFetch, `{"url":"http://127.0.0.1","query":"docs"}`, false},
+			{"Should inspect an empty body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":null,"data":""}`, true},
+			{"Should reject unknown fetch options", acpsdk.ToolKindFetch, `{"query":"docs","headers":{}}`, false},
+			{"Should ask for a POST without content", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","method":"POST","body":""}`, false},
+			{"Should inspect foreground commands with timing metadata", acpsdk.ToolKindExecute, `{"command":"pwd","timeout_ms":1000,"run_in_background":false}`, true},
+			{"Should ask for background execution", acpsdk.ToolKindExecute, `{"command":"pwd","run_in_background":true}`, false},
 			{"Should inspect one public page", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/"}`, true},
 			{"Should ask for a private page", acpsdk.ToolKindFetch, `{"url":"http://10.0.0.1/"}`, false},
 			{"Should ask for a body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":"data"}`, false},
@@ -1538,6 +1545,29 @@ func TestCheckInHostedPermission(t *testing.T) {
 
 func TestProviderActionGate(t *testing.T) {
 	t.Parallel()
+	for _, mode := range []compozyconfig.PermissionMode{
+		compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto, compozyconfig.PermissionModeApproveAll,
+	} {
+		t.Run("Should preserve the folder limit for an execution cwd at "+string(mode), func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, mode)
+			request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+				Kind:     acpsdk.PatchSet(acpsdk.ToolKindExecute),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]string{"command": "pwd", "cwd": t.TempDir()})),
+			}}
+			proc.actionGate = func(_ context.Context, action ProviderAction) (ProviderActionResult, error) {
+				if !action.Denied || action.Inspection {
+					t.Fatalf("outside cwd gave denied=%t inspection=%t", action.Denied, action.Inspection)
+				}
+				return ProviderActionResult{Decision: decisionRejectOnce}, nil
+			}
+			decision, _, source := proc.permissions.decide(t.Context(), request, true)
+			result, err := proc.providerAction(t.Context(), request, "turn", decision, source)
+			if err != nil || result.Decision != decisionRejectOnce {
+				t.Fatalf("outside cwd returned %+v, %v", result, err)
+			}
+		})
+	}
 	t.Run("Should apply the bound decision before a read can return", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)

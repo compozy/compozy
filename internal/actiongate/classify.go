@@ -124,7 +124,8 @@ func classifyJob(c Call, id string, input map[string]json.RawMessage) Class {
 
 func classifyFetch(c Call, input map[string]json.RawMessage) Class {
 	method := strings.ToUpper(field(input, "method"))
-	if len(input["body"]) > 0 || len(input["data"]) > 0 || (method != "" && method != "HEAD" && method != "GET") {
+	if hasFetchContent(input["body"]) || hasFetchContent(input["data"]) ||
+		(method != "" && method != "HEAD" && method != "GET") {
 		return ClassOutward
 	}
 	if c.Inspection {
@@ -133,8 +134,22 @@ func classifyFetch(c Call, input map[string]json.RawMessage) Class {
 	return ClassChange
 }
 
+func hasFetchContent(value json.RawMessage) bool {
+	switch string(value) {
+	case "", "null", `""`:
+		return false
+	default:
+		return true
+	}
+}
+
 func accessAction(id string, readOnly bool) bool {
 	if readOnly {
+		return false
+	}
+	// These tools request or withdraw a handoff. Only the operator can grant access.
+	switch id {
+	case "compozy__credential_request", "compozy__credential_cancel":
 		return false
 	}
 	for _, prefix := range []string{
@@ -145,7 +160,7 @@ func accessAction(id string, readOnly bool) bool {
 			return true
 		}
 	}
-	return id == "compozy__mcp_allow" || id == "compozy__mcp_import" || id == "compozy__browser_request_login"
+	return id == "compozy__mcp_allow" || id == "compozy__mcp_import"
 }
 
 func toolVerb(id string, verbs ...string) bool {

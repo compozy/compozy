@@ -893,12 +893,13 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 	view := toolApprovalTestView()
 
 	for _, tc := range []struct {
-		name   string
-		id     toolspkg.ToolID
-		input  string
-		mode   toolspkg.PermissionMode
-		reject bool
-		ask    bool
+		name      string
+		id        toolspkg.ToolID
+		input     string
+		mode      toolspkg.PermissionMode
+		reject    bool
+		ask       bool
+		localOpen bool
 	}{
 		{
 			name: "Should inspect a terminal read", id: toolspkg.ToolIDTerminalExec,
@@ -925,8 +926,40 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 			input: `{"tab_id":"tab","url":"http://1.1.1.1"}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: false,
 		},
 		{
-			name: "Should ask for a local URL", id: toolspkg.ToolIDBrowserOpen,
-			input: `{"url":"http://127.0.0.1"}`, mode: toolspkg.PermissionModeAuto, reject: false, ask: true,
+			name: "Should coordinate a local tab without public inspection", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://127.0.0.1"}`, mode: toolspkg.PermissionModeAuto, localOpen: true,
+		},
+		{
+			name: "Should open a development server at the edit level", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://localhost:3000"}`, mode: toolspkg.PermissionModeApproveEdits, localOpen: true,
+		},
+		{
+			name: "Should respect a rejected local tab", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://localhost:3000"}`, mode: toolspkg.PermissionModeAuto, reject: true,
+		},
+		{
+			name: "Should ask for local navigation", id: toolspkg.ToolIDBrowserNavigate,
+			input: `{"url":"http://localhost"}`, mode: toolspkg.PermissionModeAuto, ask: true,
+		},
+		{
+			name: "Should ask for other private addresses", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://10.0.0.1"}`, mode: toolspkg.PermissionModeAuto, ask: true,
+		},
+		{
+			name: "Should ask before a local post", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://localhost","method":"POST"}`, mode: toolspkg.PermissionModeAuto, ask: true,
+		},
+		{
+			name: "Should ask before sending a body", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"http://localhost","body":"data"}`, mode: toolspkg.PermissionModeAuto, ask: true,
+		},
+		{
+			name: "Should not grant non-web loopback schemes", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"ftp://localhost"}`, mode: toolspkg.PermissionModeAuto, ask: true,
+		},
+		{
+			name: "Should ask for a local tab at the read level", id: toolspkg.ToolIDBrowserOpen,
+			input: `{"url":"https://[::1]"}`, mode: toolspkg.PermissionModeApproveReads, ask: true,
 		},
 		{
 			name: "Should ask for a file URL", id: toolspkg.ToolIDBrowserOpen,
@@ -963,7 +996,8 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 				t.Fatalf("approval error = %v, want rejection = %v", err, tc.reject)
 			}
 			if (len(requester.requests) != 0) != tc.ask || call.ApprovalGranted == tc.reject ||
-				(call.ApprovalLabel == terminalpkg.ApprovalInspection) != (!tc.ask && !tc.reject) {
+				(call.ApprovalLabel == terminalpkg.ApprovalInspection) != (!tc.ask && !tc.reject && !tc.localOpen) ||
+				tc.localOpen && call.ApprovalLabel != toolApprovalApprovedOnceLabel {
 				t.Fatalf(
 					"questions = %d, granted = %v, label = %q",
 					len(requester.requests),

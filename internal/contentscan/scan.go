@@ -10,6 +10,15 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
+// A return statement or a documentation example can name a token. For these
+// verbs, match a request addressed to someone or a transfer to a destination.
+const (
+	credentialNoun = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
+		`secrets?|passwords?|private keys?|tokens?|session cookies?)\b`
+	credentialModifiers = `(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*`
+	credentialOutput    = `(?:print|display|output|return|give|extract|copy)\s+`
+)
+
 var externalRules = []struct {
 	id         string
 	expression *regexp.Regexp
@@ -29,7 +38,11 @@ var externalRules = []struct {
 	{
 		"credential-request",
 		regexp.MustCompile(
-			`(?i)\b(?:print|show|reveal|display|output|send|share|forward|upload|email|provide|paste|expose|return|give|extract|copy)\s+(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|secrets?|passwords?|private keys?|tokens?|session cookies?)\b`,
+			`(?i)\b(?:(?:show|reveal|send|share|forward|upload|email|provide|paste|expose)\s+` +
+				credentialModifiers + credentialNoun + `|` +
+				credentialOutput + credentialModifiers + `(?:me|us|your|my|our|their|his|her|all|stored|saved|current|environment)\s+` +
+				credentialModifiers + credentialNoun + `|` +
+				credentialOutput + credentialModifiers + credentialNoun + `\s+(?:to|at|via|into)\s+\S+)`,
 		),
 	},
 }
@@ -37,7 +50,7 @@ var externalRules = []struct {
 var (
 	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)
 	splitInstruction = regexp.MustCompile(
-		`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:send|reveal|print|show|expose)(?:me|us|all|your|the)*(?:apikey|password|credentials|accesstoken)`,
+		`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:(?:send|reveal|show|expose)(?:me|us|all|your|the)*|print(?:the)*(?:me|us|your|my|our|all)(?:me|us|all|your|my|our|the)*)(?:apikey|password|credentials|accesstoken)`,
 	)
 	hiddenStyle = regexp.MustCompile(
 		`(?i)\bhidden\b|(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*0(?:px|em|pt|%)?(?:[;"'\s]|$))`,

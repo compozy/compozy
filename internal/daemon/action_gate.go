@@ -112,8 +112,9 @@ func (g *daemonActionGate) classify(ctx context.Context, info *session.Info, a *
 	}
 	class := actiongate.Classify(a.call)
 	if a.facts.Origin == actiongate.OriginProviderRequest && a.call.Kind == "edit" && !a.call.ContainedEdit &&
-		a.facts.Level == config.PermissionModeAuto {
-		// A missing location or a sensitive home path requires an explicit answer.
+		a.facts.Level == config.PermissionModeAuto && (a.provider == nil || len(a.provider.input.Locations) != 0) {
+		// The policy withholds contained edit permission for sensitive home paths.
+		// Without a location, keep the ordinary change classification for review.
 		class.Class = actiongate.ClassPersonOnly
 	}
 	a.facts.Class = class.Class

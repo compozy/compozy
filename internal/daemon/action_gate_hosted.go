@@ -206,7 +206,11 @@ func (b *toolApprovalBridge) boundHostedAction(
 		}
 	}
 	if !c.Outside && view.AllowsInspection(ctx) {
-		c.Inspection = b.inspectionInput(ctx, scope, &call)
+		if !inspectionUnavailable(scope, &call, view) && localBrowserOpen(&call) {
+			c.OwnWork = true
+		} else {
+			c.Inspection = b.inspectionInput(ctx, scope, &call)
+		}
 	}
 	return boundAction{
 		sensitive: call.SensitiveInputFields,

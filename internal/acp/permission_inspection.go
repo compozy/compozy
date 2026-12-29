@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"net/http"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -22,16 +23,33 @@ func (p permissionPolicy) inspection(ctx context.Context, call *acpsdk.ToolCallU
 	case acpsdk.ToolKindSearch:
 		return true
 	case acpsdk.ToolKindFetch:
-		var input struct {
-			URL    string `json:"url"`
-			Method string `json:"method"`
-			Prompt string `json:"prompt"`
-		}
-		return jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) == nil &&
-			(input.Method == "" || strings.EqualFold(input.Method, "GET") || strings.EqualFold(input.Method, "HEAD")) &&
-			outboundpolicy.PublicWebRead(ctx, input.URL)
+		return inspectionFetch(ctx, raw)
 	case acpsdk.ToolKindExecute:
 		return p.inspectionCommand(ctx, raw)
+	default:
+		return false
+	}
+}
+
+func inspectionFetch(ctx context.Context, raw json.RawMessage) bool {
+	var input struct {
+		URL    string `json:"url"`
+		Method string `json:"method"`
+		Prompt string `json:"prompt"`
+		Query  string `json:"query"`
+		Body   string `json:"body"`
+		Data   string `json:"data"`
+	}
+	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil ||
+		input.Body != "" || input.Data != "" {
+		return false
+	}
+	if input.URL == "" {
+		return strings.TrimSpace(input.Query) != "" && input.Method == ""
+	}
+	switch strings.ToUpper(input.Method) {
+	case "", http.MethodGet, http.MethodHead:
+		return outboundpolicy.PublicWebRead(ctx, input.URL)
 	default:
 		return false
 	}
@@ -44,8 +62,10 @@ func (p permissionPolicy) inspectionCommand(ctx context.Context, raw json.RawMes
 		Cwd         string          `json:"cwd"`
 		Description string          `json:"description"`
 		Timeout     int64           `json:"timeout"`
+		TimeoutMS   int64           `json:"timeout_ms"`
+		Background  bool            `json:"run_in_background"`
 	}
-	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil {
+	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil || input.Background {
 		return false
 	}
 	cwd := p.root
