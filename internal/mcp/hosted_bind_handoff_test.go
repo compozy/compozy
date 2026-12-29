@@ -125,6 +125,8 @@ func TestHostedServiceBindHandoff(t *testing.T) {
 			service, request, first, second := newHostedHandoffFixture(t)
 			registry := holdHostedHandoffLists(service)
 			var exited atomic.Bool
+			var logs bytes.Buffer
+			service.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 			service.peerAlive = func(pid int) bool { return pid != first.PID || !exited.Load() }
 			firstResult := bindHostedHandoffAsync(t, service, request, first)
 			firstList := <-registry.lists
@@ -144,9 +146,12 @@ func TestHostedServiceBindHandoff(t *testing.T) {
 				firstList <- nil
 				t.Fatalf("fresh bind returned %d tools and %v", len(fresh.bind.Tools), fresh.err)
 			}
-			firstList <- nil
+			firstList <- tools.ErrToolCanceled
 			if err := (<-firstResult).err; !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("expired original bind = %v", err)
+			}
+			if !bytes.Contains(logs.Bytes(), []byte(`"cause_class":"deadline_exceeded"`)) {
+				t.Fatal("the bind log did not classify the daemon timeout")
 			}
 			serveHostedHandoff(t, service, fresh.bind, second, "new-catalog")
 			callHostedHandoffTool(t, service, fresh.bind, second)
@@ -251,7 +256,12 @@ func TestHostedToolsLoss(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				service, request, first, second := newHostedHandoffFixture(t)
 				notices := make(chan string, 2)
-				service.toolsLost = func(_ context.Context, id string) { notices <- id }
+				service.toolsLost = func(_ context.Context, id string) (func(context.Context) error, error) {
+					return func(context.Context) error {
+						notices <- id
+						return nil
+					}, nil
+				}
 				var exited atomic.Bool
 				service.peerAlive = func(pid int) bool { return pid != first.PID || !exited.Load() }
 				old := bindHostedHandoff(t, service, request, first)
@@ -296,7 +306,13 @@ func TestHostedToolsLoss(t *testing.T) {
 				service, request, first, second := newHostedHandoffFixture(t)
 				service.bindNonceTTL = 5 * service.toolsLossGrace
 				started := make(chan context.Context, 1)
-				service.toolsLost = func(ctx context.Context, _ string) { started <- ctx; <-ctx.Done() }
+				service.toolsLost = func(context.Context, string) (func(context.Context) error, error) {
+					return func(ctx context.Context) error {
+						started <- ctx
+						<-ctx.Done()
+						return ctx.Err()
+					}, nil
+				}
 				old := bindHostedHandoff(t, service, request, first)
 				serveHostedHandoff(t, service, old, first, "old-catalog")
 				if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {

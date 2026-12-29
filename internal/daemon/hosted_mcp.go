@@ -105,10 +105,11 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 				manager.ReportHostedToolsUnavailable(ctx, sessionID)
 			}
 		},
-		ToolsLost: func(ctx context.Context, sessionID string) {
+		ToolsLost: func(ctx context.Context, sessionID string) (func(context.Context) error, error) {
 			if manager, ok := state.sessions.(*session.Manager); ok {
-				manager.ReportHostedToolsLost(ctx, sessionID)
+				return manager.PrepareHostedToolsLost(ctx, sessionID)
 			}
+			return nil, nil
 		},
 	})
 }

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -9,6 +10,7 @@ import (
 
 type hostedToolsReport struct {
 	cancel context.CancelFunc
+	commit sync.Mutex
 }
 
 const (
@@ -41,20 +43,45 @@ func (launch *hostedLaunchRecord) cancelToolsReport() {
 }
 
 func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
-	launch.cancelToolsReport()
-	ctx, cancel := context.WithTimeout(context.Background(), s.toolsReportTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
 	report := &hostedToolsReport{cancel: cancel}
 	launch.toolsReport = report
-	// Hold the launch lock only during the durable commit. Recovery cannot invalidate an authorized commit.
+	// Serialize this report's durable commit with recovery and launch removal.
 	ctx = store.ContextWithMutationCommitGuard(ctx, func(context.Context) (func(), error) {
+		report.commit.Lock()
 		s.mu.Lock()
-		if s.launches[launch.sessionID] != launch || launch.toolsReport != report {
-			s.mu.Unlock()
+		current := s.launches[launch.sessionID] == launch && launch.toolsReport == report
+		s.mu.Unlock()
+		if !current {
+			report.commit.Unlock()
 			return nil, context.Canceled
 		}
-		return s.mu.Unlock, nil
+		return report.commit.Unlock, nil
 	})
 	return ctx, cancel
+}
+
+// lockToolsTransition waits for the current report without delaying other launches.
+func (s *HostedService) lockToolsTransition(sessionID string) func() {
+	for {
+		s.mu.Lock()
+		launch := s.launches[sessionID]
+		if launch == nil || launch.toolsReport == nil {
+			return s.mu.Unlock
+		}
+		report := launch.toolsReport
+		s.mu.Unlock()
+		report.commit.Lock()
+		s.mu.Lock()
+		if s.launches[sessionID] == launch && launch.toolsReport == report {
+			return func() {
+				s.mu.Unlock()
+				report.commit.Unlock()
+			}
+		}
+		s.mu.Unlock()
+		report.commit.Unlock()
+	}
 }
 
 func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
@@ -87,8 +114,36 @@ func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
 	s.releaseProjectionCaches(released)
 	if lost {
 		defer cancel()
-		if reportCtx.Err() == nil {
-			s.toolsLost(reportCtx, launch.sessionID)
+		s.deliverToolsLoss(reportCtx, launch.sessionID)
+	}
+}
+
+func (s *HostedService) deliverToolsLoss(ctx context.Context, sessionID string) {
+	var deliver func(context.Context) error
+	backoff := s.toolsLossGrace
+	for ctx.Err() == nil {
+		attempt, cancel := context.WithTimeout(ctx, s.toolsReportTimeout)
+		var err error
+		if deliver == nil {
+			deliver, err = s.toolsLost(attempt, sessionID)
 		}
+		if err == nil && deliver != nil {
+			err = deliver(attempt)
+		}
+		cancel()
+		if err == nil {
+			return
+		}
+		if ctx.Err() == nil && s.logger != nil {
+			s.logger.Warn("mcp: record unavailable tools", "session_id", sessionID, "error", err)
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		backoff = min(2*backoff, max(s.toolsLossGrace, s.bindNonceTTL))
 	}
 }

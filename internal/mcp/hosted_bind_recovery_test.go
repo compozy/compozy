@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // Invariant: an exited proxy cannot occupy a slot required by a verified replacement.
@@ -84,6 +85,48 @@ func TestHostedProjectionFailureReport(t *testing.T) {
 			}
 			if err := (<-result).err; !errors.Is(err, failure) {
 				t.Fatalf("bind = %v, want projection failure", err)
+			}
+		})
+	})
+}
+
+func TestHostedToolsLossReportRetry(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retry the same report after the writer becomes available", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, request, first, _ := newHostedHandoffFixture(t)
+			var prepared int
+			var attempts []time.Time
+			service.toolsLost = func(context.Context, string) (func(context.Context) error, error) {
+				prepared++
+				return func(ctx context.Context) error {
+					attempts = append(attempts, time.Now())
+					if len(attempts) == 1 {
+						<-ctx.Done()
+						return ctx.Err()
+					}
+					return nil
+				}, nil
+			}
+			old := bindHostedHandoff(t, service, request, first)
+			serveHostedHandoff(t, service, old, first, "old-catalog")
+			if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(4*service.toolsLossGrace + service.toolsReportTimeout)
+			synctest.Wait()
+			if len(attempts) != 2 || prepared != 1 {
+				t.Fatalf(
+					"prepared %d reports and made %d attempts, want one report and two attempts",
+					prepared,
+					len(attempts),
+				)
+			}
+			if got, want := attempts[1].Sub(
+				attempts[0],
+			), service.toolsReportTimeout+service.toolsLossGrace; got != want {
+				t.Fatalf("retry interval = %v, want %v", got, want)
 			}
 		})
 	})

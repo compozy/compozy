@@ -585,6 +585,25 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			}
 		})
 	}
+	// The session runtime owns idempotent transcript delivery for one loss occurrence.
+	t.Run("Should keep one unavailable tools marker across delivery attempts", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		if err != nil || deliver == nil {
+			t.Fatalf("prepare loss report = %v, want a delivery", err)
+		}
+		for range 2 {
+			if err := deliver(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
+			t.Fatalf("unavailable tools notices = %d, want one", got)
+		}
+	})
 	t.Run("Should preserve the prior binding and transcript when replacement startup fails", func(t *testing.T) {
 		t.Parallel()
 

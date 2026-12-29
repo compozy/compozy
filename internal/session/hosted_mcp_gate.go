@@ -7,6 +7,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -120,22 +121,72 @@ func (m *Manager) ReportHostedToolsUnavailable(ctx context.Context, sessionID st
 	m.recordHostedToolsUnavailable(ctx, session)
 }
 
-// ReportHostedToolsLost records the loss only while the provider is running.
-func (m *Manager) ReportHostedToolsLost(ctx context.Context, sessionID string) {
+// PrepareHostedToolsLost prepares one marker for serial delivery attempts while the provider runs.
+func (m *Manager) PrepareHostedToolsLost(ctx context.Context, sessionID string) (func(context.Context) error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	session, err := m.lookup(sessionID)
 	if err != nil {
-		return
+		return nil, nil
 	}
 	process := session.processHandle()
 	if process == nil {
-		return
+		return nil, nil
 	}
 	select {
 	case <-process.Done():
-		return
+		return nil, nil
 	default:
-		m.recordHostedToolsUnavailable(ctx, session)
 	}
+	return m.prepareHostedToolsLossDelivery(session, process)
+}
+
+func (m *Manager) prepareHostedToolsLossDelivery(
+	session *Session,
+	process *AgentProcess,
+) (func(context.Context) error, error) {
+	turnID := session.CurrentTurnID()
+	if turnID == "" {
+		var err error
+		turnID, err = m.newPromptTurnID()
+		if err != nil {
+			return nil, err
+		}
+	}
+	eventID, err := store.NewID("ev")
+	if err != nil {
+		return nil, err
+	}
+	event, err := m.prepareTranscriptMarkerEvent(session, turnID, transcriptMarkerInput{
+		EventID: eventID, Kind: transcript.MarkerToolsUnavailable, Summary: hostedToolsUnavailableSummary,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Keep the first encoded event. Run context and agent metadata can change between delivery attempts.
+	var frozen store.SessionEvent
+	write := func(ctx context.Context, recorder EventRecorder, candidate store.SessionEvent) (store.SessionEvent, error) {
+		if frozen.ID == "" {
+			frozen = candidate
+		}
+		return recordIdentifiedSessionEventIfAbsent(ctx, recorder, frozen)
+	}
+	return func(ctx context.Context) error {
+		if session.processHandle() != process {
+			return nil
+		}
+		select {
+		case <-process.Done():
+			return nil
+		default:
+		}
+		if err := m.recordEventWithWriter(ctx, session, event, "", write); err != nil {
+			return err
+		}
+		m.notifyAgentEvent(ctx, session, event)
+		return nil
+	}, nil
 }
 
 func (m *Manager) recordHostedToolsUnavailable(ctx context.Context, session *Session) {

@@ -99,8 +99,8 @@ func (s *HostedService) WaitForBindToolDigest(ctx context.Context, sessionID str
 
 // acknowledgeHostedBind confirms receipt of the bootstrap and successful full projection.
 func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	unlock := s.lockToolsTransition(record.sessionID)
+	defer unlock()
 	launch := s.launches[record.sessionID]
 	if launch == nil || !s.ownsBindRecord(record) {
 		return false
