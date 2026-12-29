@@ -2269,6 +2269,163 @@ describe("Heartbeat", () => {
 });
 
 describe("Memory", () => {
+  const learned = {
+    entry_digest: "sha256:learned",
+    text: "- 2026-11-01 · Global · Use pnpm here",
+    learned: true,
+    session_id: "session-learned",
+    turn_id: "turn-learned",
+  };
+  function documentFor(entries: (typeof learned)[], digest = "file-1") {
+    return {
+      digest,
+      content: entries.map(entry => entry.text).join("\n"),
+      entries,
+      budget: { lines: entries.length, bytes: 100, max_lines: 200, max_bytes: 24576 },
+    };
+  }
+
+  it("Should link a learned note to the exact source turn and report an unavailable index", async () => {
+    const user = userEvent.setup();
+    const doc = documentFor([learned]);
+    server.use(
+      http.get("*/api/agents/:name/memory", () =>
+        HttpResponse.json({
+          ...doc,
+          content: "- [rule] Confirm first.\n\n" + doc.content,
+          search_ready: false,
+        })
+      ),
+      http.get("*/api/sessions/:id/owner", () =>
+        HttpResponse.json({
+          session_id: learned.session_id,
+          workspace_id: "",
+          workspace_name: "User",
+        })
+      )
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    const link = await screen.findByRole("link", { name: "View original message" });
+    expect(link).toHaveAttribute(
+      "href",
+      `/agents/${encodeURIComponent(agent.name)}/sessions/session-learned?turn=turn-learned`
+    );
+    expect(within(link.closest("li")!).getByText(/Learned/)).toBeVisible();
+    expect(screen.getByText("Search is not ready yet")).toBeVisible();
+    await user.click(link);
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/agents/$name/sessions/$id",
+        params: { name: agent.name, id: learned.session_id },
+        search: { turn: learned.turn_id },
+      })
+    );
+  });
+
+  it("Should keep the learned note when its source session is gone", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/agents/:name/memory", () => HttpResponse.json(documentFor([learned]))),
+      http.get("*/api/sessions/:id/owner", () =>
+        HttpResponse.json({ code: "session_not_found" }, { status: 404 })
+      )
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("link", { name: "View original message" }));
+    expect(await screen.findByText("The original session is unavailable.")).toBeVisible();
+    expect(screen.getByText("Use pnpm here")).toBeVisible();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("Should search archived notes and forget the selected digest after confirmation", async () => {
+    const user = userEvent.setup();
+    const forgotten = vi.fn();
+    let archive = documentFor([{ ...learned, text: learned.text + " · until 2026-11-12" }]);
+    server.use(
+      http.get("*/api/agents/:name/memory/archive", () => HttpResponse.json(archive)),
+      http.delete("*/api/agents/:name/memory/entries/:digest", ({ params, request }) => {
+        forgotten(params.digest, new URL(request.url).searchParams.get("profile"));
+        archive = documentFor([], "file-2");
+        return HttpResponse.json(archive);
+      })
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("tab", { name: "Archive" }));
+    expect(await screen.findByText("Use pnpm here")).toBeVisible();
+    const search = screen.getByLabelText("Search notes");
+    await user.type(search, "absent");
+    expect(screen.queryByText("Use pnpm here")).toBeNull();
+    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    const hint = await screen.findByText(
+      "The agent will not learn this again from the same message."
+    );
+    expect(forgotten).not.toHaveBeenCalled();
+    await user.click(
+      within(hint.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')!).getByRole(
+        "button",
+        { name: "Delete" }
+      )
+    );
+    expect(await screen.findByText("No archived notes yet")).toBeVisible();
+    expect(forgotten).toHaveBeenCalledWith(learned.entry_digest, "default");
+  });
+
+  it("Should save the learned note by digest and preserve its source", async () => {
+    const user = userEvent.setup();
+    const edited = vi.fn();
+    let doc = documentFor([learned]);
+    server.use(
+      http.get("*/api/agents/:name/memory", () => HttpResponse.json(doc)),
+      http.patch("*/api/agents/:name/memory/entries/:digest", async ({ params, request }) => {
+        const body = (await request.json()) as { text: string };
+        edited(params.digest, body);
+        doc = documentFor(
+          [{ ...learned, entry_digest: "sha256:updated", text: body.text }],
+          "file-2"
+        );
+        return HttpResponse.json(doc);
+      })
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Edit note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    await user.click(box);
+    await user.keyboard("{Control>}a{/Control}");
+    await user.click(screen.getByRole("button", { name: "Bold" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(edited).toHaveBeenCalledWith(learned.entry_digest, { text: "**Use pnpm here**" })
+    );
+    expect(await screen.findByRole("link", { name: "View original message" })).toBeVisible();
+  });
+
+  it("Should disable automatic memory only for the selected instance", async () => {
+    const user = userEvent.setup();
+    const saved = vi.fn();
+    const instance = agentInstanceFixture({
+      agent_name: agent.name,
+      workspace_id: "",
+      auto_memory_enabled: true,
+    });
+    seedAgentInstanceMock([instance]);
+    server.use(
+      http.patch("*/api/agent-instances/:id", async ({ params, request }) => {
+        saved(
+          params.id,
+          new URL(request.url).searchParams.get("profile"),
+          await request.clone().json()
+        );
+      })
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    const toggle = await screen.findByRole("switch", { name: /Automatic memory in/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(saved).toHaveBeenCalledWith(instance.id, "default", { auto_memory_enabled: false });
+  });
+
   it("Should show where each note came from, and how full memory is", async () => {
     seedAgentMemoryMock("older\n", MEMORY);
     renderEditor(<AgentMemoryEditor {...props()} />);

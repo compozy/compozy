@@ -51,18 +51,24 @@ func (s *Store) replaceMemory(ctx context.Context, k MemoryScope, notes []Memory
 
 // SyncMemory compares the index with the ordered Markdown entries. A repaired index serves recall on the next turn.
 func (s *Store) SyncMemory(ctx context.Context, k MemoryScope, notes []MemoryNote) (bool, error) {
+	ready, err := s.MemoryReady(ctx, k, notes)
+	if err != nil || ready {
+		return ready, err
+	}
+	return false, s.replaceMemory(ctx, k, notes)
+}
+
+// MemoryReady compares both files without changing the index.
+func (s *Store) MemoryReady(ctx context.Context, k MemoryScope, notes []MemoryNote) (bool, error) {
 	rows, err := sqlcgen.New(s.readDB).ListMemoryDigests(ctx, sqlcgen.ListMemoryDigestsParams{
 		ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
 	})
 	if err != nil {
 		return false, err
 	}
-	if slices.EqualFunc(rows, notes, func(row sqlcgen.ListMemoryDigestsRow, note MemoryNote) bool {
+	return slices.EqualFunc(rows, notes, func(row sqlcgen.ListMemoryDigestsRow, note MemoryNote) bool {
 		return row.EntryDigest == note.Digest && (row.Archived != 0) == note.Archived
-	}) {
-		return true, nil
-	}
-	return false, s.replaceMemory(ctx, k, notes)
+	}), nil
 }
 
 const findMemoryNotes = `SELECT n.entry_digest

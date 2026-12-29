@@ -5,7 +5,18 @@ import { useLocale } from "@compozy/i18n/react";
 import { Plus, SearchX } from "@compozy/ui/icons";
 import type { AgentAvatarState } from "@compozy/ui";
 
-import { Button, Empty, PillGroup, SearchInput, toast } from "@compozy/ui";
+import {
+  Button,
+  Empty,
+  PillGroup,
+  SearchInput,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  toast,
+} from "@compozy/ui";
 
 import type { MemoryEditorModel } from "../../hooks/use-memory-editor";
 import { agentEditorMark } from "../../lib/agent-editor-mark";
@@ -20,6 +31,7 @@ import {
 import type { AgentPayload } from "../../types";
 import { AgentMark } from "../agent-mark";
 import { ConflictCard } from "./conflict-card";
+import { EditorLoadError, EditorLoading } from "./editor-states";
 import { EditorHead } from "./editor-head";
 import { FullnessCard, HistoryCard } from "./memory-side";
 import { NoteBoard, NoteCard, NoteComposer, NotePiles, NoteSheet } from "./memory-note-card";
@@ -155,18 +167,34 @@ function MemoryStarters({ agent, label, model }: MemoryPartProps & { label: stri
 function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "state">) {
   const locale = useLocale();
 
-  const { saved, shown, search, filter, today } = model;
+  const { saved, filter, today, controls } = model;
+  const { archived } = controls;
+  const shown = archived ? controls.archiveNotes : model.shown;
+  const search = archived ? controls.archiveSearch : model.search;
+  if (archived && controls.archiveError)
+    return (
+      <EditorLoadError
+        title={m.agent_editors_couldnt_load_this_page({}, { locale })}
+        onRetry={controls.archiveRetry}
+      />
+    );
+  if (archived && controls.archiveLoading)
+    return <EditorLoading label={m.agent_editors_loading_memory({}, { locale })} />;
+  if (archived && controls.archiveEmpty)
+    return <Empty fill={false} title={m.agent_editors_memory_archive_empty({}, { locale })} />;
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <SearchInput
           aria-label={m.agent_editors_search_notes({}, { locale })}
-          containerClassName="min-w-0 flex-1"
-          onChange={model.setSearch}
+          containerClassName="min-w-0 flex-1 basis-40"
+          onChange={archived ? controls.setArchiveSearch : model.setSearch}
           placeholder={m.agent_editors_search_notes({}, { locale })}
           value={search}
         />
-        <PillGroup items={FILTERS(locale)} onChange={model.setFilter} value={filter} />
+        {!archived ? (
+          <PillGroup items={FILTERS(locale)} onChange={model.setFilter} value={filter} />
+        ) : null}
       </div>
       {shown.length > 0 ? (
         <NoteBoard>
@@ -175,12 +203,16 @@ function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "s
             render={note => (
               <NoteCard
                 agent={agent}
-                key={note.id}
+                key={note.entry ? `${note.id}:${note.entry.entry_digest}` : note.id}
+                model={model}
                 note={note}
                 onEdit={text => model.update(note.id, text)}
                 onKind={() => model.setKind(note.id, isMemoryRule(note) ? "note" : "rule")}
                 onRemove={() => model.remove(note.id)}
-                pending={!saved.some(other => other.id === note.id && sameMemoryNote(other, note))}
+                pending={
+                  !archived &&
+                  !saved.some(other => other.id === note.id && sameMemoryNote(other, note))
+                }
                 scopeLabel={scopeLabel}
                 today={today}
               />
@@ -189,11 +221,19 @@ function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "s
         </NoteBoard>
       ) : (
         <Empty
-          description={m.agent_editors_try_another_word_or_show_all_notes({}, { locale })}
+          description={
+            archived
+              ? undefined
+              : m.agent_editors_try_another_word_or_show_all_notes({}, { locale })
+          }
           fill={false}
           icon={SearchX}
           size="compact"
-          title={m.agent_editors_no_notes_match({}, { locale })}
+          title={
+            !archived && filter === "learned" && !search && model.learned === 0
+              ? m.agent_editors_memory_no_learned({}, { locale })
+              : m.agent_editors_no_notes_match({}, { locale })
+          }
         />
       )}
     </>
@@ -239,7 +279,7 @@ function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
 export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemoryViewProps) {
   const locale = useLocale();
 
-  const { document, notes, adding, percent, fullness, full, learned, revisions } = model;
+  const { document, notes, adding, percent, fullness, full, learned, revisions, controls } = model;
   return (
     <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead
@@ -248,25 +288,87 @@ export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemory
         subtitle={m.agent_editors_what_it_remembers_wherever_it_works({}, { locale })}
         title={m.agent_editors_memory({}, { locale })}
       >
-        <Button disabled={full || adding} onClick={() => model.startAdding()} type="button">
+        <Button
+          disabled={full || adding || controls.archived || controls.savingEntry}
+          onClick={() => model.startAdding()}
+          type="button"
+        >
           <Plus aria-hidden="true" />
           {m.agent_editors_add_a_note({}, { locale })}
         </Button>
       </EditorHead>
       <MemoryConflict label={agent.label || agent.name} model={model} />
       <div className="grid grid-cols-1 items-start gap-4 @4xl/editor:grid-cols-[minmax(0,1fr)_20rem] @4xl/editor:gap-5">
-        <MemoryMain agent={agent} model={model} scopeLabel={scopeLabel} />
+        <Tabs
+          className="gap-4"
+          value={controls.archived ? "archive" : "notes"}
+          onValueChange={value => controls.setArchived(value === "archive")}
+        >
+          <TabsList aria-label={m.agent_editors_memory({}, { locale })}>
+            <TabsTrigger value="notes">{m.agent_editors_memory_active({}, { locale })}</TabsTrigger>
+            <TabsTrigger disabled={adding || controls.savingEntry} value="archive">
+              {m.agent_editors_memory_archive({}, { locale })}
+            </TabsTrigger>
+          </TabsList>
+          {!model.searchReady ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-2 text-small-body text-muted-foreground"
+            >
+              {m.agent_editors_memory_search_pending({}, { locale })}
+              <Button type="button" variant="link" size="xs" onClick={controls.retrySearch}>
+                {m.agent_editors_retry({}, { locale })}
+              </Button>
+            </div>
+          ) : null}
+          <TabsContent value="notes">
+            <MemoryMain agent={agent} model={model} scopeLabel={scopeLabel} />
+          </TabsContent>
+          <TabsContent value="archive" className="flex min-w-0 flex-col gap-4">
+            <MemoryNotes agent={agent} model={model} scopeLabel={scopeLabel} />
+          </TabsContent>
+        </Tabs>
         <div className="@4xl/editor:sticky @4xl/editor:top-4 flex min-w-0 flex-col gap-4">
+          {controls.places.length > 0 ? (
+            <EditorCard className="gap-3">
+              <h3 className="text-item-title font-medium text-fg">
+                {m.agent_editors_memory_automatic({}, { locale })}
+              </h3>
+              {controls.places.map(place => {
+                const label = scopeLabel?.(place.scope) ?? place.scope;
+                return (
+                  <label
+                    key={place.id}
+                    className="flex items-center justify-between gap-3 text-small-body text-fg"
+                  >
+                    <span className="min-w-0 truncate">{label}</span>
+                    <Switch
+                      aria-label={m.agent_editors_memory_automatic_scope(
+                        { scope: label },
+                        { locale }
+                      )}
+                      checked={place.enabled}
+                      disabled={controls.changingAutomatic}
+                      onCheckedChange={enabled => controls.changeAutomatic(place.id, enabled)}
+                    />
+                  </label>
+                );
+              })}
+            </EditorCard>
+          ) : null}
           <FullnessCard
             fullness={fullness}
             learned={learned}
-            onShowYours={() => model.setFilter("yours")}
+            onShowYours={() => {
+              controls.setArchived(false);
+              model.setFilter("yours");
+            }}
             percent={percent}
             yours={notes.length - learned}
           />
           {notes.length > 0 && revisions.length > 0 ? (
             <HistoryCard
-              disabled={document.changes > 0 || model.restoring}
+              disabled={document.changes > 0 || model.restoring || controls.savingEntry}
               onRestore={model.restore}
               revisions={revisions}
             />

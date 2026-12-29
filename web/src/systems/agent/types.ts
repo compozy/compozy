@@ -64,6 +64,7 @@ export type AgentHeartbeatSourceDecl = NonNullable<
 >[number];
 
 export type AgentMemoryDocument = OperationResponse<"getAgentMemory", 200>;
+export type AgentMemoryEntry = NonNullable<AgentMemoryDocument["entries"]>[number];
 export type AgentMemoryBudget = AgentMemoryDocument["budget"];
 export type PutAgentMemoryParams = OperationRequestBody<"putAgentMemory">;
 export type AddAgentMemoryParams = OperationRequestBody<"addAgentMemory">;
@@ -122,6 +123,10 @@ export interface AgentInstancePayload {
   pause_reason: AgentInstancePauseReason;
   /** Empty until the main session exists. */
   main_session_id: string;
+  auto_memory_enabled?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["auto_memory_enabled"];
   checks_enabled: boolean;
   /** Operator-only: approve this place's eligible skill lessons without review (3 per UTC day). */
   skill_auto_approve?: boolean;

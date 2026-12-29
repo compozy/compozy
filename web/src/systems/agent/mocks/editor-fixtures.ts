@@ -225,7 +225,24 @@ Talk to me in Brazilian Portuguese. Code and docs stay in English.
 `;
 
 function memoryModel(content: string): MemoryEditorModel {
-  const form: MemoryFile = parseMemoryFile(content);
+  const parsed = parseMemoryFile(content);
+  const form: MemoryFile = {
+    ...parsed,
+    notes: parsed.notes.map(note =>
+      note.learnedIn && note.line
+        ? {
+            ...note,
+            entry: {
+              entry_digest: note.id,
+              text: note.line,
+              learned: true,
+              session_id: "session-first",
+              turn_id: "turn-first",
+            },
+          }
+        : note
+    ),
+  };
   const budget: AgentMemoryBudget = {
     lines: form.notes.length,
     max_lines: 200,
@@ -237,6 +254,40 @@ function memoryModel(content: string): MemoryEditorModel {
   const fullness = memoryFullness(percent, learned);
   return {
     document: editorDocumentFixture(form, composeMemoryFile(form)),
+    searchReady: true,
+    controls: {
+      archived: false,
+      setArchived: fn(),
+      archiveSearch: "",
+      setArchiveSearch: fn(),
+      archiveLoading: false,
+      archiveError: false,
+      archiveRetry: fn(),
+      archiveEmpty: false,
+      archiveNotes: parsed.notes
+        .filter(note => note.until)
+        .map(note => ({
+          ...note,
+          date: "2026-09-30",
+          until: "2026-10-25",
+          entry: {
+            entry_digest: note.id,
+            text: note.line ?? note.text,
+            learned: true,
+            session_id: "old-session",
+            turn_id: "old-turn",
+          },
+        })),
+      places: [{ id: "instance", scope: "compozy", enabled: true }],
+      changeAutomatic: fn(),
+      changingAutomatic: false,
+      savingEntry: false,
+      saveEntry: async () => true,
+      openSource: fn(),
+      sourceMissing: undefined,
+      sourcePending: false,
+      retrySearch: fn(),
+    },
     budget,
     today: "2026-11-01",
     notes: form.notes,
@@ -376,4 +427,13 @@ export function authorityCheckInsModelFixture({
       pending: confirming ? { authority: AUTHORITY_BLOCK, settle: fn() } : null,
     },
   });
+}
+
+export function memoryViewFixture(state: string) {
+  const model = state === "empty" ? blankMemoryModelFixture() : memoryModelFixture();
+  model.controls.archived = state === "archive" || state === "empty-archive";
+  model.controls.archiveEmpty = state === "empty-archive";
+  if (state === "missing") model.controls.sourceMissing = "session-first";
+  model.searchReady = state !== "index";
+  return model;
 }

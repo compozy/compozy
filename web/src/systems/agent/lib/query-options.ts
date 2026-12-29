@@ -33,7 +33,11 @@ import {
   fetchAgentSkillReview,
   type AgentSkillReviewRef,
 } from "../adapters/agent-skill-review-api";
-import { fetchAgentMemory, fetchAgentMemoryHistory } from "../adapters/agent-memory-api";
+import {
+  fetchAgentArchive,
+  fetchAgentMemory,
+  fetchAgentMemoryHistory,
+} from "../adapters/agent-memory-api";
 import { fetchAgentSoul, fetchAgentSoulHistory } from "../adapters/agent-soul-api";
 import { agentKeys, agentKeysFor } from "./query-keys";
 import {
@@ -379,6 +383,14 @@ export function agentMemoryOptions(name: string, workspace?: string | null, prof
     queryFn: ({ signal }) => fetchAgentMemory(name, workspace, signal, profile),
     staleTime: 30_000,
     enabled: !!name,
+  });
+}
+
+export function agentMemoryArchiveOptions(name: string, workspace: string | null, profile: string) {
+  return queryOptions({
+    queryKey: [...agentKeys.memory(name, workspace, profile), "archive"],
+    queryFn: ({ signal }) => fetchAgentArchive(name, workspace, profile, signal),
+    staleTime: 30_000,
   });
 }
 

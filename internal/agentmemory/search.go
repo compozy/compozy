@@ -78,6 +78,25 @@ func (s *Store) refreshIndex(key Key, dir string) {
 	}
 }
 
+// SearchReady reports whether the index matches the current notes and archive.
+func (s *Store) SearchReady(ctx context.Context, key Key) bool {
+	defer s.lock(key)()
+	index := s.currentIndex()
+	if index == nil {
+		return false
+	}
+	dir, err := s.directory(key)
+	if err != nil {
+		return false
+	}
+	notes, err := memoryNotes(dir)
+	if err != nil {
+		return false
+	}
+	ready, err := index.MemoryReady(ctx, searchdb.MemoryScope(key), notes)
+	return err == nil && ready
+}
+
 func (s *Store) Search(key Key, query string) ([]SearchResult, error) {
 	defer s.lock(key)()
 	dir, err := s.prepare(key)

@@ -1064,8 +1064,14 @@ func TestSearchDatabaseMemory(t *testing.T) {
 				}
 				return got
 			}
+			if ready, err := db.MemoryReady(ctx, scope, notes); err != nil || ready {
+				t.Fatalf("cold index readiness = %v, %v", ready, err)
+			}
 			if got := find("pnpm", true); len(got) != 0 {
 				t.Fatalf("cold recall = %v", got)
+			}
+			if ready, err := db.MemoryReady(ctx, scope, notes); err != nil || !ready {
+				t.Fatalf("rebuilt index readiness = %v, %v", ready, err)
 			}
 			if got := find(
 				"pnpm",

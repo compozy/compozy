@@ -320,6 +320,7 @@ export function useSessionNavigationHost({
   });
 
   const findRequest = useSessionFindRequest({
+    workspaceId,
     find,
     findOpen: findState !== null,
     openFind: text => {

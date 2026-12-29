@@ -61,6 +61,9 @@ func TestAgentMemoryRoutes(t *testing.T) {
 		read(http.MethodPost, "/entries", `{"text":"keep deployment notes"}`)
 		read(http.MethodPost, "/entries", `{"text":"keep release notes"}`)
 		doc := read(http.MethodGet, "", "")
+		if doc.SearchReady == nil || *doc.SearchReady {
+			t.Fatal("an unavailable index must not report that search is ready")
+		}
 		if len(doc.Entries) != 2 || doc.Entries[0].Learned || doc.Entries[0].EntryDigest == "" {
 			t.Fatalf("entries = %+v", doc.Entries)
 		}

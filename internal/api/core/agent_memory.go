@@ -154,7 +154,11 @@ func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
 		return
 	}
 	if doc, ok := result.(agentmemory.Document); ok {
-		result = agentMemoryDocumentPayload(doc)
+		payload := agentMemoryDocumentPayload(doc)
+		if operation == "read" {
+			payload.SearchReady = new(h.AgentMemory.SearchReady(c.Request.Context(), key))
+		}
+		result = payload
 	}
 	c.JSON(http.StatusOK, result)
 }
