@@ -24,6 +24,8 @@ const (
 type Request struct {
 	Role         Role
 	InstanceID   string
+	SessionID    string
+	Started      func(time.Duration)
 	Prompt       string
 	Schema       json.RawMessage
 	Timeout      time.Duration
@@ -59,7 +61,7 @@ func New(prepare Prepare) Runner {
 
 func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	if req.Role != RoleActionReview && req.Role != RoleBackground ||
-		strings.TrimSpace(req.InstanceID) == "" || strings.TrimSpace(req.Prompt) == "" || req.Timeout <= 0 {
+		(strings.TrimSpace(req.InstanceID) == "" && (req.Role != RoleActionReview || strings.TrimSpace(req.SessionID) == "")) || strings.TrimSpace(req.Prompt) == "" || req.Timeout <= 0 {
 		return Response{}, errors.New("invalid background model request")
 	}
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)

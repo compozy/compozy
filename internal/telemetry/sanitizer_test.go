@@ -228,6 +228,14 @@ var catalogInstruments = []struct {
 		kind: typeHistogram, unit: "s", want: []attribute.Key{attrDBOperation},
 	},
 	{
+		name: "Should omit action details from review duration", instrument: telemetry.MetricActionReview,
+		kind: typeHistogram, unit: "s",
+	},
+	{
+		name: "Should omit action details from review failures", instrument: telemetry.MetricActionReviewFailures,
+		kind: typeCounter, unit: "{failure}",
+	},
+	{
 		name: "Should keep only the background role", instrument: telemetry.MetricBackgroundTokens,
 		kind: typeCounter, unit: "{token}", want: []attribute.Key{telemetry.AttrBackgroundRole},
 	},

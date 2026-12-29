@@ -158,6 +158,8 @@ const (
 	MetricHTTPServerDuration   = "http.server.request.duration"
 	MetricDBWriteDuration      = "compozy.db.write.duration"
 	MetricDBWriteAdmissionWait = "compozy.db.write.admission_wait"
+	MetricActionReview         = "compozy.action.review"
+	MetricActionReviewFailures = "compozy.action.review.failures"
 	MetricBackgroundTokens     = "compozy.background.tokens"
 	MetricTokens               = "compozy.tokens" // #nosec G101 -- metric name, not a credential.
 	MetricCost                 = "compozy.cost"
@@ -388,7 +390,9 @@ var instruments = map[string]instrument{
 	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
 	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
 
-	MetricBackgroundTokens: {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
+	MetricActionReview:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
+	MetricActionReviewFailures: {kind: kindCounter, unit: "{failure}", keys: newKeySet()},
+	MetricBackgroundTokens:     {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
 		keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrTokenType),

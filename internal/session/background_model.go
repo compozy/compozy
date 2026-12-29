@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/config"
@@ -14,6 +15,7 @@ import (
 
 // BackgroundLaunch contains the resolved identity for a single in-memory ACP session.
 type BackgroundLaunch struct {
+	Started                           func(time.Duration)
 	Agent                             config.ResolvedAgent
 	ProfileID, WorkspaceID, SpawnRole string
 }
@@ -57,6 +59,7 @@ func (m *Manager) RunBackgroundModel(
 		startAction: launch.SpawnRole,
 	}
 	spec.workspace.ID = launch.WorkspaceID
+	started := time.Now()
 	proc, err := m.startAgentProcess(ctx, spec, opts)
 	if proc != nil {
 		defer func() { err = errors.Join(err, m.stopReplacedRuntime(child, proc, false)) }()
@@ -66,6 +69,9 @@ func (m *Manager) RunBackgroundModel(
 	}
 	if proc == nil {
 		return nil, terminal, errors.New("session: background process is missing")
+	}
+	if launch.Started != nil {
+		launch.Started(time.Since(started))
 	}
 	events, err := m.driver.Prompt(ctx, proc, acp.PromptRequest{
 		TurnID: turn, RunID: turn, Generation: 1, Model: agent.Model, Message: prompt,
