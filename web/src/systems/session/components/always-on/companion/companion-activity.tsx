@@ -83,6 +83,8 @@ function RuleMenu({ subject, activity }: { subject: string; activity: Model }) {
 function decisionReason(row: ActivityDecision, locale: Locale) {
   if (row.decided_by !== "policy") return row.reason;
   switch (row.reason) {
+    case "full_access_suspicious":
+      return m.session_background_activity_access_suspicious({}, { locale });
     case "full_access":
       return m.session_background_activity_access_allowed({}, { locale });
     case "permitted":

@@ -50,7 +50,7 @@ type Facts struct {
 func Decide(f Facts) (Verdict, Reason) {
 	auto := f.Level == config.PermissionModeAuto
 	edits := auto || f.Level == config.PermissionModeApproveEdits
-	builtURL := auto && f.Suspicious && f.BuiltURL && (f.Class == ClassInspect || f.Class == ClassRead)
+	builtURL := auto && f.Suspicious && f.BuiltURL
 	external := f.Suspicious && (f.External || f.Class == ClassOutward)
 	switch {
 	case f.Denied || f.Level == config.PermissionModeDenyAll || f.Level.Rank() < 0:

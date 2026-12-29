@@ -194,6 +194,7 @@
     "session_background_activity_failed": "Não foi possível carregar as decisões.",
     "session_background_activity_rules_failed": "Não foi possível carregar as regras.",
     "session_background_activity_rule_failed": "Não foi possível alterar a regra. Tente de novo.",
+    "session_background_activity_access_suspicious": "O acesso total permitiu a ação depois que o agente leu conteúdo suspeito.",
     "session_background_activity_access_allowed": "O acesso total permitiu a ação.",
     "session_background_activity_permitted": "O nível de permissão permitiu a ação.",
     "session_background_activity_remembered": "Uma permissão salva permitiu a ação.",

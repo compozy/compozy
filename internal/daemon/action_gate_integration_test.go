@@ -186,6 +186,43 @@ func TestActionGateIntegration(t *testing.T) {
 
 func TestRememberedPaymentDecision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report suspicious content without holding a Full access payment", func(t *testing.T) {
+		t.Parallel()
+		for _, readErr := range []error{nil, errors.New("content unavailable")} {
+			var record agentinstance.ActionDecision
+			gate := daemonActionGate{
+				status: func(context.Context, string) (*session.Info, error) {
+					return &session.Info{ID: "session", InstanceID: "instance"}, nil
+				},
+				content: func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (bool, bool, error) {
+					return readErr == nil, false, readErr
+				},
+				record: func(_ context.Context, d agentinstance.ActionDecision) error { record = d; return nil },
+			}
+			_, err := gate.decide(
+				t.Context(),
+				boundAction{
+					sessionID: "session",
+					call: actiongate.Call{
+						Tool:    "mcp__billing__pay",
+						Payment: true,
+						Input:   []byte(`{"amount":100}`),
+					},
+					facts: actiongate.Facts{
+						Level:  config.PermissionModeApproveAll,
+						Origin: actiongate.OriginHostedTool,
+					},
+				},
+			)
+			want := "full_access_suspicious"
+			if readErr != nil {
+				want = "full_access"
+			}
+			if err != nil || record.Verdict != string(actiongate.Run) || record.Reason != want {
+				t.Fatalf("decision=%+v err=%v", record, err)
+			}
+		}
+	})
 	ctx := t.Context()
 	for _, suspicious := range []bool{false, true} {
 		gate := daemonActionGate{

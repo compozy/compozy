@@ -194,6 +194,7 @@
     "session_background_activity_failed": "Could not load decisions.",
     "session_background_activity_rules_failed": "Could not load the rules.",
     "session_background_activity_rule_failed": "Could not change the rule. Try again.",
+    "session_background_activity_access_suspicious": "Full access allowed this action after the agent read suspicious content.",
     "session_background_activity_access_allowed": "Full access allowed this action.",
     "session_background_activity_permitted": "The permission level allowed this action.",
     "session_background_activity_remembered": "A saved permission allowed this action.",

@@ -36,6 +36,8 @@ func TestDecide(t *testing.T) {
 		{"Should require permission for edits at approve reads", Facts{Level: reads, Class: ClassEdit, ReviewerReady: true}, Ask, "approval_required"},
 		{"Should run an inspection at accept edits", Facts{Level: edits, Class: ClassInspect, Suspicious: true, BuiltURL: true}, Run, "permitted"},
 		{"Should run a URL from an earlier result", Facts{Level: auto, Class: ClassInspect, Suspicious: true}, Run, "permitted"},
+		{"Should review a built private URL despite permission", Facts{Level: auto, Class: ClassChange, Suspicious: true, BuiltURL: true, ReviewerReady: true, Remembered: DecisionAllow}, Review, "action_review"},
+		{"Should honor an earlier private URL permission", Facts{Level: auto, Class: ClassChange, Suspicious: true, ReviewerReady: true, Remembered: DecisionAllow}, Run, "remembered_allow"},
 		{"Should review a built URL despite permission", Facts{Level: auto, Class: ClassInspect, Suspicious: true, BuiltURL: true, ReviewerReady: true, Remembered: DecisionAllow}, Review, "action_review"},
 		{"Should run a previously permitted payment", Facts{Level: auto, Class: ClassPersonOnly, Remembered: DecisionAllow}, Run, "remembered_allow"},
 		{"Should ask before a payment to an exact target", Facts{Level: auto, Class: ClassPersonOnly, External: true, ReviewerReady: true, TargetFromOwner: true}, Ask, "person_only"},

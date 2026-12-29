@@ -246,6 +246,12 @@ func (g *daemonActionGate) reviewAndRecord(
 	if err := ctx.Err(); err != nil {
 		return actionResult{}, err
 	}
+	if reason == "full_access" && g.content != nil {
+		// Content evidence augments the history only. A lookup failure cannot restrict Full access.
+		if marked, _, _ := g.content(ctx, info, a.call, class); marked {
+			out.record.Reason = "full_access_suspicious"
+		}
+	}
 	if err := g.record(ctx, out.record); err != nil {
 		return actionResult{}, fmt.Errorf("record action decision: %w", err)
 	}
