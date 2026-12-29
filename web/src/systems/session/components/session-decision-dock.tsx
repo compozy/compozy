@@ -11,6 +11,7 @@ import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-ren
 import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
 import { useSessionQuestionnaireQueue } from "@/systems/session/hooks/use-session-questionnaire";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
+import { SessionHeldActions } from "./session-held-actions";
 import { PermissionDock } from "./permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { RelayedApprovalDock } from "./always-on/reports/relayed-approvals";
@@ -104,7 +105,11 @@ export function SessionDecisionDock({
 
   if (total === 0) {
     // This session's own asks lead; only then do asks from the sessions it started dock.
-    return <RelayedApprovalDock sessionId={sessionId} workspaceId={workspaceId} />;
+    return (
+      <SessionHeldActions sessionId={sessionId} workspaceId={workspaceId} enabled={enabled}>
+        <RelayedApprovalDock sessionId={sessionId} workspaceId={workspaceId} />
+      </SessionHeldActions>
+    );
   }
   const countLabel = total > 1 ? `1/${total}` : null;
 

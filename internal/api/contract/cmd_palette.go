@@ -301,7 +301,7 @@ func ToolApprovalStatusFromDomain(status toolspkg.ApprovalStatus) ToolApprovalSt
 		response.GrantState, response.GrantExpiresAt = status.GrantState, status.GrantExpiresAt
 		response.Edited = new(len(status.OriginalArgs) > 0)
 	}
-	if status.ApprovalStatus == toolspkg.ApprovalPending {
+	if status.ApprovalStatus == toolspkg.ApprovalPending || (status.Origin.Held() && status.ApprovalStatus == toolspkg.ApprovalTimedOut) {
 		expiresAt := status.ExpiresAt
 		response.ExpiresAt = &expiresAt
 	}

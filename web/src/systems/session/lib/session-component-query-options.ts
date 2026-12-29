@@ -6,6 +6,7 @@ import {
   fetchSessionComponentActions,
   fetchSessionComponentLibrary,
 } from "../adapters/session-component-api";
+import type { HeldActionScope } from "../adapters/held-actions-api";
 import { componentApprovalSettling } from "./component-actions";
 import { sessionKeys } from "./query-keys";
 import { toOpenUILibrary } from "./session-openui";
@@ -80,4 +81,15 @@ export function sessionComponentApprovalOptions(
     refetchInterval: query => (componentApprovalSettling(query.state.data) ? 1_000 : false),
     retry: false,
   });
+}
+
+/** Held actions share the status endpoint and query identity with component actions. */
+export function heldReceiptOptions(scope: HeldActionScope, id: string) {
+  return sessionComponentApprovalOptions(
+    scope.workspaceId,
+    scope.sessionId,
+    scope.profile,
+    id,
+    scope.computerId
+  );
 }

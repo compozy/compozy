@@ -183,6 +183,16 @@ export async function fetchComponentToolApproval(
       signal,
     }
   );
+  if (response.status === 409 && error?.error === "approval_no_longer_valid") {
+    return {
+      approval_id: approvalId,
+      approval_status: error.approval_status ?? "approved",
+      execution_status: "failed",
+      error: { code: error.error },
+      edited: error.edited,
+      decided_by: error.decided_by,
+    };
+  }
   const fallback = m.session_api_failed_to_load_approval({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback);
