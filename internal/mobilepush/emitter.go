@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -34,7 +35,7 @@ type Emitter struct {
 	reminderWake    chan struct{}
 	timezone        func() string
 	reminderCancel  context.CancelFunc
-	reminderRequest string
+	reminderMembers []store.ReminderMember
 	eligibility     Eligibility
 	relay           Relay
 	watched         func(sessionID string) bool
@@ -161,19 +162,14 @@ func (e *Emitter) accept(event Event) {
 	if _, repeated := e.seen[key]; repeated {
 		return
 	}
-	if event.credentialReminder() {
-		// A renewed replay window has a new deadline and the same identity.
-		if !now.Before(event.deadline()) {
-			return
-		}
-		e.seen[key] = event.deadline()
-	} else {
-		e.seen[key] = now.Add(ReplayWindow + seenMargin)
-	}
+	e.seen[key] = now.Add(ReplayWindow + seenMargin)
 	if !e.config.Enabled {
 		return
 	}
-	if event.Kind == KindResolved && e.reminderCancel != nil && e.reminderRequest == event.RequestID {
+	if event.Kind == KindResolved && e.reminderCancel != nil &&
+		slices.ContainsFunc(e.reminderMembers, func(member store.ReminderMember) bool {
+			return member.RequestID == event.RequestID && member.ProfileID == event.ProfileID
+		}) {
 		e.reminderCancel()
 		e.NotifyReminders()
 	}
@@ -405,7 +401,7 @@ func (e *Emitter) expire(ctx context.Context, item *delivery) {
 	e.removeLocked(item)
 	failure, attempts, canceled := item.failure, item.attempts, item.canceled
 	e.mu.Unlock()
-	if failure == "" || canceled || item.event.credentialReminder() {
+	if failure == "" || canceled {
 		return
 	}
 	computer, _ := e.eligibility.Identity()

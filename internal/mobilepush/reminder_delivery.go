@@ -87,11 +87,11 @@ func (e *Emitter) DispatchReminders(ctx context.Context) error {
 		event.durable = true
 		if event.alert() {
 			e.mu.Lock()
-			e.reminderRequest = event.RequestID
+			e.reminderMembers = event.ReminderMembers
 			e.mu.Unlock()
 			defer func() {
 				e.mu.Lock()
-				e.reminderRequest = ""
+				e.reminderMembers = nil
 				e.mu.Unlock()
 			}()
 		}

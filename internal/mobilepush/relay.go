@@ -100,7 +100,7 @@ func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, err
 		if err != nil {
 			return nil, err
 		}
-		ids, err := e.credentials.store.CredentialPushPhones(ctx, event.RequestID, e.now(), false, true)
+		ids, err := e.credentials.store.CredentialPushPhones(ctx, event.RequestID, e.now(), true)
 		if err != nil {
 			return nil, err
 		}
@@ -121,7 +121,6 @@ func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, err
 		ctx,
 		event.RequestID,
 		e.now(),
-		event.credentialReminder() && e.reminders == nil,
 		false,
 	)
 	if err != nil {
@@ -131,11 +130,17 @@ func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, err
 		if member.RequestID == event.RequestID {
 			continue
 		}
-		allowed, readErr := e.credentials.store.CredentialPushPhones(ctx, member.RequestID, e.now(), false, false)
+		allowed, readErr := e.credentials.store.CredentialPushPhones(ctx, member.RequestID, e.now(), false)
 		if readErr != nil {
 			return nil, readErr
 		}
-		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(allowed, id) })
+		// A decision or key change can invalidate one member after the claim.
+		// Re-read the group instead of retiring the other requests with it.
+		if len(ids) != len(allowed) || slices.ContainsFunc(ids, func(id string) bool {
+			return !slices.Contains(allowed, id)
+		}) {
+			return nil, ErrAccessUnconfirmed
+		}
 	}
 	var recipients []Recipient
 	for _, phone := range admitted {

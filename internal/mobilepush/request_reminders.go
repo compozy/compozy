@@ -25,6 +25,9 @@ type ReminderStore interface {
 
 const reminderGroupWindow = 5 * time.Minute
 
+// Stop retries before the relay forgets a receipt that the daemon did not receive.
+const reminderRetryWindow = 23 * time.Hour
+
 type reminderSchedule struct {
 	now     time.Time
 	offsets [3]time.Duration
@@ -68,7 +71,7 @@ func (s reminderSchedule) window() store.ReminderWindow {
 }
 
 // SendReminders runs one sweep. The caller supplies the operator's local clock.
-// An error from send leaves the event in sending for a retry with the same ID.
+// A temporary failure leaves the event in sending for a retry with the same ID.
 func SendReminders(ctx context.Context, db ReminderStore, now time.Time, computer remoteproto.ComputerID,
 	cfg config.RemotePushConfig, send func(context.Context, Event) error) error {
 	if db == nil || !cfg.Enabled || computer == "" {
@@ -103,6 +106,16 @@ func SendReminders(ctx context.Context, db ReminderStore, now time.Time, compute
 			continue
 		}
 		if err := send(ctx, event); err != nil {
+			if event.credential && (errors.Is(err, errNoRecipients) || !retryable(err)) {
+				// A terminal refusal is not a receipt. Retire this step without marking it sent.
+				for i := range batch {
+					batch[i].EventID = event.EventID
+				}
+				if skipErr := db.SkipReminders(ctx, batch); skipErr != nil {
+					failures = append(failures, skipErr)
+				}
+				continue
+			}
 			failures = append(failures, err)
 			continue
 		}
@@ -136,6 +149,13 @@ func (s reminderSchedule) plan(rows []store.RequestReminder) ([][]store.RequestR
 			continue
 		}
 		row.DueAt = row.DueAt.Add(s.offsets[row.Step])
+		if row.Kind == "credential" {
+			age := s.now.Sub(row.DueAt)
+			if row.Step == 0 && age >= ReplayWindow || row.Step > 0 && row.EventID != "" && age > reminderRetryWindow {
+				skip = append(skip, row)
+				continue
+			}
+		}
 		if row.EventID == "" && row.DueAt.After(s.now) {
 			future = append(future, row)
 			continue
@@ -197,6 +217,13 @@ func (s reminderSchedule) group(candidates []store.RequestReminder) [][]store.Re
 
 func reminderEvent(batch []store.RequestReminder, computer remoteproto.ComputerID, now time.Time) Event {
 	first := batch[0]
+	if first.Kind == "credential" {
+		// Keep the original deadline on retries. Renew only a reminder, never the first alert.
+		due := batch[len(batch)-1].DueAt
+		if age := now.Sub(due); age >= 0 {
+			now = due.Add(age / ReplayWindow * ReplayWindow)
+		}
+	}
 	event := Event{
 		ComputerID:  computer,
 		GroupKey:    GroupKey(computer, first.SessionID),

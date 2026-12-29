@@ -104,6 +104,7 @@ func (g *SessionRepo) SkipReminders(ctx context.Context, rows []store.RequestRem
 		func(ctx context.Context, q *sqlcgen.Queries) error {
 			for _, r := range rows {
 				if err := q.SkipReminderStep(ctx, sqlcgen.SkipReminderStepParams{
+					EventID:     r.EventID,
 					RequestKind: r.Kind, RequestID: r.RequestID, Step: int64(r.Step), ProfileID: r.ProfileID,
 				}); err != nil {
 					return err

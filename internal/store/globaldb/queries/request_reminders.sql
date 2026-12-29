@@ -29,7 +29,8 @@ WHERE request_kind=sqlc.arg(request_kind) AND request_id=sqlc.arg(request_id)
 -- name: SkipReminderStep :exec
 UPDATE request_reminders SET state='canceled'
 WHERE request_kind=sqlc.arg(request_kind) AND request_id=sqlc.arg(request_id)
- AND step=sqlc.arg(step) AND profile_id=sqlc.arg(profile_id) AND state='waiting';
+ AND step=sqlc.arg(step) AND profile_id=sqlc.arg(profile_id) AND (state='waiting' OR
+ (state='sending' AND request_kind='credential' AND event_id=sqlc.arg(event_id)));
 
 -- name: ConfirmReminderEvent :exec
 UPDATE request_reminders SET state='sent'
