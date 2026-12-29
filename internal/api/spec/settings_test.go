@@ -302,6 +302,11 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			"auto_title",
 		)
 
+		assertNotRequired(t, rolesConfig, "action_review", "background")
+		for _, name := range []string{"action_review", "background"} {
+			assertRequired(t, propertySchema(t, rolesConfig, name), "enabled", "provider", "model", "reasoning_effort")
+		}
+
 		mutationSchema := jsonResponseSchema(t, updateGeneral, 200)
 		assertRequired(
 			t,

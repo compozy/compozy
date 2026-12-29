@@ -632,7 +632,11 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		roles := cfg.Roles
+		roles := RolesUpdate{
+			AutoTitle:    cfg.Roles.AutoTitle,
+			ActionReview: &compozyconfig.RoleConfig{Enabled: true, Model: "review-model", ReasoningEffort: "high"},
+			Background:   &compozyconfig.RoleConfig{Enabled: false, Provider: "codex"},
+		}
 		roles.AutoTitle.Model = "anthropic/claude-sonnet-4"
 		roles.AutoTitle.Speed = "fast"
 		roles.AutoTitle.ACPOptions = []compozyconfig.ACPOptionSelection{{ID: "thinking", BoolValue: new(true)}}
@@ -660,7 +664,7 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if got, want := slices.Sorted(
 			maps.Keys(roleTables),
 		), []string{
-			"auto_title",
+			"action_review", "auto_title", "background",
 		}; !slices.Equal(
 			got,
 			want,
@@ -686,6 +690,12 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		active, err := service.ActiveConfig(ctx)
 		if err != nil {
 			t.Fatalf("ActiveConfig() error = %v", err)
+		}
+		if !reflect.DeepEqual(persisted.Roles.ActionReview, *roles.ActionReview) ||
+			!reflect.DeepEqual(persisted.Roles.Background, *roles.Background) ||
+			!reflect.DeepEqual(active.Roles.ActionReview, persisted.Roles.ActionReview) ||
+			!reflect.DeepEqual(active.Roles.Background, persisted.Roles.Background) {
+			t.Fatalf("live roles = %#v, persisted = %#v, want requested routes", active.Roles, persisted.Roles)
 		}
 		if active.Roles.AutoTitle.Model != persisted.Roles.AutoTitle.Model {
 			t.Fatalf(
@@ -716,6 +726,24 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		}
 		if len(records) != 1 || records[0].Actor != "http" || records[0].Lifecycle != lifecycle.Live {
 			t.Fatalf("role apply records = %#v, want one HTTP live record", records)
+		}
+
+		// Older clients send only the auto-title route.
+		title := persisted.Roles.AutoTitle
+		title.Enabled = false
+		if _, err := service.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
+			Section: SectionRoles, Roles: &RolesUpdate{AutoTitle: title},
+		}); err != nil {
+			t.Fatalf("ApplySection(auto title only) error = %v", err)
+		}
+		reloaded, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.Roles.AutoTitle.Enabled ||
+			!reflect.DeepEqual(reloaded.Roles.ActionReview, *roles.ActionReview) ||
+			!reflect.DeepEqual(reloaded.Roles.Background, *roles.Background) {
+			t.Fatalf("legacy update changed omitted routes: %#v", reloaded.Roles)
 		}
 	})
 
@@ -755,7 +783,7 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if err != nil {
 			t.Fatalf("LoadForHome(workspace) error = %v", err)
 		}
-		roles := cfg.Roles
+		roles := RolesUpdate{AutoTitle: cfg.Roles.AutoTitle}
 		roles.AutoTitle.FallbackChain = []compozyconfig.RoleFallback{{
 			Provider: "codex", Model: "gpt-5-mini", ReasoningEffort: "medium", Speed: "fast",
 			ACPOptions: []compozyconfig.ACPOptionSelection{{ID: "context", ValueID: "1m"}},

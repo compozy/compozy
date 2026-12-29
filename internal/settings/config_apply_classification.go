@@ -69,7 +69,8 @@ func (s *service) classifyRolesRequest(ctx context.Context, req SectionUpdateReq
 	if err != nil {
 		return lifecycle.Live
 	}
-	changed := diffRolesSettings(&loaded.config.Roles, req.Roles)
+	desired := req.Roles.merge(&loaded.config.Roles)
+	changed := diffRolesSettings(&loaded.config.Roles, &desired)
 	return lifecycleForChangedPaths(changed, lifecycle.Live)
 }
 

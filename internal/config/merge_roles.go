@@ -3,7 +3,9 @@ package config
 import speedpkg "github.com/compozy/compozy/internal/speed"
 
 type rolesOverlay struct {
-	AutoTitle roleOverlay `toml:"auto_title"`
+	AutoTitle    roleOverlay `toml:"auto_title"`
+	ActionReview roleOverlay `toml:"action_review"`
+	Background   roleOverlay `toml:"background"`
 }
 
 type roleOverlay struct {
@@ -19,6 +21,8 @@ type roleOverlay struct {
 
 func (o rolesOverlay) Apply(dst *RolesConfig) {
 	o.AutoTitle.Apply(&dst.AutoTitle)
+	o.ActionReview.Apply(&dst.ActionReview)
+	o.Background.Apply(&dst.Background)
 }
 
 func (o roleOverlay) Apply(dst *RoleConfig) {

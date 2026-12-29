@@ -7,8 +7,26 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
+func (update *RolesUpdate) merge(current *compozyconfig.RolesConfig) compozyconfig.RolesConfig {
+	desired := *current
+	desired.AutoTitle = update.AutoTitle
+	if update.ActionReview != nil {
+		desired.ActionReview = *update.ActionReview
+	}
+	if update.Background != nil {
+		desired.Background = *update.Background
+	}
+	return compozyconfig.CloneRolesConfig(&desired)
+}
+
 func diffRolesSettings(current *compozyconfig.RolesConfig, desired *compozyconfig.RolesConfig) []string {
-	return diffRoleSettings(compozyconfig.RoleAutoTitle, current.AutoTitle, desired.AutoTitle)
+	changed := diffRoleSettings(compozyconfig.RoleAutoTitle, current.AutoTitle, desired.AutoTitle)
+	changed = append(changed, diffRoleSettings(
+		compozyconfig.RoleActionReview,
+		current.ActionReview,
+		desired.ActionReview,
+	)...)
+	return append(changed, diffRoleSettings(compozyconfig.RoleBackground, current.Background, desired.Background)...)
 }
 
 func diffRoleSettings(
@@ -45,8 +63,31 @@ func diffRoleSettings(
 	return changed
 }
 
-func applyRolesSettings(editor *compozyconfig.OverlayEditor, roles *compozyconfig.RolesConfig) error {
-	return editor.SetTable([]string{"roles", string(compozyconfig.RoleAutoTitle)}, roleTable(roles.AutoTitle))
+func applyRolesSettings(
+	editor *compozyconfig.OverlayEditor,
+	roles *compozyconfig.RolesConfig,
+	changed []string,
+) error {
+	// Write only changed background fields so a workspace keeps inherited settings.
+	tables := map[string]map[string]any{
+		string(compozyconfig.RoleActionReview): roleTable(roles.ActionReview),
+		string(compozyconfig.RoleBackground):   roleTable(roles.Background),
+	}
+	titleChanged := false
+	for _, path := range changed {
+		parts := strings.Split(path, ".")
+		if parts[1] == string(compozyconfig.RoleAutoTitle) {
+			titleChanged = true
+			continue
+		}
+		if err := editor.SetValue(parts, tables[parts[1]][parts[2]]); err != nil {
+			return err
+		}
+	}
+	if titleChanged {
+		return editor.SetTable([]string{"roles", string(compozyconfig.RoleAutoTitle)}, roleTable(roles.AutoTitle))
+	}
+	return nil
 }
 
 func roleTable(role compozyconfig.RoleConfig) map[string]any {

@@ -34,6 +34,13 @@ type PersonaSection struct {
 	Config compozyconfig.DefaultsConfig
 }
 
+// RolesUpdate preserves the routes that older clients omit.
+type RolesUpdate struct {
+	AutoTitle    compozyconfig.RoleConfig
+	ActionReview *compozyconfig.RoleConfig
+	Background   *compozyconfig.RoleConfig
+}
+
 // RolesSection is the background-role routing read model.
 type RolesSection struct {
 	Config compozyconfig.RolesConfig

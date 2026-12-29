@@ -12,7 +12,9 @@ var errSettingsRolesConfigRequired = errors.New("roles.config is required")
 
 func settingsRolesConfigPayload(value *compozyconfig.RolesConfig) contract.SettingsRolesConfigPayload {
 	return contract.SettingsRolesConfigPayload{
-		AutoTitle: settingsRoleConfigPayload(value.AutoTitle),
+		AutoTitle:    settingsRoleConfigPayload(value.AutoTitle),
+		ActionReview: backgroundRolePayload(value.ActionReview),
+		Background:   backgroundRolePayload(value.Background),
 	}
 }
 
@@ -45,15 +47,25 @@ func settingsRoleFallbackPayloads(values []compozyconfig.RoleFallback) []contrac
 	return payloads
 }
 
-func rolesConfigFromPayload(payload *contract.SettingsRolesConfigPayload) (compozyconfig.RolesConfig, error) {
-	if payload == nil {
-		return compozyconfig.RolesConfig{}, NewSettingsValidationError(
-			errSettingsRolesConfigRequired,
-		)
+func backgroundRolePayload(role compozyconfig.RoleConfig) *contract.SettingsBackgroundRolePayload {
+	return &contract.SettingsBackgroundRolePayload{
+		Enabled:         role.Enabled,
+		Provider:        strings.TrimSpace(role.Provider),
+		Model:           strings.TrimSpace(role.Model),
+		ReasoningEffort: strings.TrimSpace(role.ReasoningEffort),
 	}
-	return compozyconfig.RolesConfig{
-		AutoTitle: roleConfigFromSettingsPayload(payload.AutoTitle),
-	}, nil
+}
+
+func backgroundRoleFromPayload(payload *contract.SettingsBackgroundRolePayload) *compozyconfig.RoleConfig {
+	if payload == nil {
+		return nil
+	}
+	return &compozyconfig.RoleConfig{
+		Enabled:         payload.Enabled,
+		Provider:        strings.TrimSpace(payload.Provider),
+		Model:           strings.TrimSpace(payload.Model),
+		ReasoningEffort: strings.TrimSpace(payload.ReasoningEffort),
+	}
 }
 
 func roleConfigFromSettingsPayload(payload contract.SettingsRoleConfigPayload) compozyconfig.RoleConfig {

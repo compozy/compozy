@@ -3083,6 +3083,9 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			assert: func(t *testing.T, req settingspkg.SectionUpdateRequest) {
 				t.Helper()
 				if req.Roles == nil ||
+					req.Roles.ActionReview == nil || req.Roles.ActionReview.Model != "review-model" ||
+					req.Roles.ActionReview.ReasoningEffort != "high" || !req.Roles.ActionReview.Enabled ||
+					req.Roles.Background == nil || req.Roles.Background.Enabled || req.Roles.Background.Provider != "codex" ||
 					len(req.Roles.AutoTitle.FallbackChain) != 1 ||
 					req.Roles.AutoTitle.FallbackChain[0].Model != "gpt-5-mini" {
 					t.Fatalf("req.Roles = %#v, want complete role settings", req.Roles)
@@ -3379,7 +3382,9 @@ func validSettingsRolesConfigPayload() contract.SettingsRolesConfigPayload {
 		}
 	}
 	return contract.SettingsRolesConfigPayload{
-		AutoTitle: role("claude-haiku"),
+		AutoTitle:    role("claude-haiku"),
+		ActionReview: &contract.SettingsBackgroundRolePayload{Enabled: true, Model: " review-model ", ReasoningEffort: "high"},
+		Background:   &contract.SettingsBackgroundRolePayload{Enabled: false, Provider: " codex "},
 	}
 }
 
@@ -4087,6 +4092,8 @@ func TestSettingsRemainingReadAndDeleteHandlers(t *testing.T) {
 	var roles contract.SettingsRolesResponse
 	decodeJSON(t, rolesResp.Body.Bytes(), &roles)
 	if rolesResp.Code != http.StatusOK || roles.Section != contract.SettingsSectionRoles ||
+		roles.Config.ActionReview == nil || !roles.Config.ActionReview.Enabled ||
+		roles.Config.Background == nil || !roles.Config.Background.Enabled ||
 		len(roles.Config.AutoTitle.FallbackChain) != 1 ||
 		roles.Config.AutoTitle.FallbackChain[0].Model != "gpt-5-mini" {
 		t.Fatalf("GET settings roles = status %d payload %#v", rolesResp.Code, roles)

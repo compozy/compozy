@@ -210,7 +210,7 @@ type SectionUpdateRequest struct {
 	ExpectedRevision               string
 	General                        *GeneralSettings
 	Persona                        *compozyconfig.DefaultsConfig
-	Roles                          *compozyconfig.RolesConfig
+	Roles                          *RolesUpdate
 	Skills                         *compozyconfig.SkillsConfig
 	SkillSourcesOverride           *SkillSourcesOverride
 	Automation                     *AutomationSettings

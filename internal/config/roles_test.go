@@ -24,6 +24,8 @@ func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
 			role RoleConfig
 		}{
 			{name: RoleAutoTitle, role: got.AutoTitle},
+			{name: RoleActionReview, role: got.ActionReview},
+			{name: RoleBackground, role: got.Background},
 		} {
 			if want := true; item.role.Enabled != want {
 				t.Errorf("DefaultRolesConfig().%s.Enabled = %t, want %t", item.name, item.role.Enabled, want)
@@ -79,6 +81,19 @@ func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
 
 func TestRolesConfigValidateEnforcesBoundsAndRoutes(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should validate both background routes before use", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultRolesConfig()
+		cfg.ActionReview.Provider = "missing"
+		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.action_review.provider")
+		cfg.ActionReview.Provider = ""
+		cfg.Background.ReasoningEffort = "invalid"
+		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.background.reasoning_effort")
+		cfg.Background.ReasoningEffort = ""
+		cfg.ActionReview.FallbackChain = []RoleFallback{{Provider: "codex", Model: "other"}}
+		assertErrorContains(t, cfg.Validate("roles", &Config{}), "roles.action_review supports only")
+	})
 
 	t.Run("Should require a provider for every fallback", func(t *testing.T) {
 		t.Parallel()

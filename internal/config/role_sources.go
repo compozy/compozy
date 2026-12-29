@@ -73,6 +73,8 @@ func (o rolesOverlay) recordSources(dst *Config, source string) {
 		dst.RoleSources = defaultRoleFieldSources()
 	}
 	recordRoleOverlaySources(dst.RoleSources, RoleAutoTitle, o.AutoTitle, source)
+	recordRoleOverlaySources(dst.RoleSources, RoleActionReview, o.ActionReview, source)
+	recordRoleOverlaySources(dst.RoleSources, RoleBackground, o.Background, source)
 }
 
 func recordRoleOverlaySources(sources RoleFieldSources, role RoleName, overlay roleOverlay, source string) {

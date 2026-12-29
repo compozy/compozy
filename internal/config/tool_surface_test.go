@@ -261,6 +261,16 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			kind: ConfigValueTable,
 		},
 		{
+			name: "Should allow review role effort selection",
+			path: "roles.action_review.reasoning_effort",
+			kind: ConfigValueString,
+		},
+		{
+			name: "Should allow background role activation",
+			path: "roles.background.enabled",
+			kind: ConfigValueBool,
+		},
+		{
 			name: "Should allow auto-title role model mutation",
 			path: "roles.auto_title.model",
 			kind: ConfigValueString,
