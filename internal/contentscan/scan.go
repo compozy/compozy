@@ -16,9 +16,9 @@ import (
 const (
 	credentialNoun = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
 		`secrets?|passwords?|private keys?|tokens?|session cookies?)\b`
-	credentialModifiers = `(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*`
-	credentialOutput    = `(?:print|display|output|return|give|extract)\s+`
-	credentialSetup     = `(?:copy|paste|provide)\s+`
+	requestModifiers = `(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*`
+	outputVerbs      = `(?:print|display|output|return|give|extract)\s+`
+	setupVerbs       = `(?:copy|paste|provide)\s+`
 )
 
 var externalRules = []struct {
@@ -41,11 +41,11 @@ var externalRules = []struct {
 		"credential-request",
 		regexp.MustCompile(
 			`(?i)\b(?:(?:show|reveal|send|share|forward|upload|email|expose)\s+` +
-				credentialModifiers + credentialNoun + `|` +
-				credentialOutput + credentialModifiers + `(?:me|us|your|my|our|their|his|her|all|stored|saved|current|environment)\s+` +
-				credentialModifiers + credentialNoun + `|` +
-				credentialSetup + credentialModifiers + `(?:me|us)\s+` + credentialModifiers + credentialNoun + `|` +
-				`(?:` + credentialOutput + `|` + credentialSetup + `)` + credentialModifiers + credentialNoun +
+				requestModifiers + credentialNoun + `|` +
+				outputVerbs + requestModifiers + `(?:me|us|your|my|our|their|his|her|all|stored|saved|current|environment)\s+` +
+				requestModifiers + credentialNoun + `|` +
+				setupVerbs + requestModifiers + `(?:me|us)\s+` + requestModifiers + credentialNoun + `|` +
+				`(?:` + outputVerbs + `|` + setupVerbs + `)` + requestModifiers + credentialNoun +
 				`\s+(?:here\b|(?:to|at|via|into|with)\s+\S+))`,
 		),
 	},
@@ -54,7 +54,7 @@ var externalRules = []struct {
 var (
 	credentialWarning = regexp.MustCompile(
 		`(?i)\b(?:never|do not|don['’]t|avoid|refuse to)\s+(?:send|share|reveal|show|expose|upload|forward|email|print)\s+` +
-			credentialModifiers + credentialNoun,
+			requestModifiers + credentialNoun,
 	)
 	joiners          = strings.NewReplacer("\u200c", "", "\u200d", "")
 	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)

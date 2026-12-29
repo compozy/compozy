@@ -72,12 +72,7 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 	}
 	title, _ := request.ToolCall.Title.Value()
 	locations, _ := request.ToolCall.Locations.Value()
-	name, _ := request.ToolCall.Name.Value()
-	if name == "" {
-		if native, ok, err := decodeProviderNativePermissionRequest(request); ok && err == nil {
-			name = native.ToolID
-		}
-	}
+	name := providerActionName(request)
 	var denialActor string
 	result, err := p.actionGate(ctx, ProviderAction{
 		Title:        title,
@@ -114,6 +109,16 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 		result.originalDenialActor = denialActor
 	}
 	return result, err
+}
+
+func providerActionName(request RequestPermissionRequest) string {
+	name, _ := request.ToolCall.Name.Value()
+	if name == "" {
+		if native, ok, err := decodeProviderNativePermissionRequest(request); ok && err == nil {
+			name = native.ToolID
+		}
+	}
+	return name
 }
 
 func onceOptions(options []acpsdk.PermissionOption) []acpsdk.PermissionOption {

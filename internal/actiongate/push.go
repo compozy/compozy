@@ -1,6 +1,7 @@
 package actiongate
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 )
@@ -146,7 +147,7 @@ func githubAction(c Call, result Classification, args []string) Classification {
 		if !writes {
 			return result
 		}
-	case verb == "delete", verb == "delete-asset", verb == mergeVerb && resource == "pr" && !c.MergeAllowed:
+	case verb == deleteVerb, verb == "delete-asset", verb == mergeVerb && resource == "pr" && !c.MergeAllowed:
 		class = ClassPersonOnly
 	case verb == "comment" && slices.Contains(action, "--delete-last"):
 		class = ClassPersonOnly
@@ -179,8 +180,8 @@ func githubAccess(resource, verb string, args []string) bool {
 		return slices.Contains([]string{"login", "logout", "refresh", "switch", "token", "setup-git"}, verb)
 	case "secret", "ssh-key", "gpg-key":
 		return verb == "set" || verb == "add"
-	case "repo":
-		return verb == "transfer" || verb == "edit" && slices.ContainsFunc(args, func(arg string) bool {
+	case repoResource:
+		return verb == "transfer" || verb == editVerb && slices.ContainsFunc(args, func(arg string) bool {
 			return arg == "--visibility" || strings.HasPrefix(arg, "--visibility=")
 		})
 	}
@@ -189,8 +190,8 @@ func githubAccess(resource, verb string, args []string) bool {
 
 func githubPublication(resource, verb string) bool {
 	switch resource {
-	case "pr", "issue", "release", "gist", "repo", "project", "discussion":
-		return slices.Contains([]string{"comment", "create", "edit", "review", uploadVerb, mergeVerb, "fork"}, verb)
+	case "pr", "issue", "release", "gist", repoResource, "project", "discussion":
+		return slices.Contains([]string{"comment", "create", editVerb, "review", uploadVerb, mergeVerb, "fork"}, verb)
 	}
 	return false
 }
@@ -199,7 +200,7 @@ func githubAPI(c Call, args []string) (Class, string, bool) {
 	method, endpoint, body := apiRequest(args)
 	path := strings.Trim(normalizeTarget(endpoint), "/")
 	switch strings.ToUpper(method) {
-	case "GET", "HEAD":
+	case http.MethodGet, http.MethodHead:
 		return "", "", false
 	case "":
 		if !body {
@@ -263,7 +264,7 @@ func infrastructureDeletion(exe string, args []string) bool {
 				i++
 			default:
 				if !strings.HasPrefix(args[i], "-") {
-					return args[i] == "delete"
+					return args[i] == deleteVerb
 				}
 			}
 		}

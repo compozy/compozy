@@ -15,6 +15,9 @@ const (
 	gitExecutable = "git"
 	commandToken  = "command"
 	repoFlag      = "--repo"
+	deleteVerb    = "delete"
+	editVerb      = string(ClassEdit)
+	repoResource  = "repo"
 	mergeVerb     = "merge"
 	uploadVerb    = "upload"
 	dynamicWord   = "$dynamic"
@@ -323,7 +326,7 @@ func configMutation(args []string) bool {
 			continue
 		}
 		if config {
-			return arg == "set" || arg == "unset" || arg == "edit"
+			return arg == "set" || arg == "unset" || arg == editVerb
 		}
 		if arg != "config" {
 			return false

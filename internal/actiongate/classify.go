@@ -2,6 +2,7 @@ package actiongate
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 )
@@ -69,7 +70,7 @@ func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Cla
 		result.Class = classifyJob(c, id, input)
 	case ownWork(c, remote, id, kind):
 		result.Class = ClassOwnWork
-	case kind == "delete" || deletionTool(id) || id == "compozy__session_cleanup" && !c.ReadOnly:
+	case kind == deleteVerb || deletionTool(id) || id == "compozy__session_cleanup" && !c.ReadOnly:
 		result.External = result.External || remote
 		if !c.Owned || remote {
 			result.Class = ClassPersonOnly
@@ -86,7 +87,7 @@ func builtinRead(c Call, id string, remote bool) bool {
 
 func ownWork(c Call, remote bool, id, kind string) bool {
 	return c.OwnWork && !remote && !c.Outside &&
-		(!deletionTool(id) || id == "compozy__agent_memory_remove") && kind != "delete"
+		(!deletionTool(id) || id == "compozy__agent_memory_remove") && kind != deleteVerb
 }
 
 func classifyToolEffect(
@@ -112,7 +113,7 @@ func classifyOperation(c Call, id, kind string, remote bool, target string) Clas
 		return ClassInspect
 	case remote || id == "compozy__notify" && target != "" || outwardTool(id):
 		return ClassOutward
-	case kind == "edit" && c.ContainedEdit && !c.Outside:
+	case kind == editVerb && c.ContainedEdit && !c.Outside:
 		return ClassEdit
 	case kind == "read" || c.ReadOnly && !c.Destructive:
 		return ClassRead
@@ -132,7 +133,7 @@ func classifyJob(c Call, id string, input map[string]json.RawMessage) Class {
 func classifyFetch(c Call, input map[string]json.RawMessage) Class {
 	method := strings.ToUpper(field(input, "method"))
 	if hasFetchContent(input["body"]) || hasFetchContent(input["data"]) ||
-		(method != "" && method != "HEAD" && method != "GET") {
+		(method != "" && method != http.MethodHead && method != http.MethodGet) {
 		return ClassOutward
 	}
 	if c.Inspection {
@@ -191,7 +192,7 @@ func toolVerb(id string, verbs ...string) bool {
 }
 
 func deletionTool(id string) bool {
-	if toolVerb(id, "delete", "remove", "purge", "destroy") {
+	if toolVerb(id, deleteVerb, "remove", "purge", "destroy") {
 		return true
 	}
 	// In a read such as list_trash, trash names the collection.
