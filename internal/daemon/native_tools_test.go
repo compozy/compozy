@@ -123,7 +123,8 @@ func TestNativeTerminalProviderShouldUseBootStateDependency(t *testing.T) {
 			sessions: &apitest.StubSessionManager{
 				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 					return &session.Info{
-						ID: id, ProfileID: "profile-a", AgentName: "agent-a", RuntimeGeneration: 1,
+						ID: id, WorkspaceID: "workspace-a", ProfileID: "profile-a", AgentName: "agent-a",
+						State: session.StateActive, RuntimeGeneration: 1,
 					}, nil
 				},
 				ActivePromptRunFn: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
