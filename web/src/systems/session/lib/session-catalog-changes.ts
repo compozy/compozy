@@ -11,6 +11,13 @@ export interface CatalogChanges {
   /** True after a gap or a change that names no session. */
   whole: boolean;
   sessionIds: ReadonlySet<string>;
+  /**
+   * Sessions that the page of the newest sessions did not have, and that need a read of their own.
+   * The value is the oldest activity of that page, in milliseconds.
+   */
+  older?: ReadonlyMap<string, number>;
+  /** True when the next read starts with `older`, so new events cannot hold it back. */
+  olderFirst?: boolean;
 }
 
 const recorded = new WeakMap<Query, CatalogChanges>();
@@ -20,13 +27,20 @@ export function isWholeCatalogKey(queryKey: QueryKey): boolean {
 }
 
 /** Adds the changes to the ones that the query did not read yet. */
-export function recordCatalogChanges(query: Query, { whole, sessionIds }: CatalogChanges): void {
+export function recordCatalogChanges(query: Query, changes: CatalogChanges): void {
   if (!isWholeCatalogKey(query.queryKey)) return;
   const known = recorded.get(query);
   recorded.set(query, {
-    whole: whole || known?.whole === true,
-    sessionIds: new Set([...(known?.sessionIds ?? []), ...sessionIds]),
+    whole: changes.whole || known?.whole === true,
+    sessionIds: new Set([...(known?.sessionIds ?? []), ...changes.sessionIds]),
+    older: new Map([...(known?.older ?? []), ...(changes.older ?? [])]),
+    olderFirst: changes.olderFirst ?? known?.olderFirst,
   });
+}
+
+/** True while the query has changes that no read took. */
+export function hasCatalogChanges(query: Query): boolean {
+  return recorded.has(query);
 }
 
 /** Records the sessions of an action in each whole catalog under one of the `scopes`. */

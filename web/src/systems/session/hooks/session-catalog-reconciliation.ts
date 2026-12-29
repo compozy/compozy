@@ -4,10 +4,18 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import { documentInUse } from "@/lib/document-in-use";
 import { notificationKeys } from "@/systems/notifications";
 
-import { isWholeCatalogKey, recordCatalogChanges } from "../lib/session-catalog-changes";
+import {
+  catalogReadAffected,
+  isStreamCoveredInteractionRead,
+  type CatalogChange,
+} from "../lib/session-catalog-change-scope";
+import {
+  hasCatalogChanges,
+  isWholeCatalogKey,
+  recordCatalogChanges,
+} from "../lib/session-catalog-changes";
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
-import { isLabeledCatalogQuery } from "../lib/session-labeled-catalog-gate-keys";
 import {
   invalidateIdleLayoutReads,
   invalidateSessionReads,
@@ -15,7 +23,7 @@ import {
 import { queryKeyHasScope } from "../lib/session-query-policy";
 import { createSessionSearchReconciler } from "../lib/session-search-removal";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
-import type { SessionCatalogEventPayload, SessionListFilters, SessionPayload } from "../types";
+import type { SessionCatalogEventPayload, SessionPayload } from "../types";
 import { resetSessionRootReads } from "./session-root-change";
 
 function resolvedSessionState(
@@ -155,96 +163,6 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       searches.close();
     },
   };
-}
-
-type ComputerSessionKeys = ReturnType<typeof sessionKeys.forComputer>;
-
-interface CatalogChange {
-  workspace_id: string;
-  profile_name?: string;
-  kind?: string;
-  session_id?: string;
-  name_changed?: boolean;
-  execution_location_changed?: boolean;
-}
-
-type CatalogReadScope = SessionListFilters & {
-  profile?: string;
-  all_profiles?: boolean;
-  workspace_ids?: string[];
-};
-
-/**
- * A label catalog change (rename, recolor, archive) names a profile but no workspace. It reaches
- * that profile's label-bearing reads in every workspace: rows that project labels and
- * label-constrained reads. Plain facets and folders carry no label data, so they keep their reads.
- */
-function labelCatalogReadAffected(family: unknown, scope: CatalogReadScope | undefined) {
-  if (family === "folders" || !scope || typeof scope !== "object") return false;
-  return scope.include_labels === true || isLabeledCatalogQuery(scope);
-}
-
-function catalogReadAffected(
-  key: QueryKey,
-  change: CatalogChange | undefined,
-  keys: ComputerSessionKeys
-): boolean {
-  if (!change || !queryKeyHasScope(key, keys.lists())) return true;
-  // Folders and the manual order move no session in or out, and a whole catalog shows neither.
-  if (change.kind === "layout" && !change.execution_location_changed && isWholeCatalogKey(key))
-    return false;
-  const listsBase = keys.lists().length;
-  const labelCatalog = change.kind === "label_catalog";
-  const workspace = change.workspace_id || "@user";
-  const keyedWorkspace = typeof key[listsBase] === "string" ? key[listsBase] : "";
-  if (!labelCatalog && keyedWorkspace && keyedWorkspace !== workspace) return false;
-  const family = key[listsBase + 1];
-  if (family === "folders" && !labelCatalog)
-    return (
-      !change.profile_name || !key[listsBase + 2] || key[listsBase + 2] === change.profile_name
-    );
-  const scope = (typeof family === "object" ? family : key[listsBase + 2]) as
-    | CatalogReadScope
-    | undefined;
-  if (labelCatalog && !labelCatalogReadAffected(family, scope)) return false;
-  if (!scope || typeof scope !== "object") return true;
-  if (
-    change.profile_name &&
-    scope.profile &&
-    !scope.all_profiles &&
-    scope.profile !== change.profile_name
-  )
-    return false;
-  if (labelCatalog) return true;
-  return !scope.workspace_ids?.length || scope.workspace_ids.includes(workspace);
-}
-
-/**
- * Interaction reads whose every change upserts a session on the catalog stream: a main
- * session's relayed asks (the asking descendant upserts) and its restart-expired asks
- * (the expiring session upserts, and the reconnect after a restart wakes every scope).
- * While the stream is live these reads keep only a safety cadence, so its wake re-reads them.
- */
-const STREAM_COVERED_INTERACTIONS: ReadonlySet<unknown> = new Set(["descendants", "settled"]);
-
-function isStreamCoveredInteractionRead(
-  key: QueryKey,
-  keys: ComputerSessionKeys,
-  workspaces: ReadonlySet<string>,
-  everyWorkspace: boolean
-): boolean {
-  const base = keys.all.length;
-  const workspaceKey = key[base + 1];
-  return (
-    queryKeyHasScope(key, keys.all) &&
-    key[base] === "workspace" &&
-    key[base + 2] === "detail" &&
-    key[base + 4] === "interactions" &&
-    STREAM_COVERED_INTERACTIONS.has(key[base + 5]) &&
-    // The User scope reaches the wake as `@user`; its reads may key it either way.
-    (everyWorkspace ||
-      (typeof workspaceKey === "string" && workspaces.has(workspaceKey || "@user")))
-  );
 }
 
 function hasRecentCatalogError(query: Query): boolean {
@@ -446,6 +364,17 @@ export function createCatalogReconciler(
     window.addEventListener("blur", onBlur);
   }
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+  // A read of a linked computer sends one request and can leave changes. They wait for the next
+  // window, so this computer never gets a second read in the same one.
+  const stopUnread = !remote
+    ? undefined
+    : queryClient.getQueryCache().subscribe(event => {
+        if (event.type !== "updated" || event.action.type !== "success") return;
+        const { query } = event;
+        if (!queryKeyHasScope(query.queryKey, keys.lists()) || !hasCatalogChanges(query)) return;
+        pending.add(query.queryHash);
+        timer ??= setTimeout(flush, Math.max(0, windowMs - (Date.now() - lastRead)));
+      });
   return {
     /** Keeps a change for the next wake, when its own wake can come later and joined. */
     note,
@@ -483,6 +412,7 @@ export function createCatalogReconciler(
       scheduleRenames();
     },
     close() {
+      stopUnread?.();
       if (typeof window !== "undefined") {
         window.removeEventListener("focus", onFocus);
         window.removeEventListener("blur", onBlur);

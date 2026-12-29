@@ -1,5 +1,6 @@
 import {
   useSessionCreateActions,
+  useSessionWindowFilters,
   useSessionWindowOrder,
   useSessionWindowViewState,
   type SessionWindowViewMode,
@@ -15,7 +16,8 @@ import { useSessionWindowRuntime } from "./use-session-window-runtime";
 /** What the head of the map window and its body share. The map itself loads later. */
 export function useSessionMapWindow(windowId: string) {
   const { sessionId, computerId, drawerOpen } = useSessionWindowRuntime(windowId);
-  const catalog = useAllComputersSessionCatalog();
+  const windowFilters = useSessionWindowFilters();
+  const catalog = useAllComputersSessionCatalog({ windowFilters });
   const { view, setView } = useSessionWindowViewState();
   const { computerScope } = useSessionWindowOrder();
   const scope = useDataScope();
@@ -29,6 +31,7 @@ export function useSessionMapWindow(windowId: string) {
     computerId,
     drawerOpen: open,
     catalog,
+    windowFilters,
     view,
     /** List shows the drawer's session full size, so it closes the drawer. The board keeps it. */
     setView: (next: SessionWindowViewMode) => {

@@ -151,7 +151,7 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     facets: grouped ? facets.data : undefined,
     matchedWorkspaceIds,
     // A project or profile whose only resident is an agent still gets its group.
-    residents: shelf === "active" && !search ? instances : [],
+    residents: shelf === "active" && !search && !input.filterParams?.q ? instances : [],
     profiles: profiles.data,
   });
   return groupsModel(groups, grouped, facets, byProfile ? profiles : null);

@@ -15,6 +15,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
@@ -37,6 +38,7 @@ import type { SessionLabelSourcesModel } from "../use-session-label-sources";
 import { useMultiProfileLabelCatalog } from "../use-session-list-multi-profile-labels";
 import { unanimousInstanceThreads } from "../../lib/session-list-multi-profile-labels-helpers";
 import { useSessionListView } from "../use-session-list-view";
+import { useSessionWindowFilters } from "../use-session-window-filters";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
@@ -274,6 +276,36 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
       scopeLabel: "default",
       ownerOf: () => undefined,
     };
+  });
+
+  // Invariant: the list, the board and the map of one window read the same search text.
+  it("Should keep the search text of a window for its other views and for the next list", async () => {
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(makePage([]));
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(0, 0, 0, 0));
+    const Client = createWrapper();
+    const inWindow = (scopeId: string) => ({
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <WindowScopeContext value={scopeId}>
+          <Client>{children}</Client>
+        </WindowScopeContext>
+      ),
+    });
+    const list = renderHook(() => useSessionListView({ sharesSearch: true }), inWindow("win-one"));
+    act(() => list.result.current.setSearch?.(" fix "));
+    const other = renderHook(() => useSessionWindowFilters(), inWindow("win-one"));
+    await waitFor(() =>
+      expect(other.result.current.params).toEqual({ q: "fix", search_fields: "title_agent" })
+    );
+    list.unmount();
+    expect(
+      renderHook(() => useSessionListView({ sharesSearch: true }), inWindow("win-one")).result
+        .current.search
+    ).toBe(" fix ");
+    expect(
+      renderHook(() => useSessionWindowFilters(), inWindow("win-two")).result.current.params
+    ).toEqual({});
+    act(() => other.result.current.setSearch(""));
+    expect(other.result.current.params).toEqual({});
   });
 
   it("Should compile label_group_by into a limit=1 bucket-head read on useSessionListView so labelBuckets populate without unbucketed rows", async () => {

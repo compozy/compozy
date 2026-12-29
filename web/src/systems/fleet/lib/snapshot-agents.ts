@@ -11,6 +11,7 @@ import type { BodyLook } from "@compozy/ui/agent-bodies";
 import { characterOf } from "@compozy/ui/agent-looks";
 import type { AgentLook } from "@compozy/ui/agent-looks";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { agentInstanceAvatarState, agentPauseCopy } from "@/systems/agent";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { sessionBadgeSignal } from "@/systems/session";
@@ -18,7 +19,7 @@ import type { SessionBadgeToken, SessionPayload } from "@/systems/session";
 
 import type { AlwaysOn, FleetSession, FleetSessionState } from "../contract";
 import { fleetAgentKey, fleetSessionKey } from "./fleet-keys";
-import type { FleetComputerRead, FleetFilter } from "./snapshot-input";
+import type { FleetComputerRead, FleetFilter, FleetFilterChoice } from "./snapshot-input";
 import { speciesOf } from "./species";
 
 type InstanceSummary = NonNullable<SessionPayload["instance_summary"]>;
@@ -152,6 +153,11 @@ export class AgentsOfComputer {
   }
 }
 
+function isChosen(choice: FleetFilterChoice | undefined, value: string): boolean {
+  if (!choice) return true;
+  return choice.values.includes(value) === (choice.match === "is");
+}
+
 /** `hiddenRows`: sessions that a filter of the window leaves out. */
 function matches(
   instance: AgentInstancePayload,
@@ -163,6 +169,9 @@ function matches(
   const { matchedWorkspaceIds } = read;
   if (matchedWorkspaceIds && !matchedWorkspaceIds.includes(instance.workspace_id)) return false;
   if (filter.profileName !== null && filter.profileName !== instance.profile_name) return false;
+  const isLocal = read.computer.id === LOCAL_COMPUTER_ID;
+  if (isLocal && !isChosen(filter.projects, instance.workspace_id)) return false;
+  if (!isChosen(filter.agents, instance.agent_name)) return false;
   if (filter.sessionsOnly || hiddenRows.has(instance.main_session_id)) return false;
   const search = filter.search.trim().toLocaleLowerCase(locale);
   if (!search) return true;

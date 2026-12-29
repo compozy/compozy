@@ -4,6 +4,7 @@ import {
   useSessionLabelViewState,
   useSessionsBoard,
   useSessionSidebarState,
+  useSessionWindowFilters,
   useSessionWindowOrder,
   useSessionWindowViewState,
   type SessionBoardPayload,
@@ -44,6 +45,7 @@ export function useSessionBoardWindow(
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
   const labelState = useSessionLabelViewState(order.computerScope, profile.key);
+  const windowFilters = useSessionWindowFilters();
   const board = useSessionsBoard({
     scope,
     hideChildren: view.hideChildren,
@@ -52,6 +54,7 @@ export function useSessionBoardWindow(
     showEmptyProjects: sidebar.showEmptyProjects,
     showAutomation: sidebar.showAutomation,
     labelView: labelState.view,
+    filterParams: windowFilters.params,
   });
   const effectiveLabelSources = board.labelSources ?? EMPTY_LABEL_SOURCES;
   const { openForAgent } = useSessionCreateActions();
@@ -92,6 +95,7 @@ export function useSessionBoardWindow(
     profile,
     labelState,
     labelSources: effectiveLabelSources,
+    windowFilters,
     board,
     lifecycle,
     actions,

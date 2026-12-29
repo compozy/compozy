@@ -24,9 +24,11 @@ overlaps: ET-web-sessions-board-toggle; RT-agent-reach-two-computers
 6. Request an approval on B. Use the attention counter and select Allow once. Verify B clears the request.
 7. Answer a second request on B first. Confirm the map clears it without a duplicate answer.
 8. Disconnect B. Confirm A remains usable. Reconnect B and verify its sessions return.
-9. Repeat in English and Brazilian Portuguese, light and dark, at 390 and 2084 px. Check reduced motion.
-10. Give B a long name and disconnect it. At 320 px, page to B. Confirm that the state, the last contact and Reconnect show in full.
-11. Reconnect B. At 320 px, confirm that every count shows and that only the name is shorter.
-12. Link a computer with an older daemon. Confirm that the map and the pager show the icon of its platform.
+9. In List, search for a word and set the Agent, Model and Type filters. Change to Kanban and to Map. Confirm the same sessions, the search chip and the filter chips in each view. Confirm that an always-on agent without a session obeys them too. Clear the search in Map and confirm it is empty in List.
+10. On B, archive one of more than 2,000 finished sessions and finish an open one. Confirm that no other session leaves the map and that the "+N" count is right.
+11. Give B a long name and disconnect it. At 320 px, page to B. Confirm that the state, the last contact and Reconnect show in full.
+12. Reconnect B. At 320 px, confirm that every count shows and that only the name is shorter.
+13. Link a computer with an older daemon. Confirm that the map and the pager show the icon of its platform.
+14. Repeat in English and Brazilian Portuguese, light and dark, at 390 and 2084 px. Check reduced motion.
 
-No manual walk for this change. CI coverage: E2E web `remote-computers.spec.ts` E2E-001/002 and `sessions-board.spec.ts` agent-reach E2E-003. Verify covers `build-snapshot.test.ts` and `place-label.test.tsx`.
+No manual walk for this change. CI coverage: E2E web `remote-computers.spec.ts` E2E-001/002 and `sessions-board.spec.ts` agent-reach E2E-003. Verify covers `build-snapshot.test.ts`, `query-options.test.ts` (whole catalog), `use-session-catalog-streams.test.tsx` (linked computers), `session-map-body.test.tsx` and `place-label.test.tsx`.

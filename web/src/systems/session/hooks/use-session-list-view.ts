@@ -39,6 +39,7 @@ import { useSessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 import { useSessionListPinnedRead } from "./use-session-list-pinned-read";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 import { useSessionListLabelRead } from "./use-session-list-label-read";
+import { useSessionWindowSearch } from "./use-session-window-filters";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
@@ -163,11 +164,15 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   const { registeredWorkspaces: localWorkspaces, dataScope } = useActiveWorkspace();
   const profile = useProfileReadScope();
   const sidebar = useSessionSidebarState();
+  const windowSearch = useSessionWindowSearch();
   const {
     draftValue: localSearch,
     committedValue: localRemoteSearch,
     setDraftValue: setLocalSearch,
-  } = useDebouncedInput({ externalValue: "", onCommit: () => undefined });
+  } = useDebouncedInput({
+    externalValue: options.sharesSearch ? windowSearch.search : "",
+    onCommit: options.sharesSearch ? windowSearch.setSearch : () => undefined,
+  });
   const search = options.search ?? localSearch;
   const remoteSearch = options.search ?? localRemoteSearch;
   const setSearch = options.search === undefined ? setLocalSearch : undefined;

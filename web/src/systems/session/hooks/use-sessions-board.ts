@@ -74,7 +74,7 @@ export type SessionsBoardShelf = SessionsBoardPage & {
 export interface SessionsBoardColumnView extends SessionsBoardPage {
   id: SessionBoardColumnId;
   label: string;
-  /** From `facets.board`; `undefined` until the counts load. */
+  /** From `facets.board`; `undefined` until the counts load and during a search. */
   count: number | undefined;
 }
 
@@ -179,8 +179,12 @@ export function useSessionsBoardColumns(
   const pages = { needs_you: needsYou, working, waiting, in_review: inReview, done };
   return sessionBoardColumns(locale).map(({ id, label }) => {
     const colPage = pages[id];
-    const hideStaleCount =
-      (labeled && colPage.failure !== null) || colPage.denied === true || computerDenied;
+    // The daemon counts without the search, so a search has no count of its columns.
+    const hidesCount =
+      Boolean(base.q) ||
+      (labeled && colPage.failure !== null) ||
+      colPage.denied === true ||
+      computerDenied;
     return {
       ...colPage,
       ...(offline
@@ -192,7 +196,7 @@ export function useSessionsBoardColumns(
         : {}),
       id,
       label,
-      count: hideStaleCount ? undefined : counts?.[id],
+      count: hidesCount ? undefined : counts?.[id],
     };
   });
 }
@@ -209,6 +213,7 @@ export function useSessionsBoard({
   showAutomation = false,
   labelFilters,
   labelView,
+  filterParams,
   enabled = true,
 }: {
   scope: DataScope | null;
@@ -223,6 +228,8 @@ export function useSessionsBoard({
   labelFilters?: Partial<SessionListFilters>;
   /** Active per-window label view for multi-computer per-source translation. */
   labelView?: SessionLabelViewState;
+  /** The Filter and the search of the window, as query parameters. */
+  filterParams?: SessionListFilters;
   enabled?: boolean;
 }): SessionsBoardView {
   const locale = useLocale();
@@ -251,6 +258,7 @@ export function useSessionsBoard({
     showAutomation,
     labelFilters,
     labelView,
+    filterParams,
   });
 
   const multi = useSessionsBoardComputers({
@@ -261,6 +269,7 @@ export function useSessionsBoard({
     sort,
     showAutomation,
     population,
+    filterParams,
     labelView,
     workspaces: registeredWorkspaces,
     enabled: active,
@@ -334,7 +343,7 @@ export function useSessionsBoard({
     workspaces: targetWorkspaces,
     shelf: "active",
     showAutomation,
-    filterParams: singleFacetLabelParams,
+    filterParams: { ...filterParams, ...singleFacetLabelParams },
     enabled: singleGroupingActive,
     population,
     refetchInterval: isRemoteScoped ? undefined : SESSION_BOARD_REFETCH_MS,

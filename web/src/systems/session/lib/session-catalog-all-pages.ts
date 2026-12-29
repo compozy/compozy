@@ -9,7 +9,11 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import { fetchSessionCatalogPage } from "../adapters/session-catalog-api";
 import type { SessionListFilters, SessionPayload } from "../types";
 import { SESSION_CATALOG_ALL_PAGES, sessionKeys } from "./query-keys";
-import { recordCatalogChanges, takeCatalogChanges } from "./session-catalog-changes";
+import {
+  recordCatalogChanges,
+  takeCatalogChanges,
+  type CatalogChanges,
+} from "./session-catalog-changes";
 import {
   catalogPageForComputer,
   REMOTE_SESSION_REFETCH_MS,
@@ -19,11 +23,15 @@ import { shareCatalogData } from "./session-catalog-sharing";
 import { sessionListParentId } from "./session-hierarchy";
 import { isLabeledCatalogQuery } from "./session-labeled-catalog-gate-keys";
 import { normalizeSessionListFilters } from "./session-list-query";
-import { remoteCatalogRefetchInterval } from "./session-remote-catalog-live";
+import {
+  isRemoteCatalogLive,
+  remoteCatalogLiveStore,
+  remoteCatalogRefetchInterval,
+} from "./session-remote-catalog-live";
 
 /** The largest page that a daemon gives. */
 const PAGE_ROWS = 100;
-/** Finished sessions of one read. The rest is only a number. */
+/** Finished sessions that a view shows for one computer. The rest is only a number. */
 export const FINISHED_SESSION_LIMIT = 2_000;
 
 /** Every column that is not `done`. A failed session is in `needs_you`. */
@@ -45,7 +53,7 @@ const NEWEST_SESSIONS: SessionListFilters = { sort: "last_activity", skip_total:
 const SINGLE_READ_LIMIT = 10;
 
 export interface SessionCatalogAllPages extends OwnedCatalogPage {
-  /** Finished sessions that match and that this read did not load. */
+  /** Finished sessions that match and that are not in `sessions`. */
   finishedBeyondLimit: number;
   /** When the newest session of the last whole read started, in milliseconds. */
   newestStartMs: number;
@@ -64,8 +72,13 @@ function newestStart(rows: readonly SessionPayload[]): number {
 }
 
 /** The value that `NEWEST_SESSIONS` sorts by. */
-function activityMs(row: SessionPayload): number {
+export function activityMs(row: SessionPayload): number {
   return Date.parse(row.activity?.last_activity_at ?? row.updated_at);
+}
+
+/** A failed or waiting session is not finished. */
+export function isFinishedSession(row: SessionPayload): boolean {
+  return row.board_column === "done";
 }
 
 /** Adds the leaders of the sessions, because the row of a leader sums up its family. */
@@ -84,59 +97,121 @@ function withLeaders(
   return wanted;
 }
 
-/**
- * Reads only the sessions that changed. A session that the filters do not match now gives null.
- * The answer is undefined when these reads cannot tell what the view must show.
- */
-async function readChangedRows(
+interface ChangedRowsRead {
+  hidesAutomation: boolean;
+  /** Requests that this read can send. The rest of the changes waits for the next read. */
+  requestLimit: number;
+  readPage: ReadPage;
+}
+
+interface ChangedRows {
+  /** A session that the filters do not match now has null. */
+  rows: ReadonlyMap<string, SessionPayload | null>;
+  /** The changes that this read had no request for. */
+  unread?: CatalogChanges;
+}
+
+/** True when the rows that stay cannot tell what the view must show. */
+function needsWholeRead(
   known: SessionCatalogAllPages,
-  changedIds: ReadonlySet<string>,
-  hidesAutomation: boolean,
-  readPage: ReadPage
+  shown: ReadonlySet<string>,
+  rows: ReadonlyMap<string, SessionPayload | null>
+): boolean {
+  for (const [id, row] of rows) {
+    if (row === null) {
+      // The children of a session that goes can go with it.
+      if (known.sessions.some(child => sessionListParentId(child) === id)) return true;
+      // One of the finished sessions that are only a number can be the one that goes.
+      if (!shown.has(id) && known.finishedBeyondLimit > 0) return true;
+    } else if (!shown.has(id) && Date.parse(row.created_at) <= known.newestStartMs) {
+      // An older session that comes back can bring its children.
+      return true;
+    }
+  }
+  if (known.finishedBeyondLimit === 0) return false;
+  // A finished session that is only a number must take the place of the one that goes.
+  const finished = withChangedRows(known, rows).sessions.filter(isFinishedSession);
+  return finished.length < FINISHED_SESSION_LIMIT;
+}
+
+/** Reads each session with its own request. Undefined when an answer is not sure. */
+async function readSingleRows(
+  wanted: readonly (readonly [string, number])[],
+  shown: ReadonlySet<string>,
+  { hidesAutomation, readPage }: ChangedRowsRead
 ): Promise<ReadonlyMap<string, SessionPayload | null> | undefined> {
-  const sessionIds = withLeaders(known.sessions, changedIds);
-  const shown = new Set(known.sessions.map(({ id }) => id));
-  const isOneShown = sessionIds.size === 1 && [...sessionIds].every(id => shown.has(id));
-  const newest = isOneShown ? undefined : await readPage(NEWEST_SESSIONS);
-  const newestRows = new Map(newest?.sessions.map(row => [row.id, row]));
-  const others = [...sessionIds].filter(id => !newestRows.has(id));
-  if (others.length > SINGLE_READ_LIMIT) return undefined;
-  const singles = await Promise.all(
-    others.map(async id => {
+  const answers = await Promise.all(
+    wanted.map(async ([id, newestPageEndMs]) => {
       // The search also finds the ID of a session.
-      const { sessions } = await readPage({ q: id, skip_total: true });
-      return [id, sessions.find(row => row.id === id) ?? null] as const;
+      const { sessions, page } = await readPage({ q: id, skip_total: true });
+      const row = sessions.find(session => session.id === id) ?? null;
+      return { id, newestPageEndMs, row, hasMore: page.has_more };
     })
   );
-
-  const changed = new Map<string, SessionPayload | null>();
-  for (const id of sessionIds) {
-    const row = newestRows.get(id);
-    if (row) changed.set(id, row);
-  }
-  const oldest = newest?.sessions.at(-1);
-  for (const [id, row] of singles) {
+  const rows = new Map<string, SessionPayload | null>();
+  for (const { id, newestPageEndMs, row, hasMore } of answers) {
+    // Titles can contain the ID too. The session can be on a later page, so it is not gone.
+    if (!row && hasMore) return undefined;
     if (row && !shown.has(id) && hidesAutomation) {
       // A search also finds the automation runs that the filters hide. The page of the newest
       // sessions does not have them.
-      const isInPageRange =
-        !newest?.page.has_more || !oldest || activityMs(row) >= activityMs(oldest);
-      if (isInPageRange) continue;
+      if (activityMs(row) >= newestPageEndMs) continue;
       return undefined;
     }
-    changed.set(id, row);
+    rows.set(id, row);
   }
+  return rows;
+}
 
-  for (const [id, row] of changed) {
-    if (row === null) {
-      // The children of a session that goes can go with it.
-      if (known.sessions.some(child => sessionListParentId(child) === id)) return undefined;
-    } else if (!shown.has(id) && Date.parse(row.created_at) <= known.newestStartMs) {
-      // An older session that comes back can bring its children.
-      return undefined;
-    }
+/**
+ * Reads only the sessions that changed. The answer is undefined when these reads cannot tell what
+ * the view must show.
+ */
+async function readChangedRows(
+  known: SessionCatalogAllPages,
+  changes: CatalogChanges,
+  read: ChangedRowsRead
+): Promise<ChangedRows | undefined> {
+  const shown = new Set(known.sessions.map(({ id }) => id));
+  const rows = new Map<string, SessionPayload | null>();
+  const older = new Map(changes.older);
+  let named = withLeaders(known.sessions, changes.sessionIds);
+  const [first] = named;
+  if (first !== undefined && named.size === 1 && shown.has(first)) {
+    // One session that the view shows does not need the page of the newest sessions.
+    older.set(first, 0);
+    named = new Set();
   }
-  return changed;
+  let requests = read.requestLimit;
+  const isOlderTurn = older.size > 0 && changes.olderFirst === true && requests === 1;
+  const readsNewest = named.size > 0 && !isOlderTurn;
+  if (readsNewest) {
+    const { sessions, page } = await read.readPage(NEWEST_SESSIONS);
+    requests -= 1;
+    const newest = new Map(sessions.map(row => [row.id, row]));
+    const last = sessions.at(-1);
+    for (const id of new Set([...named, ...older.keys()])) {
+      const row = newest.get(id);
+      if (!row && page.has_more) {
+        older.set(id, last ? activityMs(last) : 0);
+        continue;
+      }
+      older.delete(id);
+      // A page without a next one has every session, so an absent session does not match now.
+      if (row || shown.has(id)) rows.set(id, row ?? null);
+    }
+    named = new Set();
+  }
+  if (older.size > SINGLE_READ_LIMIT) return undefined;
+
+  const wanted = [...older].slice(0, requests);
+  const singles = await readSingleRows(wanted, shown, read);
+  if (!singles) return undefined;
+  for (const [id] of wanted) older.delete(id);
+  for (const [id, row] of singles) rows.set(id, row);
+  if (needsWholeRead(known, shown, rows)) return undefined;
+  if (named.size === 0 && older.size === 0) return { rows };
+  return { rows, unread: { whole: false, sessionIds: named, older, olderFirst: readsNewest } };
 }
 
 function withChangedRows(
@@ -157,8 +232,9 @@ function withChangedRows(
  * Every session that is not finished, that needs the owner or that failed, without a limit, and
  * the finished sessions with the newest activity up to `FINISHED_SESSION_LIMIT`. A page that fails
  * makes the query an error, and the query keeps the rows that it has. After events that name their
- * sessions, a read asks only for these sessions. `filters` must not have a board column, a sort or
- * a limit.
+ * sessions, a read asks only for these sessions. While the stream of a linked computer wakes this
+ * query, such a read sends one request, and the stream wakes the query again for the rest.
+ * `filters` must not have a board column, a sort or a limit.
  */
 export function sessionCatalogAllPagesOptions(
   filters: SessionListFilters = {},
@@ -166,6 +242,8 @@ export function sessionCatalogAllPagesOptions(
 ) {
   const normalized = normalizeSessionListFilters({ ...filters, limit: PAGE_ROWS });
   const remote = isRemoteComputerId(computerId);
+  // The read of one session uses the search, and a label filter needs the revision of its catalog.
+  const readsOnlyWhole = isLabeledCatalogQuery(normalized) || Boolean(normalized.q);
   const queryKey = [
     ...sessionKeys.forComputer(computerId).catalogPage(normalized),
     SESSION_CATALOG_ALL_PAGES,
@@ -218,13 +296,19 @@ export function sessionCatalogAllPagesOptions(
 
       let readsWhole = true;
       try {
-        if (known && changes && !changes.whole && !isLabeledCatalogQuery(normalized)) {
+        if (known && changes && !changes.whole && !readsOnlyWhole) {
           readsWhole = false;
-          const { sessionIds } = changes;
-          const hidesAutomation = normalized.exclude_automation === true;
-          const changed = await readChangedRows(known, sessionIds, hidesAutomation, readPage);
+          const { sources } = remoteCatalogLiveStore.getSnapshot().context;
+          const changed = await readChangedRows(known, changes, {
+            hidesAutomation: normalized.exclude_automation === true,
+            requestLimit: remote && isRemoteCatalogLive(sources, computerId) ? 1 : Infinity,
+            readPage,
+          });
           signal.throwIfAborted();
-          if (changed) return withChangedRows(client.getQueryData(queryKey) ?? known, changed);
+          if (changed) {
+            if (query && changed.unread) recordCatalogChanges(query, changed.unread);
+            return withChangedRows(client.getQueryData(queryKey) ?? known, changed.rows);
+          }
           readsWhole = true;
         }
         await readPart(OPEN_SESSIONS, open, Infinity);
@@ -240,7 +324,7 @@ export function sessionCatalogAllPagesOptions(
         };
       } catch (error) {
         const sessionIds = changes?.sessionIds ?? new Set<string>();
-        if (query) recordCatalogChanges(query, { whole: readsWhole, sessionIds });
+        if (query) recordCatalogChanges(query, { ...changes, whole: readsWhole, sessionIds });
         showPart();
         throw error;
       }

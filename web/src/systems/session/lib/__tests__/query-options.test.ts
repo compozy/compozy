@@ -68,6 +68,7 @@ import {
 import { invalidateSessionAttention } from "../session-seen-invalidation";
 import { dashboardKeys } from "@/systems/dashboard";
 import { notificationKeys } from "@/systems/notifications";
+import { limitFinishedSessions } from "../all-computers-catalog";
 import { sessionKeys } from "../query-keys";
 import { sessionCatalogAllPagesOptions } from "../session-catalog-all-pages";
 import { recordCatalogChanges } from "../session-catalog-changes";
@@ -980,24 +981,33 @@ describe("sessionCatalogAllPagesOptions", () => {
   // Invariant: after events that name their sessions, a read costs as much as the change, and it
   // gives the same rows as a whole read.
   describe("after events that name their sessions", () => {
-    const options = sessionCatalogAllPagesOptions({ exclude_automation: true });
+    const wholeOptions = sessionCatalogAllPagesOptions({ exclude_automation: true });
     const minute = (count: number) => new Date(Date.UTC(2026, 11, 28, 12, count)).toISOString();
-    const row = (id: string, startedMinute: number, name = id): SessionPayload => ({
+    const row = (
+      id: string,
+      startedMinute: number,
+      name = id,
+      column: SessionPayload["board_column"] = "working"
+    ): SessionPayload => ({
       ...primarySessionFixture,
       id,
       name,
+      board_column: column,
       lineage: null,
       activity: null,
       created_at: minute(startedMinute),
       updated_at: minute(startedMinute),
     });
 
-    /** A daemon whose sessions change between two reads. All of them are open. */
+    /** A daemon whose sessions change between two reads. The cursor is the index of a row. */
     function serve(first: SessionPayload[]) {
       const daemon = {
         rows: first,
         /** The filter hides this run, but a search finds it. */
         automation: undefined as SessionPayload | undefined,
+        /** The ID that so many titles contain that its session is not on the first page. */
+        crowded: undefined as string | undefined,
+        pageRows: PAGE_ROWS,
         isBusy: false,
         requests: [] as URLSearchParams[],
       };
@@ -1008,18 +1018,48 @@ describe("sessionCatalogAllPagesOptions", () => {
           const query = new URL(url, "http://localhost").searchParams;
           daemon.requests.push(query);
           if (daemon.isBusy) return Response.json({ error: "busy" }, { status: 503 });
-          const search = query.get("q");
-          const all = daemon.automation ? [...daemon.rows, daemon.automation] : daemon.rows;
-          const found = search ? all.filter(({ id }) => id === search) : daemon.rows;
-          const sessions = isDone(query) ? [] : found;
+          const found = matching(daemon, query);
+          const start = Number(query.get("cursor") ?? 0);
+          const end = start + daemon.pageRows;
+          const hasMore = end < found.length;
           return Response.json({
-            sessions,
+            sessions: found.slice(start, end),
             ancestors: [],
-            page: { limit: PAGE_ROWS, has_more: false, total: sessions.length },
+            page: {
+              limit: daemon.pageRows,
+              has_more: hasMore,
+              ...(hasMore ? { next_cursor: String(end) } : {}),
+              total: found.length,
+            },
           });
         })
       );
       return daemon;
+    }
+
+    function matching(
+      daemon: Pick<ReturnType<typeof serve>, "rows" | "automation" | "crowded">,
+      query: URLSearchParams
+    ): SessionPayload[] {
+      const search = query.get("q");
+      if (search && search === daemon.crowded) {
+        const titles = Array.from({ length: PAGE_ROWS + 1 }, (_, at) => row(`title-${at}`, at));
+        return [...titles, ...daemon.rows.filter(({ id }) => id === search)];
+      }
+      if (search && query.get("search_fields") === "title_agent") {
+        return daemon.rows.filter(({ name }) => name?.includes(search));
+      }
+      if (search) {
+        const all = daemon.automation ? [...daemon.rows, daemon.automation] : daemon.rows;
+        return all.filter(({ id }) => id === search);
+      }
+      const columns = query.getAll("board_column");
+      const rows = daemon.rows.filter(
+        ({ board_column }) => columns.length === 0 || columns.includes(board_column)
+      );
+      return query.get("sort") === "last_activity"
+        ? rows.sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+        : rows;
     }
 
     const kindOf = (query: URLSearchParams) =>
@@ -1029,7 +1069,8 @@ describe("sessionCatalogAllPagesOptions", () => {
     async function readTwice(
       first: SessionPayload[],
       change: (daemon: ReturnType<typeof serve>) => void,
-      changes?: { whole?: boolean; sessionIds: string[] }
+      changes?: { whole?: boolean; sessionIds: string[] },
+      options = wholeOptions
     ) {
       const daemon = serve(first);
       const client = new QueryClient();
@@ -1046,7 +1087,11 @@ describe("sessionCatalogAllPagesOptions", () => {
         const sessions = client.getQueryData(options.queryKey)?.sessions ?? [];
         return { names: sessions.map(({ name }) => name), reads: daemon.requests.map(kindOf) };
       };
-      return { daemon, readAgain, ...(await readAgain()) };
+      const shown = () => {
+        const data = client.getQueryData(options.queryKey);
+        return limitFinishedSessions(data?.sessions ?? [], [{ data, isError: false }]);
+      };
+      return { daemon, readAgain, shown, ...(await readAgain()) };
     }
 
     it("Should read one session that the view shows, and keep the others", async () => {
@@ -1071,7 +1116,136 @@ describe("sessionCatalogAllPagesOptions", () => {
         { sessionIds: ["b", "c", "run"] }
       );
       expect(names).toEqual(["a", "c"]);
-      expect(reads).toEqual(["newest", "b", "run"]);
+      // A page without a next one has every session, so no session needs its own read.
+      expect(reads).toEqual(["newest"]);
+    });
+
+    // Invariant: only a sure answer removes a session. Titles can contain the ID of a session.
+    it.each([
+      { name: "that changed alone", sessionIds: ["a"], pageRows: PAGE_ROWS },
+      { name: "that is not on the newest page", sessionIds: ["a", "b"], pageRows: 1 },
+    ])(
+      "Should keep a session $name when its search has more pages",
+      async ({ sessionIds, pageRows }) => {
+        const { names } = await readTwice(
+          [row("a", 1), row("b", 2)],
+          daemon => {
+            daemon.rows = [row("a", 1, "a renamed"), row("b", 2)];
+            daemon.crowded = "a";
+            daemon.pageRows = pageRows;
+          },
+          { sessionIds }
+        );
+        expect(names).toEqual(["a renamed", "b"]);
+      }
+    );
+
+    it("Should read only the changed sessions that the newest page does not have", async () => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2), row("c", 3)],
+        daemon => {
+          daemon.rows = [row("a", 1, "a renamed"), row("c", 3, "c renamed")];
+          daemon.pageRows = 1;
+        },
+        { sessionIds: ["a", "b", "c"] }
+      );
+      expect(names).toEqual(["a renamed", "c renamed"]);
+      expect(reads).toEqual(["newest", "a", "b"]);
+    });
+
+    it("Should remove a session that the search of the window does not match now", async () => {
+      const { names } = await readTwice(
+        [row("a", 1, "fix a"), row("b", 2, "fix b")],
+        daemon => {
+          daemon.rows = [row("a", 1, "other"), row("b", 2, "fix b")];
+        },
+        { sessionIds: ["a"] },
+        sessionCatalogAllPagesOptions({ q: "fix", search_fields: "title_agent" })
+      );
+      expect(names).toEqual(["fix b"]);
+    });
+
+    it("Should apply one limit to all reads of a computer and never to an open session", () => {
+      const readOf = (profile: string, offset: number) => {
+        const finished = Array.from({ length: 1_500 }, (_, at) =>
+          row(`${profile}-${at}`, at * 2 + offset, `${profile}-${at}`, "done")
+        );
+        const failed = row(`${profile}-failed`, 0, "failed", "needs_you");
+        return { sessions: [failed, ...finished], finishedBeyondLimit: 20 };
+      };
+      const reads = [readOf("home", 0), readOf("work", 1)];
+      const { sessions, finishedBeyondLimit } = limitFinishedSessions(
+        reads.flatMap(read => read.sessions),
+        reads.map(read => ({
+          data: { ...read, newestStartMs: 0, page: { limit: PAGE_ROWS, has_more: false } },
+          isError: false,
+        }))
+      );
+      const ids = new Set(sessions.map(({ id }) => id));
+      expect(ids.size).toBe(2_002);
+      expect(finishedBeyondLimit).toBe(1_040);
+      // The limit keeps the newest activity of both reads.
+      const kept = ["home-failed", "work-failed", "home-500", "work-500"];
+      expect(kept.filter(id => !ids.has(id))).toEqual([]);
+      expect(ids.has("home-499") || ids.has("work-499")).toBe(false);
+    });
+
+    // Invariant: a view shows the 2,000 newest finished sessions and the right number of the rest.
+    describe("with 2,001 finished sessions", () => {
+      const finished = Array.from({ length: 2_001 }, (_, at) =>
+        row(`done-${at}`, at, `done-${at}`, "done")
+      );
+      const open = row("open", 3_000);
+
+      it.each([
+        {
+          name: "a shown one goes",
+          rows: [...finished.slice(0, -1), open],
+          changed: "done-2000",
+          has: ["done-0", "open"],
+          hasNot: ["done-2000"],
+          beyond: 0,
+        },
+        {
+          name: "one that is only a number goes",
+          rows: [...finished.slice(1), open],
+          changed: "done-0",
+          has: ["done-1", "open"],
+          hasNot: ["done-0"],
+          beyond: 0,
+        },
+        {
+          name: "an open one finishes",
+          rows: [...finished, row("open", 3_000, "open", "done")],
+          changed: "open",
+          has: ["done-2", "open"],
+          hasNot: ["done-0", "done-1"],
+          beyond: 2,
+        },
+        {
+          name: "a finished one opens again",
+          rows: [...finished.slice(0, -1), row("done-2000", 2_000, "done-2000", "working"), open],
+          changed: "done-2000",
+          has: ["done-0", "done-2000", "open"],
+          hasNot: [],
+          beyond: 0,
+        },
+      ])("Should keep the limit and its count when $name", async scenario => {
+        const { shown } = await readTwice(
+          [...finished, open],
+          daemon => {
+            daemon.rows = scenario.rows;
+          },
+          { sessionIds: [scenario.changed] }
+        );
+        const { sessions, finishedBeyondLimit } = shown();
+        const ids = new Set(sessions.map(({ id }) => id));
+        const done = sessions.filter(({ board_column }) => board_column === "done");
+        expect(done).toHaveLength(2_000);
+        expect(scenario.has.filter(id => !ids.has(id))).toEqual([]);
+        expect(scenario.hasNot.filter(id => ids.has(id))).toEqual([]);
+        expect(finishedBeyondLimit).toBe(scenario.beyond);
+      });
     });
 
     it.each([

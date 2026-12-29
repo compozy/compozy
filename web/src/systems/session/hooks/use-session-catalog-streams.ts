@@ -1,4 +1,4 @@
-import { isRemoteComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useStore, useSelector } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
@@ -421,7 +421,14 @@ export function useSessionCatalogStreams({
  * The stream of a linked computer carries every profile of that computer.
  */
 export function useSessionCatalogStreamLive(ownerProfile: string | undefined): boolean {
-  const computerId = useCurrentComputerId();
+  return useComputerCatalogStreamLive(ownerProfile, useCurrentComputerId());
+}
+
+/** The same answer for the session of a named computer. */
+export function useComputerCatalogStreamLive(
+  ownerProfile: string | undefined,
+  computerId: ComputerId
+): boolean {
   const params = useProfileReadScopeParams();
   const { data } = useQuery(sessionCatalogStreamStatusOptions(sessionCatalogStreamURL(params)));
   const remoteLive = useSelector(remoteCatalogLiveStore, ({ context }) =>

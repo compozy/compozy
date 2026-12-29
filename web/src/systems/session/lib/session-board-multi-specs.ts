@@ -20,6 +20,7 @@ import {
   type LabelSourcesLookup,
 } from "./session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
+import { computerReadFilters } from "./session-list-filter";
 import { resolveMultiProfileSortContext } from "./session-list-multi-profile-merge";
 import { isLabelConstrainedTogetherRead } from "./session-together-frontier";
 import type { SessionListFilters } from "../types";
@@ -173,7 +174,7 @@ export function boardFiltersForSource(
       emptyRemoteMatch: false,
     };
   }
-  const remoteShared = stripLabelQueryParams(shared);
+  const remoteShared = computerReadFilters(stripLabelQueryParams(shared), false);
   if (shared.include_labels) remoteShared.include_labels = true;
   if (scope?.kind === "project") {
     const matched = source.matchedWorkspaceIds ?? [];

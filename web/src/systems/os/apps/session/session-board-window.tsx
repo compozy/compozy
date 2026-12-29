@@ -6,18 +6,14 @@ import type { ReactNode } from "react";
 import { Button, type TopbarSlotValue } from "@compozy/ui";
 
 import {
-  DEFAULT_SESSION_LIST_FILTERS,
   SESSION_BOARD_SORTS,
   SessionsBoard,
   SessionsBoardSelection,
   SessionFoldAllButton,
-  SessionListFilterButton,
-  SessionListFilterChips,
   SessionViewOptionsMenu,
   SessionWindowViewControls,
   sessionBoardSort,
 } from "@/systems/session";
-import { SessionListModelProvider } from "@/systems/session/components/session-list/session-list-model-provider";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { useDataScope } from "@/systems/workspace";
 
@@ -28,6 +24,7 @@ import { useSessionWindowRuntime } from "./hooks/use-session-window-runtime";
 import { SessionBoardDrawer } from "./session-board-drawer";
 import { useSessionWindowSize } from "./hooks/use-session-window-size";
 import { SessionLifecycleDialogs } from "./session-lifecycle-dialogs";
+import { SessionWindowFilterButton, SessionWindowFilterChips } from "./session-window-filter";
 
 /**
  * The session window in Kanban mode (US-011): the body becomes the board for
@@ -62,6 +59,7 @@ export function SessionBoardWindow({
     profile,
     labelState,
     labelSources,
+    windowFilters,
     board,
     lifecycle,
     actions,
@@ -119,18 +117,11 @@ export function SessionBoardWindow({
     actions: (
       <>
         {labelBoardButtonOrFold(board, sidebar, labelColumnsActive, labelSwimlanesActive)}
-        {boardLabelFilter ? (
-          <SessionListModelProvider>
-            <SessionListFilterButton
-              agents={[]}
-              filters={DEFAULT_SESSION_LIST_FILTERS}
-              labels={boardLabelFilter}
-              onChange={() => undefined}
-              projects={null}
-              testIdPrefix="sessions-board"
-            />
-          </SessionListModelProvider>
-        ) : null}
+        <SessionWindowFilterButton
+          labels={boardLabelFilter}
+          testIdPrefix="sessions-board"
+          window={windowFilters}
+        />
         <SessionViewOptionsMenu
           computerLayout={
             board.hasRemoteComputers && order.computerScope === "all"
@@ -207,20 +198,11 @@ export function SessionBoardWindow({
                   ref={drawer.boardRef}
                   {...drawer.boardPointerHandlers}
                 >
-                  {boardLabelFilter && labelState.hasFilters ? (
-                    <div className="pt-2">
-                      <SessionListModelProvider>
-                        <SessionListFilterChips
-                          agents={[]}
-                          filters={DEFAULT_SESSION_LIST_FILTERS}
-                          labels={boardLabelFilter}
-                          onChange={() => undefined}
-                          projects={null}
-                          testIdPrefix="sessions-board"
-                        />
-                      </SessionListModelProvider>
-                    </div>
-                  ) : null}
+                  <SessionWindowFilterChips
+                    labels={boardLabelFilter}
+                    testIdPrefix="sessions-board"
+                    window={windowFilters}
+                  />
                   <SessionsBoard
                     actions={actions}
                     board={board}

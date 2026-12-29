@@ -45,6 +45,12 @@ export interface FleetComputerRead {
   agentLabelOf?: SessionAgentLabelOf;
 }
 
+/** The values that a filter keeps, or that it leaves out. */
+export interface FleetFilterChoice {
+  match: "is" | "is_not";
+  values: readonly string[];
+}
+
 /**
  * The filters of the sessions window. The daemons already applied them to the rows. Only an agent
  * without a row needs them here.
@@ -55,6 +61,10 @@ export interface FleetFilter {
   search: string;
   /** A label or another filter that only a session can match. */
   sessionsOnly: boolean;
+  /** Workspace IDs of this computer, so another computer does not use it. */
+  projects?: FleetFilterChoice;
+  /** Agent names. */
+  agents?: FleetFilterChoice;
 }
 
 export interface FleetSnapshotInput {

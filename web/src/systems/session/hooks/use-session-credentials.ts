@@ -29,7 +29,7 @@ import {
   type SessionCredentialItem,
   type SessionCredentialState,
 } from "../lib/session-credential-requests";
-import { useSessionCatalogStreamLive } from "./use-session-catalog-streams";
+import { useComputerCatalogStreamLive } from "./use-session-catalog-streams";
 
 export interface SessionCredentialScope {
   computerId: ComputerId;
@@ -72,11 +72,14 @@ export function useSessionCredentials(scope: SessionCredentialScope, enabled: bo
   const queryClient = useQueryClient();
   const supported = useCredentialSupport(computerId, enabled);
   const active = enabled && supported;
+  const isLocal = !isRemoteComputerId(computerId);
   const session = useQuery({
     ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    enabled: active && workspaceId !== "" && !isRemoteComputerId(computerId),
+    enabled: active && workspaceId !== "" && isLocal,
   });
-  const streamCovered = useSessionCatalogStreamLive(session.data?.profile_name);
+  // The stream of a linked computer does not wake these requests, so they keep the short interval.
+  const streamLive = useComputerCatalogStreamLive(session.data?.profile_name, computerId);
+  const streamCovered = isLocal && streamLive;
   const list = useQuery(
     sessionCredentialRequestsOptions(computerId, sessionId, { enabled: active, streamCovered })
   );

@@ -425,6 +425,24 @@ describe("fleet snapshot", () => {
       expect(titles({}, ["ws-other"])).toEqual([match]);
     });
 
+    it("Should apply the Agent filter and the Project filter to agents", () => {
+      const match = titleFor("match");
+      const both = [match, "Triage Lead"];
+      const is = (...values: string[]) => ({ match: "is" as const, values });
+      const isNot = (...values: string[]) => ({ match: "is_not" as const, values });
+      expect(titles({ projects: is(PROJECT.id), agents: is(agent.agent_name) })).toEqual(both);
+      expect(titles({ projects: is("ws-other") })).toEqual([match]);
+      expect(titles({ projects: isNot(PROJECT.id) })).toEqual([match]);
+      expect(titles({ agents: is("another-agent") })).toEqual([match]);
+      expect(titles({ agents: isNot(agent.agent_name) })).toEqual([match]);
+
+      // The Project filter names projects of this computer, so an agent of another one stays.
+      const { sessions } = build([], [studio({ instances: [agent] })], {
+        filter: { ...NO_FILTER, projects: is("ws-other") },
+      });
+      expect(sessions.map(({ title }) => title)).toEqual(["Triage Lead"]);
+    });
+
     it("Should not draw a leader that only the list shows for its children", () => {
       const snapshot = build([
         row("lead", { listContext: true }),

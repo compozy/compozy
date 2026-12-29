@@ -36,6 +36,8 @@ import {
   DEFAULT_SESSION_LABEL_VIEW_STATE,
   sessionLabelViewKey,
 } from "@/systems/session/lib/session-labels-view-state";
+import { DEFAULT_SESSION_LIST_FILTERS } from "@/systems/session/lib/session-list-filter";
+import { sessionWindowSearchStore } from "@/systems/session/lib/session-window-search";
 import type { SessionListGroupBy } from "@/systems/session/lib/session-list-preferences";
 import { sessionStore } from "@/systems/session/stores/session-store";
 import { sessionsBoardViewFixture } from "@/systems/session/mocks/sessions-board-view-fixtures";
@@ -933,6 +935,42 @@ describe("SessionBoardWindow head", () => {
     );
     return within(head.container);
   }
+
+  // The head renders outside the scope of the window, so the body gives it the filters.
+  it("Should show and change the filters and the search of its own window", async () => {
+    const user = userEvent.setup();
+    setRoute(null, false);
+    const filters = { type: { match: "is" as const, values: ["root"] } };
+    sessionSidebarStore.trigger.filtersChanged({
+      scopeId: WINDOW_ID,
+      filters: { ...DEFAULT_SESSION_LIST_FILTERS, ...filters },
+    });
+    sessionWindowSearchStore.trigger.searchChanged({ scopeId: WINDOW_ID, search: "fix" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const windowSlot = createTopbarSlotStore();
+    render(
+      <QueryClientProvider client={client}>
+        <WindowScopeContext value={WINDOW_ID}>
+          <TopbarSlotProvider store={windowSlot}>
+            <SessionBoardWindow session={<FakeSessionView />} windowId={WINDOW_ID} />
+          </TopbarSlotProvider>
+        </WindowScopeContext>
+      </QueryClientProvider>
+    );
+    const head = render(
+      <QueryClientProvider client={client}>{windowSlot.getSnapshot()?.actions}</QueryClientProvider>
+    );
+    expect(within(head.container).getByTestId("sessions-board-filter-trigger")).toHaveTextContent(
+      "1"
+    );
+    const chips = screen.getByTestId("sessions-board-filter-chips");
+    expect(within(chips).getByTestId("sessions-board-filter-search")).toHaveTextContent("fix");
+
+    await user.click(within(chips).getByRole("button", { name: "Clear search" }));
+    expect(screen.queryByTestId("sessions-board-filter-search")).toBeNull();
+    await user.click(screen.getByTestId("sessions-board-filter-clear"));
+    expect(screen.queryByTestId("sessions-board-filter-chips")).toBeNull();
+  });
 
   it("Should show List and Kanban inline at the head's start edge", async () => {
     setRoute(null, false);

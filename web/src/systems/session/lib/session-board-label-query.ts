@@ -24,6 +24,7 @@ import type {
   LabeledHeadAcceptanceTarget,
   LabeledHeadGateDecision,
 } from "./session-labeled-head-denial";
+import { computerReadFilters } from "./session-list-filter";
 import type { SessionListSort } from "./session-list-preferences";
 import type { TogetherWorkspaceMatchState } from "./session-together-frontier";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
@@ -86,13 +87,13 @@ export function scopeLabelBoardFilters(options: {
   extra?: Partial<SessionListFilters>;
 }): ScopedLabelBoardQuery {
   const { source, scope, matchedWorkspaceIdsByComputer, baseFilters, compiled, extra } = options;
+  const cid = normalizeComputerId(source.computerId);
   const merged: SessionListFilters = {
-    ...baseFilters,
+    ...computerReadFilters(baseFilters, !isRemoteComputerId(cid)),
     ...compiled.params,
     ...(compiled.params.label_sort_group ? { sort: "label" as const } : {}),
     ...extra,
   };
-  const cid = normalizeComputerId(source.computerId);
   if (!isRemoteComputerId(cid)) {
     return {
       filters: sessionCatalogScopedFilters(scope, merged, { profile: source.profileId }),

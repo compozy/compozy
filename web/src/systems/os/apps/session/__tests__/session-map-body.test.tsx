@@ -21,6 +21,7 @@ import type { ComputerFixture } from "@/systems/computers/types";
 import type { FleetAnswerResult, FleetMapProps } from "@/systems/fleet";
 import type { SessionPayload } from "@/systems/session";
 import type { AllComputersSessionCatalog, ComputerSessionCatalog } from "@/systems/session/catalog";
+import { DEFAULT_SESSION_LIST_FILTERS } from "@/systems/session/lib/session-list-filter";
 import { sessionStore } from "@/systems/session/stores/session-store";
 import { primarySessionFixture } from "@/systems/session/testing";
 
@@ -159,12 +160,21 @@ const studio = (overrides: Partial<ComputerFixture> = {}) =>
   });
 
 const retry = vi.fn();
+const isOneOf = (...values: string[]) => ({ match: "is" as const, values });
 
 function catalogOf(
   computers: ComputerSessionCatalog[],
-  sessions: SessionPayload[]
+  sessions: SessionPayload[],
+  windowFilters: Partial<Pick<AllComputersSessionCatalog, "filters" | "search">> = {}
 ): AllComputersSessionCatalog {
-  const part: Partial<AllComputersSessionCatalog> = { computers, sessions, retry };
+  const part: Partial<AllComputersSessionCatalog> = {
+    computers,
+    sessions,
+    retry,
+    filters: DEFAULT_SESSION_LIST_FILTERS,
+    search: "",
+    ...windowFilters,
+  };
   // The body reads only `hasFilters` of the label state. The head owns the label sources.
   return Object.assign(part, {
     labelState: { hasFilters: false },
@@ -308,6 +318,39 @@ describe("SessionMapBody", () => {
     );
     expect(harness.ensureMain).toHaveBeenCalledExactlyOnceWith(agent, STUDIO);
   });
+
+  it.each([
+    { name: "no filter", is: true, windowFilters: {} },
+    { name: "a search for its name", is: true, windowFilters: { search: "tri" } },
+    { name: "another search", is: false, windowFilters: { search: "release" } },
+    { name: "its agent", is: true, filter: { agent: isOneOf("triage") } },
+    { name: "another agent", is: false, filter: { agent: isOneOf("claude") } },
+    { name: "its project", is: true, filter: { project: isOneOf("ws-1") } },
+    { name: "another project", is: false, filter: { project: isOneOf("ws-2") } },
+    { name: "always-on agents only", is: true, filter: { type: isOneOf("always_on") } },
+    { name: "subagents only", is: false, filter: { type: isOneOf("subagent") } },
+    { name: "a model", is: false, filter: { model: isOneOf("openai/*") } },
+  ])(
+    "Should show an agent without a session only when it matches: $name",
+    ({ is, filter, windowFilters }) => {
+      const agent = agentInstanceFixture({
+        id: "ainst-new",
+        agent_name: "triage",
+        label: "Triage",
+        workspace_id: "ws-1",
+        main_session_id: "",
+      });
+      renderMap(
+        catalogOf([place(LOCAL_COMPUTER, { instances: [agent] })], [session("one")], {
+          filters: { ...DEFAULT_SESSION_LIST_FILTERS, ...filter },
+          ...windowFilters,
+        })
+      );
+      expect(screen.queryAllByRole("button", { name: "Triage" })).toHaveLength(is ? 1 : 0);
+      // The daemon already applied the filters to the sessions.
+      expect(screen.getByRole("button", { name: "Work on one" })).toBeVisible();
+    }
+  );
 
   it("Should keep the drawer open while the composer holds text that nobody sent", () => {
     setRoute("one", true);

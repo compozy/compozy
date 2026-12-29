@@ -13,6 +13,7 @@ import {
   computerCatalogState,
   EVERY_SESSION,
   lastKnownSessions,
+  limitFinishedSessions,
   type ComputerCatalogResult,
   type ComputerCatalogState,
 } from "../lib/all-computers-catalog";
@@ -27,7 +28,7 @@ import {
 } from "./use-computer-sessions-sources";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import { useSessionLabelSources, useSessionLabelViewState } from "./use-session-label-sources";
-import { useSessionSidebarState } from "./use-session-sidebar-state";
+import type { SessionWindowFilters } from "./use-session-window-filters";
 import { useSessionWindowOrder } from "./use-session-window-order";
 
 /** What the web knows about the sessions of one computer. */
@@ -78,15 +79,21 @@ function instanceQuery(
 
 /**
  * Every session of every computer that the Sessions window shows, for a view that draws them all.
- * The project, the profile, the labels, the automation runs and the computer of the window filter
+ * The project, the profile, the labels, the Filter, the search and the computer of the window filter
  * the sessions on their daemons. The order, the groups and the pages of the list do not apply.
  */
-export function useAllComputersSessionCatalog({ enabled = true }: { enabled?: boolean } = {}) {
+export function useAllComputersSessionCatalog({
+  windowFilters: { filters, search, params: filterParams },
+  enabled = true,
+}: {
+  windowFilters: Pick<SessionWindowFilters, "filters" | "search" | "params">;
+  enabled?: boolean;
+}) {
   const queryClient = useQueryClient();
   const { dataScope: scope, registeredWorkspaces } = useActiveWorkspace();
   const profile = useProfileReadScope();
   const localProfiles = useProfilePerProfileScope();
-  const { showAutomation } = useSessionSidebarState();
+  const showAutomation = filters.automation;
   const order = useSessionWindowOrder();
   const { scope: requestedScope } = useSessionComputerScope();
   const labelState = useSessionLabelViewState(order.computerScope, profile.key);
@@ -128,7 +135,14 @@ export function useAllComputersSessionCatalog({ enabled = true }: { enabled?: bo
         ]
   ).filter(({ key }) => effectiveScope === "all" || key === effectiveScope);
   const reads = scope
-    ? computerCatalogReads({ sources, scope, lens: profile.params, showAutomation, labels })
+    ? computerCatalogReads({
+        sources,
+        scope,
+        lens: profile.params,
+        showAutomation,
+        filterParams,
+        labels,
+      })
     : [];
   const results = useQueries({
     queries: reads.map(read => ({
@@ -145,16 +159,21 @@ export function useAllComputersSessionCatalog({ enabled = true }: { enabled?: bo
   const sessions: SessionPayload[] = [];
   const catalogs = sources.map((source, index): ComputerSessionCatalog => {
     const own = results.filter((_, at) => reads[at]?.computerId === source.key);
-    if (!answersNow(source)) {
-      const known = reads.filter(({ computerId }) => computerId === source.key);
-      sessions.push(...lastKnownSessions(queryClient, known));
-    } else if (source.read !== "denied") {
-      sessions.push(...own.flatMap(({ data }) => data?.sessions ?? []));
-    }
+    const known = reads.filter(({ computerId }) => computerId === source.key);
+    const shown =
+      source.read === "denied"
+        ? { sessions: [], finishedBeyondLimit: 0 }
+        : limitFinishedSessions(
+            answersNow(source)
+              ? own.flatMap(({ data }) => data?.sessions ?? [])
+              : lastKnownSessions(queryClient, known),
+            own
+          );
+    sessions.push(...shown.sessions);
     return {
       computer: source.computer,
       catalog: scope ? computerCatalogState(source, own, labels?.sources ?? null) : "loading",
-      finishedBeyondLimit: own.reduce((sum, { data }) => sum + (data?.finishedBeyondLimit ?? 0), 0),
+      finishedBeyondLimit: shown.finishedBeyondLimit,
       instances: instances[index] ?? [],
       workspaces: source.workspaces,
       // Agents of the owner have no workspace.
@@ -202,6 +221,8 @@ export function useAllComputersSessionCatalog({ enabled = true }: { enabled?: bo
     computers: [...catalogs, ...turnedOff],
     /** The sessions of all computers. A session of another computer names it in `computerId`. */
     sessions,
+    filters,
+    search,
     labelState,
     labelSources,
     retry,

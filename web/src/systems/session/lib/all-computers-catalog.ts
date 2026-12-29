@@ -8,7 +8,12 @@ import type { DataScope } from "@/systems/workspace";
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { SessionListFilters, SessionPayload } from "../types";
-import type { SessionCatalogAllPages } from "./session-catalog-all-pages";
+import {
+  activityMs,
+  FINISHED_SESSION_LIMIT,
+  isFinishedSession,
+  type SessionCatalogAllPages,
+} from "./session-catalog-all-pages";
 import { SESSION_BOARD_COLUMN_IDS } from "./session-board-contract";
 import { boardFilterSpecsForSource } from "./session-board-multi-specs";
 import type { SessionLabelViewState } from "./session-labels-types";
@@ -43,18 +48,22 @@ export function computerCatalogReads({
   scope,
   lens,
   showAutomation,
+  filterParams,
   labels,
 }: {
   sources: readonly ComputerSessionsSource[];
   scope: DataScope;
   lens: ProfileScopeParams;
   showAutomation: boolean;
+  /** The Filter and the search of the window, as query parameters. */
+  filterParams: SessionListFilters;
   /** Null when no label filter is on. */
   labels: { view: SessionLabelViewState; sources: SessionLabelSourcesModel } | null;
 }): ComputerCatalogRead[] {
   const shared: SessionListFilters = {
     ...sessionListShelfFilters("active", showAutomation),
     ...EVERY_SESSION,
+    ...filterParams,
   };
   // The order and the columns of the board are not filters.
   const view = labels && { ...labels.view, sortGroup: null, groupBy: null, columnGroup: null };
@@ -108,6 +117,33 @@ export function computerCatalogState(
   // No read: the focused project is not on this computer, or its projects did not come yet.
   if (source.read === "failed") return "failed";
   return source.read === "connecting" ? "loading" : "ready";
+}
+
+/**
+ * The sessions that a view shows for one computer. The limit of the finished ones belongs to the
+ * computer, so it applies after all of its reads are together. A read can also grow above the limit
+ * while sessions finish. `rows` come from `results`, or from older reads when it has no link.
+ */
+export function limitFinishedSessions(
+  rows: readonly SessionPayload[],
+  results: readonly ComputerCatalogResult[]
+): { sessions: readonly SessionPayload[]; finishedBeyondLimit: number } {
+  const finished = rows.filter(isFinishedSession);
+  const matching = results.reduce(
+    (sum, { data }) =>
+      data ? sum + data.sessions.filter(isFinishedSession).length + data.finishedBeyondLimit : sum,
+    0
+  );
+  const total = Math.max(finished.length, matching);
+  if (finished.length <= FINISHED_SESSION_LIMIT) {
+    return { sessions: rows, finishedBeyondLimit: total - finished.length };
+  }
+  const newestFirst = [...finished].sort((left, right) => activityMs(right) - activityMs(left));
+  const dropped = new Set(newestFirst.slice(FINISHED_SESSION_LIMIT));
+  return {
+    sessions: rows.filter(row => !dropped.has(row)),
+    finishedBeyondLimit: total - FINISHED_SESSION_LIMIT,
+  };
 }
 
 /** The last known sessions of a computer without a link, from every view that read them. */

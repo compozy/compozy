@@ -7,20 +7,15 @@ import { Button, useTopbarSlot } from "@compozy/ui";
 
 import { useDeferredComponent } from "@/hooks/use-deferred-component";
 import { deferComponent } from "@/lib/defer-component";
-import {
-  DEFAULT_SESSION_LIST_FILTERS,
-  SessionListFilterButton,
-  SessionListFilterChips,
-  SessionWindowViewControls,
-} from "@/systems/session";
+import { SessionWindowViewControls } from "@/systems/session";
 import type { AllComputersSessionCatalog } from "@/systems/session/catalog";
-import { SessionListModelProvider } from "@/systems/session/components/session-list/session-list-model-provider";
 
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
 import { useSessionMapWindow } from "./hooks/use-session-map-window";
 import { useSessionWindowSize } from "./hooks/use-session-window-size";
 import type { SessionMapBodyProps } from "./session-map-body";
 import { SessionMapSkeleton } from "./session-map-skeleton";
+import { SessionWindowFilterButton, SessionWindowFilterChips } from "./session-window-filter";
 
 /** Under this width the head keeps only the icons. The window buttons need the rest. */
 const ICONS_ONLY_PX = 560;
@@ -64,11 +59,11 @@ export function SessionMapWindow({ windowId, session }: SessionMapWindowProps) {
     crumb: m.shell_apps_sessions({}, { locale }),
     actions: (
       <>
-        {labels ? (
-          <SessionListModelProvider>
-            <SessionListFilterButton {...LABELS_ONLY} labels={labels} />
-          </SessionListModelProvider>
-        ) : null}
+        <SessionWindowFilterButton
+          labels={labels}
+          testIdPrefix="session-map"
+          window={map.windowFilters}
+        />
         <DeferredStylePicker iconOnly={iconsOnly} onChange={map.setStyleId} value={map.styleId} />
         <Button
           aria-label={m.shell_apps_new_session({}, { locale })}
@@ -94,13 +89,11 @@ export function SessionMapWindow({ windowId, session }: SessionMapWindowProps) {
             computerId={map.computerId}
             drawerOpen={map.drawerOpen}
             filters={
-              labels && map.catalog.labelState.hasFilters ? (
-                <div className="pt-2">
-                  <SessionListModelProvider>
-                    <SessionListFilterChips {...LABELS_ONLY} labels={labels} />
-                  </SessionListModelProvider>
-                </div>
-              ) : null
+              <SessionWindowFilterChips
+                labels={labels}
+                testIdPrefix="session-map"
+                window={map.windowFilters}
+              />
             }
             onExpand={() => map.setView("list")}
             onNewSession={map.newSession}
@@ -115,15 +108,6 @@ export function SessionMapWindow({ windowId, session }: SessionMapWindowProps) {
     </OsSessionsDeriveHost>
   );
 }
-
-/** The filter controls of the list, with only the labels in them. The board does the same. */
-const LABELS_ONLY = {
-  agents: [],
-  filters: DEFAULT_SESSION_LIST_FILTERS,
-  onChange: () => undefined,
-  projects: null,
-  testIdPrefix: "session-map",
-};
 
 /** Null when no computer can filter by labels. */
 function labelFilterOf({ labelState, labelSources }: AllComputersSessionCatalog) {

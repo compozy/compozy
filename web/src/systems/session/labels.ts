@@ -1,8 +1,13 @@
 export {
   SessionListFilterButton,
   SessionListFilterChips,
+  type SessionListFilterProps,
 } from "./components/session-list/session-list-filter";
-export { DEFAULT_SESSION_LIST_FILTERS } from "./lib/session-list-filter";
+export { type SessionListFacet } from "./lib/session-list-filter";
+export {
+  useSessionWindowFilters,
+  type SessionWindowFilters,
+} from "./hooks/use-session-window-filters";
 export { SessionsBoardLabelColumns } from "./components/session-board/sessions-board-label-columns";
 export {
   buildBoardLabelColumns,

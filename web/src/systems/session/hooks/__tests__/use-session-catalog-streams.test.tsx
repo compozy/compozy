@@ -20,6 +20,8 @@ import { computerRegistryKeys } from "@/systems/computers/lib/query-keys";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import type { ComputerPayload } from "@/systems/computers/types";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
+import { runtimeIdentityOptions } from "@/systems/status";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -58,6 +60,7 @@ import {
   useSessionCatalogStreams,
   type SessionCatalogEventSource,
 } from "../use-session-catalog-streams";
+import { useSessionCredentials } from "../use-session-credentials";
 import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { sessionCatalogStreamsLogic } from "../session-catalog-streams-store";
 import {
@@ -3048,6 +3051,140 @@ describe("useSessionCatalogStreams for linked computers", () => {
       expect(await searchesAfter(() => stream!.emit("open"))).toEqual([null, null]);
     } finally {
       unsubscribe();
+      vi.unstubAllGlobals();
+      shell.unmount();
+      shell.client.clear();
+    }
+  });
+
+  // Invariant: a linked computer gets at most one catalog request each second, and every named
+  // session is read in the end. These are the requests of the adapter, not the runs of the query.
+  it("Should send one catalog request each second for changes that are not on the newest page", async () => {
+    const shell = await mountShell();
+    const names = new Map(Array.from({ length: 130 }, (_, at) => [`sess_${at}`, `Before ${at}`]));
+    const requests: { at: number; query: URLSearchParams }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const query = new URL(url, "http://localhost").searchParams;
+        requests.push({ at: Date.now(), query });
+        const search = query.get("q");
+        const found = [...names].flatMap(([id, name], at) =>
+          query.get("board_column") === "done" || (search && search !== id)
+            ? []
+            : [
+                {
+                  ...primarySessionFixture,
+                  id,
+                  name,
+                  board_column: "working" as const,
+                  lineage: null,
+                  activity: null,
+                  updated_at: new Date(Date.UTC(2026, 11, 28, 12, at)).toISOString(),
+                },
+              ]
+        );
+        if (query.get("sort") === "last_activity") found.reverse();
+        const start = Number(query.get("cursor") ?? 0);
+        const hasMore = start + 100 < found.length;
+        return Response.json({
+          sessions: found.slice(start, start + 100),
+          ancestors: [],
+          page: {
+            limit: 100,
+            has_more: hasMore,
+            ...(hasMore ? { next_cursor: String(start + 100) } : {}),
+            total: found.length,
+          },
+        });
+      })
+    );
+    const [stream] = shell.streams(COMPUTER_A);
+    const observer = new QueryObserver(shell.client, sessionCatalogAllPagesOptions({}, COMPUTER_A));
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      act(() => stream!.emit("open"));
+      await settle(6_000);
+      expect(observer.getCurrentResult().data?.sessions).toHaveLength(130);
+
+      requests.length = 0;
+      // The newest page has only the last one.
+      const changed = ["sess_0", "sess_1", "sess_2", "sess_3", "sess_129"];
+      for (const id of changed) names.set(id, `After ${id}`);
+      act(() => {
+        for (const id of changed) stream!.emit("session_catalog_changed", upserted(id));
+      });
+      // Another session changes all the time and must not hold the older ones back.
+      for (let second = 0; second < 12; second += 1) {
+        await settle(1_000);
+        act(() => stream!.emit("session_catalog_changed", upserted("sess_129")));
+      }
+      await settle(3_000);
+
+      const shown = observer.getCurrentResult().data?.sessions ?? [];
+      const nameOf = new Map(shown.map(({ id, name }) => [id, name]));
+      expect(changed.map(id => nameOf.get(id))).toEqual(changed.map(id => `After ${id}`));
+      expect(shown).toHaveLength(130);
+      const searches = requests.map(({ query }) => query.get("q"));
+      expect(searches).toEqual(
+        expect.arrayContaining([null, "sess_0", "sess_1", "sess_2", "sess_3"])
+      );
+      expect(requests.some(({ query }) => query.has("board_column"))).toBe(false);
+      const gaps = requests.slice(1).map(({ at }, index) => at - requests[index]!.at);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1_000);
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+      shell.unmount();
+      shell.client.clear();
+    }
+  });
+
+  // Invariant: a live stream reduces the poll of a read only when it wakes that read.
+  it("Should read the credential requests of a linked computer each 5 seconds with a live stream", async () => {
+    const shell = await mountShell();
+    const listReads: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost"
+        );
+        if (!url.pathname.endsWith("/api/credentials/requests")) {
+          return Response.json({ error: "not found" }, { status: 404 });
+        }
+        listReads.push(url.pathname);
+        return Response.json({ requests: [], recent: [], next_cursor: "" });
+      })
+    );
+    shell.client.setQueryData(runtimeIdentityOptions(true, COMPUTER_A).queryKey, {
+      ...runtimeIdentityFixture,
+      capabilities: ["credentials.v1"],
+    });
+    // The detail of the session names its profile, so its stream can answer for it.
+    shell.client.setQueryData(
+      sessionDetailOptions(WORKSPACE_ID, SESSION_ID, COMPUTER_A).queryKey,
+      sessionWithState("active")
+    );
+    act(() => shell.streams(COMPUTER_A)[0]!.emit("open"));
+    await settle(1_000);
+    const credentials = renderHook(
+      () =>
+        useSessionCredentials(
+          { computerId: COMPUTER_A, workspaceId: WORKSPACE_ID, sessionId: SESSION_ID },
+          true
+        ),
+      { wrapper: wrapper(shell.client) }
+    );
+    try {
+      await settle(1);
+      expect(listReads).toEqual([`/c/${COMPUTER_A}/api/credentials/requests`]);
+      await settle(15_100);
+      expect(listReads).toHaveLength(4);
+    } finally {
+      credentials.unmount();
       vi.unstubAllGlobals();
       shell.unmount();
       shell.client.clear();

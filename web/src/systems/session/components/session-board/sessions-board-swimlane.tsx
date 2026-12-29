@@ -250,9 +250,12 @@ function SessionsBoardLaneToggle({
           )}
           <SessionListGroupIdentity group={lane.group} />
           {lane.collapsed ? <SessionListGroupSignal group={lane.group} /> : null}
-          <span className={SESSIONS_BOARD_LANE_COUNT} data-testid={`${testId}-count`}>
-            {lane.group.total}
-          </span>
+          {/* The daemon counts without the search. */}
+          {lane.filters.q ? null : (
+            <span className={SESSIONS_BOARD_LANE_COUNT} data-testid={`${testId}-count`}>
+              {lane.group.total}
+            </span>
+          )}
           {waiting > 0 ? (
             <span
               className="flex items-center gap-1.5 text-small-body text-muted-foreground"
