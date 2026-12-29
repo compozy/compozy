@@ -34,6 +34,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
@@ -41,8 +42,10 @@ import (
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/operations"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
@@ -53,6 +56,7 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/searchdb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/telemetry"
@@ -10827,4 +10831,133 @@ func TestSessionTranscriptToolDetails(t *testing.T) {
 			refused(second, http.StatusNotFound, "tool_call_not_found")
 		})
 	}
+}
+
+type doctorInstanceStore struct {
+	agentinstance.InstanceStore
+	followups.Store
+	owner   agentinstance.Instance
+	healthy bool
+}
+
+func (s *doctorInstanceStore) List(_ context.Context, q agentinstance.ListQuery) ([]agentinstance.Instance, error) {
+	if !q.AllProfiles || !q.AllWorkspaces || q.IncludeArchived || q.Limit != 100 {
+		return nil, errors.New("unexpected inventory scope")
+	}
+	if q.AfterID == "" {
+		skipped := make([]agentinstance.Instance, q.Limit)
+		for i := range skipped {
+			skipped[i] = agentinstance.Instance{ID: fmt.Sprintf("archived-%03d", i), ArchivedAt: new(time.Now())}
+		}
+		return skipped, nil
+	}
+	if q.AfterID != "archived-099" {
+		return nil, errors.New("unexpected inventory cursor")
+	}
+	return []agentinstance.Instance{s.owner}, nil
+}
+
+func (s *doctorInstanceStore) ListFollowUps(_ context.Context, f followups.Filter) ([]followups.Item, error) {
+	if f.InstanceID != s.owner.ID {
+		return nil, errors.New("unexpected follow-up owner")
+	}
+	rows := []followups.Item{
+		{InstanceID: s.owner.ID, State: "done", LastCheckError: "private history"},
+		{InstanceID: "another", State: "open", LastCheckError: "private source"},
+	}
+	if !s.healthy {
+		rows = append(rows, followups.Item{InstanceID: s.owner.ID, State: "open", LastCheckError: "private source"})
+	}
+	return rows, nil
+}
+
+type doctorOperationStore struct {
+	core.OperationStore
+	instances *doctorInstanceStore
+}
+
+func (s doctorOperationStore) List(_ context.Context, id string, state operations.State) ([]operations.Operation, error) {
+	if id != s.instances.owner.ID || state != operations.Uncertain {
+		return nil, errors.New("unexpected operation scope")
+	}
+	rows := []operations.Operation{
+		{InstanceID: id, State: operations.Confirmed},
+		{InstanceID: "another", State: operations.Uncertain},
+	}
+	if !s.instances.healthy {
+		rows = append(rows, operations.Operation{InstanceID: id, State: operations.Uncertain, Target: "private target"})
+	}
+	return rows, nil
+}
+
+func TestDoctorAlwaysOn(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report live scoped warnings without exposing records or repairing the index", func(t *testing.T) {
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, okStatusObserver(), testutil.StubWorkspaceService{})
+		stores := &doctorInstanceStore{owner: agentinstance.Instance{ID: "live", ProfileID: "profile", WorkspaceID: "work", AgentName: "coder"}}
+		key := agentmemory.Key{ProfileID: "profile", Origin: "workspace-work", Agent: "coder"}
+		memory := agentmemory.NewStore(t.TempDir())
+		if _, err := memory.Add(key, time.Now(), "Global", "private note", ""); err != nil {
+			t.Fatal(err)
+		}
+		index, err := searchdb.Open(t.Context(), filepath.Join(t.TempDir(), "search.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := index.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		memory.BindIndex(func() *searchdb.Store { return index })
+		fixture.Handlers.AgentMemory = memory
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+			Store: stores, Operations: doctorOperationStore{instances: stores}, FollowUps: followups.NewService(stores),
+			Diagnostics: core.InstanceDiagnostics{
+				ReviewerReady: func(context.Context, agentinstance.Instance) bool { return stores.healthy },
+				MemoryKey:     func(context.Context, agentinstance.Instance) (agentmemory.Key, error) { return key, nil },
+			},
+		}
+		probes := []string{"runtime.action_review", "runtime.uncertain_operations", "runtime.follow_up_sources", "runtime.memory_index"}
+		report := func(shell bool) contract.DoctorPayload {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, "/doctor?only="+strings.Join(probes, ",")+"&quiet=true", nil)
+			if shell {
+				req.Header.Set(agentidentity.HeaderShellSession, "caller")
+			}
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "private") {
+				t.Fatalf("doctor response = %d %s", res.Code, res.Body.String())
+			}
+			var payload contract.DoctorPayload
+			decodeJSON(t, res.Body.Bytes(), &payload)
+			return payload
+		}
+		if got := report(true); len(got.Items) != 0 {
+			t.Fatalf("scoped caller saw other instances: %+v", got)
+		}
+		got := report(false)
+		if got.Status != contract.SeverityWarn || len(got.Items) != len(probes) {
+			t.Fatalf("diagnostics = %+v", got)
+		}
+		for _, probe := range probes {
+			if !slices.ContainsFunc(got.Items, func(item contract.DiagnosticItem) bool {
+				return item.ID == probe+".live" && item.Severity == contract.SeverityWarn && item.Evidence["instance_id"] == "live" &&
+					item.Evidence["profile_id"] == "profile" && item.Evidence["workspace_id"] == "work" && fmt.Sprint(item.Evidence["count"]) == "1"
+			}) {
+				t.Fatalf("missing %s in %+v", probe, got)
+			}
+		}
+		if memory.SearchReady(t.Context(), key) {
+			t.Fatal("doctor rebuilt the memory index")
+		}
+		if _, err := memory.Search(key, "private"); err != nil {
+			t.Fatal(err)
+		}
+		stores.healthy = true
+		if got := report(false); len(got.Items) != 0 {
+			t.Fatalf("warnings after recovery = %+v", got)
+		}
+	})
 }

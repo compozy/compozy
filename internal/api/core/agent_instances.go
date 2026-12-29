@@ -22,6 +22,7 @@ import (
 )
 
 type AgentInstanceAPI struct {
+	Diagnostics           InstanceDiagnostics
 	Operations            OperationStore
 	RoutineModel          func(context.Context, agentinstance.Instance) *contract.RoutineModel
 	FollowUps             *followups.Service

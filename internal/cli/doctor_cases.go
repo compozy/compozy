@@ -30,6 +30,14 @@ func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
 	if strings.HasPrefix(item.ID, "runtime.credentials.") {
 		return item.Title, humanLabel(item.Message)
 	}
+	if strings.HasPrefix(item.ID, "runtime.action_review.") || strings.HasPrefix(item.ID, "runtime.uncertain_operations.") ||
+		strings.HasPrefix(item.ID, "runtime.follow_up_sources.") || strings.HasPrefix(item.ID, "runtime.memory_index.") {
+		title = humanLabel(item.Title)
+		if id, ok := item.Evidence["instance_id"].(string); ok && id != "" {
+			title += " (" + id + ")"
+		}
+		return title, humanLabel(item.Message)
+	}
 	if item.ID == "runtime.checkpoints" {
 		return humanLabel(item.Title), humanLabel(item.Message)
 	}

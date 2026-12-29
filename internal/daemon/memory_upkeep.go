@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/followups"
@@ -60,6 +61,20 @@ type memoryUpkeep struct {
 	wake     chan struct{}
 }
 
+func instanceMemoryKey(
+	ctx context.Context, state *bootState, definitions instanceDefinitions, instance agentinstance.Instance,
+) (agentmemory.Key, error) {
+	workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
+	if err != nil {
+		return agentmemory.Key{}, err
+	}
+	agent, err := definitions.agents.ResolveAgent(instance.AgentName, &workspace)
+	if err != nil {
+		return agentmemory.Key{}, err
+	}
+	return agentMemoryKey(state.agentCatalog, instance.ProfileID, agent, &workspace)
+}
+
 func startMemoryUpkeep(
 	ctx context.Context, state *bootState, cleanup *bootCleanup,
 	env *instanceCheckEnvironment, records *followups.Service,
@@ -88,15 +103,7 @@ func startMemoryUpkeep(
 			if err != nil || !instance.AutoMemoryEnabled || instance.ArchivedAt != nil {
 				return agentmemory.Key{}, false, err
 			}
-			workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
-			if err != nil {
-				return agentmemory.Key{}, false, err
-			}
-			agent, err := definitions.agents.ResolveAgent(instance.AgentName, &workspace)
-			if err != nil {
-				return agentmemory.Key{}, false, err
-			}
-			key, err := agentMemoryKey(state.agentCatalog, instance.ProfileID, agent, &workspace)
+			key, err := instanceMemoryKey(ctx, state, definitions, instance)
 			return key, err == nil, err
 		},
 	}

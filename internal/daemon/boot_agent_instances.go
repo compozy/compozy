@@ -6,8 +6,10 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -47,7 +49,8 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	repo := provider.Instances()
 	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
 	definitions := d.bootInstanceDefinitions(state, manager)
-	state.backgroundModel = newBackgroundRunner(state, definitions, provider)
+	prepare := backgroundModelPreparation(state, definitions, provider)
+	state.backgroundModel = backgroundmodel.New(prepare)
 	admission := instanceServiceAdmission(definitions, repo, manager, state)
 	mainSessions := instanceMainSessions{sessions: manager, attempts: repo, workAdmission: &d.admission}
 	service, err := agentinstance.NewService(
@@ -87,6 +90,23 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	}
 	manager.SetInstancePauseHandler(service.AfterPause)
 	state.agentInstances = &core.AgentInstanceAPI{
+		Diagnostics: core.InstanceDiagnostics{
+			ReviewerReady: func(ctx context.Context, instance agentinstance.Instance) bool {
+				if !state.currentConfig().Roles.ActionReview.Enabled {
+					return false
+				}
+				req := backgroundmodel.Request{Role: backgroundmodel.RoleActionReview, InstanceID: instance.ID}
+				if _, ok := manager.Get(instance.MainSessionID); ok {
+					req.SessionID = instance.MainSessionID
+				}
+				// Resolve the same route as a review. Never execute the call or charge usage.
+				call, err := prepare(ctx, req)
+				return err == nil && call.Choice.Model != ""
+			},
+			MemoryKey: func(ctx context.Context, instance agentinstance.Instance) (agentmemory.Key, error) {
+				return instanceMemoryKey(ctx, state, definitions, instance)
+			},
+		},
 		Operations:            operationStore(state),
 		RoutineModel:          routineModelReader(definitions, state.deps.ModelCatalog),
 		FollowUps:             newFollowUpService(state, repo),
