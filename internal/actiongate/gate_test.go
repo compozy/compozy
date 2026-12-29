@@ -64,12 +64,17 @@ func TestClassification(t *testing.T) {
 		return Call{Argv: append([]string{"chmod", "+x"}, paths...), Cwd: root, Roots: []string{root}}
 	}
 	ordinary := func(command, branch, base string) Call {
-		return Call{Kind: "execute", Command: command, Cwd: root, Repository: func(remote string) (string, string, string) {
-			if remote != "" {
-				return "example.org/team/repo", "", ""
-			}
-			return "", branch, base
-		}}
+		return Call{
+			Kind:    "execute",
+			Command: command,
+			Cwd:     root,
+			Repository: func(remote string) (string, string, string) {
+				if remote != "" {
+					return "example.org/team/repo", "", ""
+				}
+				return "", branch, base
+			},
+		}
 	}
 	for _, tc := range []struct {
 		name     string
