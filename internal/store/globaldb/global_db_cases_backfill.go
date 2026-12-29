@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -31,7 +32,7 @@ func (r *CaseRepo) Maintain(ctx context.Context, limit int) error {
 	}
 	position, err := loadCaseBackfillPosition(ctx, r.readQueries)
 	if err != nil {
-		return err
+		return fmt.Errorf("load case backfill position: %w", err)
 	}
 	backfill := caseBackfill{repo: r, position: position, limit: limit, now: r.now()}
 	if err := backfill.step(ctx); err != nil && !errors.Is(err, errCaseRecoveryPositionMoved) {
@@ -173,7 +174,7 @@ func (b *caseBackfill) reports(ctx context.Context) error {
 		AfterID: b.position.After, CreatedAt: cutoff, BatchLimit: int64(b.limit),
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("list reports for case backfill: %w", err)
 	}
 	return backfillCaseRows(
 		ctx,
@@ -199,7 +200,7 @@ func (b *caseBackfill) subagents(ctx context.Context) error {
 		AfterID: b.position.After, BatchLimit: int64(b.limit),
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("list subagents for case backfill: %w", err)
 	}
 	return backfillCaseRows(ctx, b, ids, "messages", caseBackfillID, b.replaySubagent)
 }
@@ -238,7 +239,7 @@ func (b *caseBackfill) messages(ctx context.Context) error {
 		BatchLimit: int64(b.limit),
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("list admissions for case backfill: %w", err)
 	}
 	return backfillCaseRows(
 		ctx,
@@ -265,7 +266,7 @@ func (b *caseBackfill) pullRequests(ctx context.Context) error {
 		AfterID: b.position.After, BatchLimit: int64(b.limit),
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("list pull requests for case backfill: %w", err)
 	}
 	key := func(row sqlcgen.ListCaseBackfillPullRequestsRow) string {
 		return row.WorkspaceID + "\n" + row.RepoKey + "\n" + row.Branch

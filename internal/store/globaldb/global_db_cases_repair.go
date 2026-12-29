@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -61,11 +62,11 @@ func loadCaseRepairCursor(ctx context.Context, q *sqlcgen.Queries) (caseRepairCu
 func (r *CaseRepo) repairCaseBatch(ctx context.Context, limit int, now time.Time) error {
 	cursor, err := loadCaseRepairCursor(ctx, r.readQueries)
 	if err != nil {
-		return err
+		return fmt.Errorf("load case repair cursor: %w", err)
 	}
 	facts, err := listCaseRepairBatch(ctx, r.readQueries, cursor, limit)
 	if err != nil {
-		return err
+		return fmt.Errorf("list facts for case repair: %w", err)
 	}
 	for _, fact := range facts {
 		next := caseRepairCursor{At: fact.At, ID: fact.ID}
