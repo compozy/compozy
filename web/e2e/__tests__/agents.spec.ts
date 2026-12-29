@@ -470,7 +470,9 @@ test.describe("always-on agent vocabulary", () => {
       const view = win.getByRole("group", { name: "View" });
       await view.getByRole("button", { name: "List" }).click();
       await expect(
-        win.locator(`[data-testid$="-session-${instance.main_session_id}"] .avatar-character`)
+        win
+          .getByTestId(`always-on-avatar-cell-${instance.main_session_id}`)
+          .locator(".avatar-character")
       ).toBeVisible();
       await attachPicture(win, testInfo, `session-list-${theme}`);
       await view.getByRole("button", { name: "Map" }).click();
