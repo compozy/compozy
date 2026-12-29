@@ -42,7 +42,18 @@ func clearMonthlyResume(ctx context.Context, q *sqlcgen.Queries, profile, scope 
 	if err != nil || !row.ResumedAt.Valid {
 		return err
 	}
-	row.ResumedAt, row.PausedAt = sql.NullInt64{}, sql.NullInt64{}
+	// A local limit change must preserve the operator's exception to an active global pause.
+	var global sql.NullInt64
+	if scope != agentinstance.GlobalBudgetScope {
+		global, err = outstandingMonthlyPause(ctx, q, profile, agentinstance.GlobalBudgetScope)
+		if err != nil {
+			return err
+		}
+	}
+	if !global.Valid || row.ResumedAt.Int64 < global.Int64 {
+		row.ResumedAt = sql.NullInt64{}
+	}
+	row.PausedAt = sql.NullInt64{}
 	return q.WriteMonthlyBudgetState(ctx, sqlcgen.WriteMonthlyBudgetStateParams(row))
 }
 
@@ -127,7 +138,8 @@ func (r *InstanceRepo) MonthlyBudget(
 // An instance resume during a global pause permits only that instance this month.
 func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope string) error {
 	return r.executeWriteQuery(ctx, "resume monthly budget", func(ctx context.Context, q *sqlcgen.Queries) error {
-		if _, err := monthlyScopeLimits(ctx, q, profile, scope); err != nil {
+		limits, err := monthlyScopeLimits(ctx, q, profile, scope)
+		if err != nil {
 			return err
 		}
 		now := r.now()
@@ -146,6 +158,17 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 		if !pause.Valid && !global.Valid {
 			return nil
 		}
+		// Resume overrides an exhausted limit. If the operator raised the limit
+		// before resuming, the next crossing must pause work again.
+		if row.PausedAt.Valid && limits.Enabled() {
+			decision, err := monthlyDecision(ctx, q, profile, scope, now, limits)
+			if err != nil {
+				return err
+			}
+			if !decision.Exhausted {
+				row.PausedAt = sql.NullInt64{}
+			}
+		}
 		stamp := sql.NullInt64{Valid: true, Int64: now.UnixMicro()}
 		if err := q.ResumeMonthlyPauses(
 			ctx,
@@ -156,6 +179,17 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 		row.ResumedAt = stamp
 		return q.WriteMonthlyBudgetState(ctx, sqlcgen.WriteMonthlyBudgetStateParams(row))
 	})
+}
+
+func monthlyDecision(
+	ctx context.Context, q *sqlcgen.Queries, profile, scope string, at time.Time,
+	limits agentinstance.MonthlyBudgetLimits,
+) (agentinstance.MonthlyBudgetAssessment, error) {
+	used, err := readMonthlyUsage(ctx, q, profile, scope, at)
+	if err != nil {
+		return agentinstance.MonthlyBudgetAssessment{}, err
+	}
+	return agentinstance.EvaluateMonthlyBudget(limits, used)
 }
 
 // assessMonthlyBudgets runs inside the same write transaction as receipts, limits and admission.
@@ -182,11 +216,7 @@ func assessMonthlyBudgets(
 		if !entry.limits.Enabled() {
 			continue
 		}
-		used, err := readMonthlyUsage(ctx, q, profile, entry.scope, at)
-		if err != nil {
-			return false, err
-		}
-		decision, err := agentinstance.EvaluateMonthlyBudget(entry.limits, used)
+		decision, err := monthlyDecision(ctx, q, profile, entry.scope, at, entry.limits)
 		if err != nil {
 			return false, err
 		}

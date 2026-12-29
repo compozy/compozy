@@ -89,6 +89,7 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				}
 			}
 			admit := func(want bool) {
+				t.Helper()
 				allowed, trip, err := db.AdmitDailyBudgetTurn(ctx, sessionID)
 				if err != nil || allowed != want || trip != nil {
 					t.Fatalf("allowed=%v trip=%v err=%v", allowed, trip, err)
@@ -140,6 +141,43 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				!status.Paused {
 				t.Fatalf("operator cost=%+v err=%v", status, err)
 			}
+			setLimit := func(tokens int64) {
+				t.Helper()
+				if scope == agentinstance.GlobalBudgetScope {
+					global = tokens
+					publish()
+					return
+				}
+				limits := agentinstance.MonthlyBudgetLimits{Tokens: tokens}
+				if err := db.Instances().SetMonthlyBudget(ctx, profile, id, limits); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resume := func() {
+				t.Helper()
+				if err := db.Instances().ResumeMonthlyBudget(ctx, profile, scope); err != nil {
+					t.Fatal(err)
+				}
+				admit(true)
+			}
+			setLimit(110)
+			admit(false)
+			resume()
+			receipt(4, 8)
+			admit(false)
+			resume()
+			setLimit(110)
+			receipt(5, 1)
+			admit(true)
+			setLimit(120)
+			receipt(6, 9)
+			admit(false)
+			var notices int
+			if err := db.DB().QueryRowContext(ctx,
+				"SELECT count(*) FROM operator_notice_outbox WHERE action='review_monthly_budget'",
+			).Scan(&notices); err != nil || notices != 1 {
+				t.Fatalf("monthly notices after limit changes = %d, error %v", notices, err)
+			}
 			if scope == agentinstance.GlobalBudgetScope {
 				global = 0
 				publish()
@@ -148,6 +186,13 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 					t.Fatal(err)
 				}
 				admit(true)
+				for _, tokens := range []int64{200, 0} {
+					limits := agentinstance.MonthlyBudgetLimits{Tokens: tokens}
+					if err := db.Instances().SetMonthlyBudget(ctx, profile, id, limits); err != nil {
+						t.Fatal(err)
+					}
+					admit(true)
+				}
 				if globalStatus, err := db.Instances().
 					MonthlyBudget(ctx, profile, scope); err != nil ||
 					!globalStatus.Paused {
