@@ -108,7 +108,9 @@ func (s *service) recordMutationApply(
 	liveRoots ...[]string,
 ) (ApplyResult, error) {
 	apply, pending, err := s.recordProjectedMutationApply(ctx, result, liveRoots...)
-	if err == nil && result.Section == SectionAlwaysOn && len(pending) > 0 {
+	// A mixed patch can apply live fields and defer others. Report only restarts
+	// requested by this patch. HasPendingConfigRestart tracks daemon-wide changes.
+	if err == nil && result.Section == SectionAlwaysOn && result.RestartRequired && len(pending) > 0 {
 		reportPendingRestart(&apply)
 	}
 	return apply, err

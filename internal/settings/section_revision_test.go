@@ -711,6 +711,41 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should apply inspection live while a port change waits for restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		svc := testSectionRevisionService(t, homePaths)
+		initial, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, strings.Replace(baseSettingsConfig(), "port = 9001", "port = 9002", 1))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest:   req,
+			ExpectedRevision: before.Revision,
+			AlwaysOn: &AlwaysOnPatch{
+				Inspection: []compozyconfig.InspectionPattern{{Argv: []string{"git", "status", "*"}}},
+			},
+		})
+		if err != nil || !result.Applied || result.RestartRequired || result.NextAction != lifecycle.NextActionNone ||
+			result.Record.Lifecycle != lifecycle.Live || result.Record.DesiredHash == result.Record.ActiveHash {
+			t.Fatalf("live inspection with pending port change: %+v %v", result, err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil || active.HTTP.Port != initial.HTTP.Port || len(active.Tools.Terminal.Inspection) != 1 {
+			t.Fatalf("active port %d, inspection %+v: %v", active.HTTP.Port, active.Tools.Terminal.Inspection, err)
+		}
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("pending port change: %v %v", pending, err)
+		}
+	})
 	t.Run("Should validate reminders and apply the new schedule live", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))
