@@ -1666,6 +1666,9 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentInstanceDecisions, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceAlwaysAsk, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceProposalKinds, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDFollowUpList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDFollowUpAdd, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDFollowUpUpdate, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceReports, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentSkillPropose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentSkillReviews, risk: toolspkg.RiskRead, readOnly: true},
@@ -3855,6 +3858,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceDecisions,
 			toolspkg.ToolIDAgentInstanceAlwaysAsk,
 			toolspkg.ToolIDAgentInstanceProposalKinds,
+
 			toolspkg.ToolIDAgentInstanceProposalPick,
 			toolspkg.ToolIDAgentInstanceProposalSnooze,
 			toolspkg.ToolIDAgentInstanceProposalUnsnooze,
@@ -3867,6 +3871,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDCaseEvents,
 			toolspkg.ToolIDCaseGet,
 			toolspkg.ToolIDCaseList,
+			toolspkg.ToolIDFollowUpAdd, toolspkg.ToolIDFollowUpList, toolspkg.ToolIDFollowUpUpdate,
 			toolspkg.ToolIDSessionHealth,
 		}; !slices.Equal(authoredContext, want) {
 			t.Fatalf("authored context expansion = %#v, want %#v", authoredContext, want)

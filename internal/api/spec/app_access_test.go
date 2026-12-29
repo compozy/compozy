@@ -495,6 +495,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"addAgentInstanceAlwaysAsk",
 			"removeAgentInstanceAlwaysAsk",
 			"listAgentInstanceProposalKinds",
+			"listAgentInstanceFollowUps", "addAgentInstanceFollowUp", "updateAgentInstanceFollowUp",
 			"releaseAgentInstanceProposalKind",
 			"listAgentInstanceCheckIns",
 			"listAgentInstanceQuietCheckIns",

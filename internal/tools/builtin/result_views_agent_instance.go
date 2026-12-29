@@ -52,6 +52,8 @@ const agentInstanceCompactRecordSchema = `{
   "authority_status",
   "checks_enabled",
   "skill_auto_approve",
+  "auto_memory_enabled",
+  "follow_ups_enabled",
   "created",
   "held_wakes",
   "failure_streak",
@@ -87,6 +89,8 @@ const agentInstanceCompactRecordSchema = `{
   },
   "checks_enabled":{"type":"boolean"},
   "skill_auto_approve":{"type":"boolean"},
+  "auto_memory_enabled":{"type":"boolean"},
+  "follow_ups_enabled":{"type":"boolean"},
   "daily_budget":{
    "type":"object",
    "properties":{

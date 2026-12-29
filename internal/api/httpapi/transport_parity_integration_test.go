@@ -39,7 +39,7 @@ const (
 	transportOverrideProvider  = "qa-transport-override"
 )
 
-func TestProposalKindTransportParity(t *testing.T) {
+func TestInstanceActivityTransportParity(t *testing.T) {
 	t.Parallel()
 	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
 	clients, err := harness.TransportClients()
@@ -52,6 +52,9 @@ func TestProposalKindTransportParity(t *testing.T) {
 		{http.MethodPut, "/api/agent-instances/ainst-missing/always-ask"},
 		{http.MethodDelete, "/api/agent-instances/ainst-missing/always-ask"},
 		{http.MethodGet, "/api/agent-instances/ainst-missing/proposal-kinds"},
+		{http.MethodGet, "/api/agent-instances/ainst-missing/follow-ups"},
+		{http.MethodPost, "/api/agent-instances/ainst-missing/follow-ups"},
+		{http.MethodPatch, "/api/agent-instances/ainst-missing/follow-ups/fup_missing"},
 		{http.MethodPost, "/api/agent-instances/ainst-missing/proposal-kinds/source%2Fcalendar/release"},
 	} {
 		a := mustHTTPRequest(t, clients.HTTPClient, r.method, harness.HTTPURL(r.path), nil, nil)

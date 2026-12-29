@@ -139,6 +139,11 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"daily_budget"}},
 	// #1293: the operator-only per-instance skill auto-approve toggle, read and changed on its own.
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
+	{"#/components/schemas/AgentInstancePayload", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
+	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
+	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"skill_auto_approve"}},
 	// Provider summaries: the reviewer mode the `auto` level selects.
 	{"#/", []string{"reviewer_mode"}},

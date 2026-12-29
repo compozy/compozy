@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -21,6 +22,7 @@ import (
 )
 
 type AgentInstanceAPI struct {
+	FollowUps             *followups.Service
 	WithDailyBudgetUpdate func(context.Context, string, bool, func(context.Context) error) error
 	Clock                 func() time.Time
 	AfterDisposition      func(agentinstance.Instance)
@@ -431,17 +433,19 @@ func fallbackAgentInstancePayload(i agentinstance.Instance) contract.AgentInstan
 func AgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {
 	return contract.AgentInstancePayload{
 		Label: i.AgentName, Activity: "unknown", Scope: i.WorkspaceID,
-		ChecksEnabled:    i.ChecksEnabled,
-		SkillAutoApprove: i.SkillAutoApprove,
-		ID:               i.ID,
-		ProfileID:        i.ProfileID,
-		AgentName:        i.AgentName,
-		WorkspaceID:      i.WorkspaceID,
-		State:            i.State,
-		PauseReason:      i.PauseReason,
-		MainSessionID:    i.MainSessionID,
-		CreatedAt:        i.CreatedAt,
-		UpdatedAt:        i.UpdatedAt,
+		ChecksEnabled:     i.ChecksEnabled,
+		SkillAutoApprove:  i.SkillAutoApprove,
+		AutoMemoryEnabled: i.AutoMemoryEnabled,
+		FollowUpsEnabled:  i.FollowUpsEnabled,
+		ID:                i.ID,
+		ProfileID:         i.ProfileID,
+		AgentName:         i.AgentName,
+		WorkspaceID:       i.WorkspaceID,
+		State:             i.State,
+		PauseReason:       i.PauseReason,
+		MainSessionID:     i.MainSessionID,
+		CreatedAt:         i.CreatedAt,
+		UpdatedAt:         i.UpdatedAt,
 	}
 }
 

@@ -6,28 +6,26 @@ func finalizeAgentInstanceBudgetUpdateSchema(schemas openapi3.Schemas) {
 	update := schemas["AgentInstanceUpdateRequest"].Value
 	caps := openapi3.NewSchemaRef("#/components/schemas/AgentInstanceDailyBudgetInput",
 		schemas["AgentInstanceDailyBudgetInput"].Value)
-	const checksField = "checks_enabled"
 	const budgetField = "daily_budget"
-	const autoApproveField = "skill_auto_approve"
+	fields := []string{"checks_enabled", budgetField, "skill_auto_approve", "follow_ups_enabled", "auto_memory_enabled"}
 	absent := &openapi3.Schema{Nullable: true, Enum: []any{nil}}
-	checks := openapi3.NewObjectSchema().
-		WithProperty(checksField, openapi3.NewBoolSchema()).
-		WithProperty(budgetField, absent).
-		WithProperty(autoApproveField, absent).
-		WithRequired([]string{checksField})
-	budget := openapi3.NewObjectSchema().WithoutAdditionalProperties().
-		WithProperty(checksField, absent).
-		WithProperty(autoApproveField, absent).
-		WithRequired([]string{budgetField})
-	budget.Properties[budgetField] = caps
-	autoApprove := openapi3.NewObjectSchema().
-		WithProperty(autoApproveField, openapi3.NewBoolSchema()).
-		WithProperty(checksField, absent).
-		WithProperty(budgetField, absent).
-		WithRequired([]string{autoApproveField})
-	update.Description = "Set exactly one of checks_enabled, daily_budget, or skill_auto_approve. " +
-		"An empty daily_budget object removes both caps. Only an operator can turn skill_auto_approve on."
-	update.OneOf = openapi3.SchemaRefs{{Value: checks}, {Value: budget}, {Value: autoApprove}}
+	update.Description = "Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory."
+	update.OneOf = nil
+	for _, field := range fields {
+		branch := openapi3.NewObjectSchema().WithRequired([]string{field})
+		for _, other := range fields {
+			if field != other {
+				branch.WithProperty(other, absent)
+			}
+		}
+		if field == budgetField {
+			branch.WithoutAdditionalProperties()
+			branch.Properties[field] = caps
+		} else {
+			branch.WithProperty(field, openapi3.NewBoolSchema())
+		}
+		update.OneOf = append(update.OneOf, &openapi3.SchemaRef{Value: branch})
+	}
 }
 
 func customizeAgentInstanceDailyBudgetInputSchema(schema *openapi3.Schema) {

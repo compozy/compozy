@@ -24,6 +24,8 @@ type compactAgentInstanceRecord struct {
 	NeedsAttention       bool                                     `json:"needs_attention"`
 	AttentionDismissible bool                                     `json:"attention_dismissible"`
 	AuthorityStatus      string                                   `json:"authority_status"`
+	FollowUpsEnabled     bool                                     `json:"follow_ups_enabled"`
+	AutoMemoryEnabled    bool                                     `json:"auto_memory_enabled"`
 	ChecksEnabled        bool                                     `json:"checks_enabled"`
 	SkillAutoApprove     bool                                     `json:"skill_auto_approve"`
 	DailyBudget          *contract.AgentInstanceDailyBudgetLimits `json:"daily_budget,omitempty"`
@@ -56,6 +58,8 @@ func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceR
 		AttentionDismissible: p.AttentionDismissible,
 		AuthorityStatus:      p.AuthorityStatus,
 		ChecksEnabled:        p.ChecksEnabled,
+		AutoMemoryEnabled:    p.AutoMemoryEnabled,
+		FollowUpsEnabled:     p.FollowUpsEnabled,
 		SkillAutoApprove:     p.SkillAutoApprove,
 		DailyBudget:          p.DailyBudget,
 		DailyBudgetUsage:     p.DailyBudgetUsage,

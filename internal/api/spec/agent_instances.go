@@ -10,6 +10,7 @@ func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, agentInstanceDecisionOperations()...)
+	operations = append(operations, agentInstanceFollowUpOperations()...)
 	operations = append(operations, OperationSpec{
 		Method:      httpMethodGet,
 		Path:        "/api/agent-instances/{id}/proposal-kinds",
@@ -88,7 +89,7 @@ func agentInstanceCheckOperations() []OperationSpec {
 			Method:      httpMethodPatch,
 			Path:        "/api/agent-instances/{id}",
 			OperationID: "updateAgentInstance",
-			Summary:     "Update instance checks or operator-owned daily spend limits",
+			Summary:     "Update instance checks, budgets, follow-ups, automatic memory or skill approval",
 			Parameters:  []ParameterSpec{pathParam("id", "Instance ID")},
 			RequestBody: contract.AgentInstanceUpdateRequest{},
 			Responses:   []ResponseSpec{{Status: 200, Description: "Updated", Body: contract.AgentInstanceResponse{}}},

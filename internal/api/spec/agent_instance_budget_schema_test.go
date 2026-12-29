@@ -13,6 +13,10 @@ func TestAgentInstanceDailyBudgetUpdateSchema(t *testing.T) {
 			valid bool
 		}{
 			{name: "checks only", body: map[string]any{"checks_enabled": false}, valid: true},
+			{name: "disable follow-ups", body: map[string]any{"follow_ups_enabled": false}, valid: true},
+			{name: "enable automatic memory", body: map[string]any{"auto_memory_enabled": true}, valid: true},
+			{name: "both switches", body: map[string]any{"follow_ups_enabled": false, "auto_memory_enabled": false}},
+			{name: "switch with budget", body: map[string]any{"follow_ups_enabled": false, "daily_budget": map[string]any{}}},
 			{name: "clear", body: map[string]any{"daily_budget": map[string]any{}}, valid: true},
 			{name: "zero", body: map[string]any{"daily_budget": map[string]any{"tokens": float64(0), "usd": nil}}, valid: true},
 			{name: "null counterpart", body: map[string]any{"checks_enabled": nil, "daily_budget": map[string]any{}}, valid: true},

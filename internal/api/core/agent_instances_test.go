@@ -741,8 +741,7 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 	})
 }
 
-// Invariant: PATCH /agent-instances/:id changes exactly one of checks_enabled, daily_budget and
-// skill_auto_approve; only an operator turns skill auto-approve on (an agent gets
+// Invariant: PATCH /agent-instances/:id changes exactly one setting. Only an operator turns skill auto-approve on (an agent gets
 // skill_auto_approve_operator_only, an app token the budget path's agent_instance_forbidden), while the
 // instance's own agent and app tokens may turn it off.
 // Owning layer: api/core instance handler on real SQLite.
@@ -815,6 +814,31 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 		return instance
 	}
 
+	t.Run("Should reserve per-instance automation switches for the operator", func(t *testing.T) {
+		if !own.FollowUpsEnabled || !own.AutoMemoryEnabled {
+			t.Fatal("new instance automation was off")
+		}
+		for _, name := range []string{"follow_ups_enabled", "auto_memory_enabled"} {
+			body := fmt.Sprintf(`{"%s":false}`, name)
+			for _, actor := range []string{"agent", "app"} {
+				response, failure := patch(t, own.ID, actor, body)
+				if response.Code != http.StatusForbidden || failure.Code != "person_only" {
+					t.Fatalf("%s %s = %d %s", actor, name, response.Code, response.Body.String())
+				}
+			}
+			response, _ := patch(t, own.ID, "operator", body)
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"`+name+`":false`) {
+				t.Fatalf("%s: %d %s", name, response.Code, response.Body.String())
+			}
+			current := stored(t, own.ID)
+			if current.FollowUpsEnabled || current.AutoMemoryEnabled != (name == "follow_ups_enabled") {
+				t.Fatalf("switches %+v", current)
+			}
+		}
+		if peer := stored(t, other.ID); !peer.AutoMemoryEnabled || !peer.FollowUpsEnabled {
+			t.Fatal("changed another instance")
+		}
+	})
 	t.Run("Should refuse the own agent turning auto-approve on [UT-029]", func(t *testing.T) {
 		response, failure := patch(t, own.ID, "agent", `{"skill_auto_approve":true}`)
 		if response.Code != http.StatusForbidden || failure.Code != "skill_auto_approve_operator_only" ||
@@ -866,10 +890,11 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 	})
 
 	t.Run("Should require exactly one field and keep each field on its own setter [UT-087]", func(t *testing.T) {
-		const message = "exactly one of checks_enabled, daily_budget, or skill_auto_approve is required"
+		const message = "Specify exactly one instance setting."
 		for _, body := range []string{
 			`{}`,
 			`{"checks_enabled":false,"skill_auto_approve":true}`,
+			`{"follow_ups_enabled":false,"auto_memory_enabled":true}`,
 			`{"daily_budget":{"tokens":5},"skill_auto_approve":true}`,
 			`{"checks_enabled":false,"daily_budget":{"tokens":5},"skill_auto_approve":true}`,
 		} {

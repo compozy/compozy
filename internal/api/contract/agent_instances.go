@@ -23,6 +23,8 @@ type TriageRemediation struct {
 }
 
 type AgentInstancePayload struct {
+	AutoMemoryEnabled   bool                              `json:"auto_memory_enabled"`
+	FollowUpsEnabled    bool                              `json:"follow_ups_enabled"`
 	TriageRemediation   *TriageRemediation                `json:"triage_remediation,omitempty"`
 	DailyBudget         *AgentInstanceDailyBudgetLimits   `json:"daily_budget,omitempty"`
 	DailyBudgetUsage    *AgentInstanceDailyBudgetUsage    `json:"daily_budget_usage,omitempty"`
@@ -190,8 +192,10 @@ type AgentInstanceCheckDigest struct {
 
 // AgentInstanceUpdateRequest changes exactly one of its fields per request.
 type AgentInstanceUpdateRequest struct {
-	ChecksEnabled *bool                          `json:"checks_enabled,omitempty"`
-	DailyBudget   *AgentInstanceDailyBudgetInput `json:"daily_budget,omitempty"`
+	AutoMemoryEnabled *bool                          `json:"auto_memory_enabled,omitempty"`
+	FollowUpsEnabled  *bool                          `json:"follow_ups_enabled,omitempty"`
+	ChecksEnabled     *bool                          `json:"checks_enabled,omitempty"`
+	DailyBudget       *AgentInstanceDailyBudgetInput `json:"daily_budget,omitempty"`
 	// SkillAutoApprove turns skill auto-approve on (operator only) or off.
 	SkillAutoApprove *bool `json:"skill_auto_approve,omitempty"`
 }

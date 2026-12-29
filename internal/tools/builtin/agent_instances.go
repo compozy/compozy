@@ -7,7 +7,7 @@ import (
 )
 
 func agentInstanceDescriptors() []toolspkg.Descriptor {
-	var result []toolspkg.Descriptor
+	result := followUpDescriptors()
 	for _, operation := range []struct {
 		id   toolspkg.ToolID
 		name string

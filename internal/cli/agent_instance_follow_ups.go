@@ -1,0 +1,218 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/followups"
+	"github.com/spf13/cobra"
+)
+
+const followUpsCommand = "follow-ups"
+const autoMemoryCommand = "auto-memory"
+
+type followUpClient interface {
+	agentInstancesClient
+	doJSON(context.Context, string, string, url.Values, any, any) error
+}
+
+var _ followUpClient = (*daemonClient)(nil)
+
+func newInstanceAutomationCommand(deps commandDeps, name string) *cobra.Command {
+	parent := &cobra.Command{Use: name, Short: "Control automatic memory for an agent instance"}
+	if name == followUpsCommand {
+		parent.Short = "Manage commitments and expected replies"
+		for _, action := range []string{"list", "add", "snooze", "done", "dismiss", "reschedule"} {
+			parent.AddCommand(newFollowUpAction(deps, name, action))
+		}
+	}
+	for _, action := range []string{"on", "off"} {
+		parent.AddCommand(newFollowUpAction(deps, name, action))
+	}
+	return parent
+}
+
+type followUpOptions struct {
+	agentInstanceOptions
+	title, due, until, evidence, kind, owner string
+}
+
+func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command {
+	var opts followUpOptions
+	descriptions := map[string]string{
+		"list": "List follow-ups", "add": "Add a follow-up", "done": "Complete a follow-up",
+		"snooze": "Snooze a follow-up", "dismiss": "Dismiss a follow-up", "reschedule": "Change the due date of a follow-up",
+		"on": "Enable this feature", "off": "Disable this feature",
+	}
+	cmd := &cobra.Command{Use: action + " <follow-up-id>", Short: descriptions[action], Args: exactOneNonBlankArg()}
+	flags := cmd.Flags()
+	switch action {
+	case "list", "add", "on", "off":
+		cmd.Use = action + " <agent-or-instance-id>"
+		flags.String(workspaceSkillSource, "", "Workspace ID, name, or path")
+		flags.BoolVar(&opts.global, "global", false, "Use the global scope")
+		cmd.MarkFlagsMutuallyExclusive("global", workspaceSkillSource)
+	}
+	switch action {
+	case "add":
+		flags.StringVar(&opts.title, "title", "", "Follow-up title")
+		flags.StringVar(&opts.kind, "kind", "commitment", "Follow-up kind (commitment or reply)")
+		flags.StringVar(&opts.owner, "owner", "person", "Owner (person, agent or third_party)")
+	case "list":
+		flags.StringVar(&opts.state, "state", "", "Filter by state")
+	case "snooze":
+		flags.StringVar(&opts.until, "until", "", "Date or time to resume the follow-up")
+	case "done":
+		flags.StringVar(&opts.evidence, "evidence", "", "Evidence of completion")
+	}
+	if action == "add" || action == "reschedule" {
+		flags.StringVar(&opts.due, "due", "", "Due date or time")
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		base, err := clientFromDeps(deps)
+		if err != nil {
+			return err
+		}
+		client, ok := base.(followUpClient)
+		if !ok {
+			return cliErrorf(agentInstancesUnavailable)
+		}
+		cmd.SetContext(withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps)))
+		target := strings.TrimSpace(args[0])
+		if flags.Lookup(workspaceSkillSource) == nil {
+			return opts.change(cmd, client, action, target)
+		}
+		query, err := opts.query(cmd, deps, base, configShowKey)
+		if err != nil {
+			return err
+		}
+		id, err := resolveInstanceID(cmd, client, target, query.Get(workspaceSkillSource))
+		if err != nil {
+			return err
+		}
+		return opts.run(cmd, client, feature, action, id)
+	}
+	return cmd
+}
+
+func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature, action, id string) error {
+	path := "/api/agent-instances/" + url.PathEscape(id)
+	switch action {
+	case "on", "off":
+		enabled := action == "on"
+		input := contract.AgentInstanceUpdateRequest{}
+		if feature == autoMemoryCommand {
+			input.AutoMemoryEnabled = &enabled
+		} else {
+			input.FollowUpsEnabled = &enabled
+		}
+		var result contract.AgentInstanceResponse
+		if err := client.doJSON(cmd.Context(), http.MethodPatch, path, nil, input, &result); err != nil {
+			return err
+		}
+		label := humanLabel("Follow-ups")
+		if feature == autoMemoryCommand {
+			label = humanLabel("Automatic memory")
+		}
+		return writeInstanceOutput(cmd, result, fmt.Sprintf(humanLabel("%s is %s for %s.\n"), label, humanState("approval.", action), result.Instance.AgentName))
+	case "list":
+		var result contract.FollowUpsResponse
+		query := url.Values{}
+		if o.state != "" {
+			query.Set("state", o.state)
+		}
+		if err := client.doJSON(cmd.Context(), http.MethodGet, path+"/follow-ups", query, nil, &result); err != nil {
+			return err
+		}
+		return writeInstanceResult(cmd, result, func() string { return followUpText(result.FollowUps) })
+	default:
+		if strings.TrimSpace(o.title) == "" {
+			return cliErrorf("Specify a follow-up title.")
+		}
+		input := contract.AddFollowUpRequest{Title: o.title, Kind: o.kind, Owner: o.owner}
+		if o.due != "" {
+			due, dateOnly, zone, err := followUpTime(o.due)
+			if err != nil {
+				return err
+			}
+			input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
+		}
+		return writeFollowUp(cmd, client, http.MethodPost, path+"/follow-ups", input)
+	}
+}
+
+func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, action, id string) error {
+	if id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
+		return cliErrorf("Specify a follow-up ID.")
+	}
+	var input contract.UpdateFollowUpRequest
+	switch action {
+	case "snooze":
+		until, _, _, err := followUpTime(o.until)
+		if err != nil {
+			return err
+		}
+		input.State, input.SnoozedUntil = "snoozed", until
+	case "done":
+		input.State, input.Evidence = "done", o.evidence
+	case "dismiss":
+		input.State = "dismissed"
+	case "reschedule":
+		due, dateOnly, zone, err := followUpTime(o.due)
+		if err != nil {
+			return err
+		}
+		input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
+	}
+	return writeFollowUp(cmd, client, http.MethodPatch, "/api/agent-instances/@owner/follow-ups/"+url.PathEscape(id), input)
+}
+
+func writeFollowUp(cmd *cobra.Command, client followUpClient, method, path string, input any) error {
+	var result contract.FollowUpResponse
+	if err := client.doJSON(cmd.Context(), method, path, nil, input, &result); err != nil {
+		return err
+	}
+	return writeInstanceResult(cmd, result, func() string { return followUpText([]followups.Item{result.FollowUp}) })
+}
+
+func followUpTime(raw string) (*time.Time, bool, string, error) {
+	for _, layout := range []string{time.DateOnly, "2006-01-02T15:04", time.RFC3339} {
+		at, err := time.ParseInLocation(layout, raw, time.Local)
+		if err == nil {
+			return &at, layout == time.DateOnly, time.Local.String(), nil
+		}
+	}
+	return nil, false, "", cliErrorf("Specify a date, a local time or an RFC 3339 timestamp.")
+}
+
+func followUpText(items []followups.Item) string {
+	if len(items) == 0 {
+		return humanLabel("No follow-ups.\n")
+	}
+	var out strings.Builder
+	out.WriteString(humanLabel("ID\tDue\tType\tTitle\tState\n"))
+	for _, item := range items {
+		due := humanTimePtr(item.DueAt)
+		if item.DueDateOnly && item.DueAt != nil {
+			zone, err := time.LoadLocation(item.Timezone)
+			if err != nil {
+				zone = time.Local
+			}
+			due = humanDateOnly(item.DueAt.In(zone).Format(time.DateOnly))
+		}
+		state := humanState("follow_up.", item.State)
+		if item.SnoozedUntil != nil {
+			state += " " + humanTimePtr(item.SnoozedUntil)
+		}
+		if item.LastCheckError != "" {
+			state += fmt.Sprintf(humanLabel(", last check failed: %s"), item.LastCheckError)
+		}
+		fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", item.ID, due, humanState("follow_up.", item.Kind), item.Title, state)
+	}
+	return out.String()
+}

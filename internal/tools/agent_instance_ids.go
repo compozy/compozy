@@ -1,6 +1,9 @@
 package tools
 
 const (
+	ToolIDFollowUpList        ToolID = "compozy__follow_up_list"
+	ToolIDFollowUpAdd         ToolID = "compozy__follow_up_add"
+	ToolIDFollowUpUpdate      ToolID = "compozy__follow_up_update"
 	ToolIDAgentSkillPropose   ToolID = "compozy__agent_skill_propose"
 	ToolIDAgentSkillReviews   ToolID = "compozy__agent_skill_reviews"
 	ToolIDAgentInstanceCheck  ToolID = "compozy__agent_instance_check"
