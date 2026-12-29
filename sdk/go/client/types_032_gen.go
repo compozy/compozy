@@ -4,6 +4,16 @@ package client
 
 import "time"
 
+// SessionSpec is a daemon API value.
+type SessionSpec struct {
+	Handle   string `json:"handle,omitempty"`
+	Isolated bool   `json:"isolated,omitzero"`
+	Mode     string `json:"mode,omitempty"`
+}
+
+// SessionState is a daemon API value.
+type SessionState string
+
 // SessionStatusResponse is a daemon API value.
 type SessionStatusResponse struct {
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
@@ -436,15 +446,4 @@ type SettingsDesktopPayload struct {
 // SettingsExtensionDevPayload is a daemon API value.
 type SettingsExtensionDevPayload struct {
 	WatchInterval string `json:"watch_interval"`
-}
-
-// SettingsExtensionGitHubSourcePayload is a daemon API value.
-type SettingsExtensionGitHubSourcePayload struct {
-	Enabled bool   `json:"enabled"`
-	BaseURL string `json:"base_url"`
-}
-
-// SettingsExtensionGitSourcePayload is a daemon API value.
-type SettingsExtensionGitSourcePayload struct {
-	Enabled bool `json:"enabled"`
 }

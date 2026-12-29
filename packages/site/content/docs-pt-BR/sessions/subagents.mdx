@@ -125,9 +125,17 @@ compozy session list --subagents exclude
 
 - **O subagente recebe instruções autossuficientes.** Inclua os fatos de que ele precisa na tarefa ou em uma passagem de contexto estruturada. A conversa e os anexos da sessão pai ficam indisponíveis.
 - **As permissões só podem diminuir.** Um subagente pode fazer o mesmo que a sessão pai ou menos. Nunca recebe mais permissões. Forks e continuações podem delegar as ferramentas autorizadas pela definição do próprio agente. O vínculo com a sessão de origem registra a procedência e preserva esse recurso.
-- **Não há limite de profundidade nem de quantidade.** Um subagente pode iniciar outros subagentes. Nada expira por tempo.
+- **Fila de inicialização.** Um subagente pode delegar outras tarefas. O CompozyOS admite até três inicializações simultâneas, inclusive a preparação da worktree.
+  O daemon mantém até 256 solicitações na fila por ordem de chegada. Uma chamada assíncrona pode retornar `queued` com o ID do subagente antes da criação da sessão filha.
+  Você pode cancelar a solicitação pelo ID. A sessão pai pode concluir o turno durante a espera.
+  Se as sessões pai em espera ocuparem todas as vagas, a última recebe `queued` mesmo no modo de espera. O resultado reativa a sessão pai.
+  O daemon informa uma falha se a fila estiver cheia. Uma reinicialização interrompe solicitações que ainda não têm sessão filha.
+- **Carga da CPU.** Com o [monitor de carga](/docs/configuration/config-toml#daemonload), a delegação também aguarda quando o número de agentes em atividade atinge o de CPUs lógicas.
+  Esse limite tem um mínimo de dois. Um [limite configurado](/docs/configuration/config-toml#limits) menor continua em vigor.
+  Se a carga exceder o limite, as inicializações aguardam a queda da carga. Após `admission_max_wait`, o daemon admite até uma inicialização por amostra se houver capacidade.
 - **Arquivos compartilhados.** Por padrão, subagentes trabalham no mesmo projeto e worktree da sessão pai. Edições simultâneas no mesmo arquivo podem entrar em conflito. Atribua arquivos diferentes ou solicite trabalho somente para leitura.
-- **Efeito da parada.** Parar a sessão pai interrompe todos os subagentes em execução. Interromper apenas um turno mantém os subagentes em execução, mas as respostas deixam de reativar a sessão pai. Leia-as com `compozy session subagents show`.
+- **Efeito da parada.** Parar a sessão pai cancela as delegações em espera e em execução.
+  Interromper um turno cancela os pedidos dele na fila. Os subagentes em execução continuam sem reativar a sessão pai. Leia as respostas com `compozy session subagents show`.
 - **As aprovações ficam com o subagente.** Quando um subagente precisa da sua aprovação, o cartão mostra “Aguardando você”. Abra-o e responda ali.
 - **Reinicializações preservam o trabalho.** Resultados e reativações pendentes persistem após uma reinicialização ou falha do CompozyOS. Subagentes interrompidos que atendem aos requisitos recarregam as sessões nativas, continuam uma vez e entregam o resultado à sessão pai. Aprovações pendentes, alterações de permissões ou de vínculos do runtime e falhas repetidas na reinicialização pausam a continuação automática. Parar explicitamente o CompozyOS ou a sessão pai cancela o trabalho, sem retomada automática na próxima inicialização. Consulte os controles de recuperação e o limite de tentativas em [Retomada](/docs/sessions/resume).
 - **O arquivamento acompanha a sessão pai.** Arquivar ou desarquivar a sessão pai também arquiva ou desarquiva os subagentes. Sessões de subagentes não têm ação própria de arquivamento.

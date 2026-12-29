@@ -46781,6 +46781,27 @@
         ],
         "type": "object"
       },
+      "SessionRowsResponse": {
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "missing",
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SessionRuntimeMCP": {
         "properties": {
           "runtime_mcp": {
@@ -58971,6 +58992,139 @@
         ],
         "type": "object"
       },
+      "ToolCardDetails": {
+        "properties": {
+          "additions": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "deletions": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "duration_ms": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "exit_code": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "expandable": {
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCardFile"
+            },
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ToolImageRef"
+            },
+            "type": "array"
+          },
+          "input_shortened": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "omitted": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "page": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ToolCardPage"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "signal": {
+            "type": "string"
+          },
+          "still_running": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "terminal_id": {
+            "type": "string"
+          },
+          "updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "expandable",
+          "omitted",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "ToolCardFile": {
+        "properties": {
+          "additions": {
+            "type": "integer"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "additions",
+          "deletions",
+          "path"
+        ],
+        "type": "object"
+      },
+      "ToolCardPage": {
+        "properties": {
+          "artifact_id": {
+            "type": "string"
+          },
+          "browser_profile": {
+            "type": "string"
+          },
+          "ephemeral": {
+            "type": "boolean"
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "type": "object"
+      },
       "ToolContent": {
         "properties": {
           "data": {},
@@ -59118,6 +59272,41 @@
           "source",
           "tool_id",
           "visibility"
+        ],
+        "type": "object"
+      },
+      "ToolDetail": {
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          },
+          "epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "part": {
+            "$ref": "#/components/schemas/UIMessagePart"
+          },
+          "part_updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "epoch",
+          "generation",
+          "part",
+          "part_updated_sequence",
+          "updated_sequence"
         ],
         "type": "object"
       },
@@ -59344,6 +59533,25 @@
         },
         "required": [
           "error"
+        ],
+        "type": "object"
+      },
+      "ToolImageRef": {
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "digest",
+          "mime"
         ],
         "type": "object"
       },
@@ -60679,6 +60887,19 @@
             "type": "string"
           },
           "data": {},
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ToolCardDetails"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "errorText": {
             "type": "string"
           },
@@ -108121,6 +108342,184 @@
         ]
       }
     },
+    "/api/sessions/rows": {
+      "get": {
+        "operationId": "listSessionRows",
+        "parameters": [
+          {
+            "description": "Workspace ID or path",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read sessions across workspaces",
+            "in": "query",
+            "name": "all_workspaces",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Select projects or @user with all_workspaces=true",
+            "explode": true,
+            "in": "query",
+            "name": "workspace_ids",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Project match mode for workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeat this parameter for each session. The first occurrence determines the order.",
+            "explode": true,
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Include session health",
+            "in": "query",
+            "name": "include_health",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRowsResponse"
+                }
+              }
+            },
+            "description": "Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid scope or session IDs (session_ids_required or session_ids_limit)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace root is missing"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session rows are unavailable"
+          }
+        },
+        "summary": "Read session rows by ID",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/sessions/search": {
       "get": {
         "operationId": "searchSessions",
@@ -110541,6 +110940,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -110841,6 +111253,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -111086,6 +111511,17 @@
               "enum": [
                 "inline",
                 "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inherited tools retain all content",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "enum": [
+                "inline"
               ],
               "type": "string"
             }
@@ -111377,6 +111813,130 @@
           }
         },
         "summary": "Search retained transcript messages by literal text or by words for a Global session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+      "get": {
+        "operationId": "readGlobalSessionTranscriptTool",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool call ID from the transcript part",
+            "in": "path",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Message ID of the transcript entry",
+            "in": "query",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Missing entry ID or invalid image mode"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, entry or tool call not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one complete tool call and its transcript revision for a Global session",
         "tags": [
           "sessions"
         ],
@@ -137452,6 +138012,151 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/rows": {
+      "get": {
+        "operationId": "listWorkspaceSessionRows",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeat this parameter for each session. The first occurrence determines the order.",
+            "explode": true,
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Include session health",
+            "in": "query",
+            "name": "include_health",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRowsResponse"
+                }
+              }
+            },
+            "description": "Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid scope or session IDs (session_ids_required or session_ids_limit)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace root is missing"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session rows are unavailable"
+          }
+        },
+        "summary": "Read session rows by ID",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests": {
       "post": {
         "operationId": "createCredentialRequest",
@@ -148020,6 +148725,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -148930,6 +149648,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -149193,6 +149924,17 @@
               "enum": [
                 "inline",
                 "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inherited tools retain all content",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "enum": [
+                "inline"
               ],
               "type": "string"
             }
@@ -149502,6 +150244,139 @@
           }
         },
         "summary": "Search retained transcript messages by literal text or by words",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+      "get": {
+        "operationId": "readSessionTranscriptTool",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool call ID from the transcript part",
+            "in": "path",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Message ID of the transcript entry",
+            "in": "query",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Missing entry ID or invalid image mode"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, entry or tool call not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one complete tool call and its transcript revision",
         "tags": [
           "sessions"
         ],

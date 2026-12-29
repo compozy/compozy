@@ -49,7 +49,8 @@ func (s *HostedService) StreamSnapshotReadOnly(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	return s.streamProjection(ctx, record)
+	response, err := s.streamProjection(ctx, record)
+	return s.listedProjectionForBind(record, response), err
 }
 
 // StreamProjection omits unchanged tools and isolates changed views from the shared cache.
@@ -91,11 +92,13 @@ func (s *HostedService) streamAcknowledgedProjection(
 	}
 	response, err := s.streamProjection(ctx, record)
 	if err != nil {
-		s.failHostedProjection(record)
+		s.mu.Lock()
+		s.failHostedProjectionLocked(record)
+		s.mu.Unlock()
 	} else {
 		s.acknowledgeHostedBind(record)
 	}
-	return response, err
+	return s.listedProjectionForBind(record, response), err
 }
 
 func (s *HostedService) streamProjection(

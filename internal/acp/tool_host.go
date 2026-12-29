@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,13 +167,13 @@ func (h *localToolHost) ReadTextFile(ctx context.Context, req acpsdk.ReadTextFil
 
 // Count one-based lines without retaining skipped bytes. Keep the original
 // separators except for the newline that ends the last requested line.
-func readTextLines(ctx context.Context, source io.Reader, line, limit *int) (string, error) {
-	skip, remaining := 0, -1
+func readTextLines(ctx context.Context, source io.Reader, line, limit *uint32) (string, error) {
+	skip, remaining := uint32(0), int64(-1)
 	if line != nil && *line > 1 {
 		skip = *line - 1
 	}
 	if limit != nil {
-		remaining = *limit
+		remaining = int64(*limit)
 	}
 	reader := bufio.NewReader(source)
 	var result strings.Builder
@@ -354,7 +355,10 @@ func (h *localToolHost) WaitForTerminalExit(ctx context.Context, id string) (int
 		}
 		return 1, fmt.Errorf("acp: terminal %q exited without an exit code", id)
 	}
-	return *exitStatus.ExitCode, nil
+	if uint64(*exitStatus.ExitCode) > uint64(math.MaxInt) {
+		return 1, fmt.Errorf("acp: terminal exit code %d exceeds the host integer range", *exitStatus.ExitCode)
+	}
+	return int(*exitStatus.ExitCode), nil
 }
 
 func (h *localToolHost) waitForTerminalExitStatus(

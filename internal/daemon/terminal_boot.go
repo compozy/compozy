@@ -122,6 +122,14 @@ func terminalManagerOptions(
 		terminalpkg.WithJournal(journal),
 		terminalpkg.WithEnvironmentProvider(terminalEnvironmentProvider(state)),
 	}
+	if monitor := state.runtimeWorkers.hostLoad; monitor != nil {
+		load := monitor.Snapshot()
+		if load.Enabled && load.Supported {
+			options = append(options, terminalpkg.WithAgentCommandPacing(
+				max(1, load.LogicalCPUs/4), load.MaxWait, func() bool { return monitor.Snapshot().Pressured },
+			))
+		}
+	}
 	if state.terminalPermissions == nil {
 		state.terminalPermissions = newTerminalPermissionBridge()
 	}

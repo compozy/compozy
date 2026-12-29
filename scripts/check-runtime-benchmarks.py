@@ -30,7 +30,7 @@ WEB_BATCHES = 9  # Timed batches after warmup in web/scripts/runtime-measure.ts.
 
 
 PACKAGES = {
-    "daemon", "logger", "mcp", "procutil", "projectfiles", "session", "skills", "sse",
+    "acp", "daemon", "logger", "mcp", "procutil", "projectfiles", "session", "skills", "sse",
     "store/globaldb", "store/sessiondb", "terminal", "tools", "transcript", "workspacefiles",
 }
 # The daemon links most of the application. Select the production entry points

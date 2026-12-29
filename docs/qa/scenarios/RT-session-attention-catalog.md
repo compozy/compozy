@@ -22,6 +22,14 @@ sanitized interaction discovery across CLI, HTTP, and UDS. Confirm cross-workspa
 a workspace-scoped page or cache, and agent identity receives the documented scope denial outside
 same-workspace interaction discovery.
 
+QA impact 2026-12-29. Exercise the saved session catalog after the daemon starts.
+
+1. Request a terminal approval in a live session and a second approval in another profile.
+2. Check that each profile counts one approval and the operator summary counts two.
+3. Resolve the first approval. Check that the next read counts only the second approval.
+4. Move a session to Later with a deadline. At the deadline, check the normal list and the Later count.
+5. Remove a workspace. Confirm that the next summary excludes its sessions and approvals.
+
 QA impact 2026-12-27. Compare `working_profile_ids` over HTTP and UDS with the JSON output of `compozy session list --summary`.
 Start a turn in another workspace. Check that the summary lists its profile ID once.
 Verify that a running subagent alone does not include its profile. Expect an empty array when all work stops.

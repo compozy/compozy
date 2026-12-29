@@ -298,6 +298,36 @@ These fields are optional. CompozyOS preserves existing fields, part types, stor
 For an audit, use `GET …/stream?frames=raw&limit=200`. This stream includes metadata present at recording time.
 It adds no later tool information and still omits private recovery data from `origin`.
 
+### Tool details on demand
+
+The default is `tool_details=inline`. If the daemon advertises `tool_details.v1`, add `tool_details=reference` to
+`GET …/transcript` and `GET …/stream?frames=transcript`. Use the same mode for both requests.
+Raw frames and inherited transcripts reject `reference` with HTTP 400.
+
+The daemon keeps running tools, CompozyOS messages, subagent calls and calls with at most 4 KiB of content complete.
+For larger settled calls, `details.omitted` is true.
+The part keeps its identity, title and target. Each input string has at most 512 bytes.
+The daemon omits `output`, `rawInput` and `data`. It also omits `raw` from every `tool_call` event, including running calls.
+
+Read `details.outcome` for `failed`, `content` or `empty`.
+The card can also include file changes, a browser page, terminal status and a short error.
+For an omitted result, `details.images` has image references in either image mode.
+
+Request the complete part with the message ID and the tool call ID.
+
+```http
+GET /api/workspaces/ws-1/sessions/sess-1/transcript/tools/call-7?entry_id=msg-42&tool_images=reference
+```
+
+For a Global session, use `/api/sessions/{session_id}/transcript/tools/{tool_call_id}` with the same query.
+The route requires the same access as the transcript.
+Check the entry ID, tool call ID, epoch and generation before you use `part`.
+Match `part_updated_sequence` with `details.updated_sequence` on the displayed tool.
+New text can change the entry sequence without changing that tool.
+If the tool has no revision, compare `updated_sequence` with the entry sequence.
+A missing `entry_id` returns HTTP 400 with `entry_id_required`.
+An absent call or entry returns HTTP 404 with `tool_call_not_found`, including after a rewind.
+
 ### Images in tool output
 
 By default, a transcript entry has the base64 bytes of every image that a tool returned. Add

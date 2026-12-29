@@ -16,32 +16,19 @@ const (
 	PermissionProviderToolCallIDMetaKey = "provider_tool_call_id"
 	sessionUpdateConfigOption           = "config_option_update"
 
-	// authStatusUpdateMethod is the agent-to-client ACP notification pushed by
-	// the Claude Code ACP adapter (@agentclientprotocol/claude-agent-acp) when
-	// a session starts. The pinned ACP SDK does not model this method yet.
-	authStatusUpdateMethod = "auth/status_update"
-	// quotaStatusUpdateMethod is the notification with which the Claude and Codex adapters report
-	// the state of each quota pool. A refused prompt carries the reset time of the exhausted pool
-	// itself, so the daemon needs nothing from this frame.
-	quotaStatusUpdateMethod = "quota/status_update"
+	authStatusUpdateMethod  = acpsdk.ClientMethodAuthStatusUpdate
+	quotaStatusUpdateMethod = acpsdk.ClientMethodQuotaStatusUpdate
 )
+
+// These status notifications do not change the active turn.
+var ignoredInboundNotificationMethods = map[string]struct{}{
+	authStatusUpdateMethod:  {},
+	quotaStatusUpdateMethod: {},
+}
 
 type wireSessionNotification struct {
 	SessionID acpsdk.SessionId `json:"sessionId"`
 	Update    json.RawMessage  `json:"update"`
-}
-
-// ignoredInboundNotificationMethods lists agent-to-client JSON-RPC
-// notifications that the daemon receives but does not act on. Notifications
-// carry no id and expect no response; routing them to the method-not-found
-// default makes the ACP SDK log an ERROR for every frame (compozy/compozy
-// #2173). The method name is logged at debug level through the process logger
-// so unexpected protocol additions stay diagnosable. Unknown methods that
-// carry an id still return -32601. notificationLogHandler covers the
-// notifications that this list does not know yet.
-var ignoredInboundNotificationMethods = map[string]struct{}{
-	authStatusUpdateMethod:  {},
-	quotaStatusUpdateMethod: {},
 }
 
 type wireSessionUpdateEnvelope struct {
@@ -53,32 +40,32 @@ type wirePromptResponse struct {
 	Usage      *wireUsage        `json:"usage,omitzero"`
 }
 
-// wireNewSessionRequest keeps the workspace extension on the top-level
-// session/new payload. The workspace techspec requires the JSON-RPC field name
-// `additional_dirs`, even though the upstream ACP SDK does not model it yet.
-type wireNewSessionRequest struct {
-	Meta           any                `json:"_meta,omitempty"`
-	Cwd            string             `json:"cwd"`
-	McpServers     []acpsdk.McpServer `json:"mcpServers"`
-	AdditionalDirs []string           `json:"additional_dirs,omitempty"`
+// Legacy adapters read additional_dirs on new and load. ACP adapters advertise additionalDirectories.
+type wireSessionSetupOptions struct {
+	AdditionalDirs        []string                            `json:"additional_dirs,omitempty"`
+	AdditionalDirectories []string                            `json:"additionalDirectories,omitempty"`
+	ConfigOptions         []acpsdk.InitialSessionConfigOption `json:"configOptions,omitempty"`
 }
 
-// wireLoadSessionRequest mirrors session/load with the same top-level
-// `additional_dirs` field name required by the workspace techspec.
+// New and load require an explicit mcpServers list. Resume can omit it.
+type wireNewSessionRequest struct {
+	Meta       any                `json:"_meta,omitempty"`
+	Cwd        string             `json:"cwd"`
+	McpServers []acpsdk.McpServer `json:"mcpServers"`
+	wireSessionSetupOptions
+}
+
 type wireLoadSessionRequest struct {
-	Meta           any                `json:"_meta,omitempty"`
-	Cwd            string             `json:"cwd"`
-	McpServers     []acpsdk.McpServer `json:"mcpServers"`
-	AdditionalDirs []string           `json:"additional_dirs,omitempty"`
-	SessionID      acpsdk.SessionId   `json:"sessionId"`
+	wireNewSessionRequest
+	SessionID acpsdk.SessionId `json:"sessionId"`
 }
 
 type wireResumeSessionRequest struct {
-	Meta                  any                `json:"_meta,omitempty"`
-	Cwd                   string             `json:"cwd"`
-	McpServers            []acpsdk.McpServer `json:"mcpServers,omitempty"`
-	AdditionalDirectories []string           `json:"additionalDirectories,omitempty"`
-	SessionID             acpsdk.SessionId   `json:"sessionId"`
+	Meta       any                `json:"_meta,omitempty"`
+	Cwd        string             `json:"cwd"`
+	McpServers []acpsdk.McpServer `json:"mcpServers,omitempty"`
+	SessionID  acpsdk.SessionId   `json:"sessionId"`
+	wireSessionSetupOptions
 }
 
 type wireUsage struct {
@@ -187,9 +174,9 @@ func handleInboundRequest[Req any, Resp any](
 }
 
 type readTextFileToolInput struct {
-	Path  string `json:"path"`
-	Line  *int   `json:"line,omitzero"`
-	Limit *int   `json:"limit,omitzero"`
+	Path  string  `json:"path"`
+	Line  *uint32 `json:"line,omitzero"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 type writeTextFileToolInput struct {
@@ -202,7 +189,7 @@ type createTerminalToolInput struct {
 	Args            []string             `json:"args,omitempty"`
 	Cwd             *string              `json:"cwd,omitzero"`
 	Env             []acpsdk.EnvVariable `json:"env,omitempty"`
-	OutputByteLimit *int                 `json:"outputByteLimit,omitzero"`
+	OutputByteLimit *uint64              `json:"outputByteLimit,omitzero"`
 }
 
 func (p *AgentProcess) handleReadTextFile(
@@ -280,7 +267,8 @@ func (p *AgentProcess) resolvePermissionRequest(
 	// Provider requests cannot assert a daemon-owned link.
 	providerID := ""
 	if cancellationActor == permissionActorSystem {
-		if value, ok := request.Meta[PermissionProviderToolCallIDMetaKey].(string); ok {
+		var value string
+		if request.Meta.Get(PermissionProviderToolCallIDMetaKey, &value) == nil {
 			providerID = value
 		}
 	}
@@ -392,16 +380,10 @@ func (p *AgentProcess) interceptPermissionResponse(
 }
 
 func permissionRequestDisplay(request acpsdk.RequestPermissionRequest) (string, string) {
-	resource := ""
-	if request.ToolCall.Title != nil {
-		resource = *request.ToolCall.Title
-	}
-	if len(request.ToolCall.Locations) > 0 {
-		resource = request.ToolCall.Locations[0].Path
-	}
-	title := ""
-	if request.ToolCall.Title != nil {
-		title = *request.ToolCall.Title
+	title, _ := request.ToolCall.Title.Value()
+	resource := title
+	if locations, ok := request.ToolCall.Locations.Value(); ok && len(locations) > 0 {
+		resource = locations[0].Path
 	}
 	return resource, title
 }

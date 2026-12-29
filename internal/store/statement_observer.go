@@ -36,6 +36,7 @@ type statementTiming struct {
 }
 
 func (c *stmtCacheConn) finishStatement(timing statementTiming, query bool) {
+	c.publish()
 	sample := StatementObservation{
 		Database: c.database, ID: timing.id.hash, Read: query && timing.id.read, Duration: time.Since(timing.started),
 	}

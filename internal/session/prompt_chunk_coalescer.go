@@ -17,11 +17,15 @@ type promptChunkCoalescer struct {
 	pending        *promptChunkPending
 	replyRedaction redact.RegisteredTextStream
 	replyAt        time.Time
+	lastText       time.Time
 }
 
 type promptChunkPending struct {
 	events     []acp.AgentEvent
 	totalBytes int
+	deadline   time.Time
+	leading    bool
+	timer      *time.Timer
 }
 
 func (c *promptChunkCoalescer) hasPending() bool {
@@ -58,12 +62,15 @@ func (c *promptChunkCoalescer) append(event acp.AgentEvent, runtimeEvent bool) b
 		isPromptTerminalEvent(event.Type) || isPromptAttentionEvent(event.Type) {
 		return false
 	}
+	now := time.Now()
 	if c.pending == nil {
-		c.pending = &promptChunkPending{
-			events:     []acp.AgentEvent{event},
-			totalBytes: len(event.Text),
+		c.pending = &promptChunkPending{deadline: now.Add(promptChunkCoalesceInterval)}
+	}
+	if event.Text != "" && (event.Type == acp.EventTypeAgentMessage || event.Type == acp.EventTypeThought) {
+		if c.lastText.IsZero() || now.Sub(c.lastText) >= promptChunkCoalesceInterval {
+			c.pending.leading = true
 		}
-		return true
+		c.lastText = now
 	}
 	c.pending.events = append(c.pending.events, event)
 	c.pending.totalBytes += len(event.Text)
@@ -84,6 +91,9 @@ func (c *promptChunkCoalescer) take() ([]acp.AgentEvent, bool) {
 		return nil, false
 	}
 	pending := c.pending
+	if pending.timer != nil {
+		pending.timer.Stop()
+	}
 	c.pending = nil
 	return pending.events, true
 }
@@ -94,4 +104,23 @@ func (c *promptChunkCoalescer) shouldFlush() bool {
 	}
 	return len(c.pending.events) >= promptEventBatchMaxEvents ||
 		c.pending.totalBytes >= promptChunkCoalesceMaxBytes
+}
+
+// wait preserves a fixed deadline for the batch. At the leading edge, take
+// already buffered chunks together but never wait for the next source event.
+func (p *promptChunkPending) wait(buffered int) (due <-chan time.Time, flush bool) {
+	if p == nil {
+		return nil, false
+	}
+	remaining := time.Until(p.deadline)
+	if remaining <= 0 || p.leading && buffered == 0 {
+		return nil, true
+	}
+	if p.leading {
+		return nil, false
+	}
+	if p.timer == nil {
+		p.timer = time.NewTimer(remaining)
+	}
+	return p.timer.C, false
 }

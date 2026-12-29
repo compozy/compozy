@@ -61,15 +61,27 @@ func (c *resourceAgentCatalog) GetAgent(ctx context.Context, name string) (core.
 	if target == "" {
 		return core.AgentCatalogEntry{}, errors.New("agent name is required")
 	}
-	entries := c.agentEntriesForWorkspace(nil)
-	for i := range entries {
-		if strings.TrimSpace(entries[i].Def.Name) == target {
-			entry := entries[i]
-			entry.Def = cloneAgentDef(entry.Def)
-			return entry, nil
-		}
+	lens := agentCatalogLensFor(nil)
+	record, ok := c.lookupAgentRecord(target, lens)
+	if !ok {
+		return core.AgentCatalogEntry{}, fmt.Errorf("%w: %s", os.ErrNotExist, target)
 	}
-	return core.AgentCatalogEntry{}, fmt.Errorf("%w: %s", os.ErrNotExist, target)
+	return lens.catalogEntry(&record, nil), nil
+}
+
+func (l agentCatalogLens) catalogEntry(
+	record *resources.Record[compozyconfig.AgentDef], userSources map[string]bool,
+) core.AgentCatalogEntry {
+	workspaceID, workspaceScoped := l.entryScope(record.Scope)
+	origin := contract.AgentOriginGlobal
+	if workspaceScoped {
+		origin = contract.AgentOriginWorkspace
+	}
+	return core.AgentCatalogEntry{
+		MemoryOrigin: l.memoryOrigin(record, userSources), Def: record.Spec,
+		Origin: origin, WorkspaceID: workspaceID,
+		PackageOwned: record.Owner.Kind.Normalize() == extensionResourceOwnerKind,
+	}
 }
 
 func (c *resourceAgentCatalog) agentEntriesForWorkspace(
@@ -78,19 +90,18 @@ func (c *resourceAgentCatalog) agentEntriesForWorkspace(
 	if c == nil || c.catalog == nil {
 		return nil
 	}
-	records := c.catalog.Snapshot()
-	slices.SortFunc(records, func(left, right resources.Record[compozyconfig.AgentDef]) int {
-		return strings.Compare(agentRecordSortKey(left), agentRecordSortKey(right))
-	})
 	lens := agentCatalogLensFor(resolved)
-	userSources := lens.userAgentSources(records)
-	type rankedEntry struct {
-		entry core.AgentCatalogEntry
+	c.catalog.mu.RLock()
+	defer c.catalog.mu.RUnlock()
+	records := c.catalog.records
+	type candidate struct {
+		index int
 		rank  int
-		key   string
 	}
-	merged := make(map[string]rankedEntry)
-	for _, record := range records {
+	// Compare source keys only for visible definitions with equal precedence.
+	winners := make(map[string]candidate)
+	for index := range records {
+		record := &records[index]
 		rank, visible := lens.rank(record.Scope)
 		if !visible {
 			continue
@@ -99,32 +110,25 @@ func (c *resourceAgentCatalog) agentEntriesForWorkspace(
 		if name == "" {
 			continue
 		}
-		sortKey := agentRecordSortKey(record)
-		current, exists := merged[name]
-		if exists && (current.rank > rank || current.rank == rank && current.key >= sortKey) {
+		if current, ok := winners[name]; ok && (current.rank > rank ||
+			current.rank == rank && agentRecordSortKey(records[current.index]) >= agentRecordSortKey(*record)) {
 			continue
 		}
-		workspaceID, workspaceScoped := lens.entryScope(record.Scope)
-		origin := contract.AgentOriginGlobal
-		if workspaceScoped {
-			origin = contract.AgentOriginWorkspace
-		}
-		memoryOrigin := lens.memoryOrigin(&record, userSources)
-		merged[name] = rankedEntry{entry: core.AgentCatalogEntry{
-			MemoryOrigin: memoryOrigin, Def: cloneAgentDef(record.Spec), Origin: origin, WorkspaceID: workspaceID,
-			PackageOwned: record.Owner.Kind.Normalize() == extensionResourceOwnerKind,
-		}, rank: rank, key: sortKey}
+		winners[name] = candidate{index: index, rank: rank}
 	}
-	names := make([]string, 0, len(merged))
-	for name := range merged {
+	var sources map[string]bool
+	if lens.workspaceID != "" {
+		sources = lens.userAgentSources(records)
+	}
+	names := make([]string, 0, len(winners))
+	for name := range winners {
 		names = append(names, name)
 	}
 	slices.Sort(names)
 	entries := make([]core.AgentCatalogEntry, 0, len(names))
 	for _, name := range names {
-		entry := merged[name].entry
-		entry.Def = cloneAgentDef(entry.Def)
-		entries = append(entries, entry)
+		record := c.catalog.cloneRecord(records[winners[name].index])
+		entries = append(entries, lens.catalogEntry(&record, sources))
 	}
 	return entries
 }

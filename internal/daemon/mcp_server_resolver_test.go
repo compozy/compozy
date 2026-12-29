@@ -950,8 +950,10 @@ func TestOperatorConsentedMCPSourceGrants(t *testing.T) {
 				Type:        session.SessionTypeUser,
 				ProfileID:   store.DefaultProfileID,
 				Lineage: &store.SessionLineage{
-					Kind:             store.LineageKindRoot,
-					PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+					Kind: store.LineageKindRoot,
+					PermissionPolicy: store.FreezePermissionPolicy(
+						store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+					),
 				},
 			},
 		)

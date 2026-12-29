@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
+import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { terminateProcesses, type SessionProcessPayload } from "../adapters/session-processes-api";
 import { sessionKeys } from "../lib/query-keys";
 import { reportProcessStop } from "../lib/session-process-feedback";
@@ -24,7 +25,8 @@ export function ProcessesLeftRunningHost({ open, onOpenChange }: ProcessesLeftRu
   const locale = useLocale();
 
   const queryClient = useQueryClient();
-  const query = useQuery({ ...processesLeftRunningOptions(), enabled: open });
+  const visible = useDocumentVisible();
+  const query = useQuery({ ...processesLeftRunningOptions(), enabled: open && visible });
   const mutation = useMutation({
     mutationFn: (processes: readonly SessionProcessPayload[]) => {
       const profiles = new Map(

@@ -4,6 +4,8 @@ import { shallowEqual } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { runtimeIdentityOptions } from "@/systems/status";
+import { type ComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { SessionTranscriptThreadStatus } from "../lib/session-transcript-thread-context-value";
 import {
@@ -11,6 +13,7 @@ import {
   sessionDetailOptions,
   sessionTranscriptOptions,
 } from "../lib/query-options";
+import { retainSessionToolDetails } from "../lib/session-tool-details";
 import { threadMessagesForTranscript } from "../lib/session-thread-repository";
 import {
   rescheduleSessionStreamBackedReads,
@@ -41,21 +44,18 @@ interface UseSessionLiveTailOptions {
   skipDetailQuery?: boolean;
 }
 
-export function useSessionLiveTail({
-  workspaceId,
-  sessionId,
-  enabled = true,
-  eventSourceFactory,
-  resetGeneration = 0,
-  sessionState: providedSessionState,
-  skipDetailQuery = false,
-}: UseSessionLiveTailOptions) {
-  const locale = useLocale();
-
-  const computerId = useCurrentComputerId();
-  const queryClient = useQueryClient();
-  const store = useStore(sessionLiveTailLogic);
-  const catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS;
+/** A session can show history even when its stream cannot open. */
+function useSessionStreamAvailability(
+  {
+    workspaceId,
+    sessionId,
+    enabled = true,
+    eventSourceFactory,
+    sessionState: providedSessionState,
+    skipDetailQuery = false,
+  }: UseSessionLiveTailOptions,
+  computerId: ComputerId
+) {
   const queryEnabled = sessionId.trim() !== "";
   const projectLiveEnabled = enabled && workspaceId.trim() !== "";
   const fallbackSessionState = useQuery({
@@ -64,10 +64,6 @@ export function useSessionLiveTail({
       !skipDetailQuery && providedSessionState === undefined && queryEnabled && projectLiveEnabled,
   }).data?.state;
   const sessionState = providedSessionState ?? fallbackSessionState;
-  const transcriptQuery = useInfiniteQuery({
-    ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
-    enabled: queryEnabled,
-  });
   const streamShouldOpen =
     projectLiveEnabled &&
     queryEnabled &&
@@ -77,10 +73,40 @@ export function useSessionLiveTail({
     typeof window !== "undefined" &&
     (eventSourceFactory !== undefined || typeof EventSource !== "undefined");
 
+  return { queryEnabled, sessionState, canOpenStream };
+}
+
+export function useSessionLiveTail(options: UseSessionLiveTailOptions) {
+  const { workspaceId, sessionId, eventSourceFactory, resetGeneration = 0 } = options;
+  const locale = useLocale();
+  const computerId = useCurrentComputerId();
+  const queryClient = useQueryClient();
+  const store = useStore(sessionLiveTailLogic);
+  const catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS;
+  const { queryEnabled, sessionState, canOpenStream } = useSessionStreamAvailability(
+    options,
+    computerId
+  );
+  // The shell observes the local identity. A remote session needs its own computer's capability.
+  const identity = useQuery({
+    ...runtimeIdentityOptions(queryEnabled && isRemoteComputerId(computerId), computerId),
+    select: value => value.capabilities?.includes("tool_details.v1") ?? false,
+  });
+  const referenceTools = identity.data === true;
+  const transcriptQuery = useInfiniteQuery({
+    ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
+    enabled: queryEnabled,
+  });
+  useEffect(
+    () => retainSessionToolDetails(queryClient, computerId, workspaceId, sessionId),
+    [queryClient, computerId, workspaceId, sessionId]
+  );
+
   useEffect(() => {
     const runtime = createSessionLiveTailRuntime({
       computerId,
       eventSourceFactory: eventSourceFactory ?? defaultEventSourceFactory,
+      referenceTools,
       queryClient,
       sessionId,
       workspaceId,
@@ -95,6 +121,7 @@ export function useSessionLiveTail({
     eventSourceFactory,
     queryClient,
     resetGeneration,
+    referenceTools,
     sessionId,
     store,
     workspaceId,

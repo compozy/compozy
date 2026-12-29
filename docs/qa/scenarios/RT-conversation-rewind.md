@@ -89,13 +89,23 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 6. Commit in the checkout while the first import runs, inside the capture time limit. Expect `failed` with `capture_failed` for that checkpoint.
    Send the next prompt. Expect a `ready` checkpoint with the new `head_sha`.
 
-7. After a timeout, verify that the next baseline in that checkout has a 500 ms budget.
+7. After a timeout during capture, verify that the next baseline in that checkout has a 500 ms budget.
    Confirm that another checkout retains the configured budget. Expect the full budget after success or 30 seconds.
 8. Change a tracked file and an untracked file twice. Keep the file sizes and modification times.
    Verify that each checkpoint restores the correct bytes. Review the phase durations in the daemon log.
 9. Commit `dir/.gitignore` and `dir/a`. Send a prompt. Replace `dir` with a regular file.
 10. Preview the checkpoint. Expect `skipped_path_conflict` and no restore digest.
 11. Rewind the conversation only. Verify the replacement file stays unchanged.
+
+### Check capture limits across repositories
+
+1. Prepare five disposable repositories with imported checkpoint data and one user session each.
+2. Hold four concurrent captures in Git. Send a prompt to the fifth session.
+3. Confirm that its capture waits within the configured deadline. The log includes `queue_ms` within `lock_ms`.
+4. Let the fifth capture expire in the queue. Expect `capture_timeout` and no checkpoint ref.
+5. Release the first four captures. Verify that the fifth session retains the full budget on its next prompt.
+6. On macOS with `/usr/sbin/taskpolicy`, start a new import. Verify low disk priority for `pack-objects` and `index-pack`.
+7. Confirm the import completes and the next checkpoint permits file restore.
 
 ### Check capture timeouts and Git LFS
 

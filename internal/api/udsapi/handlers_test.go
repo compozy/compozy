@@ -430,6 +430,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/resources/:kind",
 			"GET /api/resources/:kind/:id",
 			"GET /api/sessions",
+			"GET /api/sessions/rows",
 			"GET /api/sessions/agent-choices",
 			"GET /api/sessions/attention-summary",
 			"GET /api/sessions/facets",
@@ -452,6 +453,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/:session_id/release-checkout/preview",
 			"POST /api/sessions/:session_id/release-checkout",
 			"GET /api/workspaces/:workspace_id/sessions",
+			"GET /api/workspaces/:workspace_id/sessions/rows",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/subagents",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/monitors",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/monitors/:monitor_id/cancel",
@@ -507,10 +509,12 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/:session_id/stream",
 			"GET /api/sessions/:session_id/transcript/search",
 			"GET /api/sessions/:session_id/transcript/images/:digest",
+			"GET /api/sessions/:session_id/transcript/tools/:tool_call_id",
 			"GET /api/sessions/:session_id/transcript/outline",
 			"GET /api/sessions/:session_id/trace",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/tools/:tool_call_id",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
@@ -2846,7 +2850,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 	manager := &stubSessionManager{
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			info := newSessionInfo(id)
-			info.TranscriptEpoch = 5
+			info.TranscriptEpoch = 4
 			return info, nil
 		},
 		TranscriptPageFn: func(_ context.Context, id string, query transcript.PageQuery) (transcript.Page, error) {
@@ -2854,6 +2858,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 				t.Fatalf("TranscriptPage() call = %q %#v, want bounded default tail", id, query)
 			}
 			return transcript.Page{
+				Epoch: 5,
 				Entries: []transcript.Entry{{
 					StartSequence: 1,
 					Sequence:      1,

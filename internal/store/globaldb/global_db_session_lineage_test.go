@@ -32,7 +32,7 @@ func TestGlobalDBSessionLineagePersistsAfterReopenAndFilters(t *testing.T) {
 		if err != nil || len(rows) != 1 || rows[0].Lineage == nil {
 			t.Fatalf("ListSessions() = %+v, %v", rows, err)
 		}
-		policy := rows[0].Lineage.PermissionPolicy
+		policy := rows[0].Lineage.PermissionPolicy.Thaw()
 		if policy.ToolsMode != store.PermissionList || policy.MCPServersMode != store.PermissionList ||
 			len(policy.Tools) != 1 || policy.Tools[0] != "compozy__skill_view" ||
 			policy.AncestorMCPCeiling == nil || len(*policy.AncestorMCPCeiling) != 0 {
@@ -95,12 +95,12 @@ func TestGlobalDBSessionLineagePersistsAfterReopenAndFilters(t *testing.T) {
 					TTLSeconds:            int64(ttl.Sub(now).Seconds()),
 					MaxActivePerWorkspace: 3,
 				},
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					Tools:          []string{"compozy__task_update", "compozy__skill_view"},
 					Skills:         []string{"go"},
 					MCPServers:     []string{"memory"},
 					WorkspacePaths: []string{"/repo"},
-				},
+				}),
 			},
 			State:     "active",
 			CreatedAt: now.Add(time.Minute),
@@ -157,7 +157,7 @@ func TestGlobalDBSessionLineagePersistsAfterReopenAndFilters(t *testing.T) {
 			lineage.SpawnBudget.MaxActivePerWorkspace != 3 {
 			t.Fatalf("spawn budget = %#v", lineage.SpawnBudget)
 		}
-		if got := lineage.PermissionPolicy.Tools; len(got) != 2 ||
+		if got := lineage.PermissionPolicy.Thaw().Tools; len(got) != 2 ||
 			got[0] != "compozy__skill_view" ||
 			got[1] != "compozy__task_update" {
 			t.Fatalf("policy tools = %#v, want stable policy atoms", got)
@@ -1043,11 +1043,11 @@ func TestGlobalDBEmptyMCPCeilingPersists(t *testing.T) {
 			RootSessionID:   "ancestor-root",
 			SpawnDepth:      2,
 			TTLExpiresAt:    &ttl,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				MCPServersMode:     store.PermissionInherit,
 				ToolsMode:          store.PermissionInherit,
 				AncestorMCPCeiling: ceiling,
-			},
+			}),
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -1068,7 +1068,7 @@ func TestGlobalDBEmptyMCPCeilingPersists(t *testing.T) {
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("read child: %+v, %v", rows, err)
 		}
-		policy := rows[0].Lineage.PermissionPolicy
+		policy := rows[0].Lineage.PermissionPolicy.Thaw()
 		if policy.AncestorMCPCeiling == nil || len(*policy.AncestorMCPCeiling) != 0 ||
 			len(store.BoundMCPServers(policy, []string{"linear", "sentry", "new-server"})) != 0 {
 			t.Fatalf("empty ceiling widened: %+v", policy)

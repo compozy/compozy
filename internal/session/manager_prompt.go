@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -21,6 +22,7 @@ const (
 
 type promptPumpLoopState struct {
 	source              <-chan acp.AgentEvent
+	chunkDue            <-chan time.Time
 	runtime             <-chan acp.AgentEvent
 	activity            *promptActivitySupervisor
 	turnEnded           bool

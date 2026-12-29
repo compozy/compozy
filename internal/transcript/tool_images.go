@@ -17,6 +17,9 @@ import (
 
 const (
 	imageMIMEPrefix    = "image/"
+	imageDataField     = "data"
+	imageBase64Field   = "base64"
+	imageBlobField     = "blob"
 	imageDataURIPrefix = "data:image/"
 	// maxImageDataURIHeader bounds the media type and the parameters of a data URI.
 	maxImageDataURIHeader = 128
@@ -192,7 +195,7 @@ func declaredImage(block map[string]any, enclosing imageBlock) imageBlock {
 		return imageBlock{mediaType: mediaType, declared: true}
 	case mediaType != "":
 		return imageBlock{mediaType: mediaType, declared: isImage}
-	case !isText || kind == "" || kind == "base64":
+	case !isText || kind == "" || kind == imageBase64Field:
 		return enclosing
 	default:
 		return imageBlock{}
@@ -209,7 +212,7 @@ func declaredMediaType(block map[string]any) string {
 }
 
 func isImageBytesField(key string) bool {
-	return key == "data" || key == "blob" || key == "base64"
+	return key == imageDataField || key == imageBlobField || key == imageBase64Field
 }
 
 // isToolInputField names the fields of a stored event that hold tool input, not tool output.

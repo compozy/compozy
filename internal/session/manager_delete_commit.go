@@ -129,6 +129,12 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 		return fmt.Errorf("session: invalid deletion phase %d", entry.phase)
 	}
 
+	// The catalog can commit even if tombstone cleanup fails before publication.
+	defer func() {
+		if !entry.logicalRemovalPublished {
+			m.historyCache.Forget(entry.owner.SessionID)
+		}
+	}()
 	var commitErr error
 	if entry.phase == deleteCommitStaged {
 		m.removeFromSearch(ctx, entry.owner.SessionID)
@@ -213,6 +219,7 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	if entry == nil || entry.logicalRemovalPublished || entry.info == nil {
 		return
 	}
+	m.historyCache.Forget(entry.info.ID)
 	// A session without a directory comes here without the removal of the staged commit.
 	m.removeFromSearch(ctx, entry.info.ID)
 	m.forgetCheckpoints(ctx, entry.info.ID, entry.checkpointRefs)

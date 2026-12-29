@@ -26,10 +26,12 @@ import (
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/toolruntime"
 	shellquote "github.com/kballard/go-shellquote"
 )
@@ -423,14 +425,14 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			name        string
-			line, limit *int
+			line, limit *uint32
 			want        string
 		}{
-			{"Should stop at the first line", new(1), new(1), "ok"},
-			{"Should skip an oversized line", new(3), new(1), "end\r"},
-			{"Should keep trailing separators", new(3), nil, "end\r\n"},
-			{"Should return no lines after EOF", new(7), nil, ""},
-			{"Should respect a zero limit", new(1), new(0), ""},
+			{"Should stop at the first line", new(uint32(1)), new(uint32(1)), "ok"},
+			{"Should skip an oversized line", new(uint32(3)), new(uint32(1)), "end\r"},
+			{"Should keep trailing separators", new(uint32(3)), nil, "end\r\n"},
+			{"Should return no lines after EOF", new(uint32(7)), nil, ""},
+			{"Should respect a zero limit", new(uint32(1)), new(uint32(0)), ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
@@ -442,7 +444,7 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 			})
 		}
 		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
-			Path: file.Name(), Line: new(2), Limit: new(1),
+			Path: file.Name(), Line: new(uint32(2)), Limit: new(uint32(1)),
 		})
 		if got != "" || err == nil || !strings.Contains(err.Error(), "exceed the read limit") {
 			t.Fatalf("oversized range = %d bytes, %v", len(got), err)
@@ -671,10 +673,10 @@ func TestLocalToolHostCreateTerminalUsesResolvedCwd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTerminal() error = %v", err)
 	}
-	if _, err := host.WaitForTerminalExit(testutil.Context(t), response.TerminalId); err != nil {
+	if _, err := host.WaitForTerminalExit(testutil.Context(t), string(response.TerminalId)); err != nil {
 		t.Fatalf("WaitForTerminalExit() error = %v", err)
 	}
-	output, err := host.TerminalOutput(response.TerminalId)
+	output, err := host.TerminalOutput(string(response.TerminalId))
 	if err != nil {
 		t.Fatalf("TerminalOutput() error = %v", err)
 	}
@@ -709,12 +711,12 @@ func TestLocalToolHostCreateTerminalRegistersProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTerminal() error = %v", err)
 	}
-	if _, err := host.WaitForTerminalExit(ctx, response.TerminalId); err != nil {
+	if _, err := host.WaitForTerminalExit(ctx, string(response.TerminalId)); err != nil {
 		t.Fatalf("WaitForTerminalExit() error = %v", err)
 	}
 
 	records, err := store.ListProcessRecords(ctx, toolruntime.ProcessQuery{
-		Scope: toolruntime.InterruptScope{TerminalID: response.TerminalId},
+		Scope: toolruntime.InterruptScope{TerminalID: string(response.TerminalId)},
 	})
 	if err != nil {
 		t.Fatalf("ListProcessRecords() error = %v", err)
@@ -726,8 +728,8 @@ func TestLocalToolHostCreateTerminalRegistersProcess(t *testing.T) {
 	if record.Source != toolruntime.ProcessSourceTerminal {
 		t.Fatalf("record.Source = %q, want terminal", record.Source)
 	}
-	if record.Owner.TerminalID != response.TerminalId {
-		t.Fatalf("record.Owner.TerminalID = %q, want %q", record.Owner.TerminalID, response.TerminalId)
+	if record.Owner.TerminalID != string(response.TerminalId) {
+		t.Fatalf("record.Owner.TerminalID = %q, want %q", record.Owner.TerminalID, string(response.TerminalId))
 	}
 	if record.State != toolruntime.ProcessStateCompleted {
 		t.Fatalf("record.State = %q, want completed", record.State)
@@ -752,7 +754,7 @@ func TestLocalToolHostWaitForTerminalExitSignalOnlyFailure(t *testing.T) {
 			t.Fatalf("CreateTerminal() error = %v", err)
 		}
 
-		exitCode, err := host.WaitForTerminalExit(testutil.Context(t), response.TerminalId)
+		exitCode, err := host.WaitForTerminalExit(testutil.Context(t), string(response.TerminalId))
 		if err == nil {
 			t.Fatal("WaitForTerminalExit() error = nil, want signal failure")
 		}
@@ -808,12 +810,12 @@ func TestLocalToolHostScopedInterruptStopsOnlyRequestedTerminal(t *testing.T) {
 			t.Fatalf("CreateTerminal(second) error = %v", err)
 		}
 		t.Cleanup(func() {
-			if err := host.releaseTerminalWithContext(testutil.Context(t), first.TerminalId); err != nil {
+			if err := host.releaseTerminalWithContext(testutil.Context(t), string(first.TerminalId)); err != nil {
 				t.Fatalf("ReleaseTerminal(first) error = %v", err)
 			}
 		})
 
-		report, err := registry.Interrupt(ctx, toolruntime.InterruptScope{TerminalID: second.TerminalId})
+		report, err := registry.Interrupt(ctx, toolruntime.InterruptScope{TerminalID: string(second.TerminalId)})
 		if err != nil {
 			t.Fatalf("Interrupt(second) error = %v", err)
 		}
@@ -822,7 +824,7 @@ func TestLocalToolHostScopedInterruptStopsOnlyRequestedTerminal(t *testing.T) {
 		}
 		waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		exitCode, err := host.WaitForTerminalExit(waitCtx, second.TerminalId)
+		exitCode, err := host.WaitForTerminalExit(waitCtx, string(second.TerminalId))
 		if err != nil && !strings.Contains(err.Error(), "signal") {
 			t.Fatalf("WaitForTerminalExit(second) error = %v, want signal detail", err)
 		}
@@ -834,7 +836,7 @@ func TestLocalToolHostScopedInterruptStopsOnlyRequestedTerminal(t *testing.T) {
 		defer cancel()
 		if _, err := host.WaitForTerminalExit(
 			stillRunningCtx,
-			first.TerminalId,
+			string(first.TerminalId),
 		); !errors.Is(
 			err,
 			context.DeadlineExceeded,
@@ -1733,6 +1735,16 @@ func TestLocalLauncherEnvironmentInheritance(t *testing.T) {
 	}
 }
 
+// The launcher uses the current executable as the adapter helper, as cli.Main does.
+func TestMain(m *testing.M) {
+	if os.Getenv(testHelperEnvKey) == "1" {
+		if err := acpadapter.ExecAfterSetup(os.Args[1:]); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 // Owner: local launcher. A built-in adapter starts from the store of CompozyOS,
 // and npx stays the way for everything that the store cannot start.
 func TestLocalLauncherManagedAdapter(t *testing.T) {
@@ -1748,11 +1760,12 @@ func TestLocalLauncherManagedAdapter(t *testing.T) {
 	baseline := adapters[slices.IndexFunc(adapters, func(a acpadapter.Adapter) bool { return a.ID == id })].Baseline
 
 	type fixture struct {
-		root     string
-		manager  *acpadapter.Manager
-		launcher *localLauncher
-		start    func(*testing.T) *AgentProcess
-		calls    func(*testing.T) []string
+		root      string
+		manager   *acpadapter.Manager
+		launcher  *localLauncher
+		start     func(*testing.T) *AgentProcess
+		startWith func(*testing.T, string) *AgentProcess
+		calls     func(*testing.T) []string
 	}
 	newFixture := func(t *testing.T, files ...string) fixture {
 		t.Helper()
@@ -1777,12 +1790,28 @@ mkdir -p node_modules/pi-acp
 echo '{"name":"pi-acp","version":"'$version'","bin":{"pi-acp":"index.js"}}' > node_modules/pi-acp/package.json
 : > node_modules/pi-acp/index.js
 `,
+			"setup": `test "$1" = --compozy-acp || exit 9
+case "$PATH" in *ROOT/node_modules/.bin*) exit 10;; esac
+shift
+test "${NODE_OPTIONS-}" = "--no-warnings" || exit 13
+export PATH="ROOT/account-bin:$PATH"
+echo "setup:$ACP_TEST_ACCOUNT" >> ROOT/calls
+export CODEX_HOME="ROOT/account"
+exec "$@"
+`,
 			"node": `if [ "$1" = --version ]; then echo v24.0.0; exit 0; fi
+if [ "$ACP_TEST_ACCOUNT" = demo ]; then
+  test "$CODEX_HOME" = "ROOT/account" || exit 11
+  case "$PATH" in ROOT/node_modules/.bin:*ROOT/account-bin:*) ;; *) exit 14;; esac
+  test "$NODE_OPTIONS" = "--trace-warnings" || exit 15
+  test "$npm_config_proxy" = "http://proxy.test" || exit 16
+fi
 echo "node $1" >> ROOT/calls
 case "$1" in */NEXT/*) test ! -f ROOT/broken || exit 1;; esac
 exec HELPER
 `,
-			"npx": `echo npx >> ROOT/calls
+			"npx": `if [ "$ACP_TEST_ACCOUNT" = demo ]; then test "$CODEX_HOME" = "ROOT/account" || exit 12; fi
+echo npx >> ROOT/calls
 case "$*" in *'--call exit 0'*) exit 0;; esac
 exec HELPER
 `,
@@ -1811,6 +1840,11 @@ exec HELPER
 			"PATH",
 			bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		)
+		env = slices.DeleteFunc(env, func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			return strings.HasPrefix(strings.ToUpper(key), "NPM_CONFIG_")
+		})
+		env = setEnvValue(env, "NODE_OPTIONS", "--no-warnings")
 		manager, err := acpadapter.New(acpadapter.Options{
 			Root: filepath.Join(root, "tools"), Handshake: VerifyAdapter, Logger: testDiscardLogger(),
 			Environment: func() []string { return env },
@@ -1829,22 +1863,26 @@ exec HELPER
 		launcher.adapters = func() *acpadapter.Manager { return manager }
 		driver := New(WithLogger(testDiscardLogger()))
 		driver.launcher = launcher
+		startWith := func(t *testing.T, command string) *AgentProcess {
+			t.Helper()
+			process, err := driver.Start(t.Context(), StartOpts{
+				AgentName:  "managed-adapter",
+				Command:    command,
+				Cwd:        root,
+				Env:        env,
+				Inspection: true,
+			})
+			if err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			t.Cleanup(func() { stopProcess(t, driver, process) })
+			return process
+		}
 		return fixture{
-			root: root, manager: manager, launcher: launcher,
+			root: root, manager: manager, launcher: launcher, startWith: startWith,
 			start: func(t *testing.T) *AgentProcess {
 				t.Helper()
-				process, err := driver.Start(t.Context(), StartOpts{
-					AgentName:  "managed-adapter",
-					Command:    "npx -y pi-acp@latest",
-					Cwd:        root,
-					Env:        env,
-					Inspection: true,
-				})
-				if err != nil {
-					t.Fatalf("Start() error = %v", err)
-				}
-				t.Cleanup(func() { stopProcess(t, driver, process) })
-				return process
+				return startWith(t, "npx -y pi-acp@latest")
 			},
 			calls: func(t *testing.T) []string {
 				t.Helper()
@@ -1868,6 +1906,63 @@ exec HELPER
 			}
 		}
 		if got, want := f.calls(t), []string{"npm:ci", "node", entry, "node", entry}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should retain the Codex bridge identity for a managed wrapper", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		spec, err := f.launcher.PrepareLaunch(t.Context(), LaunchSpec{
+			Command: "ACP_TEST_ACCOUNT=demo setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest",
+			Cwd:     f.root, Env: []string{"PATH=" + filepath.Join(f.root, "bin")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		strategy := providerexec.StrategyFor(compozyconfig.ProviderConfig{Command: spec.Command})
+		if !spec.adapter.wrapped || strategy.Kind != providerexec.StrategyNativeCLIBridge ||
+			strategy.NativeCLI.BridgeEnvKey != "CODEX_PATH" {
+			t.Fatalf("wrapped = %v, strategy = %+v, want the Codex bridge", spec.adapter.wrapped, strategy)
+		}
+		process := &AgentProcess{}
+		process.setHostedToolIdentity(StartOpts{
+			Command: spec.Command,
+			MCPServers: []compozyconfig.MCPServer{{
+				Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "nonce"},
+			}},
+		})
+		if got := process.hostedToolIdentitySnapshot(); got != (hostedToolIdentity{launched: true, codex: true}) {
+			t.Fatalf("hosted tool identity = %+v, want only Codex", got)
+		}
+	})
+
+	const wrapped = "ACP_TEST_ACCOUNT=demo setup --compozy-acp npx -y pi-acp@latest"
+	t.Run("Should preserve account setup and lease the managed entry for a wrapper", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		config := []byte("node-options=--trace-warnings\nproxy=http://proxy.test\n")
+		if err := os.WriteFile(filepath.Join(f.root, ".npmrc"), config, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		process := f.startWith(t, wrapped)
+		entry := filepath.Join(f.root, "tools", id, baseline, "node_modules", id, "index.js")
+		if lease := adapterLease(process); lease == nil || lease.Entry != entry {
+			t.Fatalf("adapterLease() = %+v, want %s", lease, entry)
+		}
+		if got, want := f.calls(t), []string{"npm:ci", "setup:demo", "node", entry}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should preserve the wrapper when the managed install fails", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, "offline")
+		process := f.startWith(t, wrapped)
+		if lease := adapterLease(process); lease != nil {
+			t.Fatalf("adapterLease() = %+v, want nil", lease)
+		}
+		if got, want := f.calls(t), []string{"npm:ci", "setup:demo", "npx"}; !slices.Equal(got, want) {
 			t.Fatalf("processes = %q, want %q", got, want)
 		}
 	})

@@ -88,19 +88,20 @@ func BenchmarkCachedMCPExternalProjectionObservation(b *testing.B) {
 func BenchmarkMCPDiscoverySecretRotation(b *testing.B) {
 	const value = "benchmark-transient-credential"
 	source := SourceRef{Kind: SourceMCP, Owner: "bench", RawServerName: "bench", Scope: "user"}
-	catalog := mcpDiscoverySnapshot{source: source}
+	var provider MCPProvider
+	var inputs []MCPToolDescriptor
 	for i := range 64 {
 		raw := MCPToolDescriptor{
 			RawName: fmt.Sprintf("search_%02d", i), ReadOnly: true, Description: value,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`),
 		}
-		descriptor, err := mcpRegistryDescriptor(source, raw)
-		if err != nil {
-			b.Fatal(err)
-		}
-		catalog.raw = append(catalog.raw, raw)
-		catalog.descriptors = append(catalog.descriptors, descriptor)
+		inputs = append(inputs, raw)
 	}
+	if _, err := provider.normalizeDiscoveryMode(source, inputs, false); err != nil {
+		b.Fatal(err)
+	}
+	valueSnapshot, _ := provider.discovered.Load(source)
+	catalog := valueSnapshot.(*mcpDiscoverySnapshot)
 	b.Run("Recurring", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

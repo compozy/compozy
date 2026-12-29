@@ -197,7 +197,7 @@ func TestAgentStartupProtection(t *testing.T) {
 
 type attributionSource struct{}
 
-func (attributionSource) ProcessActivity() (bool, bool) { return false, false }
+func (attributionSource) ProcessActivity() (bool, Activity) { return false, ActivityIdle }
 
 func (attributionSource) Owners(context.Context) ([]Owner, error) { return nil, nil }
 func (attributionSource) Owner(context.Context, string) (Owner, bool, error) {
@@ -441,13 +441,13 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		owner := Owner{SessionID: "sess-retained", ProfileID: "default", Live: true, ToolBusy: true}
 		id := identity(p)
 		service := &Service{
-			source: attributionSource{}, store: discardObservations{}, lastFull: time.Now(),
+			source: attributionSource{}, store: discardObservations{},
 			observations: map[Identity]Observation{
 				id: {Identity: id, KernelToken: p.KernelToken, Owner: owner, PGID: p.PGID, Attribution: "lineage"},
 			},
 		}
 		owners := []Owner{owner}
-		snap, err := service.refresh(t.Context(), owners)
+		snap, err := service.refresh(t.Context(), owners, false)
 		if err != nil || len(snap.Processes) != 1 || identity(snap.Processes[0].ScannedProcess) != id ||
 			snap.Processes[0].Kind != kindBackground {
 			t.Fatalf("detached process not retained: snapshot=%+v err=%v", snap, err)
@@ -458,7 +458,7 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		if err := child.Wait(); err != nil {
 			t.Fatal(err)
 		}
-		snap, err = service.refresh(t.Context(), owners)
+		snap, err = service.refresh(t.Context(), owners, false)
 		if err != nil || len(snap.Processes) != 0 || len(service.observations) != 0 {
 			t.Fatalf("exited process retained: snapshot=%+v observations=%+v err=%v", snap, service.observations, err)
 		}
@@ -819,8 +819,11 @@ func (s *resumedProcessSource) RecordTermination(_ context.Context, p Process, _
 	return nil
 }
 
-func (s *resumedProcessSource) ProcessActivity() (bool, bool) {
-	return s.owner.Live, s.owner.Live && s.owner.ToolBusy
+func (s *resumedProcessSource) ProcessActivity() (bool, Activity) {
+	if s.owner.Live && s.owner.ToolBusy {
+		return true, ActivityTool
+	}
+	return s.owner.Live, ActivityIdle
 }
 
 func (s *resumedProcessSource) Owners(context.Context) ([]Owner, error) { return []Owner{s.owner}, nil }
@@ -1188,14 +1191,17 @@ type processDemandSource struct {
 	cancel     context.CancelFunc
 }
 
-func (s *processDemandSource) ProcessActivity() (bool, bool) {
+func (s *processDemandSource) ProcessActivity() (bool, Activity) {
 	s.polls++
 	if s.polls == 2 {
 		s.cancel()
 		close(s.observed)
-		return false, false
+		return false, ActivityIdle
 	}
-	return s.live, s.busy
+	if s.busy {
+		return s.live, ActivityTool
+	}
+	return s.live, ActivityIdle
 }
 func (s *processDemandSource) Owners(context.Context) ([]Owner, error) {
 	s.reads.Add(1)
@@ -1460,6 +1466,116 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 			if !errors.Is(err, tc.want) || (err == nil && p.CWD != tc.path) || (err != nil && p.CWD != "") {
 				t.Fatalf("directory = %q, error = %v, want %v", p.CWD, err, tc.want)
 			}
+		})
+	}
+}
+
+type timedProcessSource struct {
+	attributionSource
+	started     time.Time
+	level       atomic.Uint32
+	appOnly     bool
+	full, trees []time.Duration
+}
+
+func (s *timedProcessSource) ProcessActivity() (bool, Activity) {
+	return !s.appOnly, Activity(s.level.Load())
+}
+
+func (s *timedProcessSource) Owners(context.Context) ([]Owner, error) {
+	return []Owner{{SessionID: "waiting", Live: true}}, nil
+}
+
+func (s *timedProcessSource) scanInputs(
+	_ context.Context,
+	_ []Owner,
+	full bool,
+) (procutil.ProcessSnapshot, []Terminal, error) {
+	elapsed := time.Since(s.started)
+	if full {
+		s.full = append(s.full, elapsed)
+	} else {
+		s.trees = append(s.trees, elapsed)
+	}
+	return procutil.ProcessSnapshot{Supported: true, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{{
+		PID: os.Getpid() + 1, PGID: 100, StartedAt: s.started, SessionID: "waiting",
+	}}}, nil, nil
+}
+
+func (s *timedProcessSource) enrich(_ context.Context, rows []Process, full bool, _ map[Identity]*Process) {
+	if full && time.Since(s.started) > 0 && len(rows) > 0 {
+		rows[0].Ports = []int{8080}
+	}
+}
+
+func TestBackgroundScanLevels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		appOnly, prompt bool
+	}{
+		{"Should scan an idle session once each thirty seconds with the app connected", false, false},
+		{"Should scan once each thirty seconds with only the app connected", true, false},
+		{"Should scan at each escalation and return to idle after the turn", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				source := &timedProcessSource{started: time.Now(), appOnly: tc.appOnly}
+				service := &Service{
+					source: source,
+					probe:  source,
+					store:  discardObservations{},
+					done:   make(chan struct{}),
+					logger: slog.Default(),
+				}
+				release := service.Acquire()
+				defer release()
+				if _, err := service.Refresh(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if len(service.Summary("waiting").Ports) != 0 {
+					t.Fatal("new port appeared before the first idle scan")
+				}
+				go service.run(ctx)
+				defer func() { cancel(); <-service.done }()
+				advance := func(d time.Duration) { t.Helper(); time.Sleep(d); synctest.Wait() }
+				advance(30 * time.Second)
+				if !slices.Equal(service.Summary("waiting").Ports, []int{8080}) {
+					t.Fatal("new port did not appear in the idle summary")
+				}
+				want := []time.Duration{0, 30 * time.Second}
+				if tc.prompt {
+					advance(750 * time.Millisecond)
+					source.level.Store(uint32(ActivityTurn))
+					advance(5250 * time.Millisecond)
+					want = append(want, 31*time.Second, 36*time.Second)
+					advance(750 * time.Millisecond)
+					source.level.Store(uint32(ActivityTool))
+					advance(5250 * time.Millisecond)
+					want = append(want, 37*time.Second, 42*time.Second)
+					source.level.Store(uint32(ActivityIdle))
+					advance(30 * time.Second)
+					want = append(want, 72*time.Second)
+				} else {
+					advance(30 * time.Second)
+					want = append(want, 60*time.Second)
+				}
+				if !slices.Equal(source.full, want) {
+					t.Fatalf("full scans = %v, want %v", source.full, want)
+				}
+				var trees []time.Duration
+				if tc.prompt {
+					for tick := 1; tick < 20; tick++ {
+						trees = append(trees, 37*time.Second+time.Duration(tick)*250*time.Millisecond)
+					}
+				}
+				if !slices.Equal(source.trees, trees) {
+					t.Fatalf("tree scans = %v, want %v", source.trees, trees)
+				}
+			})
 		})
 	}
 }

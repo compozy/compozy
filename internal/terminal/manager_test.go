@@ -202,6 +202,93 @@ func assertConditionalCloseActor(t *testing.T, outcome string) {
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should pace only agent commands under pressure and preserve a canceled slot", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var pressured atomic.Bool
+			pressured.Store(true)
+			manager := &Service{}
+			if err := WithAgentCommandPacing(2, time.Second, pressured.Load)(manager); err != nil {
+				t.Fatal(err)
+			}
+			wait := manager.commandPace.wait
+			start := time.Now()
+			for _, kind := range []ActorKind{ActorKindAgent, ActorKindAgent, ActorKindHuman, ActorKindSystem} {
+				if err := wait(t.Context(), Actor{Kind: kind}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if elapsed := time.Since(start); elapsed != 0 {
+				t.Fatalf("initial burst waited %v", elapsed)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { result <- wait(ctx, testAgentActor()) }()
+			synctest.Wait()
+			cancel()
+			if err := <-result; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled command returned %v", err)
+			}
+			for range 2 {
+				if err := wait(t.Context(), testAgentActor()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pressured.Store(false)
+			if err := wait(t.Context(), testAgentActor()); err != nil {
+				t.Fatal(err)
+			}
+			if elapsed := time.Since(start); elapsed != minimumExecYield {
+				t.Fatalf("next burst waited %v, want %v", elapsed, minimumExecYield)
+			}
+		})
+	})
+
+	t.Run("Should release a delayed start at its budget and cancel waiting commands before launch", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const budget = minimumExecYield / 2
+			manager, starter, _ := newTestManager(
+				t,
+				DefaultSettings(),
+				WithAgentCommandPacing(1, budget, func() bool { return true }),
+			)
+			actor := testAgentActor()
+			start := time.Now()
+			for range 2 {
+				if err := manager.commandPace.wait(t.Context(), actor); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if elapsed := time.Since(start); elapsed != budget {
+				t.Fatalf("waited %v, want %v", elapsed, budget)
+			}
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			cause := fmt.Errorf("command owner stopped: %w", context.Canceled)
+			result := make(chan error, 2)
+			go func() {
+				_, err := manager.Exec(ctx, ExecRequest{WS: "workspace-a", Actor: actor, Command: "printf"})
+				result <- err
+			}()
+			go func() {
+				_, err := manager.OpenPipe(ctx, PipeRequest{WS: "workspace-a", Actor: actor, Argv: []string{"printf"}})
+				result <- err
+			}()
+			synctest.Wait()
+			cancel(cause)
+			for range 2 {
+				if err := <-result; !errors.Is(err, cause) || !errors.Is(err, context.Canceled) {
+					t.Fatalf("waiting command returned %v, want %v", err, cause)
+				}
+			}
+			if len(starter.started) != 0 {
+				t.Fatal("a canceled command reached the process launcher")
+			}
+		})
+	})
+
 	t.Run("Should close only the idle prompt observed by the operator", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())

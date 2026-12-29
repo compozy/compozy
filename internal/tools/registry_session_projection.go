@@ -13,7 +13,16 @@ type DeferredDiscoveryProvider interface {
 
 // BootstrapSessionProjection returns all callable tools from providers that do not defer discovery.
 func (r *RuntimeRegistry) BootstrapSessionProjection(ctx context.Context, scope Scope) ([]ToolView, error) {
-	views, err := r.sessionProjection(ctx, scope, includeInitialProvider, nil)
+	include := includeInitialProvider
+	if IsHostedCatalogRead(ctx) {
+		include = func(provider Provider) bool {
+			if p, ok := provider.(*MCPProvider); ok && p.catalog != nil {
+				return true
+			}
+			return includeInitialProvider(provider)
+		}
+	}
+	views, err := r.sessionProjection(ctx, scope, include, nil)
 	if err != nil {
 		return nil, err
 	}

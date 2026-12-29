@@ -22,9 +22,43 @@ func (d *Daemon) newDaemonMCPToolProvider(
 	if err != nil {
 		return nil, nil, err
 	}
-	resolver := newDaemonMCPServerResolver(state)
+	options := d.mcpExecutorOptions(state, digestKey)
+	executor, err := mcppkg.NewMCPCallExecutor(newDaemonMCPServerResolver(state), options...)
+	if err != nil {
+		return nil, nil, err
+	}
+	provider, err := toolspkg.NewMCPProvider(
+		toolspkg.MCPSourceListerFunc(func(ctx context.Context) ([]toolspkg.SourceRef, error) {
+			return daemonMCPSources(ctx, state)
+		}),
+		executor,
+		executor,
+		toolspkg.WithMCPBackgroundDiscovery(func() { state.toolProjectionEpoch.Advance() }, state.logger),
+		toolspkg.WithMCPDeadEntityService(state.deadEntities),
+		toolspkg.WithMCPConsent(func(ctx context.Context, source toolspkg.SourceRef, profileID string) (bool, error) {
+			decision, err := mcpSourceAdmission(
+				ctx,
+				state,
+				toolspkg.Scope{ProfileID: profileID, WorkspaceID: source.WorkspaceID},
+				source,
+			)
+			return decision.Admitted && !decision.Disabled, err
+		}),
+		toolspkg.WithMCPDiscoveryBudget(
+			min(state.cfg.MCP.StatusProbeTimeout, state.cfg.Tools.HostedMCP.BindNonceTTL()/2),
+		),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	executor.WatchCredentials(provider)
+	return provider, executor, nil
+}
+
+func (d *Daemon) mcpExecutorOptions(state *bootState, digestKey []byte) []mcppkg.CallExecutorOption {
 	options := []mcppkg.CallExecutorOption{
 		mcppkg.WithToolCatalogNotifications(),
+		mcppkg.WithSavedCatalogs(state.mcpSavedCatalogs),
 		mcppkg.WithAuthRecovery(func(ctx context.Context, resolved *mcppkg.ResolvedServer) error {
 			return recoverResolvedMCPAuthentication(ctx, state, resolved)
 		}),
@@ -60,33 +94,5 @@ func (d *Daemon) newDaemonMCPToolProvider(
 			mcppkg.WithAuthRedirectURI(state.cfg.MCP.OAuth.RedirectURI),
 		)
 	}
-	executor, err := mcppkg.NewMCPCallExecutor(resolver, options...)
-	if err != nil {
-		return nil, nil, err
-	}
-	provider, err := toolspkg.NewMCPProvider(
-		toolspkg.MCPSourceListerFunc(func(ctx context.Context) ([]toolspkg.SourceRef, error) {
-			return daemonMCPSources(ctx, state)
-		}),
-		executor,
-		executor,
-		toolspkg.WithMCPBackgroundDiscovery(func() { state.toolProjectionEpoch.Advance() }, state.logger),
-		toolspkg.WithMCPDeadEntityService(state.deadEntities),
-		toolspkg.WithMCPConsent(func(ctx context.Context, source toolspkg.SourceRef, profileID string) (bool, error) {
-			decision, err := mcpSourceAdmission(
-				ctx,
-				state,
-				toolspkg.Scope{ProfileID: profileID, WorkspaceID: source.WorkspaceID},
-				source,
-			)
-			return decision.Admitted && !decision.Disabled, err
-		}),
-		toolspkg.WithMCPDiscoveryBudget(
-			min(state.cfg.MCP.StatusProbeTimeout, state.cfg.Tools.HostedMCP.BindNonceTTL()/2),
-		),
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	return provider, executor, nil
+	return options
 }

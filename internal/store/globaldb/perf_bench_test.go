@@ -26,7 +26,7 @@ func BenchmarkScopedCatalogReads(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			lineage, err := scanSessionLineage("bench-session", &row)
-			if err != nil || len(lineage.PermissionPolicy.Tools) != len(tools) {
+			if err != nil || lineage.PermissionPolicy.ToolCount() != len(tools) {
 				b.Fatalf("scanSessionLineage() = %+v, %v", lineage, err)
 			}
 		}

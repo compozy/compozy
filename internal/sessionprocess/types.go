@@ -87,8 +87,17 @@ type Store interface {
 	SaveProcessObservations(context.Context, []Observation, []Identity) error
 }
 
+// Activity sets the highest scan frequency that a live session needs.
+type Activity uint8
+
+const (
+	ActivityIdle Activity = iota
+	ActivityTurn
+	ActivityTool
+)
+
 type Source interface {
-	ProcessActivity() (live bool, toolBusy bool)
+	ProcessActivity() (live bool, level Activity)
 	Owners(context.Context) ([]Owner, error)
 	Owner(context.Context, string) (Owner, bool, error)
 	OrphanOwner(context.Context, procutil.ScannedProcess) (Owner, bool, error)

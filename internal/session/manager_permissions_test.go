@@ -45,8 +45,12 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta := readMeta(t, created.MetaPath())
-		meta.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
-		meta.Lineage.PermissionPolicy.MCPServersMode = store.PermissionList
+		{
+			changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.ToolsMode = store.PermissionList
+			changedPolicy.MCPServersMode = store.PermissionList
+			meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		payload, err := json.Marshal(meta)
 		if err != nil {
 			t.Fatal(err)
@@ -58,8 +62,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bound.Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
-			bound.Lineage.PermissionPolicy.MCPServersMode != store.PermissionInherit {
+		if bound.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionInherit ||
+			bound.Lineage.PermissionPolicy.Thaw().MCPServersMode != store.PermissionInherit {
 			t.Fatalf("catalog intent not bound: %+v", bound.Lineage.PermissionPolicy)
 		}
 		unchanged, err := os.ReadFile(created.MetaPath())
@@ -70,8 +74,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resumed.Meta().Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
-			resumed.Meta().Lineage.PermissionPolicy.MCPServersMode != store.PermissionInherit {
+		if resumed.Meta().Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionInherit ||
+			resumed.Meta().Lineage.PermissionPolicy.Thaw().MCPServersMode != store.PermissionInherit {
 			t.Fatal("resume lost corrected authority")
 		}
 	})
@@ -318,13 +322,13 @@ func TestInstancePermissionMode(t *testing.T) {
 			if got := child.Info().EffectivePermissions; got != string(tc.want) {
 				t.Fatalf("child permissions = %s, want %s", got, tc.want)
 			}
-			if got := child.Info().Lineage.PermissionPolicy.WorkspacePaths; !reflect.DeepEqual(
+			if got := child.Info().Lineage.PermissionPolicy.Thaw().WorkspacePaths; !reflect.DeepEqual(
 				got,
 				policy.WorkspacePaths,
 			) {
 				t.Fatalf("child workspace ceiling = %v, want %v", got, policy.WorkspacePaths)
 			}
-			if got := child.Info().Lineage.PermissionPolicy.Tools; len(got) != 0 {
+			if got := child.Info().Lineage.PermissionPolicy.Thaw().Tools; len(got) != 0 {
 				t.Fatalf("child tool ceiling = %v, want the empty inherited ceiling", got)
 			}
 			h.driver.mu.Lock()
@@ -639,7 +643,7 @@ func TestTriageSessionPermissions(t *testing.T) {
 			if opts.ExecutionPolicyValue() != "triage" ||
 				opts.Permissions != compozyconfig.PermissionModeApproveReads ||
 				len(opts.MCPServers) != 0 ||
-				opts.ActivateMCPServers != nil {
+				opts.MCPStartup != nil {
 				t.Fatalf(
 					"unsafe start opts: policy=%s permissions=%s mcp=%v",
 					opts.ExecutionPolicyValue(),
@@ -2227,7 +2231,7 @@ func TestDueInstanceTriagePolicy(t *testing.T) {
 		if opts.ExecutionPolicyValue() != "triage" ||
 			opts.Permissions != compozyconfig.PermissionModeApproveReads ||
 			len(opts.MCPServers) != 0 ||
-			opts.ActivateMCPServers != nil {
+			opts.MCPStartup != nil {
 			t.Fatalf("unsafe options: policy=%s permissions=%s", opts.ExecutionPolicyValue(), opts.Permissions)
 		}
 		var reports []agentinstance.Report

@@ -73,8 +73,15 @@ func TestWindowsProcessIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		child, err := InspectProcess(pid)
+		if err != nil || child.PID != pid || child.PPID != os.Getpid() || !child.StartedAt.Equal(started) {
+			t.Fatalf("child identity = %+v, error = %v, want parent %d and start %v", child, err, os.Getpid(), started)
+		}
 		if err := finish(); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := InspectProcess(pid); !errors.Is(err, ErrProcessIdentityGone) {
+			t.Fatalf("inspect exited process = %v, want missing process", err)
 		}
 		if _, err := StartedAt(pid); !errors.Is(err, ErrProcessIdentityGone) || MatchesStartTime(pid, started) {
 			t.Fatalf("exited process still matches its start time: %v", err)

@@ -22,6 +22,7 @@ const (
 var dynamicSecrets = newDynamicSecretRegistry()
 
 type dynamicSecretRegistry struct {
+	holds        map[*SecretHold]struct{}
 	mu           sync.Mutex
 	values       map[string]secretRegistration
 	registration uint64
@@ -215,6 +216,10 @@ func (r *dynamicSecretRegistry) register(secret string) {
 		references: 1,
 		sequence:   r.registration,
 		encodings:  encodeSingleSecret(secret),
+	}
+	for hold := range r.holds {
+		hold.values[secret] = r.values[secret]
+		hold.dirty = true
 	}
 	r.storeSnapshotLocked()
 }

@@ -129,7 +129,7 @@ func ownedSessionAnnotation(
 func (h *HostAPIHandler) checkChildParent(ctx context.Context, parent *session.Info) error {
 	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
 	if parent.Type == session.SessionTypeSpawned || parent.Type == session.SessionTypeCoordinator ||
-		parent.Type == session.SessionTypeTriage || lineage.PermissionPolicy.ToolsMode == store.PermissionList ||
+		parent.Type == session.SessionTypeTriage || lineage.PermissionPolicy.Thaw().ToolsMode == store.PermissionList ||
 		lineage.SpawnBudget != (store.SessionSpawnBudget{}) {
 		return parentPolicyRestricted()
 	}

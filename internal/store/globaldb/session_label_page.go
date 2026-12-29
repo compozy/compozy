@@ -66,7 +66,9 @@ func (f *labelFilter) decodeBuckets(raw string) ([]store.SessionLabelBucket, err
 	return f.buckets(sizes.Counts, sizes.Archived), nil
 }
 
-func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now, badge string) (string, []any, error) {
+func (f *labelFilter) labelPageHits(
+	q *store.SessionCatalogPageQuery, now, badge string, ownKeys bool,
+) (string, []any, error) {
 	where, args, err := sessionCatalogPageFilters(*q, now)
 	if err != nil {
 		return "", nil, err
@@ -81,8 +83,33 @@ func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now, badge
 		where = append(where, "id IN (SELECT value FROM json_each(?))")
 		args = append(args, f.candidates)
 	}
-	matches := store.AppendWhere("SELECT id AS member,"+badge+" AS signal FROM "+source, where)
+	projection := "SELECT id AS member," + badge + " AS signal"
+	if ownKeys {
+		projection += ",created_at,updated_at," + labelSortColumns(*q)
+	}
+	matches := store.AppendWhere(projection+" FROM "+source, where)
 	return matches, append(sourceArgs, args...), nil
+}
+
+func (f *labelFilter) labelPageUnits(q *store.SessionCatalogPageQuery, partition string) string {
+	unit, key, pinJoin, pin := "member", "member", "", "'' AS pin_id,0 AS pin_position"
+	if q.Labels.View == labelThreadView {
+		unit, key = labelOwnerColumn, labelOwnerColumn
+	}
+	if q.Sort == sessionCatalogSortLabel {
+		key = labelOwnerColumn
+	}
+	if q.Sort == sessionCatalogSortPinned {
+		pinJoin = " JOIN (" + sessionPinScopeCTE + "SELECT * FROM pin_scope) ON pin_member=member"
+		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
+		unit = "pin_root"
+	}
+	membership := "hits JOIN membership ON mid=member"
+	if f.projectRows {
+		membership = "(SELECT member,signal,member AS owner,0 AS class,0 AS rank,'' AS tie FROM hits)"
+	}
+	return ` units AS (SELECT member,signal,owner,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
+ FROM ` + membership + pinJoin + partition + `)`
 }
 
 func (f *labelFilter) matchingRows(
@@ -108,28 +135,31 @@ func (f *labelFilter) matchingRows(
 	if countSignals {
 		badge, liveBadge = catalogPageBadge(q), "value->>'Badge'"
 	}
-	matches, args, err := f.labelPageHits(&q, now, badge)
-	if err != nil {
-		return nil, err
-	}
-	unit, key, pinJoin, pin := "member", "member", "", "'' AS pin_id,0 AS pin_position"
-	if q.Labels.View == labelThreadView {
-		unit, key = labelOwnerColumn, labelOwnerColumn
-	}
-	if q.Sort == sessionCatalogSortLabel {
-		key = labelOwnerColumn
-	}
-	if q.Sort == sessionCatalogSortPinned {
-		pinJoin = " JOIN (" + sessionPinScopeCTE + "SELECT * FROM pin_scope) ON pin_member=member"
-		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
-		unit = "pin_root"
-	}
-	args = append(args, folderArgs...)
 	order := labelRankOrder(q.Sort, q.Labels.View)
 	window, windowArgs, err := order.window(q.After, q.Sort == sessionCatalogSortLabel)
 	if err != nil {
 		return nil, err
 	}
+	// Ordinary rows carry their own keys. Only manual placement needs a durable key for live rows.
+	ownKeys := f.projectRows && q.Sort != sessionCatalogSortManual && q.Sort != sessionCatalogSortPinned
+	matches, args, err := f.labelPageHits(&q, now, badge, ownKeys)
+	if err != nil {
+		return nil, err
+	}
+	if ownKeys {
+		statement := `WITH hits AS (` + matches + `
+ UNION ALL SELECT value->>'ID',` + liveBadge + `,value->>'Created',value->>'Secondary',
+ value->>'Band',value->>'Primary',value->>'Title',0,0 FROM json_each(?) WHERE value->>'Match'=1),
+ ranked AS (
+ SELECT member,signal,member AS owner,member AS unit,0 AS pin_position,created_at AS stamp,
+ updated_at AS secondary_at,disk_band AS band,disk_primary AS primary_at,disk_title AS title
+ FROM hits` + partition + "), " + window + order.pageCut("0", false, countSignals)
+		// dynamic-sql: the row filters, folder predicate and cursor use the same order as the owner walk.
+		return tx.QueryContext(
+			ctx, statement, slices.Concat(args, []any{string(live)}, folderArgs, windowArgs, []any{q.Limit})...,
+		)
+	}
+	args = append(args, folderArgs...)
 	keys, keyArgs, err := catalogInstanceSource(q, "sessions", nil)
 	if err != nil {
 		return nil, err
@@ -137,10 +167,6 @@ func (f *labelFilter) matchingRows(
 	args = append(args, keyArgs...)
 	args = append(args, windowArgs...)
 	args = append(args, q.Limit)
-	membership := "hits JOIN membership ON mid=member"
-	if f.projectRows {
-		membership = "(SELECT member,signal,member AS owner,0 AS class,0 AS rank,'' AS tie FROM hits)"
-	}
 	var relation string
 	var bindings []any
 	cycle := "0"
@@ -158,8 +184,7 @@ func (f *labelFilter) matchingRows(
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
  ), hits AS (` + matches + `
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
- units AS (SELECT member,signal,owner,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
- FROM ` + membership + pinJoin + partition + `),
+` + f.labelPageUnits(&q, partition) + `,
  keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q) + ` FROM ` + keys + `),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,
@@ -246,7 +271,7 @@ func readLabelPage(
 	if err := f.hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
 	}
-	clearExpiredSessionAttaches(page.Sessions, now)
+	expireSessionCatalogState(page.Sessions, now)
 	return page, nil
 }
 
@@ -384,7 +409,7 @@ func (f *labelFilter) hydrateLabelPage(
 	ids []string,
 	page *store.SessionCatalogPage,
 ) error {
-	byID := map[string]store.SessionInfo{}
+	byID := make(map[string]*store.SessionInfo, len(ids))
 	for chunk := range slices.Chunk(ids, store.MaxSessionPlacementLookup) {
 		encoded, err := json.Marshal(chunk)
 		if err != nil {
@@ -401,16 +426,21 @@ func (f *labelFilter) hydrateLabelPage(
 			return err
 		}
 		for i := range rows {
-			byID[rows[i].ID] = rows[i]
+			byID[rows[i].ID] = &rows[i]
 		}
 	}
+	if len(ids) == 0 {
+		return nil
+	}
+	page.Sessions = make([]store.SessionInfo, len(ids))
 	for i, id := range ids {
-		row := byID[id]
-		if len(f.pins) > 0 {
-			row.PinScope = &f.pins[i]
+		if row := byID[id]; row != nil {
+			page.Sessions[i] = *row
 		}
-		row.ID = id
-		page.Sessions = append(page.Sessions, row)
+		if len(f.pins) > 0 {
+			page.Sessions[i].PinScope = &f.pins[i]
+		}
+		page.Sessions[i].ID = id
 	}
 	return nil
 }

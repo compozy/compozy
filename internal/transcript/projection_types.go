@@ -23,8 +23,17 @@ var (
 	ErrProjectionIncompatible = errors.New("transcript: materialized projection is incompatible")
 )
 
+// HistoryReader shares complete entries from the same projection and detail mode.
+type HistoryReader interface {
+	ReadEntry(ctx context.Context, generation int64, id string, sequence int64, details DetailMode,
+		load func(context.Context) (Entry, error),
+	) (Entry, error)
+}
+
 // PageQuery selects one bounded chronological window ending before a stable start cursor.
 type PageQuery struct {
+	History HistoryReader `json:"-"`
+	Details DetailMode
 	// AssignedSequence selects the one entry that owns an event, including late results.
 	AssignedSequence int64
 	// PartHeaders leaves out the text, title, input, output, data and error of streamed parts.
@@ -74,6 +83,7 @@ func (q PageQuery) Normalize() (PageQuery, error) {
 
 // Page is one bounded chronological transcript window.
 type Page struct {
+	Epoch              int64   `json:"-"`
 	Entries            []Entry `json:"entries"`
 	Generation         int64   `json:"generation"`
 	MaxSequence        int64   `json:"max_sequence"`
@@ -84,6 +94,8 @@ type Page struct {
 
 // ChangeQuery selects materialized entries updated after an event cursor.
 type ChangeQuery struct {
+	History       HistoryReader `json:"-"`
+	Details       DetailMode
 	PatchBase     *PatchBase
 	AfterSequence int64
 	Limit         int
@@ -105,6 +117,7 @@ func (q ChangeQuery) Normalize() (ChangeQuery, error) {
 
 // ChangePage is one bounded set of entries shaped by events after a cursor.
 type ChangePage struct {
+	Epoch       int64   `json:"-"`
 	MinSequence int64   `json:"min_sequence"`
 	Entries     []Entry `json:"entries"`
 	Generation  int64   `json:"generation"`

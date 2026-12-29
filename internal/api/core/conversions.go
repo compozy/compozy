@@ -26,6 +26,10 @@ func SessionPayloadFromInfo(info *session.Info, spawnMaxChildren int) contract.S
 }
 
 func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time.Time) contract.SessionPayload {
+	return sessionRowParts{capabilities: true}.payload(info, spawnMaxChildren, now)
+}
+
+func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, now time.Time) contract.SessionPayload {
 	if info == nil {
 		return contract.SessionPayload{Scope: workspaceScopeValue}
 	}
@@ -84,15 +88,14 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 		AttentionAcknowledgeable:  session.AttentionAcknowledgeable(info),
 		StopDetail:                info.StopDetail,
 		Failure:                   SessionFailurePayloadFromStore(info.Failure),
-		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),
-		Lineage:                   contract.SessionLineagePayloadWithSpawnDefault(info.Lineage, spawnMaxChildren),
+		AvailableCommands:         []contract.ACPAvailableCommandPayload{},
 		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
 		Children:                  sessionChildrenPayload(info.Children),
 		CreatedAt:                 info.CreatedAt,
 		UpdatedAt:                 info.UpdatedAt,
 	}
-	populateSessionRuntimePayload(&payload, info)
+	parts.populateRuntimeAndLineage(&payload, info, spawnMaxChildren)
 	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
 		payload.Activity = activity
 	}
@@ -103,6 +106,24 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 		payload.BoardColumn = info.BoardColumn
 	}
 	return payload
+}
+
+func (parts sessionRowParts) populateRuntimeAndLineage(
+	payload *contract.SessionPayload, info *session.Info, spawnMaxChildren int,
+) {
+	// Effective runtime still depends on negotiated options when the client omits their catalogs.
+	populateSessionRuntimePayload(payload, info)
+	lineage := info.Lineage
+	if parts.capabilities {
+		payload.AvailableCommands = availableCommandPayloads(info.AdvertisedCommands)
+		payload.Runtime.ACPCaps = contract.ACPCapsPayloadFromACP(info.ACPCaps, info.ACPCapsKnown)
+	} else if lineage != nil {
+		compact := *lineage
+		compact.PermissionPolicy = nil
+		compact.EffectiveMCPServers = nil
+		lineage = &compact
+	}
+	payload.Lineage = contract.SessionLineagePayloadWithSpawnDefault(lineage, spawnMaxChildren)
 }
 
 func sessionChildrenPayload(counts *store.SessionBoardCounts) *contract.SessionChildrenPayload {
@@ -127,9 +148,6 @@ func populateSessionRuntimePayload(payload *contract.SessionPayload, info *sessi
 		if runtimeHasEffectiveSelection(info) {
 			payload.Runtime.Effective = runtime
 		}
-	}
-	if caps := contract.ACPCapsPayloadFromACP(info.ACPCaps, info.ACPCapsKnown); caps != nil {
-		payload.Runtime.ACPCaps = caps
 	}
 }
 
@@ -299,12 +317,16 @@ func runtimeActivityPayloadFromEvent(activity *acp.RuntimeActivity) *contract.Ru
 
 // SessionPayloadsFromInfos converts a session list into response payloads.
 func SessionPayloadsFromInfos(infos []*session.Info, spawnMaxChildren int) []contract.SessionPayload {
+	return sessionRowParts{capabilities: true}.payloads(infos, spawnMaxChildren)
+}
+
+func (parts sessionRowParts) payloads(infos []*session.Info, spawnMaxChildren int) []contract.SessionPayload {
 	payload := make([]contract.SessionPayload, 0, len(infos))
 	for _, info := range infos {
 		if info == nil {
 			continue
 		}
-		payload = append(payload, SessionPayloadFromInfo(info, spawnMaxChildren))
+		payload = append(payload, parts.payload(info, spawnMaxChildren, time.Now().UTC()))
 	}
 	return payload
 }

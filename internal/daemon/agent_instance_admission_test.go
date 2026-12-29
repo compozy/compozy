@@ -1921,7 +1921,7 @@ func TestInstancePermissionIntent(t *testing.T) {
 			ctx := session.WithMCPAuthoritySession(
 				t.Context(),
 				&session.Info{ID: "occurrence", Type: session.SessionTypeSystem,
-					Lineage: &store.SessionLineage{PermissionPolicy: policy}},
+					Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policy)}},
 			)
 			first, err := resolver.EffectiveMCPAuthority(ctx, "occurrence")
 			if err != nil || !reflect.DeepEqual(first.MCPServers, []string{"linear"}) {

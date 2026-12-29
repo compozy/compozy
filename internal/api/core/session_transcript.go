@@ -27,6 +27,14 @@ func (h *BaseHandlers) SessionInheritedTranscript(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if query.Details == transcript.DetailReference {
+		h.respondError(
+			c,
+			http.StatusBadRequest,
+			errors.New("tool_details=reference is not supported for the inherited transcript"),
+		)
+		return
+	}
 	childID, child, ok := h.routeSessionRead(c)
 	if !ok {
 		return
@@ -60,7 +68,7 @@ func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	sessionID, info, ok := h.routeSessionRead(c)
+	sessionID, _, ok := h.routeSessionRead(c)
 	if !ok {
 		return
 	}
@@ -71,7 +79,7 @@ func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 		return
 	}
 
-	respondSessionTranscript(c, page, transcriptEpoch(info), query.Limit)
+	respondSessionTranscript(c, page, page.Epoch, query.Limit)
 }
 
 func respondSessionTranscript(c *gin.Context, page transcript.Page, epoch int64, limit int) {

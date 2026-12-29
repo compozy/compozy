@@ -15,15 +15,28 @@ import (
 // a failed stop so neither a rebind nor a session stop treats the process as gone.
 type runtimeRelease struct {
 	acpSessionID string
+	pid          int
 	process      *AgentProcess
 	done         chan struct{}
 	mu           sync.Mutex
 	err          error
 }
 
+func newRuntimeRelease(id string, proc *AgentProcess) *runtimeRelease {
+	release := &runtimeRelease{acpSessionID: id, process: proc, done: make(chan struct{})}
+	if proc != nil {
+		release.pid = proc.PID
+	}
+	return release
+}
+
 func (r *runtimeRelease) finish(err error) {
 	r.mu.Lock()
 	r.err = err
+	if err == nil {
+		// The process retains the ACP client, tool host and stream buffers.
+		r.process = nil
+	}
 	r.mu.Unlock()
 	close(r.done)
 }
@@ -50,7 +63,7 @@ func (r *runtimeRelease) unverifiedProcess() *AgentProcess {
 func idleRuntimeReleaseDueLocked(
 	target *Session, state *SupervisionState, after time.Duration, now time.Time,
 ) bool {
-	if after <= 0 || runtimeWorkPending(state.WorkSignals) || supervisionSourceUnknown(state) ||
+	if after <= 0 || runtimeWorkPending(state.WorkSignals, false) || supervisionSourceUnknown(state) ||
 		!target.idleRuntimeReleasableLocked() {
 		target.supervisionIdleSince = time.Time{}
 		return false
@@ -64,9 +77,9 @@ func idleRuntimeReleaseDueLocked(
 
 // runtimeWorkPending excludes passive monitors, blocked inputs, and work outside the provider
 // process, which can safely survive idle release.
-func runtimeWorkPending(signals []WorkSignal) bool {
+func runtimeWorkPending(signals []WorkSignal, settled bool) bool {
 	for _, signal := range signals {
-		if signal.OutsideRuntime {
+		if signal.OutsideRuntime || (settled && signal.Kind == WorkSignalAgentProgress) {
 			continue
 		}
 		switch signal.Kind {
@@ -91,20 +104,28 @@ func (s *Session) idleRuntimeReleasableLocked() bool {
 		strings.TrimSpace(s.ACPSessionID) != "" && s.ACPCaps.SupportsLoadSession
 }
 
+type idleReleaseGuard struct {
+	progress   time.Time
+	turn       string
+	generation int64
+}
+
 // detachIdleRuntime revalidates the release under the session lock and detaches the
 // process before it is stopped, so its exit is not mistaken for a session stop. The
 // liveness keeps the process identity: until its exit is verified, the persisted
 // release is in progress and boot recovery still verifies the recorded process.
-func (s *Session) detachIdleRuntime(progress time.Time, now time.Time) *runtimeRelease {
+func (s *Session) detachIdleRuntime(guard idleReleaseGuard, now time.Time) *runtimeRelease {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.supervisionProgressAt != progress || !s.idleRuntimeReleasableLocked() {
+	if s.supervisionProgressAt != guard.progress || !s.idleRuntimeReleasableLocked() {
+		return nil
+	}
+	if guard.turn != "" && (s.lastReleasedTurnID != guard.turn || s.RuntimeGeneration != guard.generation ||
+		s.process.HasPendingPermission() || s.replacedBySessionID != "" || s.replacementReserved || s.sideDeleteReserved) {
 		return nil
 	}
 	s.captureProcessCapabilitiesLocked()
-	release := &runtimeRelease{
-		acpSessionID: strings.TrimSpace(s.ACPSessionID), process: s.process, done: make(chan struct{}),
-	}
+	release := newRuntimeRelease(strings.TrimSpace(s.ACPSessionID), s.process)
 	s.process = nil
 	s.runtimeRelease = release
 	s.RuntimeStatus = RuntimeStatusUnbound
@@ -147,7 +168,7 @@ func (s *Session) clearReleasedRuntimeIdentity(release *runtimeRelease) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.State != StateActive || s.runtimeRelease != release || s.process != nil || s.Liveness == nil ||
-		s.Liveness.SubprocessPID != release.process.PID {
+		s.Liveness.SubprocessPID != release.pid {
 		return false
 	}
 	s.recordStopLocked(stopActorDaemon)
@@ -160,7 +181,11 @@ func (s *Session) clearReleasedRuntimeIdentity(release *runtimeRelease) bool {
 // session. Nothing user-facing changes: the session stays active, its transcript and
 // ACP session id are kept, and the next prompt rebinds the runtime via session/load.
 func (m *Manager) releaseIdleRuntime(ctx context.Context, session *Session, progress time.Time) error {
-	release := session.detachIdleRuntime(progress, m.now())
+	return m.releaseGuardedRuntime(ctx, session, idleReleaseGuard{progress: progress})
+}
+
+func (m *Manager) releaseGuardedRuntime(ctx context.Context, session *Session, guard idleReleaseGuard) error {
+	release := session.detachIdleRuntime(guard, m.now())
 	if release == nil {
 		return nil
 	}
@@ -178,10 +203,14 @@ func (m *Manager) releaseIdleRuntime(ctx context.Context, session *Session, prog
 	if err := m.stopReleasedRuntime(session, release); err != nil {
 		return fmt.Errorf("session: stop idle runtime for %q: %w", session.ID, err)
 	}
-	m.sessionLogger(session).Info(
-		"session.runtime.idle_released",
-		"idle_release_after", m.supervision.IdleReleaseAfter,
-	)
+	if guard.turn != "" {
+		m.sessionLogger(session).Info("session.runtime.subagent_released", "turn_id", guard.turn)
+	} else {
+		m.sessionLogger(session).Info(
+			"session.runtime.idle_released",
+			"idle_release_after", m.supervision.IdleReleaseAfter,
+		)
+	}
 	return nil
 }
 
@@ -202,6 +231,11 @@ func (m *Manager) runtimeStopContext() (context.Context, context.CancelFunc) {
 // stopReleasedRuntime stops the released process and settles the release outcome; a
 // failed stop stays recorded so the process is not treated as exited.
 func (m *Manager) stopReleasedRuntime(session *Session, release *runtimeRelease) error {
+	// The detached process can close its MCP stream during Stop. Retire the launch
+	// before that happens. The release barrier excludes a new runtime until finish.
+	if m.hostedMCP != nil {
+		m.hostedMCP.ReleaseSession(session.ID)
+	}
 	err := m.stopReplacedRuntime(session, release.process, true)
 	if err != nil {
 		release.finish(err)
@@ -238,6 +272,7 @@ func (m *Manager) waitRuntimeRelease(ctx context.Context, session *Session, rele
 		return fmt.Errorf("session: released runtime for %q has not exited: %w", session.ID, err)
 	}
 	release.err = nil
+	release.process = nil
 	return nil
 }
 
@@ -296,7 +331,7 @@ func (m *Manager) releaseBoundRuntime(ctx context.Context, target *Session) erro
 	release := target.runtimeRelease
 	if target.process != nil {
 		target.captureProcessCapabilitiesLocked()
-		release = &runtimeRelease{acpSessionID: target.ACPSessionID, process: target.process, done: make(chan struct{})}
+		release = newRuntimeRelease(target.ACPSessionID, target.process)
 		target.process = nil
 		target.runtimeRelease = release
 		target.RuntimeStatus = RuntimeStatusUnbound

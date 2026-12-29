@@ -160,18 +160,18 @@ func (p *AgentProcess) Wait() error {
 	return p.waitErr
 }
 
-// Stderr returns the currently captured stderr output for the subprocess.
+// Stderr returns the captured subprocess output without session MCP credentials.
 func (p *AgentProcess) Stderr() string {
-	if p.handle != nil {
-		return p.handle.Stderr()
+	var output string
+	switch {
+	case p.handle != nil:
+		output = p.handle.Stderr()
+	case p.managed != nil:
+		output = p.managed.Stderr()
+	case p.stderr != nil:
+		output = p.stderr.String()
 	}
-	if p.managed != nil {
-		return p.managed.Stderr()
-	}
-	if p.stderr == nil {
-		return ""
-	}
-	return p.stderr.String()
+	return p.redactSessionMCPSecrets(output)
 }
 
 // ExitStatus returns the OS exit facts exposed by the underlying process handle.

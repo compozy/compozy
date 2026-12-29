@@ -85,7 +85,7 @@ func TestACPBehaviorContracts(t *testing.T) {
 					&acpsdk.RequestError{
 						Code:    requestErrorResourceNotFoundCode,
 						Message: "Internal error",
-						Data:    tc.data,
+						Data:    mustSDKJSON(t, tc.data),
 					},
 				)
 				if !IsLoadSessionResourceMissing(err) {
@@ -143,10 +143,10 @@ func TestACPBehaviorContracts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateTerminal(additional cwd) error = %v", err)
 		}
-		if _, err := host.WaitForTerminalExit(ctx, response.TerminalId); err != nil {
+		if _, err := host.WaitForTerminalExit(ctx, string(response.TerminalId)); err != nil {
 			t.Fatalf("WaitForTerminalExit(additional cwd) error = %v", err)
 		}
-		output, err := host.TerminalOutput(response.TerminalId)
+		output, err := host.TerminalOutput(string(response.TerminalId))
 		if err != nil {
 			t.Fatalf("TerminalOutput(additional cwd) error = %v", err)
 		}
@@ -177,10 +177,10 @@ func TestACPBehaviorContracts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateTerminal() error = %v", err)
 		}
-		if _, err := host.WaitForTerminalExit(ctx, response.TerminalId); err != nil {
+		if _, err := host.WaitForTerminalExit(ctx, string(response.TerminalId)); err != nil {
 			t.Fatalf("WaitForTerminalExit() error = %v", err)
 		}
-		output, err := host.TerminalOutput(response.TerminalId)
+		output, err := host.TerminalOutput(string(response.TerminalId))
 		if err != nil {
 			t.Fatalf("TerminalOutput() error = %v", err)
 		}

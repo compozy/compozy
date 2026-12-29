@@ -26,6 +26,9 @@ func (s *HostedService) bootstrapProjection(
 	if registry == nil {
 		return HostedProjectionResponse{}, ErrHostedRegistryRequired
 	}
+	if runtime, ok := registry.(*tools.RuntimeRegistry); ok && runtime.RestoreHostedCatalog(ctx, record.scope()) {
+		ctx, _ = runtime.HostedProjectionContext(ctx)
+	}
 	if record.eagerTools {
 		bootstrapCtx, cancel := context.WithTimeout(ctx, record.initialDeadline.Sub(s.now().UTC()))
 		defer cancel()

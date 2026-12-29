@@ -93,6 +93,116 @@ func TestIngestGate(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should preserve exact provider IDs and merge only equivalent metadata", func(t *testing.T) {
+		t.Parallel()
+		gate := NewIngestGate(8, 1<<20)
+		for _, chunk := range []struct {
+			text string
+			raw  string
+		}{
+			{"one", `{"content":{"type":"text","text":"one","tags":[1]},"_meta":{"id":9007199254740993,"key":"a"}}`},
+			{"two", `{"_meta":{"key":"a","id":9007199254740993},"content":{"tags":[1],"text":"two","type":"text"}}`},
+			{"three", `{"content":{"type":"text","text":"three","tags":[1]},"_meta":{"id":9007199254740993,"key":"a"}}`},
+			{"four", `{"content":{"type":"text","text":"four","tags":[1]},"_meta":{"id":9007199254740992,"key":"a"}}`},
+			{"five", `{"content":{"type":"text","text":"five","tags":[2]},"_meta":{"id":9007199254740992,"key":"a"}}`},
+		} {
+			event := AgentEvent{Type: EventTypeThought, Text: chunk.text, Raw: json.RawMessage(chunk.raw)}
+			if err := gate.Admit(event.WithMessageID("same")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gate.Close(nil)
+		if stats := gate.Stats(); stats.Depth != 3 || stats.Coalesced != 2 {
+			t.Fatalf("thought boundaries = %+v", stats)
+		}
+		for i, text := range []string{"onetwothree", "four", "five"} {
+			event, err := gate.Next(t.Context())
+			if err != nil || event.Text != text || event.MessageIDValue() != "same" {
+				t.Fatalf("thought %d = %#v, %v", i, event, err)
+			}
+			var frame struct {
+				Meta    struct{ ID int64 } `json:"_meta"`
+				Content struct {
+					Text string
+					Tags []int
+				}
+			}
+			if err := json.Unmarshal(event.Raw, &frame); err != nil {
+				t.Fatal(err)
+			}
+			wantID := []int64{9007199254740993, 9007199254740992, 9007199254740992}[i]
+			if frame.Meta.ID != wantID || frame.Content.Text != text || len(frame.Content.Tags) != 1 ||
+				frame.Content.Tags[0] != []int{1, 1, 2}[i] {
+				t.Fatalf("thought %d raw content = %s", i, event.Raw)
+			}
+		}
+	})
+	invalidFrames := []string{
+		`{"content":`,
+		`{"content":{"type":"text","text":"another"}}`,
+		`{"content":{"type":"image","text":"x"}}`,
+		`{"content":{"type":"text","text":"old","text":"x"}}`,
+	}
+	assertSeparate := func(t *testing.T, rawX, rawY string) {
+		t.Helper()
+		gate := NewIngestGate(2, 4096)
+		first := AgentEvent{Type: EventTypeAgentMessage, Text: "x", Raw: json.RawMessage(rawX)}
+		second := AgentEvent{Type: EventTypeAgentMessage, Text: "y"}
+		if rawY != "" {
+			second.Raw = json.RawMessage(rawY)
+		}
+		if err := gate.Admit(first); err != nil {
+			t.Fatal(err)
+		}
+		if err := gate.Admit(second); err != nil {
+			t.Fatal(err)
+		}
+		gate.Close(nil)
+		got, err := gate.Next(t.Context())
+		if err != nil || got.Type != first.Type || got.Text != first.Text || string(got.Raw) != rawX {
+			t.Fatalf("first frame = %#v, %v, want %s", got, err, rawX)
+		}
+		got, err = gate.Next(t.Context())
+		if err != nil || got.Type != second.Type || got.Text != second.Text || string(got.Raw) != rawY ||
+			(rawY == "" && got.Raw != nil) {
+			t.Fatalf("second frame after %s = %#v, %v, want %s", rawX, got, err, rawY)
+		}
+	}
+	t.Run("Should separate invalid or mismatched content from a valid text frame", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range invalidFrames {
+			assertSeparate(t, raw, `{"content":{"type":"text","text":"y"}}`)
+		}
+	})
+	t.Run("Should separate raw frames from plain text", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range invalidFrames {
+			assertSeparate(t, raw, "")
+		}
+		assertSeparate(t, `{"content":{"type":"text","text":"x"}}`, "")
+	})
+	t.Run("Should charge every accepted text byte through the final merge", func(t *testing.T) {
+		t.Parallel()
+		first := AgentEvent{Type: EventTypeAgentMessage, Text: "a"}
+		budget := ingestEventBytes(first) + len("é!")
+		gate := NewIngestGate(1, budget)
+		for _, text := range []string{"a", "", "é", "!"} {
+			if err := gate.Admit(AgentEvent{Type: EventTypeAgentMessage, Text: text}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := gate.Admit(first); !errors.Is(err, ErrIngestSaturated) {
+			t.Fatalf("over-budget admission = %v", err)
+		}
+		if stats := gate.Stats(); stats.Bytes != budget || stats.Coalesced != 3 {
+			t.Fatalf("charged text = %+v", stats)
+		}
+		gate.Close(nil)
+		event, err := gate.Next(t.Context())
+		if err != nil || event.Text != "aé!" || gate.Stats().Bytes != 0 {
+			t.Fatalf("drained text = %#v, %v, stats = %+v", event, err, gate.Stats())
+		}
+	})
 	t.Run("Should refuse saturation and drain every accepted semantic event before the failure", func(t *testing.T) {
 		t.Parallel()
 		gate := NewIngestGate(2, 4096)

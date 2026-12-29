@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/compozy/compozy/internal/heartbeat"
 
@@ -15,12 +16,12 @@ import (
 func (h *BaseHandlers) sessionPayloadsWithOptionalHealth(
 	ctx context.Context,
 	infos []*session.Info,
-	includeHealth bool,
+	parts sessionRowParts,
 ) ([]contract.SessionPayload, error) {
 	var payloads []contract.SessionPayload
 	var err error
-	if !includeHealth {
-		payloads = SessionPayloadsFromInfos(infos, h.Config.Session.Spawn.MaxChildren)
+	if !parts.health {
+		payloads = parts.payloads(infos, h.Config.Session.Spawn.MaxChildren)
 	} else {
 		if h.SessionHealth == nil {
 			return nil, errSessionHealthMissing
@@ -29,7 +30,7 @@ func (h *BaseHandlers) sessionPayloadsWithOptionalHealth(
 		if !ok {
 			return nil, errSessionHealthMissing
 		}
-		payloads, err = SessionPayloadsWithPageHealth(ctx, infos, h.Config.Session.Spawn.MaxChildren, pageReader)
+		payloads, err = parts.payloadsWithPageHealth(ctx, infos, h.Config.Session.Spawn.MaxChildren, pageReader)
 		if err != nil {
 			return nil, err
 		}
@@ -54,6 +55,15 @@ func SessionPayloadsWithPageHealth(
 	spawnMaxChildren int,
 	pageReader SessionHealthPageReader,
 ) ([]contract.SessionPayload, error) {
+	return sessionRowParts{capabilities: true}.payloadsWithPageHealth(ctx, infos, spawnMaxChildren, pageReader)
+}
+
+func (parts sessionRowParts) payloadsWithPageHealth(
+	ctx context.Context,
+	infos []*session.Info,
+	spawnMaxChildren int,
+	pageReader SessionHealthPageReader,
+) ([]contract.SessionPayload, error) {
 	if pageReader == nil {
 		return nil, errSessionHealthMissing
 	}
@@ -66,7 +76,7 @@ func SessionPayloadsWithPageHealth(
 		if info == nil {
 			continue
 		}
-		payload := SessionPayloadFromInfo(info, spawnMaxChildren)
+		payload := parts.payload(info, spawnMaxChildren, time.Now().UTC())
 		health, exists := healthByID[payload.ID]
 		if !exists {
 			return nil, fmt.Errorf(

@@ -15,6 +15,7 @@ import (
 )
 
 type transcriptSnapshotResult struct {
+	epoch      int64
 	cursor     int64
 	generation int64
 }
@@ -47,7 +48,11 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 ) (transcriptSnapshotResult, error) {
 	reset := reason != ""
 	startedAt := time.Now()
-	page, err := h.Sessions.TranscriptPage(ctx, sessionID, transcript.PageQuery{Limit: limit})
+	page, err := h.Sessions.TranscriptPage(
+		ctx,
+		sessionID,
+		transcript.PageQuery{Limit: limit, Details: streamToolDetails(ctx)},
+	)
 	h.logTranscriptAssembly(
 		ctx,
 		sessionID,
@@ -67,7 +72,7 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 		SessionID:          sessionID,
 		WorkspaceID:        workspaceID,
 		WorkspacePath:      workspacePath,
-		Epoch:              transcriptEpoch(info),
+		Epoch:              page.Epoch,
 		Generation:         page.Generation,
 		Entries:            transcriptEntriesFor(ctx, page.Entries),
 		MaxSequence:        page.MaxSequence,
@@ -76,7 +81,7 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 		Reset:              reset,
 		Reason:             reason,
 	}
-	result := transcriptSnapshotResult{cursor: page.MaxSequence, generation: page.Generation}
+	result := transcriptSnapshotResult{epoch: page.Epoch, cursor: page.MaxSequence, generation: page.Generation}
 	if err := WriteSSE(writer, SSEMessage{
 		ID:   strconv.FormatInt(page.MaxSequence, 10),
 		Name: contract.SessionStreamEventTranscriptSnapshot,
@@ -84,8 +89,8 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 	}); err != nil {
 		return result, err
 	}
-	patches.remember(payload.Entries, page.Generation, true)
-	h.emitTranscriptSnapshotServed(ctx, sessionID, info, transcriptSnapshotServedPayload{
+	patches.remember(payload.Entries, page.Epoch, page.Generation, true)
+	h.emitTranscriptSnapshotServed(ctx, sessionID, transcriptSnapshotServedPayload{
 		WorkspaceID:        workspaceID,
 		WorkspacePath:      workspacePath,
 		SessionID:          sessionID,
@@ -103,7 +108,6 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 func (h *BaseHandlers) emitTranscriptSnapshotServed(
 	ctx context.Context,
 	sessionID string,
-	info *session.Info,
 	payload transcriptSnapshotServedPayload,
 ) {
 	if h == nil || h.Observer == nil {
@@ -118,9 +122,6 @@ func (h *BaseHandlers) emitTranscriptSnapshotServed(
 			payload.WorkspaceID = latest.WorkspaceID
 			payload.WorkspacePath = latest.Workspace
 		}
-	}
-	if info != nil && payload.Epoch == 0 {
-		payload.Epoch = transcriptEpoch(info)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -156,11 +157,4 @@ func transcriptReconnectResetReason(
 		return contract.TranscriptSnapshotReasonSequenceReset
 	}
 	return ""
-}
-
-func transcriptEpoch(info *session.Info) int64 {
-	if info == nil {
-		return 0
-	}
-	return info.TranscriptEpoch
 }

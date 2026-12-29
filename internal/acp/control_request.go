@@ -17,6 +17,7 @@ func (process *AgentProcess) sendControlRequest[T any](ctx context.Context, meth
 	requestCtx, cancel := context.WithTimeout(rpcCtx, budget)
 	defer cancel()
 	response, err := acpsdk.SendRequest[T](process.conn, requestCtx, method, params)
+	err = process.redactSessionMCPError(err)
 	endRPCSpan(ctx, span, err)
 	if err != nil {
 		cause := errors.Join(requestCtx.Err(), err)

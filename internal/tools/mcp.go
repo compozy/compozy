@@ -45,6 +45,7 @@ func (f MCPSourceListerFunc) ListMCPSources(ctx context.Context) ([]SourceRef, e
 
 // MCPProvider adapts daemon-owned MCP discovery and calls into registry descriptors.
 type MCPProvider struct {
+	savedCatalogs        sync.Map
 	discoveryMu          sync.Mutex
 	discoveryGenerations map[SourceRef]mcpDiscoveryGeneration
 	discovered           mcpDiscoveredCatalogs
@@ -398,8 +399,8 @@ func mcpRegistryDescriptor(source SourceRef, desc MCPToolDescriptor) (Descriptor
 			strings.TrimSpace(desc.Preview),
 		),
 		Description:                 strings.TrimSpace(desc.Description),
-		InputSchema:                 cloneRawMessage(desc.InputSchema),
-		OutputSchema:                cloneRawMessage(desc.OutputSchema),
+		InputSchema:                 desc.InputSchema,
+		OutputSchema:                desc.OutputSchema,
 		Source:                      mcpSource,
 		Visibility:                  VisibilityModel,
 		Risk:                        risk,

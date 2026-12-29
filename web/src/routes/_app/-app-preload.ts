@@ -5,6 +5,7 @@ import { agentCatalogOptions, agentsListOptions } from "@/systems/agent";
 import { onboardingStatusOptions } from "@/systems/onboarding";
 import { providerUsageOptions } from "@/systems/provider-usage";
 import { sessionsListOptions } from "@/systems/session";
+import { runtimeIdentityOptions } from "@/systems/status";
 import {
   isActiveWorkspaceStoreHydrated,
   rehydrateActiveWorkspaceStore,
@@ -21,6 +22,9 @@ import {
 
 /** Resolve identity before parallel loaders or mounted consumers can read work. */
 export async function prepareAppProfile(queryClient: QueryClient): Promise<void> {
+  // A session deep link reads its first page before the shell mounts. Start the shared
+  // capability read now. Only the transcript waits for it, in readTranscriptTail.
+  void settleRouteQueries([queryClient.ensureQueryData(runtimeIdentityOptions())]);
   if (!isActiveWorkspaceStoreHydrated()) {
     await rehydrateActiveWorkspaceStore();
   }

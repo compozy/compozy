@@ -9,7 +9,6 @@ import (
 	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/contextusage"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -69,23 +68,7 @@ func populateContextEvents(
 	compactions []session.CompactionEnvelope,
 ) {
 	for _, event := range usage {
-		u := event.Usage
-		input.UsageEvents = append(input.UsageEvents, contextusage.UsageEvent{
-			Sequence: event.Sequence, At: event.At, TurnID: event.TurnID, Usage: store.TokenUsage{
-				TurnID:           event.TurnID,
-				InputTokens:      u.InputTokens,
-				OutputTokens:     u.OutputTokens,
-				TotalTokens:      u.TotalTokens,
-				ThoughtTokens:    u.ThoughtTokens,
-				CacheReadTokens:  u.CacheReadTokens,
-				CacheWriteTokens: u.CacheWriteTokens,
-				ContextUsed:      u.ContextUsed,
-				ContextSize:      u.ContextSize,
-				CostAmount:       u.CostAmount,
-				CostCurrency:     u.CostCurrency,
-				Timestamp:        u.Timestamp,
-			},
-		})
+		input.UsageEvents = append(input.UsageEvents, event.ContextUsageEvent())
 	}
 	for _, event := range deliveries {
 		delivery := contextusage.Delivery{

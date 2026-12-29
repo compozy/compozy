@@ -81,7 +81,11 @@ type JSONFieldSet struct {
 	names map[string]struct{}
 }
 
+// ImageDecoder returns the verified bytes of a declared tool image or nil for other fields.
+type ImageDecoder func(path []string, block map[string]any, key, encoded string) []byte
+
 type jsonRedaction struct {
+	decodeImage         ImageDecoder
 	fields              *JSONFieldSet
 	snapshot            *SecretSnapshot
 	secrets             []string
@@ -112,8 +116,19 @@ func (e *Engine) RedactJSONStringWithFieldSet(
 	protectString func(path []string, value string) bool,
 	protectObject func(path []string, value any) bool,
 ) (string, bool) {
+	return e.RedactJSONStringWithImages(content, fields, protectString, protectObject, nil)
+}
+
+// RedactJSONStringWithImages uses the same field policy and checks declared tool images for secrets.
+func (e *Engine) RedactJSONStringWithImages(
+	content string,
+	fields *JSONFieldSet,
+	protectString func(path []string, value string) bool,
+	protectObject func(path []string, value any) bool,
+	decodeImage ImageDecoder,
+) (string, bool) {
 	return e.redactJSONString(content, jsonRedaction{
-		fields: fields, snapshot: dynamicSecrets.snapshot.Load(),
+		fields: fields, snapshot: dynamicSecrets.snapshot.Load(), decodeImage: decodeImage,
 		protectString: protectString, protectObject: protectObject,
 	})
 }
@@ -232,14 +247,45 @@ func (e *Engine) walkJSON(
 			}
 		}
 	case map[string]any:
-		for childKey, item := range typed {
-			next, modified := e.walkJSON(item, append(path, childKey), heuristic, sensitive, policy)
-			if modified {
-				typed[childKey], changed = next, true
-			}
-		}
+		return typed, e.redactJSONObject(typed, path, heuristic, sensitive, policy)
 	}
 	return value, changed
+}
+
+func (e *Engine) redactJSONObject(
+	object map[string]any, path []string, heuristic, sensitive bool, policy jsonRedaction,
+) bool {
+	changed := false
+	for key, item := range object {
+		next, modified := e.walkJSON(item, append(path, key), heuristic, sensitive, policy)
+		if !modified {
+			continue
+		}
+		// Decode only a candidate that the text rules would mask.
+		if policy.decodeImage != nil && next == Marker && !sensitive && policy.safeImage(path, object, key, item) {
+			continue
+		}
+		object[key], changed = next, true
+	}
+	return changed
+}
+
+// Check both representations with the same secret snapshot. A valid header cannot exempt credentials.
+func (p jsonRedaction) safeImage(path []string, block map[string]any, key string, value any) bool {
+	encoded, ok := value.(string)
+	if !ok || len(encoded) < minimumEntropyTokenLength || IsSensitiveKey(key) {
+		return false
+	}
+	decoded := p.decodeImage(path, block, key, encoded)
+	if len(decoded) == 0 {
+		return false
+	}
+	for _, text := range []string{encoded, string(decoded)} {
+		if exactRedactStringWithSnapshot(text, p.snapshot) != text || redactProviderCredentials(text) != text {
+			return false
+		}
+	}
+	return true
 }
 
 func (p jsonRedaction) isSensitiveField(key string, path []string, value any) bool {

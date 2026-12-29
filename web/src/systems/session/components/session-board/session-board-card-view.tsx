@@ -18,6 +18,7 @@ import { formatAbsoluteTime, StateGlyph, Time } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
+import { sessionRowTime } from "../../lib/session-running";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionRuntimeLabel } from "../../types";
 import { namesTurnEnd, sessionAttentionReason } from "../../lib/session-attention-reason";
@@ -144,7 +145,7 @@ function sessionBoardCardLabel(
     draft ? m.session_board_unsent_draft({}, { locale }) : null,
     sessionLaterSpoken(details, formatAbsoluteTime, locale),
     // The label does not tick: an absolute time stays true while the visible `Time` advances.
-    formatAbsoluteTime(session.updated_at, locale),
+    formatAbsoluteTime(sessionRowTime(session), locale),
   ]
     .filter(Boolean)
     .join(", ");
@@ -436,7 +437,7 @@ function SessionBoardCardFooter({
       ) : null}
       <Time
         className="ml-auto shrink-0 font-mono text-mono-id tracking-mono-id text-faint tabular-nums"
-        iso={session.updated_at}
+        iso={sessionRowTime(session)}
         mode="compact"
       />
     </span>

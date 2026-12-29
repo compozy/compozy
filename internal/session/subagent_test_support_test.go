@@ -674,6 +674,10 @@ func (r *subagentTestRuntime) Stop(ctx context.Context, id string) error {
 	}
 	return nil
 }
+func (*subagentTestRuntime) ReleaseCompleted(context.Context, string, string, int64) error {
+	return nil
+}
+
 func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurnResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1159,7 +1163,10 @@ func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionS
 func (d *memorySubagents) AssociateSubagentWorktree(_ context.Context, row *store.SessionSubagent) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	old := d.rows[row.ID]
+	old, ok := d.rows[row.ID]
+	if !ok {
+		return store.ErrSubagentNotFound
+	}
 	wt := row.WorktreeState()
 	wt.Cleanup, wt.Facts = old.WorktreeState().Cleanup, old.WorktreeState().Facts
 	old.Worktree = &wt
@@ -1173,7 +1180,10 @@ func (d *memorySubagents) SetSubagentWorktreeCleanup(_ context.Context, id, stat
 	if d.worktreeCleanupErr != nil {
 		return d.worktreeCleanupErr
 	}
-	row := d.rows[id]
+	row, ok := d.rows[id]
+	if !ok {
+		return store.ErrSubagentNotFound
+	}
 	wt := row.WorktreeState()
 	wt.Cleanup = state
 	row.Worktree = &wt
@@ -1205,12 +1215,17 @@ type subagentWorktreeStub struct {
 	rollbacks                   int
 	facts                       SubagentWorktreeFacts
 	observe                     func()
+	onProvision                 func(context.Context)
+	onRollback                  func(context.Context, string, string, string, string)
 }
 
 var _ SubagentWorktrees = (*subagentWorktreeStub)(nil)
 
-func (w *subagentWorktreeStub) Provision(_ context.Context, r SubagentWorktreeRequest) (SubagentWorktree, error) {
+func (w *subagentWorktreeStub) Provision(ctx context.Context, r SubagentWorktreeRequest) (SubagentWorktree, error) {
 	w.requests = append(w.requests, r)
+	if w.onProvision != nil {
+		w.onProvision(ctx)
+	}
 	return w.worktree, w.provisionErr
 }
 func (w *subagentWorktreeStub) FindByRun(context.Context, string, string) (*SubagentWorktree, error) {
@@ -1226,7 +1241,10 @@ func (w *subagentWorktreeStub) Rollback(context.Context, string, string, string)
 	w.rollbacks++
 	return w.errorRollback
 }
-func (w *subagentWorktreeStub) SafeRollback(ctx context.Context, ws, id, run, _ string) (bool, error) {
+func (w *subagentWorktreeStub) SafeRollback(ctx context.Context, ws, id, run, base string) (bool, error) {
+	if w.onRollback != nil {
+		w.onRollback(ctx, ws, id, run, base)
+	}
 	if w.retained {
 		return true, nil
 	}

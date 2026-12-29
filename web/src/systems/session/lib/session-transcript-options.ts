@@ -10,8 +10,8 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { fetchSessionTranscript } from "../adapters/session-api";
+import { readTranscriptTail } from "./session-tool-details";
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   fetchSessionTranscriptOutline,
   searchSessionTranscript,
@@ -52,10 +52,14 @@ export function sessionTranscriptOptions(
   return infiniteQueryOptions({
     queryKey,
     queryFn: async ({ client, pageParam, signal }) => {
-      const request = transcriptPageRequest(pageParam);
-      const response = isRemoteComputerId(computerId)
-        ? await fetchSessionTranscript(workspace, id, request, signal, computerId)
-        : await fetchSessionTranscript(workspace, id, request, signal);
+      const response = await readTranscriptTail(
+        client,
+        workspace,
+        id,
+        signal,
+        computerId,
+        transcriptPageRequest(pageParam)
+      );
       if (!transcriptPageMatchesFence(response, pageParam)) {
         throw new Error(
           m.session_status_session_transcript_changed_while_loading_older_messages({}, { locale })

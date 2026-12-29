@@ -45,6 +45,7 @@ type subagentRuntime interface {
 	// caller that bounds a stop never fires its deadline before forced termination.
 	TerminationBudget() time.Duration
 	Result(context.Context, string) (subagentTurnResult, error)
+	ReleaseCompleted(context.Context, string, string, int64) error
 	QueueWake(context.Context, store.SessionSubagentWake, []store.SessionSubagent) (string, error)
 	CancelWake(context.Context, store.SessionSubagentWake) error
 	WakeInput(context.Context, store.SessionSubagentWake) (store.SessionInputQueueEntry, error)
@@ -62,6 +63,7 @@ type subagentRuntime interface {
 // subagentTurnResult is what the child's settling turn left behind: its last
 // assistant answer and, when the turn ended in an error, that error's text.
 type subagentTurnResult struct {
+	TurnID    string
 	Completed bool
 	Text      string
 	Error     string
@@ -111,11 +113,14 @@ type subagentParentLock struct {
 }
 
 type subagentFlight struct {
-	done chan struct{}
-	err  error
+	cancelIsolation context.CancelFunc
+	grant           *subagentStartGrant
+	done            chan struct{}
+	err             error
 }
 
 type subagentService struct {
+	starts             *subagentStartQueue
 	worktrees          SubagentWorktrees
 	caseLine           func(context.Context, *store.SessionSubagent) string
 	store              store.SubagentStore
@@ -160,7 +165,8 @@ func NewSubagentService(db store.SubagentStore, manager *Manager, opts ...Subage
 		return nil, errors.New("session: subagent store and manager are required")
 	}
 	s := &subagentService{
-		store: db, runtime: managerSubagentRuntime{manager}, ctx: manager.fallbackLifecycleContext(),
+		starts: newSubagentStartQueue(manager),
+		store:  db, runtime: managerSubagentRuntime{manager}, ctx: manager.fallbackLifecycleContext(),
 		workAdmission: manager.workAdmission,
 		now:           manager.now, newID: newULIDGenerator("wake"), launch: manager.startTrackedPromptTask,
 		logger: manager.logger, resultLimit: func(context.Context, string) (int, error) { return 60000, nil },

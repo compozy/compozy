@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -237,7 +238,13 @@ func (a *mockAgent) runCommandCommand(
 	if waitErr != nil {
 		result.observeError(waitErr)
 	} else {
-		result.ExitCode = waitResp.ExitCode
+		if code := waitResp.ExitCode; code != nil {
+			if uint64(*code) > uint64(math.MaxInt) {
+				result.observeError(fmt.Errorf("terminal exit code %d exceeds the host integer range", *code))
+			} else {
+				result.ExitCode = new(int(*code))
+			}
+		}
 		outputResp, outputErr := a.conn.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{
 			SessionId:  sessionID,
 			TerminalId: createResp.TerminalId,

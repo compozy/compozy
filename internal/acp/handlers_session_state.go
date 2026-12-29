@@ -2,11 +2,20 @@ package acp
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/redact"
 )
+
+// The SDK discards malformed optional patches in session_info_update.
+// These fields also gate turn completion here. Null and omitted fields remain valid.
+type sessionInfoFields struct {
+	Title     *string                    `json:"title"`
+	UpdatedAt *string                    `json:"updatedAt"`
+	Meta      map[string]json.RawMessage `json:"_meta"`
+}
 
 func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	return p.routeSessionNotification(params, nil)
@@ -31,6 +40,13 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay *
 	case sessionUpdateRouteBound:
 	}
 	kind := envelope.SessionUpdate
+	if kind == sessionUpdateSessionInfo {
+		// Validate before a handoff can use the thread status, including on replay.
+		var fields sessionInfoFields
+		if err := json.Unmarshal(raw.Update, &fields); err != nil {
+			return fmt.Errorf("acp: decode session notification: %w", err)
+		}
+	}
 	update := &boundSessionUpdate{params: params, raw: raw, kind: kind}
 	if replay != nil {
 		// Process exit can retire a handoff before its sink detaches.
@@ -59,7 +75,52 @@ type boundSessionUpdate struct {
 	decoded *acpsdk.SessionNotification
 }
 
+// Decode the common text shapes directly. The SDK handles all other shapes.
+func (u *boundSessionUpdate) plainText() *acpsdk.SessionNotification {
+	if u.kind != sessionUpdateAgentMessage && u.kind != sessionUpdateAgentThought {
+		return nil
+	}
+	var wire struct {
+		Meta      acpsdk.Meta       `json:"_meta"`
+		SessionID *acpsdk.SessionId `json:"sessionId"`
+		Update    struct {
+			Meta      acpsdk.Meta       `json:"_meta"`
+			Kind      string            `json:"sessionUpdate"`
+			MessageID *acpsdk.MessageId `json:"messageId"`
+			Content   struct {
+				Meta acpsdk.Meta `json:"_meta"`
+				Type string      `json:"type"`
+				Text *string     `json:"text"`
+			} `json:"content"`
+		} `json:"update"`
+	}
+	// Preserve metadata as raw JSON at all three levels. Unknown members,
+	// annotations, ambiguous keys and mixed content retain the SDK path.
+	if err := jsonv2.Unmarshal(u.params, &wire, jsonv2.RejectUnknownMembers(true)); err != nil ||
+		wire.Update.Content.Type != textContentType || wire.Update.Kind != u.kind || wire.Update.Content.Text == nil ||
+		wire.SessionID == nil || *wire.SessionID != u.raw.SessionID {
+		return nil
+	}
+	result := &acpsdk.SessionNotification{SessionId: *wire.SessionID, Meta: wire.Meta}
+	block := acpsdk.ContentBlock{Text: &acpsdk.ContentBlockText{
+		Type: textContentType, Text: *wire.Update.Content.Text, Meta: wire.Update.Content.Meta,
+	}}
+	if u.kind == sessionUpdateAgentMessage {
+		result.Update.AgentMessageChunk = &acpsdk.SessionUpdateAgentMessageChunk{
+			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID, Meta: wire.Update.Meta,
+		}
+	} else {
+		result.Update.AgentThoughtChunk = &acpsdk.SessionUpdateAgentThoughtChunk{
+			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID, Meta: wire.Update.Meta,
+		}
+	}
+	return result
+}
+
 func (u *boundSessionUpdate) decode() (*acpsdk.SessionNotification, error) {
+	if u.decoded == nil {
+		u.decoded = u.plainText()
+	}
 	if u.decoded == nil {
 		var notification acpsdk.SessionNotification
 		if err := json.Unmarshal(u.params, &notification); err != nil {
@@ -126,6 +187,9 @@ func (p *AgentProcess) handleBoundSessionUpdate(active *activePromptState, updat
 		return nil
 	}
 
+	if kind == sessionUpdateTokenUsage {
+		return p.handleModelUsage(active, update)
+	}
 	if kind == sessionUpdateUsage {
 		return p.handleSessionUsageUpdate(active, raw, kind)
 	}
@@ -142,11 +206,7 @@ func (p *AgentProcess) handleBoundSessionUpdate(active *activePromptState, updat
 	if err != nil {
 		return err
 	}
-	// Feed the codex thread idle report to an adapter-started external turn so
-	// it can synthesize its missing terminal Done on ACP v1 (#2170). This runs
-	// only after the typed notification decode succeeds: an update whose SDK
-	// fields are invalid (e.g. a numeric title) must not mark the boundary idle
-	// and settle a turn the SDK rejects (#2220 review).
+	// Only a validated Codex status can complete an adapter-started turn on ACP v1.
 	if kind == sessionUpdateSessionInfo {
 		p.observeCodexThreadStatus(active, raw.Update)
 	}
@@ -183,7 +243,7 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 
 func sessionContentUpdate(kind string) bool {
 	switch kind {
-	case sessionUpdateUserMessage,
+	case sessionUpdateTokenUsage, sessionUpdateUserMessage,
 		sessionUpdateAgentMessage,
 		sessionUpdateAgentThought,
 		EventTypeToolCall,

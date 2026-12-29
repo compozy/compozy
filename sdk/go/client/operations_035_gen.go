@@ -217,6 +217,46 @@ func (c *Client) ListWindowManagerLayoutProfiles(ctx context.Context, params Lis
 	return &out, nil
 }
 
+// ListWorkspaceSessionRowsParams carries the path, query, and header parameters.
+type ListWorkspaceSessionRowsParams struct {
+	WorkspaceID         string   `url:"workspace_id"`
+	SessionID           []string `url:"session_id"`
+	IncludeHealth       *bool    `url:"include_health"`
+	IncludeCapabilities *bool    `url:"include_capabilities"`
+	Profile             *string  `url:"profile"`
+	AllProfiles         *bool    `url:"all_profiles"`
+}
+
+// ListWorkspaceSessionRows Read session rows by ID
+func (c *Client) ListWorkspaceSessionRows(ctx context.Context, params ListWorkspaceSessionRowsParams) (*SessionRowsResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/rows"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	for _, value := range params.SessionID {
+		query.Add("session_id", value)
+	}
+	if params.IncludeHealth != nil {
+		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.IncludeCapabilities != nil {
+		query.Set("include_capabilities", strconv.FormatBool(*params.IncludeCapabilities))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionRowsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListWorkspaceSessionsParams carries the path, query, and header parameters.
 type ListWorkspaceSessionsParams struct {
 	WorkspaceID               string    `url:"workspace_id"`

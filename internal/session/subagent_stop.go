@@ -77,7 +77,19 @@ func (s *subagentService) Cancel(
 	if err != nil {
 		return SubagentCancelOutcome{}, err
 	}
+	s.propagateUnlinkedSettlement(ctx, &row)
 	return s.retireCanceledChild(ctx, &row, "cancel_requested")
+}
+
+// An unlinked reservation has no child runtime to propagate the last
+// descendant's settlement. Reconcile its parent after releasing its lock.
+func (s *subagentService) propagateUnlinkedSettlement(ctx context.Context, row *store.SessionSubagent) {
+	if row.ChildSessionID != nil {
+		return
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
+	defer cancel()
+	s.logError(cleanup, "unlinked_parent_settlement", s.OnChildSettled(cleanup, row.ParentSessionID))
 }
 
 // retireCanceledChild freezes every live descendant before any stop signal can
@@ -332,6 +344,11 @@ func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, t
 	for i := range rows {
 		row := &rows[i]
 		if row.ParentTurnID == turn && !protected[row.ID] {
+			if row.Status == store.SubagentStatusQueued && s.hasQueuedStart(row.ID) {
+				if err := s.finalizeCanceled(ctx, row); err != nil {
+					return err
+				}
+			}
 			disposeIDs = append(disposeIDs, row.ID)
 		}
 	}
@@ -400,6 +417,7 @@ func (s *subagentService) finalizeCanceled(ctx context.Context, row *store.Sessi
 	}
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
 	defer cancel()
+	s.cancelQueuedStart(row.ID)
 	if s.deferSettledHookForFacts(settleCtx, &settled) {
 		s.publish(settleCtx, &settled)
 		s.runtime.PublishParent(settleCtx, settled.ParentSessionID)

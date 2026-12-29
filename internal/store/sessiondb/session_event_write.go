@@ -115,7 +115,7 @@ func (s *SessionDB) normalizeSessionEvent(event store.SessionEvent) (store.Sessi
 		)
 	}
 	event.SessionID = s.owner.SessionID
-	event.Content = redactSessionEventContent(event.Content)
+	event.Content = redactSessionEventContent(event.Type, event.Content)
 	return event, nil
 }
 

@@ -58,6 +58,31 @@ function session(overrides: Partial<SessionPayload> = {}): SessionPayload {
 }
 
 describe("sessionBoardCardStatus (UT-068)", () => {
+  it("Should show the current tool until a request or PR status takes precedence", () => {
+    const working = session({
+      badge: "running",
+      board_column: "working",
+      pull_request: null,
+      activity: {
+        current_tool: "Inspect files",
+        elapsed_ms: 300,
+        elapsed_seconds: 0,
+        idle_seconds: 0,
+        iteration_current: 1,
+        iteration_max: 5,
+      },
+    });
+    expect(sessionBoardCardStatus(working)).toEqual({ label: "Inspect files", tone: "neutral" });
+    expect(
+      sessionBoardCardStatus({ ...working, badge: "waiting-for-input", board_column: "needs_you" })
+        ?.label
+    ).toBe("Input");
+    expect(sessionBoardCardStatus({ ...working, pull_request: pr({ draft: true }) })?.label).toBe(
+      "Draft"
+    );
+    expect(sessionBoardCardStatus({ ...working, badge: "idle" })).toBeNull();
+  });
+
   it("Should read Back from Later in Needs you for a session its return date brought back", () => {
     expect(
       sessionBoardCardStatus(

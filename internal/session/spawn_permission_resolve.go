@@ -104,7 +104,7 @@ func bindSpawnPermissionIntent(
 	parent *Info, opts *SpawnOpts, ceiling, policy store.SessionPermissionPolicy,
 ) (store.SessionPermissionPolicy, error) {
 	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
-	stored := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(parent.Type))
+	stored := lineage.PermissionPolicy.WithIntent(lineage.Kind, string(parent.Type)).Thaw()
 	sameScope, mcpNamed, toolsNamed := spawnPermissionSelections(parent, opts)
 	if toolsNamed {
 		if err := validatePermissionAtoms("tools", ceiling.Tools, policy.Tools); err != nil {

@@ -148,7 +148,8 @@ func buildSharedReplacedSeedFixture() (*sharedReplacedSeedFixture, error) {
 	}
 	fx.paths = paths
 
-	db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+	// Read Later deadlines at the same instant as the final seed.
+	db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile, globaldb.WithClock(newTimeline(fx.replacedNow).Now))
 	if err != nil {
 		return cleanupOnErr(fmt.Errorf("OpenGlobalDB(reopen): %w", err))
 	}

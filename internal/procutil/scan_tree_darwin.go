@@ -110,7 +110,9 @@ func scanProcessDescendants(ctx context.Context, roots, watched []int) ([]Scanne
 	if len(roots) == 0 {
 		return scanDarwinWatchedOnly(ctx, watched)
 	}
-	rows, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	table := acquireDarwinTable()
+	defer table.release()
+	rows, err := table.read()
 	if err != nil {
 		return nil, true, fmt.Errorf("scan process table: %w", err)
 	}

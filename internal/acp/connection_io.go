@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -35,6 +36,8 @@ const (
 
 var errAgentInputStalled = errors.New("acp: agent does not read its input")
 
+var _ acpsdk.FrameReader = (*agentFrameReader)(nil)
+
 // agentFrameReader gives the ACP connection one message at a time and keeps each message above the
 // limit of the SDK away from it. The connection survives such a message.
 type agentFrameReader struct {
@@ -58,21 +61,44 @@ func newAgentFrameReader(
 	}
 	return &agentFrameReader{
 		ready:  ready,
-		source: bufio.NewReaderSize(source, frameReadBytes),
+		source: bufio.NewReaderSize(agentOutputSource{source}, frameReadBytes),
 		reply:  reply,
 		logger: logger,
 	}
 }
 
-func (r *agentFrameReader) Read(p []byte) (int, error) {
+// ReadSlice reserves ErrBufferFull for its own fragments. Preserve a transport error with the same cause.
+type agentOutputSource struct{ io.Reader }
+
+func (r agentOutputSource) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n < 0 || n > len(p) {
+		return 0, bufio.ErrBadReadCount
+	}
+	if err == bufio.ErrBufferFull {
+		return n, fmt.Errorf("acp: read agent output: %w", err)
+	}
+	return n, err
+}
+
+// ReadACPFrame lends the SDK one line until its next read. This avoids a second buffer and reassembly.
+func (r *agentFrameReader) ReadACPFrame() ([]byte, error) {
 	<-r.ready
-	for len(r.frame) == 0 {
-		if r.err != nil {
-			// ReadSlice can return an empty view into its buffer at EOF.
-			r.frame = nil
-			return 0, r.err
+	for {
+		frame, err := r.next()
+		if len(frame) != 0 || err != nil {
+			return frame, err
 		}
-		r.frame, r.err = r.next()
+	}
+}
+
+func (r *agentFrameReader) Read(p []byte) (int, error) {
+	if len(r.frame) == 0 && r.err == nil {
+		r.frame, r.err = r.ReadACPFrame()
+	}
+	if len(r.frame) == 0 {
+		r.frame = nil
+		return 0, r.err
 	}
 	n := copy(p, r.frame)
 	r.frame = r.frame[n:]
@@ -86,14 +112,19 @@ func (r *agentFrameReader) Read(p []byte) (int, error) {
 // next reads one line. The line stays valid until the next call.
 func (r *agentFrameReader) next() ([]byte, error) {
 	part, err := r.source.ReadSlice('\n')
-	if !errors.Is(err, bufio.ErrBufferFull) {
+	if err != bufio.ErrBufferFull {
 		return part, err
 	}
 	line, size := bytes.Clone(part), len(part)
-	for errors.Is(err, bufio.ErrBufferFull) {
+	for err == bufio.ErrBufferFull {
 		part, err = r.source.ReadSlice('\n')
 		size += len(part)
 		if size <= maxHeldFrameBytes {
+			if size > cap(line) {
+				grown := make([]byte, len(line), min(maxHeldFrameBytes, 2*cap(line)))
+				copy(grown, line)
+				line = grown
+			}
 			line = append(line, part...)
 		} else if len(line) > frameReadBytes {
 			line = bytes.Clone(line[:frameReadBytes])
@@ -150,26 +181,35 @@ type frameHead struct {
 // readFrameHead reads the id and the method of a message that can end early.
 func readFrameHead(line []byte) frameHead {
 	var head frameHead
-	decoder := json.NewDecoder(bytes.NewReader(line))
-	if _, err := decoder.Token(); err != nil {
+	decoder := jsontext.NewDecoder(
+		bytes.NewBuffer(line),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	if tok, err := decoder.ReadToken(); err != nil || tok.Kind() != '{' {
 		return head
 	}
-	for decoder.More() {
-		key, err := decoder.Token()
+	for decoder.PeekKind() == '"' {
+		key, err := decoder.ReadToken()
 		if err != nil {
 			return head
 		}
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil {
-			return head
-		}
-		switch key {
+		switch key.String() {
 		case "id":
-			if string(value) != jsonNull {
-				head.id = value
+			value, err := decoder.ReadValue()
+			if err != nil {
+				return head
+			}
+			if !bytes.Equal(value, []byte(jsonNull)) {
+				head.id = bytes.Clone(value)
 			}
 		case "method":
-			if err := json.Unmarshal(value, &head.method); err != nil {
+			value, err := decoder.ReadValue()
+			if err != nil || json.Unmarshal(value, &head.method) != nil {
+				return head
+			}
+		default:
+			if err := decoder.SkipValue(); err != nil {
 				return head
 			}
 		}
@@ -187,35 +227,59 @@ func oversizedFrameError(id json.RawMessage, size int) []byte {
 	)
 }
 
+// Borrow field spans from the original frame until the trimmed response is encoded.
+func frameFields(data []byte) map[string]json.RawMessage {
+	d := jsontext.NewDecoder(bytes.NewBuffer(data), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	if start, err := d.ReadToken(); err != nil || start.Kind() != '{' {
+		return nil
+	}
+	fields := make(map[string]json.RawMessage)
+	for d.PeekKind() == '"' {
+		key, err := d.ReadToken()
+		if err != nil {
+			return nil
+		}
+		name := key.String()
+		v, err := d.ReadValue()
+		if err != nil {
+			return nil
+		}
+		end := d.InputOffset()
+		fields[name] = data[end-int64(len(v)) : end]
+	}
+	if end, err := d.ReadToken(); err != nil || end.Kind() != '}' || len(bytes.TrimSpace(data[d.InputOffset():])) != 0 {
+		return nil
+	}
+	return fields
+}
+
 // trimToolUpdate removes the copies of a tool result until the message fits. The adapters send an
 // image twice, in the content and in the raw output. The status stays, so the tool call can end.
 func trimToolUpdate(line []byte) []byte {
-	var frame struct {
-		JSONRPC string                     `json:"jsonrpc"`
-		Method  string                     `json:"method"`
-		Params  map[string]json.RawMessage `json:"params"`
-	}
-	if err := json.Unmarshal(line, &frame); err != nil {
-		return nil
-	}
-	var update map[string]json.RawMessage
-	if err := json.Unmarshal(frame.Params["update"], &update); err != nil {
-		return nil
-	}
+	frame := frameFields(line)
+	params := frameFields(frame["params"])
+	update := frameFields(params["update"])
 	if _, isToolCall := update["toolCallId"]; !isToolCall {
 		return nil
 	}
+	wire := struct {
+		JSONRPC string         `json:"jsonrpc"`
+		Method  string         `json:"method"`
+		Params  map[string]any `json:"params"`
+	}{Params: make(map[string]any, len(params))}
+	if json.Unmarshal(frame["jsonrpc"], &wire.JSONRPC) != nil || json.Unmarshal(frame["method"], &wire.Method) != nil {
+		return nil
+	}
+	for key, value := range params {
+		wire.Params[key] = value
+	}
+	wire.Params["update"] = update
 	for _, field := range []string{"rawOutput", contentField, "rawInput", "_meta"} {
 		if _, exists := update[field]; !exists {
 			continue
 		}
 		delete(update, field)
-		payload, err := json.Marshal(update)
-		if err != nil {
-			return nil
-		}
-		frame.Params["update"] = payload
-		trimmed, err := json.Marshal(frame)
+		trimmed, err := json.Marshal(wire)
 		if err != nil {
 			return nil
 		}

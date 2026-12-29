@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -139,6 +140,50 @@ func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row *store.Ses
 	turn, err := r.m.persistedMessageTurn(ctx, *row.ChildSessionID, row.ID)
 	return turn != "", err
 }
+
+// ReleaseCompleted waits for the exact turn that produced the durable result.
+func (r managerSubagentRuntime) ReleaseCompleted(ctx context.Context, id, turn string, generation int64) error {
+	if r.m.supervision.IdleReleaseAfter <= 0 || turn == "" {
+		return nil
+	}
+	target, ok := r.m.Get(id)
+	if !ok {
+		return nil
+	}
+	target.mu.RLock()
+	sameTurn := target.canResumeAfterLocked(turn) && target.RuntimeGeneration == generation
+	done := target.currentPromptDone
+	guard := idleReleaseGuard{progress: target.supervisionProgressAt, turn: turn, generation: generation}
+	target.mu.RUnlock()
+	if !sameTurn {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
+	if done != nil {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("session: wait for child %q to complete turn %q before release: %w", id, turn, ctx.Err())
+		case <-done:
+		}
+	}
+	target.mu.RLock()
+	eligible := target.idleRuntimeReleasableLocked() && target.lastReleasedTurnID == turn
+	target.mu.RUnlock()
+	if !eligible {
+		return nil
+	}
+	queue, err := r.m.InputQueueSummary(ctx, id)
+	if err != nil || queue.PendingInputs != 0 {
+		return err
+	}
+	state := r.m.workSignals.Inspect(ctx, id, r.m.now())
+	if supervisionNeedsAttention(state) || runtimeWorkPending(state.WorkSignals, true) {
+		return nil
+	}
+	return r.m.releaseGuardedRuntime(ctx, target, guard)
+}
+
 func (r managerSubagentRuntime) Stop(ctx context.Context, id string) error { return r.m.Stop(ctx, id) }
 
 // DeleteSession removes the child session's runtime state and persisted history.
@@ -164,7 +209,14 @@ func (r managerSubagentRuntime) NativeTurnEvents(
 	return events, err
 }
 func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagentTurnResult, error) {
-	query := store.EventQuery{Limit: 200}
+	query := store.EventQuery{
+		Limit:              200,
+		ToolBoundariesOnly: true,
+		Types: []string{
+			acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeAgentMessage,
+			acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeDone, acp.EventTypeError,
+		},
+	}
 	var turn string
 	var events []store.SessionEvent
 	for {
@@ -214,7 +266,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 			return true
 		}
 	})
-	var result subagentTurnResult
+	result := subagentTurnResult{TurnID: turn}
 	completed, err := subagentTurnCompleted(events)
 	result.Completed = completed
 	if err != nil {

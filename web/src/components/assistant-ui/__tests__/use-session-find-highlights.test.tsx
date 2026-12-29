@@ -8,6 +8,7 @@ import {
   FIND_MATCH_HIGHLIGHT,
   useSessionFindHighlights,
 } from "../hooks/use-session-find-highlights";
+import { installFindHighlightRegistry } from "./fixtures/find-highlight-registry";
 import { collectFindRanges, locateFindTarget } from "../session-find-ranges";
 
 // Suite: in-transcript find marks (task_08, S8).
@@ -22,19 +23,10 @@ import { collectFindRanges, locateFindTarget } from "../session-find-ranges";
 // Owning layer: assistant-ui highlight hook + find ranges. Canonical suite: this file.
 // Boundary IN: rendered rows + searched texts. Boundary OUT: `CSS.highlights` (stubbed) and DOM ranges.
 
-class HighlightStub {
-  readonly ranges: Range[];
-  constructor(...ranges: Range[]) {
-    this.ranges = ranges;
-  }
-}
-
-function registry(): Map<string, HighlightStub> {
-  return (CSS as unknown as { highlights: Map<string, HighlightStub> }).highlights;
-}
+let highlights: ReturnType<typeof installFindHighlightRegistry>;
 
 function rangesOf(name: string): string[] {
-  return (registry().get(name)?.ranges ?? []).map(range => range.toString());
+  return (highlights.get(name)?.ranges ?? []).map(range => range.toString());
 }
 
 function Host({
@@ -61,8 +53,7 @@ function Host({
 
 describe("useSessionFindHighlights", () => {
   beforeEach(() => {
-    vi.stubGlobal("Highlight", HighlightStub);
-    vi.stubGlobal("CSS", { highlights: new Map<string, HighlightStub>() });
+    highlights = installFindHighlightRegistry();
   });
 
   afterEach(() => {
@@ -89,10 +80,10 @@ describe("useSessionFindHighlights", () => {
 
     first.unmount();
     expect(rangesOf(FIND_MATCH_HIGHLIGHT)).toEqual(["Lifecycle", "lifecycle"]);
-    expect(registry().has(FIND_ACTIVE_HIGHLIGHT)).toBe(false);
+    expect(highlights.has(FIND_ACTIVE_HIGHLIGHT)).toBe(false);
 
     second.unmount();
-    expect(registry().has(FIND_MATCH_HIGHLIGHT)).toBe(false);
+    expect(highlights.has(FIND_MATCH_HIGHLIGHT)).toBe(false);
   });
 
   it("Should cut ranges in the original text under per-code-point folding", () => {
@@ -133,11 +124,11 @@ describe("useSessionFindHighlights", () => {
         rows={[{ id: "a-1", text: "lifecycle" }]}
       />
     );
-    expect(registry().has(FIND_MATCH_HIGHLIGHT)).toBe(true);
+    expect(highlights.has(FIND_MATCH_HIGHLIGHT)).toBe(true);
     view.rerender(
       <Host needles={[]} activeMessageId={null} rows={[{ id: "a-1", text: "lifecycle" }]} />
     );
-    expect(registry().has(FIND_MATCH_HIGHLIGHT)).toBe(false);
+    expect(highlights.has(FIND_MATCH_HIGHLIGHT)).toBe(false);
 
     const row = document.createElement("div");
     row.innerHTML =

@@ -968,6 +968,13 @@ func (referenceACPAgent) CloseSession(
 	return acpsdk.CloseSessionResponse{}, nil
 }
 
+func (referenceACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
+}
+
 func (referenceACPAgent) ListSessions(
 	context.Context,
 	acpsdk.ListSessionsRequest,

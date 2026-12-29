@@ -25,12 +25,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations.GET("/mobile/session-options", handlers.GetMobileSessionOptions)
 	sessionOperations.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
 	sessions := sessionOperations.Group("/sessions")
-	sessions.GET("", handlers.ListSessions)
-	sessions.GET("/facets", handlers.ListSessionFacets)
-	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
-	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
-	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
-	sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
+	core.RegisterSessionCatalogRoutes(sessions, handlers.BaseHandlers)
 	registerSessionHistoryCleanupRoutes(sessions, handlers)
 	registerSessionSearchRoutes(sessions, handlers)
 	registerSessionBatchRoutes(sessions, handlers)
@@ -47,6 +42,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)
 	workspaceSessions.GET("", handlers.ListSessions)
+	workspaceSessions.GET("/rows", handlers.ListSessionRows)
 	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
 	core.RegisterSessionToolGrantRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
@@ -130,6 +126,7 @@ func registerSessionReadRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	sessions.GET("/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
 	sessions.GET("/:session_id/transcript/images/:digest", sameOriginFetchGuard, handlers.SessionTranscriptImage)
+	sessions.GET("/:session_id/transcript/tools/:tool_call_id", handlers.SessionTranscriptTool)
 	sessions.GET("/:session_id/trace", handlers.SessionTrace)
 }
 

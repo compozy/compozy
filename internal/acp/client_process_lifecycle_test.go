@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpwire"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -39,6 +40,7 @@ func TestACPHelperProcess(_ *testing.T) {
 	}
 
 	agent := &helperACPAgent{
+		ready:    make(chan struct{}),
 		scenario: os.Getenv(testHelperScenarioKey),
 		filePath: os.Getenv(testHelperFileKey),
 	}
@@ -57,8 +59,13 @@ func TestACPHelperProcess(_ *testing.T) {
 		input = io.TeeReader(os.Stdin, captureFile)
 	}
 
-	conn := acpsdk.NewAgentSideConnection(agent, os.Stdout, input)
+	output := io.Writer(os.Stdout)
+	if scenario == "compaction_usage" && agent.filePath == "totals" {
+		output = acpwire.WithPromptUsage(output)
+	}
+	conn := acpsdk.NewAgentSideConnection(agent, output, input)
 	agent.conn = conn
+	close(agent.ready)
 	<-conn.Done()
 	if captureFile != nil {
 		if err := captureFile.Close(); err != nil {
@@ -613,7 +620,8 @@ func TestACPControlRequestDeadlines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			driver := New(WithControlTimeout(500*time.Millisecond), WithStopTimeout(time.Second))
+			driver := New(WithControlTimeout(500*time.Millisecond), WithStopTimeout(time.Second), WithStartAttempts(2))
+			renewals := 0
 			proc, err := driver.Start(
 				t.Context(),
 				StartOpts{
@@ -624,8 +632,15 @@ func TestACPControlRequestDeadlines(t *testing.T) {
 					ResumeSessionID: tc.resume,
 					Permissions:     compozyconfig.PermissionModeApproveAll,
 					PreferredModel:  tc.model,
+					MCPStartup: &MCPStartupHooks{Renew: func(context.Context) ([]compozyconfig.MCPServer, error) {
+						renewals++
+						return []compozyconfig.MCPServer{{Name: "hosted", Command: "replacement"}}, nil
+					}},
 				},
 			)
+			if (tc.scenario == "stall_new" && renewals != 1) || (tc.scenario != "stall_new" && renewals != 0) {
+				t.Fatalf("hosted launch renewals for %s = %d", tc.method, renewals)
+			}
 			if proc != nil || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), tc.method) {
 				t.Fatalf("Start() = %v, %v, want stage deadline", proc, err)
 			}

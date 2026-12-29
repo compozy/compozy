@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
@@ -2161,7 +2162,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 		h := newHarness(t, WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView}))
 		active := createSession(t, h)
 		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
-		if !active.Info().Lineage.PermissionPolicy.MaterializedTools {
+		if !active.Info().Lineage.PermissionPolicy.Thaw().MaterializedTools {
 			t.Fatal("root delegation budget lacks provenance")
 		}
 		if len(h.driver.startCalls) != 1 {
@@ -2274,7 +2275,7 @@ func TestCreateOmitsMCPServersForVerdictOnlyRuntime(t *testing.T) {
 			}
 		})
 
-		if got := session.Info().Lineage.PermissionPolicy.Tools; len(got) != 0 {
+		if got := session.Info().Lineage.PermissionPolicy.Thaw().Tools; len(got) != 0 {
 			t.Fatalf("verdict-only delegation tools = %#v, want none", got)
 		}
 		if got := h.driver.startCalls[0].MCPServers; len(got) != 0 {
@@ -2326,7 +2327,7 @@ func TestCreateSkipsHostedMCPWhenProviderDisablesSessionMCP(t *testing.T) {
 			t.Fatalf("Stop() error = %v", err)
 		}
 
-		if got := session.Info().Lineage.PermissionPolicy.Tools; len(got) != 0 {
+		if got := session.Info().Lineage.PermissionPolicy.Thaw().Tools; len(got) != 0 {
 			t.Fatalf("MCP-disabled delegation tools = %#v, want none", got)
 		}
 		got := h.driver.startCalls[0]
@@ -2461,27 +2462,30 @@ func TestManagerOptionsPreserveExplicitQueryStore(t *testing.T) {
 func TestManagerProcessActivity(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name  string
-		state State
-		tool  string
-		live  bool
-		busy  bool
+		name       string
+		state      State
+		tool, turn string
+		live       bool
+		level      sessionprocess.Activity
 	}{
-		{"Should ignore stopped tool activity", StateStopped, "shell", false, false},
-		{"Should observe starting sessions", StateStarting, "", true, false},
-		{"Should observe stopping sessions", StateStopping, "", true, false},
-		{"Should observe idle active sessions", StateActive, "", true, false},
-		{"Should observe active tool work", StateActive, "shell", true, true},
+		{"Should ignore stopped tool activity", StateStopped, "shell", "turn", false, sessionprocess.ActivityIdle},
+		{"Should observe starting sessions", StateStarting, "", "", true, sessionprocess.ActivityIdle},
+		{"Should observe stopping sessions", StateStopping, "", "", true, sessionprocess.ActivityIdle},
+		{"Should observe idle active sessions", StateActive, "", "", true, sessionprocess.ActivityIdle},
+		{"Should observe a turn without a tool", StateActive, "", "turn", true, sessionprocess.ActivityTurn},
+		{"Should observe active tool work", StateActive, "shell", "", true, sessionprocess.ActivityTool},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			manager := &Manager{sessions: map[string]*Session{"target": {
-				State:    tc.state,
-				Liveness: &store.SessionLivenessMeta{Activity: &store.SessionActivityMeta{CurrentTool: tc.tool}},
+				State: tc.state,
+				Liveness: &store.SessionLivenessMeta{
+					Activity: &store.SessionActivityMeta{CurrentTool: tc.tool, TurnID: tc.turn},
+				},
 			}}}
-			live, busy := manager.ProcessActivity()
-			if live != tc.live || busy != tc.busy {
-				t.Fatalf("ProcessActivity() = %v, %v; want %v, %v", live, busy, tc.live, tc.busy)
+			live, level := manager.ProcessActivity()
+			if live != tc.live || level != tc.level {
+				t.Fatalf("ProcessActivity() = %v, %v; want %v, %v", live, level, tc.live, tc.level)
 			}
 		})
 	}
@@ -2492,16 +2496,16 @@ func TestManagerProcessActivity(t *testing.T) {
 			store.SessionActivityMeta{CurrentTool: "shell"},
 			benchmarkSessionTime,
 		)
-		if live, busy := manager.ProcessActivity(); !live || !busy {
-			t.Fatalf("started tool demand = %v, %v", live, busy)
+		if live, level := manager.ProcessActivity(); !live || level != sessionprocess.ActivityTool {
+			t.Fatalf("started tool demand = %v, %v", live, level)
 		}
 		manager.sessions["target"].clearRuntimeActivity(benchmarkSessionTime.Add(time.Second))
-		if live, busy := manager.ProcessActivity(); !live || busy {
-			t.Fatalf("settled tool demand = %v, %v", live, busy)
+		if live, level := manager.ProcessActivity(); !live || level != sessionprocess.ActivityIdle {
+			t.Fatalf("settled tool demand = %v, %v", live, level)
 		}
 		delete(manager.sessions, "target")
-		if live, busy := manager.ProcessActivity(); live || busy {
-			t.Fatalf("empty manager demand = %v, %v", live, busy)
+		if live, level := manager.ProcessActivity(); live || level != sessionprocess.ActivityIdle {
+			t.Fatalf("empty manager demand = %v, %v", live, level)
 		}
 	})
 }

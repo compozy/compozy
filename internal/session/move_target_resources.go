@@ -179,7 +179,7 @@ func (s *MoveService) registerPreparedSession(
 		},
 		Lineage: store.NormalizeSessionLineage(row.SessionID, &store.SessionLineage{
 			Kind:             store.LineageKindMove,
-			PermissionPolicy: policy,
+			PermissionPolicy: store.FreezePermissionPolicy(policy),
 		}),
 		SessionExecutionLocationState: &store.SessionExecutionLocationState{
 			WorktreeID: checkout.ID,

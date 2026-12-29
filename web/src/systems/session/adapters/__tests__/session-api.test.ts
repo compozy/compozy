@@ -100,6 +100,7 @@ import {
   expectedActiveGroupLabelIds,
   fetchSessionCatalogPage,
   fetchSessionFacets,
+  fetchSessionRows,
   validateSourceGroupedBuckets,
 } from "../session-catalog-api";
 import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
@@ -183,6 +184,32 @@ afterEach(() => {
 });
 
 describe("fetchSessions", () => {
+  it("Should send repeated row IDs with the list scope and optional projections", async () => {
+    const result = { sessions: [mockSession], missing: ["absent"] };
+    mockJsonResponse(result);
+    const controller = new AbortController();
+    const ids = [mockSession.id, "absent", mockSession.id];
+    await expect(
+      fetchSessionRows(
+        {
+          workspace_id: "ws_alpha",
+          profile: "work",
+          session_id: ids,
+          include_health: true,
+          include_capabilities: false,
+        },
+        controller.signal
+      )
+    ).resolves.toEqual(result);
+    const url = new URL(fetchRequest().url);
+    expect(url.pathname).toBe("/api/sessions/rows");
+    expect(url.searchParams.getAll("session_id")).toEqual(ids);
+    expect(url.searchParams.get("workspace_id")).toBe("ws_alpha");
+    expect(url.searchParams.get("profile")).toBe("work");
+    expect(url.searchParams.get("include_health")).toBe("true");
+    expect(url.searchParams.get("include_capabilities")).toBe("false");
+  });
+
   it("preserves the counted page envelope", async () => {
     const sessions = [mockSession, { ...mockSession, id: "sess-002", name: "Second" }];
     const response = {

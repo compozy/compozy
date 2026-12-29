@@ -28,12 +28,14 @@ type hostedProxyCatalog struct {
 	discoveryRefreshTimeout time.Duration
 	pendingDiscoveryTTL     time.Duration
 
-	catalog   tools.AdvertisedCatalog
-	freshness *hostedListFreshness
-	search    *tools.Descriptor
-	listed    map[string]string
-	listedAt  map[string]uint64
-	deferred  map[tools.ToolID]*tools.ToolView
+	server           *sdkmcp.Server
+	projectionDigest string
+	catalog          tools.AdvertisedCatalog
+	freshness        *hostedListFreshness
+	search           *tools.Descriptor
+	listed           map[string]string
+	listedAt         map[string]uint64
+	deferred         map[tools.ToolID]*tools.ToolView
 
 	directory     map[string]int
 	pending       map[tools.ToolID]time.Time
@@ -71,6 +73,14 @@ func (c *hostedProxyCatalog) apply(
 ) []tools.ToolView {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.applyLocked(server, client, bindID, projection)
+}
+
+func (c *hostedProxyCatalog) applyLocked(
+	server *sdkmcp.Server, client HostedProxyClient, bindID string, projection HostedProjectionResponse,
+) []tools.ToolView {
+	c.server = server
+	c.projectionDigest = projection.Digest
 	full := tools.NewAdvertisedCatalog(projection.Tools)
 	var changed bool
 	var overflow []tools.ToolView
@@ -116,7 +126,7 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			// Serialize snapshots and receipts so an older digest cannot overwrite a newer one.
 			c.listMu.Lock()
 			defer c.listMu.Unlock()
-			result, digest, version, err := c.listSnapshot(ctx, next, method, req)
+			result, digest, version, err := c.refreshedList(ctx, client, bindID, next, req)
 			if err != nil {
 				return result, err
 			}
@@ -214,11 +224,40 @@ func (c *hostedProxyCatalog) refresh(
 	return c.apply(server, client, bindID, projection)
 }
 
-func (c *hostedProxyCatalog) listSnapshot(
-	ctx context.Context, next sdkmcp.MethodHandler, method string, req sdkmcp.Request,
+func (c *hostedProxyCatalog) refreshedList(
+	ctx context.Context, client HostedProxyClient, bindID string, next sdkmcp.MethodHandler, req sdkmcp.Request,
 ) (sdkmcp.Result, string, hostedListVersion, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	for range hostedProjectionGenerationRetries {
+		c.mu.Lock()
+		installed := c.projectionDigest
+		c.mu.Unlock()
+		projection, err := client.RefreshHostedMCPProjection(ctx, bindID, installed)
+		if err != nil {
+			return nil, "", hostedListVersion{}, fmt.Errorf("mcp: refresh hosted projection: %w", err)
+		}
+		if projection.Digest == "" && installed != "" {
+			return nil, "", hostedListVersion{}, fmt.Errorf("mcp: hosted projection has no digest")
+		}
+		c.mu.Lock()
+		if projection.Digest == installed && c.projectionDigest != installed {
+			c.mu.Unlock()
+			continue
+		}
+		// A stream update must not separate the comparison or installation from the SDK snapshot.
+		return func() (sdkmcp.Result, string, hostedListVersion, error) {
+			defer c.mu.Unlock()
+			if projection.Digest != installed {
+				c.applyLocked(c.server, client, bindID, projection)
+			}
+			return c.listSnapshotLocked(ctx, next, req)
+		}()
+	}
+	return nil, "", hostedListVersion{}, fmt.Errorf("mcp: hosted projection changed during each refresh")
+}
+
+func (c *hostedProxyCatalog) listSnapshotLocked(
+	ctx context.Context, next sdkmcp.MethodHandler, req sdkmcp.Request,
+) (sdkmcp.Result, string, hostedListVersion, error) {
 	sdkRequest := req
 	if c.catalogMode {
 		// The wire cursor addresses the pinned order, not the SDK's alphabetical order.
@@ -234,7 +273,7 @@ func (c *hostedProxyCatalog) listSnapshot(
 		}
 		sdkRequest = &copied
 	}
-	result, err := next(ctx, method, sdkRequest)
+	result, err := next(ctx, mcpToolsListMethod, sdkRequest)
 	if err != nil {
 		return result, c.catalog.Digest, hostedListVersion{}, err
 	}

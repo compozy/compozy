@@ -126,3 +126,12 @@ fail without `--force` and must succeed with it.
 3. On Windows, leave `SHELL` unset. Confirm that both commands run in PowerShell.
 4. Commit a file in a worktree. Remove its temporary base branch in the fixture repository.
 5. In Changes, confirm that Branch still shows the file against the recorded starting commit.
+
+### Check checkout limits across repositories
+
+1. Use three disposable repositories in one daemon. Hold the first two `git worktree add` commands.
+2. Request a third worktree in the other repository. Confirm that its checkout waits.
+3. Cancel the third creation. Verify that its branch disappears and Git never starts that checkout.
+4. Repeat the request. Create a directory at the destination while the checkout waits.
+5. Release the first two checkouts. Confirm that the third creation fails with `worktree_path_exists` and preserves the directory.
+6. Create another worktree at a free destination. Verify that it reaches `ready`.

@@ -14,6 +14,7 @@ import { queryKeyHasScope } from "../lib/session-query-policy";
 import { createSessionSearchReconciler } from "../lib/session-search-removal";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
 import type { SessionCatalogEventPayload, SessionListFilters, SessionPayload } from "../types";
+import { createSessionRowReconciler } from "./session-row-reconciliation";
 import { resetSessionRootReads } from "./session-root-change";
 
 function resolvedSessionState(
@@ -204,7 +205,10 @@ function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): 
   )
     return false;
   if (labelCatalog) return true;
-  return !scope.workspace_ids?.length || scope.workspace_ids.includes(workspace);
+  return (
+    !scope.workspace_ids?.length ||
+    scope.workspace_ids.includes(workspace) !== (scope.workspace_match === "is_not")
+  );
 }
 
 /**
@@ -376,7 +380,11 @@ export function createCatalogReconciler(queryClient: QueryClient) {
       timer = setTimeout(flush, delay || 5_000);
     }
   };
+  const rows = createSessionRowReconciler(queryClient, visible, event =>
+    wake(event?.workspace_id, event)
+  );
   const onVisibility = () => {
+    rows.schedule();
     schedule();
     scheduleRenames();
   };
@@ -392,38 +400,45 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     window.addEventListener("blur", onBlur);
   }
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+  function wake(workspace?: string, change?: CatalogChange) {
+    if (workspace === undefined && !change) rows.reset();
+    else if (workspace !== undefined) rows.fullRead(workspace, change?.profile_name);
+    changes.set(JSON.stringify([workspace, change?.profile_name, change?.kind]), change);
+    workspaces.add("");
+    if (workspace !== undefined) workspaces.add(workspace || "@user");
+    else {
+      everyWorkspace = true;
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: sessionKeys.lists() })) {
+        const workspaceSegment = query.queryKey[sessionKeys.lists().length];
+        if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
+      }
+    }
+    const renamedId =
+      change?.kind === "upserted" && change.name_changed === true ? change.session_id : undefined;
+    if (renamedId) {
+      for (const query of queryClient.getQueryCache().findAll({
+        queryKey: sessionKeys.lists(),
+        type: "active",
+        predicate: query =>
+          !renamedPages.has(query) &&
+          catalogReadAffected(query.queryKey, change) &&
+          !!sessionFromCatalogPages(query.state.data, renamedId),
+      })) {
+        renamedPages.set(query, undefined);
+      }
+    }
+    schedule(!!renamedId);
+    scheduleRenames();
+  }
   return {
-    wake(workspace?: string, change?: CatalogChange) {
-      changes.set(JSON.stringify([workspace, change?.profile_name, change?.kind]), change);
-      workspaces.add("");
-      if (workspace !== undefined) workspaces.add(workspace || "@user");
-      else {
-        everyWorkspace = true;
-        for (const query of queryClient
-          .getQueryCache()
-          .findAll({ queryKey: sessionKeys.lists() })) {
-          const workspaceSegment = query.queryKey[sessionKeys.lists().length];
-          if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
-        }
-      }
-      const renamedId =
-        change?.kind === "upserted" && change.name_changed === true ? change.session_id : undefined;
-      if (renamedId) {
-        for (const query of queryClient.getQueryCache().findAll({
-          queryKey: sessionKeys.lists(),
-          type: "active",
-          predicate: query =>
-            !renamedPages.has(query) &&
-            catalogReadAffected(query.queryKey, change) &&
-            !!sessionFromCatalogPages(query.state.data, renamedId),
-        })) {
-          renamedPages.set(query, undefined);
-        }
-      }
-      schedule(!!renamedId);
-      scheduleRenames();
+    wake,
+    progress(event: SessionCatalogEventPayload) {
+      const handled = rows.progress(event);
+      if (handled && !visible()) recheck();
+      return handled;
     },
     close() {
+      rows.close();
       if (typeof window !== "undefined") {
         window.removeEventListener("focus", onFocus);
         window.removeEventListener("blur", onBlur);

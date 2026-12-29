@@ -5119,6 +5119,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read session rows by ID */
+    get: operations["listSessionRows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/search": {
     parameters: {
       query?: never;
@@ -5570,6 +5587,23 @@ export interface paths {
     };
     /** Search retained transcript messages by literal text or by words for a Global session */
     get: operations["searchGlobalSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one complete tool call and its transcript revision for a Global session */
+    get: operations["readGlobalSessionTranscriptTool"];
     put?: never;
     post?: never;
     delete?: never;
@@ -8699,6 +8733,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read session rows by ID */
+    get: operations["listWorkspaceSessionRows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests": {
     parameters: {
       query?: never;
@@ -10199,6 +10250,23 @@ export interface paths {
     };
     /** Search retained transcript messages by literal text or by words */
     get: operations["searchSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one complete tool call and its transcript revision */
+    get: operations["readSessionTranscriptTool"];
     put?: never;
     post?: never;
     delete?: never;
@@ -23979,6 +24047,10 @@ export interface components {
       action: string;
       path: string;
     };
+    SessionRowsResponse: {
+      missing: string[];
+      sessions: components["schemas"]["SessionPayload"][];
+    };
     SessionRuntimeMCP: {
       runtime_mcp: string;
       servers: components["schemas"]["RuntimeMCPRow"][];
@@ -27710,6 +27782,40 @@ export interface components {
       truncated: boolean;
       workspace_id?: string;
     };
+    ToolCardDetails: {
+      additions?: number | null;
+      bytes: number;
+      deletions?: number | null;
+      /** Format: double */
+      duration_ms?: number | null;
+      error?: string;
+      exit_code?: number | null;
+      expandable: boolean;
+      files?: components["schemas"]["ToolCardFile"][];
+      images?: components["schemas"]["ToolImageRef"][];
+      input_shortened?: string[];
+      omitted: boolean;
+      outcome: string;
+      page?: components["schemas"]["ToolCardPage"] | null;
+      signal?: string;
+      still_running?: boolean | null;
+      terminal_id?: string;
+      /** Format: int64 */
+      updated_sequence?: number;
+    };
+    ToolCardFile: {
+      additions: number;
+      deletions: number;
+      path: string;
+    };
+    ToolCardPage: {
+      artifact_id?: string;
+      browser_profile?: string;
+      ephemeral?: boolean;
+      tab_id: string;
+      title?: string;
+      url?: string;
+    };
     ToolContent: {
       data?: unknown;
       metadata?: {
@@ -27749,6 +27855,18 @@ export interface components {
       toolsets?: string[];
       /** @enum {string} */
       visibility: "internal" | "operator" | "session" | "model";
+    };
+    ToolDetail: {
+      entry_id: string;
+      /** Format: int64 */
+      epoch: number;
+      /** Format: int64 */
+      generation: number;
+      part: components["schemas"]["UIMessagePart"];
+      /** Format: int64 */
+      part_updated_sequence: number;
+      /** Format: int64 */
+      updated_sequence: number;
     };
     ToolErrorPayload: {
       client_message_id?: string;
@@ -27926,6 +28044,11 @@ export interface components {
     };
     ToolErrorResponse: {
       error: components["schemas"]["ToolErrorPayload"];
+    };
+    ToolImageRef: {
+      bytes: number;
+      digest: string;
+      mime: string;
     };
     ToolInvokeMetadata: {
       computer_id: string;
@@ -28478,6 +28601,7 @@ export interface components {
     UIMessagePart: {
       canonicalToolId?: string;
       data?: unknown;
+      details?: components["schemas"]["ToolCardDetails"] | null;
       errorText?: string;
       filename?: string;
       id?: string;
@@ -59813,6 +59937,99 @@ export interface operations {
       };
     };
   };
+  listSessionRows: {
+    parameters: {
+      query: {
+        /** @description Workspace ID or path */
+        workspace_id?: string;
+        /** @description Read sessions across workspaces */
+        all_workspaces?: boolean;
+        /** @description Select projects or @user with all_workspaces=true */
+        workspace_ids?: string[];
+        /** @description Project match mode for workspace_ids */
+        workspace_match?: "is" | "is_not";
+        /** @description Repeat this parameter for each session. The first occurrence determines the order. */
+        session_id: string[];
+        /** @description Include session health */
+        include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionRowsResponse"];
+        };
+      };
+      /** @description Invalid scope or session IDs (session_ids_required or session_ids_limit) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace root is missing */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session rows are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   searchSessions: {
     parameters: {
       query: {
@@ -61221,6 +61438,8 @@ export interface operations {
         parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -61386,6 +61605,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -61540,6 +61761,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Inherited tools retain all content */
+        tool_details?: "inline";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -61707,6 +61930,76 @@ export interface operations {
         };
       };
       /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readGlobalSessionTranscriptTool: {
+    parameters: {
+      query: {
+        /** @description Message ID of the transcript entry */
+        entry_id: string;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Tool call ID from the transcript part */
+        tool_call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolDetail"];
+        };
+      };
+      /** @description Missing entry ID or invalid image mode */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, entry or tool call not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -79384,6 +79677,94 @@ export interface operations {
       };
     };
   };
+  listWorkspaceSessionRows: {
+    parameters: {
+      query: {
+        /** @description Repeat this parameter for each session. The first occurrence determines the order. */
+        session_id: string[];
+        /** @description Include session health */
+        include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionRowsResponse"];
+        };
+      };
+      /** @description Invalid scope or session IDs (session_ids_required or session_ids_limit) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace root is missing */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session rows are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   createCredentialRequest: {
     parameters: {
       query?: never;
@@ -86073,6 +86454,8 @@ export interface operations {
         parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -86591,6 +86974,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -86749,6 +87134,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Inherited tools retain all content */
+        tool_details?: "inline";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -86922,6 +87309,78 @@ export interface operations {
         };
       };
       /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readSessionTranscriptTool: {
+    parameters: {
+      query: {
+        /** @description Message ID of the transcript entry */
+        entry_id: string;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Tool call ID from the transcript part */
+        tool_call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolDetail"];
+        };
+      };
+      /** @description Missing entry ID or invalid image mode */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, entry or tool call not found */
       404: {
         headers: {
           [name: string]: unknown;

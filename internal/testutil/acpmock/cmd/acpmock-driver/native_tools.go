@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -112,23 +111,22 @@ func (a *mockAgent) callNativeTool(
 	if client == nil {
 		return diagnostics, errors.New("acpmock: native_tool_call requires the injected hosted tools stdio server")
 	}
-	var arguments map[string]any
-	if err := json.Unmarshal(step.RawInput, &arguments); err != nil {
-		return diagnostics, err
-	}
+	// The fixture validates this object. Send the same numbers in both protocols.
 	id := acpsdk.ToolCallId(step.ToolCallID)
-	meta := map[string]any{
-		"claudeCode": map[string]string{"toolName": "mcp__" + mcppkg.HostedServerName + "__" + step.ToolID},
+	var meta acpsdk.Meta
+	toolName := "mcp__" + mcppkg.HostedServerName + "__" + step.ToolID
+	if err := meta.Set("claudeCode", map[string]string{"toolName": toolName}); err != nil {
+		return diagnostics, err
 	}
 	start := acpsdk.StartToolCall(id, cmp.Or(step.Title, step.ToolID),
 		acpsdk.WithStartKind(acpsdk.ToolKindOther),
 		acpsdk.WithStartStatus(acpsdk.ToolCallStatusInProgress),
-		acpsdk.WithStartRawInput(arguments))
+		acpsdk.WithStartRawInput(step.RawInput))
 	start.ToolCall.Meta = meta
 	if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{SessionId: sessionID, Update: start}); err != nil {
 		return diagnostics, err
 	}
-	params := &sdkmcp.CallToolParams{Name: step.ToolID, Arguments: arguments}
+	params := &sdkmcp.CallToolParams{Name: step.ToolID, Arguments: step.RawInput}
 	if !step.OmitToolCallID {
 		params.Meta = sdkmcp.Meta{"toolCallId": step.ToolCallID}
 	}
@@ -158,7 +156,7 @@ func (a *mockAgent) callNativeTool(
 		acpsdk.WithUpdateStatus(status),
 		acpsdk.WithUpdateRawOutput(output),
 		acpsdk.WithUpdateContent(textToolContent(strings.Join(text, "\n"))))
-	finish.ToolCallUpdate.Meta = meta
+	finish.ToolCallUpdate.Meta = acpsdk.PatchSet(meta)
 	updateErr := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{SessionId: sessionID, Update: finish})
 	return diagnostics, errors.Join(callErr, updateErr)
 }

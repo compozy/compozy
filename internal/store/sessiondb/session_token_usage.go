@@ -98,7 +98,7 @@ func (s *SessionDB) writeTokenUsage(ctx context.Context, usage store.TokenUsage)
 	}
 
 	return store.ExecuteWrite(ctx, s.db, func(ctx context.Context, tx *store.WriteTx) error {
-		if err := sqlcgen.New(tx).UpsertTokenUsage(ctx, sqlcgen.UpsertTokenUsageParams{
+		params := sqlcgen.UpsertTokenUsageParams{
 			TurnID:             usage.TurnID,
 			InputTokens:        sessionNullableInt64(usage.InputTokens),
 			OutputTokens:       sessionNullableInt64(usage.OutputTokens),
@@ -112,7 +112,15 @@ func (s *SessionDB) writeTokenUsage(ctx context.Context, usage store.TokenUsage)
 			ReportedCostAmount: sessionNullableFloat64(usage.ReportedCostAmount),
 			CostCurrency:       sessionNullableStringPointer(usage.CostCurrency),
 			Timestamp:          store.FormatTimestamp(usage.Timestamp),
-		}); err != nil {
+		}
+		queries := sqlcgen.New(tx)
+		var err error
+		if usage.ReplaceTokenCounts {
+			err = queries.UpsertTokenSnapshot(ctx, sqlcgen.UpsertTokenSnapshotParams(params))
+		} else {
+			err = queries.UpsertTokenUsage(ctx, params)
+		}
+		if err != nil {
 			return fmt.Errorf("store: upsert token usage: %w", err)
 		}
 		return nil

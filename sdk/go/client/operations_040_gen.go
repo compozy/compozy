@@ -268,6 +268,42 @@ func (c *Client) ReadGlobalSessionTranscriptImage(ctx context.Context, params Re
 	return &out, nil
 }
 
+// ReadGlobalSessionTranscriptToolParams carries the path, query, and header parameters.
+type ReadGlobalSessionTranscriptToolParams struct {
+	SessionID   string  `url:"session_id"`
+	ToolCallID  string  `url:"tool_call_id"`
+	EntryID     string  `url:"entry_id"`
+	ToolImages  *string `url:"tool_images"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadGlobalSessionTranscriptTool Read one complete tool call and its transcript revision for a Global session
+func (c *Client) ReadGlobalSessionTranscriptTool(ctx context.Context, params ReadGlobalSessionTranscriptToolParams) (*ToolDetail, error) {
+	path := "/api/sessions/{session_id}/transcript/tools/{tool_call_id}"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{tool_call_id}", url.PathEscape(params.ToolCallID))
+	query := url.Values{}
+	query.Set("entry_id", params.EntryID)
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolDetail
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReadLoopExecutionResultParams carries the path, query, and header parameters.
 type ReadLoopExecutionResultParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -410,17 +446,4 @@ func (c *Client) ReadSessionFileContent(ctx context.Context, params ReadSessionF
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ReadSessionPanelParams carries the path, query, and header parameters.
-type ReadSessionPanelParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Panel       string  `url:"panel"`
-	Tab         *string `url:"tab"`
-	After       *int64  `url:"after"`
-	Limit       *int    `url:"limit"`
-	Part        *string `url:"part"`
-	Cursor      *string `url:"cursor"`
-	Profile     *string `url:"profile"`
 }

@@ -10,6 +10,16 @@ The model payload's `reasoning_known` distinguishes confirmed options from suppo
 `reasoning_apply=none` prevents live effort negotiation; `acp_option` permits model-specific ACP
 updates. Neither source presence nor a reasoning-support flag alone confirms adjustable effort.
 
+Local Codex and Claude adapters that advertise HTTP can use the daemon's authenticated loopback endpoint.
+Check the hosted bind and tool list before you diagnose a missing helper process.
+The daemon checks permissions on every call and refreshes the adapter's catalog on the next turn after a change.
+Remote sessions, custom wrappers and providers with HTTP proxies keep their configured transport.
+A positive `tool_list_threshold` requires the helper for deferred tools.
+Compare `hosted_sessions_http` and `hosted_sessions_stdio` in the latest doctor sample.
+After `hosted_mcp.transport_fallback`, the daemon uses the helper for that command until restart.
+A configuration change applies to the next start. Active endpoints keep their transport.
+Never record the bearer token or launch nonce.
+
 On Windows, hosted Claude tools use the authenticated HTTP loopback bridge by default.
 An explicit `session_mcp_transport = "stdio"` keeps the stdio transport.
 For a direct Node adapter command, check the package entry point and the hosted bind result.
@@ -69,6 +79,11 @@ CompozyOS installs the npm ACP adapter of a built-in `npx` provider in
 `$COMPOZY_HOME/tools/acp/<package>/<version>` and starts it directly with Node. This covers Claude,
 Codex, Qwen Code, and the providers with the Pi harness. A custom command, a pinned version, an extra
 argument, or a preceding npm or Node setting stays on the configured command.
+A local setup wrapper can request a managed adapter with `<wrapper> --compozy-acp <exact built-in npx command>`.
+The wrapper must remove the marker and execute the remaining arguments.
+On Unix, the launcher applies npm settings after setup and replaces itself with Node.
+Other systems and unavailable adapters keep the original `npx` command.
+Do not add the marker to a wrapper that lacks this behavior.
 
 - Read the state with `compozy provider adapter status <provider> [-o json]` or
   `GET /api/providers/{provider_id}` (`adapter`, absent without a managed adapter). States:

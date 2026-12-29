@@ -61,12 +61,13 @@ type Worktree struct {
 	Name            string
 	Branch          string
 	Path            string
-	GitDir          string
-	State           State
-	PendingPhase    PendingPhase
-	Origin          Origin
-	SetupState      SetupState
-	SetupError      string
+	// GitDir records the canonical common directory until Git assigns the linked checkout its own admin directory.
+	GitDir       string
+	State        State
+	PendingPhase PendingPhase
+	Origin       Origin
+	SetupState   SetupState
+	SetupError   string
 	// CreateError keeps the redacted cause of a failed creation until dismissal.
 	CreateError string
 	// CreateRollbackError is non-empty while that creation's rollback is

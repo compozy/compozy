@@ -227,10 +227,13 @@ type processSource struct {
 	ownersErr error
 }
 
-func (s *processSource) ProcessActivity() (bool, bool) {
+func (s *processSource) ProcessActivity() (bool, sessionprocess.Activity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.owner.Live, s.owner.Live && s.owner.ToolBusy
+	if s.owner.Live && s.owner.ToolBusy {
+		return true, sessionprocess.ActivityTool
+	}
+	return s.owner.Live, sessionprocess.ActivityIdle
 }
 
 func (s *processSource) Owners(context.Context) ([]sessionprocess.Owner, error) {

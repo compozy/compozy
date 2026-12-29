@@ -29,6 +29,8 @@ const (
 
 type CheckpointDependencies struct {
 	Config config.SessionCheckpointsConfig
+	// CaptureConcurrency limits simultaneous snapshots. Nonpositive values use the store default.
+	CaptureConcurrency int
 	// ProbeBudget caps each baseline after a timeout. Nonpositive values use 500 ms.
 	ProbeBudget time.Duration
 	// ProbeWindow sets how long the checkout uses the reduced budget. Nonpositive values use 30 seconds.
@@ -71,7 +73,9 @@ func WithSessionCheckpoints(d CheckpointDependencies) Option {
 			d.Reservations = NewCheckoutReservationRegistry()
 		}
 		m.checkpoints = &checkpointServices{
-			shadow:        sessioncheckpoint.NewStore(m.homePaths.CheckpointsDir),
+			shadow: sessioncheckpoint.NewStore(
+				m.homePaths.CheckpointsDir, sessioncheckpoint.WithCaptureConcurrency(d.CaptureConcurrency),
+			),
 			probeBudget:   d.ProbeBudget,
 			probeWindow:   d.ProbeWindow,
 			reservations:  d.Reservations,

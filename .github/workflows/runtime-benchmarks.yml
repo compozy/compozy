@@ -50,6 +50,84 @@ jobs:
           git diff --name-only -z --no-renames HEAD^1 HEAD |
             python3 scripts/check-runtime-benchmarks.py --select >> "$GITHUB_OUTPUT"
 
+  acp-handshakes:
+    name: ACP adapter handshakes
+    needs: workloads
+    if: contains(needs.workloads.outputs.packages, './internal/acp')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: 0
+      GOMAXPROCS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: ./.github/actions/setup-node
+      # The production bridge uses a separately installed CLI. Use the same pinned
+      # dependency graph to supply that CLI on the empty runner.
+      - name: Install native CLIs from the adapter lockfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="$RUNNER_TEMP/codex-cli"
+          mkdir -p "$cli"
+          cp internal/acpadapter/baselines/codex-acp/package{,-lock}.json "$cli/"
+          npm ci --prefix "$cli" --include=optional --ignore-scripts --no-audit --no-fund
+          test -x "$cli/node_modules/.bin/codex"
+          cli="$RUNNER_TEMP/claude-cli"
+          mkdir -p "$cli"
+          cp internal/acpadapter/baselines/claude-agent-acp/package{,-lock}.json "$cli/"
+          npm ci --prefix "$cli" --include=optional --ignore-scripts --no-audit --no-fund
+          test -x "$cli/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
+      - name: Initialize the locked Claude, Codex, and Pi adapters
+        env:
+          COMPOZY_TEST_ACP_BASELINES: "1"
+          COMPOZY_TEST_CLAUDE_CLI: ${{ runner.temp }}/claude-cli/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
+          COMPOZY_TEST_CODEX_CLI: ${{ runner.temp }}/codex-cli/node_modules/.bin/codex
+        run: |
+          go test -tags integration ./internal/acp -run '^TestACPIntegrationAdapterHandshakes$' \
+            -count=1 -parallel=3 -timeout=5m -v
+
+  session-rows:
+    name: Session rows on SQL and memory
+    needs: workloads
+    if: contains(needs.workloads.outputs.packages, './internal/session')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: 0
+      GOMAXPROCS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - name: Compare both readers on one catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test ./internal/session -run '^$' -bench '^BenchmarkManagerSessionRows$' -benchmem -count=5 |
+            tee "$RUNNER_TEMP/session-rows.txt"
+          go test -tags integration ./internal/store/globaldb -run '^$' -bench '^BenchmarkSessionRowWrites$' -benchmem -count=5 |
+            tee -a "$RUNNER_TEMP/session-rows.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: session-rows-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/session-rows.txt
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'schedule' && 90 || 14 }}
+
   search:
     name: Session search p95
     needs: workloads
@@ -127,7 +205,7 @@ jobs:
           mkdir -p "$REPORT" .benchmark-base/web/scripts
           printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
           python3 scripts/check-runtime-benchmarks.py --base .benchmark-base
-          cp --parents internal/{daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
+          cp --parents internal/{acp,daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
           cp --parents internal/{daemon/provider_usage,logger/runtime_log,projectfiles/filequery}_perf_bench_test.go .benchmark-base/
           cp --parents internal/{store/globaldb/relations,store/sessiondb/stream,transcript/events}_perf_bench_test.go .benchmark-base/
           if [[ "$MEASURE_WEB" != true ]]; then exit 0; fi

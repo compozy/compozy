@@ -65,7 +65,7 @@ func hostedOutputSchema(schema json.RawMessage) any {
 	if !ok {
 		return cloneRaw(schema)
 	}
-	wrapped := map[string]any{"type": "object"}
+	wrapped := map[string]any{"type": hostedSchemaObject}
 	if dialect, present := declared["$schema"]; present {
 		wrapped["$schema"] = dialect
 		delete(declared, "$schema")
@@ -100,9 +100,9 @@ func rebaseHostedSchemaRefs(schema map[string]any) {
 			if ref, ok := value.(string); ok && (ref == "#" || strings.HasPrefix(ref, "#/")) {
 				schema[keyword] = hostedDeclaredSchemaPointer + strings.TrimPrefix(ref, "#")
 			}
-		case "const", "enum", "default", "examples":
+		case "const", "enum", "default", hostedSchemaExamples:
 			// Instance values, not subschemas.
-		case "properties", "patternProperties", "$defs", "definitions", "dependentSchemas":
+		case "properties", "patternProperties", hostedSchemaDefs, hostedSchemaDefinitions, "dependentSchemas":
 			if children, ok := value.(map[string]any); ok {
 				for _, child := range children {
 					rebaseHostedSchemaValue(child)

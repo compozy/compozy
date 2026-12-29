@@ -136,3 +136,19 @@ func BenchmarkRuntimeTerminalExecCapture(b *testing.B) {
 		item.appendCaptureLocked(chunk)
 	}
 }
+
+// Measure the transition to bounded output, including a final large write.
+func BenchmarkRuntimeTerminalCaptureOverflow(b *testing.B) {
+	initial := bytes.Repeat([]byte("a"), execCaptureLimit-1)
+	chunk := bytes.Repeat([]byte("b"), outputCoalesceBytes)
+	b.ReportAllocs()
+	for b.Loop() {
+		item := &session{}
+		item.appendCaptureLocked(initial)
+		item.appendCaptureLocked(chunk)
+		if !item.captureTruncated || len(item.capture) != execCaptureLimit ||
+			item.captureBytes != int64(len(initial)+len(chunk)) {
+			b.Fatal("incorrect capture at first overflow")
+		}
+	}
+}

@@ -61,6 +61,8 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: "/api/status/identity"},
 	// Session list.
 	{Method: http.MethodGet, Route: "/api/sessions"},
+	{Method: http.MethodGet, Route: "/api/sessions/rows"},
+	{Method: http.MethodGet, Route: mobileWorkspacePath + "/sessions/rows"},
 	{Method: http.MethodGet, Route: "/api/sessions/catalog-stream"},
 	{Method: http.MethodGet, Route: "/api/sessions/attention-summary"},
 	{Method: http.MethodGet, Route: mobileWorkspacePath + "/sessions"},

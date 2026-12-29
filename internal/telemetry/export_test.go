@@ -26,6 +26,12 @@ var (
 // SpanQueueSize is the bounded span queue; spans beyond it are dropped and counted.
 const SpanQueueSize = spanQueueSize
 
+// TrackSignal lets the test advance the clock without the SDK's periodic exports.
+func TrackSignal(name string, logger *slog.Logger) (func(error), func() SignalStatus) {
+	tracker := newSignalTracker(name, logger)
+	return tracker.record, tracker.snapshot
+}
+
 // Network replaces the exporters' HTTP transport and gRPC dialer.
 type Network struct {
 	HTTP http.RoundTripper

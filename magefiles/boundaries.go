@@ -115,6 +115,8 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/marketplace", "internal/settings"},
 		{"internal/marketplace", "internal/mcp"},
 		{"internal/terminal", "internal/profile"},
+		{"internal/store/sessionrows", "internal/session"},
+		{"internal/store/sessionrows", "internal/store/globaldb"},
 		{"internal/store/workspacedb", "internal/daemon"},
 		{"internal/store/workspacedb", "internal/api/httpapi"},
 		{"internal/store/workspacedb", "internal/api/udsapi"},
@@ -203,6 +205,8 @@ func Boundaries(ctx context.Context) error {
 		// Remote device attribution reaches session through context, never through remotehost.
 		{"internal/session", "internal/remotehost"},
 		{"internal/store/globaldb", "internal/computers"},
+		{"internal/store/sessionrows", "internal/session"},
+		{"internal/store/sessionrows", "internal/store/globaldb"},
 		{"internal/mcp", "internal/components"},
 	}
 	for _, rule := range prefixForbidden {
@@ -284,6 +288,12 @@ func Boundaries(ctx context.Context) error {
 			"github.com/compozy/compozy/internal/actor": {},
 		}},
 		{importer: "internal/extensionprotocol", allowed: map[string]struct{}{}},
+		{importer: "internal/tools/toolcatalog", allowed: map[string]struct{}{
+			compozyModulePath + "internal/redact": {},
+		}},
+		{importer: "internal/transcript/historycache", allowed: map[string]struct{}{
+			compozyModulePath + "internal/transcript": {},
+		}},
 		{importer: "internal/transcriptblock", allowed: map[string]struct{}{}},
 		{importer: "internal/mcppolicy", allowed: map[string]struct{}{}},
 		{

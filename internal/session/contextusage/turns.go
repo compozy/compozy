@@ -45,6 +45,7 @@ func Turns(in Input) ([]Turn, []Compaction) {
 
 func mergeUsage(previous *store.TokenUsage, next store.TokenUsage) *store.TokenUsage {
 	if previous == nil {
+		next.ReplaceTokenCounts = false
 		return new(next)
 	}
 	merged := *previous
@@ -57,11 +58,19 @@ func mergeUsage(previous *store.TokenUsage, next store.TokenUsage) *store.TokenU
 		{&merged.InputTokens, next.InputTokens}, {&merged.OutputTokens, next.OutputTokens},
 		{&merged.TotalTokens, next.TotalTokens}, {&merged.ThoughtTokens, next.ThoughtTokens},
 		{&merged.CacheReadTokens, next.CacheReadTokens}, {&merged.CacheWriteTokens, next.CacheWriteTokens},
-		{&merged.ContextUsed, next.ContextUsed}, {&merged.ContextSize, next.ContextSize},
 	} {
-		if pair.value != nil {
+		if next.ReplaceTokenCounts || pair.value != nil {
 			*pair.target = pair.value
 		}
+	}
+	if next.ContextUsed != nil {
+		merged.ContextUsed = next.ContextUsed
+	}
+	if next.ContextSize != nil {
+		merged.ContextSize = next.ContextSize
+	}
+	if next.ReportedCostAmount != nil {
+		merged.ReportedCostAmount = next.ReportedCostAmount
 	}
 	if next.CostAmount != nil {
 		merged.CostAmount = next.CostAmount

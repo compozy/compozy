@@ -196,6 +196,36 @@ func (s *skillProfileWorkspaceResolver) ResolveForProfile(
 
 func TestResourceAgentCatalogListsGetsAndResolvesByScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should clone only the visible winners and isolate nested MCP arguments", func(t *testing.T) {
+		t.Parallel()
+		clones := 0
+		catalog := newResourceCatalog(func(agent compozyconfig.AgentDef) compozyconfig.AgentDef {
+			clones++
+			return cloneAgentDef(agent)
+		})
+		records := daemonBenchmarkAgentRecords(2, "ws-public")
+		// Put the higher source key first so encounter order cannot select the winner.
+		override := records[0]
+		override.ID, override.Source.ID, override.Spec.Prompt = "winning-id", "z-source", "higher key"
+		catalog.Replace(1, append([]resources.Record[compozyconfig.AgentDef]{override}, records...))
+		dependency := agentCatalogDependency(catalog)
+		clones = 0
+		entries, err := dependency.ListAgents(t.Context())
+		if err != nil || clones != 2 || len(entries) != 2 || entries[0].Def.Prompt != "higher key" {
+			t.Fatalf("global entries = %+v, clones = %d, error = %v", entries, clones, err)
+		}
+		entries[0].Def.MCPServers[0].Args[1] = "changed"
+		clones = 0
+		got, err := dependency.GetAgent(t.Context(), "agent-000")
+		if err != nil || clones != 1 || got.Def.Prompt != "higher key" || got.Def.MCPServers[0].Args[1] != "global" {
+			t.Fatalf("agent = %+v, clones = %d, error = %v", got, clones, err)
+		}
+		clones = 0
+		scoped, err := dependency.ListAgentsForWorkspace(t.Context(), &workspacepkg.ResolvedWorkspace{ID: "ws-public"})
+		if err != nil || clones != 2 || len(scoped) != 2 || scoped[0].Def.Prompt != "workspace prompt 0" {
+			t.Fatalf("workspace entries = %+v, clones = %d, error = %v", scoped, clones, err)
+		}
+	})
 	t.Run("Should list, get, and resolve agents by scope", func(t *testing.T) {
 		t.Parallel()
 

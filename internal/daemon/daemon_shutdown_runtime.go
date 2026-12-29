@@ -101,6 +101,9 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 		})
 	}
 	closing.Wait()
+	if targets.mcpSavedCatalogs != nil {
+		appendWrappedError(errs, "daemon: close saved MCP catalogs", targets.mcpSavedCatalogs.Close(ctx))
+	}
 	if closeSources := targets.runtimeWorkers.closeCredentialSources; closeSources != nil {
 		closeSources()
 	}

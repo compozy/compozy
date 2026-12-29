@@ -30,6 +30,3 @@ func WorkingDirectory(int) (string, error) {
 }
 
 func enrichProcesses(context.Context, []ScannedProcess) {}
-func scanProcessIdentity(int) (ScannedProcess, error) {
-	return ScannedProcess{}, errors.New("process scanning unsupported")
-}

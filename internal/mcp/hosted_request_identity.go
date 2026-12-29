@@ -19,6 +19,14 @@ const (
 	mcpToolsListChangedNotification = "notifications/tools/list_changed"
 )
 
+// Each stdio proxy has a separate bind. HTTP clients share a bind but receive separate request IDs.
+func hostedCallIdentity(bindID, requestID string) string {
+	if requestID == "" {
+		return ""
+	}
+	return bindID + "/" + requestID
+}
+
 type hostedListVersion struct {
 	catalog       uint64
 	notifications uint64

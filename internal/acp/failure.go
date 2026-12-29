@@ -225,13 +225,14 @@ func requestErrorIndicatesProviderMismatch(err error) bool {
 	if !ok || reqErr == nil {
 		return false
 	}
-	if data, structured := reqErr.Data.(map[string]any); structured {
-		switch data["reason"] {
+	data, evidence := requestErrorEvidence(reqErr)
+	if fields, structured := data.(map[string]any); structured {
+		switch fields["reason"] {
 		case "model_provider_mismatch", "model_provider_not_configured", "model_provider_policy_conflict":
 			return true
 		}
 	}
-	text := strings.ToLower(strings.TrimSpace(requestErrorDiagnosticText(reqErr)))
+	text := strings.ToLower(strings.TrimSpace(evidence))
 	return strings.Contains(text, "cannot change this thread's model provider") ||
 		strings.Contains(text, "this chat uses ") && strings.Contains(text, "but your current provider is ")
 }
@@ -259,18 +260,23 @@ func requestErrorIndicatesPeerDisconnect(reqErr *acpsdk.RequestError) bool {
 }
 
 func requestErrorDiagnosticText(reqErr *acpsdk.RequestError) string {
-	if reqErr == nil {
-		return ""
-	}
+	_, text := requestErrorEvidence(reqErr)
+	return text
+}
 
-	parts := []string{reqErr.Message}
-	if reqErr.Data != nil {
-		parts = append(parts, fmt.Sprint(reqErr.Data))
-		if payload, err := json.Marshal(reqErr.Data); err == nil {
-			parts = append(parts, string(payload))
-		}
+func requestErrorEvidence(reqErr *acpsdk.RequestError) (any, string) {
+	if reqErr == nil {
+		return nil, ""
 	}
-	return strings.Join(parts, " ")
+	if len(reqErr.Data) == 0 {
+		return nil, reqErr.Message
+	}
+	var data any
+	if err := json.Unmarshal(reqErr.Data, &data); err != nil {
+		return nil, reqErr.Message
+	}
+	// Classifiers need decoded fields and unescaped text. Keep the original digits in the raw evidence.
+	return data, strings.Join([]string{reqErr.Message, fmt.Sprint(data), string(reqErr.Data)}, " ")
 }
 
 func requestErrorRaw(err error) json.RawMessage {
@@ -278,15 +284,7 @@ func requestErrorRaw(err error) json.RawMessage {
 	if !ok || reqErr == nil {
 		return nil
 	}
-	payload, marshalErr := json.Marshal(struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-		Data    any    `json:"data,omitempty"`
-	}{
-		Code:    reqErr.Code,
-		Message: reqErr.Message,
-		Data:    reqErr.Data,
-	})
+	payload, marshalErr := json.Marshal(reqErr)
 	if marshalErr != nil {
 		return nil
 	}

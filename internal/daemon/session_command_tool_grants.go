@@ -97,7 +97,7 @@ func (r *nativeToolPolicyResolver) promptToolGrantRestricted(ctx context.Context
 		return true, nil
 	}
 	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
-	intent := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+	intent := lineage.PermissionPolicy.WithIntent(lineage.Kind, string(info.Type)).Thaw()
 	return intent.ToolsMode == store.PermissionList, nil
 }
 

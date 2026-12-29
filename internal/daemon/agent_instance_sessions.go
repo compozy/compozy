@@ -37,5 +37,5 @@ func (r instanceSessionReader) AdoptionSession(
 		ArchivedAt:               info.ArchivedAt,
 		Lineage:                  info.Lineage,
 		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
-	}, store.NormalizeSessionPermissionPolicy(info.Lineage.PermissionPolicy), nil
+	}, info.Lineage.PermissionPolicy.Thaw(), nil
 }

@@ -130,6 +130,8 @@ export function sessionThreadSortKey(
   locale: Locale
 ): SessionThreadSortKey {
   const { owner } = input;
+  const order = owner.catalogOrder;
+  const updatedAt = order?.updatedAt ?? owner.updated_at;
   const ownerId = (input.ownerId ?? owner.label_root_id ?? owner.id).trim();
   const { computerId, profileId } = resolveThreadSourceIdentity(input);
   const createdAt = parseTimestampNanos(owner.created_at);
@@ -162,8 +164,8 @@ export function sessionThreadSortKey(
     return {
       band: sessionCatalogAttentionBand(owner, locale),
       title: "",
-      primaryAt: firstTimestampNanos(owner.attention_changed_at, owner.updated_at),
-      secondaryAt: parseTimestampNanos(owner.updated_at),
+      primaryAt: firstTimestampNanos(owner.attention_changed_at, updatedAt),
+      secondaryAt: parseTimestampNanos(updatedAt),
       createdAt,
       ownerId,
       computerId,
@@ -175,11 +177,11 @@ export function sessionThreadSortKey(
     title: "",
     primaryAt: firstTimestampNanos(
       owner.label_last_activity_at,
-      owner.activity?.last_activity_at,
-      owner.health?.last_activity_at,
-      owner.updated_at
+      order ? order.activityAt : owner.activity?.last_activity_at,
+      order ? order.healthAt : owner.health?.last_activity_at,
+      updatedAt
     ),
-    secondaryAt: parseTimestampNanos(owner.updated_at),
+    secondaryAt: parseTimestampNanos(updatedAt),
     createdAt,
     ownerId,
     computerId,

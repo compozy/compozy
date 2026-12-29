@@ -40,6 +40,6 @@ func (g *SessionRepo) SessionCatalogAncestors(
 	if err != nil {
 		return nil, err
 	}
-	clearExpiredSessionAttaches(rows, now)
+	expireSessionCatalogState(rows, now)
 	return rows, nil
 }

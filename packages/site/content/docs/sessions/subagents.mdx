@@ -166,12 +166,18 @@ compozy session list --subagents exclude
 - **Permissions only narrow.** A subagent can do what its parent can do, or less. It never gets more.
   Conversation forks and continued sessions can delegate the tools authorized by their own agent
   definition. Their source-session link records provenance and does not remove that capability.
-- **No limits on depth or count.** A subagent can start its own subagents. Nothing expires on a timer.
+- **Queued starts.** A subagent can delegate again. CompozyOS admits up to three starts at once, including worktree setup.
+  The daemon can queue 256 additional requests in order. An async request can return `queued` with a subagent ID before a child session exists.
+  You can cancel the request by ID. The parent can finish its turn while the request waits.
+  If waiting parents occupy every slot, the last caller receives `queued` even in wait mode. The result wakes the parent.
+  The daemon reports a failed start if the queue is full. A restart interrupts requests that have no child session yet.
+- **CPU load.** With [load monitoring](/docs/configuration/config-toml#daemonload), delegated starts also wait when the number of working agents reaches the logical CPU count.
+  This threshold has a minimum of two. A smaller [configured limit](/docs/configuration/config-toml#limits) still applies.
+  Above the load threshold, starts wait for relief. After `admission_max_wait`, the daemon admits at most one start per sample while capacity permits.
 - **Shared files.** By default, subagents work in the same project and worktree as the parent. Two subagents
   editing the same file at once can step on each other, so ask for separate files or read-only work.
-- **Stop means stop.** Stopping the parent session stops all its running subagents. Interrupting one
-  turn doesn't stop them, but their answers no longer wake the parent; read them with
-  `compozy session subagents show`.
+- **Stop and interrupt.** Stopping the parent session cancels queued and running delegations.
+  Interrupting a turn cancels its queued requests. Running children continue without a wake. Read their answers with `compozy session subagents show`.
 - **Approvals stay with the subagent.** When a subagent needs your approval, its card reads "Waiting
   for you". Open it and answer there.
 - **Restarts preserve work.** Results and pending wake-ups survive a CompozyOS restart or crash.

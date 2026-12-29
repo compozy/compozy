@@ -69,7 +69,7 @@ func (s *Session) SetMCPPermissionPolicy(policy store.SessionPermissionPolicy) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	lineage := store.NormalizeSessionLineage(s.ID, s.Lineage)
-	lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(policy)
+	lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	s.Lineage = lineage
 }
 

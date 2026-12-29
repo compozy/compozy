@@ -30,6 +30,8 @@
     "transcript_cards_reasoning": "Reasoning",
     "transcript_cards_tool_call_failed": "Tool call failed",
     "transcript_cards_tool_title": "Tool title",
+    "transcript_cards_loading_tool_details": "Loading tool details…",
+    "transcript_cards_couldnt_load_tool_details": "Couldn't load tool details",
     "transcript_cards_copy_tool_details": "Copy tool details",
     "transcript_cards_tool_details_copied": "Tool details copied",
     "transcript_cards_couldnt_copy_tool_details": "Couldn't copy tool details",

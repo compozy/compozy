@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -365,8 +366,13 @@ func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
 
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	lineage := &store.SessionLineage{
-		ParentSessionID: " parent ", RootSessionID: "root", SpawnRole: "worker", Kind: store.LineageKindSide,
-		PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_list"}},
+		ParentSessionID: " parent ",
+		RootSessionID:   "root",
+		SpawnRole:       "worker",
+		Kind:            store.LineageKindSide,
+		PermissionPolicy: store.FreezePermissionPolicy(
+			store.SessionPermissionPolicy{Tools: []string{"compozy__session_list"}},
+		),
 	}
 	for _, tc := range []struct {
 		name    string
@@ -418,7 +424,7 @@ func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
 			}
 		})
 	}
-	if len(lineage.PermissionPolicy.Tools) != 1 {
+	if len(lineage.PermissionPolicy.Thaw().Tools) != 1 {
 		t.Fatal("identity read changed the lineage of the session")
 	}
 }
@@ -1123,4 +1129,65 @@ func TestAdvertisedCommandsWriteRetry(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSessionInfoFrozenPolicy(t *testing.T) {
+	t.Run("Should share the policy without allocating atom lists", func(t *testing.T) {
+		// AllocsPerRun needs an exclusive measurement and panics in parallel tests.
+		s := &Session{
+			ID: "policy",
+			Lineage: &store.SessionLineage{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{}),
+			},
+		}
+		var snapshot *Info
+		measure := func() float64 {
+			t.Helper()
+			return testing.AllocsPerRun(100, func() { snapshot = s.Info() })
+		}
+		empty := measure()
+		policy := store.FreezePermissionPolicy(store.SessionPermissionPolicy{
+			Tools: []string{"compozy__session_list"}, Skills: []string{"review"}, MCPServers: []string{"docs"},
+			WorkspacePaths: []string{"/project"}, AncestorMCPCeiling: new([]string{"docs"}),
+		})
+		s.Lineage.PermissionPolicy = policy
+		got := measure()
+		if got != empty || snapshot.Lineage.PermissionPolicy != policy || s.Info().Lineage.PermissionPolicy != policy {
+			t.Fatalf("Info() allocations = %v, want %v and a shared policy", got, empty)
+		}
+	})
+	t.Run("Should isolate each concurrent reader of a thawed policy", func(t *testing.T) {
+		t.Parallel()
+		input := store.SessionPermissionPolicy{
+			Tools: []string{"compozy__session_list"}, Skills: []string{"review"}, MCPServers: []string{"docs"},
+			WorkspacePaths: []string{"/project"}, AncestorMCPCeiling: new([]string{"docs"}),
+		}
+		want := store.NormalizeSessionPermissionPolicy(input)
+		frozen := store.FreezePermissionPolicy(input)
+		s := &Session{ID: "policy", Lineage: &store.SessionLineage{PermissionPolicy: frozen}}
+		input.Tools[0] = "changed"
+		(*input.AncestorMCPCeiling)[0] = "changed"
+		var readers sync.WaitGroup
+		for range 8 {
+			readers.Go(func() {
+				for range 16 {
+					p := s.Info().Lineage.PermissionPolicy.Thaw()
+					if !reflect.DeepEqual(p, want) {
+						t.Errorf("shared policy changed: %+v", p)
+						return
+					}
+					p.Tools[0] = "changed"
+					p.Skills = append(p.Skills[:0], "changed")
+					p.MCPServers[0] = "changed"
+					p.WorkspacePaths = append(p.WorkspacePaths[:0], "changed")
+					(*p.AncestorMCPCeiling)[0] = "changed"
+					*p.AncestorMCPCeiling = append((*p.AncestorMCPCeiling)[:0], "other")
+				}
+			})
+		}
+		readers.Wait()
+		if got := s.Info().Lineage.PermissionPolicy.Thaw(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("policy = %+v, want %+v", got, want)
+		}
+	})
 }

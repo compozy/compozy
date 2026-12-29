@@ -20,9 +20,13 @@ func (m *Manager) resumeCommittedConversationRewind(
 	sessionID string,
 	stored store.ConversationRewindResult,
 ) (ConversationRewindResult, error) {
-	// The rewind is committed, so the next read gives only the retained messages.
 	m.removeFromSearch(ctx, sessionID)
 	m.markSearchPending(ctx, sessionID)
+	// The cut survives a failed restart. Fence old reads before attempting to replace the runtime.
+	epoch, err := m.ensureTranscriptEpoch(ctx, nil, sessionID, stored.TranscriptEpoch)
+	if err != nil {
+		return ConversationRewindResult{}, err
+	}
 	resumed, active := m.Get(sessionID)
 	if !active || resumed.Info().State != StateActive {
 		meta, err := m.readMetaWithContext(ctx, sessionID)
@@ -54,10 +58,7 @@ func (m *Manager) resumeCommittedConversationRewind(
 			)
 		}
 	}
-	epoch, err := m.ensureTranscriptEpoch(ctx, resumed, sessionID, stored.TranscriptEpoch)
-	if err != nil {
-		return ConversationRewindResult{}, err
-	}
+	resumed.setTranscriptEpoch(epoch)
 	if err := m.recordConversationRewindEvent(ctx, resumed, stored, epoch); err != nil {
 		return ConversationRewindResult{}, err
 	}

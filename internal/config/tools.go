@@ -24,6 +24,7 @@ const (
 
 	// DefaultHostedMCPBindNonceTTLSeconds is the TechSpec default hosted MCP bind window.
 	DefaultHostedMCPBindNonceTTLSeconds = 30
+	DefaultHostedMCPSchemaMaxBytes      = 5000
 	// MinHostedMCPBindNonceTTLSeconds is the smallest supported hosted MCP bind window.
 	MinHostedMCPBindNonceTTLSeconds = 1
 	// MaxHostedMCPBindNonceTTLSeconds is the largest supported hosted MCP bind window.
@@ -71,6 +72,7 @@ type ToolsConfig struct {
 type ToolsHostedMCPConfig struct {
 	BindNonceTTLSeconds int `toml:"bind_nonce_ttl_seconds"`
 	ToolListThreshold   int `toml:"tool_list_threshold"`
+	SchemaMaxBytes      int `toml:"schema_max_bytes"`
 }
 
 // ToolsClarifyConfig controls the boot-scoped human clarification broker.
@@ -100,6 +102,7 @@ func DefaultToolsConfig() ToolsConfig {
 		DefaultMaxResultBytes: DefaultToolsMaxResultBytes,
 		HostedMCP: ToolsHostedMCPConfig{
 			BindNonceTTLSeconds: DefaultHostedMCPBindNonceTTLSeconds,
+			SchemaMaxBytes:      DefaultHostedMCPSchemaMaxBytes,
 		},
 		Clarify: ToolsClarifyConfig{Timeout: DefaultToolsClarifyTimeout},
 		Artifacts: ToolsArtifactsConfig{
@@ -150,6 +153,12 @@ func (c ToolsHostedMCPConfig) Validate() error {
 			MinHostedMCPBindNonceTTLSeconds,
 			MaxHostedMCPBindNonceTTLSeconds,
 			c.BindNonceTTLSeconds,
+		)
+	}
+	if c.SchemaMaxBytes != 0 && (c.SchemaMaxBytes < 1000 || c.SchemaMaxBytes > 1000000) {
+		return fmt.Errorf(
+			"tools.hosted_mcp.schema_max_bytes must be 0 or between 1000 and 1000000, got %d",
+			c.SchemaMaxBytes,
 		)
 	}
 	if c.ToolListThreshold < 0 {

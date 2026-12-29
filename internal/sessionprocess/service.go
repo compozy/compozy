@@ -20,8 +20,16 @@ import (
 // CaptureTimeout bounds best-effort ownership capture before keeping descendants.
 const CaptureTimeout = 2 * time.Second
 
+const idleInterval = 30 * time.Second
 const normalInterval = 5 * time.Second
 const toolInterval = 250 * time.Millisecond
+
+type processProbe interface {
+	scanInputs(context.Context, []Owner, bool) (procutil.ProcessSnapshot, []Terminal, error)
+	enrich(context.Context, []Process, bool, map[Identity]*Process)
+}
+
+var _ processProbe = (*Service)(nil)
 
 type Service struct {
 	runCtx     context.Context
@@ -44,7 +52,7 @@ type Service struct {
 	clients      atomic.Int64
 	cancel       context.CancelFunc
 	done         chan struct{}
-	lastFull     time.Time
+	probe        processProbe
 }
 
 func New(
@@ -119,28 +127,42 @@ func (s *Service) Summary(sessionID string) Summary {
 
 func (s *Service) run(ctx context.Context) {
 	defer close(s.done)
+	lastFull := time.Now()
 	ticker := time.NewTicker(toolInterval)
 	defer ticker.Stop()
-	last := time.Now()
+	previous := ActivityIdle
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			live, level := s.source.ProcessActivity()
+			if !live && s.clients.Load() == 0 {
+				previous = ActivityIdle
+				continue
+			}
+			interval := normalInterval
+			if level == ActivityIdle {
+				interval = idleInterval
+			}
+			full := level > previous || now.Sub(lastFull) >= interval
+			previous = level
+			if !full && level != ActivityTool {
+				continue
+			}
+			// Keep the cadence when the owner store or process table is unavailable.
+			if full {
+				lastFull = now
+			}
+			owners, err := s.source.Owners(ctx)
+			if err != nil {
+				s.logger.Warn("Read session process demand", "error", err)
+				continue
+			}
+			if _, err := s.refresh(ctx, owners, full); err != nil && ctx.Err() == nil {
+				s.logger.Warn("Scan session processes", "error", err)
+			}
 		}
-		live, busy := s.source.ProcessActivity()
-		if (!live && s.clients.Load() == 0) || (!busy && time.Since(last) < normalInterval) {
-			continue
-		}
-		owners, err := s.source.Owners(ctx)
-		if err != nil {
-			s.logger.Warn("Read session process demand", "error", err)
-			continue
-		}
-		if _, err := s.refresh(ctx, owners); err != nil && ctx.Err() == nil {
-			s.logger.Warn("Scan session processes", "error", err)
-		}
-		last = time.Now()
 	}
 }
 
@@ -150,11 +172,11 @@ func (s *Service) lockScan(ctx context.Context) error {
 }
 
 // refresh runs the periodic scan, which reads only the known trees between two full scans.
-func (s *Service) refresh(ctx context.Context, owners []Owner) (Snapshot, error) {
+func (s *Service) refresh(ctx context.Context, owners []Owner, full bool) (Snapshot, error) {
 	if err := s.lockScan(ctx); err != nil {
 		return Snapshot{}, err
 	}
-	snap, changed, err := s.scan(ctx, owners, false)
+	snap, changed, err := s.scan(ctx, owners, full)
 	s.scanGate.Release(1)
 	if err != nil {
 		return Snapshot{}, err
@@ -165,9 +187,12 @@ func (s *Service) refresh(ctx context.Context, owners []Owner) (Snapshot, error)
 	return snap, nil
 }
 
-func (s *Service) scan(ctx context.Context, owners []Owner, force bool) (Snapshot, []string, error) {
-	full := force || time.Since(s.lastFull) >= normalInterval
-	raw, terminals, err := s.scanInputs(ctx, owners, full)
+func (s *Service) scan(ctx context.Context, owners []Owner, full bool) (Snapshot, []string, error) {
+	probe := s.probe
+	if probe == nil {
+		probe = s
+	}
+	raw, terminals, err := probe.scanInputs(ctx, owners, full)
 	if err != nil {
 		return Snapshot{}, nil, err
 	}
@@ -187,7 +212,7 @@ func (s *Service) scan(ctx context.Context, owners []Owner, force bool) (Snapsho
 	before := s.snapshot.Processes
 	s.mu.RUnlock()
 	previous := indexProcesses(before)
-	s.enrich(ctx, rows, full, previous)
+	probe.enrich(ctx, rows, full, previous)
 	assignTrees(rows)
 	updates, deletes := observationChanges(s.observations, next)
 	if len(updates)+len(deletes) > 0 {
@@ -273,7 +298,6 @@ func (s *Service) enrich(ctx context.Context, rows []Process, full bool, previou
 				rows[i].ScannedProcess = enriched[i]
 			}
 		}
-		s.lastFull = time.Now()
 	} else if len(rows) > 0 {
 		for i := range rows {
 			if old, ok := previous[identity(rows[i].ScannedProcess)]; ok {

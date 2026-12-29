@@ -365,3 +365,9 @@ QA impact 2026-12-24: this section is new and is not walked.
 7. Read and then write a two-line file with a final newline. Compare the contents, line count and changed file total.
 8. Check that separators distinguish the duration from the runtime activity detail.
 9. Compare waiting banners with one and two subagents. Check the icon alignment and the filled Stop control.
+
+## Large tool results
+
+1. Compare the closed rows and the changed files with the complete transcript.
+2. Check that Find opens the matching field after its content arrives.
+3. Follow [Load large tool results on demand](ET-transcript-tool-details-on-demand.md) for latency, retries and scope changes.

@@ -10,3 +10,7 @@ func (s *bootState) currentConfig() *compozyconfig.Config {
 	}
 	return &s.cfg
 }
+
+func (s *bootState) hostedSchemaMaxBytes() int {
+	return s.currentConfig().Tools.HostedMCP.SchemaMaxBytes
+}

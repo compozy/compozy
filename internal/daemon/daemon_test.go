@@ -111,7 +111,48 @@ func TestAcquireLockSucceedsWithoutExistingLock(t *testing.T) {
 	}
 }
 
+type memoryReportingSessions struct{ SessionManager }
+
+func (*memoryReportingSessions) SessionRowsMemory() (int64, int64) { return 3, 77 }
+func (*memoryReportingSessions) HistoryCacheBytes() int64          { return 92 }
+
 func TestRuntimeMemoryMonitor(t *testing.T) {
+	t.Run("Should report owner measurements in logs and doctor without a telemetry provider", func(t *testing.T) {
+		t.Parallel()
+		db, err := store.OpenSQLiteDatabase(t.Context(), filepath.Join(t.TempDir(), "compozy.db"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		var output bytes.Buffer
+		monitor := newRuntimeMemoryMonitor(time.Minute, time.Unix(100, 0), slog.New(slog.NewJSONHandler(&output, nil)))
+		monitor.bindSessionMemory(&memoryReportingSessions{}, nil)
+		monitor.capture(runtimeMemoryPhasePeriodic, true)
+		snapshot := monitor.RuntimeMemorySnapshot()
+		if snapshot.SQLiteCacheBytes <= 0 || snapshot.SessionRows != 3 || snapshot.SessionRowsBytes != 77 ||
+			snapshot.HistoryCacheBytes != 92 {
+			t.Fatalf("owner measurements = %+v", snapshot)
+		}
+		var record map[string]any
+		if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+			t.Fatal(err)
+		}
+		probe := doctor.RuntimeMemoryProbe{Source: monitor}
+		items, err := probe.Run(t.Context(), &doctor.ProbeEnv{})
+		if err != nil || len(items) != 1 {
+			t.Fatalf("memory probe returned %v, error = %v", items, err)
+		}
+		for name, value := range snapshot.MemoryByOwner() {
+			if record[name] != float64(value) || items[0].Evidence[name] != value {
+				t.Fatalf("snapshot %s = %d, log = %v, doctor = %v", name, value, record[name], items[0].Evidence[name])
+			}
+		}
+	})
+
 	t.Run("Should reclaim only sustained unreleased heap and respect the cooldown", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
@@ -8588,7 +8629,7 @@ func (f *fakeSessionManager) Spawn(ctx context.Context, opts *session.SpawnOpts)
 			ParentSessionID:  opts.ParentSessionID,
 			SpawnRole:        opts.SpawnRole,
 			AutoStopOnParent: opts.AutoStopOnParent,
-			PermissionPolicy: opts.PermissionPolicy,
+			PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
 		},
 	}))
 	if err != nil {

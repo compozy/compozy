@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 )
 
 const (
+	deadEntityMCPStartPathEnv    = "COMPOZY_TEST_DEAD_ENTITY_MCP_START_PATH"
 	deadEntityMCPStatePathEnv    = "COMPOZY_TEST_DEAD_ENTITY_MCP_STATE_PATH"
 	deadEntityMCPStateReady      = "ready"
 	deadEntityMCPStateTerminated = "terminated"
@@ -196,9 +198,76 @@ func TestDaemonIntegrationMCPDeadEntityRecoversWithoutRestart(t *testing.T) {
 	)
 }
 
+// A clean daemon restart must preserve the catalog without a second sidecar until the first call.
+func TestDaemonIntegrationMCPCatalogRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should restore a stdio listing after shutdown and start the server on the first call", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		dir := t.TempDir()
+		started := filepath.Join(dir, "started")
+		state := filepath.Join(dir, "sidecar-state")
+		writeDeadEntityMCPState(t, state, deadEntityMCPStateReady)
+		declaration, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
+			"restart": map[string]any{
+				"command": os.Args[0],
+				"args":    []string{"-test.run=^TestDeadEntityMCPStdioHelperProcess$"},
+				"env": map[string]string{
+					deadEntityMCPHelperEnv:    "1",
+					deadEntityMCPStatePathEnv: state,
+					deadEntityMCPStartPathEnv: started,
+				},
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeMCPDeclarationFile(t, filepath.Join(home.HomeDir, compozyconfig.MCPJSONName), string(declaration))
+		boot := func() (*toolspkg.RuntimeRegistry, func()) {
+			t.Helper()
+			cfg := testConfig(t, home)
+			cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
+			cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+			d, stop := bootSavedCatalogDaemon(t, home, &cfg)
+			registry, ok := d.toolRegistry.(*toolspkg.RuntimeRegistry)
+			if !ok {
+				t.Fatal("missing runtime registry")
+			}
+			return registry, stop
+		}
+		scope := toolspkg.Scope{ProfileID: store.DefaultProfileID, Operator: true}
+		const id toolspkg.ToolID = "mcp__restart__lookup"
+		first, stop := boot()
+		requireDeadEntityMCPToolView(t, t.Context(), first, scope, id)
+		stop()
+		if err := os.Remove(started); err != nil {
+			t.Fatalf("the first listing did not start the sidecar: %v", err)
+		}
+		second, _ := boot()
+		requireDeadEntityMCPToolView(t, t.Context(), second, scope, id)
+		if _, err := os.Stat(started); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the restored listing started the sidecar: %v", err)
+		}
+		result, err := second.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: id, Input: json.RawMessage(`{"query":"key"}`),
+		})
+		if err != nil || len(result.Content) == 0 || result.Content[0].Text != "ready" {
+			t.Fatalf("first call after restart = %+v, %v", result, err)
+		}
+		if _, err := os.Stat(started); err != nil {
+			t.Fatalf("the first call did not start the sidecar: %v", err)
+		}
+	})
+}
+
 func TestDeadEntityMCPStdioHelperProcess(t *testing.T) {
 	if os.Getenv(deadEntityMCPHelperEnv) != "1" {
 		return
+	}
+	if path := os.Getenv(deadEntityMCPStartPathEnv); path != "" {
+		if err := os.WriteFile(path, []byte("started"), 0o600); err != nil {
+			os.Exit(4)
+		}
 	}
 	stateBytes, err := os.ReadFile(os.Getenv(deadEntityMCPStatePathEnv))
 	if err != nil {

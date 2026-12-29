@@ -24,6 +24,53 @@ import (
 
 func TestTokenUsageParsing(t *testing.T) {
 	t.Parallel()
+	t.Run("Should sum model calls once and keep session counters separate", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		active := beginACPTestRun(t, proc, "token-turn")
+		proc.bindSessionRoute("sess-direct")
+		send := func(id, update string) error {
+			return proc.handleSessionUpdate(json.RawMessage(`{"sessionId":"` + id + `","update":` + update + `}`))
+		}
+		const first = `{"sessionUpdate":"token_usage","model":"test","usage":{"inputTokens":7,"outputTokens":3,"totalTokens":10}}`
+		if err := send("other", first); err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range []string{
+			first,
+			`{"sessionUpdate":"usage_update","used":30,"size":200,"cumulativeUsage":{"totalTokens":1234}}`,
+			`{"sessionUpdate":"token_usage","usage":{"totalTokens":9}}`,
+		} {
+			if err := send("sess-direct", frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events := collectEventsUntilCount(t, active.events, 3)
+		before, after := events[0].Usage, events[2].Usage
+		if before == nil || before.TotalTokens == nil || *before.TotalTokens != 10 || after == nil ||
+			after.TotalTokens == nil || *after.TotalTokens != 19 || after.InputTokens != nil ||
+			after.ContextUsed == nil || *after.ContextUsed != 30 || after.TurnID != "token-turn" {
+			t.Fatalf("usage before = %+v, after = %+v", before, after)
+		}
+		// Reject both a cumulative overflow and an individual count outside the signed range.
+		for _, count := range []string{"9223372036854775807", "9223372036854775808"} {
+			frame := `{"sessionUpdate":"token_usage","usage":{"totalTokens":` + count + `}}`
+			err := send("sess-direct", frame)
+			if err == nil || !strings.Contains(err.Error(), `token count exceeds the range for turn "token-turn"`) {
+				t.Fatalf("expected a token count overflow for %s, got %v", count, err)
+			}
+			if got := active.snapshotUsage(); !reflect.DeepEqual(got, *after) {
+				t.Fatalf("overflow changed the usage to %+v", got)
+			}
+		}
+		legacy := active.mergePromptUsage(
+			tokenUsageFromPromptResponse("token-turn", &wireUsage{TotalTokens: new(int64(19))}),
+		)
+		if *legacy.TotalTokens != 19 {
+			t.Fatalf("legacy response counted twice: %+v", legacy)
+		}
+	})
+
 	t.Run("Should invalidate occupancy without clearing accumulated token counters or costs", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
@@ -979,6 +1026,24 @@ func TestPromptCacheControlForStartOpts(t *testing.T) {
 	}
 }
 
+func BenchmarkBuildWirePromptRequest(b *testing.B) {
+	for _, models := range []int{0, 1024} {
+		b.Run(fmt.Sprintf("models=%d", models), func(b *testing.B) {
+			proc := &AgentProcess{SessionID: "session", systemPromptSent: true}
+			proc.setCaps(Caps{ConfigOptions: []SessionConfigOption{{
+				ID: sessionConfigModelKey, Values: make([]SessionConfigOptionValue, models),
+			}}})
+			req := PromptRequest{TurnID: "turn", Message: "hello", Meta: PromptMeta{TurnSource: PromptTurnSourceUser}}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, _, err := buildWirePromptRequest(proc, req); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestBuildWirePromptRequestAttachesPromptCacheControlMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -1009,9 +1074,9 @@ func TestBuildWirePromptRequestAttachesPromptCacheControlMetadata(t *testing.T) 
 		if got, want := text.Text, "hello cache"; got != want {
 			t.Fatalf("Prompt[0].Text.Text = %q, want %q", got, want)
 		}
-		cacheControl, ok := text.Meta["cache_control"].(map[string]any)
-		if !ok {
-			t.Fatalf("Prompt[0].Text.Meta = %#v, want cache_control map", text.Meta)
+		var cacheControl map[string]string
+		if err := text.Meta.Get("cache_control", &cacheControl); err != nil {
+			t.Fatalf("decode cache_control: %v", err)
 		}
 		if got, want := cacheControl["type"], "ephemeral"; got != want {
 			t.Fatalf("cache_control.type = %#v, want %q", got, want)
@@ -1866,7 +1931,7 @@ func TestShouldSuppressPromptErrorOnStop(t *testing.T) {
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "context canceled"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "context canceled"}),
 			},
 			want: true,
 		},
@@ -1875,7 +1940,7 @@ func TestShouldSuppressPromptErrorOnStop(t *testing.T) {
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"error": "peer disconnected before response"},
+				Data:    mustSDKJSON(t, map[string]any{"error": "peer disconnected before response"}),
 			},
 			want: true,
 		},
@@ -1884,7 +1949,7 @@ func TestShouldSuppressPromptErrorOnStop(t *testing.T) {
 			err: &acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"details": "Tool invocation failed"},
+				Data:    mustSDKJSON(t, map[string]any{"details": "Tool invocation failed"}),
 			},
 			want: false,
 		},
@@ -2148,9 +2213,17 @@ func TestPromptOriginContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			payload, err := meta.ToMap()
+			if err != nil {
+				t.Fatal(err)
+			}
 			want := map[string]any{"kind": "extension", "provenance": "extension:swarm"}
-			if err != nil || !reflect.DeepEqual(payload["origin"], want) || notice.DeliverySessionID() != "resumer" {
-				t.Fatalf("provider origin = %#v, internal origin = %+v, err = %v", payload["origin"], notice, err)
+			var origin map[string]any
+			if err := payload.Get(
+				"origin",
+				&origin,
+			); err != nil || !reflect.DeepEqual(origin, want) ||
+				notice.DeliverySessionID() != "resumer" {
+				t.Fatalf("provider origin = %#v, internal origin = %+v, err = %v", origin, notice, err)
 			}
 			notice.Hop = 0
 			if err := notice.Validate(); !errors.Is(err, ErrInvalidPromptMetadata) {

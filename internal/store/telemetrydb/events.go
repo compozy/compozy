@@ -12,7 +12,7 @@ import (
 
 // Occupied pages include committed WAL changes. Free pages can serve new rows immediately.
 // The file length alone cannot distinguish live data from reusable pages.
-func occupiedTelemetryBytes(ctx context.Context, tx *store.WriteTx) (int64, error) {
+func occupiedTelemetryBytes(ctx context.Context, tx sqlcgen.DBTX) (int64, error) {
 	var size int64
 	// dynamic-sql: the SQLite page inventory is a virtual table outside the sqlc schema.
 	err := tx.QueryRowContext(ctx, `SELECT (page_count - freelist_count) * page_size
@@ -23,11 +23,89 @@ func occupiedTelemetryBytes(ctx context.Context, tx *store.WriteTx) (int64, erro
 	return size, nil
 }
 
+// Required rows have no limit. Distinct positive limits require a decision for each row.
+func sharedActivityLimit(summaries []store.EventSummary) int64 {
+	var limit int64
+	for i := range summaries {
+		current := summaries[i].ActivityMaxBytes()
+		if current <= 0 {
+			continue
+		}
+		if limit != 0 && current != limit {
+			return 0
+		}
+		limit = current
+	}
+	return limit
+}
+
+func insertEventSummaries(ctx context.Context, tx sqlcgen.DBTX, summaries []store.EventSummary) error {
+	queries := sqlcgen.New(tx)
+	if len(summaries) > 1 {
+		kept, err := tryActivityBatch(ctx, tx, queries, summaries)
+		if err != nil || kept {
+			return err
+		}
+	}
+	for _, summary := range summaries {
+		if err := insertWithinActivityLimit(ctx, tx, queries, summary); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func tryActivityBatch(
+	ctx context.Context,
+	tx sqlcgen.DBTX,
+	queries *sqlcgen.Queries,
+	summaries []store.EventSummary,
+) (bool, error) {
+	limit := sharedActivityLimit(summaries)
+	if limit == 0 {
+		return false, nil
+	}
+	size, err := occupiedTelemetryBytes(ctx, tx)
+	if err != nil || size >= limit {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT activity_batch"); err != nil {
+		return false, err
+	}
+	for _, summary := range summaries {
+		if err := insertEventSummary(ctx, queries, summary); err != nil {
+			// An optional row that the limit rejects can have the same ID as a later row.
+			if store.IsSQLiteIdentityConstraint(err) {
+				return false, rollbackActivityBatch(ctx, tx)
+			}
+			return false, err
+		}
+	}
+	size, err = occupiedTelemetryBytes(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	// At equality the row writer keeps the row that filled the last page and skips later activity.
+	if size >= limit {
+		return false, rollbackActivityBatch(ctx, tx)
+	}
+	_, err = tx.ExecContext(ctx, "RELEASE activity_batch")
+	return true, err
+}
+
+func rollbackActivityBatch(ctx context.Context, tx sqlcgen.DBTX) error {
+	if _, err := tx.ExecContext(ctx, "ROLLBACK TO activity_batch"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "RELEASE activity_batch")
+	return err
+}
+
 // Check the actual page allocation inside the serialized writer. An index split can cost
 // more than the row. Undo only that optional insert and retain required rows in the batch.
 func insertWithinActivityLimit(
 	ctx context.Context,
-	tx *store.WriteTx,
+	tx sqlcgen.DBTX,
 	queries *sqlcgen.Queries,
 	summary store.EventSummary,
 ) error {

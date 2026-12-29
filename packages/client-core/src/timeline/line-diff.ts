@@ -1,3 +1,5 @@
+import type { ToolCardDetails } from "../messages/tool-details";
+
 // Per-call line-diff stats for the file-modifying tools (Edit/Write), derived
 // directly from the tool args the renderers already see — CompozyOS has no git
 // checkpoint to read stats from:
@@ -124,8 +126,15 @@ function toolDiffStat(canonicalName: string, args: Record<string, unknown>): Too
  */
 export function fileDiffStatForTool(
   canonicalName: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  details?: ToolCardDetails
 ): ToolFileDiffStat | null {
+  if (details) {
+    const { additions, deletions } = details;
+    const path = details.files?.[0]?.path ?? toolFilePath(args);
+    if (!path || additions === undefined || deletions === undefined) return null;
+    return { path, additions, deletions };
+  }
   if (!FILE_MODIFYING_TOOLS.has(canonicalName)) return null;
   const path = toolFilePath(args);
   if (!path) return null;
