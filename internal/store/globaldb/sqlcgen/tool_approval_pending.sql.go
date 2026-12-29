@@ -648,7 +648,8 @@ SET approval_status = ?1,
     END,
     wake_state = CASE
       WHEN origin IN ('hosted_tool','provider_request')
-        AND (sqlc.arg(approval_status) IN ('denied','timeout')
+        AND (?1 = 'denied'
+          OR ?1 = 'timeout'
           OR (?1 = 'canceled' AND ?3 = 'human')
           OR (?1 = 'approved' AND origin = 'provider_request'))
       THEN 'due' ELSE wake_state END
