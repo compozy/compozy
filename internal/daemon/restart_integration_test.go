@@ -1501,15 +1501,27 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			t.Fatalf("follow-up changed on replay: %+v, %v", repeated, err)
 		}
 
-		// A monthly block leaves the instance active. Admission can wait through
-		// more than three checks without spending a model call or a validation attempt.
+		// Operator input remains available during a daily pause. Only the worker must wait.
 		turn.TurnID = "turn3"
 		turn.At = due.Add(48 * time.Hour)
 		turn.Operator = "Use Go here. I will call João."
+		if paused, err := db.Instances().Pause(ctx, owner.id, "daily_budget"); err != nil || !paused.Changed {
+			t.Fatalf("daily pause: %+v, %v", paused, err)
+		}
 		record()
 		due = turn.At.Add(memoryIdle)
-		budgetBlocked = true
 		beforeMemory, beforeFollowUp := memoryCalls, followUpCalls
+		restart()
+		step(due, beforeMemory, beforeFollowUp)
+		if waiting, err := db.Instances().PendingExtractions(ctx, memoryBatchSize); err != nil || len(waiting) != 2 {
+			t.Fatalf("daily pause lost pending extraction: %+v, %v", waiting, err)
+		}
+		if _, err := db.Instances().Resume(ctx, owner.id, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		// A monthly block leaves the instance active. Admission can wait through
+		// more than three checks without spending a model call or a validation attempt.
+		budgetBlocked = true
 		for i := range 4 {
 			step(due, beforeMemory, beforeFollowUp)
 			restart()

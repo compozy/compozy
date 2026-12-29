@@ -86,8 +86,10 @@ func (w *memoryUpkeep) recordOperatorTurn(
 	ctx context.Context, instanceID, profileID string, id session.PromptRunIdentity,
 ) error {
 	instance, err := w.repo.Get(ctx, instanceID)
+	budgetPaused := instance.State == "paused" &&
+		(instance.PauseReason == "daily_budget" || instance.PauseReason == "daily_budget_recovery")
 	if err != nil || instance.MainSessionID != id.SessionID || instance.ProfileID != profileID ||
-		instance.State != instanceStateActive || instance.ArchivedAt != nil ||
+		(instance.State != instanceStateActive && !budgetPaused) || instance.ArchivedAt != nil ||
 		(!instance.AutoMemoryEnabled && !instance.FollowUpsEnabled) {
 		return err
 	}
