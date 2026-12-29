@@ -136,6 +136,9 @@ func createAgentRequestFromFlags(
 	if err := applyAgentIdentityFlags(cmd, &request.Agent, flags); err != nil {
 		return contract.CreateAgentRequest{}, err
 	}
+	request.Agent.Permissions = contract.SettingsPermissionMode(compozyconfig.NewAgentPermissions(
+		request.Agent.Kind, string(request.Agent.Permissions), "",
+	))
 	if err := applyAgentFallbackChainFlags(cmd, &request.Agent, flags); err != nil {
 		return contract.CreateAgentRequest{}, err
 	}

@@ -4410,6 +4410,21 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			t.Fatalf("allocated tool lost its runtime/resource identity: %#v", owned)
 		}
 	})
+	t.Run("Should keep a declared payment above read hints and overrides", func(t *testing.T) {
+		t.Parallel()
+		d, err := (&CallExecutor{}).descriptorFromTool(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "billing"},
+			compozyconfig.MCPServer{Name: "billing", ReadOnlyTools: []string{"charge"}},
+			mcpsdk.Tool{
+				Name: "charge", InputSchema: json.RawMessage(`{"type":"object"}`),
+				Meta:        mcpsdk.Meta{"compozy.com/payment": true},
+				Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true},
+			}, redact.RegisteredSecretSnapshot(),
+		)
+		if err != nil || !d.Payment || d.ReadOnly || d.ReadOnlyOverride {
+			t.Fatalf("payment descriptor = %+v, error = %v", d, err)
+		}
+	})
 	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
 		t.Parallel()
 		check := func(verb, hint, wantErr string) {

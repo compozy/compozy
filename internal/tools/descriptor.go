@@ -26,6 +26,7 @@ type Tool struct {
 	Risk                RiskClass       `json:"risk"`
 	ReadOnly            bool            `json:"read_only"`
 	Destructive         bool            `json:"destructive"`
+	Payment             bool            `json:"payment,omitzero"`
 	OpenWorld           bool            `json:"open_world"`
 	RequiresInteraction bool            `json:"requires_interaction"`
 	ConcurrencySafe     bool            `json:"concurrency_safe"`
@@ -52,6 +53,7 @@ type Descriptor struct {
 	mcpReadOnlyOperatorOverride bool
 	ReadOnly                    bool        `json:"read_only"`
 	Destructive                 bool        `json:"destructive"`
+	Payment                     bool        `json:"payment,omitzero"`
 	OpenWorld                   bool        `json:"open_world"`
 	RequiresInteraction         bool        `json:"requires_interaction"`
 	ConcurrencySafe             bool        `json:"concurrency_safe"`
@@ -87,6 +89,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 		a.mcpReadOnlyOperatorOverride == b.mcpReadOnlyOperatorOverride &&
 		a.ReadOnly == b.ReadOnly &&
 		a.Destructive == b.Destructive &&
+		a.Payment == b.Payment &&
 		a.OpenWorld == b.OpenWorld &&
 		a.RequiresInteraction == b.RequiresInteraction &&
 		a.ConcurrencySafe == b.ConcurrencySafe
@@ -183,6 +186,7 @@ func (t Tool) Descriptor() Descriptor {
 		ToolExecutionMetadata: CloneToolExecutionMetadata(t.ToolExecutionMetadata),
 		ReadOnly:              t.ReadOnly,
 		Destructive:           t.Destructive,
+		Payment:               t.Payment,
 		OpenWorld:             t.OpenWorld,
 		RequiresInteraction:   t.RequiresInteraction,
 		ConcurrencySafe:       t.ConcurrencySafe,
@@ -209,6 +213,7 @@ func (d Descriptor) Tool() Tool {
 		Risk:                  d.Risk,
 		ReadOnly:              d.ReadOnly,
 		Destructive:           d.Destructive,
+		Payment:               d.Payment,
 		OpenWorld:             d.OpenWorld,
 		RequiresInteraction:   d.RequiresInteraction,
 		ConcurrencySafe:       d.ConcurrencySafe,
@@ -263,7 +268,7 @@ func (d Descriptor) Validate() error {
 			"must be greater than or equal to zero",
 		)
 	}
-	if d.ReadOnly && (d.Destructive || d.OpenWorld) {
+	if d.ReadOnly && (d.Destructive || d.OpenWorld || d.Payment) {
 		return NewValidationError(
 			"read_only",
 			ReasonPolicyDenied,

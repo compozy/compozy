@@ -481,7 +481,8 @@ func TestAgentCreateCommand(t *testing.T) {
 				if request.Scope != contract.AgentCreateScopeWorkspace || request.Workspace != workspaceRoot {
 					t.Fatalf("CreateAgent() scope/workspace = %q/%q", request.Scope, request.Workspace)
 				}
-				if request.Agent.Name != "pricing_strategist" || request.Agent.Provider != "claude" ||
+				if request.Agent.Kind != "always_on" || request.Agent.Permissions != "auto" ||
+					request.Agent.Name != "pricing_strategist" || request.Agent.Provider != "claude" ||
 					request.Agent.ReasoningEffort != "max" || request.Agent.Speed != contract.SpeedFast ||
 					len(request.Agent.ACPOptions) != 2 || request.Agent.ACPOptions[0].ID != "context" ||
 					request.Agent.ACPOptions[0].ValueID != "1m" || request.Agent.ACPOptions[1].ID != "thinking" ||
@@ -510,6 +511,7 @@ func TestAgentCreateCommand(t *testing.T) {
 			"agent",
 			"create",
 			"pricing_strategist",
+			"--kind", "always_on",
 			"--workspace",
 			workspaceRoot,
 			"--provider",

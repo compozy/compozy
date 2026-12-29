@@ -101,6 +101,22 @@ func TestResolveManifestToolResourcesMatchesDynamicSnapshotCanonicalShape(t *tes
 func TestResolveManifestToolDescriptorsIncludesDigestAndMetadata(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve a declared payment across publication and registration", func(t *testing.T) {
+		t.Parallel()
+		tools := normalizeTools(map[string]ToolConfig{"charge": {
+			Description: "Pay an invoice", Approval: ToolApproval{Payment: true}, ReadOnly: true,
+			Backend: ToolBackendConfig{Kind: "extension_host", Handler: "charge.run"},
+		}})
+		d, err := resolveManifestToolDescriptor("billing", "charge", tools["charge"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		registered := d.Tool.Descriptor().Tool()
+		if !registered.Payment || registered.ReadOnly || registered.Risk == toolspkg.RiskRead {
+			t.Fatalf("payment metadata = %+v", registered)
+		}
+	})
+
 	t.Run("Should Include Digest And Metadata", func(t *testing.T) {
 		t.Parallel()
 

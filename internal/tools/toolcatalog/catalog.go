@@ -26,6 +26,7 @@ type Tool struct {
 	ReadOnlyOverrideOrigin string          `json:"read_only_override_origin"`
 	ReadOnlyOverride       bool            `json:"read_only_override"`
 	Destructive            bool            `json:"destructive"`
+	Payment                bool            `json:"payment,omitzero"`
 	ReadOnly               bool            `json:"read_only"`
 	Index                  int             `json:"-"`
 }

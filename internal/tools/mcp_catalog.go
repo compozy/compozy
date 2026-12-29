@@ -45,7 +45,7 @@ func mcpToolContent(d *MCPToolDescriptor) toolcatalog.Tool {
 	return toolcatalog.Tool{
 		ID: string(d.ID), RawName: d.RawName, Title: d.Title, FriendlyVerb: d.FriendlyVerb, Preview: d.Preview,
 		Description: d.Description, InputSchema: d.InputSchema, OutputSchema: d.OutputSchema,
-		ReadOnly: d.ReadOnly, Destructive: d.Destructive, ReadOnlyOverride: d.ReadOnlyOverride,
+		ReadOnly: d.ReadOnly, Destructive: d.Destructive, Payment: d.Payment, ReadOnlyOverride: d.ReadOnlyOverride,
 		ReadOnlyOverrideOrigin: string(d.ReadOnlyOverrideOrigin),
 	}
 }
@@ -55,7 +55,7 @@ func BindMCPTool(t *toolcatalog.Tool, source SourceRef) MCPToolDescriptor {
 	return MCPToolDescriptor{
 		ID: ToolID(t.ID), RawName: t.RawName, Title: t.Title, FriendlyVerb: t.FriendlyVerb, Preview: t.Preview,
 		Description: t.Description, InputSchema: t.InputSchema, OutputSchema: t.OutputSchema, Source: source,
-		ReadOnly: t.ReadOnly, Destructive: t.Destructive, ReadOnlyOverride: t.ReadOnlyOverride,
+		ReadOnly: t.ReadOnly, Destructive: t.Destructive, Payment: t.Payment, ReadOnlyOverride: t.ReadOnlyOverride,
 		ReadOnlyOverrideOrigin: MCPReadOnlyOverrideOrigin(t.ReadOnlyOverrideOrigin),
 	}
 }

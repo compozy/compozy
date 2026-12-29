@@ -99,6 +99,7 @@ type MCPToolDescriptor struct {
 	ReadOnlyOverrideOrigin MCPReadOnlyOverrideOrigin `json:"read_only_override_origin"`
 	ReadOnlyOverride       bool                      `json:"read_only_override"`
 	Destructive            bool                      `json:"destructive"`
+	Payment                bool                      `json:"payment,omitzero"`
 	ID                     ToolID                    `json:"id"`
 	RawName                string                    `json:"raw_name"`
 	Title                  string                    `json:"title,omitempty"`

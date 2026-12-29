@@ -238,8 +238,14 @@ type MCPServerAuthConfig struct {
 	Scopes            []string `toml:"scopes,omitempty"       json:"scopes,omitempty"`
 }
 
+// ToolApproval declares actions that require a person below Full access.
+type ToolApproval struct {
+	Payment bool `toml:"payment,omitempty" json:"payment,omitzero"`
+}
+
 // ToolConfig declares one static tool packaged with the extension.
 type ToolConfig struct {
+	Approval             ToolApproval      `toml:"approval,omitempty" json:"approval,omitzero"`
 	Profile              string            `toml:"profile,omitempty"               json:"profile,omitempty"`
 	ID                   string            `toml:"id,omitempty"                    json:"id,omitempty"`
 	DisplayTitle         string            `toml:"display_title,omitempty"         json:"display_title,omitempty"`

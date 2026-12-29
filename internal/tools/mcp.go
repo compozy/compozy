@@ -379,7 +379,7 @@ func mcpRegistryDescriptor(source SourceRef, desc MCPToolDescriptor) (Descriptor
 	}
 
 	// destructiveHint wins over readOnlyHint: the tool is a write and must index as one.
-	readOnly := desc.ReadOnly && !desc.Destructive
+	readOnly := desc.ReadOnly && !desc.Destructive && !desc.Payment
 	risk := RiskOpenWorld
 	openWorld := true
 	if readOnly {
@@ -406,6 +406,7 @@ func mcpRegistryDescriptor(source SourceRef, desc MCPToolDescriptor) (Descriptor
 		Risk:                        risk,
 		ReadOnly:                    readOnly,
 		Destructive:                 desc.Destructive,
+		Payment:                     desc.Payment,
 		OpenWorld:                   openWorld,
 		ConcurrencySafe:             readOnly,
 		mcpReadOnlyOverride:         desc.ReadOnlyOverride,

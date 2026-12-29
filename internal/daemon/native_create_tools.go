@@ -59,6 +59,9 @@ func (n *daemonNativeTools) agentCreate(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if err := n.limitCreatedAgent(ctx, scope, &createReq.Agent); err != nil {
+		return toolspkg.ToolResult{}, nativeAgentCreateToolError(req.ToolID, err)
+	}
 	profileName, err := n.nativeAgentCreateProfileName(ctx, &createReq, scope.ProfileID)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAgentCreateToolError(req.ToolID, err)
@@ -153,6 +156,40 @@ func (n *daemonNativeTools) rollbackNativeAgentCreate(ctx context.Context, sourc
 	return true, nil
 }
 
+func (n *daemonNativeTools) limitCreatedAgent(
+	ctx context.Context, scope toolspkg.Scope, agent *contract.CreateAgentPayload,
+) error {
+	if scope.HumanOperator() && scope.SessionID == "" {
+		return nil
+	}
+	var ceiling compozyconfig.PermissionMode
+	if remote := scope.RemoteCaller; remote != nil {
+		ceiling = compozyconfig.PermissionMode(remote.Ceiling.Level)
+	}
+	for _, id := range []string{scope.SessionID, scope.ShellSessionID} {
+		if id == "" || n.deps.Sessions == nil {
+			continue
+		}
+		info, err := n.deps.Sessions.Status(ctx, id)
+		if err != nil {
+			return fmt.Errorf("daemon: read creator permissions: %w", err)
+		}
+		if info == nil || compozyconfig.PermissionMode(info.EffectivePermissions).Rank() < 0 {
+			return errors.New("daemon: creator permissions are unavailable")
+		}
+		if level := compozyconfig.PermissionMode(info.EffectivePermissions); ceiling == "" || level.Rank() < ceiling.Rank() {
+			ceiling = level
+		}
+	}
+	if ceiling.Rank() < 0 {
+		return errors.New("daemon: creator permissions are unavailable")
+	}
+	agent.Permissions = contract.SettingsPermissionMode(compozyconfig.NewAgentPermissions(
+		agent.Kind, string(agent.Permissions), ceiling,
+	))
+	return nil
+}
+
 // agentCreateRequest builds the shared input while keeping managed credentials reference-only.
 func (n *daemonNativeTools) agentCreateRequest(
 	id toolspkg.ToolID,
@@ -210,12 +247,14 @@ func (n *daemonNativeTools) agentCreateRequest(
 			WorkspaceAccess: input.WorkspaceAccess,
 			SessionApproval: input.SessionApproval,
 			PermissionRules: append([]contract.AgentPermissionRulePayload(nil), input.PermissionRules...),
-			Permissions:     contract.SettingsPermissionMode(strings.TrimSpace(input.Permissions)),
-			Tools:           trimNativeStrings(input.Tools),
-			Toolsets:        trimNativeStrings(input.Toolsets),
-			DenyTools:       trimNativeStrings(input.DenyTools),
-			CategoryPath:    trimNativeStrings(input.CategoryPath),
-			FallbackChain:   cloneNativeAgentFallbackChain(input.FallbackChain),
+			Permissions: contract.SettingsPermissionMode(compozyconfig.NewAgentPermissions(
+				input.Kind, strings.TrimSpace(input.Permissions), "",
+			)),
+			Tools:         trimNativeStrings(input.Tools),
+			Toolsets:      trimNativeStrings(input.Toolsets),
+			DenyTools:     trimNativeStrings(input.DenyTools),
+			CategoryPath:  trimNativeStrings(input.CategoryPath),
+			FallbackChain: cloneNativeAgentFallbackChain(input.FallbackChain),
 		},
 	}
 	if len(input.DisabledSkills) > 0 {
