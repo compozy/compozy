@@ -114,3 +114,118 @@ func TestRequestReminderTransactions(t *testing.T) {
 	}
 	count("SELECT count(*) FROM request_reminders", 3)
 }
+
+func TestReminderGroupTransfer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	workspace := registerWorkspaceForGlobalTests(t, db, "transfer", t.TempDir())
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, id := range []string{"first", "second"} {
+		session := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateActive, now)
+		if err := db.RegisterSession(ctx, &session); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_pending_interactions(
+ interaction_id,session_id,kind,provider_request_id,title,payload_json,status,created_at)
+ VALUES(?,?,'clarify',?,'Select the branch','{"mode":"nonblocking"}','pending',?)`, id, id, id, store.FormatTimestamp(now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(at time.Time, want int) []store.RequestReminder {
+		t.Helper()
+		rows, err := db.ReminderCandidates(ctx, store.ReminderWindow{Now: at, FirstLimit: at.Unix()})
+		if err != nil || len(rows) != want {
+			t.Fatalf("candidates = %+v, want %d, err = %v", rows, want, err)
+		}
+		return rows
+	}
+	initial := read(now, 2)
+	if initial[0].RequestTitle != "Select the branch" {
+		t.Fatalf("preview = %q", initial[0].RequestTitle)
+	}
+	for i := range initial {
+		row := &initial[i]
+		id := "refused-" + row.RequestID
+		if ok, err := db.ClaimReminders(ctx, id, initial[i:i+1]); err != nil || !ok {
+			t.Fatalf("claim = %v, err = %v", ok, err)
+		}
+		row.EventID = id
+	}
+	if err := db.SkipReminders(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+	read(now, 0)
+	due := now.Add(15 * time.Minute)
+	group := read(due, 2)
+	if ok, err := db.ClaimReminders(ctx, "shared", group); err != nil || !ok {
+		t.Fatalf("claim = %v, err = %v", ok, err)
+	}
+	if err := db.ConfirmReminder(ctx, "shared"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().ExecContext(ctx, `UPDATE session_pending_interactions SET status='resolved',resolved_at=?
+ WHERE interaction_id='first'`, store.FormatTimestamp(due)); err != nil {
+		t.Fatal(err)
+	}
+	rows := read(due, 2)
+	for i := range rows {
+		row := &rows[i]
+		if row.RequestID == "second" && row.Kind == "question" && row.Step == 1 && row.EventID == "" &&
+			row.DeliveryRequestID == "" {
+			continue
+		}
+		if row.RequestID != "first" || row.Kind != "question_resolved" {
+			t.Fatalf("unexpected reminder = %+v", row)
+		}
+		if ok, err := db.ClaimReminders(ctx, "withdraw", rows[i:i+1]); err != nil || !ok {
+			t.Fatalf("claim = %v, err = %v", ok, err)
+		}
+		row.EventID = "withdraw"
+		if err := db.SkipReminders(ctx, rows[i:i+1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open := read(due, 1); open[0].RequestID != "second" {
+		t.Fatal("lost the open request")
+	}
+}
+
+func TestHeldNotificationProfile(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	const profile = "00000000000000000000000001"
+	if _, err := db.DB().ExecContext(ctx, `INSERT INTO profiles (id,name,color,icon,state,created_at)
+ VALUES (?, 'other-reminders', '#E8572A', 'circle', 'active', ?)`, profile, store.FormatTimestamp(now)); err != nil {
+		t.Fatal(err)
+	}
+	workspace := registerWorkspaceForGlobalTests(t, db, "other", t.TempDir())
+	session := sessionInfoForWorkspaceStateIndexTest("other", workspace, globalDBSessionStateActive, now)
+	session.ProfileID = profile
+	if err := db.RegisterSession(ctx, &session); err != nil {
+		t.Fatal(err)
+	}
+	instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
+		ProfileID: profile, AgentName: "coder", PermissionCeiling: "{}", CreatedByKind: "human",
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().
+		ExecContext(ctx, `INSERT INTO tool_approval_pending(approval_id,profile_id,workspace_id,invocation_id,target_kind,tool_id,args_json,
+ approval_status,requested_at,expires_at,session_id,instance_id,origin,executor_key)
+ VALUES('apr_other',?,?,'other','tool','mail','{}','pending',?,?, 'other',?,'hosted_tool','mail')`,
+			profile, workspace, now.UnixMilli(), now.Add(12*time.Hour).UnixMilli(), instance.ID); err != nil {
+		t.Fatal(err)
+	}
+	at := now.Add(5 * time.Hour)
+	rows, err := db.ReminderCandidates(
+		ctx,
+		store.ReminderWindow{Now: at, FirstLimit: at.Unix(), SecondLimit: at.Unix()},
+	)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("unreachable approvals = %+v, error = %v", rows, err)
+	}
+}

@@ -39,7 +39,10 @@ func (e *Emitter) followReminders(ctx context.Context) {
 			}
 			nextPrune = now.Add(time.Hour)
 		}
-		err := e.DispatchReminders(ctx)
+		// The due query reads five minutes ahead. At idle, also check the
+		// next local minute for quiet hours and missed change notifications.
+		pass := reminderSweep{watched: e.watched, next: e.now().Truncate(time.Minute).Add(time.Minute)}
+		err := e.dispatchReminders(ctx, &pass)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			if retry == 0 && !errors.Is(err, errNoRecipients) && !errors.Is(err, ErrRouteOff) &&
 				!errors.Is(err, ErrAccessUnconfirmed) {
@@ -49,12 +52,20 @@ func (e *Emitter) followReminders(ctx context.Context) {
 		} else {
 			retry = 0
 		}
-		timer.Reset(max(time.Second, retry))
+		wait := pass.next.Sub(e.now())
+		if retry > 0 {
+			wait = retry
+		}
+		timer.Reset(max(0, wait))
 	}
 }
 
 // DispatchReminders reads the live settings for one pass through the durable queue.
 func (e *Emitter) DispatchReminders(ctx context.Context) error {
+	return e.dispatchReminders(ctx, &reminderSweep{watched: e.watched})
+}
+
+func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) error {
 	e.mu.Lock()
 	cfg := e.config
 	if !cfg.Enabled || e.reminders == nil || e.reminderCancel != nil {
@@ -82,7 +93,7 @@ func (e *Emitter) DispatchReminders(ctx context.Context) error {
 		}
 		now = now.In(location)
 	}
-	return SendReminders(pass, e.reminders, now, computer, cfg, func(delivery context.Context, event Event) error {
+	return sweep.send(pass, e.reminders, now, computer, cfg, func(delivery context.Context, event Event) error {
 		event.ComputerID = computer
 		event.durable = true
 		if event.alert() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,17 +18,19 @@ type scheduledRequests struct {
 	rows   []store.RequestReminder
 	events []mobilepush.Event
 	fail   bool
+	reads  int
 }
+
+func (*scheduledRequests) PruneReminderHistory(context.Context, time.Time) error { return nil }
 
 func (q *scheduledRequests) open(id string, at time.Time) {
 	for step, delay := range []time.Duration{0, 15 * time.Minute, 4 * time.Hour} {
 		q.rows = append(q.rows, store.RequestReminder{
-			Kind:      "question",
-			ProfileID: "profile",
-			SessionID: pushSession,
-			RequestID: id,
-			DueAt:     at.Add(delay),
-			Step:      step,
+			ReminderMember: store.ReminderMember{
+				Kind: "question", ProfileID: store.DefaultProfileID, SessionID: pushSession, RequestID: id,
+			},
+			DueAt: at.Add(delay),
+			Step:  step,
 		})
 	}
 }
@@ -36,6 +39,7 @@ func (q *scheduledRequests) ReminderCandidates(
 	_ context.Context,
 	w store.ReminderWindow,
 ) ([]store.RequestReminder, error) {
+	q.reads++
 	limits := [3]int64{w.Now.Unix(), w.FirstLimit, w.SecondLimit}
 	return slices.DeleteFunc(slices.Clone(q.rows), func(r store.RequestReminder) bool {
 		return r.EventID == "" && r.DueAt.Unix() > limits[r.Step]
@@ -98,6 +102,56 @@ func TestRequestReminderSchedule(t *testing.T) {
 	cfg := config.DefaultRemoteConfig().Push
 	cfg.Enabled = true
 	cfg.QuietHours = ""
+	t.Run("first notice uses the request title", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		q.rows[0].RequestTitle = "Which branch?"
+		q.sweep(t, start, cfg, 1)
+		if q.events[0].Body != "Which branch?" {
+			t.Fatalf("first alert body = %q", q.events[0].Body)
+		}
+	})
+	t.Run("quiet hours release mixed steps together", func(t *testing.T) {
+		q := new(scheduledRequests)
+		quiet := cfg
+		quiet.QuietHours = "22:00-08:00"
+		morning := start.Add(-2 * time.Hour)
+		for i, at := range []time.Time{morning.Add(-9 * time.Hour), morning.Add(-7 * time.Hour), morning.Add(-2 * time.Hour)} {
+			q.open([]string{"one", "two", "three"}[i], at)
+			q.sweep(t, at, quiet, i+1)
+		}
+		q.sweep(t, morning.Add(-time.Minute), quiet, 3)
+		q.sweep(t, morning, quiet, 4)
+		e := q.events[3]
+		if len(e.ReminderMembers) != 3 || !strings.HasSuffix(e.Title, " (3)") {
+			t.Fatalf("group at quiet hours end = %+v", e)
+		}
+		q.sweep(t, morning.Add(time.Minute), quiet, 4)
+	})
+	t.Run("a lost initial receipt cannot suppress the next reminder", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		q.fail = true
+		q.sweep(t, start, cfg, 1)
+		q.fail = false
+		q.sweep(t, start.Add(15*time.Minute), cfg, 2)
+		if q.events[1].Attempt != 1 || len(q.rows) != 1 || q.rows[0].Step != 2 {
+			t.Fatalf("remaining reminders = %+v, alerts = %+v", q.rows, q.events)
+		}
+	})
+	t.Run("a withdrawal stops before the relay forgets the event", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("one", start)
+		q.rows = q.rows[:1]
+		q.rows[0].Kind = "approval_resolved"
+		q.fail = true
+		q.sweep(t, start, cfg, 1)
+		q.fail = false
+		q.sweep(t, start.Add(24*time.Hour), cfg, 1)
+		if len(q.rows) != 0 {
+			t.Fatal("expired withdrawal remains in the queue")
+		}
+	})
 	t.Run("two deadlines from creation", func(t *testing.T) {
 		q := new(scheduledRequests)
 		q.open("one", start)

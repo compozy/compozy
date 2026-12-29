@@ -1079,6 +1079,93 @@ func (r *credentialRows) state() string {
 	return r.reminder
 }
 
+func TestRequestNotificationDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should sleep between idle reads and wake on a new request", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			q := new(scheduledRequests)
+			f := newPushFixture()
+			f.settings.Enabled = true
+			f.reminders = q
+			e, stop := f.run(t)
+			defer stop()
+			synctest.Wait()
+			reads := q.reads
+			time.Sleep(30 * time.Second)
+			synctest.Wait()
+			if reads == 0 || q.reads != reads {
+				t.Fatalf("idle reads changed from %d to %d", reads, q.reads)
+			}
+			q.open(pushRequest, time.Now())
+			e.NotifyReminders()
+			synctest.Wait()
+			if len(f.relay.requests()) != 1 {
+				t.Fatal("the change did not wake the reminder queue")
+			}
+		})
+	})
+	t.Run("Should wait for the watched session before the first alert", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			q := new(scheduledRequests)
+			q.open(pushRequest, time.Now())
+			f := newPushFixture()
+			f.reminders = q
+			f.settings.Enabled = true
+			f.watched = func(id string) bool { return id == pushSession }
+			e := f.emitter()
+			for _, wait := range []time.Duration{0, 29 * time.Second, time.Second} {
+				time.Sleep(wait)
+				if err := e.DispatchReminders(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if sent := len(
+					f.relay.requests(),
+				); wait == time.Second && sent != 1 ||
+					wait != time.Second && sent != 0 {
+					t.Fatalf("after %v: %d notifications", wait, sent)
+				}
+			}
+		})
+	})
+	for _, kind := range []string{"approval", "question", "approval_resolved", "question_resolved"} {
+		for _, unlinked := range []bool{true, false} {
+			name := "relay refusal"
+			if unlinked {
+				name = "no phones"
+			}
+			t.Run(kind+" with "+name, func(t *testing.T) {
+				t.Parallel()
+				q := new(scheduledRequests)
+				q.open(pushRequest, time.Now())
+				q.rows[0].Kind = kind
+				if kind == "approval_resolved" || kind == "question_resolved" {
+					q.rows = q.rows[:1]
+				}
+				remaining := len(q.rows) - 1
+				f := newPushFixture()
+				f.settings.Enabled = true
+				f.reminders = q
+				want := 1
+				if unlinked {
+					f.phones.recipients = nil
+					want = 0
+				} else {
+					f.relay.fail(&mobilepush.RelayError{Status: http.StatusBadRequest})
+				}
+				e := f.emitter()
+				for range 2 {
+					if err := e.DispatchReminders(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if len(q.rows) != remaining || len(f.relay.requests()) != want {
+					t.Fatalf("remaining rows: %+v, relay attempts: %d", q.rows, len(f.relay.requests()))
+				}
+			})
+		}
+	}
+}
+
 // The emitter delivers one reminder identity across restarts and withdraws both attempts by request ID.
 func TestCredentialPush(t *testing.T) {
 	t.Parallel()
