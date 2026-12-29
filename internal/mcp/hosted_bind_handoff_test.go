@@ -72,6 +72,124 @@ func TestHostedServiceBindHandoff(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should keep a live pending proxy when the replacement exits", func(t *testing.T) {
+		t.Parallel()
+		service, request, first, second := newHostedHandoffFixture(t)
+		old := bindHostedHandoff(t, service, request, first)
+		bindHostedHandoff(t, service, request, second)
+		service.peerAlive = func(pid int) bool { return pid != second.PID }
+		if _, err := service.ToolDigest(t.Context(), request.SessionID); !errors.Is(err, errHostedBindPending) {
+			t.Fatalf("digest after replacement exits = %v, want pending", err)
+		}
+		if _, _, err := service.ActivationCatalog(t.Context(), request.SessionID); err != nil {
+			t.Fatalf("catalog of the pending original bind = %v", err)
+		}
+		serveHostedHandoff(t, service, old, first, "old-catalog")
+	})
+	t.Run("Should wait for the last projection and report its failure", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, request, first, second := newHostedHandoffFixture(t)
+			registry := holdHostedHandoffLists(service)
+			notices := make(chan string, 2)
+			service.projectionFailed = func(_ context.Context, id string) { notices <- id }
+			firstResult := bindHostedHandoffAsync(t, service, request, first)
+			firstList := <-registry.lists
+			secondResult := bindHostedHandoffAsync(t, service, request, second)
+			secondList := <-registry.lists
+			failure := errors.New("test projection failed")
+			secondList <- failure
+			if err := (<-secondResult).err; !errors.Is(err, failure) {
+				t.Fatalf("replacement bind = %v", err)
+			}
+			if len(notices) != 0 {
+				t.Fatal("loss reported before the first projection finished")
+			}
+			firstList <- failure
+			if err := (<-firstResult).err; !errors.Is(err, failure) {
+				t.Fatalf("original bind = %v", err)
+			}
+			if err := service.WaitForBind(t.Context(), request.SessionID); !errors.Is(err, ErrHostedProjectionFailed) {
+				t.Fatalf("readiness = %v, want projection failure", err)
+			}
+			if got := len(notices); got != 1 || <-notices != request.SessionID {
+				t.Fatalf("projection failure produced %d notices, want one for the session", got)
+			}
+		})
+	})
+	t.Run("Should replace an expired bind before its build observes cancellation", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, request, first, second := newHostedHandoffFixture(t)
+			registry := holdHostedHandoffLists(service)
+			var exited atomic.Bool
+			service.peerAlive = func(pid int) bool { return pid != first.PID || !exited.Load() }
+			firstResult := bindHostedHandoffAsync(t, service, request, first)
+			firstList := <-registry.lists
+			time.Sleep(service.bindNonceTTL)
+			synctest.Wait()
+			exited.Store(true)
+			secondResult := bindHostedHandoffAsync(t, service, request, second)
+			select {
+			case list := <-registry.lists:
+				list <- nil
+			case early := <-secondResult:
+				firstList <- nil
+				t.Fatalf("replacement never started a fresh build: %v", early.err)
+			}
+			fresh := <-secondResult
+			if fresh.err != nil || len(fresh.bind.Tools) != 1 {
+				firstList <- nil
+				t.Fatalf("fresh bind returned %d tools and %v", len(fresh.bind.Tools), fresh.err)
+			}
+			firstList <- nil
+			if err := (<-firstResult).err; !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("expired original bind = %v", err)
+			}
+			serveHostedHandoff(t, service, fresh.bind, second, "new-catalog")
+			callHostedHandoffTool(t, service, fresh.bind, second)
+		})
+	})
+}
+
+type hostedHandoffListBarrier struct {
+	*hostedRegistryStub
+	lists chan chan error
+}
+
+func holdHostedHandoffLists(service *HostedService) *hostedHandoffListBarrier {
+	registry := &hostedHandoffListBarrier{
+		hostedRegistryStub: service.currentRegistry().(*hostedRegistryStub),
+		lists:              make(chan chan error),
+	}
+	service.registry = func() tools.Registry { return registry }
+	return registry
+}
+
+func (r *hostedHandoffListBarrier) List(ctx context.Context, scope tools.Scope) ([]tools.ToolView, error) {
+	result := make(chan error, 1)
+	r.lists <- result
+	if err := <-result; err != nil {
+		return nil, err
+	}
+	return r.hostedRegistryStub.List(ctx, scope)
+}
+
+type hostedHandoffBindResult struct {
+	bind HostedBindResponse
+	err  error
+}
+
+func bindHostedHandoffAsync(
+	t *testing.T, service *HostedService, request HostedBindRequest, peer PeerInfo,
+) <-chan hostedHandoffBindResult {
+	t.Helper()
+	result := make(chan hostedHandoffBindResult, 1)
+	go func() {
+		bind, err := service.Bind(t.Context(), request, peer)
+		result <- hostedHandoffBindResult{bind: bind, err: err}
+	}()
+	return result
 }
 
 func TestHostedServiceBindRefusalLog(t *testing.T) {
@@ -150,7 +268,7 @@ func TestHostedToolsLoss(t *testing.T) {
 						serveHostedHandoff(t, service, fresh, second, "new-catalog")
 					}
 				}
-				time.Sleep(3 * hostedToolsLossGrace)
+				time.Sleep(3 * service.toolsLossGrace)
 				synctest.Wait()
 				want := 0
 				if outcome == "release" || outcome == "exit" {
@@ -165,6 +283,38 @@ func TestHostedToolsLoss(t *testing.T) {
 			})
 		})
 	}
+	for _, replaceLaunch := range []bool{false, true} {
+		name := "Should cancel a loss report when the proxy recovers"
+		if replaceLaunch {
+			name = "Should cancel a loss report when the launch is replaced"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				service, request, first, second := newHostedHandoffFixture(t)
+				service.bindNonceTTL = 5 * service.toolsLossGrace
+				started := make(chan context.Context, 1)
+				service.toolsLost = func(ctx context.Context, _ string) { started <- ctx; <-ctx.Done() }
+				old := bindHostedHandoff(t, service, request, first)
+				serveHostedHandoff(t, service, old, first, "old-catalog")
+				if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
+					t.Fatal(err)
+				}
+				report := <-started
+				if replaceLaunch {
+					if _, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: request.SessionID}); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					fresh := bindHostedHandoff(t, service, request, second)
+					serveHostedHandoff(t, service, fresh, second, "new-catalog")
+				}
+				if !errors.Is(report.Err(), context.Canceled) {
+					t.Fatalf("stale loss report context = %v, want canceled", report.Err())
+				}
+			})
+		})
+	}
 }
 
 func newHostedHandoffFixture(t *testing.T) (*HostedService, HostedBindRequest, PeerInfo, PeerInfo) {
@@ -175,7 +325,7 @@ func newHostedHandoffFixture(t *testing.T) (*HostedService, HostedBindRequest, P
 	second.PID++
 	registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView(hostedHandoffTool)}}
 	service := newHostedTestService(t, executable, registry, time.Now)
-	service.proxyParent = func(pid int) hostedProxyParent {
+	service.proxyParent = func(_ context.Context, pid int) hostedProxyParent {
 		startedAt := time.Unix(1, 0)
 		if pid != first.PID && pid != second.PID {
 			startedAt = startedAt.Add(time.Second)

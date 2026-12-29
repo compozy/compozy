@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"os"
 	"time"
 
@@ -13,12 +14,12 @@ type hostedProxyParent struct {
 }
 
 // inspectHostedProxyParent identifies the process that launched the authenticated proxy.
-func inspectHostedProxyParent(pid int) hostedProxyParent {
-	ppid, start := procutil.ProcessParent(pid)
+func inspectHostedProxyParent(ctx context.Context, pid int) hostedProxyParent {
+	ppid, start := procutil.ProcessParent(ctx, pid)
 	if ppid <= 1 || ppid == os.Getpid() || start.IsZero() {
 		return hostedProxyParent{}
 	}
-	_, parentStart := procutil.ProcessParent(ppid)
+	_, parentStart := procutil.ProcessParent(ctx, ppid)
 	if parentStart.IsZero() || parentStart.After(start) {
 		return hostedProxyParent{}
 	}

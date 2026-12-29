@@ -139,6 +139,9 @@ func (m *Manager) ReportHostedToolsLost(ctx context.Context, sessionID string) {
 }
 
 func (m *Manager) recordHostedToolsUnavailable(ctx context.Context, session *Session) {
+	if ctx.Err() != nil {
+		return
+	}
 	turnID := session.CurrentTurnID()
 	if turnID == "" {
 		var err error

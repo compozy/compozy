@@ -1,6 +1,7 @@
 package procutil
 
 import (
+	"context"
 	"time"
 	"unsafe"
 
@@ -8,7 +9,10 @@ import (
 )
 
 // ProcessParent reads a live process's parent PID and the process's own start time.
-func ProcessParent(pid int) (int, time.Time) {
+func ProcessParent(ctx context.Context, pid int) (parent int, start time.Time) {
+	if ctx.Err() != nil {
+		return 0, time.Time{}
+	}
 	handle, err := windows.OpenProcess(
 		windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE,
 		false,
@@ -17,7 +21,11 @@ func ProcessParent(pid int) (int, time.Time) {
 	if err != nil {
 		return 0, time.Time{}
 	}
-	defer windows.CloseHandle(handle)
+	defer func() {
+		if err := windows.CloseHandle(handle); err != nil {
+			parent, start = 0, time.Time{}
+		}
+	}()
 	var info windows.PROCESS_BASIC_INFORMATION
 	if err := windows.NtQueryInformationProcess(
 		handle, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil,

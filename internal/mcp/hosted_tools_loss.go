@@ -5,21 +5,32 @@ import (
 	"time"
 )
 
-// Allow an ordinary proxy restart to reconnect before reporting the loss.
-const hostedToolsLossGrace = 2 * time.Second
+const (
+	defaultHostedToolsLossGrace     = 2 * time.Second
+	defaultHostedToolsReportTimeout = 2 * time.Second
+)
 
 func (s *HostedService) watchHostedToolsLocked(launch *hostedLaunchRecord) {
 	launch.toolsMissingAt = time.Time{}
+	launch.cancelToolsReport()
 	if s.toolsLost == nil || launch.toolsWatch != nil {
 		return
 	}
-	launch.toolsWatch = time.AfterFunc(hostedToolsLossGrace, func() { s.checkHostedTools(launch) })
+	launch.toolsWatch = time.AfterFunc(s.toolsLossGrace, func() { s.checkHostedTools(launch) })
 }
 
 func (launch *hostedLaunchRecord) stopToolsWatch() {
+	launch.cancelToolsReport()
 	if launch.toolsWatch != nil {
 		launch.toolsWatch.Stop()
 		launch.toolsWatch = nil
+	}
+}
+
+func (launch *hostedLaunchRecord) cancelToolsReport() {
+	if launch.stopToolsReport != nil {
+		launch.stopToolsReport()
+		launch.stopToolsReport = nil
 	}
 }
 
@@ -45,18 +56,23 @@ func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
 	case launch.toolsMissingAt.IsZero():
 		launch.toolsMissingAt = now
 	default:
-		lost = now.Sub(launch.toolsMissingAt) >= hostedToolsLossGrace
+		lost = now.Sub(launch.toolsMissingAt) >= s.toolsLossGrace
 	}
+	var reportCtx context.Context
+	var cancel context.CancelFunc
 	if lost {
 		launch.toolsWatch = nil
+		reportCtx, cancel = context.WithTimeout(context.Background(), s.toolsReportTimeout)
+		launch.stopToolsReport = cancel
 	} else {
-		launch.toolsWatch.Reset(hostedToolsLossGrace)
+		launch.toolsWatch.Reset(s.toolsLossGrace)
 	}
 	s.mu.Unlock()
 	s.releaseProjectionCaches(released)
 	if lost {
-		ctx, cancel := context.WithTimeout(context.Background(), hostedToolsLossGrace)
 		defer cancel()
-		s.toolsLost(ctx, launch.sessionID)
+		if reportCtx.Err() == nil {
+			s.toolsLost(reportCtx, launch.sessionID)
+		}
 	}
 }
