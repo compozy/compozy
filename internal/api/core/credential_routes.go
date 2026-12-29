@@ -46,7 +46,9 @@ func RespondCredentialError(c *gin.Context, err error) {
 	for k, v := range e.Details {
 		details[k] = fmt.Sprint(v)
 	}
-	c.AbortWithStatusJSON(e.Status, contract.ErrorPayload{Code: e.Code, Error: e.Message(), Details: details})
+	c.AbortWithStatusJSON(FailureStatus(c, e.Status, err), contract.ErrorPayload{
+		Code: e.Code, Error: e.Message(), Details: details,
+	})
 }
 
 func (h *BaseHandlers) credentialCaller(c *gin.Context, sessionOK bool) (credential.Caller, credential.Actor, bool) {
