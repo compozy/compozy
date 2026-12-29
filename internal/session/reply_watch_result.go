@@ -14,12 +14,13 @@ import (
 )
 
 type TurnResult struct {
-	Outcome    string
-	Text       string
-	Error      string
-	Sequence   int64
-	answerID   string
-	terminalID string
+	ProviderRefused bool
+	Outcome         string
+	Text            string
+	Error           string
+	Sequence        int64
+	answerID        string
+	terminalID      string
 }
 
 func (m *Manager) TurnResult(ctx context.Context, sessionID, turnID string) (TurnResult, error) {
@@ -64,6 +65,9 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	}
 	if result.Outcome == "" && ledger.decodeErr != nil {
 		return result, ledger.decodeErr
+	}
+	if result.Outcome == store.ReplyOutcomeFailed && ledger.decodeErr == nil {
+		result.ProviderRefused = providerRefusedBeforeWork(events)
 	}
 	messages, err := transcript.Assemble(events)
 	if err != nil {

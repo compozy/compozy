@@ -254,3 +254,68 @@ func (m *Manager) CancelQueuedAct(ctx context.Context, sessionID, runID, turnID 
 	}
 	return err == nil, err
 }
+
+// A reset can delay a turn only if the complete ledger shows no work.
+func providerRefusedBeforeWork(events []store.SessionEvent) bool {
+	var progress promptRecoveryState
+	limited := false
+	for _, event := range events {
+		progress.observeDelivered(event.Type)
+		if progress.workObserved {
+			return false
+		}
+		if event.Type == acp.EventTypeError {
+			decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+			if err != nil {
+				return false
+			}
+			_, limited = providerLimitReset(decoded)
+		}
+	}
+	return limited
+}
+
+// RequeueRefusedAct transfers the original message to a new turn under the receipt fence.
+func (m *Manager) RequeueRefusedAct(ctx context.Context, sessionID, runID, turnID string) error {
+	repo, ok := m.inputQueueStore.(automationActStore)
+	if !ok || m.inputQueue == nil {
+		return ErrActDeferred
+	}
+	previous, err := repo.AutomationActInput(ctx, runID)
+	if err != nil || previous.SessionID != sessionID || previous.TurnID != turnID {
+		return err
+	}
+	if previous.Status == store.SessionInputQueueStatusDispatching {
+		return ErrActDeferred
+	}
+	if previous.SyntheticPrompt == nil || previous.MessageID != "job:"+runID {
+		return errors.New("session: invalid Act receipt")
+	}
+	var meta acp.PromptSyntheticMeta
+	if err := json.Unmarshal(previous.SyntheticPrompt.Metadata, &meta); err != nil {
+		return err
+	}
+	opts := SyntheticPromptOpts{MessageID: previous.MessageID, Message: previous.Text, Metadata: meta}
+	req, err := m.parseSyntheticPromptRequest(ctx, sessionID, opts)
+	if err != nil {
+		return err
+	}
+	ctx, release, err := m.guardMove(ctx, req.target, moveMonitorWake)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := m.checkNewWorkAdmission(ctx); err != nil {
+		return err
+	}
+	insert, err := m.prepareReceiptInput(req, previous.MessageID)
+	if err != nil {
+		return err
+	}
+	entry, err := repo.EnqueueAutomationActInput(ctx, runID, turnID, &previous, insert)
+	if err != nil {
+		return err
+	}
+	m.startNextQueuedInputPromptWithContext(ctx, entry.SessionID)
+	return nil
+}

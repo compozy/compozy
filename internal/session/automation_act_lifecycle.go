@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/acp"
-
 	"github.com/compozy/compozy/internal/store"
 )
 

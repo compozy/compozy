@@ -10,7 +10,6 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/actiongate"
-
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/session"

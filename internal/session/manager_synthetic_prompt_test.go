@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func TestPromptSyntheticPersistsDedicatedEventAndMetadata(t *testing.T) {
@@ -193,6 +194,7 @@ func TestEnqueueSyntheticWakeRunsOnceWithoutADeliveryStream(t *testing.T) {
 }
 
 type providerLimitHarness struct {
+	db *globaldb.GlobalDB
 	*harness
 	// Both sessions use the same provider route.
 	session *Session
@@ -210,7 +212,7 @@ func newProviderLimitHarness(t *testing.T, opts ...Option) *providerLimitHarness
 	f := &providerLimitHarness{clock: newSessionHealthTestClock(start), reset: start.Add(3 * time.Hour)}
 	f.harness = newHarness(t, append(opts, WithNow(f.clock.Now))...)
 	f.session, f.other = createSession(t, f.harness), createSession(t, f.harness)
-	enableSyntheticQueue(t, f.harness, f.session, f.other)
+	f.db = enableSyntheticQueue(t, f.harness, f.session, f.other)
 	t.Cleanup(func() {
 		reportSessionStop(t, f.harness, f.session.ID)
 		reportSessionStop(t, f.harness, f.other.ID)
@@ -318,6 +320,50 @@ func (f *providerLimitHarness) requireMessages(t *testing.T, want ...string) {
 // the meantime and loses none.
 func TestSyntheticWakesWaitForProviderReset(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should never repeat an Act after tool work", func(t *testing.T) {
+		t.Parallel()
+		reset := time.Now().Add(time.Hour)
+		encoded, err := transcript.MarshalAgentEvent(<-refusedPromptEvents("worked", &reset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := []store.SessionEvent{{Type: acp.EventTypeToolCall}, {Type: acp.EventTypeError, Content: encoded}}
+		if providerRefusedBeforeWork(events) {
+			t.Fatal("provider refusal after work must not transfer the receipt")
+		}
+	})
+	t.Run("Should transfer an Act receipt after a refusal without work", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		ctx := t.Context()
+		if _, err := f.db.DB().ExecContext(ctx, `INSERT INTO automation_runs(id,job_id,profile_id,status)
+		 VALUES('run','job',?,'running')`, store.DefaultProfileID); err != nil {
+			t.Fatal(err)
+		}
+		f.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		f.refuse.Store(true)
+		entry, err := f.manager.EnqueueAutomationAct(ctx, f.session.ID, "run", "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, "Act refusal", func() bool {
+			result, err := f.manager.TurnResult(ctx, f.session.ID, entry.TurnID)
+			return err == nil && result.ProviderRefused && !f.session.IsPrompting()
+		})
+		if err := f.manager.RequeueRefusedAct(ctx, f.session.ID, "run", entry.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		next, err := f.db.AutomationActInput(ctx, "run")
+		if err != nil || next.TurnID == entry.TurnID || next.MessageID != entry.MessageID {
+			t.Fatalf("Act retry=%+v, error=%v", next, err)
+		}
+		f.refuse.Store(false)
+		f.clock.Set(f.reset)
+		f.manager.checkProviderRoute(f.session.turnProviderRoute(""))
+		f.waitForMessages(t, "first", "first")
+	})
 
 	t.Run("Should keep the wakes until the reset and then run each one", func(t *testing.T) {
 		t.Parallel()

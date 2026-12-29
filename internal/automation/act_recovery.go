@@ -24,7 +24,12 @@ func (m *Manager) RecoverActRuns(ctx context.Context) error {
 
 	var retry []string
 	var failures []error
+	seen := make(map[string]bool, len(ids))
 	for i, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		if err := ctx.Err(); err != nil {
 			retry = append(retry, ids[i:]...)
 			failures = append(failures, err)
@@ -230,12 +235,32 @@ func (m *Manager) endActTurn(ctx context.Context, identity session.PromptRunIden
 		}
 		return m.finishAct(ctx, run, RunCompleted, "", details)
 	case store.ReplyOutcomeFailed:
+		if result.ProviderRefused {
+			return m.retryRefusedAct(ctx, run)
+		}
 		return m.finishAct(ctx, run, RunFailed, result.Error, details)
 	case store.ReplyOutcomeCanceled:
 		return m.finishAct(ctx, run, RunCancelled, result.Error, details)
 	default:
 		return nil
 	}
+}
+
+func (m *Manager) retryRefusedAct(ctx context.Context, run Run) error {
+	runtime, ok := m.dispatcher.act.(interface {
+		RequeueRefusedAct(context.Context, string, string, string) error
+	})
+	if !ok {
+		return session.ErrActDeferred
+	}
+	if err := runtime.RequeueRefusedAct(ctx, run.SessionID, run.ID, run.TurnID); err != nil {
+		// The provider can refuse before the dispatcher commits the sent receipt.
+		m.mu.Lock()
+		m.pendingActs = append(m.pendingActs, run.ID)
+		m.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) finishAct(

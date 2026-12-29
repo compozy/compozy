@@ -98,7 +98,8 @@ func waitManualDispatch(
 	case result := <-done:
 		return manualDispatchRun(result)
 	case <-timer.C:
-		return receipt, nil
+		// The input queue can cancel a receipt without a terminal provider event.
+		return m.GetRun(ctx, receipt.ID)
 	case <-ctx.Done():
 		return receipt, nil
 	}
@@ -148,7 +149,8 @@ func (m *Manager) waitAct(ctx context.Context, receipt Run, timeout time.Duratio
 	case <-ready:
 		return m.GetRun(ctx, receipt.ID)
 	case <-timer.C:
-		return receipt, nil
+		// The input queue can cancel a receipt without a terminal provider event.
+		return m.GetRun(ctx, receipt.ID)
 	case <-ctx.Done():
 		return receipt, nil
 	}
