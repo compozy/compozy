@@ -232,11 +232,12 @@ func (s *replyWatchService) sweepRemoteReplies(ctx context.Context) {
 	s.refreshCollectors()
 }
 
+// Shutdown joins the collectors with reconciliation. A resume that they start is a separate wake.
 func (s *replyWatchService) startCollectors(ctx context.Context) {
 	if s.remote.db == nil || s.remote.transport == nil || s.remote.links == nil {
 		return
 	}
-	s.wakes.Go(func() {
+	s.operations.Go(func() {
 		if s.recoveryGate != nil {
 			select {
 			case <-s.recoveryGate:
@@ -244,7 +245,7 @@ func (s *replyWatchService) startCollectors(ctx context.Context) {
 				return
 			}
 		}
-		s.wakes.Go(func() { s.remote.links.WatchReplyLinks(ctx, s.refreshCollectors) })
+		s.operations.Go(func() { s.remote.links.WatchReplyLinks(ctx, s.refreshCollectors) })
 		s.runCollectors(ctx)
 	})
 }
@@ -293,7 +294,7 @@ func (s *replyWatchService) runCollectors(ctx context.Context) {
 				}
 				group.rows = rows
 				running[route] = true
-				s.wakes.Go(func() {
+				s.operations.Go(func() {
 					pause := s.collectGroup(ctx, group)
 					if pause > 0 {
 						timer := time.NewTimer(pause)

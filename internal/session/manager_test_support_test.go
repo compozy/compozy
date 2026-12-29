@@ -1215,6 +1215,31 @@ func (d *fakeDriver) forkCallCount() int {
 	return len(d.forkCalls)
 }
 
+// restartPromptUntilProcessExit holds a turn open until the fake provider exits.
+func restartPromptUntilProcessExit(t *testing.T) func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+	t.Helper()
+	return func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		stream := make(chan acp.AgentEvent)
+		closeRestartPromptWhenProcessExits(t, proc, func() { close(stream) })
+		return stream, nil
+	}
+}
+
+func closeRestartPromptWhenProcessExits(t *testing.T, proc *fakeProcess, closeStream func()) {
+	t.Helper()
+	done := make(chan struct{})
+	testDone := t.Context().Done()
+	go func() {
+		defer close(done)
+		select {
+		case <-proc.done:
+		case <-testDone:
+		}
+		closeStream()
+	}()
+	t.Cleanup(func() { <-done })
+}
+
 func (d *fakeDriver) Prompt(
 	_ context.Context,
 	proc *AgentProcess,

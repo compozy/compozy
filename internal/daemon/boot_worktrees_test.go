@@ -1050,8 +1050,10 @@ func TestDaemonManagedDeliveryRecovery(t *testing.T) {
 			case "shutdown":
 				stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
+				workers := workerShutdown{ctx: stopCtx}
+				state.runtimeWorkers.stop(&workers)
 				var errs []error
-				state.runtimeWorkers.shutdown(stopCtx, &errs)
+				workers.wait(&errs)
 				if err := errors.Join(errs...); err != nil {
 					t.Fatal(err)
 				}

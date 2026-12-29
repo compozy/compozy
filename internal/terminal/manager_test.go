@@ -7139,6 +7139,16 @@ func (p *blockedCredentialPipe) CloseInput() error { p.unblock(); return nil }
 
 func TestCredentialProcessDelivery(t *testing.T) {
 	t.Parallel()
+	// An idle credential drain is complete even when another phase has used the caller budget.
+	t.Run("Should complete an idle credential drain with an expired context", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := m.WaitCredentialDeliveries(ctx); err != nil {
+			t.Fatalf("idle credential drain: %v", err)
+		}
+	})
 	t.Run("Should wait for a refreshed lease before shutdown and refuse additional deliveries", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -7175,54 +7185,78 @@ func TestCredentialProcessDelivery(t *testing.T) {
 			}
 		})
 	})
-	t.Run("Should close blocked stdin after thirty seconds", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			m, _, _ := newTestManager(t, DefaultSettings())
-			started, release := make(chan struct{}), make(chan struct{})
-			p := &blockedCredentialPipe{fakeProc: newFakeProc(1002), unblock: sync.OnceFunc(func() { close(release) })}
-			p.blockWrites(started, release, io.ErrClosedPipe)
-			l := &terminalLeaseStub{}
-			item := &session{
-				ctx:     t.Context(),
-				manager: m,
-				proc:    p,
-				stdin: &credentialDelivery{
-					lease:   l,
-					input:   l.Values()[0].Value,
-					receipt: credential.Receipt{Outcome: credential.Delivered},
-				},
-			}
-			m.credentialUses.Add(1)
-			item.stdin.finish(t.Context(), m, "")
-			// Read the receipt before the writer starts. The writer changes it after the timeout.
-			if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode != "" {
-				t.Fatal("blocked stdin deferred the delivery receipt")
-			}
-			done := item.startCredentialInput()
-			<-started
-			time.Sleep(30*time.Second - time.Millisecond)
-			select {
-			case <-done:
-				t.Fatal("early stdin close")
-			default:
-			}
-			time.Sleep(time.Millisecond)
-			synctest.Wait()
-			select {
-			case <-done:
-			default:
-				t.Fatal("stdin writer did not stop")
-			}
-			if l.finishes != 1 || l.receipt.Outcome != credential.Delivered ||
-				l.receipt.ErrorCode != "credential_stdin_incomplete" {
-				t.Fatal("missing incomplete stdin receipt")
-			}
-			if err := p.Close(); err != nil {
-				t.Fatal(err)
-			}
+	for _, tc := range []struct {
+		name     string
+		shutdown bool
+	}{
+		{name: "Should close blocked stdin after thirty seconds"},
+		{name: "Should close blocked stdin during shutdown", shutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				l := &terminalLeaseStub{}
+				m, _, _ := newTestManager(t, DefaultSettings(), WithCredentialLeaser(l))
+				started, release := make(chan struct{}), make(chan struct{})
+				p := &blockedCredentialPipe{
+					fakeProc: newFakeProc(1002),
+					unblock:  sync.OnceFunc(func() { close(release) }),
+				}
+				p.blockWrites(started, release, io.ErrClosedPipe)
+				item := &session{
+					ctx:     t.Context(),
+					manager: m,
+					proc:    p,
+					stdin: &credentialDelivery{
+						lease:     l,
+						lifecycle: m.credentialCtx,
+						input:     l.Values()[0].Value,
+						receipt:   credential.Receipt{Outcome: credential.Delivered},
+					},
+				}
+				m.mu.Lock()
+				m.retainCredentialUseLocked()
+				m.mu.Unlock()
+				item.stdin.finish(t.Context(), m, "")
+				// Read the receipt before the writer starts. The writer changes it after the timeout.
+				if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode != "" {
+					t.Fatal("blocked stdin deferred the delivery receipt")
+				}
+				done := item.startCredentialInput()
+				<-started
+				if tc.shutdown {
+					start := time.Now()
+					if err := m.Shutdown(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					if time.Since(start) != 0 {
+						t.Fatal("shutdown waited for the stdin delivery timeout")
+					}
+				} else {
+					time.Sleep(30*time.Second - time.Millisecond)
+					select {
+					case <-done:
+						t.Fatal("early stdin close")
+					default:
+					}
+					time.Sleep(time.Millisecond)
+				}
+				synctest.Wait()
+				select {
+				case <-done:
+				default:
+					t.Fatal("stdin writer did not stop")
+				}
+				if l.finishes != 1 || l.receipt.Outcome != credential.Delivered ||
+					l.receipt.ErrorCode != "credential_stdin_incomplete" {
+					t.Fatal("missing incomplete stdin receipt")
+				}
+				if err := p.Close(); err != nil {
+					t.Fatal(err)
+				}
+			})
 		})
-	})
+	}
 
 	t.Run("Should distinguish creation from a preflight failure and an unknown outcome", func(t *testing.T) {
 		t.Parallel()

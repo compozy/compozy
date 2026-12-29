@@ -9,6 +9,9 @@ import (
 )
 
 func (m *Manager) finalizeStopped(ctx context.Context, session *Session, waitErr error) error {
+	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		return err
+	}
 	owned, err := m.claimOrWaitFinalization(ctx, session)
 	if err != nil || !owned {
 		return err
@@ -22,6 +25,10 @@ func (m *Manager) finalizeObservedStop(
 	observed *sessionFinalization,
 	waitErr error,
 ) error {
+	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		m.abandonUnclaimedFinalization(observed, err)
+		return err
+	}
 	owned, err := m.claimOrWaitObservedFinalization(ctx, session, observed)
 	if err != nil || !owned {
 		return err
@@ -74,6 +81,12 @@ func (m *Manager) finalizeStoppedOwned(
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(errs...)
 	}
+	shuttingDown := m.daemonShuttingDown()
+	if shuttingDown {
+		if err := m.joinShutdownRecorderWriters(ctx, session); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+	}
 	if !session.stopProcessExitRecorded {
 		processErr := m.recordProcessExitEvent(ctx, session, waitErr, promptOwnsTerminalFailure)
 		errs = appendLifecycleErr(errs, processErr)
@@ -97,8 +110,10 @@ func (m *Manager) finalizeStoppedOwned(
 
 	errs = appendLifecycleErr(errs, m.finalizeStoppedRuntimeResources(ctx, session, waitErr))
 	// The record of the last turn writes to this recorder.
-	if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
-		m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+	if !shuttingDown {
+		if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
+			m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+		}
 	}
 	errs = appendLifecycleErr(errs, m.closeSessionRecorder(session))
 	session.stopFinalizationErr = errors.Join(errs...)

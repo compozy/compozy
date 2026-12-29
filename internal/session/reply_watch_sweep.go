@@ -60,7 +60,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 		pending[w.ID] = true
 		if w.State == store.ReplyWatchFired {
 			if w.Role == store.ReplyWatchRoleRemote {
-				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+				s.logWatchError(ctx, w, s.deliver(ctx, w.ID))
 				continue
 			}
 			waiting, known := waitingForResume[w.SenderSessionID]
@@ -69,7 +69,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 				waitingForResume[w.SenderSessionID] = waiting
 			}
 			if !waiting {
-				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+				s.logWatchError(ctx, w, s.deliver(ctx, w.ID))
 			}
 			continue
 		}

@@ -115,7 +115,9 @@ func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec
 	if delivery != nil {
 		if spec.CredentialStdin {
 			// Start consumes the grant. Keep the writer in the drain for a possible late error.
-			m.credentialUses.Add(1)
+			m.mu.Lock()
+			m.retainCredentialUseLocked()
+			m.mu.Unlock()
 			item.stdin = delivery
 		}
 		delivery.finish(ctx, m, "")

@@ -25,6 +25,7 @@ import (
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/service"
@@ -56,7 +57,11 @@ type restartLabProcess struct {
 	err  error
 }
 
-const serviceBootFailureFixture = "fail-next-service-boot"
+const (
+	serviceBootFailureFixture = "fail-next-service-boot"
+	restartAfterDrainTimeout  = "restart with an expired drain"
+	stopAfterDrainTimeout     = "explicit stop with an expired drain"
+)
 
 // The systemd manager must own the ready replacement recorded in the restart journal.
 func TestSystemdServiceRestart(t *testing.T) {
@@ -248,9 +253,10 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 		t.Skip("subprocess signal scenario requires Unix")
 	}
 	driver := acpmock.RequireDriver(t)
-	for _, mode := range []string{"restart", "crash", "stop"} {
+	for _, mode := range []string{"restart", restartAfterDrainTimeout, "crash", "stop", stopAfterDrainTimeout} {
 		t.Run("Should recover concurrent sessions after "+mode, func(t *testing.T) {
 			t.Parallel()
+			explicitStop := mode == "stop" || mode == stopAfterDrainTimeout
 			root := t.TempDir()
 			restartLabFixture(t, root)
 			first, original := startRestartLabDaemon(t, root, driver, mode, "first")
@@ -278,7 +284,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						t.Fatalf("lost conversation: original=%#v restored=%#v", want, got)
 					}
 					if i >= 3 {
-						wantLive := phase == "second" && mode != "stop"
+						wantLive := phase == "second" && !explicitStop
 						if got.Continuations != 0 || got.Finished || (got.State == "active") != wantLive ||
 							(i == 4 && got.MonitorActive != wantLive) {
 							t.Fatalf("idle monitor lineage lost or replayed: %#v", got)
@@ -288,17 +294,20 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						}
 						continue
 					}
-					if mode == "stop" {
+					if explicitStop {
 						if got.Continuations != 0 || got.Finished || got.StopReason != string(store.StopUserCanceled) {
 							t.Fatalf("explicit stop resumed: %#v", got)
 						}
 					} else if got.Continuations != 1 || !got.Finished {
 						t.Fatalf("restart did not finish exactly once: %#v", got)
 					}
-					if i == 0 && mode != "stop" && got.ShutdownWakes != 1 {
+					if i == 0 && !explicitStop && got.ShutdownWakes != 1 {
 						t.Fatalf("child shutdown wake was lost or duplicated: %#v", got)
 					}
-					if i == 2 && mode != "stop" && (got.FollowUps != 1 || (phase == "second" && !got.MonitorActive)) {
+					if i == 1 && mode == restartAfterDrainTimeout && got.FollowUps != 1 {
+						t.Fatalf("timed-out session lost or repeated queued work: %#v", got)
+					}
+					if i == 2 && !explicitStop && (got.FollowUps != 1 || (phase == "second" && !got.MonitorActive)) {
 						t.Fatalf("spawned worker lost queued work or its monitor: %#v", got)
 					}
 				}
@@ -316,7 +325,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 					}
 				}
 				wantContinued := 3
-				if mode == "stop" {
+				if explicitStop {
 					wantContinued = 0
 				}
 				if continued != wantContinued {
@@ -344,7 +353,7 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 			root := t.TempDir()
 			driver := acpmock.RequireDriver(t)
 			restartLabFixture(t, root)
-			first := bootRestartLabDaemon(t, root, driver)
+			first := bootRestartLabDaemon(t, root, driver, nil)
 			opts := session.CreateOpts{AgentName: "restart-lab", Scope: tc.scope, Type: session.SessionTypeUser}
 			if tc.scope == workspacepkg.ScopeWorkspace {
 				opts.Workspace = resolveDaemonWorkspace(t, first.workspaceResolver, filepath.Join(root, "project")).ID
@@ -390,7 +399,7 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			next := bootRestartLabDaemon(t, root, driver)
+			next := bootRestartLabDaemon(t, root, driver, nil)
 			settled, err := store.ReadSessionMeta(active.MetaPath())
 			if err != nil {
 				t.Fatal(err)
@@ -655,7 +664,7 @@ func stopRestartLabDaemon(t *testing.T, process *restartLabProcess) {
 	}
 }
 
-func bootRestartLabDaemon(t *testing.T, root, driver string) *Daemon {
+func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTerminalGate) *Daemon {
 	t.Helper()
 	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
 	if err != nil {
@@ -693,10 +702,22 @@ func bootRestartLabDaemon(t *testing.T, root, driver string) *Daemon {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if gate != nil {
+		factory := d.newSessionManager
+		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+			gate.EventHooks = deps.Hooks.Events
+			deps.Hooks.Events = gate
+			return factory(ctx, deps)
+		}
+	}
 	if err := d.boot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if gate != nil {
+			// The subprocess exits with the blocked write and its open recorder.
+			return
+		}
 		if err := d.Shutdown(context.Background()); err != nil {
 			t.Errorf("shutdown: %v", err)
 		}
@@ -714,9 +735,13 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	d := bootRestartLabDaemon(t, root, os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN"))
+	mode, phase := os.Getenv("COMPOZY_RESTART_MODE"), os.Getenv("COMPOZY_RESTART_PHASE")
+	var gate *restartLabTerminalGate
+	if (mode == restartAfterDrainTimeout || mode == stopAfterDrainTimeout) && phase == "first" {
+		gate = &restartLabTerminalGate{entered: make(chan struct{})}
+	}
+	d := bootRestartLabDaemon(t, root, os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN"), gate)
 	var err error
-	phase := os.Getenv("COMPOZY_RESTART_PHASE")
 	if phase == "first" {
 		workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
 		var ids []string
@@ -761,7 +786,7 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if i == 2 {
+			if i == 2 || (i == 1 && gate != nil) {
 				if _, err := d.sessions.SendPrompt(t.Context(), active.ID, session.SendPromptOpts{
 					Message: "queued follow-up", Mode: session.BusyInputModeQueue,
 					MessageID: "worker-follow-up", IdempotencyKey: "worker-follow-up",
@@ -788,7 +813,9 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-signals
-	switch os.Getenv("COMPOZY_RESTART_MODE") {
+	switch mode {
+	case restartAfterDrainTimeout, stopAfterDrainTimeout:
+		stopRestartLabWithPendingWrite(t, d, gate, mode == restartAfterDrainTimeout)
 	case "restart":
 		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 			return restartProcessStub{pid: os.Getpid()}, nil
@@ -807,6 +834,51 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Keep one interrupted turn inside its terminal write until the daemon process exits.
+type restartLabTerminalGate struct {
+	session.EventHooks
+	entered chan struct{}
+}
+
+func (g *restartLabTerminalGate) DispatchEventPreRecord(
+	ctx context.Context,
+	payload hookspkg.EventPreRecordPayload,
+) (hookspkg.EventPreRecordPayload, error) {
+	if payload.SessionID == "sess-restart-lab-1" && payload.RecordType == acp.EventTypeDone {
+		close(g.entered)
+		select {}
+	}
+	return g.EventHooks.DispatchEventPreRecord(ctx, payload)
+}
+
+func stopRestartLabWithPendingWrite(t *testing.T, d *Daemon, gate *restartLabTerminalGate, restart bool) {
+	t.Helper()
+	d.mu.Lock()
+	d.restartRequested = restart
+	d.mu.Unlock()
+	ctx := t.Context()
+	run, started, targets, _, err := d.beginShutdownOperation(ctx, true)
+	if err != nil || !started {
+		t.Fatalf("begin restart shutdown: started=%t err=%v", started, err)
+	}
+	d.runShutdownOperation(ctx, shutdownReservedBudget+4*time.Second, run, targets)
+	if !errors.Is(run.result, context.DeadlineExceeded) || !run.sessionShutdownIncomplete {
+		t.Fatalf("restart shutdown with a blocked turn: %v", run.result)
+	}
+	select {
+	case <-gate.entered:
+	default:
+		t.Fatal("the interrupted turn did not reach the blocked write")
+	}
+	registry, ok := targets.registry.(walCheckpointSource)
+	if !ok {
+		t.Fatal("test daemon did not use SQLite")
+	}
+	if err := registry.DB().PingContext(ctx); err != nil {
+		t.Fatalf("storage closed before the prompt writer finished: %v", err)
 	}
 }
 

@@ -31,7 +31,6 @@ func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTa
 	teardown.Go(func() {
 		d.timeConcurrentShutdownStep(ctx, "stop_workers", func() {
 			d.shutdownBackgroundWorkers(workersCtx, targets, &workerErrs)
-			targets.runtimeWorkers.shutdown(workersCtx, &workerErrs)
 		})
 	})
 	teardown.Go(func() {
@@ -135,70 +134,108 @@ func stopResourceWatchers(ctx context.Context, targets *shutdownTargets, errs *[
 }
 
 func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+	workers := workerShutdown{ctx: ctx}
 	if targets.worktrees != nil {
-		targets.worktrees.Close()
+		workers.group.Go(targets.worktrees.Close)
 	}
 	if targets.backgroundUpdates != nil {
-		appendWrappedError(errs, "daemon: shutdown background updates", targets.backgroundUpdates.Shutdown(ctx))
+		workers.run("daemon: shutdown background updates", targets.backgroundUpdates.Shutdown)
 	}
 	if targets.clarify != nil {
-		appendWrappedError(errs, "daemon: close clarification broker", targets.clarify.Close(ctx))
+		workers.run("daemon: close clarification broker", targets.clarify.Close)
 	}
 	if targets.providerUsage != nil {
-		appendWrappedError(errs, "daemon: shutdown provider usage", targets.providerUsage.Shutdown(ctx))
+		workers.run("daemon: shutdown provider usage", targets.providerUsage.Shutdown)
 	}
 	if targets.providerAdapters != nil {
-		appendWrappedError(errs, "daemon: shutdown provider adapters", targets.providerAdapters.Shutdown(ctx))
+		workers.run("daemon: shutdown provider adapters", targets.providerAdapters.Shutdown)
 	}
 	if targets.modelCatalog != nil {
-		appendWrappedError(errs, "daemon: shutdown model catalog", targets.modelCatalog.Shutdown(ctx))
+		workers.run("daemon: shutdown model catalog", targets.modelCatalog.Shutdown)
 	}
 	if targets.voiceModels != nil {
-		appendWrappedError(errs, "daemon: stop on-device dictation model download", targets.voiceModels.Close(ctx))
+		workers.run("daemon: stop on-device dictation model download", targets.voiceModels.Close)
 	}
-	appendWrappedError(
-		errs,
-		"daemon: stop loop effect relay",
-		stopLoopEffectRelay(ctx, targets.effectRelayCancel, targets.effectRelayDone),
-	)
-	appendWrappedError(
-		errs,
-		"daemon: stop Goal session outbox relay",
-		stopGoalSessionOutboxRelay(ctx, targets.goalOutboxCancel, targets.goalOutboxDone),
-	)
+	workers.run("daemon: stop loop effect relay", func(ctx context.Context) error {
+		return stopLoopEffectRelay(ctx, targets.effectRelayCancel, targets.effectRelayDone)
+	})
+	workers.run("daemon: stop Goal session outbox relay", func(ctx context.Context) error {
+		return stopGoalSessionOutboxRelay(ctx, targets.goalOutboxCancel, targets.goalOutboxDone)
+	})
 	if targets.resourceReconcile != nil {
-		appendWrappedError(errs, "daemon: close resource reconcile driver", targets.resourceReconcile.Close(ctx))
+		workers.run("daemon: close resource reconcile driver", targets.resourceReconcile.Close)
 	}
-	if targets.transcriptComponents != nil {
-		appendWrappedError(errs, "daemon: drain component renders", targets.transcriptComponents.Shutdown(ctx))
-	}
-	if targets.extensions != nil {
-		appendWrappedError(errs, "daemon: stop extensions", targets.extensions.Stop(ctx))
-	}
+	workers.group.Go(func() { stopExtensionsAndComponents(ctx, targets, &workers) })
 	if targets.automation != nil {
-		appendWrappedError(errs, "daemon: shutdown automation", targets.automation.Shutdown(ctx))
+		workers.run("daemon: shutdown automation", targets.automation.Shutdown)
 	}
 	if targets.retention != nil {
-		appendWrappedError(errs, "daemon: shutdown observability retention", targets.retention.ShutdownRetention(ctx))
+		workers.run("daemon: shutdown observability retention", targets.retention.ShutdownRetention)
 	}
 	if targets.overviewCounts != nil {
-		appendWrappedError(errs, "daemon: shutdown overview counts", targets.overviewCounts.ShutdownOverviewCounts(ctx))
+		workers.run("daemon: shutdown overview counts", targets.overviewCounts.ShutdownOverviewCounts)
 	}
 	if targets.spawnReaper != nil {
-		appendWrappedError(errs, "daemon: shutdown spawn reaper", targets.spawnReaper.shutdown(ctx))
+		workers.run("daemon: shutdown spawn reaper", targets.spawnReaper.shutdown)
 	}
 	if targets.loops != nil {
-		appendWrappedError(errs, "daemon: shutdown Loop runtime", targets.loops.shutdown(ctx))
+		workers.run("daemon: shutdown Loop runtime", targets.loops.shutdown)
 	}
 	if targets.sessionProcesses != nil {
-		targets.sessionProcesses.Shutdown()
+		workers.group.Go(targets.sessionProcesses.Shutdown)
 	}
 	if targets.sessionMonitors != nil {
-		appendWrappedError(errs, "daemon: shutdown session monitors", targets.sessionMonitors.Shutdown(ctx))
+		workers.run("daemon: shutdown session monitors", targets.sessionMonitors.Shutdown)
 	}
 	if targets.sessionWakeBridge != nil {
-		appendWrappedError(errs, "daemon: shutdown session wake bridge", targets.sessionWakeBridge.shutdown(ctx))
+		workers.run("daemon: shutdown session wake bridge", targets.sessionWakeBridge.shutdown)
 	}
+	targets.runtimeWorkers.stop(&workers)
+	workers.wait(errs)
+}
+
+func stopExtensionsAndComponents(ctx context.Context, targets *shutdownTargets, workers *workerShutdown) {
+	if targets.transcriptComponents != nil {
+		// In-flight component renders still call the extension runtime.
+		drain, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+		workers.record("daemon: drain component renders", targets.transcriptComponents.Shutdown(drain))
+		cancel()
+	}
+	if targets.extensions != nil {
+		workers.record("daemon: stop extensions", targets.extensions.Stop(ctx))
+	}
+}
+
+type workerShutdown struct {
+	ctx   context.Context
+	group sync.WaitGroup
+	mu    sync.Mutex
+	errs  []error
+}
+
+func (s *workerShutdown) run(label string, stop func(context.Context) error) {
+	s.group.Go(func() {
+		s.record(label, stop(s.ctx))
+	})
+}
+
+func (s *workerShutdown) record(label string, err error) {
+	if err != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		appendWrappedError(&s.errs, label, err)
+	}
+}
+
+func (s *workerShutdown) owned(label, name string, worker *ownedWorkerGroup) {
+	if worker != nil {
+		s.run(label, func(ctx context.Context) error { return stopOwnedWorker(ctx, name, worker) })
+	}
+}
+
+func (s *workerShutdown) wait(errs *[]error) {
+	s.group.Wait()
+	*errs = append(*errs, s.errs...)
 }
 
 type replyWatchQuiescer interface {
@@ -209,7 +246,11 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	// Reply watches close first: a target that settles while sessions stop must not resume a sender
 	// being stopped; its fired watch is delivered by the next boot's recovery.
 	if quiescer, ok := targets.sessions.(replyWatchQuiescer); ok {
-		if err := quiescer.QuiesceReplyWatches(ctx); err != nil {
+		watchCtx, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+		err := quiescer.QuiesceReplyWatches(watchCtx)
+		cancel()
+		if err != nil {
+			targets.sessionShutdownIncomplete = true
 			*errs = append(*errs, fmt.Errorf("daemon: quiesce reply watches: %w", err))
 		}
 	}
@@ -228,6 +269,7 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 		)
 	}
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
+		targets.sessionShutdownIncomplete = true
 		*errs = append(*errs, err)
 	}
 	// Each stop marks its session, and the indexer reads through the pool that the manager closes.

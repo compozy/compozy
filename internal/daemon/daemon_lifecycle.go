@@ -201,7 +201,7 @@ func (d *Daemon) shutdownDetached(
 		d.shutdownSessionDependencies(dependenciesCtx, targets, &errs)
 	})
 	phase("close_servers_and_hooks", func() { d.shutdownServersAndHooks(ctx, targets, &errs) })
-	// The database is checkpointed on every exit, so this phase never inherits an expired deadline.
+	// Checkpointing owns a live budget even when the drain expires.
 	phase("close_persistent_resources", func() {
 		persistCtx, cancel := detachedShutdownBudget(ctx, shutdownPersistBudget)
 		defer cancel()
@@ -212,10 +212,16 @@ func (d *Daemon) shutdownDetached(
 
 func (d *Daemon) shutdownServersAndHooks(ctx context.Context, targets *shutdownTargets, errs *[]error) {
 	if targets.httpServer != nil {
-		appendWrappedError(errs, "daemon: shutdown http server", targets.httpServer.Shutdown(ctx))
+		if err := targets.httpServer.Shutdown(ctx); err != nil {
+			targets.sessionShutdownIncomplete = true
+			appendWrappedError(errs, "daemon: shutdown http server", err)
+		}
 	}
 	if targets.udsServer != nil {
-		appendWrappedError(errs, "daemon: shutdown uds server", targets.udsServer.Shutdown(ctx))
+		if err := targets.udsServer.Shutdown(ctx); err != nil {
+			targets.sessionShutdownIncomplete = true
+			appendWrappedError(errs, "daemon: shutdown uds server", err)
+		}
 	}
 	if targets.supportBundles != nil {
 		appendWrappedError(errs, "daemon: shutdown support bundles", targets.supportBundles.Shutdown(ctx))

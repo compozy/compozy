@@ -47,27 +47,47 @@ func WithCredentialLeaser(leaser CredentialLeaser) Option {
 // WaitCredentialDeliveries joins receipts after Shutdown has stopped admission.
 // The next boot settles a receipt that is still open when ctx ends.
 func (m *Service) WaitCredentialDeliveries(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		m.credentialUses.Wait()
-	}()
+	m.mu.RLock()
+	idle := m.credentialsIdle
+	m.mu.RUnlock()
+	if idle == nil {
+		return nil
+	}
 	select {
-	case <-done:
+	case <-idle:
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("terminal: wait for credential deliveries: %w", ctx.Err())
 	}
 }
 
+func (m *Service) retainCredentialUseLocked() {
+	if m.credentialUses == 0 {
+		m.credentialsIdle = make(chan struct{})
+	}
+	m.credentialUses++
+}
+
+func (m *Service) releaseCredentialUse() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.credentialUses--
+	if m.credentialUses == 0 {
+		close(m.credentialsIdle)
+		m.credentialsIdle = nil
+	}
+}
+
 type credentialDelivery struct {
-	release func()
-	lease   credential.Lease
-	filter  *credentialFilter
-	added   []string
-	receipt credential.Receipt
-	input   credential.Secret
-	values  []credential.BoundSecret
+	release   func()
+	request   context.Context
+	lifecycle context.Context
+	lease     credential.Lease
+	filter    *credentialFilter
+	added     []string
+	receipt   credential.Receipt
+	input     credential.Secret
+	values    []credential.BoundSecret
 }
 
 func (m *Service) beginDelivery(
@@ -83,22 +103,25 @@ func (m *Service) beginDelivery(
 	if !validRunActor(actor) {
 		return nil, credential.ErrSessionRequired
 	}
-	m.mu.RLock()
+	m.mu.Lock()
 	leaser, lifecycle := m.credentials, m.credentialCtx
 	if m.closing || leaser == nil {
-		m.mu.RUnlock()
+		m.mu.Unlock()
 		return nil, credential.ErrSourceUnavailable
 	}
-	m.credentialUses.Add(1)
-	m.mu.RUnlock()
+	m.retainCredentialUseLocked()
+	m.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(lifecycle, cancel)
-	transferred := false
-	defer func() {
+	release := func() {
 		stop()
 		cancel()
+		m.releaseCredentialUse()
+	}
+	transferred := false
+	defer func() {
 		if !transferred {
-			m.credentialUses.Done()
+			release()
 		}
 	}()
 	caller := credential.Caller{SessionID: actor.SessionID, ProfileID: actor.ProfileID, WorkspaceID: workspace}
@@ -125,7 +148,7 @@ func (m *Service) beginDelivery(
 		d.finish(ctx, m, credential.ErrorCode(err))
 		return nil, err
 	}
-	d.release = m.credentialUses.Done
+	d.release, d.request, d.lifecycle = release, ctx, lifecycle
 	transferred = true
 	return d, nil
 }
@@ -316,16 +339,18 @@ func (s *session) startCredentialInput() <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer s.manager.credentialUses.Done()
+		defer s.manager.releaseCredentialUse()
 		if pipe, ok := s.proc.(credentialInputCloser); ok {
 			expired := make(chan struct{})
-			timer := time.AfterFunc(credentialInputTimeout, func() {
+			inputCtx, cancel := context.WithTimeout(delivery.lifecycle, credentialInputTimeout)
+			defer cancel()
+			stop := context.AfterFunc(inputCtx, func() {
 				defer close(expired)
 				s.closeCredentialInput(pipe)
 			})
 			data := []byte(delivery.input.Reveal() + "\n")
 			err := writeAllInput(data, s.proc.Write)
-			if !timer.Stop() {
+			if !stop() {
 				<-expired
 			}
 			if closeErr := pipe.CloseInput(); err == nil && closeErr == nil {
