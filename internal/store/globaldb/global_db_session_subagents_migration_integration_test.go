@@ -129,6 +129,9 @@ func TestSubagentFailureSeenMigration(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prefix, path); err != nil {
+			t.Fatal(err)
+		}
 		if err := prefix.Close(); err != nil {
 			t.Fatal(err)
 		}
