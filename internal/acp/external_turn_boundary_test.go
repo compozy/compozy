@@ -458,7 +458,7 @@ func TestExternalTurnBoundaryStaleIdleDoesNotCloseEmptyResume(t *testing.T) {
 // TestExternalTurnInvalidSessionInfoDoesNotRecordIdle locks the review fix:
 // a session_info_update carrying valid codex idle metadata but an invalid
 // typed field (numeric title) is rejected by decoding, so the boundary must not
-// record idle and settle a turn the SDK would reject (#2220 review).
+// record idle and settle the active turn (#2220 review).
 func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
 	t.Parallel()
 
@@ -488,12 +488,11 @@ func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
 		"title":123,
 		"_meta":{"codex":{"threadStatus":{"type":"idle"}}}
 	}`)
-	// The concrete typed update rejects the numeric title with a field-level
-	// UnmarshalTypeError (the SDK variant wrapper only reports a generic
-	// "invalid variant payload", so assert the cause at the typed boundary).
-	var info acpsdk.SessionInfoUpdate
+	// Schema 1.39.1 defaults malformed title patches to absent. The harness
+	// requires a string or null before it can act on sibling idle metadata.
+	var info sessionInfoFields
 	if err := json.Unmarshal(updateRaw, &info); err == nil {
-		t.Fatal("typed SessionInfoUpdate decode of numeric title expected error, got nil")
+		t.Fatal("expected the session info decoder to reject a numeric title")
 	} else if typeErr, matched := errors.AsType[*json.UnmarshalTypeError](err); !matched {
 		t.Fatalf("typed decode error = %T %v, want *json.UnmarshalTypeError", err, err)
 	} else if !strings.Contains(strings.ToLower(typeErr.Field), "title") {
@@ -508,6 +507,8 @@ func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
 		t.Fatal("numeric title update expected the handler decode to reject it, got nil")
 	} else if !strings.Contains(err.Error(), "acp: decode session notification:") {
 		t.Fatalf("handler error = %v, want the typed notification decode stage", err)
+	} else if field, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok || !strings.Contains(strings.ToLower(field.Field), "title") {
+		t.Fatalf("handler lost the invalid title error: %v", err)
 	}
 	if boundary.idleSeen.Load() {
 		t.Fatal("boundary recorded idle for an update the typed decode rejected")
