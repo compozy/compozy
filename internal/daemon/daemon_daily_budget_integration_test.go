@@ -84,8 +84,10 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 			Mutate: func(cfg *compozyconfig.Config) {
 				cfg.Providers[acpmock.ProviderName] = acpmock.ProviderConfig(driver)
 				cfg.Automation.Enabled = false
-				// A title prompt includes the first request and would match the same 85-token fixture.
+				// Only operator turns must call the driver in this budget test.
+				// Title, follow-up and delivery prompts also contain the first request and match its 85-token fixture.
 				cfg.Roles.AutoTitle.Enabled = false
+				cfg.Roles.Background.Enabled = false
 			},
 		})
 		realUDS := dailyBudgetUnixSocketAvailable(t, cfg.Daemon.Socket)
