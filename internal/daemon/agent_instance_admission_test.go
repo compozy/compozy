@@ -1352,8 +1352,10 @@ func TestInstanceMaintenanceWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
+			workers := workerShutdown{ctx: context.WithoutCancel(t.Context())}
+			state.runtimeWorkers.stop(&workers)
 			var errs []error
-			state.runtimeWorkers.shutdown(context.Background(), &errs)
+			workers.wait(&errs)
 			if len(errs) > 0 {
 				t.Error(errs)
 			}
@@ -1363,8 +1365,10 @@ func TestInstanceMaintenanceWorker(t *testing.T) {
 		case <-t.Context().Done():
 			t.Fatal("maintenance did not start")
 		}
+		workers := workerShutdown{ctx: t.Context()}
+		state.runtimeWorkers.stop(&workers)
 		var errs []error
-		state.runtimeWorkers.shutdown(t.Context(), &errs)
+		workers.wait(&errs)
 		if len(errs) > 0 {
 			t.Fatal(errs)
 		}

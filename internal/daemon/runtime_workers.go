@@ -57,12 +57,6 @@ type daemonRuntimeWorkers struct {
 	closeCredentialSources func()
 }
 
-func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
-	workers := workerShutdown{ctx: ctx}
-	w.stop(&workers)
-	workers.wait(errs)
-}
-
 func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 	workers.owned("daemon: release idle sleep assertion", "keep awake", w.keepAwake)
 	workers.owned("daemon: stop MCP status refresh", mcpStatusRefreshLabel, w.mcpStatusRefresh)

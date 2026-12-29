@@ -77,7 +77,8 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Confirm that the same session continues once on the next start, ahead of any queued input.
     Repeat with an explicit daemon stop. The session retains its stop reason and waits for the operator.
     Check the shutdown log for the extension instance, process ID and stage if an extension stops late.
-    Verify that other workers stop within their budget and that an idle credential drain returns immediately.
+    Verify that other workers stop within their budget. With no delivery in progress, the log
+    has no `wait for credential deliveries` timeout (manual walk pending).
 
 ## User service installation and restart
 
