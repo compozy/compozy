@@ -38,6 +38,9 @@ SET approval_status = sqlc.arg(approval_status),
     resolved_at = sqlc.arg(resolved_at),
     decided_by = sqlc.arg(decided_by),
     decision_note = sqlc.arg(decision_note),
+    original_args_json = CASE WHEN sqlc.narg(edited_args) IS NOT NULL THEN args_json ELSE original_args_json END,
+    args_json = coalesce(sqlc.narg(edited_args), args_json),
+    input_digest = coalesce(sqlc.narg(edited_digest), input_digest),
     execution_status = CASE
       WHEN sqlc.arg(approval_status) = 'approved' AND origin <> 'provider_request' THEN 'dispatching'
       ELSE execution_status
@@ -58,6 +61,9 @@ SET approval_status = sqlc.arg(approval_status),
       THEN 'due' ELSE wake_state END
 WHERE approval_id = sqlc.arg(approval_id)
   AND approval_status = 'pending'
+  AND (sqlc.narg(edited_args) IS NULL OR
+       (origin = 'hosted_tool' AND sqlc.arg(approval_status) = 'approved'
+        AND sqlc.arg(decided_by) = 'human' AND input_digest = sqlc.narg(previous_digest)))
   AND (origin IN ('palette','component')
     OR (sqlc.arg(approval_status) = 'timeout' AND expires_at <= sqlc.arg(resolved_at))
     OR (sqlc.arg(approval_status) <> 'timeout' AND expires_at > sqlc.arg(resolved_at)))

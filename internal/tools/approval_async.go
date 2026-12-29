@@ -15,14 +15,15 @@ import (
 const approvalExecutionTimeout = 10 * time.Minute
 
 type asyncApprovalCoordinator struct {
-	wakeChanged func()
-	observer    func(context.Context, ApprovalStatus)
-	authorize   func(context.Context, ApprovalStatus, ApprovalResolution) error
-	store       ApprovalPendingStore
-	dispatcher  ApprovalDispatcher
-	now         func() time.Time
-	newID       func() string
-	logger      *slog.Logger
+	validateEdit func(context.Context, ApprovalStatus, json.RawMessage) error
+	wakeChanged  func()
+	observer     func(context.Context, ApprovalStatus)
+	authorize    func(context.Context, ApprovalStatus, ApprovalResolution) error
+	store        ApprovalPendingStore
+	dispatcher   ApprovalDispatcher
+	now          func() time.Time
+	newID        func() string
+	logger       *slog.Logger
 
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -135,9 +136,13 @@ func (c *asyncApprovalCoordinator) ResolveWith(ctx context.Context, id string, r
 	if current.ApprovalStatus != ApprovalPending {
 		return ErrApprovalTerminal
 	}
-	if len(resolution.Edits) > 0 ||
-		resolution.Note != "" && (!current.Origin.Held() || resolution.Outcome != ApprovalDenied) {
+	if resolution.AllowAlways || resolution.Note != "" && (!current.Origin.Held() || resolution.Outcome != ApprovalDenied) {
 		return ErrApprovalInvalid
+	}
+	if len(resolution.Edits) > 0 {
+		if err := c.prepareApprovalEdit(ctx, current, &resolution); err != nil {
+			return err
+		}
 	}
 	now := c.now().UTC()
 	var status ApprovalStatus

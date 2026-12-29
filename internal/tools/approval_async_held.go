@@ -23,10 +23,12 @@ type EditableField struct {
 }
 
 type ApprovalResolution struct {
-	Outcome   ApprovalOutcome            `json:"outcome"`
-	Edits     map[string]json.RawMessage `json:"edits,omitempty"`
-	Note      string                     `json:"note,omitempty"`
-	DecidedBy string                     `json:"decided_by,omitempty"`
+	AllowAlways bool `json:"allow_always,omitempty"`
+	edit        *approvedEdit
+	Outcome     ApprovalOutcome            `json:"outcome"`
+	Edits       map[string]json.RawMessage `json:"edits,omitempty"`
+	Note        string                     `json:"note,omitempty"`
+	DecidedBy   string                     `json:"decided_by,omitempty"`
 }
 
 type ApprovalFilter struct {

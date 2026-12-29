@@ -124,7 +124,9 @@ func (g *ApprovalPendingRepo) ResolveApproval(
 func (g *ApprovalPendingRepo) ResolveHeldApproval(
 	ctx context.Context, approvalID string, resolution toolspkg.ApprovalResolution, resolvedAt time.Time,
 ) (toolspkg.ApprovalStatus, error) {
-	if len(resolution.Edits) != 0 || resolution.Note != "" && resolution.Outcome != toolspkg.ApprovalDenied {
+	edited, previous, digest := resolution.EditedInput()
+	if resolution.AllowAlways || (len(resolution.Edits) > 0) != (len(edited) > 0) ||
+		resolution.Note != "" && resolution.Outcome != toolspkg.ApprovalDenied {
 		return toolspkg.ApprovalStatus{}, toolspkg.ErrApprovalInvalid
 	}
 	if err := g.checkReady(ctx, "resolve pending tool approval"); err != nil {
@@ -139,13 +141,9 @@ func (g *ApprovalPendingRepo) ResolveHeldApproval(
 		"globaldb.ResolvePendingToolApproval",
 		func(ctx context.Context, queries *sqlcgen.Queries) (sqlcgen.ToolApprovalPending, error) {
 			row, err := queries.ResolvePendingToolApproval(ctx, sqlcgen.ResolvePendingToolApprovalParams{
-				DecidedBy:    resolution.DecidedBy,
-				DecisionNote: resolution.Note,
-				ApprovalStatus: string(
-					resolution.Outcome,
-				),
-				ResolvedAt: nullableMillis(resolvedAt),
-				ApprovalID: approvalID,
+				DecidedBy: resolution.DecidedBy, DecisionNote: resolution.Note,
+				EditedArgs: nullableJSON(edited), PreviousDigest: nullableApprovalString(previous), EditedDigest: nullableApprovalString(digest),
+				ApprovalStatus: string(resolution.Outcome), ResolvedAt: nullableMillis(resolvedAt), ApprovalID: approvalID,
 			})
 			if err == nil && toolspkg.ApprovalOrigin(row.Origin).Held() &&
 				(resolution.Outcome == toolspkg.ApprovalApproved || resolution.Outcome == toolspkg.ApprovalDenied) {

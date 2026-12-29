@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
@@ -31,6 +34,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/gin-gonic/gin"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -78,14 +82,10 @@ func (m *mailLedger) provider(t *testing.T) tools.Provider {
 	t.Helper()
 	fixture := mcpfixture.MustNew(mcpfixture.ProfileModern2026)
 	fixture.Server().AddTool(&sdkmcp.Tool{
-		Name:        "send",
-		Description: "Send a message to a recipient.",
-		InputSchema: json.RawMessage(
-			`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false}`,
-		),
-		OutputSchema: json.RawMessage(
-			`{"type":"object","properties":{"receipt":{"type":"string"}},"required":["receipt"],"additionalProperties":false}`,
-		),
+		Name: "send", Description: "Send a message to a recipient.",
+		Meta:         sdkmcp.Meta{"compozy.com/editable": []any{map[string]any{"path": "/to", "kind": "email_list", "label": "To"}}},
+		InputSchema:  json.RawMessage(`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false}`),
+		OutputSchema: json.RawMessage(`{"type":"object","properties":{"receipt":{"type":"string"}},"required":["receipt"],"additionalProperties":false}`),
 	}, m.send)
 	remote := fixture.StartHTTP(t)
 	executor, err := mcp.NewMCPCallExecutor(
@@ -409,11 +409,9 @@ func newMailHarness(t *testing.T) *mailHarness {
 
 func (h *mailHarness) newCoordinator(t *testing.T) {
 	t.Helper()
-	coordinator, err := tools.NewApprovalCoordinator(
-		h.db,
-		hostedApprovalDispatcher{state: h.state},
-		tools.WithApprovalWakeChanged(h.sessions.NotifyApprovalWake),
-	)
+	dispatcher := hostedApprovalDispatcher{state: h.state}
+	coordinator, err := tools.NewApprovalCoordinator(h.db, dispatcher,
+		tools.WithApprovalWakeChanged(h.sessions.NotifyApprovalWake), tools.WithApprovalEditValidator(dispatcher.validateEdit))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,6 +520,7 @@ func TestHostedMailApprovalIntegration(t *testing.T) {
 			t.Fatalf("approval wakes = %+v", wakes)
 		}
 	})
+	t.Run("Should send only the corrected recipient and report the first decision to both clients [IT-006]", testEditedMail)
 	t.Run("Should hold a new recipient on the second scheduled run [IT-020]", testScheduledMail)
 }
 
@@ -586,5 +585,76 @@ func testScheduledMail(t *testing.T) {
 	if err != nil || !strings.Contains(string(history), second.ApprovalID) ||
 		!strings.Contains(string(history), "awaiting_approval") {
 		t.Fatalf("scheduled action history = %s, %v", history, err)
+	}
+}
+
+func testEditedMail(t *testing.T) {
+	t.Parallel()
+	h := newMailHarness(t)
+	id := h.hold(t)
+	ctx := tools.WithApprovalProfile(t.Context(), h.instance.ProfileID)
+	original, err := h.coordinator.Status(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() func(string) *httptest.ResponseRecorder {
+		t.Helper()
+		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{ApprovalCoordinator: h.coordinator})
+		router := gin.New()
+		router.GET("/api/tools/approvals/:id", handlers.GetPendingToolApproval)
+		router.POST("/api/tools/approvals/:id/resolve", handlers.ResolvePendingToolApproval)
+		base := "/api/tools/approvals/" + id
+		get := httptest.NewRecorder()
+		router.ServeHTTP(get, httptest.NewRequestWithContext(t.Context(), http.MethodGet, base+"?profile=default", nil))
+		var status contract.ToolApprovalStatusResponse
+		if err := json.Unmarshal(get.Body.Bytes(), &status); err != nil || get.Code != http.StatusOK || status.ApprovalStatus != tools.ApprovalPending ||
+			len(status.Editable) != 1 || status.Editable[0].Path != "/to" || !strings.Contains(string(status.Input), mailOther) {
+			t.Fatalf("open held mail: %d %s (%v)", get.Code, get.Body, err)
+		}
+		return func(body string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, base+"/resolve?profile=default", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(response, request)
+			return response
+		}
+	}
+	first, second := open(), open()
+	invalid := first(`{"decision":"approved","edits":{"/to":"ana@"}}`)
+	if invalid.Code != http.StatusBadRequest || !strings.Contains(invalid.Body.String(), "approval_edit_not_allowed") || len(h.mailbox.sent()) != 0 {
+		t.Fatalf("invalid recipient: %d %s", invalid.Code, invalid.Body)
+	}
+	const corrected = "ana.lima@example.org"
+	winner := first(`{"decision":"approved","edits":{"/to":"ana.lima@example.org"}}`)
+	var approved contract.ToolApprovalStatusResponse
+	if err := json.Unmarshal(winner.Body.Bytes(), &approved); err != nil || winner.Code != http.StatusOK || approved.Edited == nil ||
+		!*approved.Edited || approved.ApprovalStatus != tools.ApprovalApproved || !strings.Contains(string(approved.Input), corrected) {
+		t.Fatalf("edited approval: %d %s (%v)", winner.Code, winner.Body, err)
+	}
+	loser := second(`{"decision":"approved"}`)
+	var conflict contract.CmdPaletteError
+	if err := json.Unmarshal(loser.Body.Bytes(), &conflict); err != nil || loser.Code != http.StatusConflict ||
+		conflict.Error != "approval_terminal" || conflict.ApprovalStatus != tools.ApprovalApproved || conflict.Edited == nil ||
+		!*conflict.Edited || conflict.DecidedBy != "human" {
+		t.Fatalf("second decision: %d %s (%v)", loser.Code, loser.Body, err)
+	}
+	waitForRuntimeCondition(t, "edited mail receipt in the main session", 30*time.Second, func() bool {
+		row, err := h.coordinator.Status(ctx, id)
+		return err == nil && row.ExecutionStatus == tools.ApprovalCompleted && row.WakeState == "done" && len(h.wakes(t, id)) > 0
+	})
+	if sent := h.mailbox.sent(); !slices.Equal(sent, []mailEnvelope{{To: corrected, Body: "Status report"}}) {
+		t.Fatalf("sent mail: %+v", sent)
+	}
+	final, err := h.coordinator.Status(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := tools.HeldInputDigest(final.Args)
+	if err != nil || string(final.OriginalArgs) != string(original.Args) || final.RequestDigest != original.RequestDigest ||
+		final.InputDigest != digest || final.InputDigest == original.InputDigest {
+		t.Fatalf("edited versions: %+v (%v)", final, err)
+	}
+	if wakes := h.wakes(t, id); len(wakes) != 1 || !strings.Contains(wakes[0].Content, corrected) || strings.Contains(wakes[0].Content, mailOther) {
+		t.Fatalf("edited approval wake: %+v", wakes)
 	}
 }
