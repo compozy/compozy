@@ -151,7 +151,9 @@ test("operator remembers a native-tool decision and revokes it end to end", asyn
     expect((await singleApproval).ok()).toBe(true);
     await expect(sessionUI.permissionPrompt).toBeHidden();
     expect((await toolCall).isError).toBe(true);
-    expect((await runtime.requestJSON<ToolApprovalGrantList>(grantsPath(workspace.id))).total).toBe(0);
+    expect((await runtime.requestJSON<ToolApprovalGrantList>(grantsPath(workspace.id))).total).toBe(
+      0
+    );
 
     // A session monitor accepts a remembered decision. The missing ID fails after approval.
     toolCall = client.callTool({
