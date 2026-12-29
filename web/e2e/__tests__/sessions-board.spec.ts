@@ -1364,8 +1364,9 @@ test("agent-reach E2E-003: the map shows two computers, their agents and a messa
 
   for (const theme of ["dark", "light"] as const) {
     await chooseTheme(appPage, runtime, theme);
-    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    // Each scope has its own desktop, so the scope changes before the window opens.
     await setGlobalScope(appPage, true);
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
     const frame = appWindow(appPage, "session");
     await frame.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
     for (const style of MAP_STYLES) {

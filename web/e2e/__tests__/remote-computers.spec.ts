@@ -612,8 +612,10 @@ test.describe("Map of two computers", () => {
   test.use({ scenario: "agent-reach", locale: "en-US" });
 
   async function openMap(page: Page) {
-    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+    // Each scope has its own desktop, so the scope changes before the window opens.
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await setGlobalScope(page, true);
+    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
     const session = appWindow(page, "session");
     await session.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
     const map = session.getByRole("region", { name: "Map of your computers" });

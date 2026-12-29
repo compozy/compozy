@@ -264,8 +264,9 @@ test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", 
     `/api/workspaces/${workspace.id}/sessions/${id}`
   );
   await serveExtremeMap(appPage, runtime, template);
-  await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+  // Each scope has its own desktop, so the scope changes before the window opens.
   await setGlobalScope(appPage, true);
+  await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
   const session = appWindow(appPage, "session");
   const mapButton = session
     .getByRole("group", { name: "View" })
