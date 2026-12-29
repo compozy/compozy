@@ -1,15 +1,11 @@
 import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 import { useEffect, useEffectEvent, useRef } from "react";
-import type { CompanionProposalItem } from "../components/always-on/companion/always-on-companion-types";
 
-export function useVisibleProposal(
-  item: CompanionProposalItem,
-  onSeen?: (item: CompanionProposalItem) => void
-) {
+export function useVisibleProposal(id: string, onSeen?: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   const live = useCurrentWindowLiveDataEnabled();
-  const enabled = Boolean(live && onSeen && item.state === "pending" && item.picksTracked);
-  const record = useEffectEvent(() => onSeen?.(item));
+  const enabled = Boolean(live && onSeen);
+  const record = useEffectEvent(() => onSeen?.());
   useEffect(() => {
     const node = ref.current;
     if (!enabled || !node || typeof IntersectionObserver === "undefined") return;
@@ -36,6 +32,6 @@ export function useVisibleProposal(
     document.addEventListener("visibilitychange", observe);
     observe();
     return stop;
-  }, [enabled, item.id]);
+  }, [enabled, id]);
   return ref;
 }

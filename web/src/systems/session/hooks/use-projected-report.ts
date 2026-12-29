@@ -31,10 +31,12 @@ export function useProjectedReport(published: SessionReportData) {
   const computerId = useCurrentComputerId();
   const instances = useAgentInstances(computerId);
   const instance = instances.find(candidate => candidate.id === published.instance_id);
-  const { data: projected } = useQuery({
+  const { data: projected, isLoading } = useQuery({
     ...agentInstanceProjectedReportsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance) && isProjected(published, locale),
     select: reports => reports.find(report => report.id === published.report_id) ?? null,
   });
-  return { data: withProjection(published, projected), instance, instances };
+  // Wait for the held flags before an actionable proposal can record an impression.
+  const projection = isLoading && published.kind === "proposal" ? { proposals: [] } : projected;
+  return { data: withProjection(published, projection), instance, instances };
 }

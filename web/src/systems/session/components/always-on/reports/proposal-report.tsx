@@ -9,12 +9,16 @@ import { useLocale } from "@compozy/i18n/react";
  */
 import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
+import { useRelativeTick } from "@compozy/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 import { isSingular } from "@/lib/plural";
 import {
   ReportToolCalls,
+  markAgentInstanceSeen,
+  proposalKindsOptions,
   checkInSourceRefTitle,
   proposalDispositionFailure,
   proposalPickFailure,
@@ -67,7 +71,13 @@ function proposalChoice(
   const auto =
     picks.some(pick => pick.index === index && pick.actor === "auto_accept") ||
     proposal.autoAcceptStatus === "picked";
-  const choice: ProposalChoice = { title: proposal.title, body: proposal.body };
+  const choice: ProposalChoice = {
+    title: proposal.title,
+    body: proposal.body,
+    proposalIndex: index,
+    fact: proposal.fact,
+    actionText: proposal.actionText,
+  };
   if (auto) {
     return { ...choice, autoAccepted: { action: proposal.action?.title ?? proposal.title } };
   }
@@ -266,9 +276,34 @@ export function ProposalReport({
   const failure = pickFailure ?? dispositionFailure;
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
-  const choices = proposals.map((proposal, index) =>
-    proposalChoice(proposal, index, picks, payload.dispositions, locale)
-  );
+  const now = useRelativeTick(data.report_id);
+  const client = useQueryClient();
+  const seen = useMutation({
+    mutationFn: ({ owner, index }: { owner: AgentInstancePayload; index: number }) =>
+      markAgentInstanceSeen(owner, computerId, [
+        { report_id: data.report_id, proposal_index: index },
+      ]),
+    retry: false,
+    onSuccess: (_, { owner }) =>
+      void client.invalidateQueries({
+        queryKey: proposalKindsOptions(owner, computerId).queryKey,
+      }),
+  });
+  const choices = proposals.flatMap<ProposalChoice>((proposal, index) => {
+    if (proposal.heldUntil && Date.parse(proposal.heldUntil) > now) return [];
+    const choice = proposalChoice(proposal, index, picks, payload.dispositions, locale);
+    if (!live || !instance || !picksTracked) return [choice];
+    return [
+      {
+        ...choice,
+        impression: {
+          id: [computerId, instance.id, data.report_id, index].join(":"),
+          record: () => seen.mutate({ owner: instance, index }),
+        },
+      },
+    ];
+  });
+  if (!chosen && choices.length === 0) return null;
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
   const callbacks = buildProposalActionCallbacks({
     live,
@@ -282,7 +317,7 @@ export function ProposalReport({
   return (
     <ShoulderTap
       agent={agent}
-      ask={ask(proposals.length, allDone, locale)}
+      ask={ask(choices.length, allDone, locale)}
       choices={choices}
       chosen={chosen}
       disposing={disposing}

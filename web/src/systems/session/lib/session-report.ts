@@ -13,6 +13,9 @@ import { type ThreadMessageLike } from "./session-report-picks";
 export { pickedProposal } from "./session-report-picks";
 
 export interface ReportProposal {
+  heldUntil?: string;
+  fact?: string;
+  actionText?: string;
   title: string;
   body: string;
   /** The declared action the check-in tagged it with. */
@@ -124,6 +127,9 @@ function proposalOf(item: unknown): ReportProposal[] {
     {
       title,
       body: text(raw.body) ?? "",
+      ...(text(raw.held_until) ? { heldUntil: text(raw.held_until) } : {}),
+      ...(text(raw.fact) ? { fact: text(raw.fact) } : {}),
+      ...(text(raw.action_text) ? { actionText: text(raw.action_text) } : {}),
       ...(action && id
         ? {
             action: {

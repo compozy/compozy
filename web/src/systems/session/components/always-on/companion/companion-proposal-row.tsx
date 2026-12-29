@@ -34,7 +34,12 @@ export function CompactProposalRow({
 }) {
   const locale = useLocale();
 
-  const visible = useVisibleProposal(item, readOnly ? undefined : onSeen);
+  const visible = useVisibleProposal(
+    item.id,
+    !readOnly && item.state === "pending" && item.picksTracked && onSeen
+      ? () => onSeen(item)
+      : undefined
+  );
   const [expanded, setExpanded] = useState(false);
   const tick = useRelativeTick(item.createdAt);
   const at = now ?? new Date(tick);
@@ -248,7 +253,7 @@ export function PendingProposals({
   const locale = useLocale();
   const [all, setAll] = useState(false);
   const groups = new Map<string, CompanionProposalItem[]>();
-  for (const item of all ? items : items.slice(0, 3)) {
+  for (const item of items) {
     const key = item.groupKey ? "group:" + item.groupKey : item.id;
     const group = groups.get(key);
     if (group) group.push(item);
@@ -256,30 +261,32 @@ export function PendingProposals({
   }
   return (
     <>
-      {Array.from(groups, ([key, group]) => (
-        <div
-          key={key}
-          data-testid={group[0]?.groupKey ? "companion-released-group" : undefined}
-          className={
-            group[0]?.groupKey
-              ? "divide-y divide-line-soft rounded-md bg-card shadow-card"
-              : undefined
-          }
-        >
-          {group.map(item => (
-            <CompactProposalRow
-              key={item.id}
-              item={item}
-              grouped={!!item.groupKey}
-              handlers={handlers}
-              onSeen={onSeen}
-              readOnly={readOnly}
-              now={now}
-            />
-          ))}
-        </div>
-      ))}
-      {items.length > 3 && !all ? (
+      {Array.from(groups)
+        .slice(0, all ? groups.size : 3)
+        .map(([key, group]) => (
+          <div
+            key={key}
+            data-testid={group[0]?.groupKey ? "companion-released-group" : undefined}
+            className={
+              group[0]?.groupKey
+                ? "divide-y divide-line-soft rounded-md bg-card shadow-card"
+                : undefined
+            }
+          >
+            {group.map(item => (
+              <CompactProposalRow
+                key={item.id}
+                item={item}
+                grouped={!!item.groupKey}
+                handlers={handlers}
+                onSeen={onSeen}
+                readOnly={readOnly}
+                now={now}
+              />
+            ))}
+          </div>
+        ))}
+      {groups.size > 3 && !all ? (
         <Button
           className="self-start"
           variant="link"

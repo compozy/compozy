@@ -1343,6 +1343,25 @@ describe("Needs you decisions [UT-024]", () => {
     );
   });
 
+  it("Should keep a released group together before limiting the list to three cards", () => {
+    const proposals = Array.from({ length: 7 }, (_, index) => ({
+      ...TRACKED_PROPOSAL,
+      index,
+      id: "grouped-" + index,
+      groupKey: index < 4 ? "released" : undefined,
+    }));
+    render(<CompanionNeedsYouSection {...requests()} proposals={proposals} />, {
+      wrapper: Wrapper,
+    });
+    const group = within(screen.getByTestId("companion-released-group"));
+    expect(group.getByTestId("companion-proposal-grouped-3")).toBeInTheDocument();
+    expect(screen.getByTestId("companion-proposal-grouped-4")).toBeInTheDocument();
+    expect(screen.getByTestId("companion-proposal-grouped-5")).toBeInTheDocument();
+    expect(screen.queryByTestId("companion-proposal-grouped-6")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByTestId("companion-proposal-grouped-6")).toBeInTheDocument();
+  });
+
   it("Should record only a visible proposal after the operator expands the list", () => {
     const props = requests();
     const observers = new Map<Element, (visible: boolean) => void>();
