@@ -91,14 +91,14 @@ func (p *AgentProcess) allocatePermissionRequestIDLocked(
 	}
 }
 
-func (p *AgentProcess) clearPendingPermission(requestID string) {
+func (p *AgentProcess) clearPendingPermission(pending *pendingPermission) {
 	p.pendingPermissionMu.Lock()
 	defer p.pendingPermissionMu.Unlock()
 
-	if p.pendingPermissions == nil {
-		return
+	// A provider can repeat its call ID while the first handler reports the transfer.
+	if p.pendingPermissions[pending.requestID] == pending {
+		delete(p.pendingPermissions, pending.requestID)
 	}
-	delete(p.pendingPermissions, strings.TrimSpace(requestID))
 }
 
 // CancelPendingPermissions releases interactive requests before the stop grace period.

@@ -1655,6 +1655,14 @@ func TestProviderPermissionTransfer(t *testing.T) {
 			if !<-changed || <-competing == nil {
 				t.Fatal("a second decision won")
 			}
+			repeated, _, err := p.registerPendingPermission("turn", req)
+			if err != nil || repeated != id {
+				t.Fatalf("repeated ID = %q, %v", repeated, err)
+			}
+			p.clearPendingPermission(pending)
+			if err := approve(); err != nil {
+				t.Fatalf("the old transfer removed the new request: %v", err)
+			}
 		}
 	})
 	t.Run("Should wait fifteen seconds for a viewer and keep a live wait when allow-once is absent", func(t *testing.T) {

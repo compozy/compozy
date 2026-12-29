@@ -211,7 +211,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 	if err != nil {
 		return acpsdk.RequestPermissionResponse{}, err
 	}
-	defer p.clearPendingPermission(requestID)
+	defer p.clearPendingPermission(pending)
 	announce := func() {
 		raw := buildPermissionEventRaw(requestID, decisionPending, request)
 		expiresAt := pending.expiresAt

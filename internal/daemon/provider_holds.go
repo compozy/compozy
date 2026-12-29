@@ -72,7 +72,7 @@ func (g *daemonActionGate) providerInstance(ctx context.Context, info *session.I
 func (g *daemonActionGate) prepareProviderHold(ctx context.Context, info *session.Info, p *providerRequest, denied bool, subject string) (bool, error) {
 	h := g.providerHolds.Load()
 	a := p.input
-	if h == nil || denied || a.Level == config.PermissionModeDenyAll || !a.HasAllowOnce ||
+	if h == nil || denied || a.Level == config.PermissionModeDenyAll || a.Level.Rank() < 0 || !a.HasAllowOnce ||
 		len(a.Input) == 0 || strings.TrimSpace(string(a.Input)) == "null" || tools.CannotDeferApproval(a.Input) {
 		return false, nil
 	}

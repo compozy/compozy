@@ -739,7 +739,7 @@ func TestResolvePermissionRejectsUnsupportedPersistentDecision(t *testing.T) {
 			t.Fatal(registerErr)
 		}
 		t.Cleanup(func() {
-			proc.clearPendingPermission(requestID)
+			proc.clearPendingPermission(pending)
 		})
 
 		err := proc.ResolvePermission(ApproveRequest{
@@ -1293,8 +1293,8 @@ func TestResolvePermissionByTurnIDConflictsWhenMultipleRequestsPending(t *testin
 		t.Fatal(registerErr)
 	}
 	t.Cleanup(func() {
-		proc.clearPendingPermission(first.requestID)
-		proc.clearPendingPermission(second.requestID)
+		proc.clearPendingPermission(first)
+		proc.clearPendingPermission(second)
 	})
 
 	err := proc.ResolvePermission(ApproveRequest{
