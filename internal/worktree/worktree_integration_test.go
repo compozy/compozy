@@ -31,6 +31,120 @@ import (
 func TestWorktreeLifecycleIntegration(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name      string
+		retry     bool
+		extra     string
+		edit      bool
+		noPointer bool
+	}{
+		{name: "Should clear an unregistered partial checkout after a timeout"},
+		{name: "Should clear a partial checkout from a failed row on retry", retry: true},
+		{name: "Should preserve ignored files during rollback", extra: ".env"},
+		{name: "Should preserve an edited tracked file on retry", retry: true, edit: true},
+		{name: "Should preserve an identical tree with no Git pointer", noPointer: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			const branch = "partial"
+			want := "initial\n"
+			if tc.edit {
+				want = "user edit\n"
+			}
+			leavePartial := func(path string) {
+				t.Helper()
+				root := f.workspace.Root
+				// Reproduce the state after Git stops between removing its admin entry and clearing the files.
+				f.git(root, "worktree", "add", "--no-checkout", path, branch)
+				admin := f.git(path, "rev-parse", "--absolute-git-dir")
+				writeCloneFixture(t, path, "README.md", want, 0o644)
+				if tc.extra != "" {
+					writeCloneFixture(t, path, tc.extra, "private\n", 0o600)
+				}
+				if err := os.RemoveAll(admin); err != nil {
+					t.Fatal(err)
+				}
+				if tc.noPointer {
+					if err := os.Remove(filepath.Join(path, ".git")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				_, stderr, err := f.runner.Run(t.Context(), root, "worktree", "remove", "--force", "--force", path)
+				if err == nil || !strings.Contains(string(stderr), "is not a working tree") {
+					t.Fatalf("Git removal stderr = %q, error = %v", stderr, err)
+				}
+			}
+
+			path, err := canonicalFuturePath(filepath.Join(f.worktreesRoot, branch))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rollbackErr error
+			if tc.retry {
+				root := f.workspace.Root
+				f.git(root, "branch", branch, "HEAD")
+				leavePartial(path)
+				commonDir, err := f.service.commonDir(t.Context(), root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				row := Worktree{
+					ID: "wt-old-partial", WorkspaceID: f.workspace.ID, Name: branch, Path: path, Branch: branch,
+					State: StateFailed, PendingPhase: PhaseCheckout, GitDir: commonDir,
+					CreatedBranch: true, CreatedHead: f.git(root, "rev-parse", "HEAD"),
+					CreateError: "checkout phase failed", CreateRollbackError: "not a working tree",
+				}
+				if err := f.store.Insert(t.Context(), row); err != nil {
+					t.Fatal(err)
+				}
+				rollbackErr = f.service.retryFailedCreateRollback(t.Context(), f.workspace, row)
+				recovered := f.item(row.ID)
+				if (recovered.CreateRollbackError == "") != (rollbackErr == nil) {
+					t.Fatalf("rollback error = %v, recorded error = %q", rollbackErr, recovered.CreateRollbackError)
+				}
+			} else {
+				f.service.runner = &cloneCommandRunner{
+					RealGitRunner: f.runner,
+					before: func(_ context.Context, _ string, args []string) error {
+						if slices.Equal(args, []string{"worktree", "add", path, branch}) {
+							leavePartial(path)
+							return context.DeadlineExceeded
+						}
+						return nil
+					},
+				}
+				_, rollbackErr = f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+					ProfileID: testWorktreeProfileID, Name: branch, Path: path,
+				})
+				if !errors.Is(rollbackErr, context.DeadlineExceeded) {
+					t.Fatalf("Create() error = %v, want checkout timeout", rollbackErr)
+				}
+			}
+			branches := f.git(f.workspace.Root, "branch", "--list", branch)
+			if tc.extra != "" || tc.edit || tc.noPointer {
+				if rollbackErr == nil || !strings.Contains(rollbackErr.Error(), path) ||
+					!strings.Contains(rollbackErr.Error(), "move it aside before retrying cleanup") {
+					t.Fatalf("rollback error = %v, want the path and a recovery step", rollbackErr)
+				}
+				assertFileContent(t, filepath.Join(path, "README.md"), want)
+				if tc.extra != "" {
+					assertFileContent(t, filepath.Join(path, tc.extra), "private\n")
+				}
+				if branches == "" {
+					t.Fatal("rollback deleted the branch of the retained checkout")
+				}
+				return
+			}
+			if tc.retry && rollbackErr != nil {
+				t.Fatal(rollbackErr)
+			}
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) || branches != "" {
+				t.Fatalf("partial checkout stat = %v, remaining branches = %q", err, branches)
+			}
+		})
+	}
+
 	t.Run("Should exclude unregistered local branches only when deriving a branch", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

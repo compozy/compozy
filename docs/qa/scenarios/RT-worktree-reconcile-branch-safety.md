@@ -174,3 +174,14 @@ branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. T
 5. Restart the daemon. Verify retry and discard preserve the file, branch and reservation.
 6. Repeat after Git releases the initialization lock. Verify the daemon keeps the pending reservation until the owner corrects the setting.
 7. Repeat with a clean directory named with one space. Verify recovery preserves the edit even when Git reports clean status.
+
+## Interrupted creation with missing Git registration
+
+1. Interrupt checkout after Git writes some files and removes its admin entry.
+2. Keep the original `.git` pointer and files that match the recorded commit.
+3. Confirm rollback removes the directory before it deletes the branch created for that checkout.
+4. Repeat with an older failed row. Confirm boot recovery clears the rollback error and retains the original cause.
+5. Repeat with an ignored file, an edited file, or a missing pointer.
+6. Confirm rollback preserves the files and branch. Check that the error gives the path and the recovery step.
+
+`TestWorktreeLifecycleIntegration` injects the interrupted state in a real Git repository.

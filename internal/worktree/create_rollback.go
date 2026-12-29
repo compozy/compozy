@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/procutil"
 )
 
 // logErrorKey names the structured log attribute carrying the primary cause.
@@ -109,7 +110,26 @@ func (s *Service) rollbackCheckout(ctx context.Context, root, commonDir string, 
 	if item.State == StatePending {
 		forces = 2
 	}
-	return s.removeCreatedCheckout(ctx, root, commonDir, item.Path, forces)
+	removeErr := s.removeCreatedCheckout(ctx, root, commonDir, item.Path, forces)
+	if removeErr == nil || item.PendingPhase != PhaseCheckout || errors.Is(removeErr, procutil.ErrCommandNotReaped) {
+		return removeErr
+	}
+	if _, err := os.Lstat(item.Path); err != nil {
+		return removeErr
+	}
+	entries, err := s.readWorktreeList(ctx, root, commonDir)
+	if err != nil {
+		return errors.Join(removeErr, err)
+	}
+	for _, entry := range entries {
+		if canonicalComparablePath(entry.Path) == item.Path || (item.CreatedBranch && entry.Branch == item.Branch) {
+			return removeErr
+		}
+	}
+	if err := s.removePartialCheckout(ctx, root, commonDir, item); err != nil {
+		return errors.Join(err, removeErr)
+	}
+	return nil
 }
 
 // removeCreatedCheckout runs `git worktree remove` with the given number of
