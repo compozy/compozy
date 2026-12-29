@@ -164,10 +164,10 @@ o comando exato ou a mudança de arquivo. Ele mostra até três opções. **Mais
 opções que o agente oferece. Quando um comando não pode ser desfeito, o cartão avisa. Um cartão de
 pergunta mostra a pergunta, as opções e um campo de texto quando o agente aceita texto livre.
 
-Em uma sessão aberta, o pedido ocupa o lugar do campo de mensagem até você responder. Quando há mais
+Em uma sessão aberta, um pedido que bloqueia o turno ocupa o lugar do campo de mensagem até você responder. Quando há mais
 pedidos na fila, o cartão mostra a posição, por exemplo **1/2**.
 
-Por padrão, um pedido de permissão expira depois de 5 minutos. Consulte
+Por padrão, um pedido de permissão em tempo real expira depois de 5 minutos. Consulte
 [Prazo de aprovação](/docs/sessions/permissions#approval-timeout). Em um grupo, toque em **Avançar** após cada resposta.
 Use **Voltar** para revisar as respostas. Marque todas as opções aplicáveis e toque em **Enviar resposta** uma vez.
 Se o computador precisar de uma atualização, o cartão orienta você a responder nele.
@@ -177,6 +177,24 @@ respondeu, por exemplo **Já respondida no computador**.
 
 Se o Compozy Cloud exigir uma versão mais recente do app, atualize o CompozyOS na App Store ou no Google Play.
 O aviso de atualização do celular menciona o app. Um aviso sobre um computador vale apenas para aquele computador.
+
+### Revise uma ação pendente
+
+O agente pode continuar outras tarefas enquanto espera pela sua decisão. Por padrão, a ação expira em 72 horas.
+O computador não executa uma ação que expirou.
+
+1. Abra **Precisa de você** e selecione o pedido.
+2. Confira o computador, o destinatário, o conteúdo e o motivo do pedido.
+3. Toque em **Aprovar** ou **Negar**. Se negar, você pode explicar o motivo ao agente.
+4. Confirme a decisão no celular. Consulte o resultado no cartão.
+
+Se o cartão mostrar **Editar**, altere os campos permitidos antes de aprovar.
+Confira o novo conteúdo e toque em **Aprovar esta versão**. Os comandos de terminal não permitem edição.
+
+Se o cartão perguntar **Isto foi enviado?**, consulte a pasta de mensagens enviadas do serviço.
+Compare o destinatário, o conteúdo e o horário. Selecione **Foi enviado** ou **Não foi enviado** somente após confirmar o resultado.
+A resposta registra o resultado sem reenviar a mensagem. Em caso de dúvida, deixe o pedido aberto.
+Consulte [Como investigar um envio](/docs/operations/troubleshooting).
 
 ## Aprove senhas
 
@@ -262,8 +280,20 @@ Se você responder nesse tempo, o celular fica em silêncio.
 
 Para um pedido do 1Password, o computador avisa o celular imediatamente, mesmo com a sessão aberta em uma janela.
 Só os celulares que podem aprovar senhas nesse computador recebem o alerta.
-Se o pedido continuar aberto por 30 minutos, o computador envia um único lembrete.
-Toque no alerta ou no lembrete para abrir o mesmo pedido. A notificação nunca contém a senha ou o código de uso único.
+Toque no alerta para abrir o pedido. A notificação nunca contém a senha ou o código de uso único.
+
+### Configure lembretes por computador
+
+Em **Configurações → Notificações**, localize um computador online.
+Ative **Lembrar-me** e ajuste o **Horário de silêncio**. Informe dois horários diferentes no formato de 24 horas e toque em **Salvar horário de silêncio**.
+Esses ajustes valem para todos os celulares desse computador.
+Se o computador estiver offline, espere a reconexão para alterar os horários.
+
+Por padrão, o computador lembra você após 15 minutos e 4 horas se o pedido continuar aberto.
+Das 22:00 às 08:00, os lembretes aguardam o fim do horário de silêncio. O primeiro alerta mantém o horário normal.
+Mesmo sem notificações, **Precisa de você** mostra os pedidos abertos.
+
+### Verifique a entrega de notificações
 
 As palavras do app em uma notificação seguem o idioma do app. O título da sessão e o texto do pedido
 continuam no idioma da sessão.
@@ -303,9 +333,8 @@ em **Configurações → Aparência**. A escolha continua no celular depois que 
   evento, da sessão, do projeto e do pedido. Eles não conseguem ler o texto criptografado.
 - **O celular pode fazer menos que um computador.** O celular lê sessões e as mudanças delas, envia
   prompts e imagens, interrompe turnos, inicia e gerencia sessões, responde a pedidos e aprova senhas
-  depois da configuração. Ele não abre
-  terminais, não abre outros arquivos, não muda as configurações do computador, não executa
-  ferramentas e não gerencia computadores nem dispositivos.
+  depois da configuração. Ele pode alterar os lembretes do computador. Ele não abre terminais
+  nem outros arquivos, não executa ferramentas diretamente e não gerencia computadores nem dispositivos.
 - **O bloqueio do app vem ativado.** Depois de 5 minutos em segundo plano, o app pede Face ID,
   digital ou o código do aparelho. Uma resposta a um pedido de permissão pede de novo quando a
   última verificação tem mais de 1 minuto.

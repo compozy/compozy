@@ -142,6 +142,39 @@ O CompozyOS entrega as próprias ferramentas a cada sessão por meio de um servi
 
 O provedor aplica a política de uso dele ao conteúdo da solicitação. O mesmo prompt recebe a mesma recusa, então não adianta tentar de novo. Mude a solicitação ou continue o trabalho com outro agente.
 
+## Diagnostique um agente sempre ativo
+
+Execute [compozy doctor](/docs/cli/doctor) no computador do agente. Use `--only` para examinar um problema.
+
+```sh
+compozy doctor -o json
+compozy doctor --only runtime.uncertain_operations
+```
+
+- `runtime.action_review` — Confira o provider e o modelo em `[roles.action_review]`. Sem revisor disponível, a decisão cabe a você.
+- `runtime.follow_up_sources` — Identifique a origem com falha. Compare o pedido original com `compozy agent instance follow-ups list assistant --workspace site`.
+- `runtime.memory_index` — Consulte a memória original antes de confiar em um índice desatualizado.
+- `runtime.uncertain_operations` — Verifique o resultado no serviço externo antes de repetir uma ação.
+
+### Confirme o resultado de um envio
+
+Se a conexão cair após o envio, o serviço pode ter recebido a mensagem. Consulte as operações do agente.
+
+```sh
+compozy agent instance operations assistant --workspace site --state uncertain
+```
+
+1. Confira a conta, o destinatário, o conteúdo e a hora na pasta de mensagens enviadas.
+2. Se o serviço confirmar o envio, substitua `op_123` pelo ID da operação e registre o resultado.
+
+```sh
+compozy agent instance operations resolve op_123 --sent
+```
+
+Use `--not-sent` no lugar de `--sent` somente se o serviço confirmar que o envio não ocorreu.
+Se ainda houver dúvida, mantenha a operação aberta. O comando registra o resultado sem repetir a ação.
+Você também pode responder pelo [celular](/docs/computers/phone-app).
+
 ## O daemon informa que já está em execução
 
 | Campo       | O que verificar                                                                                                                                  |

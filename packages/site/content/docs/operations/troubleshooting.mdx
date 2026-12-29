@@ -177,6 +177,39 @@ local model server. Start that program.
 The provider applies its usage policy to the content of the request. The same prompt gets the same
 refusal, so another attempt does not help. Change the request, or continue the work with another agent.
 
+## Diagnose an always-on agent
+
+Run [compozy doctor](/docs/cli/doctor) on the computer that runs the agent. Use `--only` to inspect one problem.
+
+```sh
+compozy doctor -o json
+compozy doctor --only runtime.uncertain_operations
+```
+
+- `runtime.action_review` — Check the provider and model in `[roles.action_review]`. If no reviewer is available, you make the decision.
+- `runtime.follow_up_sources` — Identify the failed source. Compare the original request with `compozy agent instance follow-ups list assistant --workspace site`.
+- `runtime.memory_index` — Read the original memory before you rely on a stale index.
+- `runtime.uncertain_operations` — Verify the result in the external service before you repeat an action.
+
+### Confirm the result of a delivery
+
+If the connection fails after a send, the service might have received the message. List the operations for the agent.
+
+```sh
+compozy agent instance operations assistant --workspace site --state uncertain
+```
+
+1. Check the account, recipient, content, and time in the Sent folder.
+2. If the service confirms delivery, replace `op_123` with the operation ID and record the result.
+
+```sh
+compozy agent instance operations resolve op_123 --sent
+```
+
+Use `--not-sent` instead of `--sent` only if the service confirms that it did not send the message.
+If you are unsure, leave the operation open. The command records the result without repeating the action.
+You can also answer on your [phone](/docs/computers/phone-app).
+
 ## Daemon reports "already running"
 
 | Field      | What to check                                                                                                                                    |

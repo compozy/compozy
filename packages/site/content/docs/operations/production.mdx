@@ -172,6 +172,44 @@ Alert on:
 | Database size   | `global_db_size_bytes` or `session_db_size_bytes` grows faster than planned. |
 | Logs            | Repeated startup, socket, database, or ACP spawn errors.                     |
 
+### Limit monthly spending
+
+Set the profile limits in [config.toml](/docs/configuration/config-toml).
+This example sets a limit of 100 USD in estimated cost and no token limit for the profile.
+
+```toml
+[agents.always_on]
+monthly_usd_limit = 100
+monthly_token_limit = 0
+```
+
+For the `assistant` agent in the `site` workspace, set both monthly limits and inspect usage.
+
+```sh
+compozy agent instance budget assistant --workspace site --monthly-usd 20 --monthly-tokens 1000000
+compozy agent instance show assistant --workspace site --json
+```
+
+Each monthly update replaces both agent limits. Omit a monthly limit or set it to zero to remove it.
+Set daily limits in a separate command. Use `off` to remove a daily limit.
+
+The computer totals usage for each calendar month in local time. A warning appears once at 80% of a limit.
+At 100%, new autonomous turns wait. Active turns finish and can exceed the limit.
+You can still start turns. Reviews for those turns continue, and their cost counts.
+If a price is missing, the USD amount shows the known minimum. Use a token limit to cover those models.
+
+The pause persists after a restart. To permit additional spending this month, resume one agent or release the profile limit.
+
+```sh
+compozy agent instance resume assistant --workspace site
+```
+
+To release the limit for the entire profile, use this command.
+
+```sh
+compozy agent instance budget resume --all-agents
+```
+
 ## 6. Back up state
 
 [Back up the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home) on a schedule, while the

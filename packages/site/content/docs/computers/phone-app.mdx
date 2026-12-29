@@ -159,10 +159,10 @@ command or file change. It shows up to three choices. **More choices** opens the
 the agent offers. When a command cannot be undone, the card says so. A question card shows the
 question, its choices, and a text field when the agent accepts free text.
 
-In an open session, the request takes the place of the message field until you answer it. When more
+In an open session, a request that blocks the turn takes the place of the message field until you answer it. When more
 requests wait, the card shows its position, for example **1/2**.
 
-A permission request expires after 5 minutes by default. See
+A live permission request expires after 5 minutes by default. See
 [Approval timeout](/docs/sessions/permissions#approval-timeout). For several questions, select **Next** after each answer.
 Use **Back** to revise an answer. Select all applicable checkboxes, then tap **Send answer** once.
 If the computer needs an update, the card directs you to answer there.
@@ -172,6 +172,24 @@ for example **Already answered on the computer**.
 
 If Compozy Cloud requires a newer phone app, update CompozyOS in the App Store or Google Play.
 The update notice names the phone app. A computer update message applies only to that computer.
+
+### Review a pending action
+
+The agent can continue other work while it waits for your decision. By default, the action expires after 72 hours.
+The computer does not execute an expired action.
+
+1. Open **Needs you** and select the request.
+2. Check the computer, recipient, content, and reason for the request.
+3. Tap **Approve** or **Deny**. If you deny the request, you can tell the agent why.
+4. Confirm the decision on your phone. Read the result on the card.
+
+If the card shows **Edit**, change the permitted fields before you approve.
+Check the new content and tap **Approve this version**. You cannot edit terminal commands.
+
+If the card asks **Was this sent?**, check the Sent folder in the mail service.
+Compare the recipient, content, and time. Select **It was sent** or **It was not sent** only after you confirm the result.
+The answer records the result without sending the message again. If you are unsure, leave the request open.
+See [How to investigate a delivery](/docs/operations/troubleshooting).
 
 ## Approve passwords
 
@@ -257,8 +275,20 @@ If you answer in that time, your phone stays silent.
 
 For a 1Password request, the computer alerts your phone immediately, even if a window shows the session.
 Only phones that can approve passwords on that computer receive the alert.
-If the request stays open for 30 minutes, the computer sends one reminder.
-Tap either notification to open the same request. The notification never contains a password or a one-time code.
+Tap the alert to open the request. The notification never contains a password or a one-time code.
+
+### Configure reminders for each computer
+
+In **Settings → Notifications**, find an online computer.
+Enable **Remind me** and adjust **Quiet hours**. After you enter two different times in 24-hour format, tap **Save quiet hours**.
+These settings apply to all phones for that computer.
+If the computer is offline, wait for it to reconnect before you change the times.
+
+By default, the computer reminds you after 15 minutes and 4 hours if the request stays open.
+From 22:00 to 08:00, reminders wait until quiet hours end. The first alert keeps its usual schedule.
+Even with notifications off, **Needs you** shows open requests.
+
+### Check notification delivery
 
 The words of the app in a notification follow the language of the app. The session title and the text
 of the request stay in the language of the session.
@@ -298,8 +328,8 @@ in **Settings → Appearance**. The choice stays on the phone after you sign out
   project, and request. They cannot read the encrypted text.
 - **A phone can do less than a computer.** A phone can read sessions and their changes, send prompts
   and images, stop turns, start and manage sessions, answer requests, and approve passwords after its
-  setup. It cannot open a terminal,
-  open other files, change the settings of the computer, run tools, or manage computers and devices.
+  setup. It can change reminder settings for the computer. It cannot open a terminal,
+  open other files, run tools directly, or manage computers and devices.
 - **App lock is on by default.** After 5 minutes in the background, the app asks for Face ID, a
   fingerprint, or the device passcode. An answer to a permission request asks again when the last
   check is older than 1 minute.
