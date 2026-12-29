@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+// SessionStatusGetParams identifies an existing session.
+type SessionStatusGetParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+}
+
 // SessionStatusResponse returns compact session status plus wake eligibility.
 type SessionStatusResponse struct {
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
@@ -224,10 +230,4 @@ type SignalSourceState struct {
 	State string         `json:"state"`
 	Ref   string         `json:"ref,omitempty"`
 	Error string         `json:"error,omitempty"`
-}
-
-// SkillActivationPayload reports whether a skill can activate and why it cannot.
-type SkillActivationPayload struct {
-	Active  bool                           `json:"active"`
-	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
 }

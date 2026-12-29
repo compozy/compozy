@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// QuietWarning records one quiet episode and its optional inactivity-stop deadline.
+type QuietWarning struct {
+	QuietSince time.Time  `json:"quiet_since"`
+	WarnedAt   time.Time  `json:"warned_at"`
+	StopAt     *time.Time `json:"stop_at"`
+}
+
 // ReasonCode is a deterministic machine-readable reason.
 type ReasonCode string
 
@@ -136,10 +143,4 @@ type ResourcesListParams struct {
 	Kind  ResourceKind   `json:"kind,omitempty"`
 	Scope *ResourceScope `json:"scope,omitempty"`
 	Limit int            `json:"limit,omitempty"`
-}
-
-// ResourcesSnapshotParams replaces one extension source snapshot.
-type ResourcesSnapshotParams struct {
-	SourceVersion int64                    `json:"source_version"`
-	Records       []ResourceSnapshotRecord `json:"records"`
 }

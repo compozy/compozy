@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ResourcesSnapshotParams replaces one extension source snapshot.
+type ResourcesSnapshotParams struct {
+	SourceVersion int64                    `json:"source_version"`
+	Records       []ResourceSnapshotRecord `json:"records"`
+}
+
 // ResultTrust classifies how a model must treat a tool result independently of its content.
 type ResultTrust string
 
@@ -188,15 +194,4 @@ type SessionActivityHealth struct {
 type SessionAnnotationFilter struct {
 	Namespace string `json:"namespace"`
 	Key       string `json:"key,omitempty"`
-}
-
-// SessionAnnotationPayload exposes the extension owner and group membership of a session.
-type SessionAnnotationPayload struct {
-	Namespace string `json:"namespace"`
-	Key       string `json:"key"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Fold      bool   `json:"fold"`
-	Outcome   string `json:"outcome,omitempty"`
-	Left      int    `json:"left,omitempty"`
 }

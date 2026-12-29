@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// HeartbeatPromptContributionPayload is the bounded synthetic-wake prompt contribution.
+type HeartbeatPromptContributionPayload struct {
+	Active           bool                               `json:"active"`
+	Digest           string                             `json:"digest,omitempty"`
+	ConfigDigest     string                             `json:"config_digest,omitempty"`
+	SourcePath       string                             `json:"source_path,omitempty"`
+	Summary          string                             `json:"summary,omitempty"`
+	GuidanceMarkdown string                             `json:"guidance_markdown,omitempty"`
+	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
+	Truncated        bool                               `json:"truncated"`
+	MaxBytes         int64                              `json:"max_bytes"`
+	MaxBodyBytes     int64                              `json:"max_body_bytes"`
+	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	Context          HeartbeatContextProjectionPayload  `json:"context"`
+}
+
 // HeartbeatPutRequest creates or replaces HEARTBEAT.md through the managed authoring service.
 type HeartbeatPutRequest struct {
 	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
@@ -220,6 +236,3 @@ type HookDecl struct {
 	Source       HookSource        `json:"source"`
 	Required     bool              `json:"required,omitempty"`
 }
-
-// HookEventFamily groups hook events into the documented taxonomy families.
-type HookEventFamily string

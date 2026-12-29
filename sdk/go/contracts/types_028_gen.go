@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
+type SubagentObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 type SubagentPullRequestPayload struct {
 	URL    string `json:"url"`
 	Number int    `json:"number"`
@@ -303,10 +308,4 @@ type TerminalCommandStartedPayload struct {
 	Command     string    `json:"command"`
 	Cwd         string    `json:"cwd"`
 	DetectedBy  string    `json:"detected_by"`
-}
-
-type TerminalExit struct {
-	Cause  string  `json:"cause"`
-	Code   *int    `json:"code,omitempty"`
-	Signal *string `json:"signal,omitempty"`
 }

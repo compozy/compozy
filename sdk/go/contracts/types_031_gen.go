@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// ViewCollection updates one block at the base revision. Range bounds are inclusive sequence numbers.
+type ViewCollection struct {
+	From     string            `json:"from"`
+	Block    string            `json:"block"`
+	Op       ViewCollectionOp  `json:"op"`
+	Items    []json.RawMessage `json:"items"`
+	FirstSeq *int64            `json:"first_seq,omitempty"`
+	LastSeq  *int64            `json:"last_seq,omitempty"`
+}
+
 type ViewCollectionOp string
 
 // ViewEvent is the extension-facing view/event request.
@@ -233,6 +243,3 @@ type WorkSignal struct {
 	Since          time.Time      `json:"since"`
 	Ref            string         `json:"ref,omitempty"`
 }
-
-// WorkSignalKind names the authoritative sources allowed to defer inactivity stops.
-type WorkSignalKind string

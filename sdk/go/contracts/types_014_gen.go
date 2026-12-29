@@ -4,6 +4,38 @@ package contracts
 
 import "time"
 
+// Job is the canonical scheduled automation definition used by runtime and storage layers.
+type Job struct {
+	AuthoredBy          string             `json:"authored_by,omitempty"`
+	AuthorLevel         string             `json:"author_level,omitempty"`
+	Warning             string             `json:"warning,omitempty"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	GrantCeiling        string             `json:"grant_ceiling"`
+	ID                  string             `json:"id"`
+	ProfileID           string             `json:"profile_id"`
+	Scope               Scope              `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt"`
+	Schedule            *ScheduleSpec      `json:"schedule,omitempty"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	RetiredTarget       bool               `json:"retired_target,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             bool               `json:"enabled"`
+	Retry               RetryConfig        `json:"retry"`
+	FireLimit           FireLimitConfig    `json:"fire_limit"`
+	FailureLimit        int                `json:"failure_limit,omitempty"`
+	Source              JobSource          `json:"source"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+}
+
 // JobSource identifies where a job or trigger definition originated.
 type JobSource string
 
@@ -293,12 +325,4 @@ type LoopExecutionParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	RunID       string `json:"run_id"`
 	ExecutionID string `json:"execution_id"`
-}
-
-// LoopExecutionPreClaimPatch denies or monotonically narrows Loop execution claim criteria.
-type LoopExecutionPreClaimPatch struct {
-	Deny                    bool     `json:"deny,omitempty"`
-	DenyReason              string   `json:"deny_reason,omitempty"`
-	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
-	PriorityMin             *int     `json:"priority_min,omitzero"`
 }

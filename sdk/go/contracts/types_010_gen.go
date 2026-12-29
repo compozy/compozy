@@ -18,6 +18,13 @@ type ExtensionSessionTurn struct {
 	State string `json:"state"`
 }
 
+// ExtensionToolApproval declares optional held-action fields for one extension tool.
+type ExtensionToolApproval struct {
+	Editable       []EditableField `json:"editable,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+	Payment        bool            `json:"payment,omitempty"`
+}
+
 // ExtensionToolCallRequest is the extension host call request.
 type ExtensionToolCallRequest struct {
 	ToolID           ToolID                       `json:"tool_id"`
@@ -37,22 +44,23 @@ type ExtensionToolCallResponse struct {
 
 // ExtensionToolRuntimeDescriptor is the runtime reconciliation proof for an extension tool.
 type ExtensionToolRuntimeDescriptor struct {
-	Profile             string                `json:"profile,omitempty"`
-	ID                  ToolID                `json:"id"`
-	Handler             string                `json:"handler"`
-	Description         string                `json:"description,omitempty"`
-	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
-	Preview             string                `json:"preview,omitempty"`
-	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
-	ResultComponent     string                `json:"result_component,omitempty"`
-	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
-	InputSchemaDigest   string                `json:"input_schema_digest"`
-	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
-	ReadOnly            bool                  `json:"read_only"`
-	Risk                RiskClass             `json:"risk"`
-	RequiresInteraction bool                  `json:"requires_interaction"`
-	Capabilities        []string              `json:"capabilities,omitempty"`
-	Command             *ExtensionCommandSpec `json:"command,omitempty"`
+	Approval            *ExtensionToolApproval `json:"approval,omitempty"`
+	Profile             string                 `json:"profile,omitempty"`
+	ID                  ToolID                 `json:"id"`
+	Handler             string                 `json:"handler"`
+	Description         string                 `json:"description,omitempty"`
+	FriendlyVerb        string                 `json:"friendly_verb,omitempty"`
+	Preview             string                 `json:"preview,omitempty"`
+	InputSchema         json.RawMessage        `json:"input_schema,omitempty"`
+	ResultComponent     string                 `json:"result_component,omitempty"`
+	OutputSchema        json.RawMessage        `json:"output_schema,omitempty"`
+	InputSchemaDigest   string                 `json:"input_schema_digest"`
+	OutputSchemaDigest  string                 `json:"output_schema_digest,omitempty"`
+	ReadOnly            bool                   `json:"read_only"`
+	Risk                RiskClass              `json:"risk"`
+	RequiresInteraction bool                   `json:"requires_interaction"`
+	Capabilities        []string               `json:"capabilities,omitempty"`
+	Command             *ExtensionCommandSpec  `json:"command,omitempty"`
 }
 
 // ExtensionToolWorkspaceScope is daemon-authenticated invocation context, separate from tool input.
@@ -199,13 +207,4 @@ type ForgeReview struct {
 	State       string     `json:"state"`
 	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
 	Commit      string     `json:"commit,omitempty"`
-}
-
-/*
-ForgeReviewThread is one unresolved review thread. Commit is the commit the thread was opened on, which
-stays fixed when the head moves; empty means the provider cannot tell.
-*/
-type ForgeReviewThread struct {
-	ID     string `json:"id"`
-	Commit string `json:"commit,omitempty"`
 }

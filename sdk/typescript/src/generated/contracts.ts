@@ -2212,6 +2212,18 @@ export interface DescribeSubprocess {
   env?: Record<string, string>;
 }
 
+export interface EditableField {
+  path: string;
+  label: string;
+  kind: string;
+}
+
+export interface ExtensionToolApproval {
+  editable?: EditableField[];
+  idempotency_key?: string;
+  payment?: boolean;
+}
+
 export type ToolID = string;
 
 export type RiskClass = string;
@@ -2224,6 +2236,7 @@ export interface ExtensionCommandSpec {
 }
 
 export interface ExtensionToolRuntimeDescriptor {
+  approval?: ExtensionToolApproval;
   profile?: string;
   id: ToolID;
   handler: string;
@@ -7095,12 +7108,6 @@ export interface SourceRef {
 }
 
 export type Visibility = string;
-
-export interface EditableField {
-  path: string;
-  label: string;
-  kind: string;
-}
 
 export type ToolsetID = string;
 

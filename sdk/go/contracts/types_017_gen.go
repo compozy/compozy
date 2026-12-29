@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// ModelSourceTransportBinding maps a logical model configuration to a provider transport identifier.
+type ModelSourceTransportBinding struct {
+	TransportModelID string                       `json:"transport_model_id"`
+	Label            string                       `json:"label,omitempty"`
+	ReasoningEffort  *Effort                      `json:"reasoning_effort,omitempty"`
+	Fast             *bool                        `json:"fast,omitempty"`
+	Thinking         *bool                        `json:"thinking,omitempty"`
+	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
+}
+
 // ModelsListParams filters daemon-owned model catalog projections.
 type ModelsListParams struct {
 	ProviderID   string `json:"provider_id,omitempty"`
@@ -293,13 +303,4 @@ type PanelEdge struct {
 	Since    string  `json:"since,omitempty"`
 	Ref      string  `json:"ref,omitempty"`
 	Part     string  `json:"part,omitempty"`
-}
-
-type PanelField struct {
-	ID       string          `json:"id"`
-	Type     string          `json:"type"`
-	Label    string          `json:"label"`
-	Required bool            `json:"required,omitzero"`
-	Options  []string        `json:"options,omitempty"`
-	Default  json.RawMessage `json:"default,omitempty"`
 }

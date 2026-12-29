@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ToolsErrorCode is the stable public tool error code.
+type ToolsErrorCode string
+
 // ToolsetID is the canonical public toolset identity.
 type ToolsetID string
 
@@ -299,14 +302,4 @@ type ViewCloseRequest struct {
 	ViewSession string      `json:"view_session"`
 	ProfileLens ProfileLens `json:"profile_lens"`
 	Reason      string      `json:"reason,omitempty"`
-}
-
-// ViewCollection updates one block at the base revision. Range bounds are inclusive sequence numbers.
-type ViewCollection struct {
-	From     string            `json:"from"`
-	Block    string            `json:"block"`
-	Op       ViewCollectionOp  `json:"op"`
-	Items    []json.RawMessage `json:"items"`
-	FirstSeq *int64            `json:"first_seq,omitempty"`
-	LastSeq  *int64            `json:"last_seq,omitempty"`
 }

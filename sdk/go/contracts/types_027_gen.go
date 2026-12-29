@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+// SkillActivationPayload reports whether a skill can activate and why it cannot.
+type SkillActivationPayload struct {
+	Active  bool                           `json:"active"`
+	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
+}
+
 // SkillActivationReasonCode identifies a machine-stable reason a skill cannot activate.
 type SkillActivationReasonCode string
 
@@ -318,9 +324,4 @@ type StuckLoopExecution struct {
 	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
 	SessionID   string              `json:"session_id,omitempty"`
 	AgeMillis   int64               `json:"age_ms"`
-}
-
-// SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
-type SubagentObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

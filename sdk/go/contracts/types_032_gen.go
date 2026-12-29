@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// WorkSignalKind names the authoritative sources allowed to defer inactivity stops.
+type WorkSignalKind string
+
 type WorkspaceID string
 
 type WorktreeContext struct {

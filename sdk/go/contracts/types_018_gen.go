@@ -4,6 +4,15 @@ package contracts
 
 import "encoding/json"
 
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
 type PanelFileEdit struct {
 	ColumnID string     `json:"column_id"`
 	Lines    PanelRange `json:"lines"`
@@ -244,13 +253,4 @@ type PanelRow struct {
 	Handled        bool             `json:"handled,omitzero"`
 	Code           string           `json:"code,omitempty"`
 	Part           string           `json:"part,omitempty"`
-}
-
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
-	ID        string     `json:"id,omitempty"`
-	Kind      string     `json:"kind,omitempty"`
 }

@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// HookEventFamily groups hook events into the documented taxonomy families.
+type HookEventFamily string
+
 // HookExecutorKind identifies the execution boundary for a hook.
 type HookExecutorKind string
 
@@ -221,35 +224,3 @@ const (
 	IssueSeverityWarn    IssueSeverity = "warn"
 	IssueSeverityInfo    IssueSeverity = "info"
 )
-
-// Job is the canonical scheduled automation definition used by runtime and storage layers.
-type Job struct {
-	AuthoredBy          string             `json:"authored_by,omitempty"`
-	AuthorLevel         string             `json:"author_level,omitempty"`
-	Warning             string             `json:"warning,omitempty"`
-	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
-	DeliveryMode        string             `json:"delivery_mode,omitempty"`
-	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
-	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
-	GrantCeiling        string             `json:"grant_ceiling"`
-	ID                  string             `json:"id"`
-	ProfileID           string             `json:"profile_id"`
-	Scope               Scope              `json:"scope"`
-	Name                string             `json:"name"`
-	TargetKind          TargetKind         `json:"target_kind"`
-	AgentName           string             `json:"agent_name"`
-	WorkspaceID         string             `json:"workspace_id,omitempty"`
-	Prompt              string             `json:"prompt"`
-	Schedule            *ScheduleSpec      `json:"schedule,omitempty"`
-	Task                *JobTaskConfig     `json:"task,omitempty"`
-	RetiredTarget       bool               `json:"retired_target,omitempty"`
-	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
-	Enabled             bool               `json:"enabled"`
-	Retry               RetryConfig        `json:"retry"`
-	FireLimit           FireLimitConfig    `json:"fire_limit"`
-	FailureLimit        int                `json:"failure_limit,omitempty"`
-	Source              JobSource          `json:"source"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
-}

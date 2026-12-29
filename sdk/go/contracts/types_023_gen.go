@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+// SessionAnnotationPayload exposes the extension owner and group membership of a session.
+type SessionAnnotationPayload struct {
+	Namespace string `json:"namespace"`
+	Key       string `json:"key"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Fold      bool   `json:"fold"`
+	Outcome   string `json:"outcome,omitempty"`
+	Left      int    `json:"left,omitempty"`
+}
+
 type SessionAnnotationPending struct {
 	Credentials int `json:"credentials,omitempty"`
 	Questions   int `json:"questions"`
@@ -245,6 +256,3 @@ type SessionHealthPayload struct {
 type SessionHealthResponse struct {
 	Health SessionHealthPayload `json:"health"`
 }
-
-// SessionHealthState describes daemon-owned runtime state for wake eligibility.
-type SessionHealthState string

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type TerminalExit struct {
+	Cause  string  `json:"cause"`
+	Code   *int    `json:"code,omitempty"`
+	Signal *string `json:"signal,omitempty"`
+}
+
 type TerminalInputProvidedPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -353,6 +359,3 @@ type ToolResultPatch struct {
 	ToolResult json.RawMessage `json:"tool_result,omitempty"`
 	Error      *string         `json:"error,omitempty"`
 }
-
-// ToolsErrorCode is the stable public tool error code.
-type ToolsErrorCode string
