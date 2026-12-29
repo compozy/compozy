@@ -25,10 +25,23 @@ func newActionReviewer(state *bootState) *actionReviewer {
 	return r
 }
 
-func (r *actionReviewer) Ready(sessionID string) bool {
-	return r != nil && r.state != nil && r.state.backgroundModel != nil &&
-		r.state.currentConfig().Roles.ActionReview.Enabled &&
-		r.model.Ready(sessionID)
+// Doctor resolves the same route without a model call or a budget charge.
+// A disabled role needs no reviewer. An enabled provider can choose its own model.
+func reviewerAvailable(ctx context.Context, prepare backgroundmodel.Prepare, req backgroundmodel.Request) bool {
+	call, err := prepare(ctx, req)
+	return errors.Is(err, backgroundmodel.ErrDisabled) || err == nil && call.Choice.Provider != ""
+}
+
+func (r *actionReviewer) Ready(ctx context.Context, info *session.Info) bool {
+	if r == nil || r.state == nil || r.state.backgroundModel == nil || !r.model.Ready(info.ID) {
+		return false
+	}
+	definitions := instanceDefinitions{workspaces: r.state.workspaceResolver, profiles: r.state.profiles}
+	if definitions.workspaces == nil || info.WorkspaceID != "" && r.state.profiles == nil {
+		return false
+	}
+	workspace, err := definitions.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID)
+	return err == nil && workspace.Config.Roles.ActionReview.Enabled
 }
 
 func (r *actionReviewer) run(
@@ -44,12 +57,17 @@ func (r *actionReviewer) run(
 		Role: backgroundmodel.RoleActionReview, InstanceID: req.InstanceID, SessionID: req.SessionID,
 		Prompt: prompt, Schema: schema, Timeout: actiongate.ReviewTimeout, OperatorTurn: req.OperatorTurn,
 	})
-	return response.JSON, response.Choice.Model, err
+	model := response.Choice.Model
+	if err == nil && model == "" && response.Choice.Provider != "" {
+		// This label is receipt provenance only. Never send it to a provider or price it.
+		model = response.Choice.Provider + ":default"
+	}
+	return response.JSON, model, err
 }
 
 func (r *actionReviewer) Review(ctx context.Context, req actiongate.ReviewRequest) (actiongate.ReviewResult, error) {
 	sessions, ok := r.state.sessions.(*session.Manager)
-	if !ok || !r.Ready(req.SessionID) {
+	if !ok || r.state.backgroundModel == nil || !r.model.Ready(req.SessionID) {
 		return actiongate.ReviewResult{
 			Decision:    actiongate.ReviewAsk,
 			Risk:        "high",

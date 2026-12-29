@@ -1,6 +1,7 @@
 package backgroundmodel
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -61,4 +62,64 @@ func TestSelect(t *testing.T) {
 			t.Fatalf("Select() error = %v", err)
 		}
 	})
+}
+
+type accountCatalog struct{ calls int }
+
+func (a *accountCatalog) ListModels(context.Context, modelcatalog.ListOptions) ([]modelcatalog.Model, error) {
+	a.calls++
+	return nil, nil
+}
+
+func TestCatalogAccountIsolation(t *testing.T) {
+	t.Parallel()
+	env := config.SessionEnv{"ACCOUNT": {Ref: "env:ACCOUNT"}}
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"codex": {SessionEnv: env}}}
+	provider, err := cfg.ResolveProvider("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := &accountCatalog{}
+	agent := config.ResolvedAgent{Provider: "codex", Command: provider.Command, SessionEnv: provider.SessionEnv}
+	ListForAgent(t.Context(), catalog, cfg, agent, "p", "ws")
+	agent.SessionEnv = config.SessionEnv{"ACCOUNT": {Ref: "env:ANOTHER"}}
+	ListForAgent(t.Context(), catalog, cfg, agent, "p", "ws")
+	if catalog.calls != 0 {
+		t.Fatal("catalog lookup used an account with unverified session credentials")
+	}
+}
+
+func TestCodexEconomy(t *testing.T) {
+	t.Parallel()
+	models := []modelcatalog.Model{
+		{ProviderID: "codex", ModelID: "gpt-5.6-sol", CostInputPerMillion: new(5.0)},
+		{
+			ProviderID:          "codex",
+			ModelID:             "gpt-5.6-terra",
+			CostInputPerMillion: new(2.5),
+			Available:           new(true),
+			AvailabilityState:   modelcatalog.AvailabilityStateAvailableLive,
+		},
+		{
+			ProviderID:          "codex",
+			ModelID:             "gpt-5.6-luna",
+			CostInputPerMillion: new(1.0),
+			Available:           new(true),
+			AvailabilityState:   modelcatalog.AvailabilityStateAvailableLive,
+		},
+	}
+	for _, want := range []string{"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"} {
+		choice, err := Select(
+			Selection{
+				Role:     config.RoleConfig{Enabled: true},
+				Provider: "codex",
+				Model:    models[0].ModelID,
+				Catalog:  models,
+			},
+		)
+		if err != nil || choice.Model != want || choice.Economy != (want != "gpt-5.6-sol") {
+			t.Fatalf("got %+v, %v, want %s", choice, err, want)
+		}
+		models = models[:len(models)-1]
+	}
 }

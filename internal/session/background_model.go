@@ -80,7 +80,11 @@ func (m *Manager) RunBackgroundModel(
 	if err != nil {
 		return nil, terminal, err
 	}
-	return collectBackgroundOutput(ctx, events, turn)
+	raw, terminal, err = collectBackgroundOutput(ctx, events, turn)
+	if agent.Model == "" {
+		agent.Model = currentACPModel(proc.CapsSnapshot().ConfigOptions)
+	}
+	return raw, terminal, err
 }
 
 func (m *Manager) backgroundStartOpts(

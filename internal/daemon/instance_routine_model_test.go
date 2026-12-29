@@ -1,7 +1,9 @@
 package daemon
 
 import (
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
@@ -37,5 +39,25 @@ func TestRoutineModelProjection(t *testing.T) {
 	s.TriageModel = "custom"
 	if got := describeRoutineModel(s, main); got.Model != "custom" || got.SavingPercent != nil {
 		t.Fatalf("no price: %+v", got)
+	}
+}
+
+func TestRoutineSuggestionCooldown(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	failure := errors.New("provider offline")
+	done, retry := [2]string{"profile-a", "workspace"}, [2]string{"profile-b", "workspace"}
+	cooldowns := routineCooldowns{done: routineNextAttempt(now, nil), retry: routineNextAttempt(now, failure)}
+	next := cooldowns.next(now, failure)
+	if !next.Equal(now.Add(time.Hour)) {
+		t.Fatalf("first retry = %v", next)
+	}
+	cooldowns.expire(next)
+	if len(cooldowns) != 1 || !cooldowns[done].Equal(now.Add(24*time.Hour)) {
+		t.Fatalf("unexpected retries across profiles: %v", cooldowns)
+	}
+	cooldowns[retry] = routineNextAttempt(next, nil)
+	if got := cooldowns.next(next, nil); !got.Equal(now.Add(24 * time.Hour)) {
+		t.Fatalf("retry delayed a successful workspace until %v", got)
 	}
 }

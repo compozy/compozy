@@ -20,7 +20,7 @@ const actionDecidedByPerson = "person"
 
 type boundReviewer interface {
 	actiongate.Reviewer
-	Ready(string) bool
+	Ready(context.Context, *session.Info) bool
 	Prepare(context.Context, actiongate.ReviewRequest) (actiongate.ReviewRequest, error)
 }
 
@@ -260,7 +260,7 @@ func (g *daemonActionGate) reviewAndRecord(
 		if errors.Is(err, session.ErrActiveTurnMismatch) {
 			return actionResult{}, err
 		}
-		a.facts.ReviewerReady = err == nil && g.reviewer.Ready(info.ID)
+		a.facts.ReviewerReady = err == nil && g.reviewer.Ready(reviewCtx, info)
 		if err == nil && a.facts.Suspicious {
 			a.applyOwnerWords(class.Target, prepared)
 		}

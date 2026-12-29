@@ -37,23 +37,19 @@ func backgroundModelPreparation(
 		if err != nil {
 			return backgroundmodel.Invocation{}, err
 		}
-		def, err := definitions.agents.ResolveAgent(instance.AgentName, &workspace)
-		if err != nil {
-			return backgroundmodel.Invocation{}, err
-		}
 		cfg := &workspace.Config
-		base, err := cfg.ResolveSessionAgent(def, "")
-		if route.Provider != "" {
-			base, err = route, nil
-		}
-		if err != nil {
-			return backgroundmodel.Invocation{}, err
-		}
 		role, spawn := cfg.Roles.Background, session.SpawnRoleBackground
 		if req.Role == backgroundmodel.RoleActionReview {
 			role, spawn = cfg.Roles.ActionReview, session.SpawnRoleActionReview
 		}
-		choice, err := selectBackgroundModel(ctx, state, cfg, role, base, &instance)
+		if !role.Enabled {
+			return backgroundmodel.Invocation{}, backgroundmodel.ErrDisabled
+		}
+		def, err := definitions.agents.ResolveAgent(instance.AgentName, &workspace)
+		if err != nil {
+			return backgroundmodel.Invocation{}, err
+		}
+		choice, err := selectBackgroundModel(ctx, state, cfg, role, &def, route, &instance)
 		if err != nil {
 			return backgroundmodel.Invocation{}, err
 		}
@@ -78,7 +74,8 @@ func backgroundModelPreparation(
 			Agent:   agent, ProfileID: instance.ProfileID, WorkspaceID: instance.WorkspaceID, SpawnRole: spawn,
 		}
 		return backgroundmodel.Invocation{
-			Choice: choice,
+			Choice:        choice,
+			ObservedModel: &launch.Agent.Model,
 			Execute: func(ctx context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
 				if instance.ID != "" {
 					if err := admitBackgroundBudget(ctx, state, instances, instance.MainSessionID, req); err != nil {
@@ -88,16 +85,32 @@ func backgroundModelPreparation(
 				return definitions.sessions.RunBackgroundModel(ctx, launch, prompt)
 			},
 			Charge: func(ctx context.Context, terminal acp.AgentEvent) error {
-				return observer.ChargeBackgroundModel(ctx, &instance, &agent, string(req.Role), terminal)
+				return observer.ChargeBackgroundModel(ctx, &instance, &launch.Agent, string(req.Role), terminal)
 			},
 		}, nil
 	}
 }
 
 func selectBackgroundModel(
-	ctx context.Context, state *bootState, cfg *config.Config, role config.RoleConfig, base config.ResolvedAgent,
+	ctx context.Context,
+	state *bootState,
+	cfg *config.Config,
+	role config.RoleConfig,
+	def *config.AgentDef,
+	base config.ResolvedAgent,
 	instance *agentinstance.Instance,
 ) (backgroundmodel.Choice, error) {
+	var err error
+	if base.Provider == "" {
+		base, err = cfg.ResolveSessionAgent(*def, "")
+		if err != nil {
+			return backgroundmodel.Choice{}, err
+		}
+	}
+	base, err = backgroundmodel.RoleAgent(cfg, role, def, base, config.RuntimeOverrides{})
+	if err != nil {
+		return backgroundmodel.Choice{}, err
+	}
 	return backgroundmodel.Select(backgroundmodel.Selection{
 		Role:     role,
 		Provider: base.Provider,

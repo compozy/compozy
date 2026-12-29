@@ -33,6 +33,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/tools"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -371,12 +372,14 @@ func newMailHarness(t *testing.T) *mailHarness {
 	h.log = filepath.Join(resolved.RootDir, "mail.log")
 	h.contactFile = filepath.Join(resolved.RootDir, "contact.txt")
 	h.state = &bootState{
-		sessions:        manager,
-		registry:        h.db,
-		automation:      d.automation,
-		cfg:             d.config,
-		logger:          discardLogger(),
-		backgroundModel: &h.reviewer,
+		sessions:          manager,
+		registry:          h.db,
+		automation:        d.automation,
+		cfg:               d.config,
+		logger:            discardLogger(),
+		backgroundModel:   &h.reviewer,
+		workspaceResolver: d.workspaceResolver.(*workspacepkg.Resolver),
+		profiles:          d.profiles,
 	}
 	h.state.actions = newDaemonActionGate(h.state)
 	bridge := newBootToolApprovalBridge(h.state, nil, nil)

@@ -33,6 +33,10 @@ func routineModelReader(
 		if err != nil {
 			return nil
 		}
+		route, err = backgroundmodel.RoleAgent(cfg, cfg.Roles.Background, &def, route, config.RuntimeOverrides{})
+		if err != nil {
+			return nil
+		}
 		selection := backgroundmodel.Selection{
 			Role:        cfg.Roles.Background,
 			Provider:    route.Provider,

@@ -60,16 +60,11 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 				return info.EffectivePermissions, nil
 			},
 			ReviewerReady: func(ctx context.Context, instance agentinstance.Instance) bool {
-				if !state.currentConfig().Roles.ActionReview.Enabled {
-					return false
-				}
 				req := backgroundmodel.Request{Role: backgroundmodel.RoleActionReview, InstanceID: instance.ID}
 				if _, ok := manager.Get(instance.MainSessionID); ok {
 					req.SessionID = instance.MainSessionID
 				}
-				// Resolve the same route as a review. Never execute the call or charge usage.
-				call, err := prepare(ctx, req)
-				return err == nil && call.Choice.Model != ""
+				return reviewerAvailable(ctx, prepare, req)
 			},
 			MemoryKey: func(ctx context.Context, instance agentinstance.Instance) (agentmemory.Key, error) {
 				return instanceMemoryKey(ctx, state, definitions, instance)

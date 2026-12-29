@@ -14,7 +14,7 @@ func EconomyModel(models []Model, provider, current string) string {
 	case liveSourcesClaudeKey:
 		candidates = []string{"claude-haiku-5-5", "claude-haiku-4-5-20251001", "claude-haiku-4-5"}
 	case "codex", "openai":
-		candidates = []string{"gpt-5.4-mini", "gpt-5-mini"}
+		candidates = []string{"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.4-mini", "gpt-5-mini"}
 	case "gemini":
 		candidates = []string{"gemini-3.8-flash", "gemini-3-flash-preview", "gemini-2.5-flash"}
 	default:

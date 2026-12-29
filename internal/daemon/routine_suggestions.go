@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -31,6 +32,7 @@ func (d *Daemon) startRoutineSuggestions(
 		return nil
 	}
 	var next time.Time
+	cooldowns := routineCooldowns{}
 	worker := retention.NewPeriodicWorker("routine suggestions", func(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
@@ -45,8 +47,10 @@ func (d *Daemon) startRoutineSuggestions(
 		if err != nil || status.State != sessionsearch.StateReady && status.State != sessionsearch.StateDegraded {
 			return err
 		}
-		next = now.Add(24 * time.Hour)
-		return suggestWorkspaceRoutines(ctx, state, provider, repo, sessions, now)
+		cooldowns.expire(now)
+		err = suggestWorkspaceRoutines(ctx, state, provider, repo, sessions, now, cooldowns)
+		next = cooldowns.next(now, err)
+		return err
 	}, time.Minute, func(err error) {
 		if !errors.Is(err, context.Canceled) {
 			state.logger.Warn("daemon: routine suggestion sweep failed")
@@ -65,6 +69,30 @@ func routineSuggestionsEnabled(state *bootState) bool {
 	return cfg.Automation.Enabled && cfg.Agents.AlwaysOn.RoutineSuggestions && cfg.Roles.Background.Enabled
 }
 
+// A retry in one workspace must not repeat completed model calls in another.
+type routineCooldowns map[[2]string]time.Time
+
+func (c routineCooldowns) expire(now time.Time) {
+	maps.DeleteFunc(c, func(_ [2]string, until time.Time) bool { return !until.After(now) })
+}
+
+func routineNextAttempt(now time.Time, err error) time.Time {
+	if err != nil {
+		return now.Add(time.Hour)
+	}
+	return now.Add(24 * time.Hour)
+}
+
+func (c routineCooldowns) next(now time.Time, err error) time.Time {
+	next := routineNextAttempt(now, err)
+	for _, until := range c {
+		if until.Before(next) {
+			next = until
+		}
+	}
+	return next
+}
+
 type routineWorkspace struct {
 	fallback *agentinstance.Instance
 	agents   map[string]string
@@ -79,6 +107,7 @@ func suggestWorkspaceRoutines(
 	repo automation.Store,
 	sessions *session.Manager,
 	now time.Time,
+	cooldowns routineCooldowns,
 ) error {
 	query := agentinstance.ListQuery{
 		AllProfiles: true, AllWorkspaces: true, State: instanceStateActive, Limit: 100,
@@ -97,7 +126,7 @@ func suggestWorkspaceRoutines(
 				return errors.Join(failures, ctx.Err())
 			}
 			key := [2]string{instance.ProfileID, instance.WorkspaceID}
-			if instance.WorkspaceID == "" || instance.MainSessionID == "" {
+			if instance.WorkspaceID == "" || instance.MainSessionID == "" || cooldowns[key].After(now) {
 				continue
 			}
 			if seen[key] == nil {
@@ -115,7 +144,10 @@ func suggestWorkspaceRoutines(
 		if !routineSuggestionsEnabled(state) || ctx.Err() != nil {
 			return errors.Join(failures, ctx.Err())
 		}
-		if err := suggestFromCatalog(ctx, state, repo, sessions, workspace, now); err != nil {
+		err := suggestFromCatalog(ctx, state, repo, sessions, workspace, now)
+		key := [2]string{workspace.fallback.ProfileID, workspace.fallback.WorkspaceID}
+		cooldowns[key] = routineNextAttempt(now, err)
+		if err != nil {
 			failures = errors.Join(failures, err)
 		}
 	}

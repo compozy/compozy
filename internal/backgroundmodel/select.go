@@ -68,7 +68,22 @@ func Select(s Selection) (Choice, error) {
 	return choice, nil
 }
 
-// ListForAgent avoids using the provider account catalog for a different agent command.
+// RoleAgent resolves an explicit provider before price comparison. A different
+// provider owns its default model and command, even when the role omits a model.
+func RoleAgent(
+	cfg *config.Config, role config.RoleConfig, def *config.AgentDef, base config.ResolvedAgent,
+	overrides config.RuntimeOverrides,
+) (config.ResolvedAgent, error) {
+	provider := config.CanonicalProviderName(role.Provider)
+	if !role.Enabled || provider == "" || provider == base.Provider {
+		return base, nil
+	}
+	overrides.Provider, overrides.Model, overrides.Reasoning = provider, role.Model, role.ReasoningEffort
+	return cfg.ResolveSessionAgentWithRuntime(*def, overrides)
+}
+
+// ListForAgent checks the account command. Catalog discovery does not apply
+// session_env, even when every binding comes from the provider definition.
 func ListForAgent(
 	ctx context.Context, catalog Catalog, cfg *config.Config, agent config.ResolvedAgent, profileID, workspaceID string,
 ) []modelcatalog.Model {

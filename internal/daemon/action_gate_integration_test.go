@@ -25,7 +25,7 @@ type integrationActionReviewer struct {
 	err      error
 }
 
-func (*integrationActionReviewer) Ready(string) bool { return true }
+func (*integrationActionReviewer) Ready(context.Context, *session.Info) bool { return true }
 
 func (*integrationActionReviewer) Prepare(
 	_ context.Context,

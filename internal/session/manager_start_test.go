@@ -65,6 +65,40 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			}
 		},
 	)
+	t.Run("Should retain the negotiated model without forcing a default at launch", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			if opts.PreferredModel != "" {
+				t.Fatalf("forced model %q", opts.PreferredModel)
+			}
+			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-default")
+			proc.handle.setCaps(
+				acp.Caps{ConfigOptions: []acp.SessionConfigOption{{ID: "model", CurrentValueID: "negotiated"}}},
+			)
+			return proc, nil
+		}
+		launch := &BackgroundLaunch{
+			Agent: compozyconfig.ResolvedAgent{
+				Name:     "coder",
+				Provider: "custom",
+				Command:  "account-driver",
+				Harness:  compozyconfig.ProviderHarnessACP,
+			},
+			SpawnRole:   SpawnRoleActionReview,
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+		}
+		if _, _, err := h.manager.RunBackgroundModel(
+			t.Context(),
+			launch,
+			"review",
+		); err != nil ||
+			launch.Agent.Model != "negotiated" {
+			t.Fatalf("model=%q err=%v", launch.Agent.Model, err)
+		}
+	})
+
 	t.Run("Should isolate background calls from tools, other turns and stored transcripts", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -1759,6 +1793,42 @@ func TestSessionLeanEnvironment(t *testing.T) {
 
 func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should compare live models on the explicitly selected background provider", func(t *testing.T) {
+		t.Parallel()
+		var listed string
+		h := newHarness(t, WithModelCatalog(modelCatalogStub{
+			onList: func(opts modelcatalog.ListOptions) { listed = opts.ProviderID },
+			models: []modelcatalog.Model{
+				{ProviderID: "codex", ModelID: "gpt-5.6-sol", CostInputPerMillion: new(5.0)},
+				{
+					ProviderID:          "codex",
+					ModelID:             "gpt-5.6-luna",
+					CostInputPerMillion: new(1.0),
+					Available:           new(true),
+					AvailabilityState:   modelcatalog.AvailabilityStateAvailableLive,
+				},
+			},
+		}))
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Roles.Background = compozyconfig.RoleConfig{Enabled: true, Provider: "codex"}
+		cfg.Agents.Heartbeat.TriageModels = map[string]string{"claude": "claude-only"}
+		def := compozyconfig.AgentDef{Name: "coder", Provider: "claude", Model: "main", Prompt: "test"}
+		base, err := cfg.ResolveSessionAgent(def, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := &sessionStartSpec{
+			sessionType: SessionTypeTriage,
+			startAction: sessionStartActionCreate,
+			profileID:   store.DefaultProfileID,
+			workspace:   workspacepkg.ResolvedWorkspace{ID: h.workspaceID},
+		}
+		got, err := h.manager.resolveTriageModel(t.Context(), &cfg, spec, def, base)
+		if err != nil || listed != "codex" || got.Provider != "codex" || got.Model != "gpt-5.6-luna" {
+			t.Fatalf("catalog=%q route=%q/%q err=%v", listed, got.Provider, got.Model, err)
+		}
+	})
 
 	t.Run("Should pick an automatic provider when defaults.provider and agent.provider are empty", func(t *testing.T) {
 		t.Parallel()

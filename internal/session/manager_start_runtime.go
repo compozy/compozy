@@ -359,16 +359,21 @@ func (m *Manager) resolveTriageModel(
 	if spec.sessionType != SessionTypeTriage || spec.startAction != sessionStartActionCreate {
 		return resolved, nil
 	}
+	route, err := backgroundmodel.RoleAgent(runtimeConfig, runtimeConfig.Roles.Background, &agentDef, resolved,
+		compozyconfig.RuntimeOverrides{Command: spec.command, SessionEnv: spec.sessionEnv})
+	if err != nil {
+		return resolved, fmt.Errorf("session: resolve triage provider: %w", err)
+	}
 	selection := backgroundmodel.Selection{
-		Role: runtimeConfig.Roles.Background, Provider: resolved.Provider, Model: resolved.Model,
-		TriageModel: runtimeConfig.Agents.Heartbeat.TriageModels[resolved.Provider],
+		Role: runtimeConfig.Roles.Background, Provider: route.Provider, Model: route.Model,
+		TriageModel: runtimeConfig.Agents.Heartbeat.TriageModels[route.Provider],
 	}
 	if selection.Role.Enabled && selection.Role.Model == "" && selection.TriageModel == "" && m.modelCatalog != nil {
 		selection.Catalog = backgroundmodel.ListForAgent(
 			ctx,
 			m.modelCatalog,
 			runtimeConfig,
-			resolved,
+			route,
 			spec.profileID,
 			spec.workspace.ID,
 		)

@@ -46,7 +46,9 @@ type Runner interface {
 // Invocation binds the session and its receipt to the same account and instance.
 type Invocation struct {
 	Choice Choice
-	// If a prompt starts but no final event arrives, Execute returns its turn ID and timestamp.
+	// Execute can populate the negotiated ID for a provider-native default.
+	ObservedModel *string
+	// A prompt without a final event still returns its turn ID and timestamp.
 	Execute func(context.Context, string) ([]byte, acp.AgentEvent, error)
 	Charge  func(context.Context, acp.AgentEvent) error
 }
@@ -118,6 +120,9 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil || !jsontext.Value(raw).IsValid() || schema.Validate(value) != nil {
 		return selected, ErrInvalidResponse
+	}
+	if call.Choice.Model == "" && call.ObservedModel != nil {
+		call.Choice.Model = strings.TrimSpace(*call.ObservedModel)
 	}
 	return Response{JSON: raw, Choice: call.Choice}, nil
 }
