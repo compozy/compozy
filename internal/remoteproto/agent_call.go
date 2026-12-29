@@ -29,16 +29,18 @@ type AgentReach struct {
 }
 
 type RemoteCaller struct {
-	Nonce       string        `json:"nonce"` // of the target daemon
-	SessionID   string        `json:"session_id"`
-	WorkspaceID string        `json:"workspace_id"`
-	ProfileID   string        `json:"profile_id"`
-	AgentName   string        `json:"agent_name,omitempty"`
-	Title       string        `json:"title,omitempty"`
-	TurnID      string        `json:"turn_id,omitempty"`
-	ToolCallID  string        `json:"tool_call_id,omitempty"`
-	Hop         int           `json:"hop"`
-	Ceiling     CallerCeiling `json:"ceiling"`
+	Nonce       string `json:"nonce"` // of the target daemon
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Title       string `json:"title,omitempty"`
+	TurnID      string `json:"turn_id,omitempty"`
+	ToolCallID  string `json:"tool_call_id,omitempty"`
+	Hop         int    `json:"hop"`
+	// ReplyRequestID names the collector of the source. It lets the source find a lost admission.
+	ReplyRequestID string        `json:"reply_request_id,omitempty"`
+	Ceiling        CallerCeiling `json:"ceiling"`
 }
 
 type CallerCeiling struct {
