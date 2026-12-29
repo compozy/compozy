@@ -714,7 +714,12 @@ describe("SessionStore prompts (US-014)", () => {
         return RUNNING;
       };
       const { result, rerender } = await renderHook(() =>
-        useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
       );
       await act(async () => {
         result.current?.onContinue?.();
@@ -761,7 +766,12 @@ describe("SessionStore prompts (US-014)", () => {
       computer.summary = restored;
       get.mockImplementationOnce(async () => restored).mockRejectedValue(offline);
       const { result, rerender } = await renderHook(() =>
-        useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
       );
       expect(result.current?.onContinue).toBeDefined();
       await act(async () => {
