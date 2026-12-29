@@ -53,7 +53,8 @@ func (m *Manager) finalizeStoppedOwned(
 	if verifyErr := m.verifySessionProcessExit(session); verifyErr != nil {
 		return errors.Join(append(errs, verifyErr)...)
 	}
-	// Drain a guarded hosted marker commit before recording terminal events.
+	// Release the hosted launch at verified exit. If the wait is canceled,
+	// the session writer still orders a commit in progress before terminal events.
 	if m.hostedMCP != nil {
 		m.hostedMCP.ReleaseSession(ctx, session.ID)
 	}
