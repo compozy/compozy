@@ -14,6 +14,9 @@ import (
 )
 
 func (h *BaseHandlers) approvalContext(c *gin.Context) (context.Context, bool) {
+	if !h.mobileActionOperator(c) {
+		return nil, false
+	}
 	if h.ApprovalCoordinator == nil {
 		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
 		return nil, false
@@ -57,7 +60,7 @@ func (h *BaseHandlers) ListPendingToolApprovals(c *gin.Context) {
 	}
 	response := contract.ToolApprovalListResponse{Approvals: make([]contract.ToolApprovalStatusResponse, 0, len(rows))}
 	for _, row := range rows {
-		if row.Origin.Held() && h.canReadHeldAction(ctx, caller, row) {
+		if row.Origin.Held() && h.mobileApprovalVisible(ctx, row) && h.canReadHeldAction(ctx, caller, row) {
 			response.Approvals = append(response.Approvals, contract.ToolApprovalStatusFromDomain(row))
 		}
 	}
@@ -72,6 +75,10 @@ func (h *BaseHandlers) GetPendingToolApproval(c *gin.Context) {
 	status, err := h.ApprovalCoordinator.Status(ctx, strings.TrimSpace(c.Param("id")))
 	if err != nil {
 		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	if !h.mobileApprovalVisible(ctx, status) {
+		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 		return
 	}
 	if status.Origin.Held() {
@@ -122,6 +129,10 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 	current, err := h.ApprovalCoordinator.Status(ctx, id)
 	if err != nil {
 		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	if !h.mobileApprovalVisible(ctx, current) {
+		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 		return
 	}
 	cancel := request.Decision == toolspkg.ApprovalCanceled
@@ -179,6 +190,10 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 			h.respondPendingToolApprovalError(c, readErr)
 			return
 		}
+		if !h.mobileApprovalVisible(ctx, final) {
+			h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
+			return
+		}
 		c.JSON(http.StatusConflict, contract.CmdPaletteError{
 			Error: "approval_terminal", Message: "This action already has a final decision.",
 			ApprovalStatus: final.ApprovalStatus, DecidedBy: final.DecidedBy, Edited: new(len(final.OriginalArgs) > 0),
@@ -211,6 +226,10 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 	updated, err := h.ApprovalCoordinator.Status(ctx, id)
 	if err != nil {
 		h.respondPendingToolApprovalError(c, err)
+		return
+	}
+	if !h.mobileApprovalVisible(ctx, updated) {
+		h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalNotFound)
 		return
 	}
 	writeApprovalLifecycle(c, updated)

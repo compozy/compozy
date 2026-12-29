@@ -43,3 +43,31 @@ WHERE id=sqlc.arg(id) AND state='resolved' AND json_extract(receipt_json,'$.reso
 UPDATE external_operations SET receipt_json=json_set(receipt_json,'$.resolution.wake_state','done')
 WHERE id=sqlc.arg(id) AND state='resolved' AND json_extract(receipt_json,'$.resolution.wake_state')='queued'
  AND json_extract(receipt_json,'$.resolution.wake_session_id')=CAST(sqlc.arg(session_id) AS TEXT);
+
+-- name: ListMobileUncertainOperations :many
+-- Stop at the first instance binding. An operation cannot claim a different ancestor.
+WITH RECURSIVE owners(operation_id, parent_id, owner_id) AS (
+  SELECT o.id, s.parent_session_id, s.instance_id
+  FROM external_operations o
+  JOIN sessions s ON s.id = o.session_id AND s.profile_id = sqlc.arg(profile_id)
+  WHERE o.state = 'uncertain'
+    AND (sqlc.arg(instance_id) = '' OR o.instance_id = sqlc.arg(instance_id))
+    AND (sqlc.arg(operation_id) = '' OR o.id = sqlc.arg(operation_id))
+  UNION
+  SELECT a.operation_id, s.parent_session_id, s.instance_id
+  FROM owners a
+  JOIN sessions s ON s.id = a.parent_id AND s.profile_id = sqlc.arg(profile_id)
+  WHERE COALESCE(a.owner_id, '') = ''
+)
+SELECT sqlc.embed(external_operations), source.workspace_id AS session_workspace_id
+FROM external_operations
+JOIN owners a ON a.operation_id = external_operations.id AND a.owner_id = external_operations.instance_id
+JOIN sessions source ON source.id = external_operations.session_id
+JOIN agent_instances i ON i.id = external_operations.instance_id
+WHERE i.profile_id = sqlc.arg(profile_id) AND i.archived_at IS NULL
+  AND (external_operations.approval_id IS NULL OR EXISTS (
+    SELECT 1 FROM tool_approval_pending h
+    WHERE h.approval_id = external_operations.approval_id AND h.origin = 'hosted_tool'
+      AND h.profile_id = i.profile_id AND h.instance_id = i.id AND h.session_id = source.id
+  ))
+ORDER BY external_operations.created_at DESC, external_operations.id DESC;

@@ -31,6 +31,7 @@ var (
 )
 
 type Operation struct {
+	WorkspaceID                                                         string // The source session supplies this field for scoped reads.
 	ID, SessionID, InstanceID, ToolID, Account, Server, Target, Content string
 	EffectDigest, RequestKey, ApprovalID, RepeatKey, ReadTool           string
 	State                                                               State

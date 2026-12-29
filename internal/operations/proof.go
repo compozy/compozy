@@ -22,6 +22,7 @@ type Read struct {
 }
 
 type Proof struct {
+	MobileProfileID       string // Recheck the mobile read scope inside the resolution transaction.
 	InstanceID, SessionID string
 	Sent, Person          bool
 }

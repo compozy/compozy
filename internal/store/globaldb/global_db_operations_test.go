@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"database/sql"
 	"errors"
 	"testing"
 
@@ -160,5 +161,63 @@ func TestExternalOperationRetries(t *testing.T) {
 		if err != nil || sent.State != operations.Sent || len(sent.Receipt) != 0 {
 			t.Fatalf("reclaim %v %v", sent, err)
 		}
+	}
+}
+
+func TestMobileUncertainOperations(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	first := adoptCheckedInstance(t, db, "mobile-first")
+	second := adoptCheckedInstance(t, db, "mobile-second")
+	repo := db.Operations()
+	create := func(key, instanceID, sessionID string) string {
+		t.Helper()
+		op, err := repo.Prepare(ctx, operations.Operation{InstanceID: instanceID, SessionID: sessionID, ToolID: "send", EffectDigest: key, RequestKey: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.MarkSent(ctx, op.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Finish(ctx, op.ID, operations.Receipt{State: operations.Uncertain}); err != nil {
+			t.Fatal(err)
+		}
+		return op.ID
+	}
+	own := create("own", first.ID, first.MainSessionID)
+	create("second", second.ID, second.MainSessionID)
+	mismatch := create("mismatch", second.ID, first.MainSessionID)
+	orphan := create("missing", first.ID, first.MainSessionID)
+	// Simulate an approval that no longer exists after the send.
+	if _, err := db.DB().ExecContext(ctx, "UPDATE external_operations SET approval_id='missing-approval' WHERE id=?", orphan); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.ListMobileUncertain(ctx, first.ProfileID, "")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("scope = %+v, %v", rows, err)
+	}
+	rows, err = repo.ListMobileUncertain(ctx, first.ProfileID, first.ID)
+	if err != nil || len(rows) != 1 || rows[0].ID != own || rows[0].WorkspaceID != first.WorkspaceID {
+		t.Fatalf("first = %+v, %v", rows, err)
+	}
+	rows, err = repo.ListMobileUncertain(ctx, "other-profile", "")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("other profile = %+v, %v", rows, err)
+	}
+	for _, tc := range []struct{ id, instance, profile string }{
+		{own, first.ID, "other-profile"}, {own, second.ID, first.ProfileID}, {mismatch, second.ID, second.ProfileID},
+	} {
+		err := repo.Resolve(ctx, tc.id, operations.Proof{MobileProfileID: tc.profile, InstanceID: tc.instance, Person: true, Sent: true})
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("foreign resolution = %v", err)
+		}
+	}
+	if err := repo.Resolve(ctx, own, operations.Proof{MobileProfileID: first.ProfileID, InstanceID: first.ID, Person: true, Sent: false}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = repo.ListMobileUncertain(ctx, first.ProfileID, first.ID)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("resolved action = %+v, %v", rows, err)
 	}
 }

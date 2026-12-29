@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/operations"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,7 +23,7 @@ type OperationStore interface {
 var ErrOperationState = errors.New("invalid operation state")
 
 func externalOperation(o operations.Operation) contract.ExternalOperation {
-	payload := contract.ExternalOperation{ID: o.ID, InstanceID: o.InstanceID, SessionID: o.SessionID, ToolID: o.ToolID,
+	payload := contract.ExternalOperation{WorkspaceID: o.WorkspaceID, ID: o.ID, InstanceID: o.InstanceID, SessionID: o.SessionID, ToolID: o.ToolID,
 		ApprovalID: o.ApprovalID, State: string(o.State), ReadTool: o.ReadTool, CreatedAt: o.CreatedAt,
 		Target: diagnostics.RedactAndBound(o.Target, 256), Content: diagnostics.RedactAndBound(o.Content, 160)}
 	if !o.SentAt.IsZero() {
@@ -86,6 +87,10 @@ func (api *AgentInstanceAPI) ResolveOperation(
 }
 
 func (h *BaseHandlers) ListAgentInstanceOperations(c *gin.Context) {
+	if MobileRequest(c.Request.Context()) {
+		h.listMobileOperations(c)
+		return
+	}
 	i, ok := h.instanceTarget(c, "reports")
 	if !ok {
 		return
@@ -116,6 +121,13 @@ func (h *BaseHandlers) ResolveAgentInstanceOperation(c *gin.Context) {
 		h.respondError(c, 503, errors.New("operations are unavailable"))
 		return
 	}
+	if !h.mobileActionOperator(c) {
+		return
+	}
+	if MobileRequest(ctx) && (instanceID == "@operation" || instanceID == "@all") {
+		h.instanceError(c, agentinstance.ErrNotFound)
+		return
+	}
 	// The CLI can name an operation alone. Apply normal instance authorization to its actual owner.
 	if instanceID == "@operation" {
 		op, err := h.AgentInstances.Operations.Get(ctx, id)
@@ -138,11 +150,15 @@ func (h *BaseHandlers) ResolveAgentInstanceOperation(c *gin.Context) {
 		h.respondError(c, 400, errors.New("specify sent as true or false"))
 		return
 	}
-	out, err := h.AgentInstances.ResolveOperation(
-		ctx,
-		id,
-		operations.Proof{InstanceID: i.ID, SessionID: actor.session.ID, Person: !actor.agent, Sent: *req.Sent},
-	)
+	proof := operations.Proof{InstanceID: i.ID, SessionID: actor.session.ID, Person: !actor.agent, Sent: *req.Sent}
+	if MobileRequest(ctx) {
+		if i.ProfileID != store.DefaultProfileID || i.ArchivedAt != nil || i.ID != instanceID {
+			h.instanceError(c, agentinstance.ErrNotFound)
+			return
+		}
+		proof.MobileProfileID = i.ProfileID
+	}
+	out, err := h.AgentInstances.ResolveOperation(ctx, id, proof)
 	if err != nil {
 		h.operationError(c, err)
 		return

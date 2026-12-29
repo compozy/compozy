@@ -366,6 +366,12 @@ func mobileGateQuery(op MobileOperation) url.Values {
 	for _, name := range op.Query {
 		query.Set(name, "value")
 	}
+	switch op.Route {
+	case mobileApprovals:
+		query.Set("state", "pending")
+	case mobileOperationsByOwner:
+		query.Set("state", "uncertain")
+	}
 	return query
 }
 
@@ -427,4 +433,41 @@ func TestMobileCredentials(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestMobileHeldActions(t *testing.T) {
+	t.Parallel()
+	phone := Principal{Kind: remoteproto.DeviceKindMobile}
+	for _, tc := range []struct {
+		method, route, params, body string
+		allow                       bool
+	}{
+		{"GET", mobileApprovals, "", "", true},
+		{"GET", mobileApprovals, "state=pending&session_id=s&instance_id=i", "", true},
+		{"GET", mobileApprovals, "all_profiles=true", "", false},
+		{"GET", mobileApprovals, "state=all", "", false},
+		{"GET", mobileApprovals, "state=pending&state=approved", "", false},
+		{"GET", mobileApprovals + "/:id", "profile=work", "", false},
+		{"POST", mobileApprovals + "/:id/resolve", "", `{"decision":"approved","edits":{"/to":["ana@example.org"]}}`, true},
+		{"POST", mobileApprovals + "/:id/resolve", "", `{"decision":"denied","note":"Later"}`, true},
+		{"POST", mobileApprovals + "/:id/resolve", "", `{"decision":"approved","allow_always":true}`, false},
+		{"POST", mobileApprovals + "/:id/resolve", "", `{"decision":"approved","edits":{"/to":"a","/to":"b"}}`, false},
+		{"POST", mobileApprovals + "/:id/cancel", "", "", false},
+		{"GET", mobileOperationsByOwner, "state=uncertain", "", true},
+		{"GET", mobileOperationsByOwner, "", "", false},
+		{"GET", mobileOperationsByOwner, "state=confirmed", "", false},
+		{"GET", mobileOperationsByOwner, "state=uncertain&state=sent", "", false},
+		{"GET", mobileOperationsByOwner, "state=uncertain&profile=other", "", false},
+		{"POST", mobileOperationsByOwner + "/:operation_id/resolve", "", `{"sent":false}`, true},
+		{"POST", mobileOperationsByOwner + "/:operation_id/resolve", "", `{"sent":true,"person":true}`, false},
+		{"GET", "/api/agent-instances", "", "", false},
+	} {
+		params, err := url.ParseQuery(tc.params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AdmitMobile(phone, tc.method, tc.route, params, []byte(tc.body)); (err == nil) != tc.allow {
+			t.Errorf("%s %s?%s %s: error = %v, want allowed %t", tc.method, tc.route, tc.params, tc.body, err, tc.allow)
+		}
+	}
 }

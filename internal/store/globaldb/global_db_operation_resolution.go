@@ -76,6 +76,20 @@ func (g *OperationRepo) Resolve(ctx context.Context, id string, p operations.Pro
 		if err != nil {
 			return err
 		}
+		if p.MobileProfileID != "" {
+			matches, err := q.ListMobileUncertainOperations(ctx, sqlcgen.ListMobileUncertainOperationsParams{
+				ProfileID: p.MobileProfileID, InstanceID: p.InstanceID, OperationID: id,
+			})
+			if err != nil {
+				return err
+			}
+			if len(matches) != 1 {
+				if op.State != operations.Uncertain {
+					return operations.ErrNotUncertain
+				}
+				return sql.ErrNoRows
+			}
+		}
 		op.Resolution, err = p.ResolutionFor(op)
 		if err != nil {
 			return err
@@ -154,4 +168,22 @@ func (g *OperationRepo) Resolve(ctx context.Context, id string, p operations.Pro
 		g.observe(ctx, op)
 	}
 	return err
+}
+
+// ListMobileUncertain returns only unresolved effects with a live owner in the selected profile.
+func (g *OperationRepo) ListMobileUncertain(ctx context.Context, profileID, instanceID string) ([]operations.Operation, error) {
+	rows, err := g.readQueries.ListMobileUncertainOperations(ctx, sqlcgen.ListMobileUncertainOperationsParams{ProfileID: profileID, InstanceID: instanceID})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]operations.Operation, 0, len(rows))
+	for _, row := range rows {
+		op, err := operationFromRow(row.ExternalOperation)
+		if err != nil {
+			return nil, err
+		}
+		op.WorkspaceID = row.SessionWorkspaceID
+		result = append(result, op)
+	}
+	return result, nil
 }

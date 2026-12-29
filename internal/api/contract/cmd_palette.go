@@ -169,6 +169,7 @@ type ToolApprovalListResponse struct {
 }
 
 type ToolApprovalStatusResponse struct {
+	WorkspaceID     string                           `json:"workspace_id,omitempty"`
 	AgentName       string                           `json:"agent_name,omitempty"`
 	ApprovalID      string                           `json:"approval_id,omitempty"`
 	InstanceID      string                           `json:"instance_id,omitempty"`
@@ -295,6 +296,7 @@ func ToolApprovalStatusFromDomain(status toolspkg.ApprovalStatus) ToolApprovalSt
 		}
 		response.ApprovalID, response.InstanceID, response.SessionID = status.ApprovalID, status.InstanceID, status.SessionID
 		response.Origin, response.ToolID = status.Origin, status.Target.ToolID
+		response.WorkspaceID = status.WorkspaceID
 		response.Input, response.Editable = status.Args, status.EditableInput
 		response.RequestedAt, response.ResolvedAt = &status.RequestedAt, status.ResolvedAt
 		response.DecidedBy, response.Note = status.DecidedBy, status.DecisionNote

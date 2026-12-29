@@ -54,7 +54,7 @@ type MobileOperation struct {
 
 // MobileOperations is the server-owned mobile operation set (Business Rule 18, Decisions D1 and D9).
 // Every other route returns operation_not_allowed_for_device_kind for a mobile remote session.
-var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations, mobileCredentialOperations)
+var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations, mobileCredentialOperations, mobileHeldActions)
 
 var mobileSessionOperations = []MobileOperation{
 	// A phone can change only reminder delivery on its paired computer.
@@ -212,6 +212,9 @@ func AdmitMobile(p Principal, method, route string, query url.Values, body []byt
 		if err := admitMobileNames(slices.Collect(maps.Keys(query)), op.Query, ""); err != nil {
 			return err
 		}
+	}
+	if err := admitMobileActionQuery(op.Route, query); err != nil {
+		return err
 	}
 	if op.Route == mobileUnbindRoute {
 		values := query[fieldExpectedWorktreeID]
