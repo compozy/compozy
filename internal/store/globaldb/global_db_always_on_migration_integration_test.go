@@ -277,6 +277,13 @@ func seedAlwaysOnPrefix(t *testing.T, path string, now time.Time) {
 		"permission_ceiling": `{"tools_mode":"list"}`, "created_at": stamp, "updated_at": stamp,
 	})
 	seedLegacyReportsAndJobs(t, db, workspace, stamp)
+	for _, mode := range []string{"nonblocking", "blocking"} {
+		insertPrefixRow(t, db, "session_pending_interactions", map[string]any{
+			"interaction_id": mode, "session_id": "session-" + store.DefaultProfileID,
+			"kind": "clarify", "provider_request_id": mode, "status": "pending",
+			"payload_json": `{"mode":"` + mode + `"}`, "created_at": stamp,
+		})
+	}
 	for _, state := range []string{"due", "sent"} {
 		insertPrefixRow(t, db, "credential_requests", map[string]any{
 			"request_id": "crq_" + state, "profile_id": store.DefaultProfileID, "workspace_id": workspace,
@@ -373,8 +380,12 @@ func assertAlwaysOnRows(t *testing.T, db *sql.DB) {
 			AND instance_id='instance' AND last_read_status='ok' AND last_run_id='run'`, 1},
 		{`SELECT count(*) FROM automation_suggestions WHERE id='suggestion' AND status='pending'
 			AND payload='{"name":"Daily"}' AND evidence_json='[]'`, 1},
+		{`SELECT count(*) FROM request_reminders r JOIN sessions s ON s.id=r.session_id
+            AND s.workspace_id=r.workspace_id AND s.profile_id=r.profile_id
+            WHERE r.request_kind='question' AND r.request_id='nonblocking' AND r.ended_at IS NULL`, 3},
+		{`SELECT count(*) FROM request_reminders WHERE request_kind='question' AND request_id='blocking'`, 0},
 		{`SELECT count(*) FROM request_reminders r JOIN credential_requests c
-			ON r.request_id=c.request_id AND r.profile_id=c.profile_id
+			ON r.request_id=c.request_id AND r.profile_id=c.profile_id AND r.session_id=c.session_id AND r.workspace_id=c.workspace_id
 			WHERE r.request_kind='credential' AND c.status='pending' AND
 			((r.step=1 AND r.request_id='crq_due' AND r.state='waiting')
 			OR (r.step=1 AND r.request_id='crq_sent' AND r.state='sent')

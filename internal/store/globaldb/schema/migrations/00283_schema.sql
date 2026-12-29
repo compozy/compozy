@@ -136,7 +136,7 @@ CREATE INDEX `idx_action_decisions_history` ON `action_decisions` (`instance_id`
 -- create index "idx_action_decisions_session" to table: "action_decisions"
 CREATE INDEX `idx_action_decisions_session` ON `action_decisions` (`session_id`, `created_at`, `id`);
 -- create "request_reminders" table
-CREATE TABLE `request_reminders` (`profile_id` text NOT NULL, `request_kind` text NOT NULL, `request_id` text NOT NULL, `step` integer NOT NULL, `due_at` integer NOT NULL, `event_id` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'waiting', PRIMARY KEY (`request_kind`, `request_id`, `step`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (step IN (0, 1, 2)), CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')));
+CREATE TABLE `request_reminders` (`profile_id` text NOT NULL, `request_kind` text NOT NULL, `session_id` text NOT NULL DEFAULT '', `workspace_id` text NOT NULL DEFAULT '', `ended_at` integer NULL, `request_id` text NOT NULL, `step` integer NOT NULL, `due_at` integer NOT NULL, `event_id` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'waiting', PRIMARY KEY (`request_kind`, `request_id`, `step`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (step IN (0, 1, 2)), CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')));
 -- create index "idx_request_reminders_due" to table: "request_reminders"
 CREATE INDEX `idx_request_reminders_due` ON `request_reminders` (`state`, `due_at`);
 -- create index "idx_request_reminders_profile" to table: "request_reminders"
@@ -186,8 +186,8 @@ UPDATE tool_approval_pending SET origin = 'component'
 WHERE target_kind = 'tool' AND command_id = 'transcript-component';
 
 -- Credential times are Unix seconds. Keep each delivered or withdrawn notice closed.
-INSERT INTO request_reminders (profile_id, request_kind, request_id, step, due_at, state)
-SELECT profile_id, 'credential', request_id, step, created_at + delay,
+INSERT INTO request_reminders (profile_id, session_id, workspace_id, request_kind, request_id, step, due_at, state)
+SELECT profile_id, coalesce(session_id, ''), coalesce(workspace_id, ''), 'credential', request_id, step, created_at + delay,
     CASE
         WHEN push_acknowledged = 1 OR reminder_state = 'dropped' THEN 'canceled'
         WHEN step = 1 AND reminder_state = 'sent' THEN 'sent'
@@ -195,6 +195,14 @@ SELECT profile_id, 'credential', request_id, step, created_at + delay,
     END
 FROM credential_requests CROSS JOIN (SELECT 1 AS step, 900 AS delay UNION ALL SELECT 2, 14400)
 WHERE status = 'pending';
+-- The previous source did not send a first notice for nonblocking questions.
+INSERT INTO request_reminders (profile_id, session_id, workspace_id, request_kind, request_id, step, due_at)
+SELECT s.profile_id, s.id, s.workspace_id, 'question', i.interaction_id, step, unixepoch(i.created_at) + delay
+FROM session_pending_interactions i JOIN sessions s ON s.id = i.session_id
+CROSS JOIN (SELECT 0 AS step, 0 AS delay UNION ALL SELECT 1, 900 UNION ALL SELECT 2, 14400)
+WHERE i.kind = 'clarify' AND i.status IN ('pending', 'orphaned')
+  AND json_extract(i.payload_json, '$.mode') = 'nonblocking'
+  AND s.archived_at IS NULL AND s.parked_at IS NULL;
 -- enable back the enforcement of foreign-keys constraints
 PRAGMA foreign_keys = on;
 -- apply declarative trigger "agent_instances_workspace_insert_guard" on table "agent_instances"
