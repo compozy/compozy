@@ -3,7 +3,9 @@ package tools
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/redact"
 )
@@ -15,6 +17,16 @@ type mcpDiscoveredCatalogs struct {
 	// count sees a different count as soon as that catalog leaves.
 	mu      sync.Mutex
 	retired uint64
+	// changes counts each stored or deleted catalog, so a memo can name the exact set that it read.
+	changes uint64
+	secrets atomic.Pointer[mcpSecretRevision]
+}
+
+// mcpSecretRevision is the secret revision of one set of catalogs under one set of registrations.
+type mcpSecretRevision struct {
+	changes       uint64
+	registrations [sha256.Size]byte
+	revision      [sha256.Size]byte
 }
 
 // Load returns the last discovered catalog of source.
@@ -26,6 +38,7 @@ func (c *mcpDiscoveredCatalogs) Load(source SourceRef) (any, bool) {
 func (c *mcpDiscoveredCatalogs) Store(source SourceRef, snapshot *mcpDiscoverySnapshot) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.changes++
 	if _, replaced := c.entries.Swap(source, snapshot); replaced {
 		c.retired++
 	}
@@ -35,6 +48,7 @@ func (c *mcpDiscoveredCatalogs) Store(source SourceRef, snapshot *mcpDiscoverySn
 func (c *mcpDiscoveredCatalogs) Delete(source SourceRef) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.changes++
 	if _, found := c.entries.LoadAndDelete(source); found {
 		c.retired++
 	}
@@ -46,9 +60,52 @@ func (c *mcpDiscoveredCatalogs) retiredCount() uint64 {
 	return c.retired
 }
 
-// changedBySecrets reports whether a registered secret changes the tools of this catalog.
-func (s *mcpDiscoverySnapshot) changedBySecrets() bool {
-	return !sameDescriptorSlice(s.currentDescriptors(), s.descriptors)
+func (c *mcpDiscoveredCatalogs) changeCount() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.changes
+}
+
+const mcpSecretRevisionAttempts = 3
+
+// secretRevision combines the registrations that change each catalog. Session reads ask for it far
+// more often than a secret or a catalog changes, so an unchanged pair of inputs costs two compares.
+func (c *mcpDiscoveredCatalogs) secretRevision() [sha256.Size]byte {
+	for range mcpSecretRevisionAttempts {
+		changes, secrets := c.changeCount(), redact.RegisteredSecretSnapshot()
+		registrations := secrets.RegistrationFingerprint()
+		if memo := c.secrets.Load(); memo != nil && memo.changes == changes && memo.registrations == registrations {
+			return memo.revision
+		}
+		revision := c.secretRevisionAt(secrets)
+		if redact.SecretFingerprint() == registrations && c.changeCount() == changes {
+			c.secrets.Store(&mcpSecretRevision{changes: changes, registrations: registrations, revision: revision})
+			return revision
+		}
+	}
+	// The inputs changed during each attempt. A value that no projection can reuse is the safe answer.
+	return redact.SecretFingerprint()
+}
+
+func (c *mcpDiscoveredCatalogs) secretRevisionAt(secrets *redact.SecretSnapshot) [sha256.Size]byte {
+	var revision [sha256.Size]byte
+	c.entries.Range(func(_, value any) bool {
+		snapshot, ok := value.(*mcpDiscoverySnapshot)
+		if !ok {
+			panic("invariant: discovered MCP source has an unexpected type")
+		}
+		matches := snapshot.secretRegistration(secrets)
+		if matches == (mcpSecretMatches{}) {
+			return true
+		}
+		// The visit order is random, so the parts combine without an order.
+		part := sha256.Sum256(slices.Concat([]byte(sourceKey(snapshot.source)), matches.shared[:], matches.binding[:]))
+		for i := range revision {
+			revision[i] ^= part[i]
+		}
+		return true
+	})
+	return revision
 }
 
 // SecretRevision identifies the registered secrets that can change a discovered tool. It stays zero
@@ -63,18 +120,7 @@ func (p *MCPProvider) SecretRevision() [sha256.Size]byte {
 		// Reads discover upstream tools themselves, so a catalog can still be unknown here.
 		return redact.SecretFingerprint()
 	}
-	started := redact.SecretFingerprint()
-	changed := false
-	p.discovered.entries.Range(func(_, value any) bool {
-		snapshot, ok := value.(*mcpDiscoverySnapshot)
-		changed = !ok || snapshot.changedBySecrets()
-		return !changed
-	})
-	current := redact.SecretFingerprint()
-	if !changed && current == started {
-		return [sha256.Size]byte{}
-	}
-	return current
+	return p.discovered.secretRevision()
 }
 
 // projectionSecretRevision extends previous with the secrets that can change a cached projection.

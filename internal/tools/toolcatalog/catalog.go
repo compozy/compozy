@@ -146,19 +146,24 @@ func (c *Catalog) EffectiveRevision(snapshot *redact.SecretSnapshot) (Digest, bo
 	return snapshot.EffectiveCorpusRevision(c.corpus)
 }
 
-// SafeTools checks both the supplied snapshot and the current secrets before publication.
-func (c *Catalog) SafeTools(snapshot *redact.SecretSnapshot) []Tool {
-	tools, _ := c.CheckedTools(snapshot)
-	return tools
+// Corpus returns the immutable index of the shared text.
+func (c *Catalog) Corpus() *redact.BinaryCorpus { return c.corpus }
+
+// ToolsAt returns the borrowed view for exactly the supplied snapshot. A caller that publishes it
+// must first check it against the current secrets.
+func (c *Catalog) ToolsAt(snapshot *redact.SecretSnapshot) []Tool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.viewAt(snapshot).tools
 }
 
-// CheckedTools reports whether the view uses only the supplied snapshot.
-func (c *Catalog) CheckedTools(snapshot *redact.SecretSnapshot) ([]Tool, bool) {
+// SafeTools checks both the supplied snapshot and the current secrets before publication.
+func (c *Catalog) SafeTools(snapshot *redact.SecretSnapshot) []Tool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	view := c.viewAt(snapshot)
 	if view.revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return view.tools, true
+		return view.tools
 	}
 	var safe []Tool
 	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
@@ -170,7 +175,7 @@ func (c *Catalog) CheckedTools(snapshot *redact.SecretSnapshot) ([]Tool, bool) {
 			return !safeMetadata(current, &tool)
 		})
 	})
-	return safe, false
+	return safe
 }
 
 func (c *Catalog) viewAt(snapshot *redact.SecretSnapshot) safeView {

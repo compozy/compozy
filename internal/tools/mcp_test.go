@@ -155,17 +155,19 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		t.Cleanup(firstRelease)
 
 		revision := provider.SecretRevision()
-		if revision == ([sha256.Size]byte{}) || catalog.secretView == nil {
-			t.Fatal("SecretRevision did not cache a matching catalog")
+		if revision == ([sha256.Size]byte{}) {
+			t.Fatal("SecretRevision ignored a matching catalog")
 		}
-		initial := catalog.secretView
-		if len(initial.descriptors) != 1 || initial.descriptors[0].Description != redact.Marker+" "+second {
+		initial := catalog.currentDescriptors()
+		if len(initial) != 1 || initial[0].Description != redact.Marker+" "+second {
 			t.Fatal("the cached description did not redact the first fixture")
 		}
-		for range 10 {
+		for i := range 10 {
+			unrelated := redact.RegisterRequiredSecret(fmt.Sprintf("mcp-cache-unrelated-fixture-%d", i))
+			t.Cleanup(unrelated)
 			if provider.SecretRevision() != revision ||
-				!sameDescriptorSlice(catalog.currentDescriptors(), initial.descriptors) {
-				t.Fatal("an unchanged secret registration rebuilt the descriptor view")
+				!sameDescriptorSlice(catalog.currentDescriptors(), initial) {
+				t.Fatal("an unrelated secret rebuilt the redacted descriptor view")
 			}
 		}
 		if stale := catalog.descriptorsAt(before); len(stale) != 0 {
@@ -216,6 +218,8 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		if err != nil || len(published) != 2 {
 			t.Fatalf("discovery = %d tools, %v", len(published), err)
 		}
+		value, _ := provider.discovered.Load(source)
+		discovered := value.(*mcpDiscoverySnapshot)
 		if want := "- element_token: " + redact.Marker + " action path."; published[0].Description != want {
 			t.Fatalf("published description = %q, want %q", published[0].Description, want)
 		}
@@ -226,10 +230,18 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		if provider.SecretRevision() != ([sha256.Size]byte{}) {
 			t.Fatal("an unrelated secret changed the revision of a masked catalog")
 		}
+		if _, proved := discovered.secretMatches(redact.RegisteredSecretSnapshot().EffectiveCorpusRevision); !proved {
+			t.Fatal("a masked catalog needs a complete rebuild for each secret change")
+		}
 		release := redact.RegisterRequiredSecret(related)
 		t.Cleanup(release)
 		if provider.SecretRevision() == ([sha256.Size]byte{}) {
 			t.Fatal("a matching secret kept the revision of a masked catalog")
+		}
+		current := discovered.currentDescriptors()
+		if len(current) != 2 || current[0].Description != published[0].Description ||
+			current[1].Description != redact.Marker {
+			t.Fatal("a matching secret stayed in a masked catalog")
 		}
 		release()
 		if provider.SecretRevision() != ([sha256.Size]byte{}) {

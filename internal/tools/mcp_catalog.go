@@ -88,43 +88,127 @@ func bindDiscoveredTool(
 	return BindMCPTool(&item, listed.Source)
 }
 
-func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
-	return s.descriptorsAt(redact.RegisteredSecretSnapshot())
-}
-
 type mcpDescriptorView struct {
 	material    [sha256.Size]byte
+	effective   mcpSecretMatches
+	known       bool
 	descriptors []Descriptor
 }
 
-func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
-	material := snapshot.MaterialFingerprint()
-	s.viewMu.Lock()
-	view := s.secretView
-	if view == nil || view.material != material {
-		shared, exact := s.catalog.CheckedTools(snapshot)
-		view = &mcpDescriptorView{material: material, descriptors: s.buildDescriptorView(snapshot, shared)}
-		// A view filtered against two registrations cannot be reused for either registration.
-		if exact && material == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-			s.secretView = view
+// mcpSecretMatches identifies the secrets that match the shared text and the text of one binding.
+type mcpSecretMatches struct{ shared, binding [sha256.Size]byte }
+
+const mcpDescriptorViewAttempts = 3
+
+// currentDescriptors retries a read that a secret registration overtook. Each attempt leaves its
+// view in the cache, so concurrent readers do not repeat the build.
+func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
+	for range mcpDescriptorViewAttempts - 1 {
+		view := s.viewAt(redact.RegisteredSecretSnapshot)
+		if view.material == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+			return view.descriptors
 		}
 	}
-	s.viewMu.Unlock()
-	if material != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return filterDescriptorsAgainstCurrentSecrets(slices.Clone(view.descriptors))
-	}
-	return view.descriptors
+	return s.descriptorsAt(redact.RegisteredSecretSnapshot())
 }
 
-func (s *mcpDiscoverySnapshot) buildDescriptorView(
-	snapshot *redact.SecretSnapshot,
-	shared []toolcatalog.Tool,
-) []Descriptor {
-	raw := s.catalog.Tools()
-	same := len(shared) == len(raw) && (len(raw) == 0 || &shared[0] == &raw[0])
-	if same && !snapshot.MayAffectCorpus(s.identityCorpus) {
-		return s.descriptors
+// descriptorsAt checks the view of snapshot against the current secrets before publication.
+func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
+	view := s.viewAt(func() *redact.SecretSnapshot { return snapshot })
+	if view.material == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		return view.descriptors
 	}
+	var unchanged bool
+	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
+		effective, known := s.secretMatches(current.EffectiveCorpusRevision)
+		unchanged = known && view.known && effective == view.effective
+	})
+	if unchanged {
+		return view.descriptors
+	}
+	return filterDescriptorsAgainstCurrentSecrets(slices.Clone(view.descriptors))
+}
+
+// viewAt returns the view of exactly one snapshot. It selects the snapshot after it has the lock, so
+// a reader that waited for a build does not build again for older secrets.
+func (s *mcpDiscoverySnapshot) viewAt(selectSnapshot func() *redact.SecretSnapshot) *mcpDescriptorView {
+	s.viewMu.Lock()
+	defer s.viewMu.Unlock()
+	return s.viewLocked(selectSnapshot())
+}
+
+func (s *mcpDiscoverySnapshot) viewLocked(snapshot *redact.SecretSnapshot) *mcpDescriptorView {
+	material := snapshot.MaterialFingerprint()
+	for i, view := range s.views {
+		if view != nil && view.material == material {
+			s.views[0], s.views[i] = view, s.views[0]
+			return view
+		}
+	}
+	view := &mcpDescriptorView{material: material}
+	view.effective, view.known = s.secretMatches(snapshot.EffectiveCorpusRevision)
+	switch {
+	case view.known && view.effective == (mcpSecretMatches{}):
+		view.descriptors = s.descriptors
+	case view.known:
+		for _, old := range s.views {
+			if old != nil && old.known && old.effective == view.effective {
+				view.descriptors = old.descriptors
+				break
+			}
+		}
+	}
+	if view.descriptors == nil {
+		view.descriptors = s.buildDescriptorView(snapshot)
+	}
+	s.views[1], s.views[0] = s.views[0], view
+	return view
+}
+
+// secretMatches applies one corpus revision to all published text. Discovery masks can hide unsafe raw
+// text, so a masked catalog indexes its complete published text in the binding corpus instead.
+func (s *mcpDiscoverySnapshot) secretMatches(
+	revision func(*redact.BinaryCorpus) ([sha256.Size]byte, bool),
+) (mcpSecretMatches, bool) {
+	var matches mcpSecretMatches
+	known := true
+	if len(s.masked) == 0 {
+		matches.shared, known = revision(s.catalog.Corpus())
+	}
+	if known {
+		matches.binding, known = revision(s.bindingCorpus)
+	}
+	return matches, known
+}
+
+type mcpSecretRegistration struct {
+	registrations [sha256.Size]byte
+	matches       mcpSecretMatches
+}
+
+// secretRegistration identifies the registrations that can change the published text. It is zero when
+// none can. An index that cannot answer depends on all registrations.
+func (s *mcpDiscoverySnapshot) secretRegistration(secrets *redact.SecretSnapshot) mcpSecretMatches {
+	registrations := secrets.RegistrationFingerprint()
+	s.viewMu.Lock()
+	defer s.viewMu.Unlock()
+	if memo := s.registration; memo != nil && memo.registrations == registrations {
+		return memo.matches
+	}
+	matches, known := s.secretMatches(secrets.EffectiveCorpusRegistration)
+	if !known {
+		matches = mcpSecretMatches{shared: registrations}
+		if sameDescriptorSlice(s.viewLocked(secrets).descriptors, s.descriptors) {
+			matches = mcpSecretMatches{}
+		}
+	}
+	s.registration = &mcpSecretRegistration{registrations: registrations, matches: matches}
+	return matches
+}
+
+func (s *mcpDiscoverySnapshot) buildDescriptorView(snapshot *redact.SecretSnapshot) []Descriptor {
+	shared, raw := s.catalog.ToolsAt(snapshot), s.catalog.Tools()
+	same := len(shared) == len(raw) && (len(raw) == 0 || &shared[0] == &raw[0])
 	safe := make([]Descriptor, 0, len(shared))
 	for i := range shared {
 		item := &shared[i]
@@ -151,7 +235,7 @@ func (s *mcpDiscoverySnapshot) buildDescriptorView(
 		}
 	}
 	// Discovery already applied masks that no registered secret causes, such as credential-shaped text.
-	// Equal content keeps the published slice, so changedBySecrets reports only secret matches.
+	// Equal content keeps the published slice, so its readers see a change only for a secret match.
 	if DescriptorsEqual(safe, s.descriptors) {
 		return s.descriptors
 	}

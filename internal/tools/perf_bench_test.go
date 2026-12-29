@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 )
 
 var (
@@ -128,6 +129,56 @@ func BenchmarkMCPDiscoverySecretRotation(b *testing.B) {
 			if len(during) != 64 || len(after) != 64 ||
 				during[0].Description != redact.Marker || after[0].Description != redact.Marker {
 				b.Fatal("catalog descriptions lost redaction during credential rotation")
+			}
+		}
+	})
+}
+
+// Discovery masks credential-shaped text. Unrelated credentials must not rebuild such a catalog.
+func BenchmarkMCPMaskedCatalogSecretRotation(b *testing.B) {
+	source := SourceRef{Kind: SourceMCP, Owner: "bench", RawServerName: "bench", Scope: "user"}
+	var raw, listed []MCPToolDescriptor
+	for i := range 308 {
+		tool := MCPToolDescriptor{
+			RawName: fmt.Sprintf("tool_%03d", i), Description: "Reads one entry of the shared workspace.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`),
+		}
+		if i == 0 {
+			tool.Description = "- element_token: AX action path."
+		}
+		masked, err := RedactMCPToolDescriptor(tool, redact.RegisteredSecretSnapshot())
+		if err != nil {
+			b.Fatal(err)
+		}
+		raw, listed = append(raw, tool), append(listed, masked)
+	}
+	shared, err := InternMCPCatalog(toolcatalog.Digest{}, raw)
+	if err != nil {
+		b.Fatal(err)
+	}
+	provider := &MCPProvider{catalog: &mcpCatalogRefresh{}}
+	listing := MCPToolListing{Descriptors: listed, Catalog: shared}
+	if _, err := provider.normalizeDiscoveredCatalog(source, listing, false); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("Unchanged", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if provider.SecretRevision() != ([sha256.Size]byte{}) {
+				b.Fatal("masked text changed the secret revision")
+			}
+		}
+	})
+	b.Run("Unrelated", func(b *testing.B) {
+		sequence := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			sequence++
+			release := redact.RegisterRequiredSecret(fmt.Sprintf("unrelated-request-%d", sequence))
+			during := provider.SecretRevision()
+			release()
+			if during != ([sha256.Size]byte{}) || len(provider.cachedSourceDescriptorsBorrowed(source)) != len(raw) {
+				b.Fatal("an unrelated credential changed the masked catalog")
 			}
 		}
 	})

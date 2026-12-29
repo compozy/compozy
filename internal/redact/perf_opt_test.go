@@ -85,6 +85,37 @@ func TestEffectiveCorpusRevisionEdgeCases(t *testing.T) {
 		t.Fatalf("unrelated secret changed effective revision: got %x want %x", rev2, rev1)
 	}
 
+	// Projection keys follow registrations: unrelated churn keeps them, a new registration of the match does not.
+	registered, ok := RegisteredSecretSnapshot().EffectiveCorpusRegistration(matchCorpus)
+	if !ok || registered == [32]byte{} {
+		t.Fatalf("matching corpus registration = (%x, %v), want (non-zero, true)", registered, ok)
+	}
+	relChurn = RegisterRequiredSecret("another-unrelated-churn-secret")
+	churned, _ := RegisteredSecretSnapshot().EffectiveCorpusRegistration(matchCorpus)
+	relChurn()
+	if churned != registered {
+		t.Fatal("unrelated secret changed the matching registration")
+	}
+	relMatch()
+	defer RegisterRequiredSecret(matchingSecret)()
+	again, _ := RegisteredSecretSnapshot().EffectiveCorpusRegistration(matchCorpus)
+	if again == registered || again == [32]byte{} {
+		t.Fatal("a new registration of the matching secret reused the old one")
+	}
+
+	// Each reversible form must match, also when its alphabets or letter cases differ.
+	encodedSecret := "corpus-encoding-??>>~~-fixture"
+	for i, form := range encodeSingleSecret(encodedSecret) {
+		var builder BinaryCorpusBuilder
+		builder.AddString("prefix " + form + " suffix")
+		release := RegisterRequiredSecret(encodedSecret)
+		affected := RegisteredSecretSnapshot().MayAffectCorpus(builder.Build())
+		release()
+		if !affected {
+			t.Fatalf("encoding %d of a registered secret did not match", i)
+		}
+	}
+
 	// Registering a secret containing '[' or ']' must perturb the effective revision of a matched corpus
 	// because replacing matchingSecret introduces "[REDACTED]" into the text.
 	relBracket := RegisterRequiredSecret("header [REDACTED]")

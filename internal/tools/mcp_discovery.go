@@ -94,13 +94,14 @@ type mcpDiscoverySnapshot struct {
 	content                  [sha256.Size]byte
 	catalog                  *toolcatalog.Catalog
 	descriptors              []Descriptor
-	identityCorpus           *redact.BinaryCorpus
+	bindingCorpus            *redact.BinaryCorpus
 	masked                   map[int]toolcatalog.Tool
 	availabilitySources      []SourceRef
 	allValid                 bool
 	hasAgentReadOnlyOverride bool
 	viewMu                   sync.Mutex
-	secretView               *mcpDescriptorView
+	views                    [2]*mcpDescriptorView
+	registration             *mcpSecretRegistration
 }
 
 var descriptorJSONKeys = [...]string{
@@ -138,15 +139,16 @@ func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
 	return safe[:kept]
 }
 
-func buildMCPIdentityCorpus(descriptors []Descriptor, masked map[int]toolcatalog.Tool) *redact.BinaryCorpus {
+// buildMCPBindingCorpus indexes the published text that the shared catalog does not index. A mask makes
+// the shared raw text an unusable witness for all tools, so a masked catalog indexes each of them here.
+func buildMCPBindingCorpus(descriptors []Descriptor, masked map[int]toolcatalog.Tool) *redact.BinaryCorpus {
 	var builder redact.BinaryCorpusBuilder
 	for _, key := range &descriptorJSONKeys {
 		builder.AddString(key)
 	}
 	for i := range descriptors {
 		d := &descriptors[i]
-		_, protected := masked[i]
-		if d.ToolExecutionMetadata != nil || protected {
+		if d.ToolExecutionMetadata != nil || len(masked) > 0 {
 			raw, err := json.Marshal(d)
 			if err != nil || builder.AddJSON(raw) != nil {
 				return nil
@@ -273,7 +275,7 @@ func (p *MCPProvider) normalizeDiscoveredCatalog(
 		content:                  content,
 		catalog:                  catalog,
 		descriptors:              descriptors,
-		identityCorpus:           buildMCPIdentityCorpus(descriptors, masked),
+		bindingCorpus:            buildMCPBindingCorpus(descriptors, masked),
 		masked:                   masked,
 		availabilitySources:      availabilitySources,
 		allValid:                 allValid,
