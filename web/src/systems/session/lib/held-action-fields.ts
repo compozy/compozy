@@ -1,3 +1,4 @@
+import { permissionFieldLabel } from "@compozy/client-core";
 import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
 
 type Declaration = NonNullable<ComponentToolApprovalStatus["editable"]>[number];
@@ -12,16 +13,6 @@ export interface ActionField {
 
 export function actionText(value: unknown): string {
   return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
-}
-
-function fieldLabel(key: string): string {
-  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) return key;
-  const words = key
-    .replace(/[_-]+/g, " ")
-    .replace(/([a-z0-9])([A-Z][a-z])/g, (_, left: string, right: string) =>
-      `${left} ${right.toLowerCase()}`
-    );
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 // Descend only into branches with declared fields. Keep every other argument visible.
@@ -62,7 +53,7 @@ export function actionFields({ input, editable }: ComponentToolApprovalStatus): 
       if (branches.has(path) && value && typeof value === "object" && Object.keys(value).length) {
         visit(value, path);
       } else {
-        fields.push({ path, label: prefix ? path : fieldLabel(key), value: actionText(value) });
+        fields.push({ path, label: prefix ? path : permissionFieldLabel(key), value: actionText(value) });
       }
     }
   }

@@ -184,6 +184,7 @@ export {
 export {
   isDestructivePermissionChoice,
   permissionCardModel,
+  permissionFieldLabel,
   permissionDecisionBody,
   questionAnswerBody,
   questionCardModel,

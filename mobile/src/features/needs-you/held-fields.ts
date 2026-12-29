@@ -1,3 +1,4 @@
+import { permissionFieldLabel } from "@compozy/client-core";
 import type { Approval } from "@/data/held-actions";
 
 import { commandLine, isTerminalExec, permissionToolName } from "./terminal-request";
@@ -84,17 +85,6 @@ export function fixedInput({ tool_id, input }: Approval) {
   return Object.keys(options).length ? line + "\n" + displayValue(options) : line;
 }
 
-function fieldLabel(key: string) {
-  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) return key;
-  const words = key
-    .replace(/[_-]+/g, " ")
-    .replace(
-      /([a-z0-9])([A-Z][a-z])/g,
-      (_, left: string, right: string) => left + " " + right.toLowerCase()
-    );
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 interface HeldField {
   path: string;
   label: string;
@@ -121,7 +111,7 @@ export function heldFields(approval: Approval): HeldField[] {
       } else {
         fields.push({
           path,
-          label: prefix ? path : fieldLabel(key),
+          label: prefix ? path : permissionFieldLabel(key),
           text: value === null ? "null" : displayValue(value),
         });
       }
