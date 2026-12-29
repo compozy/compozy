@@ -74,6 +74,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		Clock:                 d.now,
 		WithDailyBudgetUpdate: instanceBudgetUpdateCommit(state),
 		AfterSeen:             instanceSeenPublisher(manager),
+		AfterMonthlyResume:    monthlyResumeEffects(state, repo, manager),
 		AfterDisposition:      func(instance agentinstance.Instance) { publishProposalChange(manager, instance) },
 		QueueCap:              state.cfg.Session.BusyInput.QueueCap,
 		AfterPicks:            instancePickEffects(state, repo, manager, definitions),
@@ -175,6 +176,7 @@ func (d *Daemon) bootInstanceDefinitions(state *bootState, manager *session.Mana
 
 func instanceBudgetResumeCommit(state *bootState, repo interface {
 	DailyBudgetLimits(context.Context, string) (agentinstance.DailyBudgetLimits, error)
+	HasMonthlyLimits(context.Context, string) (bool, error)
 }) func(context.Context, string, func(context.Context) error) error {
 	return func(ctx context.Context, instanceID string, commit func(context.Context) error) error {
 		resume := func(ctx context.Context) error {
@@ -217,6 +219,7 @@ func reconcileInstanceBudgetBeforeResume(
 	ctx context.Context, instanceID string,
 	reader interface {
 		DailyBudgetLimits(context.Context, string) (agentinstance.DailyBudgetLimits, error)
+		HasMonthlyLimits(context.Context, string) (bool, error)
 	},
 	observer any,
 ) error {
@@ -225,7 +228,10 @@ func reconcileInstanceBudgetBeforeResume(
 		return fmt.Errorf("daemon: read limits before instance resume: %w", err)
 	}
 	if limits.Tokens == nil && limits.USD == nil {
-		return nil
+		monthly, err := reader.HasMonthlyLimits(ctx, instanceID)
+		if err != nil || !monthly {
+			return err
+		}
 	}
 	if reconciler, ok := observer.(interface {
 		ReconcileDailyBudgetInstance(context.Context, string) error

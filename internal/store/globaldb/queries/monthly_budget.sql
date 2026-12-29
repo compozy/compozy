@@ -7,10 +7,10 @@ WHERE profile_id=? AND scope=? AND paused_at IS NOT NULL AND resumed_at IS NULL
 ORDER BY month DESC LIMIT 1;
 
 -- name: WriteMonthlyBudgetState :exec
-INSERT INTO monthly_budget_state (profile_id,scope,month,notified_80_at,paused_at,resumed_at)
-VALUES (?,?,?,?,?,?)
+INSERT INTO monthly_budget_state (profile_id,scope,month,notified_80_at,paused_at,resumed_at,global_resumed_at)
+VALUES (?,?,?,?,?,?,?)
 ON CONFLICT(profile_id,scope,month) DO UPDATE SET
-notified_80_at=excluded.notified_80_at, paused_at=excluded.paused_at,resumed_at=excluded.resumed_at;
+notified_80_at=excluded.notified_80_at, paused_at=excluded.paused_at,resumed_at=excluded.resumed_at,global_resumed_at=excluded.global_resumed_at;
 
 -- name: ResumeMonthlyPauses :exec
 UPDATE monthly_budget_state SET resumed_at=sqlc.arg(now)
@@ -38,3 +38,14 @@ AND NOT EXISTS (SELECT 1 FROM agent_instance_daily_budget_usage u
 -- name: HasInstanceMonthlyLimits :one
 SELECT CAST(EXISTS(SELECT 1 FROM agent_instances i WHERE i.id=? AND
 (i.monthly_limit_tokens>0 OR CAST(i.monthly_limit_usd AS REAL)>0 OR EXISTS(SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits'))) AS INTEGER);
+
+-- name: ClearGlobalMonthlyResumes :exec
+UPDATE monthly_budget_state SET global_resumed_at=NULL,
+ paused_at=CASE WHEN scope='global' AND resumed_at IS NOT NULL THEN NULL ELSE paused_at END,
+ resumed_at=CASE WHEN scope='global' THEN NULL ELSE resumed_at END
+WHERE month=? AND (scope='global' OR global_resumed_at IS NOT NULL);
+
+-- name: CountUncertainMonthlyHistory :one
+SELECT count(*) FROM agent_instance_daily_budget_uncertain_days
+WHERE day>=sqlc.arg(start_day) AND day<sqlc.arg(end_day)
+ AND (CAST(sqlc.arg(target) AS TEXT)='' OR instance_id=sqlc.arg(target));

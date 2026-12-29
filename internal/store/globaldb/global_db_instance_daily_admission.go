@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -104,19 +103,9 @@ func admitOwnedDailyBudgetTurn(
 	if err != nil || latched > 0 {
 		return false, nil, err
 	}
-	limitsRow, err := q.GetAgentInstanceDailyBudgetLimits(ctx, owner.InstanceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil, nil
-	}
-	if err != nil {
-		return false, nil, fmt.Errorf("store: read daily budget admission limits: %w", err)
-	}
-	limits, err := decodeInstanceDailyBudgetLimits(limitsRow)
-	if err != nil {
-		return false, nil, err
-	}
-	if limits.Tokens == nil && limits.USD == nil {
-		return true, nil, nil
+	limits, configured, err := turnBudgetLimits(ctx, q, row.ID)
+	if err != nil || !configured {
+		return err == nil, nil, err
 	}
 	return admitConfiguredDailyBudgetTurn(ctx, q, row, limits, now)
 }
@@ -149,6 +138,9 @@ func admitConfiguredDailyBudgetTurn(
 		return holdDailyBudgetTurn(ctx, q, row, now)
 	}
 
+	if limits.Tokens == nil && limits.USD == nil {
+		return true, nil, nil
+	}
 	usage, err := readDailyBudgetUsage(ctx, q, row.ProfileID, row.ID, store.LocalDay(now))
 	if err != nil {
 		return false, nil, err

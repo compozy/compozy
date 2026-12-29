@@ -42,17 +42,7 @@ func clearMonthlyResume(ctx context.Context, q *sqlcgen.Queries, profile, scope 
 	if err != nil || !row.ResumedAt.Valid {
 		return err
 	}
-	// A local limit change must preserve the operator's exception to an active global pause.
-	var global sql.NullInt64
-	if scope != agentinstance.GlobalBudgetScope {
-		global, err = outstandingMonthlyPause(ctx, q, profile, agentinstance.GlobalBudgetScope)
-		if err != nil {
-			return err
-		}
-	}
-	if !global.Valid || row.ResumedAt.Int64 < global.Int64 {
-		row.ResumedAt = sql.NullInt64{}
-	}
+	row.ResumedAt = sql.NullInt64{}
 	row.PausedAt = sql.NullInt64{}
 	return q.WriteMonthlyBudgetState(ctx, sqlcgen.WriteMonthlyBudgetStateParams(row))
 }
@@ -122,13 +112,13 @@ func (r *InstanceRepo) MonthlyBudget(
 	if used.USD != nil {
 		status.UsedUSD, _ = used.USD.Float64()
 	}
-	if scope != agentinstance.GlobalBudgetScope && status.Resumed {
+	if scope != agentinstance.GlobalBudgetScope && !status.Paused {
 		global, err := outstandingMonthlyPause(ctx, q, profile, agentinstance.GlobalBudgetScope)
 		if err != nil {
 			return status, err
 		}
-		if global.Valid && global.Int64 > row.ResumedAt.Int64 {
-			status.Resumed = false
+		if global.Valid {
+			status.Resumed = row.GlobalResumedAt.Valid && row.GlobalResumedAt.Int64 >= global.Int64
 		}
 	}
 	return status, nil
@@ -176,7 +166,12 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 		); err != nil {
 			return err
 		}
-		row.ResumedAt = stamp
+		if row.PausedAt.Valid {
+			row.ResumedAt = stamp
+		}
+		if scope != agentinstance.GlobalBudgetScope && global.Valid {
+			row.GlobalResumedAt = stamp
+		}
 		return q.WriteMonthlyBudgetState(ctx, sqlcgen.WriteMonthlyBudgetStateParams(row))
 	})
 }
@@ -262,7 +257,7 @@ func monthlyAdmission(ctx context.Context, q *sqlcgen.Queries, profile, id strin
 	if err != nil {
 		return false, err
 	}
-	return row.ResumedAt.Valid && row.ResumedAt.Int64 >= global.Int64, nil
+	return row.GlobalResumedAt.Valid && row.GlobalResumedAt.Int64 >= global.Int64, nil
 }
 
 func monthlyBudgetNotice(

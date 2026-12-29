@@ -225,15 +225,8 @@ func resumePausedInstance(
 func checkDailyBudgetResume(
 	ctx context.Context, q *sqlcgen.Queries, row sqlcgen.AgentInstance, now time.Time,
 ) error {
-	configured, err := q.GetAgentInstanceDailyBudgetLimits(ctx, row.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("store: read budget on resume: %w", err)
-	}
-	limits, err := decodeInstanceDailyBudgetLimits(configured)
-	if err != nil || (limits.Tokens == nil && limits.USD == nil) {
+	limits, configured, err := turnBudgetLimits(ctx, q, row.ID)
+	if err != nil || !configured {
 		return err
 	}
 	generation, err := dailyBudgetRecoveryGeneration(ctx, q, row.ID)
@@ -249,6 +242,9 @@ func checkDailyBudgetResume(
 	}
 	if uncertain {
 		return fmt.Errorf("%w: %w", agentinstance.ErrPaused, agentinstance.ErrBudgetHistoryUncertain)
+	}
+	if limits.Tokens == nil && limits.USD == nil {
+		return nil
 	}
 	usage, err := readDailyBudgetUsage(ctx, q, row.ProfileID, row.ID, store.LocalDay(now))
 	if err != nil {

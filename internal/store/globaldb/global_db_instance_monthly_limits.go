@@ -56,6 +56,11 @@ func (r *InstanceRepo) SetMonthlyBudget(
 			}
 			if previous.MonthlyLimitUsd != row.MonthlyLimitUsd ||
 				previous.MonthlyLimitTokens != row.MonthlyLimitTokens {
+				if limits.Enabled() {
+					if err := checkMonthlyHistory(ctx, q, instanceID, at); err != nil {
+						return err
+					}
+				}
 				if err := clearMonthlyResume(ctx, q, profileID, instanceID, at); err != nil {
 					return err
 				}

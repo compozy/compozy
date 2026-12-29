@@ -33,6 +33,16 @@ func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinsta
 				return err
 			}
 			at := g.now()
+			if old != limits {
+				if limits.Enabled() {
+					if err := checkMonthlyHistory(ctx, q, "", at); err != nil {
+						return err
+					}
+				}
+				if err := q.ClearGlobalMonthlyResumes(ctx, agentinstance.BudgetMonth(at)); err != nil {
+					return err
+				}
+			}
 			if !limits.Enabled() {
 				if !old.Enabled() {
 					return nil
@@ -64,17 +74,6 @@ func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinsta
 				row, err := q.GetAgentInstance(ctx, id)
 				if err != nil {
 					return err
-				}
-				if old != limits {
-					if err := clearMonthlyResume(
-						ctx,
-						q,
-						row.ProfileID,
-						agentinstance.GlobalBudgetScope,
-						at,
-					); err != nil {
-						return err
-					}
 				}
 				if _, err := assessMonthlyBudgets(ctx, q, row, at); err != nil {
 					return err
@@ -172,6 +171,21 @@ func addMonthlyUsage(total *agentinstance.DailyBudgetUsage, day agentinstance.Da
 			total.USD = new(big.Rat)
 		}
 		total.USD.Add(total.USD, day.USD)
+	}
+	return nil
+}
+
+func checkMonthlyHistory(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) error {
+	local := at.In(time.Local)
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.Local)
+	n, err := q.CountUncertainMonthlyHistory(ctx, sqlcgen.CountUncertainMonthlyHistoryParams{
+		StartDay: first.Format(time.DateOnly), EndDay: first.AddDate(0, 1, 0).Format(time.DateOnly), Target: id,
+	})
+	if err != nil {
+		return err
+	}
+	if n != 0 {
+		return agentinstance.ErrBudgetHistoryUncertain
 	}
 	return nil
 }

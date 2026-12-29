@@ -151,6 +151,7 @@ CREATE TABLE monthly_budget_state (
     notified_80_at INTEGER,
     paused_at INTEGER,
     resumed_at INTEGER,
+    global_resumed_at INTEGER,
     PRIMARY KEY (profile_id, scope, month)
 );
 

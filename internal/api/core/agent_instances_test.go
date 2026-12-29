@@ -791,6 +791,37 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("Should wake only the resumed monthly budget scope after commit", func(t *testing.T) {
+		fixture.Engine.POST("/instances/:id/resume", fixture.Handlers.ResumeAgentInstance)
+		fixture.Engine.POST("/monthly-budget/resume", fixture.Handlers.ResumeGlobalMonthlyBudget)
+		var wakes []string
+		fixture.Handlers.AgentInstances.AfterMonthlyResume = func(ctx context.Context, profile, scope string) error {
+			status, err := db.Instances().MonthlyBudget(ctx, profile, scope)
+			if err != nil || status.Paused || !status.Resumed || profile != instance.ProfileID {
+				t.Fatalf("resume status=%+v error=%v", status, err)
+			}
+			wakes = append(wakes, scope)
+			return nil
+		}
+		for _, scope := range []string{instance.ID, agentinstance.GlobalBudgetScope} {
+			now := time.Now()
+			if _, err := db.DB().
+				ExecContext(ctx, "INSERT INTO monthly_budget_state(profile_id,scope,month,paused_at) VALUES(?,?,?,?)", instance.ProfileID, scope, agentinstance.BudgetMonth(now), now.UnixMicro()); err != nil {
+				t.Fatal(err)
+			}
+			route := url + "/resume"
+			if scope == agentinstance.GlobalBudgetScope {
+				route = "/monthly-budget/resume"
+			}
+			response := performRequest(t, fixture.Engine, "POST", route, nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("resume=%d %s", response.Code, response.Body)
+			}
+		}
+		if len(wakes) != 2 || wakes[0] != instance.ID || wakes[1] != agentinstance.GlobalBudgetScope {
+			t.Fatalf("wakes=%v", wakes)
+		}
+	})
 	t.Run("Should keep paired app credentials from replacing operator limits", func(t *testing.T) {
 		request := httptest.NewRequestWithContext(t.Context(), "PATCH", url,
 			strings.NewReader(`{"daily_budget":{"tokens":0}}`))

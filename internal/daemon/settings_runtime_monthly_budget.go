@@ -6,7 +6,9 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/settings"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(
@@ -18,11 +20,12 @@ func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(
 		return nil
 	}
 	db, ok := a.state.registry.(interface {
+		Instances() *globaldb.InstanceRepo
 		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
 	})
 	observer, ready := a.state.observer.(interface {
 		WithDailyBudgetMutation(context.Context, func(context.Context) error) error
-		ReconcileDailyBudgetReceipts(context.Context) error
+		ReconcileDailyBudgetInstance(context.Context, string) error
 	})
 	const summary = "Cannot apply the monthly budget."
 	if !ok || !ready {
@@ -31,24 +34,78 @@ func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(
 	}
 	err := observer.WithDailyBudgetMutation(ctx, func(ctx context.Context) error {
 		limits := agentinstance.MonthlyBudgetLimits{Tokens: desired.MonthlyTokenLimit, USD: desired.MonthlyUSDLimit}
-		if err := db.SetGlobalMonthlyBudget(ctx, limits); err != nil {
-			return err
-		}
 		if limits.Enabled() {
-			if err := observer.ReconcileDailyBudgetReceipts(ctx); err != nil {
-				// Restore the prior cap before releasing the admission fence.
-				rollback := db.SetGlobalMonthlyBudget(
-					context.WithoutCancel(ctx),
-					agentinstance.MonthlyBudgetLimits{Tokens: prior.MonthlyTokenLimit, USD: prior.MonthlyUSDLimit},
-				)
-				return errors.Join(err, rollback)
+			query := agentinstance.ListQuery{AllProfiles: true, AllWorkspaces: true, IncludeArchived: true, Limit: 100}
+			if err := visitBudgetInstances(ctx, db.Instances(), query, func(instance agentinstance.Instance) error {
+				return observer.ReconcileDailyBudgetInstance(ctx, instance.ID)
+			}); err != nil {
+				return err
 			}
 		}
-		return nil
+		return db.SetGlobalMonthlyBudget(ctx, limits)
 	})
 	if err == nil {
 		return nil
 	}
 	failure := configApplyFailure("agents.always_on", summary, err)
 	return &failure
+}
+
+func visitBudgetInstances(
+	ctx context.Context,
+	repo *globaldb.InstanceRepo,
+	query agentinstance.ListQuery,
+	visit func(agentinstance.Instance) error,
+) error {
+	for {
+		page, err := repo.List(ctx, query)
+		if err != nil {
+			return err
+		}
+		for _, instance := range page {
+			if err := visit(instance); err != nil {
+				return err
+			}
+			query.AfterID = instance.ID
+		}
+		if len(page) < query.Limit {
+			return nil
+		}
+	}
+}
+
+func monthlyResumeEffects(
+	state *bootState,
+	repo *globaldb.InstanceRepo,
+	manager *session.Manager,
+) func(context.Context, string, string) error {
+	return func(ctx context.Context, profile, scope string) error {
+		manager.RecoverDeliveryChecks()
+		state.notifyApprovalWake()
+		state.standingContext.forgetRosters()
+		var failures []error
+		wake := func(instance agentinstance.Instance) error {
+			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+			if instance.State == instanceStateActive {
+				if err := releaseInstanceInputs(ctx, state, repo, instance); err != nil {
+					failures = append(failures, err)
+				}
+			}
+			return nil
+		}
+		if scope == agentinstance.GlobalBudgetScope {
+			query := agentinstance.ListQuery{ProfileID: profile, AllWorkspaces: true, Limit: 100}
+			err := visitBudgetInstances(ctx, repo, query, wake)
+			return errors.Join(append(failures, err)...)
+		}
+		instance, err := repo.Get(ctx, scope)
+		if err != nil {
+			return err
+		}
+		if instance.ProfileID != profile {
+			return agentinstance.ErrScopeMismatch
+		}
+		_ = wake(instance)
+		return errors.Join(failures...)
+	}
 }

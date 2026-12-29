@@ -15,7 +15,7 @@ AND NOT EXISTS (
       AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
          SELECT 1 FROM monthly_budget_state exception
          WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
-           AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.resumed_at>=blocked.paused_at
+           AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
       )))
 )
 ORDER BY w.next_wake_at,w.instance_id LIMIT sqlc.arg(page_limit);

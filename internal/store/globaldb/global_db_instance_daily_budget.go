@@ -168,3 +168,28 @@ func decodeInstanceDailyBudgetLimits(
 	}
 	return limits, nil
 }
+
+func turnBudgetLimits(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+) (agentinstance.DailyBudgetLimits, bool, error) {
+	row, err := q.GetAgentInstanceDailyBudgetLimits(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return agentinstance.DailyBudgetLimits{}, false, err
+	}
+	limits, err := decodeInstanceDailyBudgetLimits(row)
+	if err != nil || limits.Tokens != nil || limits.USD != nil {
+		return limits, err == nil, err
+	}
+	monthly, err := q.HasInstanceMonthlyLimits(ctx, id)
+	return limits, monthly != 0, err
+}
+
+func (r *InstanceRepo) HasMonthlyLimits(ctx context.Context, id string) (bool, error) {
+	if err := r.checkReady(ctx, "read monthly budget limits"); err != nil {
+		return false, err
+	}
+	limits, err := r.readQueries.HasInstanceMonthlyLimits(ctx, id)
+	return limits != 0, err
+}

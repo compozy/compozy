@@ -4,6 +4,7 @@ package globaldb
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -13,6 +14,47 @@ import (
 )
 
 func TestMonthlyAdmissionIntegration(t *testing.T) {
+	t.Run("Should reject monthly limits on uncertain history", func(t *testing.T) {
+		ctx := t.Context()
+		path := t.TempDir() + "/" + GlobalDatabaseName
+		copyCurrentSchemaGlobalDBSeed(t, path)
+		now := time.Date(2026, 3, 6, 12, 0, 0, 0, time.Local)
+		db, err := OpenGlobalDB(ctx, path, WithClock(func() time.Time { return now }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		setupDailyBudgetBellFixture(t, db, now)
+		const id = "receipt-bell"
+		if err := db.Instances().SetDailyBudgetLimits(ctx, id, agentinstance.DailyBudgetLimits{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkUncertainDailyBudgetDay(ctx, id, "receipt-bell-main", now); err != nil {
+			t.Fatal(err)
+		}
+		limits := agentinstance.MonthlyBudgetLimits{Tokens: 100}
+		if err := db.Instances().
+			SetMonthlyBudget(ctx, store.DefaultProfileID, id, limits); !errors.Is(
+			err,
+			agentinstance.ErrBudgetHistoryUncertain,
+		) {
+			t.Fatalf("local cap error=%v", err)
+		}
+		if err := db.SetGlobalMonthlyBudget(ctx, limits); !errors.Is(err, agentinstance.ErrBudgetHistoryUncertain) {
+			t.Fatalf("global cap error=%v", err)
+		}
+		if enabled, err := db.Instances().HasMonthlyLimits(ctx, id); err != nil || enabled {
+			t.Fatalf("limits=%v error=%v", enabled, err)
+		}
+		now = now.AddDate(0, 1, 0)
+		if err := db.SetGlobalMonthlyBudget(ctx, limits); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, scope := range []string{"receipt-bell", agentinstance.GlobalBudgetScope} {
 		t.Run("Should persist the "+scope+" monthly warning and pause over restarts [IT-012]", func(t *testing.T) {
 			ctx := t.Context()
@@ -193,6 +235,17 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 					}
 					admit(true)
 				}
+				if _, err := db.DB().
+					ExecContext(ctx, "UPDATE agent_instances SET main_session_id=NULL WHERE id=?", id); err != nil {
+					t.Fatal(err)
+				}
+				global = 119
+				publish()
+				if _, err := db.DB().
+					ExecContext(ctx, "UPDATE agent_instances SET main_session_id=? WHERE id=?", sessionID, id); err != nil {
+					t.Fatal(err)
+				}
+				admit(false)
 				if globalStatus, err := db.Instances().
 					MonthlyBudget(ctx, profile, scope); err != nil ||
 					!globalStatus.Paused {
@@ -205,6 +258,12 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			admit(true)
+
+			if current, err := db.Instances().
+				MonthlyBudget(ctx, profile, scope); err != nil || current.Paused || current.Resumed ||
+				current.UsedTokens != 0 {
+				t.Fatalf("new month=%+v error=%v", current, err)
+			}
 
 			// In the new month, the same receipt reaches 80% of both limits.
 			limits := agentinstance.MonthlyBudgetLimits{Tokens: 100}

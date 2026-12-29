@@ -153,6 +153,9 @@ func (h *BaseHandlers) resumeWithMonthlyBudget(
 	err := api.commitMonthlyBudget(ctx, instance.ID, true, func(ctx context.Context) error {
 		return repo.ResumeMonthlyBudget(ctx, instance.ProfileID, instance.ID)
 	})
+	if err == nil && api.AfterMonthlyResume != nil {
+		return instance, api.AfterMonthlyResume(ctx, instance.ProfileID, instance.ID)
+	}
 	if err == nil && api.AfterDisposition != nil {
 		api.AfterDisposition(instance)
 	}
@@ -181,6 +184,16 @@ func (h *BaseHandlers) ResumeGlobalMonthlyBudget(c *gin.Context) {
 	if err != nil {
 		h.instanceError(c, err)
 		return
+	}
+	if h.AgentInstances.AfterMonthlyResume != nil {
+		if err := h.AgentInstances.AfterMonthlyResume(
+			ctx,
+			scope.ProfileID,
+			agentinstance.GlobalBudgetScope,
+		); err != nil {
+			h.instanceError(c, err)
+			return
+		}
 	}
 	status, err := repo.MonthlyBudget(ctx, scope.ProfileID, agentinstance.GlobalBudgetScope)
 	if err != nil {
