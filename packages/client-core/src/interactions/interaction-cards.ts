@@ -44,8 +44,9 @@ export function permissionFieldLabel(key: string): string {
   if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) return key;
   const words = key
     .replace(/[_-]+/g, " ")
-    .replace(/([a-z0-9])([A-Z][a-z])/g, (_, left: string, right: string) =>
-      `${left} ${right.toLowerCase()}`
+    .replace(
+      /([a-z0-9])([A-Z][a-z])/g,
+      (_, left: string, right: string) => `${left} ${right.toLowerCase()}`
     );
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

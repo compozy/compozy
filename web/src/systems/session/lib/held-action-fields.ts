@@ -53,7 +53,11 @@ export function actionFields({ input, editable }: ComponentToolApprovalStatus): 
       if (branches.has(path) && value && typeof value === "object" && Object.keys(value).length) {
         visit(value, path);
       } else {
-        fields.push({ path, label: prefix ? path : permissionFieldLabel(key), value: actionText(value) });
+        fields.push({
+          path,
+          label: prefix ? path : permissionFieldLabel(key),
+          value: actionText(value),
+        });
       }
     }
   }
