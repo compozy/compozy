@@ -4789,9 +4789,9 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 	const (
 		requestsPath  = "/api/credentials/requests"
 		approversPath = "/api/credentials/approvers"
-		secret     = "synthetic-bearer-value"
-		storeError = "database is locked; Authorization: Bearer " + secret
-		safeCause  = "database is locked; Authorization: [REDACTED]"
+		secret        = "synthetic-bearer-value"
+		storeError    = "database is locked; Authorization: Bearer " + secret
+		safeCause     = "database is locked; Authorization: [REDACTED]"
 	)
 	for _, tc := range []struct {
 		name      string
@@ -4803,11 +4803,11 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 		loggedErr any
 	}{
 		{
-			name:     "Should record a canceled credential read without an error",
+			name: "Should record a canceled credential read without an error",
 			path: requestsPath, canceled: true, status: 499, level: "DEBUG",
 		},
 		{
-			name:   "Should record the redacted cause of a credential store failure",
+			name: "Should record the redacted cause of a credential store failure",
 			path: requestsPath, storeErr: errors.New(storeError),
 			status: http.StatusServiceUnavailable, level: "ERROR", loggedErr: safeCause,
 		},
