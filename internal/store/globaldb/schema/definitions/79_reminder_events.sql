@@ -85,11 +85,22 @@ END;
 -- never reached the relay has nothing to withdraw. Credentials own withdrawals.
 CREATE TRIGGER reminder_withdraw AFTER UPDATE OF state ON request_reminders
 WHEN NEW.request_kind IN ('approval','question')
- AND OLD.state IN ('sending','sent') AND NEW.state='canceled'
+ AND OLD.state IN ('sending','sent') AND NEW.state='canceled' AND NEW.event_id<>''
 BEGIN
   INSERT INTO request_reminders(profile_id,session_id,workspace_id,request_kind,request_id,step,due_at,ended_at)
   SELECT NEW.profile_id,NEW.session_id,NEW.workspace_id,NEW.request_kind||'_resolved',NEW.request_id,
     0,COALESCE(NEW.ended_at,unixepoch()),COALESCE(NEW.ended_at,unixepoch())
   WHERE EXISTS (SELECT 1 FROM profiles WHERE id=NEW.profile_id)
   ON CONFLICT(request_kind,request_id,step) DO NOTHING;
+END;
+
+-- A phone dismisses a shared notice by its first request ID. When that
+-- request closes, transfer the link to the remaining requests on the next sweep.
+CREATE TRIGGER reminder_transfer_group AFTER UPDATE OF state ON request_reminders
+WHEN OLD.state IN ('sending','sent') AND NEW.state='canceled' AND NEW.event_id<>''
+ AND OLD.delivery_request_id=OLD.request_id AND OLD.step>0
+BEGIN
+  UPDATE request_reminders SET state='waiting',event_id='',delivery_request_id=''
+  WHERE event_id=OLD.event_id AND delivery_request_id<>'' AND profile_id=OLD.profile_id
+    AND state IN ('sending','sent');
 END;

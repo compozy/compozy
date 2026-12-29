@@ -18,8 +18,12 @@ func (g *SessionRepo) ReminderCandidates(
 		return nil, err
 	}
 	rows, err := g.readQueries.ListReminderCandidates(ctx, sqlcgen.ListReminderCandidatesParams{
-		NowSeconds: window.Now.Unix(), FirstLimit: window.FirstLimit, SecondLimit: window.SecondLimit,
-		NowMs: window.Now.UnixMilli(), NowText: nullableSessionTime(window.Now),
+		DefaultProfileID: store.DefaultProfileID,
+		NowSeconds:       window.Now.Unix(),
+		FirstLimit:       window.FirstLimit,
+		SecondLimit:      window.SecondLimit,
+		NowMs:            window.Now.UnixMilli(),
+		NowText:          nullableSessionTime(window.Now),
 	})
 	if err != nil {
 		return nil, err
@@ -37,6 +41,7 @@ func (g *SessionRepo) ReminderCandidates(
 			EventID:        r.EventID,
 			SessionName:    r.SessionName,
 			AgentName:      r.AgentName,
+			RequestTitle:   r.RequestTitle, DeliveryRequestID: r.DeliveryRequestID,
 		})
 	}
 	return result, nil
@@ -68,6 +73,10 @@ func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows [
 	if len(rows) == 0 || eventID == "" {
 		return false, errors.New("store: reminder event and requests are required")
 	}
+	var deliveryID string
+	if len(rows) > 1 && rows[0].Step > 0 {
+		deliveryID = rows[0].RequestID
+	}
 	err := g.withImmediateTransaction(ctx, "claim request reminders", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		for _, r := range rows {
@@ -76,7 +85,7 @@ func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows [
 				RequestID:   r.RequestID,
 				Step:        int64(r.Step),
 				ProfileID:   r.ProfileID,
-				EventID:     eventID,
+				EventID:     eventID, DeliveryRequestID: deliveryID,
 			})
 			if err != nil {
 				return err

@@ -9,10 +9,11 @@ type ReminderMember struct {
 
 type RequestReminder struct {
 	ReminderMember
-	Step                   int
-	DueAt                  time.Time
-	EventID                string
-	SessionName, AgentName string
+	Step                            int
+	DueAt                           time.Time
+	EventID                         string
+	SessionName, AgentName          string
+	RequestTitle, DeliveryRequestID string
 }
 
 // ReminderWindow uses the persisted default offsets as the index keys. A live

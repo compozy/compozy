@@ -25,6 +25,7 @@ CREATE TABLE request_reminders (
     step INTEGER NOT NULL CHECK (step IN (0, 1, 2)),
     due_at INTEGER NOT NULL,
     event_id TEXT NOT NULL DEFAULT '',
+    delivery_request_id TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')),
     PRIMARY KEY (request_kind, request_id, step)
 );
@@ -33,6 +34,7 @@ CREATE INDEX idx_request_reminders_profile ON request_reminders(profile_id);
 CREATE INDEX idx_request_reminders_session ON request_reminders(session_id) WHERE ended_at IS NULL;
 CREATE INDEX idx_request_reminders_end ON request_reminders(ended_at) WHERE ended_at IS NOT NULL;
 CREATE INDEX idx_request_reminders_event ON request_reminders(event_id) WHERE state='sending';
+CREATE INDEX idx_request_reminders_group ON request_reminders(event_id) WHERE delivery_request_id<>'';
 
 CREATE TABLE agent_follow_ups (
     id TEXT NOT NULL PRIMARY KEY,
