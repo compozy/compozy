@@ -22,9 +22,10 @@ import "blobatar/motion.css";
 import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 
-// Direct files, not the `agent-looks` entry: that entry draws blobs through this component.
+// Direct files, not the `agent-looks` entry: that entry draws blobs through this component. The
+// drawings of the characters load later, because the app shows this component at start.
 import { MOOD_OF_STATE } from "../../agent-looks/contract";
-import { CharacterHead } from "../../agent-looks/library/character-head";
+import { LazyCharacterHead } from "../../agent-looks/lazy-character-head";
 import { agentAvatarStateLabels } from "../../lib/agent-avatar";
 import { AGENT_AVATAR_POSE, staticAgentAvatarUri } from "../../lib/agent-avatar-uri";
 import { cn } from "../../lib/utils";
@@ -157,7 +158,7 @@ function HeadMark({
     case "generated":
       return <GeneratedMark appearance={appearance} size={size} state={state} />;
     case "character":
-      return <CharacterHead look={appearance} mood={MOOD_OF_STATE[state]} size={size} />;
+      return <LazyCharacterHead look={appearance} mood={MOOD_OF_STATE[state]} size={size} />;
     case "icon":
     case "emoji":
       return <SymbolMark appearance={appearance} size={size} spriteUrl={spriteUrl} />;

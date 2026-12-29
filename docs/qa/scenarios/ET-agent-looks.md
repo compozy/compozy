@@ -22,5 +22,6 @@ overlaps: MS-web-agent-create-simple-advanced; ET-web-sessions-map
 4. Try a generated face, icon and emoji. Confirm the chosen body remains available.
 5. Create an on-demand agent. Verify the chooser omits the body.
 6. Compare both themes on a real iPhone and Android phone. Check the head and the fallback for an unknown character.
+7. Reload the web app on a slow network. Each character first shows a plain head in its color, then its drawing. The size and the row do not change.
 
 No manual walk for this change. CI coverage: E2E web `agents.spec.ts` agent-reach E2E-004 and Verify `agent-identity-editor.test.tsx` and mobile `marks.test.tsx`.

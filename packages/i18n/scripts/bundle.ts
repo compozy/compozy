@@ -10,6 +10,8 @@ const heavyModule = /[/\\]node_modules[/\\](?:@tiptap|@xterm|prosemirror(?:-[^/\
 /** The drawing of the map. Its skeleton and its notices have no art, so the shell can have them. */
 const mapModule =
   /[/\\]web[/\\]src[/\\]systems[/\\]fleet[/\\](?:stage|layout|characters|offices|city|islands)[/\\]/;
+/** The drawings of the agent looks. The shell has only their data and a plain head. */
+const lookDrawing = /[/\\]packages[/\\]ui[/\\]src[/\\]agent-looks[/\\](?:library|bodies)[/\\]/;
 const mapStyle = /[/\\]web[/\\]src[/\\]systems[/\\]fleet[/\\](offices|city|islands)[/\\]/;
 const systemBarrel = /[/\\]web[/\\]src[/\\]systems[/\\][^/\\]+[/\\]index\.ts(?:\?|$)/;
 
@@ -76,7 +78,10 @@ export function measureShell(
       if (id.replaceAll("\\", "/").match(/\/web\/src\/(?:.*\/)?mocks\//)) {
         throw new Error(`Remove the mock module ${id} from the production bundle.`);
       }
-      if (shell.has(chunk.fileName) && (heavyModule.test(id) || mapModule.test(id))) {
+      if (
+        shell.has(chunk.fileName) &&
+        (heavyModule.test(id) || mapModule.test(id) || lookDrawing.test(id))
+      ) {
         throw new Error(
           `Load ${id} only when a feature needs it. The shell imports ${chunk.fileName}.`
         );

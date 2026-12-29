@@ -1,7 +1,7 @@
 /**
  * The rules of the agent look: which head a new agent gets, what a pick keeps, and when a look
  * changed. A look is one appearance, and its head and its body never change each other. Nothing
- * here draws, and nothing here loads the drawings of the bodies.
+ * here draws, and nothing here loads the drawings: the app shell has this module.
  */
 import {
   AGENT_BODY_IDS,
@@ -9,10 +9,10 @@ import {
   type AgentBodyAppearance,
 } from "@compozy/client-core/identity";
 import {
-  CHARACTERS,
-  characterOf,
+  CHARACTER_ENTRIES,
+  characterEntryOf,
   type AvatarFamily,
-  type CharacterDefinition,
+  type CharacterEntry,
   type CharacterId,
   type CharacterLook,
 } from "@compozy/ui/agent-looks";
@@ -45,8 +45,8 @@ const NOT_FIRST_BODY = "outfits/astronaut";
 const isFamily = (style: LookStyle): style is AvatarFamily =>
   (FAMILIES as readonly string[]).includes(style);
 
-const everyCharacter = (): readonly CharacterDefinition[] =>
-  FAMILIES.flatMap(family => CHARACTERS[family]);
+const everyCharacter = (): readonly CharacterEntry[] =>
+  FAMILIES.flatMap(family => CHARACTER_ENTRIES[family]);
 
 /** The other agents of the profile, as the chooser marks them. */
 export type LooksInUse = readonly {
@@ -158,8 +158,8 @@ export function styleOf(look: AgentAvatarAppearance): LookStyle {
   return look.avatar === "generated" ? "blobs" : "symbol";
 }
 
-export const familyOf = (look: CharacterLook): readonly CharacterDefinition[] =>
-  CHARACTERS[styleOf(look) as AvatarFamily];
+export const familyOf = (look: CharacterLook): readonly CharacterEntry[] =>
+  CHARACTER_ENTRIES[styleOf(look) as AvatarFamily];
 
 const wear = (character: CharacterId): CharacterLook => ({ avatar: "character", character });
 
@@ -171,7 +171,7 @@ export function blobOf(seed: string, color: string | undefined): BlobLook {
 export function facesOf(style: LookStyle): readonly AgentAvatarAppearance[] {
   if (style === "symbol") return SYMBOL_FACES;
   if (style === "blobs") return BLOB_FACES.map(seed => blobOf(seed, undefined));
-  return CHARACTERS[style].slice(0, FACES).map(one => wear(one.id));
+  return CHARACTER_ENTRIES[style].slice(0, FACES).map(one => wear(one.id));
 }
 
 /** Page 0 starts with the blob that the agent has. */
@@ -185,13 +185,15 @@ export function blobSeeds(name: string, page: number, own: BlobLook | null): rea
 }
 
 /** Whether a fixed part of the character has almost this color. */
-export function avoids(character: CharacterDefinition | undefined, color: string): boolean {
+export function avoids(character: CharacterEntry | undefined, color: string): boolean {
   return character?.avoidColors?.some(one => colorKey(one) === colorKey(color)) ?? false;
 }
 
 /** The new character keeps the color, unless the color makes it unclear. */
 function keepColor(id: CharacterId, color: string | undefined): CharacterLook {
-  return color === undefined || avoids(characterOf(id), color) ? wear(id) : { ...wear(id), color };
+  return color === undefined || avoids(characterEntryOf(id), color)
+    ? wear(id)
+    : { ...wear(id), color };
 }
 
 export function withCharacter(look: AgentAvatarAppearance, id: CharacterId): CharacterLook {
@@ -220,16 +222,16 @@ export function firstOf(
   if (!isFamily(style)) return blobOf(`${name}-1`, color);
   const place =
     from.avatar === "character" ? familyOf(from).findIndex(one => one.id === from.character) : 0;
-  const family = CHARACTERS[style];
+  const family = CHARACTER_ENTRIES[style];
   const next = family[Math.min(Math.max(place, 0), family.length - 1)];
   return next ? keepColor(next.id, color) : from;
 }
 
 /** The characters that the fewest agents wear: the free ones, while there are any. */
 function leastUsed(
-  characters: readonly CharacterDefinition[],
+  characters: readonly CharacterEntry[],
   inUse: LooksInUse
-): readonly CharacterDefinition[] {
+): readonly CharacterEntry[] {
   const uses = characters.map(one => usersOf(one.id, inUse).length);
   const fewest = Math.min(...uses);
   return characters.filter((_, at) => uses[at] === fewest);

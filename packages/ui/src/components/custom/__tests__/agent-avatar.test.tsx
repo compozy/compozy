@@ -8,10 +8,10 @@ import {
   type AgentAvatarAppearance,
   type AgentAvatarState,
 } from "@compozy/client-core/identity";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { palette } from "blobatar";
 import { MotionConfig } from "motion/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AgentHead, LookAvatar } from "../../../agent-looks";
 import { BODIES, bodyForName } from "../../../agent-looks/bodies/library";
@@ -169,6 +169,25 @@ describe("AgentAvatar", () => {
     const head = container.querySelector("[data-mood]");
     expect(head?.getAttribute("width")).toBe(String(size));
     expect(head?.childElementCount).toBeGreaterThan(0);
+  });
+
+  // Invariant: the drawings load after the app starts, and their arrival moves nothing.
+  it("Should hold the box and the color of a character until its drawing is here", async () => {
+    vi.resetModules();
+    const { AgentAvatar: FreshAvatar } = await import("../agent-avatar");
+    const box = (head: Element | null) => ["width", "height"].map(name => head?.getAttribute(name));
+    const { container } = render(<FreshAvatar appearance={CHARACTER} label="Bolt" size={20} />);
+    const plain = slot(container, "agent-head-plain");
+    expect(box(plain)).toEqual(["20", "20"]);
+    expect(plain?.querySelector("circle")).toHaveAttribute("fill", "#4f8fe0");
+
+    await waitFor(() => expect(slot(container, "agent-head-plain")).toBeNull());
+    expect(box(container.querySelector(".avatar-character"))).toEqual(["20", "20"]);
+
+    // The next head has no plain step.
+    const next = render(<FreshAvatar appearance={CHARACTER} label="Bolt" size={20} />);
+    expect(slot(next.container, "agent-head-plain")).toBeNull();
+    expect(next.container.querySelector(".avatar-character")).not.toBeNull();
   });
 
   // Invariant: only the map and the look chooser draw a body.
