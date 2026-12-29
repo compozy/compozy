@@ -20,10 +20,10 @@ func ContextWithMutationCommitGuard(ctx context.Context, guard MutationCommitGua
 
 // ContextWithMutationCommitGuardCheck runs a check after the current guard grants commit access.
 func ContextWithMutationCommitGuardCheck(ctx context.Context, check MutationCommitFence) context.Context {
-	guard, _ := ctx.Value(mutationCommitGuardContextKey{}).(MutationCommitGuard)
+	guard, ok := ctx.Value(mutationCommitGuardContextKey{}).(MutationCommitGuard)
 	return ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
 		release := func() {}
-		if guard != nil {
+		if ok && guard != nil {
 			var err error
 			release, err = guard(ctx)
 			if err != nil {
