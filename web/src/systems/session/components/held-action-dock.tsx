@@ -5,6 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, Dock, Input, KindIcon, Receipt } from "@compozy/ui";
 import { Check, TriangleAlert, X } from "@compozy/ui/icons";
 import { useSelector, useStore } from "@xstate/store-react";
+import type { ComponentProps } from "react";
 
 import { useSecondClock } from "@/hooks/use-second-clock";
 import { TerminalApprovalDetail } from "@/systems/terminal/components/terminal-approval-detail";
@@ -128,26 +129,31 @@ function decisionElsewhere(approval: ComponentToolApprovalStatus, locale: Locale
     : m.transcript_cards_held_elsewhere({}, { locale });
 }
 
+function receiptAppearance(approval: ComponentToolApprovalStatus) {
+  const { approval_status: status, execution_status: execution, grant_state: grant } = approval;
+  if (execution === "uncertain") {
+    return { tone: "rejected", Icon: TriangleAlert } as const;
+  }
+  if (status !== "approved" || execution === "failed" || grant === "expired") {
+    return { tone: "rejected", Icon: X } as const;
+  }
+  return { tone: execution === "completed" ? "allowed" : "neutral", Icon: Check } as const;
+}
+
 function HeldDecision({
   approval,
   decidedElsewhere,
 }: Pick<ReceiptProps, "approval" | "decidedElsewhere">) {
   const locale = useLocale();
-  const { approval_status: status, execution_status: execution, note } = approval;
-  const uncertain = execution === "uncertain";
-  const failed =
-    status !== "approved" || execution === "failed" || approval.grant_state === "expired";
+  const { execution_status: execution, note } = approval;
+  const { tone, Icon } = receiptAppearance(approval);
   const message = outcome(approval, locale);
   const conflict = decidedElsewhere ? decisionElsewhere(approval, locale) : null;
   return (
-    <Receipt
-      wrap
-      tone={failed || uncertain ? "rejected" : execution === "completed" ? "allowed" : "neutral"}
-      icon={uncertain ? <TriangleAlert /> : failed ? <X /> : <Check />}
-    >
+    <Receipt wrap tone={tone} icon={<Icon />}>
       <b>{approval.title || approval.tool_id}</b> {conflict ? <>{conflict} </> : null}
       {conflict && !execution ? null : (
-        <span className={uncertain ? "text-destructive" : undefined}>{message}</span>
+        <span className={execution === "uncertain" ? "text-destructive" : undefined}>{message}</span>
       )}
       {note ? " " + note : null}
     </Receipt>
@@ -313,6 +319,27 @@ function HeldDraftActions({
   );
 }
 
+function heldActionDetails(approval: ComponentToolApprovalStatus) {
+  const fields = actionFields(approval);
+  const terminal = fields.length ? null : heldTerminal(approval);
+  const irreversible = terminal?.kind === "exec" && terminal.risk === "irreversible";
+  return { fields, terminal, irreversible };
+}
+
+function HeldActionInput({
+  approval,
+  terminal,
+  ...fieldProps
+}: ComponentProps<typeof EditableActionFields> & {
+  approval: ComponentToolApprovalStatus;
+  terminal: ReturnType<typeof heldTerminal>;
+}) {
+  if (terminal) return <TerminalApprovalDetail detail={terminal} />;
+  if (fieldProps.fields.length) return <EditableActionFields {...fieldProps} />;
+  if (approval.input == null) return null;
+  return <Dock.Pre tabIndex={0}>{actionText(approval.input)}</Dock.Pre>;
+}
+
 function HeldActionForm({
   approval,
   decide,
@@ -327,9 +354,7 @@ function HeldActionForm({
   const { mode, edits, note, submitted } = useSelector(store, state => state.context);
   const editing = mode === "edit";
   const denying = mode === "deny";
-  const fields = actionFields(approval);
-  const terminal = fields.length ? null : heldTerminal(approval);
-  const irreversible = terminal?.kind === "exec" && terminal.risk === "irreversible";
+  const { fields, terminal, irreversible } = heldActionDetails(approval);
   const changes = changedFields(fields, edits);
   const { form, editButton, denyButton } = useHeldActionFocus(mode);
   const why = m.transcript_cards_held_why({}, { locale });
@@ -337,19 +362,15 @@ function HeldActionForm({
     <>
       <HeldActionHeading approval={approval} announce={announce} countLabel={countLabel} />
       <div ref={form} className="flex min-w-0 flex-col gap-3">
-        {terminal ? (
-          <TerminalApprovalDetail detail={terminal} />
-        ) : fields.length ? (
-          <EditableActionFields
-            fields={fields}
-            disabled={isSubmitting}
-            edits={editing ? edits : undefined}
-            onChange={store.trigger.change}
-            fieldErrors={submitted === edits ? fieldErrors : undefined}
-          />
-        ) : approval.input != null ? (
-          <Dock.Pre tabIndex={0}>{actionText(approval.input)}</Dock.Pre>
-        ) : null}
+        <HeldActionInput
+          approval={approval}
+          terminal={terminal}
+          fields={fields}
+          disabled={isSubmitting}
+          edits={editing ? edits : undefined}
+          onChange={store.trigger.change}
+          fieldErrors={submitted === edits ? fieldErrors : undefined}
+        />
         {denying ? (
           <Input
             aria-label={why}
