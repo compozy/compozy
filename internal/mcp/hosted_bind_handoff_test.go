@@ -336,7 +336,7 @@ func TestHostedToolsLoss(t *testing.T) {
 	}
 }
 
-// Invariant: a loss marker cannot commit after proxy admission, recovery or launch replacement.
+// Invariant: cancellation before a loss report acquires its commit guard prevents the write.
 // Owner: hosted tool loss reporting; store.ExecuteWrite exercises the transcript commit guard.
 func TestHostedToolsLossCommit(t *testing.T) {
 	t.Parallel()

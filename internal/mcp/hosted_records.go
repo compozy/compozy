@@ -108,6 +108,7 @@ func (s *HostedService) registerBindLocked(launch *hostedLaunchRecord, record *h
 			launch.cancelLoss = nil
 		}
 		if report := launch.toolsReport; report != nil {
+			// Cancel pending writes. Confirmation waits for a commit that has acquired its guard.
 			report.cancel()
 		}
 		launch.toolsMissingAt = time.Time{}

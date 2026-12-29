@@ -163,17 +163,26 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 	t.Run("Should keep a timely acknowledgement delayed by a loss commit", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			service, request, first, _ := newHostedHandoffFixture(t)
-			bind := bindHostedHandoff(t, service, request, first)
+			service, request, first, second := newHostedHandoffFixture(t)
+			old := bindHostedHandoff(t, service, request, first)
+			serveHostedHandoff(t, service, old, first, "old-catalog")
+			if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
+				t.Fatal(err)
+			}
+
 			unblock := holdHostedLossCommit(t, service, request.SessionID)
 			defer unblock()
+			bind := bindHostedHandoff(t, service, request, second)
 			deadline := service.binds[bind.BindID].initialDeadline
 			receipt := make(chan error, 1)
 			go func() {
-				_, err := service.StreamProjection(t.Context(), bind.BindID, first, bind.Digest)
+				_, err := service.StreamProjection(t.Context(), bind.BindID, second, bind.Digest)
 				receipt <- err
 			}()
 			synctest.Wait()
+			if _, ready := service.InitialToolDigest(request.SessionID); ready {
+				t.Fatal("replacement confirmed before the loss commit completed")
+			}
 			time.Sleep(time.Until(deadline) + time.Nanosecond)
 
 			waitCtx, cancelWait := context.WithCancel(t.Context())
