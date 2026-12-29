@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/retry"
@@ -129,16 +128,17 @@ func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(
 			m.logger.ErrorContext(cleanup, "session.checkpoint.writer_close_failed",
 				"session_id", sid, "writer_id", writer.ID, "error", err)
 			m.startTrackedPromptTask(func() {
-				m.retryCheckoutWriterClose(writer, closeWriter)
+				m.retryCheckoutWriterClose(m.fallbackLifecycleContext(), writer, closeWriter)
 			})
 		}
 	}, nil
 }
 
-func (m *Manager) retryCheckoutWriterClose(writer store.CheckoutWriter, closeWriter func(context.Context) error) {
-	ctx := m.fallbackLifecycleContext()
+func (m *Manager) retryCheckoutWriterClose(
+	ctx context.Context, writer store.CheckoutWriter, closeWriter func(context.Context) error,
+) {
 	var err error
-	for _, delay := range [...]time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second} {
+	for _, delay := range m.checkpoints.writerCloseRetryDelays {
 		if retry.Wait(ctx, delay) != nil {
 			return
 		}

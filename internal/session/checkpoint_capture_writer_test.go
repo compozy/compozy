@@ -100,53 +100,65 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 			t.Fatalf("checkpoint after retry = %+v, want ready", point)
 		}
 	})
-	t.Run("Should retain the open writer if the daemon stops before the retry", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t)
-		lifetime, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		db := openManagerInputQueueStore(t)
-		attempts := 0
-		history := checkoutWriterCloseHook{db, func(context.Context, store.CheckoutWriter, time.Time) error {
-			attempts++
-			cancel()
-			return context.DeadlineExceeded
-		}}
-		h := newHarness(t, WithLifecycleContext(lifetime), WithSessionCheckpoints(CheckpointDependencies{
-			Config: config.DefaultSessionCheckpointsConfig(), History: history,
-		}))
-		cleanupTestManager(t, h.manager)
-		writer := createSession(t, h)
-		stopCheckpointHarness(t, h, writer.ID)
-		finish, err := h.manager.beginCheckoutTurn(ctx, writer.ID, writer.CWD)
-		if err != nil {
-			t.Fatal(err)
-		}
-		opened := openCheckpointWriters(ctx, t, db)
-		if len(opened) != 1 || opened[0].SessionID != writer.ID {
-			t.Fatalf("writer before close = %+v, want an open record for %s", opened, writer.ID)
-		}
-		finish()
-		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if open := openCheckpointWriters(ctx, t, db); attempts != 1 || !slices.Equal(open, opened) {
-			t.Fatalf("writer records after interruption = %+v, close attempts = %d", open, attempts)
-		}
-		if err := h.manager.Stop(ctx, writer.ID); err != nil {
-			t.Fatal(err)
-		}
-		restarted := newManagerWithHarness(t, h, WithSessionCheckpoints(CheckpointDependencies{
-			Config: config.DefaultSessionCheckpointsConfig(), History: db, LiveProcesses: emptyCheckoutProcesses,
-		}))
-		cleanupTestManager(t, restarted)
-		if err := restarted.reconcileCheckoutWriters(ctx, NewCheckpointResumeFilter()); err != nil {
-			t.Fatal(err)
-		}
-		if open := openCheckpointWriters(ctx, t, db); len(open) != 0 {
-			t.Fatalf("open writer records after restart reconciliation = %+v", open)
-		}
-	})
+	for _, tc := range []struct {
+		name         string
+		stopDaemon   bool
+		wantAttempts int
+	}{
+		{"Should retain the open writer if the daemon stops before the retry", true, 1},
+		{"Should retain the open writer after exhausting the retry schedule", false, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			lifetime, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			db := openManagerInputQueueStore(t)
+			attempts := 0
+			history := checkoutWriterCloseHook{db, func(context.Context, store.CheckoutWriter, time.Time) error {
+				attempts++
+				if tc.stopDaemon {
+					cancel()
+				}
+				return context.DeadlineExceeded
+			}}
+			h := newHarness(t, WithLifecycleContext(lifetime), WithSessionCheckpoints(CheckpointDependencies{
+				Config: config.DefaultSessionCheckpointsConfig(), History: history,
+				WriterCloseRetryDelays: []time.Duration{time.Millisecond, 2 * time.Millisecond},
+			}))
+			cleanupTestManager(t, h.manager)
+			writer := createSession(t, h)
+			stopCheckpointHarness(t, h, writer.ID)
+			finish, err := h.manager.beginCheckoutTurn(ctx, writer.ID, writer.CWD)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opened := openCheckpointWriters(ctx, t, db)
+			if len(opened) != 1 || opened[0].SessionID != writer.ID {
+				t.Fatalf("writer before close = %+v, want an open record for %s", opened, writer.ID)
+			}
+			finish()
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if open := openCheckpointWriters(ctx, t, db); attempts != tc.wantAttempts || !slices.Equal(open, opened) {
+				t.Fatalf("writer records = %+v, close attempts = %d, want %d attempts", open, attempts, tc.wantAttempts)
+			}
+			if err := h.manager.Stop(ctx, writer.ID); err != nil {
+				t.Fatal(err)
+			}
+			restarted := newManagerWithHarness(t, h, WithSessionCheckpoints(CheckpointDependencies{
+				Config: config.DefaultSessionCheckpointsConfig(), History: db, LiveProcesses: emptyCheckoutProcesses,
+			}))
+			cleanupTestManager(t, restarted)
+			if err := restarted.reconcileCheckoutWriters(ctx, NewCheckpointResumeFilter()); err != nil {
+				t.Fatal(err)
+			}
+			if open := openCheckpointWriters(ctx, t, db); len(open) != 0 {
+				t.Fatalf("open writer records after restart reconciliation = %+v", open)
+			}
+		})
+	}
 }
 
 func openCheckpointWriters(ctx context.Context, t *testing.T, history store.CheckoutHistory) []store.CheckoutWriter {

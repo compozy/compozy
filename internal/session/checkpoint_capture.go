@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,7 +35,10 @@ type CheckpointDependencies struct {
 	// ProbeBudget caps each baseline after a timeout. Nonpositive values use 500 ms.
 	ProbeBudget time.Duration
 	// ProbeWindow sets how long the checkout uses the reduced budget. Nonpositive values use 30 seconds.
-	ProbeWindow   time.Duration
+	ProbeWindow time.Duration
+	// WriterCloseRetryDelays sets the delay before each retry. An empty slice uses the default schedule.
+	WriterCloseRetryDelays []time.Duration
+
 	Reservations  CheckoutReservationRegistry
 	History       store.CheckoutHistory
 	Recovery      store.CheckoutRecoveryRepository
@@ -42,12 +46,13 @@ type CheckpointDependencies struct {
 }
 
 type checkpointServices struct {
-	probeBudget time.Duration
-	probeWindow time.Duration
-	captureMu   sync.Mutex
-	capturing   map[string]int
-	slowUntil   map[string]time.Time
-	health      checkpointHealth
+	probeBudget            time.Duration
+	probeWindow            time.Duration
+	writerCloseRetryDelays []time.Duration
+	captureMu              sync.Mutex
+	capturing              map[string]int
+	slowUntil              map[string]time.Time
+	health                 checkpointHealth
 	// settling holds the ended turns whose files are not on record yet.
 	settling map[*turnCheckpoint]chan struct{}
 	sweep    *sessioncheckpoint.RefOwners
@@ -68,6 +73,10 @@ func WithSessionCheckpoints(d CheckpointDependencies) Option {
 	if d.ProbeWindow <= 0 {
 		d.ProbeWindow = checkpointProbeWindow
 	}
+	delays := slices.Clone(d.WriterCloseRetryDelays)
+	if len(delays) == 0 {
+		delays = []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second}
+	}
 	return func(m *Manager) {
 		if d.Reservations == nil {
 			d.Reservations = NewCheckoutReservationRegistry()
@@ -76,12 +85,13 @@ func WithSessionCheckpoints(d CheckpointDependencies) Option {
 			shadow: sessioncheckpoint.NewStore(
 				m.homePaths.CheckpointsDir, sessioncheckpoint.WithCaptureConcurrency(d.CaptureConcurrency),
 			),
-			probeBudget:   d.ProbeBudget,
-			probeWindow:   d.ProbeWindow,
-			reservations:  d.Reservations,
-			history:       d.History,
-			recovery:      d.Recovery,
-			liveProcesses: d.LiveProcesses,
+			probeBudget:            d.ProbeBudget,
+			probeWindow:            d.ProbeWindow,
+			writerCloseRetryDelays: delays,
+			reservations:           d.Reservations,
+			history:                d.History,
+			recovery:               d.Recovery,
+			liveProcesses:          d.LiveProcesses,
 		}
 		m.checkpoints.settings.Store(&d.Config)
 	}
