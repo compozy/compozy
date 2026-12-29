@@ -8,7 +8,7 @@ import type { FleetSession, FleetSnapshot, PlacePlan, Seat, WorldPlan } from "..
 import { planWorld } from "../../layout/world";
 import { DEVBOX, MACBOOK, ready, session, STUDIO } from "../../mocks/build";
 import { fleetScenario } from "../../mocks/scenarios";
-import { plainStyle } from "../../stage/plain-style";
+import { plainStyle } from "../../mocks/plain-style";
 
 const { metrics } = plainStyle;
 const ASPECT = 1.6;

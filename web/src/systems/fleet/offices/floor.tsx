@@ -73,16 +73,20 @@ export function Carpets({ plan, bare }: { plan: PlacePlan; bare: boolean }) {
     family => family.leaderSeatId !== null && family.seatIds.length > 1
   );
   const carpets = teams.length > 0 ? teams : [roomCarpet(plan)];
-  return carpets.map(({ id, area }) => {
-    const inside = (inset: number) =>
-      tile(area.u + inset, area.v + inset, area.width - inset * 2, area.depth - inset * 2);
-    return (
-      <g key={id}>
-        <polygon className="of-carpet" points={inside(CARPET_INSET)} />
-        {bare ? null : <polygon className="of-carpet-line" points={inside(CARPET_LINE)} />}
-      </g>
-    );
-  });
+  return (
+    <>
+      {carpets.map(({ id, area }) => {
+        const inside = (inset: number) =>
+          tile(area.u + inset, area.v + inset, area.width - inset * 2, area.depth - inset * 2);
+        return (
+          <g key={id}>
+            <polygon className="of-carpet" points={inside(CARPET_INSET)} />
+            {bare ? null : <polygon className="of-carpet-line" points={inside(CARPET_LINE)} />}
+          </g>
+        );
+      })}
+    </>
+  );
 }
 
 /** From far the top of a wall is wider, and a shade at its foot holds it on the floor. */

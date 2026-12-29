@@ -51,7 +51,7 @@ export function QuestionCard({ session, computer, answer, onAnswer, onOpen }: Qu
       ) : null}
       {answer?.status === "failed" && blocked === null ? (
         <p className="m-0 text-eyebrow text-pretty text-destructive" role="alert">
-          {m.fleet_answer_failed({}, { locale })}
+          {answer.message || m.fleet_answer_failed({}, { locale })}
         </p>
       ) : null}
       {blocked === null ? (

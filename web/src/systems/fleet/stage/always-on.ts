@@ -16,10 +16,13 @@ export function nextCheckWords({ alwaysOn }: Agent, locale: Locale): string | nu
   return nextCheck ? m.fleet_stage_next_check({ time: nextCheck }, { locale }) : null;
 }
 
-/** The same words, but only while the agent has nothing else to say: it rests, checks or is paused. */
+/** The same words for a name, but only while the agent has nothing else to say: it rests, checks or is paused. */
 export function checkWords(agent: Agent, locale: Locale): string | null {
   const quiet = agent.state === "idle" || agent.state === "asleep" || agent.alwaysOn?.checking;
-  return quiet ? nextCheckWords(agent, locale) : null;
+  const words = quiet ? nextCheckWords(agent, locale) : null;
+  // The reason can have a second sentence with advice. A name has one short line, so the reason
+  // stands there alone and the description of the seat keeps all of it.
+  return agent.alwaysOn?.pausedReason ? (words?.replace(/[.!?]\s.*$/s, "") ?? null) : words;
 }
 
 /** The state of an always-on agent that does no work, or null when the common word says it. */

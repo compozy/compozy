@@ -79,6 +79,13 @@ export function groupName(seat: Seat, locale: Locale): string {
     : m.fleet_stage_group_more_other({ count }, { locale });
 }
 
+/** The finished sessions of a computer that the map did not load. */
+export function moreFinishedWords(count: number, locale: Locale): string {
+  return isSingular(count, locale)
+    ? m.fleet_stage_more_finished_one({ count }, { locale })
+    : m.fleet_stage_more_finished_other({ count }, { locale });
+}
+
 function groupLabel(seat: Seat, computer: string, locale: Locale): string {
   const count = seat.sessionIds.length;
   const one = isSingular(count, locale);

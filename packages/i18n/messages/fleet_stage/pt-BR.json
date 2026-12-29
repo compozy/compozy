@@ -29,6 +29,8 @@
     "fleet_stage_group_finished_other": "+{count} concluídas",
     "fleet_stage_group_more_one": "+{count} outra",
     "fleet_stage_group_more_other": "+{count} outras",
+    "fleet_stage_more_finished_one": "Mais {count} sessão concluída na lista",
+    "fleet_stage_more_finished_other": "Mais {count} sessões concluídas na lista",
     "fleet_stage_show_finished_one": "Mostrar {count} sessão concluída em {computer}",
     "fleet_stage_show_finished_other": "Mostrar {count} sessões concluídas em {computer}",
     "fleet_stage_show_more_one": "Mostrar mais {count} sessão em {computer}",

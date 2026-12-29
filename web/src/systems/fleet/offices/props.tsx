@@ -22,21 +22,30 @@ const front = (thing: Placed) => {
 
 /** From the back to the front. */
 export function FloorThings({ things }: { things: readonly Placed[] }) {
-  return [...things]
-    .sort((a, b) => front(a) - front(b))
-    .map(thing => <FloorThing key={`${thing.name}:${thing.u}:${thing.v}`} thing={thing} />);
+  const ordered = [...things].sort((a, b) => front(a) - front(b));
+  return (
+    <>
+      {ordered.map(thing => (
+        <FloorThing key={`${thing.name}:${thing.u}:${thing.v}`} thing={thing} />
+      ))}
+    </>
+  );
 }
 
 export function WallThings({ things }: { things: readonly WallThing[] }) {
-  return things.map(({ side, from, to, high, name }) => {
-    if (!name) return null;
-    const { url, width, height, left, top } = wallArt(name);
-    return (
-      <OnWall from={from} key={`${side}:${name}`} side={side} to={to}>
-        <image height={height} href={url} width={width} x={-left} y={-high - top} />
-      </OnWall>
-    );
-  });
+  return (
+    <>
+      {things.map(({ side, from, to, high, name }) => {
+        if (!name) return null;
+        const { url, width, height, left, top } = wallArt(name);
+        return (
+          <OnWall from={from} key={`${side}:${name}`} side={side} to={to}>
+            <image height={height} href={url} width={width} x={-left} y={-high - top} />
+          </OnWall>
+        );
+      })}
+    </>
+  );
 }
 
 const RUG = { reach: 0.16, line: 0.02, stripe: 0.34 };

@@ -279,7 +279,7 @@ const islands = new Kept<Island>();
 /** The part of the data that the drawing shows. Titles, states and counts are not in it. */
 function nameOf({ width, depth, families, seats }: PlacePlan, computer: FleetComputer): string {
   return JSON.stringify([
-    computer.device,
+    computer.device ?? null,
     computer.link === "offline",
     width,
     depth,

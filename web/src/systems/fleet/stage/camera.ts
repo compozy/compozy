@@ -55,6 +55,8 @@ export class Camera {
   /** True until the owner moves the camera. A resize then fits the same thing again. */
   untouched = true;
 
+  /** The world that the pose belongs to: the style and the shape of the view. */
+  private shownWorld: string | null = null;
   private layer: HTMLElement | null = null;
   private stage: HTMLElement | null = null;
   private listeners = new Set<() => void>();
@@ -100,6 +102,16 @@ export class Camera {
   /** The part of the screen that the controls use on each side. */
   setInsets(insets: Insets): void {
     this.insets = insets;
+  }
+
+  /**
+   * True when the camera did not show this world before. A map that opens again with its old camera
+   * keeps the pose of the owner.
+   */
+  enterWorld(key: string): boolean {
+    const isNew = this.shownWorld !== key;
+    this.shownWorld = key;
+    return isNew;
   }
 
   setUntouched(untouched: boolean): void {

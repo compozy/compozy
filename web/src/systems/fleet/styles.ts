@@ -1,24 +1,40 @@
 /**
- * The three place styles. A lane exports `placeStyle` from `<lane>/style.ts` and it appears here
- * without a change to this file. A lane that is not ready uses the plain floor.
+ * The three place styles. Each one is a chunk of its own with its drawings and its CSS, so the map
+ * loads only the style that it shows.
  */
 import type { PlaceStyleId } from "./contract";
-import { plainStyle } from "./stage/plain-style";
 import type { StagedPlaceStyle } from "./stage/stage-options";
-
-const LANES = import.meta.glob<StagedPlaceStyle>("./{offices,city,islands}/style.ts", {
-  eager: true,
-  import: "placeStyle",
-});
-
-const FALLBACK: Readonly<Record<PlaceStyleId, StagedPlaceStyle>> = {
-  offices: { ...plainStyle, id: "offices", name: "Offices", description: "Rooms with desks" },
-  city: { ...plainStyle, id: "city", name: "City", description: "Blocks with roofs" },
-  islands: { ...plainStyle, id: "islands", name: "Islands", description: "Land in quiet water" },
-};
 
 export const PLACE_STYLE_IDS: readonly PlaceStyleId[] = ["offices", "city", "islands"];
 
-export function placeStyle(id: PlaceStyleId): StagedPlaceStyle {
-  return LANES[`./${id}/style.ts`] ?? FALLBACK[id];
+const IMPORTS: Readonly<Record<PlaceStyleId, () => Promise<{ default: StagedPlaceStyle }>>> = {
+  offices: () => import("./offices/style"),
+  city: () => import("./city/style"),
+  islands: () => import("./islands/style"),
+};
+
+const pending = new Map<PlaceStyleId, Promise<StagedPlaceStyle>>();
+const loaded = new Map<PlaceStyleId, StagedPlaceStyle>();
+
+/** The style when its chunk is already here, so a map that opens again draws at once. */
+export function loadedPlaceStyle(id: PlaceStyleId): StagedPlaceStyle | null {
+  return loaded.get(id) ?? null;
+}
+
+/** A chunk that failed is not kept, so the next call asks for it again. */
+export function loadPlaceStyle(id: PlaceStyleId): Promise<StagedPlaceStyle> {
+  const known = pending.get(id);
+  if (known) return known;
+  const request = IMPORTS[id]().then(
+    ({ default: style }) => {
+      loaded.set(id, style);
+      return style;
+    },
+    (error: unknown) => {
+      pending.delete(id);
+      throw error;
+    }
+  );
+  pending.set(id, request);
+  return request;
 }

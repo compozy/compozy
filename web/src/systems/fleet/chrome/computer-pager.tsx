@@ -28,7 +28,6 @@ export function ComputerPager({ snapshot, index, onChange }: ComputerPagerProps)
   if (!computer || computers.length < 2) return null;
   const asks = stateCounts(snapshot, computer.id).needs_you > 0;
   const trouble = troubleOf(computer, locale);
-  const format = new Intl.NumberFormat(locale);
   const step = (by: number) => onChange((at + by + computers.length) % computers.length);
   return (
     <nav
@@ -52,7 +51,7 @@ export function ComputerPager({ snapshot, index, onChange }: ComputerPagerProps)
         <span className="truncate text-body font-medium text-fg">{computer.name}</span>
         {trouble ? <span className="sr-only">{trouble.status}</span> : null}
         <span className="shrink-0 text-meta text-muted-foreground tabular-nums">
-          {`${format.format(at + 1)}/${format.format(computers.length)}`}
+          {`${(at + 1).toLocaleString(locale)}/${computers.length.toLocaleString(locale)}`}
         </span>
       </span>
       <Button

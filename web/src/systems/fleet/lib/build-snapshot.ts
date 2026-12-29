@@ -3,25 +3,26 @@
  * same reads at the same time give the same snapshot, and nothing here keeps a second copy.
  */
 import { LOCAL_COMPUTER_ID, normalizeComputerId } from "@/lib/computer-scope";
+import type { SessionPayload } from "@/systems/session";
 
 import type { FleetMessage, FleetSession, FleetSnapshot } from "../contract";
 import { fleetSessionKey } from "./fleet-keys";
 import { MESSAGE_WINDOW_SECONDS } from "./selectors";
 import { AgentsOfComputer, agentsWithoutRow } from "./snapshot-agents";
 import { fleetComputerOf } from "./snapshot-computers";
-import type { FleetComputerRead, FleetSessionRow, FleetSnapshotInput } from "./snapshot-input";
+import type { FleetComputerRead, FleetSnapshotInput } from "./snapshot-input";
 import { fleetSessionOf } from "./snapshot-sessions";
 
 const SECOND_MS = 1_000;
 
 /** The rows of each computer, each session one time. */
 function rowsByComputer(
-  rows: readonly FleetSessionRow[]
-): ReadonlyMap<string, ReadonlyMap<string, FleetSessionRow>> {
-  const byComputer = new Map<string, Map<string, FleetSessionRow>>();
+  rows: readonly SessionPayload[]
+): ReadonlyMap<string, ReadonlyMap<string, SessionPayload>> {
+  const byComputer = new Map<string, Map<string, SessionPayload>>();
   for (const row of rows) {
     const computerId = normalizeComputerId(row.computerId);
-    const known = byComputer.get(computerId) ?? new Map<string, FleetSessionRow>();
+    const known = byComputer.get(computerId) ?? new Map<string, SessionPayload>();
     byComputer.set(computerId, known);
     // The same session can come as a match and as the context of another one. The match counts.
     const same = known.get(row.id);
@@ -47,6 +48,8 @@ function messagesOf(
   nowMs: number
 ): readonly FleetMessage[] {
   return messages.flatMap((item): FleetMessage[] => {
+    // A hidden sender and a device have no session, so no line can start there.
+    if (!item.from.session_id) return [];
     const age = (nowMs - Date.parse(item.created_at)) / SECOND_MS;
     // Another computer can have a clock that is a little ahead.
     const ageSeconds = Math.max(0, Math.round(age));

@@ -44,9 +44,11 @@ export function fleetComputerOf(read: FleetComputerRead, hasRows: boolean): Flee
     model: machine?.model?.trim() ?? "",
   };
   const failed = catalog === "failed" ? { catalogFailed: true } : {};
-  if (!("status" in computer)) return { ...place, link: "online", ...failed, local: true };
+  const more = read.finishedBeyondLimit ?? 0;
+  const reads = { ...failed, ...(more > 0 ? { moreFinished: more } : {}) };
+  if (!("status" in computer)) return { ...place, link: "online", ...reads, local: true };
   const link = remoteLink(computer, catalog === "loading" && !hasRows);
-  if (link === "online") return { ...place, link, ...failed };
+  if (link === "online") return { ...place, link, ...reads };
   const lastSeen = computer.lastConnectedAt ? computer.lastConnectedLabel : "";
   return { ...place, link, ...(lastSeen ? { lastSeen } : {}) };
 }

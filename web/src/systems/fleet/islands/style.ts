@@ -13,8 +13,6 @@ const Nothing = () => null;
 
 export const placeStyle: StagedPlaceStyle = {
   id: "islands",
-  name: "Islands",
-  description: "Land in quiet water",
   metrics,
   Ground: IslandGround,
   SeatBack: HomeArt,

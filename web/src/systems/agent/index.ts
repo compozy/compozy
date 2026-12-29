@@ -393,6 +393,8 @@ export {
   useCreateAgentInstance,
   useAlwaysOnAgents,
 } from "./hooks/use-agent-instances";
+export { useEnsureAgentMain, type EnsureAgentMainInput } from "./hooks/use-ensure-agent-main";
+export { useMinuteClock } from "./hooks/use-minute-clock";
 export { useSessionAgentMains } from "./hooks/use-session-agent-mains";
 export {
   agentPauseCopy,

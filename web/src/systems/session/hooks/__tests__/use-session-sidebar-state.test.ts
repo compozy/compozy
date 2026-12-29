@@ -374,6 +374,14 @@ describe("useSessionSidebarState", () => {
     });
   });
 
+  it("Should restore a window's Map view after a reload", async () => {
+    const one = renderView(WINDOW_ONE);
+    act(() => one.current.setView("map"));
+    await reloadSidebarState();
+    await waitFor(() => expect(renderView(WINDOW_ONE).current.view).toBe("map"));
+    expect(renderView(WINDOW_TWO).current.view).toBe("list");
+  });
+
   it("Should upgrade stored child filters: a missing key defaults on, a stored value stays, and the shell's never seeds", async () => {
     window.localStorage.setItem(
       STORAGE_KEY,

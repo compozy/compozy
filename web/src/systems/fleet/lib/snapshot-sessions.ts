@@ -37,7 +37,7 @@ import {
   isPausedAgent,
 } from "./snapshot-agents";
 import type { AgentFacts, SnapshotClock } from "./snapshot-agents";
-import type { FleetSessionRow, StartedBy } from "./snapshot-input";
+import type { StartedBy } from "./snapshot-input";
 import { speciesOf } from "./species";
 
 /** More choices than this do not fit on a card. */
@@ -185,7 +185,7 @@ function parentOf(
 }
 
 export function fleetSessionOf(
-  row: FleetSessionRow,
+  row: SessionPayload,
   agent: AgentFacts | null,
   place: RowPlace,
   clock: SnapshotClock

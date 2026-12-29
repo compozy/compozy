@@ -7,6 +7,7 @@ import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { SessionLabelApiError } from "../adapters/session-labels-api";
 import type { SessionListFilters } from "../types";
+import { SESSION_CATALOG_ALL_PAGES } from "./query-keys";
 import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 
 export interface LabeledCatalogGateEntry {
@@ -394,7 +395,13 @@ export function classifyLabeledCatalogKey(
   const computerId = queryKey[1];
   const denialSelectorHash = canonicalDenialSelectorHash(computerId, queryKey[4], typedFilters);
 
-  if (queryKey.length === 7 && (queryKey[5] === "page" || queryKey[5] === "board")) {
+  // A query that reads every page is a head without other pages.
+  const readsAllPages =
+    queryKey.length === 8 && queryKey[5] === "page" && queryKey[7] === SESSION_CATALOG_ALL_PAGES;
+  if (
+    readsAllPages ||
+    (queryKey.length === 7 && (queryKey[5] === "page" || queryKey[5] === "board"))
+  ) {
     return {
       gateHash: hashKey(queryKey),
       denialSelectorHash,
@@ -431,6 +438,7 @@ export function classifyLabeledCatalogKey(
  * Returns the canonical `QueryClient` gate hash for any labeled catalog query key:
  * - 7-item infinite `"page"` or `"board"` key -> `hashKey(queryKey)`
  * - 8-item cursor-addressed `"page"` key (`"first-page"` or `"cursor:*"`) -> `hashKey([...prefix, "first-page"])`
+ * - 8-item `"page"` key with `"all-pages"` -> `hashKey(queryKey)`
  * Returns `null` for non-labeled or non-catalog keys.
  */
 export function labeledCatalogHeadQueryHash(queryKey: readonly unknown[]): string | null {

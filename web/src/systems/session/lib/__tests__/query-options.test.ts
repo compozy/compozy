@@ -12,7 +12,7 @@ import {
 } from "@compozy/client-core";
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import type { ThreadMessage } from "@assistant-ui/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
@@ -69,6 +69,7 @@ import { invalidateSessionAttention } from "../session-seen-invalidation";
 import { dashboardKeys } from "@/systems/dashboard";
 import { notificationKeys } from "@/systems/notifications";
 import { sessionKeys } from "../query-keys";
+import { sessionCatalogAllPagesOptions } from "../session-catalog-all-pages";
 import {
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
@@ -906,6 +907,73 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 
     const descendants = sessionDescendantsOptions(primarySessionFixture, "cmp_dev");
     expect(descendants.queryKey.slice(0, 2)).toEqual(["computer", "cmp_dev"]);
+  });
+});
+
+describe("sessionCatalogAllPagesOptions", () => {
+  const PAGE_ROWS = 100;
+  const isDone = (query: URLSearchParams) => query.getAll("board_column").join() === "done";
+
+  /** A daemon with this many open and finished sessions. The cursor is the index of the next row. */
+  function serveCatalog(open: number, done: number, fails: (query: URLSearchParams) => boolean) {
+    const requests: URLSearchParams[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const query = new URL(url, "http://localhost").searchParams;
+        requests.push(query);
+        if (fails(query)) return Response.json({ error: "busy" }, { status: 503 });
+        const total = isDone(query) ? done : open;
+        const start = Number(query.get("cursor") ?? 0);
+        const end = Math.min(total, start + PAGE_ROWS);
+        const name = isDone(query) ? "done" : "open";
+        return Response.json({
+          sessions: Array.from({ length: end - start }, (_, index) => ({
+            ...primarySessionFixture,
+            id: `${name}-${start + index}`,
+          })),
+          ancestors: [],
+          page: {
+            limit: PAGE_ROWS,
+            has_more: end < total,
+            ...(end < total ? { next_cursor: String(end) } : {}),
+            ...(query.get("skip_total") === "true" ? {} : { total }),
+          },
+        });
+      })
+    );
+    return requests;
+  }
+
+  const readAll = async (client: QueryClient) => {
+    const options = sessionCatalogAllPagesOptions({});
+    const error = await client.fetchQuery(options).then(
+      () => null,
+      (reason: unknown) => reason
+    );
+    return { error, data: client.getQueryData(options.queryKey) };
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Invariant: only finished sessions have a limit. Owning layer: session query policy.
+  it("Should read every open session and only the newest 2,000 finished ones", async () => {
+    const requests = serveCatalog(2_150, 2_340, () => false);
+    const { error, data } = await readAll(new QueryClient());
+    expect(error).toBeNull();
+    const ids = new Set(data?.sessions.map(({ id }) => id));
+    expect([...ids].filter(id => id.startsWith("open-"))).toHaveLength(2_150);
+    expect([...ids].filter(id => id.startsWith("done-"))).toHaveLength(2_000);
+    expect(data?.finishedBeyondLimit).toBe(340);
+    expect(requests.filter(isDone)).toHaveLength(20);
+  });
+
+  it("Should keep the open sessions when a page of the finished ones fails", async () => {
+    serveCatalog(120, 10, isDone);
+    const { error, data } = await readAll(new QueryClient());
+    expect(error).toBeInstanceOf(SessionApiError);
+    expect(data?.sessions).toHaveLength(120);
   });
 });
 

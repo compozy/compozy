@@ -20,8 +20,10 @@ interface CardsProps {
   onOpen?: (sessionId: string) => void;
 }
 
+const accept: OnAnswer = async () => ({ outcome: "answered" });
+
 /** Every open question of a snapshot, joined to the answers as the map does it. */
-function Cards({ snapshot, onAnswer = async () => "answered", onOpen = () => {} }: CardsProps) {
+function Cards({ snapshot, onAnswer = accept, onOpen = () => {} }: CardsProps) {
   const answers = useAnswers(snapshot, onAnswer);
   return (
     <>
@@ -65,7 +67,7 @@ describe("question card", () => {
     await user.click(screen.getByRole("button", { name: "Not now" }));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith(session, "allow");
 
-    finish("answered");
+    finish({ outcome: "answered" });
     await waitFor(() => expect(screen.queryByRole("group", { name: "ship" })).toBeNull());
     expect(screen.getByTestId("fleet-answer-notice")).toHaveTextContent("ship");
   });
@@ -74,7 +76,10 @@ describe("question card", () => {
     const user = userEvent.setup();
     const session = asking("ship");
     render(
-      <Cards onAnswer={async () => "answered_elsewhere"} snapshot={fleet([MACBOOK], [session])} />
+      <Cards
+        onAnswer={async () => ({ outcome: "answered_elsewhere" })}
+        snapshot={fleet([MACBOOK], [session])}
+      />
     );
 
     await user.click(allow());
@@ -82,21 +87,32 @@ describe("question card", () => {
     expect(screen.getByTestId("fleet-answer-notice")).toHaveTextContent(/already has an answer/);
   });
 
-  it.each([
-    ["the computer refuses it", async () => "failed" as const],
-    ["the request breaks", () => Promise.reject(new Error("offline"))],
-  ])("Should stay open with the reason and take a new answer when %s", async (_name, first) => {
-    const user = userEvent.setup();
-    const onAnswer = vi.fn<OnAnswer>(async () => "answered").mockImplementationOnce(first);
-    render(<Cards onAnswer={onAnswer} snapshot={fleet([MACBOOK], [asking("ship")])} />);
+  it.each<[string, OnAnswer, string]>([
+    [
+      "the computer refuses it",
+      async () => ({ outcome: "failed", message: "The studio does not trust this computer" }),
+      "The studio does not trust this computer",
+    ],
+    [
+      "the request breaks",
+      () => Promise.reject(new Error("offline")),
+      "Couldn't send your answer. Try again.",
+    ],
+  ])(
+    "Should stay open with the reason and take a new answer when %s",
+    async (_name, first, reason) => {
+      const user = userEvent.setup();
+      const onAnswer = vi.fn<OnAnswer>(accept).mockImplementationOnce(first);
+      render(<Cards onAnswer={onAnswer} snapshot={fleet([MACBOOK], [asking("ship")])} />);
 
-    await user.click(allow());
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+      await user.click(allow());
+      expect(await screen.findByRole("alert")).toHaveTextContent(reason);
 
-    await user.click(allow());
-    await waitFor(() => expect(screen.queryByRole("group", { name: "ship" })).toBeNull());
-    expect(onAnswer).toHaveBeenCalledTimes(2);
-  });
+      await user.click(allow());
+      await waitFor(() => expect(screen.queryByRole("group", { name: "ship" })).toBeNull());
+      expect(onAnswer).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it("Should keep an answered question closed, and show the next question of the session", async () => {
     const user = userEvent.setup();

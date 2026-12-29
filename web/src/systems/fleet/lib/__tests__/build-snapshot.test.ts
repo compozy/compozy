@@ -11,13 +11,14 @@ import {
   LOCAL_COMPUTER,
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { SessionPayload } from "@/systems/session";
 import { primarySessionFixture, sessionRuntime } from "@/systems/session/mocks/fixtures";
 
 import type { FleetSnapshot } from "../../contract";
 import { buildFleetSnapshot } from "../build-snapshot";
 import { parseFleetKey } from "../fleet-keys";
 import { needsYou, originOf, sessionById } from "../selectors";
-import type { FleetComputerRead, FleetSessionRow, FleetSnapshotInput } from "../snapshot-input";
+import type { FleetComputerRead, FleetSnapshotInput } from "../snapshot-input";
 
 const NOW = Date.parse("2026-12-28T17:00:00Z");
 const LOCAL_ACCOUNT_ID = "cmp_mbp";
@@ -28,7 +29,7 @@ const PROJECT = { id: "ws-store", name: "Store" };
 const titleFor = (id: string) => `Work on ${id}`;
 const isoBefore = (seconds: number) => new Date(NOW - seconds * 1_000).toISOString();
 
-function row(id: string, overrides: Partial<FleetSessionRow> = {}): FleetSessionRow {
+function row(id: string, overrides: Partial<SessionPayload> = {}): SessionPayload {
   return {
     ...primarySessionFixture,
     id,
@@ -42,7 +43,7 @@ function row(id: string, overrides: Partial<FleetSessionRow> = {}): FleetSession
   };
 }
 
-const onStudio = (id: string, overrides: Partial<FleetSessionRow> = {}) =>
+const onStudio = (id: string, overrides: Partial<SessionPayload> = {}) =>
   row(id, { computerId: STUDIO_ID, ...overrides });
 
 function read(overrides: Partial<FleetComputerRead> = {}): FleetComputerRead {
@@ -75,7 +76,7 @@ const studio = (overrides: Partial<FleetComputerRead> = {}) =>
 const NO_FILTER = { profileName: null, search: "", sessionsOnly: false };
 
 function build(
-  sessions: readonly FleetSessionRow[],
+  sessions: readonly SessionPayload[],
   computers: readonly FleetComputerRead[] = [read(), studio()],
   overrides: Partial<FleetSnapshotInput> = {}
 ): FleetSnapshot {
@@ -112,7 +113,7 @@ function ask(overrides: Partial<PendingInteraction> = {}): PendingInteraction {
   };
 }
 
-const asking = (overrides: Partial<PendingInteraction>, rest: Partial<FleetSessionRow> = {}) =>
+const asking = (overrides: Partial<PendingInteraction>, rest: Partial<SessionPayload> = {}) =>
   row("asks", { badge: "waiting-for-input", pending_interactions: [ask(overrides)], ...rest });
 
 const interactionFor = (overrides: Partial<PendingInteraction>) =>
@@ -217,6 +218,18 @@ describe("fleet snapshot", () => {
       expect(sessionOf(snapshot, `${STUDIO_ID}/far`).state).toBe("working");
     });
 
+    it("Should give working session 2,001 a character of its own and count only finished ones", () => {
+      const working = Array.from({ length: 2_001 }, (_, index) => onStudio(`work-${index}`));
+      const snapshot = build(
+        [...working, onStudio("ended", { badge: "done" })],
+        [read({ finishedBeyondLimit: 0 }), studio({ finishedBeyondLimit: 40 })]
+      );
+      const states = snapshot.sessions.map(({ state }) => state);
+      expect(states.filter(state => state === "working")).toHaveLength(2_001);
+      expect(sessionOf(snapshot, `${STUDIO_ID}/work-2000`).title).toBe("Work on work-2000");
+      expect(snapshot.computers.map(({ moreFinished }) => moreFinished)).toEqual([undefined, 40]);
+    });
+
     it("Should keep a computer that the owner turned off", () => {
       const disabled = makeComputerFixture({ ...studioComputer, enabled: false });
       const snapshot = build([row("here")], [read(), studio({ computer: disabled })]);
@@ -276,7 +289,7 @@ describe("fleet snapshot", () => {
     });
 
     it("Should put the longest wait first, then keep the order of the computers", () => {
-      const waits = (id: string, seconds: number, rest: Partial<FleetSessionRow> = {}) =>
+      const waits = (id: string, seconds: number, rest: Partial<SessionPayload> = {}) =>
         row(id, {
           badge: "waiting-for-input",
           pending_interactions: [ask({ session_id: id, created_at: isoBefore(seconds) })],
@@ -412,6 +425,7 @@ describe("fleet snapshot", () => {
       message("ahead", -3),
       message("old", 61),
       message("from-nobody", 5, "removed"),
+      { ...message("from-hidden", 5), from: { hidden: true } },
     ];
     const snapshot = build([row("lead"), onStudio("far")], [read(), studio({ messages })]);
     const ends = { from: "lead", to: `${STUDIO_ID}/far`, kind: "message" };

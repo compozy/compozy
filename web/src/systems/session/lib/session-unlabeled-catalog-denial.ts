@@ -5,7 +5,7 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
-import { sessionKeys } from "./query-keys";
+import { SESSION_CATALOG_ALL_PAGES, sessionKeys } from "./query-keys";
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { isLabeledCatalogQuery } from "./session-labeled-catalog-gate-keys";
 import { isDeniedLabelReadError } from "./session-list-together-availability";
@@ -94,14 +94,23 @@ function classifyCatalogListKey(queryKey: readonly unknown[]): CatalogListKeyInf
   if (!filters || typeof filters !== "object") return null;
   const typedFilters = filters as SessionListFilters;
   const isFacets = queryKey[5] === "facets";
+  // One query that reads every page is a head without other pages.
+  const readsAllPages = queryKey[5] === "page" && queryKey[7] === SESSION_CATALOG_ALL_PAGES;
   const isMultiPage =
-    queryKey.length === 8 && queryKey[5] === "page" && typeof queryKey[7] === "string";
+    !readsAllPages &&
+    queryKey.length === 8 &&
+    queryKey[5] === "page" &&
+    typeof queryKey[7] === "string";
   if (isMultiPage) {
     const pageTag = queryKey[7] as string;
     if (pageTag !== "first-page" && !pageTag.startsWith("cursor:")) return null;
   }
   const isHead =
-    isFacets || queryKey[5] === "board" || queryKey.length === 7 || queryKey[7] === "first-page";
+    isFacets ||
+    readsAllPages ||
+    queryKey[5] === "board" ||
+    queryKey.length === 7 ||
+    queryKey[7] === "first-page";
   return {
     computerId: normalizeComputerId(queryKey[1]),
     isHead,

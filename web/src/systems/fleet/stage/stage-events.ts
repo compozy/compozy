@@ -1,7 +1,7 @@
 /** What a key and a click on the map do. */
 import type { KeyboardEvent, MouseEvent } from "react";
 
-import { seatId } from "../layout/ids";
+import { ownerIdOf, seatId } from "../layout/ids";
 import type { Camera } from "./camera";
 import { directionOf, familyAfter, neighborOf } from "./keyboard";
 import type { Scene, SceneSeat } from "./scene";
@@ -113,6 +113,6 @@ export function handleStageClick(
   else if (seat.seat.kind === "group") {
     onToggleGroup(seat.id);
     // A key opened the group. Its button goes away, so the first session of it gets the focus.
-    if (event.detail === 0) focusSeat(seatId(seat.session.id));
+    if (event.detail === 0) focusSeat(seatId(ownerIdOf(seat.session)));
   } else onSelect(seat.session.id);
 }

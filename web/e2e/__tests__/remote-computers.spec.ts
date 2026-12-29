@@ -552,6 +552,23 @@ test.describe("Account-linked computer", () => {
       .click();
     await expect(session.getByTestId("sessions-board-bands")).toBeVisible({ timeout: 15_000 });
     await expect(session.getByTestId(`sessions-board-band-${host.id}`)).toBeVisible();
+
+    // The Map draws both computers, and a character opens its session beside the map.
+    await session.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
+    const map = session.getByRole("region", { name: "Map of your computers" });
+    await expect(map).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+    await expect(map.locator(".fv-place")).toHaveCount(2);
+    await expect(map.locator(`.fv-place[data-computer="${host.id}"]`)).toHaveCount(1);
+    const character = map.getByRole("button", { name: title }).first();
+    await character.focus();
+    await page.keyboard.press("Enter");
+    const drawer = session.getByRole("dialog", { name: title });
+    await expect(drawer).toBeVisible();
+    await expect(map).toBeVisible();
+    await drawer.getByTestId("session-board-drawer-close").click();
+    await expect(drawer).toHaveCount(0);
+    await expect(character).toBeFocused();
+
     await session
       .getByRole("group", { name: "View" })
       .getByRole("button", { name: "List" })

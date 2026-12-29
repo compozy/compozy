@@ -35,6 +35,7 @@ export interface SnapshotClock {
   locale: Locale;
 }
 
+/** Only the summary on a row can say this. */
 const ARCHIVED = "archived";
 const PAUSED = "paused";
 const CHECK_RUNS = "running";
@@ -124,11 +125,11 @@ export class AgentsOfComputer {
   private readonly byMain: ReadonlyMap<string, AgentInstancePayload>;
   private readonly claimed = new Set<string>();
 
+  /** The read of the instances gives an archived one only on request, so all of these are live. */
   constructor(instances: readonly AgentInstancePayload[]) {
-    const live = instances.filter(instance => instance.state !== ARCHIVED);
-    this.byId = new Map(live.map(instance => [instance.id, instance]));
+    this.byId = new Map(instances.map(instance => [instance.id, instance]));
     this.byMain = new Map(
-      live.flatMap(instance =>
+      instances.flatMap(instance =>
         instance.main_session_id ? [[instance.main_session_id, instance] as const] : []
       )
     );
@@ -205,15 +206,14 @@ export function agentsWithoutRow(
   const computerId = read.computer.id;
   const { locale } = clock;
   const projects = new Map(read.workspaces.map(({ id, name }) => [id, name]));
-  return agents
-    .rest()
-    .filter(instance => matches(instance, read, filter, hiddenRows, locale))
-    .map((instance): FleetSession => {
-      const facts: AgentFacts = { instanceId: instance.id, instance };
-      const work = instanceWork(instance);
-      const rests = !online || isPausedAgent(facts);
-      const { main_session_id: mainId, agent_name: name, resolved_appearance: look } = instance;
-      return {
+  return agents.rest().flatMap((instance): FleetSession[] => {
+    if (!matches(instance, read, filter, hiddenRows, locale)) return [];
+    const facts: AgentFacts = { instanceId: instance.id, instance };
+    const work = instanceWork(instance);
+    const rests = !online || isPausedAgent(facts);
+    const { main_session_id: mainId, agent_name: name, resolved_appearance: look } = instance;
+    return [
+      {
         id: mainId ? fleetSessionKey(computerId, mainId) : fleetAgentKey(computerId, instance.id),
         title: instance.label || name,
         computerId,
@@ -227,6 +227,7 @@ export function agentsWithoutRow(
         look: agentLookOf(look, name),
         body: agentBodyOf(look, name),
         startedAt: instance.created_at,
-      };
-    });
+      },
+    ];
+  });
 }

@@ -1,14 +1,12 @@
-/** A bare floor that proves the stage without a drawn place. It is not one of the three styles. */
+/** A bare floor for the tests of the layout and the stage. It is not one of the three styles. */
 import { PlainBackdrop, PlainGround, PlainThumbnail } from "./plain-floor";
 import { project } from "./plain-grid";
-import type { StagedPlaceStyle } from "./stage-options";
+import type { StagedPlaceStyle } from "../stage/stage-options";
 
 const Nothing = () => null;
 
 export const plainStyle: StagedPlaceStyle = {
   id: "offices",
-  name: "Plain",
-  description: "A bare floor",
   metrics: {
     seatPitch: { u: 2.4, v: 2.4 },
     familyGap: 0.6,

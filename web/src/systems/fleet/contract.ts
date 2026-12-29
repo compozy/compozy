@@ -112,11 +112,17 @@ export interface FleetComputer {
   lastSeen?: string;
   /** The catalog of this computer failed. Only this place shows the error and Retry. */
   catalogFailed?: boolean;
+  /** Finished sessions that the map did not load. The sessions of a snapshot do not have them. */
+  moreFinished?: number;
   /** This is the computer that runs the app. */
   local?: boolean;
 }
 
-export type FleetAnswerResult = "answered" | "answered_elsewhere" | "failed";
+/** What became of an answer. A failure gives its reason in the words of the owner. */
+export type FleetAnswerResult =
+  | { outcome: "answered" }
+  | { outcome: "answered_elsewhere" }
+  | { outcome: "failed"; message: string };
 
 /** The answer always goes to the computer of the session. */
 export type OnAnswer = (session: FleetSession, choiceId: string) => Promise<FleetAnswerResult>;
@@ -227,10 +233,6 @@ export interface SeatArtProps {
 /** One place style. The stage draws characters, names, links and controls the same way on all. */
 export interface PlaceStyle {
   id: PlaceStyleId;
-  /** Product name in the style picker. */
-  name: string;
-  /** One line in the style picker. */
-  description: string;
   metrics: PlaceMetrics;
   /** Everything behind the characters: floor, walls, land, streets. The stage draws the name. */
   Ground: ComponentType<GroundProps>;

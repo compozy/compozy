@@ -10,7 +10,7 @@ import type { FleetSnapshot } from "../../contract";
 import { useFleetScene } from "../../hooks/use-fleet-scene";
 import { useMapVisits } from "../../hooks/use-map-visits";
 import { Camera } from "../../stage/camera";
-import { plainStyle } from "../../stage/plain-style";
+import { plainStyle } from "../../mocks/plain-style";
 import { AttentionPill } from "../attention-pill";
 import { useAnswers, type Answers } from "../hooks/use-answers";
 import { asking, fleet, MACBOOK, STUDIO } from "./fleet-fixtures";
@@ -28,7 +28,7 @@ const snapshot = fleet(
 );
 
 function Stepper({ base }: { base: FleetSnapshot }) {
-  const answers = useAnswers(base, async () => "answered");
+  const answers = useAnswers(base, async () => ({ outcome: "answered" }));
   return <Steps answers={answers} />;
 }
 

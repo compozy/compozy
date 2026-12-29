@@ -6,10 +6,10 @@ import { useRef, useState } from "react";
 
 import type { FleetSession, FleetSnapshot, OnAnswer } from "../../contract";
 
-export interface AnswerState {
-  status: "pending" | "failed";
-  choiceId: string;
-}
+export type AnswerState =
+  | { status: "pending"; choiceId: string }
+  /** Without a message the request broke before the computer gave a reason. */
+  | { status: "failed"; choiceId: string; message: string | null };
 
 /** The last accepted answer. Each one is a new object, so the same session can tell it again. */
 export interface AnswerNews {
@@ -72,14 +72,14 @@ export function useAnswers(
     if (key === null || running.current.has(key)) return;
     running.current.add(key);
     setOpen(key, { status: "pending", choiceId });
-    const result = await onAnswer(session, choiceId).catch(() => "failed" as const);
+    const result = await onAnswer(session, choiceId).catch(() => null);
     running.current.delete(key);
-    if (result === "failed") {
-      setOpen(key, { status: "failed", choiceId });
+    if (result === null || result.outcome === "failed") {
+      setOpen(key, { status: "failed", choiceId, message: result?.message ?? null });
       return;
     }
     onSettle?.(session);
-    setNews({ session, result });
+    setNews({ session, result: result.outcome });
     setEntries(now => {
       const open = new Map(now.open);
       open.delete(key);

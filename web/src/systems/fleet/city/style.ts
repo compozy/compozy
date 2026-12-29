@@ -10,8 +10,6 @@ import { CityThumbnail } from "./thumbnail";
 
 export const placeStyle: StagedPlaceStyle = {
   id: "city",
-  name: "City",
-  description: "Blocks with roofs",
   metrics,
   stage: {
     familyLines: "over",

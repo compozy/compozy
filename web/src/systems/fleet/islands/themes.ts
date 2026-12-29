@@ -264,6 +264,11 @@ export const BUILDINGS: Readonly<Record<ComputerDevice, SpriteName>> = {
   cloud: "observatory",
 };
 
+/** The house of the smallest machine also stands for a computer that does not report its machine. */
+export function buildingOf({ device }: Pick<FleetComputer, "device">): SpriteName {
+  return device ? BUILDINGS[device] : "cottage";
+}
+
 export function biomeOf(computer: FleetComputer): Biome {
   if (computer.link === "offline") return "winter";
   return pick(TONES, computer.id, "biome", TONE_SALT);

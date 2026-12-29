@@ -12,7 +12,15 @@ import { LABEL_RISE } from "./label-zone";
 import { spot, type Cape, type Land } from "./outline";
 import { chance, pick } from "./random";
 import { ISLET_BOX, rectOf, Room, type Prop, type Spot } from "./room";
-import { biomeOf, BUILDINGS, THEMES, type Biome, type Group, type Theme } from "./themes";
+import {
+  biomeOf,
+  buildingOf,
+  BUILDINGS,
+  THEMES,
+  type Biome,
+  type Group,
+  type Theme,
+} from "./themes";
 import {
   beachOf,
   fishAt,
@@ -317,7 +325,7 @@ export function sceneryOf(
   const room = new Room(plan, land);
 
   const home = buildingAt(land, site);
-  const building = { sprite: BUILDINGS[computer.device], at: onLand(home.u, home.v), small: false };
+  const building = { sprite: buildingOf(computer), at: onLand(home.u, home.v), small: false };
   room.put(building, home, BUILDING_HIDDEN);
   room.take(home.u, home.v, BUILDING_ROOM);
 

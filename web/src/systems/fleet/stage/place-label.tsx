@@ -12,11 +12,18 @@ import { Button, cn, Pill, Spinner, StateGlyph, type StateGlyphState } from "@co
 
 import { troubleOf } from "../chrome/computer-trouble";
 import { ComputerIcon } from "../computers/computer-icon";
-import { COUNTED, labelScale, NAME_MAX, restWords, secondWords } from "../computers/label-box";
+import {
+  COUNTED,
+  labelScale,
+  moreFinishedSign,
+  NAME_MAX,
+  restWords,
+  secondWords,
+} from "../computers/label-box";
 import type { Detail, FleetComputer, FleetComputerLink, FleetSessionState } from "../contract";
 import type { StateCounts } from "../lib/selectors";
 import type { Rect } from "./camera";
-import { stateWord } from "./describe";
+import { moreFinishedWords, stateWord } from "./describe";
 import type { PlaceLabelSpot } from "./place-label-plan";
 
 /** Amber means one thing on the map: a session needs you. So trouble has a plain mark here. */
@@ -64,6 +71,18 @@ function Counts({ counts, locale }: { counts: StateCounts; locale: Locale }) {
           </span>
         </span>
       ))}
+    </span>
+  );
+}
+
+/** More finished sessions than the map loads. The list has all of them. */
+function MoreFinished({ computer, locale }: { computer: FleetComputer; locale: Locale }) {
+  const sign = moreFinishedSign(computer);
+  if (!sign) return null;
+  return (
+    <span className="-ml-0.5 shrink-0 text-muted-foreground tabular-nums">
+      <span aria-hidden="true">{sign}</span>
+      <span className="sr-only">{moreFinishedWords(computer.moreFinished ?? 0, locale)}</span>
     </span>
   );
 }
@@ -131,7 +150,12 @@ export function PlaceLabel({
               {trouble.status}
             </span>
           ) : null}
-          {form === "full" && !trouble ? <Counts counts={counts} locale={locale} /> : null}
+          {form === "full" && !trouble ? (
+            <>
+              <Counts counts={counts} locale={locale} />
+              <MoreFinished computer={computer} locale={locale} />
+            </>
+          ) : null}
         </span>
         {words ? <span className="truncate leading-4 text-muted-foreground">{words}</span> : null}
       </div>

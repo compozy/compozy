@@ -79,6 +79,11 @@ export function secondWords(
   return words.filter(Boolean).join(" · ") || null;
 }
 
+/** The finished sessions that the map did not load, after the counts. */
+export function moreFinishedSign({ moreFinished = 0 }: FleetComputer): string | null {
+  return moreFinished > 0 ? `+${moreFinished}` : null;
+}
+
 export interface LabelBox {
   width: number;
   height: number;
@@ -104,6 +109,8 @@ export function labelBox(
       0
     );
     first += GAP + (shown.length > 0 ? numbers : measure(restWords(counts, locale), TEXT));
+    const more = moreFinishedSign(computer);
+    if (more) first += COUNT.gap + measure(more, TEXT);
   }
   const second = secondWords(computer, form, locale);
   const words = Math.max(first, second ? measure(second, TEXT) : 0);

@@ -31,8 +31,6 @@ const MIN_SIDE = SEAT_PITCH * 2 + MARGIN * 2;
 
 export const placeStyle: StagedPlaceStyle = {
   id: "offices",
-  name: "Offices",
-  description: "Rooms with desks",
   metrics: {
     seatPitch: { u: SEAT_PITCH, v: SEAT_PITCH },
     familyGap: 0.7,

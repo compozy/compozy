@@ -13,6 +13,12 @@ import type {
 } from "../types";
 import { normalizeSessionListFilters } from "./session-list-query";
 
+/**
+ * The last part of the key of a query that reads every page of a catalog. The denial stores read
+ * this query as one head page.
+ */
+export const SESSION_CATALOG_ALL_PAGES = "all-pages";
+
 function normalizedEventParams(params: FetchSessionEventsParams = {}): FetchSessionEventsParams {
   const normalized: FetchSessionEventsParams = {};
   const since = params.since?.trim();

@@ -7,16 +7,12 @@ import { Button, type TopbarSlotValue } from "@compozy/ui";
 
 import {
   DEFAULT_SESSION_LIST_FILTERS,
-  DeferredSessionLaterDialog,
   SESSION_BOARD_SORTS,
-  SessionDeleteDialog,
   SessionsBoard,
   SessionsBoardSelection,
   SessionFoldAllButton,
   SessionListFilterButton,
   SessionListFilterChips,
-  SessionProcessChoiceDialog,
-  SessionRenameDialog,
   SessionViewOptionsMenu,
   SessionWindowViewControls,
   sessionBoardSort,
@@ -26,12 +22,12 @@ import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { useDataScope } from "@/systems/workspace";
 
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
-import { ShellOverlayBoundary } from "../../components/shell-overlay-boundary";
 import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
 import { useSessionBoardWindow } from "./hooks/use-session-board-window";
 import { useSessionWindowRuntime } from "./hooks/use-session-window-runtime";
 import { SessionBoardDrawer } from "./session-board-drawer";
 import { useSessionWindowSize } from "./hooks/use-session-window-size";
+import { SessionLifecycleDialogs } from "./session-lifecycle-dialogs";
 
 /**
  * The session window in Kanban mode (US-011): the body becomes the board for
@@ -181,7 +177,6 @@ export function SessionBoardWindow({
     ),
   };
 
-  const { deleteDialog, processDialog, renameDialog, laterDialog } = lifecycle;
   return (
     <OsSessionsDeriveHost workspaceId={scope?.kind === "project" ? scope.workspaceId : null}>
       {() => (
@@ -248,37 +243,7 @@ export function SessionBoardWindow({
               </SessionsBoardSelection>
             </SessionBoardDrawer>
           </div>
-          {deleteDialog.session ? (
-            <SessionDeleteDialog
-              isDeleting={deleteDialog.isDeleting}
-              processCount={deleteDialog.processCount}
-              childSessions={deleteDialog.childSessions}
-              sideChats={deleteDialog.sideChats}
-              onConfirm={deleteDialog.onConfirm}
-              onOpenChange={deleteDialog.onOpenChange}
-              onRetry={deleteDialog.onRetry}
-              open={deleteDialog.open}
-              results={deleteDialog.results}
-              session={deleteDialog.session}
-              sessions={deleteDialog.sessions}
-              subagents={deleteDialog.subagents}
-            />
-          ) : null}
-          {processDialog.open ? <SessionProcessChoiceDialog {...processDialog} /> : null}
-          {laterDialog.open ? (
-            <ShellOverlayBoundary onClose={() => laterDialog.onOpenChange(false)}>
-              <DeferredSessionLaterDialog {...laterDialog} />
-            </ShellOverlayBoundary>
-          ) : null}
-          {renameDialog.open && renameDialog.session ? (
-            <SessionRenameDialog
-              isRenaming={renameDialog.isRenaming}
-              onConfirm={renameDialog.onConfirm}
-              onOpenChange={renameDialog.onOpenChange}
-              open
-              session={renameDialog.session}
-            />
-          ) : null}
+          <SessionLifecycleDialogs lifecycle={lifecycle} />
         </>
       )}
     </OsSessionsDeriveHost>

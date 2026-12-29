@@ -10,7 +10,7 @@ import { normalizeSessionListFilters } from "./session-list-query";
 import { remoteCatalogRefetchInterval } from "./session-remote-catalog-live";
 import { withSessionsComputer } from "./session-row-ref";
 
-type OwnedCatalogPage = Omit<SessionCatalogPageResponse, "sessions"> & {
+export type OwnedCatalogPage = Omit<SessionCatalogPageResponse, "sessions"> & {
   sessions: SessionPayload[];
 };
 
@@ -112,7 +112,11 @@ export function sessionCatalogPageQueryOptions(
   });
 }
 
-function catalogPageForComputer(page: OwnedCatalogPage, computerId: ComputerId): OwnedCatalogPage {
+/** A page of another computer, with its owner on each row. */
+export function catalogPageForComputer(
+  page: OwnedCatalogPage,
+  computerId: ComputerId
+): OwnedCatalogPage {
   return {
     ...page,
     sessions: withSessionsComputer(page.sessions, computerId),

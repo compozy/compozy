@@ -1,5 +1,5 @@
 /** Tells the camera the size of the view, the world and what to show. The camera is outside React. */
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 
 import type { FleetSnapshot } from "../contract";
 import { insetFor } from "../map-insets";
@@ -42,19 +42,14 @@ export function useMapCamera({
   page,
   selectedId,
 }: MapCameraInput): void {
-  const firstFit = useRef(true);
-  const shownKey = useRef(worldKey);
-
   const show = useEffectEvent(() => {
     const input = { camera, scene, snapshot, phone };
     insetFor(input, camera.all());
     camera.setViewport(size.width, size.height);
     camera.setWorld(scene.world.width, scene.world.height);
     // Another style or another shape is another world, so a flight to it has no meaning.
-    const jump = firstFit.current || shownKey.current !== worldKey;
-    firstFit.current = false;
+    const jump = camera.enterWorld(worldKey);
     if (jump) camera.setUntouched(true);
-    shownKey.current = worldKey;
     if (camera.untouched) {
       const area = (phone ? scene.places[page]?.bounds : null) ?? camera.all();
       insetFor(input, area);
