@@ -250,6 +250,10 @@ func (c *asyncApprovalCoordinator) dispatch(status ApprovalStatus) {
 		if dispatchErr != nil {
 			executionStatus = ApprovalFailed
 			failure := map[string]string{"message": dispatchErr.Error()}
+			if toolErr, ok := errors.AsType[*ToolError](dispatchErr); ok && toolErr.Code == ErrorCodeOperationUncertain {
+				executionStatus = ApprovalUncertain
+				failure["code"] = string(ErrorCodeOperationUncertain)
+			}
 			if errors.Is(dispatchErr, ErrApprovalNoLongerValid) {
 				failure["code"] = ErrApprovalNoLongerValid.Error()
 			}

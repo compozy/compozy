@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -172,11 +173,17 @@ func (g *ApprovalPendingRepo) CompleteApprovalExecution(
 	if err := g.checkReady(ctx, "complete tool approval execution"); err != nil {
 		return toolspkg.ApprovalStatus{}, err
 	}
+	var finished operations.Operation
 	row, err := executeWriteQueryResult(
 		ctx,
 		g.repoBase,
 		"globaldb.CompleteToolApprovalExecution",
 		func(ctx context.Context, queries *sqlcgen.Queries) (sqlcgen.ToolApprovalPending, error) {
+			var err error
+			finished, err = finishApprovalOperation(ctx, queries, approvalID, status, result, executedAt)
+			if err != nil {
+				return sqlcgen.ToolApprovalPending{}, err
+			}
 			return queries.CompleteToolApprovalExecution(ctx, sqlcgen.CompleteToolApprovalExecutionParams{
 				ExecutionStatus: nullableApprovalString(string(status)), ResultJson: nullableJSON(result),
 				ErrorJson: nullableJSON(errorPayload), ExecutedAt: nullableMillis(executedAt), ApprovalID: approvalID,
@@ -190,6 +197,9 @@ func (g *ApprovalPendingRepo) CompleteApprovalExecution(
 	}
 	if err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: complete tool approval execution %q: %w", approvalID, err)
+	}
+	if finished.ID != "" {
+		g.operations.observe(ctx, finished)
 	}
 	return toolApprovalStatusFromRow(&row)
 }
@@ -225,16 +235,25 @@ func (g *ApprovalPendingRepo) RecoverDispatchingApprovals(
 	if err := g.checkReady(ctx, "recover dispatching tool approvals"); err != nil {
 		return nil, err
 	}
+	var recovered []operations.Operation
 	rows, err := executeWriteQueryResult(
 		ctx,
 		g.repoBase,
 		"globaldb.RecoverDispatchingToolApprovals",
 		func(ctx context.Context, queries *sqlcgen.Queries) ([]sqlcgen.ToolApprovalPending, error) {
+			var err error
+			recovered, err = recoverOperations(ctx, queries, now)
+			if err != nil {
+				return nil, err
+			}
 			return queries.RecoverDispatchingToolApprovals(ctx, nullableMillis(now))
 		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("store: recover dispatching tool approvals: %w", err)
+	}
+	for _, op := range recovered {
+		g.operations.observe(ctx, op)
 	}
 	return toolApprovalStatusesFromRows(rows)
 }

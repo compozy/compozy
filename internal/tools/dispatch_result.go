@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -17,6 +18,16 @@ func (r *RuntimeRegistry) completeDispatch(
 	sanitized, err := r.resultProcessor().Sanitize(ctx, target.descriptor, providerResult)
 	if err != nil {
 		return r.failResultProcessing(ctx, scope, target, req, started, ToolResult{}, err)
+	}
+	if op := req.operation; op != nil && op.read && (target.audit == nil || !target.audit.semanticError) {
+		op.proof, err = json.Marshal(sanitized)
+		if err != nil {
+			return ToolResult{}, err
+		}
+	}
+	if op := req.operation; op != nil && op.effect && target.audit != nil && target.audit.semanticError {
+		answer := cloneToolResult(sanitized)
+		op.errorAnswer = &answer
 	}
 	patched, err := r.runPostCallHook(ctx, scope, target, req, sanitized)
 	if err != nil {

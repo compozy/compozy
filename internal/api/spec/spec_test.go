@@ -6753,6 +6753,7 @@ func addAlwaysOnAdditiveSchemas(value any) {
 			for _, pair := range [][2]string{
 				{"turn.end", "turn.delivery_checked"},
 				{"permission.resolved", "approval.held"},
+				{"permission.resolved", "operation.uncertain"},
 				{"permission.resolved", "approval.executed"},
 				{"permission.resolved", "permission.reviewed"},
 			} {

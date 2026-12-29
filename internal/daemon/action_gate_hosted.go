@@ -52,11 +52,19 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 			return tools.ErrApprovalNoLongerValid
 		}
 		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
-		return nil
+		if b.operationState == nil {
+			return tools.ErrApprovalNoLongerValid
+		}
+		return b.operationState.bindHostedOperation(ctx, scope, request, d, actiongate.Classify(action.call).Class, "")
 	}
 	result, err := b.actions.decide(ctx, action)
 	if err != nil {
 		return err
+	}
+	if b.operationState != nil && result.record.Verdict != string(actiongate.Refuse) && request.CanHoldApproval() {
+		if err := b.operationState.bindHostedOperation(ctx, scope, request, d, result.class, result.record.InstanceID); err != nil {
+			return err
+		}
 	}
 	switch actiongate.Verdict(result.record.Verdict) {
 	case actiongate.Refuse:

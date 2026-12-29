@@ -69,7 +69,7 @@ func statusForToolCode(code toolspkg.ErrorCode, reasons []toolspkg.ReasonCode) i
 		return status
 	}
 	switch code {
-	case toolspkg.ErrorCodeInvalidInput, toolspkg.ErrorCodeInvalidRequest:
+	case toolspkg.ErrorCodeInvalidInput, toolspkg.ErrorCodeInvalidRequest, toolspkg.ErrorCodeOperationProofRequired:
 		return http.StatusBadRequest
 	case toolspkg.ErrorCodeNotFound, toolspkg.ErrorCodeWorktreeNotFound,
 		toolspkg.ErrorCodeAgentInstanceNotFound:
@@ -82,7 +82,7 @@ func statusForToolCode(code toolspkg.ErrorCode, reasons []toolspkg.ReasonCode) i
 			return http.StatusForbidden
 		}
 		return http.StatusAccepted
-	case toolspkg.ErrorCodeConflict,
+	case toolspkg.ErrorCodeConflict, toolspkg.ErrorCodeOperationUncertain,
 		toolspkg.ErrorCodeWorkspaceBusy, toolspkg.ErrorCodeWorkspaceArchived,
 		toolspkg.ErrorCodeWorktreeNotReady,
 		toolspkg.ErrorCodeWorktreeMissing,

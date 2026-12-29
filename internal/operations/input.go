@@ -1,0 +1,170 @@
+package operations
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/compozy/compozy/internal/redact"
+)
+
+var ErrKey = errors.New("invalid idempotency key field")
+
+// BindKey only adds a missing value. Preserve an explicit user key and JSON number precision.
+func BindKey(input json.RawMessage, path, key string) (json.RawMessage, string, error) {
+	if path == "" {
+		return input, "", nil
+	}
+	pointer := jsontext.Pointer(path)
+	if !pointer.IsValid() || key == "" {
+		return nil, "", ErrKey
+	}
+	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.UseNumber()
+	var root any
+	if !jsontext.Value(input).IsValid() || dec.Decode(&root) != nil {
+		return nil, "", ErrKey
+	}
+	parent := root
+	for token := range pointer.Parent().Tokens() {
+		switch v := parent.(type) {
+		case map[string]any:
+			child, present := v[token]
+			if !present {
+				child = map[string]any{}
+				v[token] = child
+			}
+			parent = child
+		case []any:
+			idx, ok := arrayIndex(token, len(v))
+			if !ok {
+				return nil, "", ErrKey
+			}
+			parent = v[idx]
+		default:
+			return nil, "", ErrKey
+		}
+	}
+	token := pointer.LastToken()
+	var existing any
+	var present bool
+	switch v := parent.(type) {
+	case map[string]any:
+		existing, present = v[token]
+		if !present {
+			v[token] = key
+		}
+	case []any:
+		idx, ok := arrayIndex(token, len(v))
+		if !ok {
+			return nil, "", ErrKey
+		}
+		existing, present = v[idx], true
+	default:
+		return nil, "", ErrKey
+	}
+	if present {
+		value, ok := existing.(string)
+		if !ok || strings.TrimSpace(value) == "" || redact.String(value) != value {
+			return nil, "", ErrKey
+		}
+		return input, value, nil
+	}
+	encoded, err := json.Marshal(root)
+	return encoded, key, err
+}
+
+func arrayIndex(s string, length int) (int, bool) {
+	index, err := strconv.Atoi(s)
+	return index, err == nil && index >= 0 && index < length && strconv.Itoa(index) == s
+}
+
+// Facts retains only the comparison fields that a later read must match.
+func Facts(input json.RawMessage) (account, target, content string) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(input, &obj) != nil {
+		return "", "", ""
+	}
+	first := func(names ...string) string {
+		for _, name := range names {
+			var text string
+			if json.Unmarshal(obj[name], &text) != nil {
+				var items []string
+				if json.Unmarshal(obj[name], &items) == nil && len(items) > 0 {
+					text = items[0]
+				}
+			}
+			if text = strings.TrimSpace(text); text != "" {
+				return redact.String(text)
+			}
+		}
+		return ""
+	}
+	account = first("account", "account_id", "mailbox", "from", "sender")
+	target = first("to", "recipient", "email", "recipients", "channel", "channel_id", "url", "address", "destination", "target", "repo", "repository", "id")
+	content = first("subject", "title", "body", "text", "message", "content", "description", "name")
+	return account, target, distinguishingContent(content)
+}
+
+func distinguishingContent(content string) string {
+	words := strings.Fields(content)
+	if len(words) > 8 {
+		content = strings.Join(words[:8], " ")
+	}
+	if chars := []rune(content); len(chars) > 160 {
+		content = string(chars[:160])
+	}
+	return content
+}
+
+// PartialEffect recognizes a completed step in a structured error answer.
+func PartialEffect(result json.RawMessage) bool {
+	var value any
+	if json.Unmarshal(result, &value) != nil {
+		return false
+	}
+	return partialValue(value)
+}
+
+func partialValue(value any) bool {
+	switch obj := value.(type) {
+	case []any:
+		for _, item := range obj {
+			if partialValue(item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for field, item := range obj {
+			switch strings.ToLower(field) {
+			case "id", "message_id", "messageid", "sent_id", "created_id", "item_id", "receipt", "receipt_id", "transaction_id":
+				switch v := item.(type) {
+				case string:
+					if strings.TrimSpace(v) != "" {
+						return true
+					}
+				case float64:
+					return true
+				}
+			case "sent", "published", "created", "completed", "delivered", "paid", "posted":
+				if item == true {
+					return true
+				}
+			case "status", "state":
+				if state, ok := item.(string); ok {
+					switch strings.ToLower(state) {
+					case "sent", "created", "published", "completed", "delivered", "paid", "posted":
+						return true
+					}
+				}
+			}
+			if partialValue(item) {
+				return true
+			}
+		}
+	}
+	return false
+}

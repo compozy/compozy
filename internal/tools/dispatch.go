@@ -301,7 +301,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 	patchedReq CallRequest,
 	target *dispatchTarget,
 	started time.Time,
-) (ToolResult, error) {
+) (result ToolResult, callErr error) {
 	if target.audit != nil {
 		target.audit.input = patchedReq.Input
 		target.audit.approvalLabel = patchedReq.ApprovalLabel
@@ -309,12 +309,21 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 			return ToolResult{}, err
 		}
 	}
-	if patchedReq.replay != nil {
-		if err := patchedReq.replay.claim(ctx); err != nil {
+	if op := patchedReq.operation; op != nil {
+		cached, err := op.begin(ctx, &patchedReq, target.descriptor)
+		if err != nil {
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}
-		patchedReq.replay = nil
+		if cached != nil {
+			return *cached, nil
+		}
+		defer func() { result, callErr = op.finish(ctx, result, callErr) }()
+	} else if patchedReq.replay != nil {
+		if err := patchedReq.replay.claim(ctx, nil); err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
 	}
+	patchedReq.replay = nil
 	patchedReq.disposition = nil
 	if target.audit != nil {
 		target.audit.invoked = true
@@ -323,6 +332,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 		return r.invokeComputerCall(ctx, scope, target, patchedReq, started)
 	}
 	handlerReq := patchedReq
+	handlerReq.operation = nil
 	patchedReq.View, handlerReq.Input = resolveResultView(target.descriptor, patchedReq.Input)
 	handlerReq.View = patchedReq.View
 	// A backend may mutate before returning an error; denied and read-only native calls do not invalidate.

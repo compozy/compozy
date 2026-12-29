@@ -3517,7 +3517,7 @@ func TestHeldDispatch(t *testing.T) {
 				t.Fatalf("premature execution: calls %d, posts %d, events %v", calls, posts, events.kinds())
 			}
 			call.Input = json.RawMessage(bound)
-			_, err = DispatchApproved(t.Context(), registry, scope, call, func(context.Context) error {
+			_, err = DispatchApproved(t.Context(), registry, scope, call, func(context.Context, func() error) error {
 				claims++
 				if tc.fence {
 					return ErrApprovalDispatchFenced

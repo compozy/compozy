@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -115,38 +116,20 @@ func (d hostedApprovalDispatcher) DispatchApproval(
 	if err != nil || digest != status.InputDigest {
 		return nil, tools.ErrApprovalNoLongerValid
 	}
-	scope := tools.Scope{
-		ProfileID:   status.ProfileID,
-		WorkspaceID: target.CallerWorkspace,
-		SessionID:   status.SessionID,
-		RunID:       target.RunID,
-		Generation:  target.Generation,
-		AgentName:   target.AgentName,
-		ActorKind:   target.ActorKind,
-		Automation:  target.Automation,
-	}
-	call := tools.CallRequest{
-		ToolID:            status.Target.ToolID,
-		Input:             status.Args,
-		ToolCallID:        target.ToolCallID,
-		TurnID:            target.TurnID,
-		TrustedWorktreeID: target.WorktreeID,
-		ExpectedExtension: target.ExtensionID,
-		PinnedView:        target.PinnedView,
-		WorkspaceID:       status.WorkspaceID,
-		RoutedBy:          target.RoutedBy,
-		CorrelationID:     status.ApprovalID,
-	}
-	store, ok := d.state.registry.(tools.HeldApprovalStore)
-	if !ok {
-		return nil, tools.ErrApprovalInvalid
-	}
+	scope := tools.Scope{ProfileID: status.ProfileID, WorkspaceID: target.CallerWorkspace, SessionID: status.SessionID,
+		RunID: target.RunID, Generation: target.Generation, AgentName: target.AgentName, ActorKind: target.ActorKind, Automation: target.Automation}
+	call := tools.CallRequest{ToolID: status.Target.ToolID, Input: status.Args, ToolCallID: target.ToolCallID, TurnID: target.TurnID,
+		TrustedWorktreeID: target.WorktreeID, ExpectedExtension: target.ExtensionID, PinnedView: target.PinnedView,
+		WorkspaceID: status.WorkspaceID, RoutedBy: target.RoutedBy, CorrelationID: status.ApprovalID}
 	claimed := false
-	claim := func(ctx context.Context) error {
+	claim := func(ctx context.Context, markSent func() error) error {
 		if err := d.checkOwner(ctx, status); err != nil {
 			return err
 		}
-		if err := store.ClaimHostedApproval(ctx, status.ApprovalID, time.Now().UTC()); err != nil {
+		if markSent == nil {
+			return tools.ErrApprovalInvalid
+		}
+		if err := markSent(); err != nil {
 			return err
 		}
 		claimed = true
@@ -157,7 +140,11 @@ func (d hostedApprovalDispatcher) DispatchApproval(
 		return nil, err
 	}
 	result, err := tools.DispatchApproved(ctx, d.state.toolRegistry, scope, call, claim)
-	if !claimed {
+	if claimed && errors.Is(err, operations.ErrUncertain) {
+		data, encodeErr := json.Marshal(result)
+		return data, errors.Join(err, encodeErr)
+	}
+	if !claimed && !result.CachedOperation {
 		if errors.Is(err, tools.ErrApprovalDispatchFenced) {
 			return nil, tools.ErrApprovalDispatchFenced
 		}

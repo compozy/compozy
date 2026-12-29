@@ -41,6 +41,7 @@ type sessionPermissionRequester interface {
 }
 
 type toolApprovalBridge struct {
+	operationState         *bootState
 	hold                   holdHostedFunc
 	actions                *daemonActionGate
 	execScope              func(context.Context, terminalpkg.ExecRequest) (string, []string)

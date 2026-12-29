@@ -334,6 +334,7 @@ type ToolView struct {
 
 // CallRequest is the canonical dispatch request.
 type CallRequest struct {
+	operation            *operationCall
 	disposition          *approvalDisposition
 	replay               *approvedDispatch
 	RoutedBy             ToolID          `json:"-"`

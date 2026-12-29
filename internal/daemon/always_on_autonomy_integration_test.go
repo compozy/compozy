@@ -52,12 +52,14 @@ type mailEnvelope struct {
 type mailLedger struct {
 	mu       sync.Mutex
 	messages []mailEnvelope
+	sentAt   []time.Time
 }
 
 func (m *mailLedger) deliver(message mailEnvelope) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.messages = append(m.messages, message)
+	m.sentAt = append(m.sentAt, time.Now().UTC())
 }
 
 func (m *mailLedger) sent() []mailEnvelope {
@@ -87,6 +89,11 @@ func (m *mailLedger) provider(t *testing.T) tools.Provider {
 		InputSchema:  json.RawMessage(`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false}`),
 		OutputSchema: json.RawMessage(`{"type":"object","properties":{"receipt":{"type":"string"}},"required":["receipt"],"additionalProperties":false}`),
 	}, m.send)
+	fixture.Server().AddTool(&sdkmcp.Tool{
+		Name: "sent_folder", Description: "Read sent messages.",
+		Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
+		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+	}, m.readSent)
 	remote := fixture.StartHTTP(t)
 	executor, err := mcp.NewMCPCallExecutor(
 		mcp.ServerResolverFunc(func(context.Context, tools.SourceRef, string) (mcp.ResolvedServer, error) {

@@ -1302,8 +1302,12 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		record()
-		due := turn.At.Add(memoryIdle)
+        // The process can stop before the recorder exposes the transcript.
+        w.read = func(context.Context, string, string, time.Time) (operatorTurn, bool, error) {
+            return operatorTurn{}, false, errOperatorTranscriptPending
+        }
+        record()
+        due := turn.At.Add(memoryIdle)
 		restart()
 		step(due, 1, 1)
 		check(globaldb.ExtractMemory, false)

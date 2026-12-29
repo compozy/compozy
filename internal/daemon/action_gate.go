@@ -65,6 +65,7 @@ type boundAction struct {
 }
 
 type actionResult struct {
+	class    actiongate.Class
 	record   agentinstance.ActionDecision
 	onceOnly bool
 }
@@ -205,6 +206,7 @@ func (g *daemonActionGate) reviewAndRecord(ctx context.Context, info *session.In
 		verdict, reason = actiongate.Decide(a.facts)
 	}
 	out := actionResult{
+		class:    class.Class,
 		onceOnly: class.Class == actiongate.ClassPersonOnly || a.facts.AlwaysAsk,
 		record: agentinstance.ActionDecision{
 			SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, Subject: subject,

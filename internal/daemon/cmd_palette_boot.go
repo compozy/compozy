@@ -108,6 +108,7 @@ func bootComponentApprovalCoordinator(
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create tool approval coordinator: %w", err)
 	}
+	bindOperationObserver(state)
 	bindHeldAuthorizer(state, coordinator)
 	if err := coordinator.Recover(ctx); err != nil {
 		closeErr := coordinator.Close()

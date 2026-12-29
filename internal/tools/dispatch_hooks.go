@@ -120,6 +120,7 @@ func (r *RuntimeRegistry) applyApproval(
 		req.disposition = approval.disposition
 		return nil
 	}
+	req.operation = approval.operation
 	if !target.view.Decision.ApprovalRequired && !approval.ApprovalGranted {
 		return nil
 	}
