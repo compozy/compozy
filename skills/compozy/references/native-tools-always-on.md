@@ -14,11 +14,9 @@ Keep the ID. Continue independent work. Do not request the same decision in chat
 Report the pending action once. Report it again when its state changes.
 The default hold lasts 72 hours.
 
-| Tool                       | Example input                                         | Use                                                                               |
-| -------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `compozy__approval_list`   | `{}`                                                  | Read `approvals` for this session and direct children it started in this profile. |
-| `compozy__approval_cancel` | `{"approval_id":"apr_7c1e"}`                          | Withdraw an obsolete request in the same scope.                                   |
-| `compozy__session_approve` | `{"approval_id":"apr_child","decision":"allow-once"}` | Decide once for an eligible child. Use `reject-once` to refuse.                   |
+- `compozy__approval_list` with `{}` returns `approvals` for this session and its direct children in this profile.
+- `compozy__approval_cancel` with `{"approval_id":"apr_7c1e"}` withdraws an obsolete request in the same scope.
+- `compozy__session_approve` with `{"approval_id":"apr_child","decision":"allow-once"}` approves one eligible child action. Use `reject-once` to refuse.
 
 Use these controls locally. Never approve, reject or edit your own held action.
 Only the current main session of an unarchived instance can decide for a direct child it started.
@@ -61,11 +59,10 @@ Use the local instance for resolution. Resolution closes the linked approval wit
 
 Use an instance `id` or the `agent` and `workspace` pair.
 
-| Tool                                     | Example input                                               | Result                                                             |
-| ---------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| `compozy__agent_instance_decisions`      | `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` | Redacted decisions with verdict, source, risk, summary and reason. |
-| `compozy__agent_instance_always_ask`     | `{"id":"ins_41"}`                                           | Operator rules in `subjects`, such as `command:git push`.          |
-| `compozy__agent_instance_proposal_kinds` | `{"id":"ins_41"}`                                           | Proposal kinds with pick rates and `held_until`.                   |
+- `compozy__agent_instance_decisions` with `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` returns redacted decisions.
+  Each decision includes the verdict, source, risk, summary and reason.
+- `compozy__agent_instance_always_ask` with `{"id":"ins_41"}` returns operator rules in `subjects`, such as `command:git push`.
+- `compozy__agent_instance_proposal_kinds` with `{"id":"ins_41"}` returns proposal kinds, pick rates and `held_until`.
 
 For decisions, pass `next_cursor` as `cursor` with the same filters.
 Use RFC 3339 for `since`. The default page contains 50 entries. Set `limit` from 1 to 100.
