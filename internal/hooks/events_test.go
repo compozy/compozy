@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const expectedHookEventCount = 114
+const expectedHookEventCount = 115
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
