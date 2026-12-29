@@ -2,6 +2,7 @@ package agentmemory
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -531,25 +532,27 @@ func TestMemoryBoundaries(t *testing.T) {
 // Store keys serialize ledger access, including the pause between intent and file write.
 type learningLedger struct {
 	origins     map[string]Source
-	intents     map[string]Source
+	intents     map[string]string
 	removed     map[[2]string]bool
 	afterIntent func()
 }
 
 func (l *learningLedger) MemoryOrigins(Key) (map[string]Source, error) { return l.origins, nil }
-func (l *learningLedger) MemoryIntents(Key) ([]string, error) {
-	var pending []string
-	for id := range l.intents {
-		pending = append(pending, id)
-	}
-	return pending, nil
+func (l *learningLedger) MemoryIntents(Key) (map[string]string, error) {
+	return maps.Clone(l.intents), nil
+}
+func (l *learningLedger) DiscardMemoryEdit(_ Key, id string) error {
+	source := l.origins[id]
+	delete(l.removed, [2]string{source.SessionID, source.TurnID})
+	delete(l.intents, id)
+	return nil
 }
 func (l *learningLedger) MemoryRemoved(_ Key, source Source) (bool, error) {
 	return l.removed[[2]string{source.SessionID, source.TurnID}], nil
 }
-func (l *learningLedger) BeginMemoryRemoval(_ Key, entries map[string]Source) error {
+func (l *learningLedger) BeginMemoryRemoval(_ Key, entries map[string]Source, target string) error {
 	for id, source := range entries {
-		l.intents[id] = source
+		l.intents[id] = target
 		l.removed[[2]string{source.SessionID, source.TurnID}] = true
 	}
 	if l.afterIntent != nil {
@@ -577,7 +580,7 @@ func TestStoreLearning(t *testing.T) {
 		s := NewStore(t.TempDir())
 		ledger := &learningLedger{
 			origins: map[string]Source{},
-			intents: map[string]Source{},
+			intents: map[string]string{},
 			removed: map[[2]string]bool{},
 		}
 		s.BindLedger(ledger)
@@ -643,12 +646,51 @@ func TestStoreLearning(t *testing.T) {
 			t.Fatalf("archive = %+v, %v", archive, err)
 		}
 	})
+	for _, published := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("Should recover a memory edit after restart with published=%t", published),
+			func(t *testing.T) {
+				t.Parallel()
+				s, l := setup(t)
+				learn(t, s, proposal)
+				old := read(t, s, 1)
+				next := strings.Replace(old.Content, "use pnpm", "use bun", 1)
+				if err := s.beginRemoval(key, old.Content, next, next); err != nil {
+					t.Fatal(err)
+				}
+				if len(l.intents) != 1 {
+					t.Fatalf("pending edits = %v", l.intents)
+				}
+				want := old.Content
+				if published {
+					dir, err := s.directory(key)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := s.save(dir, old.Content, next, ""); err != nil {
+						t.Fatal(err)
+					}
+					want = next
+				}
+				restarted := NewStore(s.home)
+				restarted.BindLedger(l)
+				got := read(t, restarted, 1)
+				if got.Content != want || got.Entries[0].Learned == published || len(l.intents) != 0 {
+					t.Fatalf("recovered edit = %+v, pending = %v", got, l.intents)
+				}
+				learn(t, restarted, proposal)
+				if got := read(t, restarted, 1); got.Content != want {
+					t.Fatalf("replay changed memory to %q", got.Content)
+				}
+			},
+		)
+	}
 	t.Run("Should finish a durable removal after a crash before extraction", func(t *testing.T) {
 		t.Parallel()
 		s, l := setup(t)
 		learn(t, s, proposal)
 		id := read(t, s, 1).Entries[0].EntryDigest
-		if err := l.BeginMemoryRemoval(key, map[string]Source{id: l.origins[id]}); err != nil {
+		if err := l.BeginMemoryRemoval(key, map[string]Source{id: l.origins[id]}, ""); err != nil {
 			t.Fatal(err)
 		}
 		restarted := NewStore(s.home)

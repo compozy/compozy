@@ -224,7 +224,7 @@ func (s *Store) update(
 		return Document{}, err
 	}
 	if !guardRules {
-		if err := s.beginRemoval(key, old, content); err != nil {
+		if err := s.beginRemoval(key, old, content, kept); err != nil {
 			return Document{}, err
 		}
 	}

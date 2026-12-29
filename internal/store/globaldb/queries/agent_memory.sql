@@ -20,13 +20,18 @@ ON CONFLICT(profile_id, origin, agent_name, entry_digest) DO UPDATE SET
 DELETE FROM agent_memory_origins WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?;
 
 -- name: StartMemoryRemoval :exec
-INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at)
-VALUES (?, ?, ?, ?, ?, ?, 'intent', ?)
+INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at, target_digest)
+VALUES (?, ?, ?, ?, ?, ?, 'intent', ?, ?)
 ON CONFLICT(profile_id, origin, agent_name, entry_digest, session_id, turn_id) DO UPDATE SET
- state='intent', removed_at=excluded.removed_at;
+ state='intent', removed_at=excluded.removed_at, target_digest=excluded.target_digest;
+
+-- name: DiscardMemoryEdit :exec
+DELETE FROM agent_memory_removed
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?
+  AND state = 'intent' AND target_digest <> '';
 
 -- name: CompleteMemoryRemoval :exec
-UPDATE agent_memory_removed SET state='applied'
+UPDATE agent_memory_removed SET state='applied', target_digest=''
 WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ? AND state='intent';
 
 -- name: PruneMemoryRemovals :exec

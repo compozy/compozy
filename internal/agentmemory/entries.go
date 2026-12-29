@@ -32,9 +32,10 @@ type Source struct {
 // Ledger stores provenance and deletion intents. Only Markdown supplies note text.
 type Ledger interface {
 	MemoryOrigins(Key) (map[string]Source, error)
-	MemoryIntents(Key) ([]string, error)
+	MemoryIntents(Key) (map[string]string, error)
+	DiscardMemoryEdit(Key, string) error
 	MemoryRemoved(Key, Source) (bool, error)
-	BeginMemoryRemoval(Key, map[string]Source) error
+	BeginMemoryRemoval(Key, map[string]Source, string) error
 	CommitMemoryOrigin(Key, string, string, Source) error
 }
 
@@ -82,9 +83,8 @@ func (s *Store) prepare(key Key) (string, error) {
 	if err != nil || len(intents) == 0 {
 		return dir, err
 	}
-	removed := make(map[string]bool, len(intents))
-	for _, id := range intents {
-		removed[id] = true
+	if err := s.discardUnpublishedEdits(key, dir, intents); err != nil || len(intents) == 0 {
+		return dir, err
 	}
 	for _, file := range []string{activeFile, archiveFile} {
 		path := filepath.Join(dir, file)
@@ -95,7 +95,7 @@ func (s *Store) prepare(key Key) (string, error) {
 		all := lines(content)
 		kept := all[:0]
 		for _, line := range all {
-			if IsRule(line) || !removed[digest(line)] {
+			if _, remove := intents[digest(line)]; IsRule(line) || !remove {
 				kept = append(kept, line)
 			}
 		}
@@ -105,7 +105,7 @@ func (s *Store) prepare(key Key) (string, error) {
 			}
 		}
 	}
-	for _, id := range intents {
+	for id := range intents {
 		if err := s.ledger.CommitMemoryOrigin(key, id, "", Source{}); err != nil {
 			return "", err
 		}
@@ -114,7 +114,26 @@ func (s *Store) prepare(key Key) (string, error) {
 	return dir, nil
 }
 
-func (s *Store) beginRemoval(key Key, before, after string) error {
+func (s *Store) discardUnpublishedEdits(key Key, dir string, intents map[string]string) error {
+	// Pure deletions survive a crash. An edit removes the old note only after
+	// the atomic write published its replacement.
+	active, err := readFile(filepath.Join(dir, activeFile))
+	if err != nil {
+		return err
+	}
+	current := digest(active)
+	for id, target := range intents {
+		if target != "" && target != current {
+			if err := s.ledger.DiscardMemoryEdit(key, id); err != nil {
+				return err
+			}
+			delete(intents, id)
+		}
+	}
+	return nil
+}
+
+func (s *Store) beginRemoval(key Key, before, after, kept string) error {
 	if s.ledger == nil || before == after {
 		return nil
 	}
@@ -123,7 +142,9 @@ func (s *Store) beginRemoval(key Key, before, after string) error {
 		remaining[line] = true
 	}
 	removed := map[string]Source{}
+	original := map[string]bool{}
 	for _, line := range lines(before) {
+		original[line] = true
 		if remaining[line] || IsRule(line) || strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -140,7 +161,14 @@ func (s *Store) beginRemoval(key Key, before, after string) error {
 	for id := range removed {
 		removed[id] = origins[id]
 	}
-	return s.ledger.BeginMemoryRemoval(key, removed)
+	target := ""
+	for line := range remaining {
+		if !original[line] {
+			target = digest(kept)
+			break
+		}
+	}
+	return s.ledger.BeginMemoryRemoval(key, removed, target)
 }
 
 func (s *Store) Archive(key Key) (Document, error) {
@@ -216,7 +244,7 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 			return Document{}, err
 		}
 		if text == "" && s.ledger != nil {
-			if err := s.ledger.BeginMemoryRemoval(key, map[string]Source{id: origins[id]}); err != nil {
+			if err := s.ledger.BeginMemoryRemoval(key, map[string]Source{id: origins[id]}, ""); err != nil {
 				return Document{}, err
 			}
 			return s.read(key, file)

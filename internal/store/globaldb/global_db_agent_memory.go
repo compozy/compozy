@@ -30,18 +30,30 @@ func (r *InstanceRepo) MemoryOrigins(k agentmemory.Key) (map[string]agentmemory.
 	return out, nil
 }
 
-func (r *InstanceRepo) MemoryIntents(k agentmemory.Key) ([]string, error) {
+func (r *InstanceRepo) MemoryIntents(k agentmemory.Key) (map[string]string, error) {
 	rows, err := r.readQueries.ListMemoryIntents(context.Background(), sqlcgen.ListMemoryIntentsParams{
 		ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
 	})
 	if err != nil {
 		return nil, err
 	}
-	keys := make([]string, 0, len(rows))
+	keys := make(map[string]string, len(rows))
 	for _, row := range rows {
-		keys = append(keys, row.EntryDigest)
+		keys[row.EntryDigest] = row.TargetDigest
 	}
 	return keys, nil
+}
+
+func (r *InstanceRepo) DiscardMemoryEdit(k agentmemory.Key, id string) error {
+	return r.executeWriteQuery(
+		context.Background(),
+		"discard unpublished memory edit",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.DiscardMemoryEdit(ctx, sqlcgen.DiscardMemoryEditParams{
+				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
+			})
+		},
+	)
 }
 
 func (r *InstanceRepo) MemoryRemoved(k agentmemory.Key, source agentmemory.Source) (bool, error) {
@@ -55,7 +67,11 @@ func (r *InstanceRepo) MemoryRemoved(k agentmemory.Key, source agentmemory.Sourc
 	return count > 0, err
 }
 
-func (r *InstanceRepo) BeginMemoryRemoval(k agentmemory.Key, entries map[string]agentmemory.Source) error {
+func (r *InstanceRepo) BeginMemoryRemoval(
+	k agentmemory.Key,
+	entries map[string]agentmemory.Source,
+	target string,
+) error {
 	return store.ExecuteWriteOperation(
 		context.Background(),
 		r.db,
@@ -64,8 +80,14 @@ func (r *InstanceRepo) BeginMemoryRemoval(k agentmemory.Key, entries map[string]
 			q := sqlcgen.New(tx)
 			for digest, source := range entries {
 				if err := q.StartMemoryRemoval(ctx, sqlcgen.StartMemoryRemovalParams{
-					ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: digest,
-					SessionID: source.SessionID, TurnID: source.TurnID, RemovedAt: r.now().UnixMilli(),
+					ProfileID:    k.ProfileID,
+					Origin:       k.Origin,
+					AgentName:    k.Agent,
+					EntryDigest:  digest,
+					SessionID:    source.SessionID,
+					TurnID:       source.TurnID,
+					RemovedAt:    r.now().UnixMilli(),
+					TargetDigest: target,
 				}); err != nil {
 					return err
 				}

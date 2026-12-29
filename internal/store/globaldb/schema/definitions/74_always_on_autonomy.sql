@@ -175,6 +175,7 @@ CREATE TABLE agent_memory_removed (
     session_id TEXT NOT NULL,
     turn_id TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('intent', 'applied')),
+    target_digest TEXT NOT NULL DEFAULT '',
     removed_at INTEGER NOT NULL,
     PRIMARY KEY (profile_id, origin, agent_name, entry_digest, session_id, turn_id)
 );
