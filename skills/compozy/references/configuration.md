@@ -18,6 +18,7 @@
 - Session moves
 - Host load management
 - Agent limit
+- [Always-on agents](#always-on-agents)
 - Stdio MCP server processes
 - Runtime MCP switch and external tool policy
 - Session messaging
@@ -701,6 +702,8 @@ is set only by editing `config.toml`; only the operator writes it. See `referenc
 
 ## Retired Memory And Compaction Settings
 
+For automatic learning, use the [instance switch](agent-memory.md#automatic-memory). Keep these retired keys inactive.
+
 A `config.toml` (global, profile, or workspace) that still carries settings of the removed memory and
 CompozyOS-side compaction features loads without failing. On load, CompozyOS archives these settings
 in place: the `memory` table and its sub-tables, `roles.dream`, `roles.checkpoint_summary`,
@@ -979,6 +982,95 @@ Do not remove retained directories or bypass a migration refusal. Reserved-name 
 with a warning, and a later release removes them. On data selectors, `global` resolves only a migration-created alias;
 on window-manager surfaces it always means the reserved partition. `@user` always means User.
 
+## Always-on agents
+
+Use the home `config.toml` for these settings. Merge keys into existing tables.
+The example shows the defaults and one optional inspection pattern.
+All settings in this example apply live. An open request keeps its original `expires_at`.
+
+```toml
+[roles.action_review]
+enabled = true
+
+[roles.background]
+enabled = true
+
+[agents.always_on]
+hold_timeout = "72h"
+delivery_check = true
+repeat_limit = 4
+routine_suggestions = true
+monthly_usd_limit = 0
+monthly_token_limit = 0
+
+[remote.push]
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
+
+[[tools.terminal.inspection]]
+argv = ["go", "version"]
+```
+
+Inspect the applied values and the target instance.
+
+```sh
+compozy config reload -o json
+compozy config apply-history -o json
+compozy roles show action_review
+compozy roles show background
+compozy agent instance show assistant --workspace site --json
+```
+
+For built-in tools, use `compozy__config_get` with `{"path":"agents.always_on.hold_timeout"}`.
+Use `compozy__agent_instance_get` with `{"agent":"assistant","workspace":"site"}` to inspect the instance.
+Read `monthly_budget`, `global_monthly_budget`, `follow_ups_enabled` and `auto_memory_enabled`.
+The last two switches start enabled. See [agent memory and follow-ups](agent-memory.md#automatic-memory) for operator commands.
+
+### Roles and controls
+
+Both roles accept only `enabled`, `provider`, `model` and `reasoning_effort`.
+By default, they use the agent's provider. An explicit provider can send data to another provider.
+The daemon selects an available economy model with a lower input price. Otherwise it retains the agent's model.
+
+- `action_review` evaluates eligible actions without tools. If review cannot run, the operator decides.
+- `background` handles extraction, automatic memory, routine suggestions and delivery checks without tools.
+  Check-ins retain their own tool permissions. When the role is disabled, they retain the configured triage route.
+- `hold_timeout` sets the expiry of new held actions. Blocking approvals keep `approval_timeout` (default `"12h"`).
+- `delivery_check` checks whether a main session delivered the requested result.
+- `repeat_limit` stops repeated actions. Set 2–20 or use 0 to disable the limit.
+- `routine_suggestions` enables suggestions from repeated work. The operator decides whether to create a job.
+- `reminder_delays` accepts up to two increasing positive durations from the original request.
+  Use `[]` to keep only the first notice. Quiet hours defer reminders until the local end time.
+  Use `quiet_hours = ""` to disable the interval.
+- Terminal inspection has no custom patterns by default. Specify an executable name first.
+  Use `*` only as a complete argument. Include only commands that inspect data.
+
+### Monthly budgets
+
+Only the operator can change or resume monthly budgets.
+Set the shared limits in the home configuration. Usage totals stay separate for each profile.
+Profile and workspace files cannot set these keys.
+Zero or an absent monthly value removes that limit. A daily limit is optional.
+The daemon counts usage for the local calendar month. Unpriced usage makes the USD total a lower bound.
+Use a token limit to cover models without prices.
+
+The daemon sends one warning at 80%. At 100%, new autonomous work waits.
+Active work can finish. The operator can still converse with the agent.
+The pause survives a restart.
+
+Each monthly command replaces both instance limits. Specify both to retain both.
+Use a separate command for daily limits.
+
+```sh
+compozy agent instance budget assistant --workspace site --monthly-usd 20 --monthly-tokens 500000
+```
+
+For a monthly pause, the operator can resume one instance with `compozy agent instance resume assistant --workspace site`.
+Use `compozy agent instance budget resume --all-agents` for the shared limit.
+See [always-on operations](runtime-operations-always-on.md) for decisions and recovery.
+
+### Proactive checks
+
 Proactive checks use `[agents.heartbeat]` limits: `max_concurrent_triage = 2` and
 `max_interval = "24h"` (at least `quiet_backoff_cap`). `[agents.always_on]` retains
 `max_proposals = 2` and `triage_timeout = "10m"`.
@@ -1010,8 +1102,8 @@ retain only new proposals. Deduplication and finalization commit in the same tra
 `agents.heartbeat.triage_provider` optionally overrides the provider used for hidden
 proactive checks while keeping the agent's main session provider unchanged (empty by default).
 `[agents.heartbeat.triage_models]` maps provider names to model IDs for hidden
-proactive checks. It is empty by default. Providers omitted from the map retain
-the agent's model. A more specific configuration layer replaces the map; an empty
+proactive checks. It is empty by default. An explicit background model takes priority.
+For the same provider, a configured triage model takes priority over automatic economy selection. A more specific configuration layer replaces the map; an empty
 table clears it. Model IDs and provider names must be nonempty and trimmed.
 When the provider rejects the configured model or runtime options, the check finishes
 `failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
@@ -1020,8 +1112,8 @@ That configuration diagnostic does not advance `failure_streak`, so it never tri
 a manual check, or wait for the next timer check, to resume normally.
 
 HEARTBEAT.md `context.include` selects proactive collectors. Omitting `context`
-uses all six collectors; an explicit `include: []` disables them and remains
-empty after saving, reloading or rolling back the policy.
+uses all seven collectors, including `follow_ups`. An explicit `include: []` disables them.
+The empty list survives saves, reloads and policy rollbacks.
 
 ### `[agents.heartbeat.sources]`
 
