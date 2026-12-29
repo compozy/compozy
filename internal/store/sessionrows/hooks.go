@@ -56,7 +56,7 @@ func (w *writer) after() {
 }
 
 func (w *writer) preUpdate(data sqlite.SQLitePreUpdateData) {
-	if data.DatabaseName != "main" || w.dirty.all {
+	if w.dirty.all || data.DatabaseName != "main" {
 		return
 	}
 	r := w.tracker.registry.Load()
@@ -88,59 +88,63 @@ func (w *writer) collect(tbl table, data *sqlite.SQLitePreUpdateData) {
 		w.old, w.next = make([]any, width), make([]any, width)
 	}
 	old, next := w.old[:width], w.next[:width]
+	if data.Op == sqlite3.SQLITE_UPDATE && tbl.prefix > 0 {
+		before, after := old[:tbl.prefix], next[:tbl.prefix]
+		if !w.readValues(data, before, after) {
+			clear(before)
+			clear(after)
+			return
+		}
+		changed := tbl.changed(before, after)
+		if changed {
+			w.addKeys(tbl, before[tbl.key], after[tbl.key])
+		}
+		// The key itself is tracked. Equal prefixes therefore identify the same owner.
+		covered := changed || w.dirty.contains(before[tbl.key], tbl.worktree)
+		clear(before)
+		clear(after)
+		if covered {
+			return
+		}
+	}
 	defer clear(old)
 	defer clear(next)
-	if !w.readChange(tbl, data, old, next) {
+	if !w.readValues(data, old, next) || data.Op == sqlite3.SQLITE_UPDATE && !tbl.changed(old, next) {
 		return
 	}
 	if tbl.key < 0 {
 		w.dirty.all = true
 		return
 	}
-	for _, v := range []any{old[tbl.key], next[tbl.key]} {
-		if v == nil {
-			continue
-		}
-		id, ok := v.(string)
-		if !ok {
-			w.dirty.all = true
-			return
-		}
-		w.dirty.add(id, tbl.worktree)
-	}
+	w.addKeys(tbl, old[tbl.key], next[tbl.key])
 }
 
-func (w *writer) readChange(tbl table, data *sqlite.SQLitePreUpdateData, old, next []any) bool {
-	switch data.Op {
-	case sqlite3.SQLITE_INSERT:
-		w.dirty.all = data.New(next...) != nil
-		return !w.dirty.all
-	case sqlite3.SQLITE_DELETE:
-		w.dirty.all = data.Old(old...) != nil
-		return !w.dirty.all
-	}
-	// The driver decodes a prefix of columns. A changed identity or name needs no JSON payloads.
-	const prefix = 8
-	if tbl.key < prefix && tbl.width > prefix*2 {
-		if data.Old(old[:prefix]...) != nil || data.New(next[:prefix]...) != nil {
-			w.dirty.all = true
-			return false
-		}
-		if tbl.changed(old[:prefix], next[:prefix]) {
-			return true
-		}
-	}
-	if data.Old(old...) != nil || data.New(next...) != nil {
+func (w *writer) readValues(data *sqlite.SQLitePreUpdateData, old, next []any) bool {
+	if data.Op != sqlite3.SQLITE_INSERT && data.Old(old...) != nil ||
+		data.Op != sqlite3.SQLITE_DELETE && data.New(next...) != nil {
 		w.dirty.all = true
 		return false
 	}
-	return tbl.changed(old, next)
+	return true
+}
+
+func (w *writer) addKeys(tbl table, old, next any) {
+	before, oldOK := old.(string)
+	after, nextOK := next.(string)
+	if old != nil && !oldOK || next != nil && !nextOK {
+		w.dirty.all = true
+		return
+	}
+	w.dirty.add(before, tbl.worktree)
+	if before != after {
+		w.dirty.add(after, tbl.worktree)
+	}
 }
 
 func (t table) changed(old, next []any) bool {
 	for _, i := range t.columns {
 		if i >= len(old) {
-			continue
+			break
 		}
 		if a, ok := old[i].([]byte); ok {
 			if b, ok := next[i].([]byte); !ok || !bytes.Equal(a, b) {

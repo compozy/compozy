@@ -11,6 +11,39 @@ import (
 
 func TestSessionRowSources(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain both keys and changes beyond the first columns in repeated updates", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "row-keys", t.TempDir())
+		f := newSavedCatalog(t, db, ws)
+		f.write(t, `INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,created_at,updated_at)
+ VALUES ('old',?,'coder',?,'stopped','2026-12-28T00:00:00Z','2026-12-28T00:00:00Z')`, store.DefaultProfileID, ws)
+		f.equal(t)
+		f.write(t, `BEGIN;
+ UPDATE sessions SET name='changed' WHERE id='old';
+ UPDATE sessions SET state='active' WHERE id='old';
+ UPDATE sessions SET id='new' WHERE id='old';
+ UPDATE sessions SET pending_clarify_count=1 WHERE id='new';
+ COMMIT`)
+		got := f.equal(t)
+		keys := slices.Clone(f.loader.last.SessionIDs)
+		slices.Sort(keys)
+		if f.loader.last.All || !slices.Equal(keys, []string{"new", "old"}) ||
+			len(got.Sessions) != 1 || got.Sessions[0].ID != "new" || got.Sessions[0].State != "active" {
+			t.Fatalf("rows=%+v change=%+v", got, f.loader.last)
+		}
+		before := f.loader.loads
+		f.write(t, `UPDATE sessions SET pending_clarify_count=0 WHERE id='new'`)
+		f.equal(t)
+		if f.loader.loads != before+1 || !slices.Equal(f.loader.last.SessionIDs, []string{"new"}) {
+			t.Fatalf("late column change=%+v loads=%d", f.loader.last, f.loader.loads)
+		}
+		f.write(t, `UPDATE sessions SET pending_clarify_count=0 WHERE id='new'`)
+		f.equal(t)
+		if f.loader.loads != before+1 {
+			t.Fatalf("unchanged value caused %d extra loads", f.loader.loads-before-1)
+		}
+	})
 	t.Run("Should refresh review membership after a worktree, link, queue or forge write", func(t *testing.T) {
 		t.Parallel()
 		f := newPageContract(t)

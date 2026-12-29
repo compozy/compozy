@@ -69,7 +69,7 @@ func BenchmarkRuntimeCompactSessionPage(b *testing.B) {
 			}}},
 			Lineage: runtimeBenchLineage(b, store.SessionLineage{
 				RootSessionID: "root", ParentSessionID: "root", SpawnDepth: 1, Kind: store.LineageKindSpawn,
-			}, store.SessionPermissionPolicy{Tools: []string{"read_file"}, Skills: []string{"review"}}),
+			}, store.SessionPermissionPolicy{Tools: []string{"compozy__session_list"}, Skills: []string{"review"}}),
 		}
 	}
 	manager := &apitest.StubSessionManager{

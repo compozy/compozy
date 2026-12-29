@@ -33,6 +33,19 @@ type dirtySet struct {
 	sessions, worktrees map[string]struct{}
 }
 
+func (d *dirtySet) contains(key any, worktree bool) bool {
+	id, ok := key.(string)
+	if !ok {
+		return false
+	}
+	ids := d.sessions
+	if worktree {
+		ids = d.worktrees
+	}
+	_, seen := ids[id]
+	return seen
+}
+
 func (d *dirtySet) add(id string, worktree bool) {
 	if d.all || id == "" {
 		return

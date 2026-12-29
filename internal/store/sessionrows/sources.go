@@ -72,6 +72,7 @@ type table struct {
 	worktree bool
 	columns  []int
 	width    int
+	prefix   int
 }
 
 type registry map[string]table
@@ -116,6 +117,14 @@ func (t *Tracker) Bind(ctx context.Context, db *sql.DB) (err error) {
 			}
 			tbl.columns = append(tbl.columns, i)
 			tbl.width = max(tbl.width, i+1)
+		}
+		slices.Sort(tbl.columns)
+		// The driver reads consecutive columns. Start with the key and the first three tracked fields.
+		if tbl.key >= 0 && len(tbl.columns) >= 3 {
+			prefix := max(tbl.key, tbl.columns[2]) + 1
+			if prefix*2 < tbl.width {
+				tbl.prefix = prefix
+			}
 		}
 		r[name] = tbl
 	}

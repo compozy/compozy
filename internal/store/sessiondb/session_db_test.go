@@ -77,8 +77,7 @@ func TestSessionDBIdleWriterCaches(t *testing.T) {
 				seedWriterPages(t, db)
 				// Let the next checkout measure the pages after the fixture write.
 				time.Sleep(15 * time.Second)
-				readWriterPages(t, db)
-				full := store.SQLiteCacheBytes() - baseline
+				full := sampleWriterCaches(t, db) - baseline
 				if full < 1500<<10 || db.db.Stats().Idle != 2 {
 					t.Fatalf("warm caches = %d, stats = %+v", full, db.db.Stats())
 				}
@@ -137,40 +136,73 @@ func TestSessionDBIdleWriterCaches(t *testing.T) {
 }
 
 // WAL frames fill the page caches even when SQLite can map the main database.
-func seedWriterPages(t *testing.T, db *SessionDB) {
+func seedWriterPages(t *testing.T, databases ...*SessionDB) {
 	t.Helper()
-	if _, err := db.db.ExecContext(
-		t.Context(),
-		"CREATE TABLE cache_fixture (id INTEGER PRIMARY KEY, payload BLOB)",
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.db.ExecContext(t.Context(), `WITH RECURSIVE ids(i) AS (
-        VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i < 2048
-    ) INSERT INTO cache_fixture SELECT i, zeroblob(900) FROM ids`); err != nil {
-		t.Fatal(err)
-	}
-	readWriterPages(t, db)
-}
-
-func readWriterPages(t *testing.T, db *SessionDB) {
-	t.Helper()
-	for range 2 {
-		conn, err := db.db.Conn(t.Context())
-		if err != nil {
+	for _, db := range databases {
+		if _, err := db.db.ExecContext(
+			t.Context(),
+			"CREATE TABLE cache_fixture (id INTEGER PRIMARY KEY, payload BLOB)",
+		); err != nil {
 			t.Fatal(err)
 		}
-		defer func() {
+		if _, err := db.db.ExecContext(t.Context(), `WITH RECURSIVE ids(i) AS (
+        VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i < 2048
+    ) INSERT INTO cache_fixture SELECT i, zeroblob(900) FROM ids`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readWriterPages(t, databases...)
+}
+
+// SQLite shares its eviction list across connections. Alternate small ranges so each
+// writer reads all 2,048 rows without displacing the entire cache of its peers.
+func readWriterPages(t *testing.T, databases ...*SessionDB) {
+	t.Helper()
+	withWriterConnections(t, databases, func(writers []*sql.Conn) {
+		const batch = 128
+		for first := 1; first <= 2048; first += batch {
+			last := first + batch - 1
+			for _, conn := range writers {
+				var rows, sum int
+				err := conn.QueryRowContext(t.Context(), `SELECT count(*), sum(id) FROM cache_fixture
+					WHERE id BETWEEN ? AND ? AND payload = zeroblob(900)`, first, last).Scan(&rows, &sum)
+				if err != nil || rows != batch || sum != (first+last)*batch/2 {
+					t.Fatalf("cache fixture [%d, %d] = %d rows, sum = %d, error = %v", first, last, rows, sum, err)
+				}
+			}
+		}
+	})
+}
+
+// ResetSession samples before a query. Borrow both writers without another table scan
+// so the first query cannot evict pages that later checkouts have yet to measure.
+func sampleWriterCaches(t *testing.T, databases ...*SessionDB) int64 {
+	t.Helper()
+	withWriterConnections(t, databases, nil)
+	return store.SQLiteCacheBytes()
+}
+
+func withWriterConnections(t *testing.T, databases []*SessionDB, read func([]*sql.Conn)) {
+	t.Helper()
+	writers := make([]*sql.Conn, 0, 2*len(databases))
+	defer func() {
+		for _, conn := range writers {
 			if err := conn.Close(); err != nil {
 				t.Error(err)
 			}
-		}()
-		var rows, sum int64
-		err = conn.QueryRowContext(t.Context(),
-			"SELECT count(*), sum(id) FROM cache_fixture WHERE payload = zeroblob(900)").Scan(&rows, &sum)
-		if err != nil || rows != 2048 || sum != 2048*2049/2 {
-			t.Fatalf("cache fixture = %d rows, sum = %d, error = %v", rows, sum, err)
 		}
+	}()
+	for _, db := range databases {
+		for range 2 {
+			conn, err := db.db.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			writers = append(writers, conn)
+		}
+	}
+	if read != nil {
+		read(writers)
 	}
 }
 

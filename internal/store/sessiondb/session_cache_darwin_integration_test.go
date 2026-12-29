@@ -40,9 +40,7 @@ func measureSessionFootprint(t *testing.T) {
 	for i := range databases {
 		databases[i] = openTestSessionDB(t, fmt.Sprintf("sess-footprint-%d", i))
 	}
-	for _, db := range databases {
-		seedWriterPages(t, db)
-	}
+	seedWriterPages(t, databases...)
 	footprint := func() uint64 {
 		t.Helper()
 		// Apply the same Go heap policy at each measurement to isolate SQLite.
@@ -56,10 +54,8 @@ func measureSessionFootprint(t *testing.T) {
 	var firstIdle uint64
 	for cycle := 1; cycle <= 3; cycle++ {
 		time.Sleep(15 * time.Second)
-		for _, db := range databases {
-			readWriterPages(t, db)
-		}
-		peak, full := footprint(), store.SQLiteCacheBytes()
+		full := sampleWriterCaches(t, databases...)
+		peak := footprint()
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		idle, released := footprint(), store.SQLiteCacheBytes()
@@ -80,7 +76,7 @@ func measureSessionFootprint(t *testing.T) {
 			if stats := db.db.Stats(); stats.Idle != 2 || stats.OpenConnections != 2 {
 				t.Fatalf("writer connections after idle release = %+v", stats)
 			}
-			readWriterPages(t, db)
 		}
+		readWriterPages(t, databases...)
 	}
 }
