@@ -784,5 +784,6 @@
     "Reschedule, snooze, complete or dismiss a follow-up": "Reagendar, adiar, concluir ou descartar um acompanhamento",
     "Update instance checks, budgets, follow-ups, automatic memory or skill approval": "Atualizar verificações, limites, acompanhamentos, memória automática ou aprovação de skills da instância",
     "List held items. Only the operator receives the redacted text.": "Listar itens retidos. Somente o operador recebe o texto sem dados sensíveis.",
-    "Release the stored text once or dismiss the item (operator only)": "Liberar o texto armazenado uma vez ou descartar o item (somente operador)"
+    "Release the stored text once or dismiss the item (operator only)": "Liberar o texto armazenado uma vez ou descartar o item (somente operador)",
+    "List held actions for the operator or the calling session and its direct children": "Listar ações pendentes para o operador ou para a sessão solicitante e suas filhas diretas"
 }

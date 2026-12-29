@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// CaseAgentRef is a daemon API value.
+type CaseAgentRef struct {
+	AgentName string `json:"agent_name"`
+	Role      string `json:"role,omitempty"`
+}
+
 // CaseArtifact is a daemon API value.
 type CaseArtifact struct {
 	Ref   string `json:"ref"`

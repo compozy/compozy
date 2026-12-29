@@ -623,6 +623,36 @@
     "single_result_reason": "caller_bounded"
   },
   {
+    "tool_id": "compozy__approval_cancel",
+    "native_name": "approval_cancel",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "25f8c5b4b8405c18f85b7307ae3b8db546cbd144c81a05c537861e8ac8c67669",
+    "output_schema_digest": "b145ac6470a56e3f526b748fff518cb1bd5066b88374dcc88d6ebce70c50a98f",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__approval_list",
+    "native_name": "approval_list",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "39f12e260e6bdec9b857ec8f1ccf9fd05e8e8d4054a96e0ec3101d81fa32d2d5",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__automation_jobs_create",
     "native_name": "automation_jobs_create",
     "toolsets": [
@@ -3432,8 +3462,8 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "c3d60dcf4207d319ff2865eabc402c02f46c8bb17101199de770eefa02349361",
-    "output_schema_digest": "954e6122be3871e0f9815bfb02482d52dc6266df60140d5457bb3a2f294f1f47",
+    "input_schema_digest": "7efbe99dfa252af0bdfbd31442800d63f01b15c64fe42f6f082e6b7d9016bad7",
+    "output_schema_digest": "2611dcb6099f8849c46cae57fb05030b59ec3d8dae4544b9cd144a4877a5fbce",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },

@@ -210,7 +210,10 @@ export type CmdPaletteCatalogChangedEvent = {
 };
 
 export type CmdPaletteError = {
+  approval_status?: string;
   clients?: Array<string>;
+  decided_by?: string;
+  edited?: boolean | null;
   error: string;
   fields?: {
     [key: string]: string;

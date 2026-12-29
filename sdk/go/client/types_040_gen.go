@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// ToolBackendRefPayload is a daemon API value.
+type ToolBackendRefPayload struct {
+	Kind                 BackendKind `json:"kind"`
+	ExtensionID          string      `json:"extension_id,omitempty"`
+	Handler              string      `json:"handler,omitempty"`
+	MCPServer            string      `json:"mcp_server,omitempty"`
+	MCPTool              string      `json:"mcp_tool,omitempty"`
+	NativeName           string      `json:"native_name,omitempty"`
+	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
+}
+
+// ToolCallEventKind is a daemon API value.
+type ToolCallEventKind string
+
 // ToolCallEventPayload is a daemon API value.
 type ToolCallEventPayload struct {
 	Kind                 ToolCallEventKind `json:"kind"`
@@ -432,16 +446,4 @@ type TrustedCertificate struct {
 type TurnHistoryPayload struct {
 	TurnID string                `json:"turn_id"`
 	Events []SessionEventPayload `json:"events"`
-}
-
-// Type is a daemon API value.
-type Type string
-
-// UIMessage is a daemon API value.
-type UIMessage struct {
-	SentReplies []SessionReplySent `json:"sent_replies,omitempty"`
-	ID          string             `json:"id"`
-	Role        string             `json:"role"`
-	Metadata    json.RawMessage    `json:"metadata,omitempty"`
-	Parts       []UIMessagePart    `json:"parts"`
 }

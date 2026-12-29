@@ -291,6 +291,9 @@ type ApprovalGrantDecision string
 // ApprovalGrantManagementScope is a daemon API value.
 type ApprovalGrantManagementScope string
 
+// ApprovalOrigin is a daemon API value.
+type ApprovalOrigin string
+
 // ApprovalOutcome is a daemon API value.
 type ApprovalOutcome string
 
@@ -444,6 +447,3 @@ type AuthoredContextLimitsPayload struct {
 	ContextProjectionBytes int64 `json:"context_projection_bytes,omitempty"`
 	MaxBytes               int64 `json:"max_bytes,omitempty"`
 }
-
-// AuthoredDiagnosticSeverity is a daemon API value.
-type AuthoredDiagnosticSeverity string

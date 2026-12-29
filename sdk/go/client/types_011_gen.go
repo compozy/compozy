@@ -124,6 +124,13 @@ type Edge struct {
 	To   NodeID `json:"to"`
 }
 
+// EditableField is a daemon API value.
+type EditableField struct {
+	Path  string `json:"path"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
+}
+
 // Effect is a daemon API value.
 type Effect struct {
 	ID        string           `json:"id"`

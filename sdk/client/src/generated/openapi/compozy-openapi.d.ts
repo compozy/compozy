@@ -6914,6 +6914,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/tools/approvals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List held actions for the operator or the calling session and its direct children */
+    get: operations["listPendingToolApprovals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/tools/approvals/{id}": {
     parameters: {
       query?: never;
@@ -13981,6 +13998,7 @@ export interface components {
     };
     CheckInToolCall: {
       access: string;
+      approval_id?: string;
       args_preview?: string;
       backend: string;
       decision: string;
@@ -14271,7 +14289,10 @@ export interface components {
       sources: components["schemas"]["SourceStatus"][];
     };
     CmdPaletteError: {
+      approval_status?: string;
       clients?: string[];
+      decided_by?: string;
+      edited?: boolean | null;
       error: string;
       fields?: {
         [key: string]: string;
@@ -15738,6 +15759,11 @@ export interface components {
       /** @enum {string} */
       scope?: "workspace" | "global";
       workspace?: string;
+    };
+    EditableField: {
+      kind: string;
+      label: string;
+      path: string;
     };
     Effect: {
       copy?: components["schemas"]["CopyEffect"] | null;
@@ -22379,6 +22405,10 @@ export interface components {
     ResolveToolApprovalRequest: {
       /** @enum {string} */
       decision: "approved" | "denied";
+      edits?: {
+        [key: string]: unknown;
+      };
+      note?: string;
     };
     ResolveWorkspaceRequest: {
       path: string;
@@ -28220,6 +28250,9 @@ export interface components {
       scope: "agent" | "tool";
       tool_id: string;
     };
+    ToolApprovalListResponse: {
+      approvals: components["schemas"]["ToolApprovalStatusResponse"][];
+    };
     ToolApprovalPayload: {
       approval_token: string;
       /** Format: date-time */
@@ -28238,12 +28271,32 @@ export interface components {
       approval: components["schemas"]["ToolApprovalPayload"];
     };
     ToolApprovalStatusResponse: {
+      agent_name?: string;
+      approval_id?: string;
       approval_status: string;
+      decided_by?: string;
+      editable?: components["schemas"]["EditableField"][];
+      edited?: boolean | null;
       error?: unknown;
       execution_status?: string;
       /** Format: date-time */
       expires_at?: string | null;
+      /** Format: date-time */
+      grant_expires_at?: string | null;
+      grant_state?: string;
+      input?: unknown;
+      instance_id?: string;
+      note?: string;
+      origin?: string;
+      reason?: string;
+      /** Format: date-time */
+      requested_at?: string | null;
+      /** Format: date-time */
+      resolved_at?: string | null;
       result?: unknown;
+      session_id?: string;
+      title?: string;
+      tool_id?: string;
     };
     ToolArtifactPageResponse: {
       artifact: components["schemas"]["ArtifactRef"];
@@ -28450,6 +28503,7 @@ export interface components {
       /** @enum {string} */
       kind:
         | "tool.call_started"
+        | "tool_call.held"
         | "tool.call_completed"
         | "tool.call_failed"
         | "tool.call_denied"
@@ -69756,6 +69810,53 @@ export interface operations {
       };
     };
   };
+  listPendingToolApprovals: {
+    parameters: {
+      query?: {
+        /** @description Profile that owns the approvals */
+        profile?: string;
+        /** @description Agent instance ID */
+        instance_id?: string;
+        /** @description Session ID */
+        session_id?: string;
+        /** @description Approval state. The default is pending. Use all for every state. */
+        state?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Held actions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolApprovalListResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CmdPaletteError"];
+        };
+      };
+      /** @description Tool approval unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CmdPaletteError"];
+        };
+      };
+    };
+  };
   getPendingToolApproval: {
     parameters: {
       query?: {
@@ -69782,6 +69883,15 @@ export interface operations {
       };
       /** @description Approval not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CmdPaletteError"];
+        };
+      };
+      /** @description The approved action no longer meets the current rules */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -69891,7 +70001,7 @@ export interface operations {
           "application/json": components["schemas"]["CmdPaletteError"];
         };
       };
-      /** @description Local operator surface required */
+      /** @description Only the operator can decide a held action. The error field contains person_only. */
       403: {
         headers: {
           [name: string]: unknown;

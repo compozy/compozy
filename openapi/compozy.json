@@ -9098,6 +9098,9 @@
           "access": {
             "type": "string"
           },
+          "approval_id": {
+            "type": "string"
+          },
           "args_preview": {
             "type": "string"
           },
@@ -10030,11 +10033,21 @@
       },
       "CmdPaletteError": {
         "properties": {
+          "approval_status": {
+            "type": "string"
+          },
           "clients": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "edited": {
+            "nullable": true,
+            "type": "boolean"
           },
           "error": {
             "type": "string"
@@ -15810,6 +15823,25 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "EditableField": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "path"
         ],
         "type": "object"
       },
@@ -39216,6 +39248,13 @@
               "denied"
             ],
             "type": "string"
+          },
+          "edits": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "note": {
+            "type": "string"
           }
         },
         "required": [
@@ -60104,6 +60143,20 @@
         ],
         "type": "object"
       },
+      "ToolApprovalListResponse": {
+        "properties": {
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ToolApprovalStatusResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "approvals"
+        ],
+        "type": "object"
+      },
       "ToolApprovalPayload": {
         "properties": {
           "approval_token": {
@@ -60162,8 +60215,27 @@
       },
       "ToolApprovalStatusResponse": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "approval_id": {
+            "type": "string"
+          },
           "approval_status": {
             "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "editable": {
+            "items": {
+              "$ref": "#/components/schemas/EditableField"
+            },
+            "type": "array"
+          },
+          "edited": {
+            "nullable": true,
+            "type": "boolean"
           },
           "error": {},
           "execution_status": {
@@ -60174,7 +60246,47 @@
             "nullable": true,
             "type": "string"
           },
-          "result": {}
+          "grant_expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "grant_state": {
+            "type": "string"
+          },
+          "input": {},
+          "instance_id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "result": {},
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string"
+          }
         },
         "required": [
           "approval_status"
@@ -60488,6 +60600,7 @@
           "kind": {
             "enum": [
               "tool.call_started",
+              "tool_call.held",
               "tool.call_completed",
               "tool.call_failed",
               "tool.call_denied",
@@ -123555,6 +123668,86 @@
         ]
       }
     },
+    "/api/tools/approvals": {
+      "get": {
+        "operationId": "listPendingToolApprovals",
+        "parameters": [
+          {
+            "description": "Profile that owns the approvals",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent instance ID",
+            "in": "query",
+            "name": "instance_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Approval state. The default is pending. Use all for every state.",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolApprovalListResponse"
+                }
+              }
+            },
+            "description": "Held actions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmdPaletteError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmdPaletteError"
+                }
+              }
+            },
+            "description": "Tool approval unavailable"
+          }
+        },
+        "summary": "List held actions for the operator or the calling session and its direct children",
+        "tags": [
+          "tools"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/tools/approvals/{id}": {
       "get": {
         "operationId": "getPendingToolApproval",
@@ -123597,6 +123790,16 @@
               }
             },
             "description": "Approval not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmdPaletteError"
+                }
+              }
+            },
+            "description": "The approved action no longer meets the current rules"
           },
           "503": {
             "content": {
@@ -123757,7 +123960,7 @@
                 }
               }
             },
-            "description": "Local operator surface required"
+            "description": "Only the operator can decide a held action. The error field contains person_only."
           },
           "404": {
             "content": {

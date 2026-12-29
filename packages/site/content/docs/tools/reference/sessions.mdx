@@ -9,6 +9,28 @@ Inspect the toolset with `compozy toolsets info compozy__sessions`.
 
 Bold inputs are required. Approval assumes `approve-reads` with no additional grants or restrictions. The actual request can change the decision.
 
+## `compozy__approval_cancel`
+
+**Cancel a pending approval**
+
+Cancel one held action for your session or a session you started.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · **`approval_id`**
+- CLI · `compozy tool info compozy__approval_cancel`
+
+## `compozy__approval_list`
+
+**List pending approvals**
+
+List held actions for your session and the sessions you started.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · None
+- CLI · `compozy tool info compozy__approval_list`
+
 ## `compozy__monitor_cancel`
 
 **Monitor Cancel**
@@ -57,11 +79,11 @@ Send one sanitized, rate-limited notification from the bound session to live ope
 
 **Session Approve**
 
-Resolve one pending permission request on an authorized session. Use only the offered decisions. For a reach question, allow-session covers one place. It approves the displayed action once. Rejection blocks that place for the requesting session. A timeout stores no decision.
+Use approval_id and allow-once or reject-once for a held action of a direct child within your permissions. Resolve one pending permission request on an authorized session. Use only the offered decisions. For a reach question, allow-session covers one place. It approves the displayed action once. Rejection blocks that place for the requesting session. A timeout stores no decision.
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · **`decision`**, **`request_id`**, **`session_id`**
+- Inputs · `approval_id`, **`decision`**, `request_id`, `session_id`
 - CLI · `compozy tool info compozy__session_approve`
 
 ## `compozy__session_archive`

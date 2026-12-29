@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// AuthoredDiagnosticSeverity is a daemon API value.
+type AuthoredDiagnosticSeverity string
+
 // AuthoredValidationStatus is a daemon API value.
 type AuthoredValidationStatus string
 
@@ -439,10 +442,4 @@ type Case struct {
 	Gaps             []CaseGap          `json:"gaps"`
 	Events           []CaseEvent        `json:"events"`
 	Idle             []CaseIdleStretch  `json:"idle,omitempty"`
-}
-
-// CaseAgentRef is a daemon API value.
-type CaseAgentRef struct {
-	AgentName string `json:"agent_name"`
-	Role      string `json:"role,omitempty"`
 }

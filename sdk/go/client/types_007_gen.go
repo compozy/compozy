@@ -75,6 +75,7 @@ type CheckInSource struct {
 
 // CheckInToolCall is a daemon API value.
 type CheckInToolCall struct {
+	ApprovalID     string   `json:"approval_id,omitempty"`
 	MatchedReadIDs []string `json:"matched_read_ids"`
 	Seq            int64    `json:"seq"`
 	ToolID         string   `json:"tool_id"`

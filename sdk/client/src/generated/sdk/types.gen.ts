@@ -2420,6 +2420,7 @@ export type CheckInSource = {
 
 export type CheckInToolCall = {
   access: string;
+  approval_id?: string;
   args_preview?: string;
   backend: string;
   decision: string;
@@ -2715,7 +2716,10 @@ export type CmdPaletteCommandsResponse = {
 };
 
 export type CmdPaletteError = {
+  approval_status?: string;
   clients?: Array<string>;
+  decided_by?: string;
+  edited?: boolean | null;
   error: string;
   fields?: {
     [key: string]: string;
@@ -4184,6 +4188,12 @@ export type DuplicateAgentRequest = {
   overrides?: DuplicateAgentOverrides | null;
   scope?: "workspace" | "global";
   workspace?: string;
+};
+
+export type EditableField = {
+  kind: string;
+  label: string;
+  path: string;
 };
 
 export type Effect = {
@@ -10781,6 +10791,10 @@ export type ResolveSessionComponentResponse = {
 
 export type ResolveToolApprovalRequest = {
   decision: "approved" | "denied";
+  edits?: {
+    [key: string]: unknown;
+  };
+  note?: string;
 };
 
 export type ResolveWorkspaceRequest = {
@@ -16536,6 +16550,10 @@ export type ToolApprovalGrantSetRequest = {
   tool_id: string;
 };
 
+export type ToolApprovalListResponse = {
+  approvals: Array<ToolApprovalStatusResponse>;
+};
+
 export type ToolApprovalPayload = {
   approval_token: string;
   expires_at: string;
@@ -16556,11 +16574,28 @@ export type ToolApprovalResponse = {
 };
 
 export type ToolApprovalStatusResponse = {
+  agent_name?: string;
+  approval_id?: string;
   approval_status: string;
+  decided_by?: string;
+  editable?: Array<EditableField>;
+  edited?: boolean | null;
   error?: unknown;
   execution_status?: string;
   expires_at?: string | null;
+  grant_expires_at?: string | null;
+  grant_state?: string;
+  input?: unknown;
+  instance_id?: string;
+  note?: string;
+  origin?: string;
+  reason?: string;
+  requested_at?: string | null;
+  resolved_at?: string | null;
   result?: unknown;
+  session_id?: string;
+  title?: string;
+  tool_id?: string;
 };
 
 export type ToolArtifactPageResponse = {
@@ -16763,6 +16798,7 @@ export type ToolCallEventPayload = {
   input_digest?: string;
   kind:
     | "tool.call_started"
+    | "tool_call.held"
     | "tool.call_completed"
     | "tool.call_failed"
     | "tool.call_denied"
@@ -46462,6 +46498,54 @@ export type ListToolsResponses = {
 
 export type ListToolsResponse = ListToolsResponses[keyof ListToolsResponses];
 
+export type ListPendingToolApprovalsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Profile that owns the approvals
+     */
+    profile?: string;
+    /**
+     * Agent instance ID
+     */
+    instance_id?: string;
+    /**
+     * Session ID
+     */
+    session_id?: string;
+    /**
+     * Approval state. The default is pending. Use all for every state.
+     */
+    state?: string;
+  };
+  url: "/api/tools/approvals";
+};
+
+export type ListPendingToolApprovalsErrors = {
+  /**
+   * Invalid request
+   */
+  400: CmdPaletteError;
+  /**
+   * Tool approval unavailable
+   */
+  503: CmdPaletteError;
+};
+
+export type ListPendingToolApprovalsError =
+  ListPendingToolApprovalsErrors[keyof ListPendingToolApprovalsErrors];
+
+export type ListPendingToolApprovalsResponses = {
+  /**
+   * Held actions
+   */
+  200: ToolApprovalListResponse;
+};
+
+export type ListPendingToolApprovalsResponse =
+  ListPendingToolApprovalsResponses[keyof ListPendingToolApprovalsResponses];
+
 export type GetPendingToolApprovalData = {
   body?: never;
   path: {
@@ -46484,6 +46568,10 @@ export type GetPendingToolApprovalErrors = {
    * Approval not found
    */
   404: CmdPaletteError;
+  /**
+   * The approved action no longer meets the current rules
+   */
+  409: CmdPaletteError;
   /**
    * Tool approval unavailable
    */
@@ -46574,7 +46662,7 @@ export type ResolvePendingToolApprovalErrors = {
    */
   400: CmdPaletteError;
   /**
-   * Local operator surface required
+   * Only the operator can decide a held action. The error field contains person_only.
    */
   403: ErrorPayload;
   /**

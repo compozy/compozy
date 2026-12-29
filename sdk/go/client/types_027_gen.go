@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// RouteSpec is a daemon API value.
+type RouteSpec struct {
+	When string `json:"when"`
+	To   NodeID `json:"to"`
+}
+
 // Row is a daemon API value.
 type Row struct {
 	ID          string            `json:"id"`

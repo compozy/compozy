@@ -1143,5 +1143,7 @@
     "daemon_errors_follow_up_quote_missing": "A conversa não contém o trecho citado.",
     "daemon_errors_invalid_content_decision": "Selecione Liberar ou Descartar.",
     "daemon_errors_suspicious_content_not_found": "A instância ou o item retido não existe.",
-    "daemon_errors_suspicious_content_conflict": "O item não está mais retido."
+    "daemon_errors_suspicious_content_conflict": "O item não está mais retido.",
+    "daemon_errors_approval_edit_not_allowed": "Esta aprovação não permite as alterações solicitadas.",
+    "daemon_errors_approval_no_longer_valid": "As regras atuais não permitem mais esta ação."
 }

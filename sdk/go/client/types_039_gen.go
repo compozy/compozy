@@ -366,6 +366,11 @@ type ToolApprovalGrantSetRequest struct {
 	AgentName string                       `json:"agent_name,omitempty"`
 }
 
+// ToolApprovalListResponse is a daemon API value.
+type ToolApprovalListResponse struct {
+	Approvals []ToolApprovalStatusResponse `json:"approvals"`
+}
+
 // ToolApprovalPayload is a daemon API value.
 type ToolApprovalPayload struct {
 	ApprovalToken string    `json:"approval_token"`
@@ -390,6 +395,23 @@ type ToolApprovalResponse struct {
 
 // ToolApprovalStatusResponse is a daemon API value.
 type ToolApprovalStatusResponse struct {
+	AgentName       string                  `json:"agent_name,omitempty"`
+	ApprovalID      string                  `json:"approval_id,omitempty"`
+	InstanceID      string                  `json:"instance_id,omitempty"`
+	SessionID       string                  `json:"session_id,omitempty"`
+	Origin          ApprovalOrigin          `json:"origin,omitempty"`
+	ToolID          ToolID                  `json:"tool_id,omitempty"`
+	Title           string                  `json:"title,omitempty"`
+	Reason          string                  `json:"reason,omitempty"`
+	Input           json.RawMessage         `json:"input,omitempty"`
+	Editable        []EditableField         `json:"editable,omitempty"`
+	RequestedAt     *time.Time              `json:"requested_at,omitempty"`
+	ResolvedAt      *time.Time              `json:"resolved_at,omitempty"`
+	DecidedBy       string                  `json:"decided_by,omitempty"`
+	Note            string                  `json:"note,omitempty"`
+	Edited          *bool                   `json:"edited,omitempty"`
+	GrantState      string                  `json:"grant_state,omitempty"`
+	GrantExpiresAt  *time.Time              `json:"grant_expires_at,omitempty"`
 	ApprovalStatus  ApprovalOutcome         `json:"approval_status"`
 	ExecutionStatus ApprovalExecutionStatus `json:"execution_status,omitempty"`
 	Result          json.RawMessage         `json:"result,omitempty"`
@@ -418,17 +440,3 @@ type ToolAvailabilityPayload struct {
 	Conflicted  bool         `json:"conflicted"`
 	ReasonCodes []ReasonCode `json:"reason_codes,omitempty"`
 }
-
-// ToolBackendRefPayload is a daemon API value.
-type ToolBackendRefPayload struct {
-	Kind                 BackendKind `json:"kind"`
-	ExtensionID          string      `json:"extension_id,omitempty"`
-	Handler              string      `json:"handler,omitempty"`
-	MCPServer            string      `json:"mcp_server,omitempty"`
-	MCPTool              string      `json:"mcp_tool,omitempty"`
-	NativeName           string      `json:"native_name,omitempty"`
-	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
-}
-
-// ToolCallEventKind is a daemon API value.
-type ToolCallEventKind string

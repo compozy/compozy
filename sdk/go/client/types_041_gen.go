@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// Type is a daemon API value.
+type Type string
+
+// UIMessage is a daemon API value.
+type UIMessage struct {
+	SentReplies []SessionReplySent `json:"sent_replies,omitempty"`
+	ID          string             `json:"id"`
+	Role        string             `json:"role"`
+	Metadata    json.RawMessage    `json:"metadata,omitempty"`
+	Parts       []UIMessagePart    `json:"parts"`
+}
+
 // UIMessagePart is a daemon API value.
 type UIMessagePart struct {
 	Details              *ToolCardDetails      `json:"details,omitempty"`
@@ -428,15 +440,3 @@ type WaitRequest struct {
 	NetworkIdle      bool   `json:"network_idle"`
 	TimeoutMS        int    `json:"timeout_ms"`
 }
-
-// WaitResult is a daemon API value.
-type WaitResult struct {
-	Condition string `json:"condition"`
-	TabID     string `json:"tab_id"`
-	URL       string `json:"url"`
-	Matched   bool   `json:"matched"`
-	ElapsedMS int64  `json:"elapsed_ms"`
-}
-
-// WaitingOn is a daemon API value.
-type WaitingOn string

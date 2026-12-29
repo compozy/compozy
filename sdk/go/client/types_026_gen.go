@@ -142,7 +142,9 @@ type ResolveSessionComponentResponse struct {
 
 // ResolveToolApprovalRequest is a daemon API value.
 type ResolveToolApprovalRequest struct {
-	Decision ApprovalOutcome `json:"decision"`
+	Edits    map[string]json.RawMessage `json:"edits,omitempty"`
+	Note     string                     `json:"note,omitempty"`
+	Decision ApprovalOutcome            `json:"decision"`
 }
 
 // ResolveWorkspaceRequest is a daemon API value.
@@ -441,9 +443,3 @@ type RouteIntent = json.RawMessage
 
 // RouteKind is a daemon API value.
 type RouteKind string
-
-// RouteSpec is a daemon API value.
-type RouteSpec struct {
-	When string `json:"when"`
-	To   NodeID `json:"to"`
-}

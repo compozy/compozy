@@ -1417,6 +1417,9 @@ import type {
   ListPeerComputerMovesData,
   ListPeerComputerMovesErrors,
   ListPeerComputerMovesResponses,
+  ListPendingToolApprovalsData,
+  ListPendingToolApprovalsErrors,
+  ListPendingToolApprovalsResponses,
   ListPermissionEntriesData,
   ListPermissionEntriesErrors,
   ListPermissionEntriesResponses,
@@ -19300,6 +19303,29 @@ export class tools extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/tools",
+      ...options,
+    });
+  }
+
+  /**
+   * List held actions for the operator or the calling session and its direct children
+   */
+  public listPendingToolApprovals<ThrowOnError extends boolean = true>(
+    options?: Options<ListPendingToolApprovalsData, ThrowOnError>
+  ): RequestResult<
+    ListPendingToolApprovalsResponses,
+    ListPendingToolApprovalsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListPendingToolApprovalsResponses,
+      ListPendingToolApprovalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/tools/approvals",
       ...options,
     });
   }

@@ -1607,5 +1607,11 @@
     "Specify release or dismiss (invalid_content_decision).": "Escolha release ou dismiss (invalid_content_decision).",
     "The instance or item does not exist (suspicious_content_not_found).": "A instância ou o item não existe (suspicious_content_not_found).",
     "The item is no longer on hold (suspicious_content_conflict).": "O item não está mais retido (suspicious_content_conflict).",
-    "Updated item": "Item atualizado"
+    "Updated item": "Item atualizado",
+    "Agent instance ID": "ID da instância do agente",
+    "Approval state. The default is pending. Use all for every state.": "Estado da aprovação. O padrão é pending. Use all para todos os estados.",
+    "Held actions": "Ações pendentes",
+    "Only the operator can decide a held action. The error field contains person_only.": "Somente o operador pode decidir sobre uma ação pendente. O campo error contém person_only.",
+    "Profile that owns the approvals": "Perfil responsável pelas aprovações",
+    "The approved action no longer meets the current rules": "A ação aprovada não atende mais às regras atuais"
 }

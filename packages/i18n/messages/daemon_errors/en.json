@@ -1143,5 +1143,7 @@
     "daemon_errors_follow_up_quote_missing": "The conversation does not contain the quoted text.",
     "daemon_errors_invalid_content_decision": "Select Release or Dismiss.",
     "daemon_errors_suspicious_content_not_found": "The instance or held item does not exist.",
-    "daemon_errors_suspicious_content_conflict": "The item is no longer on hold."
+    "daemon_errors_suspicious_content_conflict": "The item is no longer on hold.",
+    "daemon_errors_approval_edit_not_allowed": "This approval does not permit the requested changes.",
+    "daemon_errors_approval_no_longer_valid": "The current rules no longer permit this action."
 }
