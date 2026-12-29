@@ -205,6 +205,26 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			admit(true)
+
+			// In the new month, the same receipt reaches 80% of both limits.
+			limits := agentinstance.MonthlyBudgetLimits{Tokens: 100}
+			if err := db.Instances().SetMonthlyBudget(ctx, profile, id, limits); err != nil {
+				t.Fatal(err)
+			}
+			global = limits.Tokens
+			publish()
+			receipt(7, 80)
+			receipt(8, 1)
+			admit(true)
+			for _, resource := range []string{"agent_instance", "profile"} {
+				if err := db.DB().QueryRowContext(ctx,
+					`SELECT count(*) FROM operator_notice_outbox
+					WHERE action='review_monthly_budget' AND created_at>=? AND resource=?`,
+					store.FormatTimestamp(now), resource,
+				).Scan(&notices); err != nil || notices != 1 {
+					t.Fatalf("monthly notices for %s = %d, error %v", resource, notices, err)
+				}
+			}
 		})
 	}
 }

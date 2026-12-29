@@ -37,7 +37,9 @@ type MonthlyBudgetStatus struct {
 type MonthlyBudgetAssessment struct{ Warn, Exhausted bool }
 
 // BudgetMonth uses calendar dates, including months with a daylight saving change.
-func BudgetMonth(at time.Time) string { return at.In(time.Local).Format("2006-01") }
+func BudgetMonth(at time.Time) string { return budgetMonthIn(at, time.Local) }
+
+func budgetMonthIn(at time.Time, zone *time.Location) string { return at.In(zone).Format("2006-01") }
 
 // EvaluateMonthlyBudget compares exact known costs. Missing prices do not imply exhaustion.
 func EvaluateMonthlyBudget(l MonthlyBudgetLimits, used DailyBudgetUsage) (MonthlyBudgetAssessment, error) {

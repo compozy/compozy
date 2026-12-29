@@ -344,10 +344,24 @@ func TestMonthlyBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, at := range []time.Time{time.Date(2026, 3, 1, 0, 15, 0, 0, loc), time.Date(2026, 3, 31, 23, 50, 0, 0, loc), time.Date(2026, 4, 1, 0, 0, 0, 0, loc)} {
-			if got, want := BudgetMonth(at.UTC()), at.In(time.Local).Format("2006-01"); got != want {
-				t.Fatalf("month=%s want=%s", got, want)
+		for _, tc := range []struct {
+			at   time.Time
+			want string
+		}{
+			{time.Date(2026, 3, 1, 4, 59, 0, 0, time.UTC), "2026-02"},
+			{time.Date(2026, 3, 1, 5, 0, 0, 0, time.UTC), "2026-03"},
+			{time.Date(2026, 4, 1, 3, 59, 0, 0, time.UTC), "2026-03"},
+			{time.Date(2026, 4, 1, 4, 0, 0, 0, time.UTC), "2026-04"},
+		} {
+			if got := budgetMonthIn(tc.at, loc); got != tc.want {
+				t.Fatalf("month in New York at %v = %s, want %s", tc.at, got, tc.want)
 			}
+		}
+		midnight := time.Date(2026, 4, 1, 0, 0, 0, 0, time.Local)
+		before := BudgetMonth(midnight.Add(-time.Second).UTC())
+		after := BudgetMonth(midnight.UTC())
+		if before != "2026-03" || after != "2026-04" {
+			t.Fatalf("local month changed from %s to %s, want March to April", before, after)
 		}
 	})
 }

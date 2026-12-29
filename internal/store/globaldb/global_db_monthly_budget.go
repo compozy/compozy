@@ -208,7 +208,6 @@ func assessMonthlyBudgets(
 		return false, err
 	}
 	profile := instance.ProfileID
-	var notified bool
 	for _, entry := range []struct {
 		scope  string
 		limits agentinstance.MonthlyBudgetLimits
@@ -233,11 +232,9 @@ func assessMonthlyBudgets(
 			row.PausedAt, row.ResumedAt = stamp, sql.NullInt64{}
 		}
 		if decision.Warn && !row.Notified80At.Valid {
-			if !notified {
-				notified, err = monthlyBudgetNotice(ctx, q, instance, entry.scope, at)
-				if err != nil {
-					return false, err
-				}
+			notified, err := monthlyBudgetNotice(ctx, q, instance, entry.scope, at)
+			if err != nil {
+				return false, err
 			}
 			if notified {
 				row.Notified80At = stamp
