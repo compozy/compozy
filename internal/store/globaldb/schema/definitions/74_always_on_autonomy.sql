@@ -18,6 +18,9 @@ CREATE INDEX idx_action_decisions_session ON action_decisions(session_id, create
 CREATE TABLE request_reminders (
     profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     request_kind TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    workspace_id TEXT NOT NULL DEFAULT '',
+    ended_at INTEGER,
     request_id TEXT NOT NULL,
     step INTEGER NOT NULL CHECK (step IN (0, 1, 2)),
     due_at INTEGER NOT NULL,
@@ -27,6 +30,9 @@ CREATE TABLE request_reminders (
 );
 CREATE INDEX idx_request_reminders_due ON request_reminders(state, due_at);
 CREATE INDEX idx_request_reminders_profile ON request_reminders(profile_id);
+CREATE INDEX idx_request_reminders_session ON request_reminders(session_id) WHERE ended_at IS NULL;
+CREATE INDEX idx_request_reminders_end ON request_reminders(ended_at) WHERE ended_at IS NOT NULL;
+CREATE INDEX idx_request_reminders_event ON request_reminders(event_id) WHERE state='sending';
 
 CREATE TABLE agent_follow_ups (
     id TEXT NOT NULL PRIMARY KEY,
