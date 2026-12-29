@@ -174,7 +174,7 @@ func automationJobUpdateParams(job automation.Job) (sqlcgen.UpdateAutomationJobP
 	}, nil
 }
 
-func automationJobFromGenerated(row sqlcgen.AutomationJob) (automation.Job, error) {
+func automationJobFromGenerated(row *sqlcgen.AutomationJob) (automation.Job, error) {
 	expiry, err := parseNullableAutomationTime(row.ExpiresAt)
 	if err != nil {
 		return automation.Job{}, err
@@ -457,7 +457,7 @@ func automationJobFromHydrated(row sqlcgen.HydrateAutomationJobCatalogRow) (auto
 	if err != nil {
 		return automation.Job{}, err
 	}
-	return automationJobFromGenerated(sqlcgen.AutomationJob{
+	return automationJobFromGenerated(&sqlcgen.AutomationJob{
 		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: row.ExpiresAt,
 		RequiredReads: row.RequiredReads, DeliveryMode: row.DeliveryMode, RespectQuietWindow: row.RespectQuietWindow,
 		FailureLimit: row.FailureLimit, GrantCeiling: row.GrantCeiling, ProfileID: row.ProfileID,

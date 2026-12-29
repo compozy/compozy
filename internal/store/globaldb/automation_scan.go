@@ -23,7 +23,7 @@ func scanAutomationJob(scanner rowScanner) (automation.Job, error) {
 	); err != nil {
 		return automation.Job{}, fmt.Errorf("store: scan automation job: %w", err)
 	}
-	return automationJobFromGenerated(row)
+	return automationJobFromGenerated(&row)
 }
 
 func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {

@@ -54,7 +54,7 @@ func (g *ApprovalPendingRepo) CreateApproval(
 	if err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: create pending tool approval %q: %w", approvalID, err)
 	}
-	return toolApprovalStatusFromRow(row)
+	return toolApprovalStatusFromRow(&row)
 }
 
 func (g *ApprovalPendingRepo) GetApproval(
@@ -74,7 +74,7 @@ func (g *ApprovalPendingRepo) GetApproval(
 	if err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: get pending tool approval %q: %w", approvalID, err)
 	}
-	return toolApprovalStatusFromRow(row)
+	return toolApprovalStatusFromRow(&row)
 }
 
 func (g *ApprovalPendingRepo) ResolveApproval(
@@ -105,7 +105,7 @@ func (g *ApprovalPendingRepo) ResolveApproval(
 	if err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: resolve pending tool approval %q: %w", approvalID, err)
 	}
-	return toolApprovalStatusFromRow(row)
+	return toolApprovalStatusFromRow(&row)
 }
 
 func (g *ApprovalPendingRepo) CompleteApprovalExecution(
@@ -138,7 +138,7 @@ func (g *ApprovalPendingRepo) CompleteApprovalExecution(
 	if err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: complete tool approval execution %q: %w", approvalID, err)
 	}
-	return toolApprovalStatusFromRow(row)
+	return toolApprovalStatusFromRow(&row)
 }
 
 func (g *ApprovalPendingRepo) ExpireApprovals(
@@ -234,8 +234,8 @@ func (g *ApprovalPendingRepo) requireApprovalOwner(ctx context.Context, approval
 
 func toolApprovalStatusesFromRows(rows []sqlcgen.ToolApprovalPending) ([]toolspkg.ApprovalStatus, error) {
 	statuses := make([]toolspkg.ApprovalStatus, 0, len(rows))
-	for _, row := range rows {
-		status, err := toolApprovalStatusFromRow(row)
+	for i := range rows {
+		status, err := toolApprovalStatusFromRow(&rows[i])
 		if err != nil {
 			return nil, err
 		}
@@ -244,7 +244,7 @@ func toolApprovalStatusesFromRows(rows []sqlcgen.ToolApprovalPending) ([]toolspk
 	return statuses, nil
 }
 
-func toolApprovalStatusFromRow(row sqlcgen.ToolApprovalPending) (toolspkg.ApprovalStatus, error) {
+func toolApprovalStatusFromRow(row *sqlcgen.ToolApprovalPending) (toolspkg.ApprovalStatus, error) {
 	status := toolspkg.ApprovalStatus{
 		Origin:     toolspkg.ApprovalOrigin(row.Origin),
 		ApprovalID: row.ApprovalID, ProfileID: row.ProfileID,
