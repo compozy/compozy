@@ -1,7 +1,6 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import type { PermissionRequest } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   terminalBlockedRememberedDecisions,
   terminalIdFromDetail,
@@ -9,10 +8,9 @@ import {
 } from "@/systems/terminal/parts";
 
 import { usePermissionAsk } from "../hooks/use-permission-ask";
+import { usePermissionAsker } from "../hooks/use-permission-asker";
 import { usePermissionDock } from "../hooks/use-permission-dock";
-import { useSession } from "../hooks/use-sessions";
 import { PermissionDockView } from "./permission-dock-view";
-import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
 export interface PermissionDockProps {
   enabled?: boolean;
@@ -47,7 +45,6 @@ export function PermissionDock({
 }: PermissionDockProps) {
   const locale = useLocale();
 
-  const computerId = useCurrentComputerId();
   const { permission, isReach, reachAgent, place, terminalDetail } = usePermissionAsk(request);
   // The runtime classification governs both the visible actions and keyboard
   // shortcuts. A hidden remembered decision must not remain reachable by key.
@@ -61,20 +58,12 @@ export function PermissionDock({
       onResolved,
       blockedDecisions,
     });
-  const session = useSession(sessionId);
-  const sessionAgent = session.data?.agent_name?.trim() ?? "";
-  const agent = useAgentIdentityView(sessionAgent, {
-    workspace: workspaceId,
-    profile: session.data?.profile_name,
-    computerId,
-    enabled: Boolean(sessionAgent),
-  });
-  const agentName = sessionAgent
-    ? agent.label
-    : (reachAgent ?? m.transcript_cards_the_agent_2({}, { locale }));
+  const { computerId, profile, sessionAgentName } = usePermissionAsker(sessionId, workspaceId);
+  const agentName =
+    sessionAgentName ?? reachAgent ?? m.transcript_cards_the_agent_2({}, { locale });
   const catalogTitle = useKnownTerminalTitle(
     workspaceId,
-    session.data?.profile_name,
+    profile,
     terminalDetail ? terminalIdFromDetail(terminalDetail) : null,
     computerId
   );

@@ -14,7 +14,7 @@ import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
 import Folder from "lucide-react-native/icons/folder";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import { Button, Dock, Icon, Text } from "@/components/ui";
@@ -54,20 +54,17 @@ export interface PermissionCardProps {
 }
 
 /** The request of a card: the action, what it changes, and the place when the question has one. */
-function useAskedPermission({ item: { interaction }, permission: loaded }: NeedsYouEntry) {
+function askedPermission({ item: { interaction }, permission: loaded }: NeedsYouEntry) {
   const card = permissionCardModel(interaction, loaded);
   const isReach = isReachRequest({
     supportedDecisions: card.choices.map(({ decision }) => decision),
   });
   // The pending row has the place and the action too, for the time before the transcript loads.
-  const request = useMemo(
-    () => loaded ?? (isReach ? pendingInteractionPermission(interaction) : null),
-    [loaded, isReach, interaction]
-  );
-  const reach = useMemo(() => request && reachQuestion(request), [request]);
+  const request = loaded ?? (isReach ? pendingInteractionPermission(interaction) : null);
+  const reach = request && reachQuestion(request);
   // Without its place, the input of a reach question is not the action.
   const permission = isReach ? (reach?.action ?? null) : request;
-  const subject = useMemo(() => describePermission(permission), [permission]);
+  const subject = describePermission(permission);
   const tool = permissionToolName(permission, card.toolId ?? card.title);
   // The computer refuses an irreversible command before a reach question, and sends no `risk`.
   const input = permission?.toolInput ?? {};
@@ -77,7 +74,7 @@ function useAskedPermission({ item: { interaction }, permission: loaded }: Needs
 
 /** The title of the card, and the words under it. */
 function permissionWords(
-  { card, isReach, reach, subject, tool }: ReturnType<typeof useAskedPermission>,
+  { card, isReach, reach, subject, tool }: ReturnType<typeof askedPermission>,
   locale: Locale
 ): { title: string; note: string | null } {
   const action = permissionTitle(tool, subject, locale);
@@ -108,7 +105,7 @@ export function PermissionCard({
 }: PermissionCardProps) {
   const locale = useLocale();
   const { phase, item } = entry;
-  const asked = useAskedPermission(entry);
+  const asked = askedPermission(entry);
   const { card, isReach, permission, subject, tool, risk } = asked;
   const { title, note } = permissionWords(asked, locale);
   // The computer removes private fields from the pending row, so only the transcript is complete.

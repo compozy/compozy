@@ -163,16 +163,20 @@ export function useAllComputersSessionCatalog({ enabled = true }: { enabled?: bo
   });
   const turnedOff =
     effectiveScope === "all"
-      ? computerViews
-          .filter(({ enabled: isOn }) => !isOn)
-          .map((computer): ComputerSessionCatalog => ({
-            computer,
-            catalog: "ready",
-            finishedBeyondLimit: 0,
-            instances: [],
-            workspaces: [],
-            matchedWorkspaceIds: null,
-          }))
+      ? computerViews.flatMap((computer): ComputerSessionCatalog[] =>
+          computer.enabled
+            ? []
+            : [
+                {
+                  computer,
+                  catalog: "ready",
+                  finishedBeyondLimit: 0,
+                  instances: [],
+                  workspaces: [],
+                  matchedWorkspaceIds: null,
+                },
+              ]
+        )
       : [];
 
   /** Reads one computer again, or all of them. */

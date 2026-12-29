@@ -721,7 +721,11 @@ describe("SessionMessageCard", () => {
     const card = (computer: SessionMessageParty["computer"]) => (
       <AgentIdentityCatalogContext
         value={({ computerId }) => [
-          { name: "claude", resolved_appearance: computerId === STUDIO_ID ? studio : here },
+          {
+            name: "claude",
+            label: "Claude",
+            resolved_appearance: computerId === STUDIO_ID ? studio : here,
+          },
         ]}
       >
         <SessionMessageCard

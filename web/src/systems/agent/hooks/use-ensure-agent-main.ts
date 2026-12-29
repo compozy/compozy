@@ -13,6 +13,8 @@ export interface EnsureAgentMainInput {
   computerId: ComputerId;
 }
 
+const owner = (computerId: ComputerId) => (isRemoteComputerId(computerId) ? computerId : undefined);
+
 /**
  * Gives the main session of an always-on agent, and starts it when the agent has none. One hook
  * serves the agents of every computer, for a view that shows them together.
@@ -20,8 +22,6 @@ export interface EnsureAgentMainInput {
 export function useEnsureAgentMain() {
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const owner = (computerId: ComputerId) =>
-    isRemoteComputerId(computerId) ? computerId : undefined;
   return useMutation({
     mutationFn: ({ instance, computerId }: EnsureAgentMainInput) =>
       ensureAgentInstanceMain(instance, owner(computerId)),

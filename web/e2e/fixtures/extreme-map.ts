@@ -11,7 +11,7 @@ import type { BrowserRuntime } from "./runtime";
  */
 const REMOTE_SESSIONS = [90, 70, 65, 55, 50, 45, 30, 13, 1] as const;
 export const EXTREME_COMPUTERS = REMOTE_SESSIONS.length + 1;
-export const EXTREME_SESSIONS = REMOTE_SESSIONS.reduce((sum, count) => sum + count, 1);
+export const EXTREME_SESSIONS = REMOTE_SESSIONS.reduce<number>((sum, count) => sum + count, 1);
 
 const FAMILY = 8;
 const MESSAGES_PER_COMPUTER = 3;

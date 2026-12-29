@@ -253,7 +253,6 @@ test("E2E-023: the 11-tab envelope holds for tab switches, restore, and converge
 
 const MAP_FRAMES = "__mapFrames";
 const PAN_MS = 2_000;
-const PAN_STEP_MS = 16;
 
 test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", async ({
   appPage,
@@ -352,7 +351,10 @@ test("PT-001: the map opens and pans with 420 sessions on ten computers @perf", 
         ground.y + Math.sin(turn) * box.height * 0.15
       );
       moves += 1;
-      await new Promise(resolve => setTimeout(resolve, PAN_STEP_MS));
+      // One move for each frame that the page paints.
+      await appPage.evaluate(
+        () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      );
     }
   } finally {
     await drag("mouseReleased", ground.x, ground.y);
