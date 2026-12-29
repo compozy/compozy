@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
@@ -281,6 +280,8 @@ func TestManagerMovedMonitorWake(t *testing.T) {
 	})
 }
 
+// Invariant: boot preserves the durable checkpoint and does not resume a gated source.
+// Owner: session manager; canonical move-gate suite.
 func TestManagerMoveBootResume(t *testing.T) {
 	t.Parallel()
 	for _, phase := range []string{store.MoveMoved, store.MoveCommitted, store.MoveFreezing, store.MoveExporting} {
@@ -292,26 +293,20 @@ func TestManagerMoveBootResume(t *testing.T) {
 				WithSessionCatalog(db),
 				WithSessionInputQueueStore(db),
 				WithSessionPromptAdmissionStore(db),
+				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 			)
 			registerManagerInputQueueWorkspace(t, db, h)
 			target := createSession(t, h)
 			ctx := t.Context()
-			source := make(chan acp.AgentEvent)
-			h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				return source, nil
-			}
+			h.driver.promptHook = restartPromptUntilProcessExit(t)
 			stream, err := h.manager.Prompt(ctx, target.ID, "interrupted move fixture")
 			if err != nil {
-				close(source)
 				t.Fatal(err)
 			}
 			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
-				close(source)
 				t.Fatal(err)
 			}
-			err = h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart")
-			close(source)
-			if err != nil {
+			if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
 				t.Fatal(err)
 			}
 			collectEvents(t, stream)

@@ -3,7 +3,6 @@ package session
 import (
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -79,6 +78,7 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 			h := newHarness(
 				t,
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 				WithSessionPromptAdmissionStore(admissions),
 				WithSessionInputQueueStore(admissions),
 			)
@@ -91,10 +91,7 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 			}
 			registerManagerInputQueueSession(t, admissions, h, target)
 			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
-			source := make(chan acp.AgentEvent)
-			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				return source, nil
-			}
+			h.driver.promptHook = restartPromptUntilProcessExit(t)
 			stream, err := h.manager.PromptWithOpts(t.Context(), target.ID, PromptOpts{Message: "finish the work"})
 			if err != nil {
 				t.Fatal(err)
@@ -105,7 +102,6 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 			if err := h.manager.StopWithCause(t.Context(), target.ID, CauseShutdown, "daemon restart"); err != nil {
 				t.Fatal(err)
 			}
-			close(source)
 			collectEvents(t, stream)
 			h.driver.mu.Lock()
 			h.driver.promptHook = nil
@@ -202,11 +198,8 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
-			source := make(chan acp.AgentEvent)
-			closeSource := sync.OnceFunc(func() { close(source) })
-			t.Cleanup(closeSource)
-			h.driver.promptHook = func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				closeRestartPromptWhenProcessExits(t, proc, closeSource)
+			promptUntilExit := restartPromptUntilProcessExit(t)
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				// The boundary is recorded before the provider prompt; stamp the delivery a
 				// persisted checkpoint from an earlier dispatch may carry.
 				target.mu.Lock()
@@ -215,7 +208,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 					return nil, errors.New("restart boundary not recorded before the provider prompt")
 				}
 				target.restartBoundary.Delivery = tc.delivery
-				return source, nil
+				return promptUntilExit(proc, req)
 			}
 			stream, err := h.manager.PromptWithOpts(t.Context(), target.ID, PromptOpts{Message: "finish the work"})
 			if err != nil {
@@ -241,7 +234,6 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			if err := h.manager.StopWithCause(t.Context(), target.ID, CauseShutdown, "daemon restart"); err != nil {
 				t.Fatal(err)
 			}
-			closeSource()
 			collectEvents(t, stream)
 			h.driver.mu.Lock()
 			h.driver.promptHook = nil

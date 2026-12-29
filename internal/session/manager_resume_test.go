@@ -37,17 +37,6 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
-func closeRestartPromptWhenProcessExits(t *testing.T, proc *fakeProcess, closeStream func()) {
-	t.Helper()
-	go func() {
-		select {
-		case <-proc.done:
-			closeStream()
-		case <-t.Context().Done():
-		}
-	}()
-}
-
 // Invariant: restart recovery admits one continuation per interrupted turn and honors explicit stops and opt-out.
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
@@ -517,7 +506,6 @@ func TestResumeInterruptedSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !tc.completed {
-				closeSource()
 				collectEvents(t, stream)
 			}
 			h.driver.mu.Lock()
@@ -1346,16 +1334,13 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 		t.Parallel()
 		admissions := openManagerInputQueueStore(t)
 		h := newHarness(t, WithSessionPromptAdmissionStore(admissions),
-			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 		registerManagerInputQueueWorkspace(t, admissions, h)
 		target := createSession(t, h)
 		registerManagerInputQueueSession(t, admissions, h, target)
 		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
-		var source chan acp.AgentEvent
-		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			source = make(chan acp.AgentEvent)
-			return source, nil
-		}
+		h.driver.promptHook = restartPromptUntilProcessExit(t)
 		stream, err := h.manager.Prompt(t.Context(), target.ID, "finish the work")
 		if err != nil {
 			t.Fatal(err)
@@ -1367,7 +1352,6 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 			if err := h.manager.StopWithCause(t.Context(), target.ID, CauseShutdown, "daemon restart"); err != nil {
 				t.Fatal(err)
 			}
-			close(source)
 			if attempt == 0 {
 				collectEvents(t, stream)
 			}
@@ -1375,7 +1359,8 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.manager = newManagerWithHarness(t, h, WithSessionPromptAdmissionStore(admissions),
-				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)
 			if attempt < 3 {
 				if err != nil || !resumed {
