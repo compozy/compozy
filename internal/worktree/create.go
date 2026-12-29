@@ -184,7 +184,7 @@ func (s *Service) finishPendingUnderLock(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) (*Worktree, error) {
 	if err := s.materializePending(ctx, workspace, commonDir, &item, options); err != nil {
-		if errors.Is(err, errCreationOwnershipLost) {
+		if preserveQueuedCreation(err) {
 			return nil, err
 		}
 		return nil, s.failPendingCreate(ctx, workspace, commonDir, item, err)

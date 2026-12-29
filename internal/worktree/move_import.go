@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type ImportInput struct {
@@ -24,6 +25,9 @@ type ImportInput struct {
 
 type MoveBranchUpdate struct {
 	WorktreeID, Branch, Old, New string
+	// Older move records have no creation timestamp or repository path.
+	CreatedAt time.Time `json:",omitzero"`
+	CommonDir string    `json:",omitempty"`
 }
 
 func (in ImportInput) step(ctx context.Context, step string) error {
@@ -180,6 +184,7 @@ func (s *Service) materializeMoveCheckout(
 	if newBranch && update.Old != "" {
 		return Worktree{}, ErrMoveBranchRace
 	}
+	update.CreatedAt, update.CommonDir = item.CreatedAt, commonDir
 	if in.BeforeBranchUpdate != nil {
 		if err := in.BeforeBranchUpdate(ctx, update); err != nil {
 			return Worktree{}, err
@@ -189,11 +194,11 @@ func (s *Service) materializeMoveCheckout(
 		return Worktree{}, err
 	}
 	defer func() {
-		if err == nil || errors.Is(err, errCreationOwnershipLost) {
+		if err == nil || preserveQueuedCreation(err) {
 			return
 		}
 		cleanupCtx := context.WithoutCancel(ctx)
-		if rollbackErr := s.rollbackMoveCheckout(cleanupCtx, ws, commonDir, item.ID); rollbackErr != nil {
+		if rollbackErr := s.rollbackMoveCheckout(cleanupCtx, ws, update); rollbackErr != nil {
 			err = errors.Join(err, rollbackErr)
 			return
 		}
@@ -362,81 +367,6 @@ func (g moveGit) undoMoveBranchUpdate(ctx context.Context, update MoveBranchUpda
 
 func (update MoveBranchUpdate) reflogMessage() string {
 	return "compozy move import " + update.WorktreeID
-}
-
-func (s *Service) RollbackMoveImport(ctx context.Context, ws Workspace, update MoveBranchUpdate) error {
-	git, err := s.moveGit(ws.Root)
-	if err != nil {
-		return err
-	}
-	if !moveOID(update.New) || (update.Old != "" && !moveOID(update.Old)) ||
-		git.command(ctx, "check-ref-format", moveHeadsPrefix+update.Branch) != nil {
-		return ErrRefInvalid
-	}
-	commonDir, err := s.commonDir(ctx, ws.Root)
-	if err != nil {
-		return err
-	}
-	unlock, err := s.locks.Acquire(ctx, commonDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if err := s.rollbackMoveCheckout(ctx, ws, commonDir, update.WorktreeID); err != nil {
-		return err
-	}
-	return git.undoMoveBranchUpdate(ctx, update)
-}
-
-func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, commonDir, id string) error {
-	item, err := s.store.Get(ctx, ws.ID, id)
-	if errors.Is(err, ErrNotFound) || (err == nil && item == nil) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	switch item.State {
-	case StateReady:
-		presence, _, err := s.validateRemovalIdentity(ctx, *item, commonDir)
-		if err != nil {
-			return err
-		}
-		if presence == checkoutOrphaned {
-			return ErrCheckoutOrphaned
-		}
-		if err := s.requireNoBoundSession(ctx, *item); err != nil {
-			return err
-		}
-		if err := s.rollbackCheckout(ctx, ws.Root, commonDir, *item); err != nil {
-			return err
-		}
-		if err := s.finishRemoval(ctx, ws, *item, removalMode{keepBranch: true}); err != nil {
-			return err
-		}
-		// A retried prepare binds the same branch and checkout name. Release that name
-		// while retaining the abandoned attempt's worktree history.
-		return s.Dismiss(ctx, ws.ID, item.ID)
-	case StatePending:
-		if s.locks.checkoutQueued(commonDir, *item) {
-			return ErrOperationInProgress
-		}
-		if err := s.rollbackCreate(ctx, ws, commonDir, *item); err != nil {
-			return err
-		}
-		if err := s.store.DeletePending(ctx, ws.ID, id); err != nil {
-			return err
-		}
-		s.invalidateDiscovery(ws.ID)
-		s.publishCatalogEvent(CatalogEventDeleted, *item)
-		return nil
-	case StateRemoved:
-		return s.Dismiss(ctx, ws.ID, item.ID)
-	case StateDismissed:
-		return nil
-	default:
-		return ErrNotReady
-	}
 }
 
 // MoveBranchState inspects an existing target branch without updating it.

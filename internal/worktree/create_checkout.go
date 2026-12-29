@@ -48,8 +48,15 @@ func (s *Service) checkoutPending(
 	return s.addCheckout(ctx, workspace, *item, options.DonorPath)
 }
 
+var (
+	errCreationOwnershipLost       = errors.New("worktree: the queued creation no longer owns its checkout")
+	errCreationOwnershipUnverified = errors.New("worktree: cannot verify ownership for checkout rollback")
+)
+
 // A stale creation cannot modify a replacement row, checkout or branch.
-var errCreationOwnershipLost = errors.New("worktree: the queued creation no longer owns its checkout")
+func preserveQueuedCreation(err error) bool {
+	return errors.Is(err, errCreationOwnershipLost) || errors.Is(err, errCreationOwnershipUnverified)
+}
 
 // A successful return transfers one slot to checkoutPending. Recheck ownership
 // even after cancellation because the caller must still roll back its branch.
@@ -67,36 +74,44 @@ func (s *Service) resumeQueuedCheckout(
 	}
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultGitTimeout)
 	defer cancel()
-	current, err := s.store.Get(checkCtx, item.WorkspaceID, item.ID)
-	if err == nil && !sameQueuedCreation(current, item) {
-		err = ErrNotPending
-	}
-	if err != nil {
-		if waitErr == nil {
-			s.checkoutSlots.Release(1)
-		}
-		return errors.Join(errCreationOwnershipLost, waitErr, fmt.Errorf("worktree: read queued creation: %w", err))
-	}
-	if err := s.verifyQueuedBranch(checkCtx, workspace, commonDir, item); err != nil {
-		if waitErr == nil {
-			s.checkoutSlots.Release(1)
-		}
-		// Record an unresolved branch for guarded recovery. A different checkout may own it now.
-		var rollbackErr error
-		if item.CreatedBranch {
-			rollbackErr = err
-		}
-		return errors.Join(
-			errCreationOwnershipLost,
-			waitErr,
-			err,
-			s.recordCreateFailure(context.WithoutCancel(ctx), item, err, rollbackErr),
-		)
+	readErr := s.readQueuedCreation(checkCtx, item)
+	var branchErr error
+	if !preserveQueuedCreation(readErr) {
+		branchErr = s.verifyQueuedBranch(checkCtx, workspace, commonDir, item)
 	}
 	if waitErr != nil {
-		return fmt.Errorf("worktree: wait for a checkout slot: %w", waitErr)
+		waitErr = fmt.Errorf("worktree: wait for a checkout slot: %w", waitErr)
+	} else if readErr != nil || branchErr != nil {
+		s.checkoutSlots.Release(1)
 	}
-	return nil
+	cause := errors.Join(waitErr, readErr, branchErr)
+	if branchErr == nil || !item.CreatedBranch {
+		return cause
+	}
+	// The row still matches, but another checkout may own the branch. Keep it for guarded recovery.
+	return errors.Join(
+		errCreationOwnershipUnverified,
+		cause,
+		s.recordCreateFailure(context.WithoutCancel(ctx), item, cause, branchErr),
+	)
+}
+
+func (s *Service) readQueuedCreation(ctx context.Context, item Worktree) error {
+	current, err := s.store.Get(ctx, item.WorkspaceID, item.ID)
+	var readErr error
+	if err != nil {
+		// A failed lookup does not prove replacement. Confirm the live reservation by path before rollback.
+		readErr = fmt.Errorf("worktree: read queued creation: %w", err)
+		current, err = s.store.GetByPath(ctx, item.WorkspaceID, item.Path)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return errors.Join(errCreationOwnershipUnverified, readErr,
+				fmt.Errorf("worktree: verify queued creation by path: %w", err))
+		}
+	}
+	if err != nil || !sameQueuedCreation(current, item) {
+		return errors.Join(errCreationOwnershipLost, ErrNotPending, readErr, err)
+	}
+	return readErr
 }
 
 func sameQueuedCreation(current *Worktree, item Worktree) bool {

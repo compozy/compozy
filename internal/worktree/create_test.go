@@ -48,6 +48,15 @@ type createTestFixture struct {
 	failCheckoutRemoval  atomic.Bool
 }
 
+type queuedReadFailureStore struct {
+	*getErrorWorktreeStore
+	pathErr error
+}
+
+func (s *queuedReadFailureStore) GetByPath(context.Context, string, string) (*Worktree, error) {
+	return nil, s.pathErr
+}
+
 // stubBootstrapList replaces the Git listing of the copy_list files.
 func (f *createTestFixture) stubBootstrapList(output string) {
 	previous := f.runner.run
@@ -1090,6 +1099,95 @@ func TestServiceCreate(t *testing.T) {
 				ready, err := f.store.Get(t.Context(), f.workspace.ID, opts.ID)
 				if err != nil || ready == nil || ready.State != StateReady {
 					t.Fatalf("resumed creation = %+v, %v", ready, err)
+				}
+			})
+		})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		cancel   bool
+		replace  bool
+		failPath bool
+	}{
+		{name: "Should settle a queued read failure after verifying the reservation by path"},
+		{name: "Should cancel a queued creation after verifying the reservation by path", cancel: true},
+		{name: "Should preserve a replacement found by path after a queued read failure", replace: true},
+		{name: "Should leave a queued creation for recovery when both ownership reads fail", failPath: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			synctest.Test(t, func(t *testing.T) {
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("checkout slots are busy")
+				}
+				release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+				defer release()
+				item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
+					CreateOptions{ProfileID: testWorktreeProfileID, Name: "Read"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				pending, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.replace {
+					if err := f.store.DeletePending(t.Context(), item.WorkspaceID, item.ID); err != nil {
+						t.Fatal(err)
+					}
+					pending.CreatedAt = pending.CreatedAt.Add(time.Second)
+					if err := f.store.Insert(t.Context(), *pending); err != nil {
+						t.Fatal(err)
+					}
+				}
+				readErr := errors.New("cannot read the reservation by ID")
+				pathErr := errors.New("cannot read the reservation by path")
+				failing := &getErrorWorktreeStore{memoryWorktreeStore: f.store, err: readErr}
+				f.service.store = failing
+				if tc.failPath {
+					f.service.store = &queuedReadFailureStore{getErrorWorktreeStore: failing, pathErr: pathErr}
+				}
+				if tc.cancel {
+					if err := f.service.cancelReadyCreation(t.Context(), item.WorkspaceID, item.ID, op); err != nil {
+						t.Fatal(err)
+					}
+				}
+				release()
+				<-op.done
+				canceled, resultErr := op.result()
+				if canceled != tc.cancel || (!tc.cancel && !errors.Is(resultErr, readErr)) {
+					t.Fatalf("creation result = %v, %v", canceled, resultErr)
+				}
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("the failed creation kept a checkout slot")
+				}
+				f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+				current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+				commands := invocationCommands(f.runner.invocations())
+				wantRollback := !tc.failPath && !tc.replace
+				if containsCommandPrefix(commands, "worktree add ") ||
+					containsCommandPrefix(commands, "update-ref -d ") != wantRollback {
+					t.Fatalf("unexpected checkout or rollback commands: %v", commands)
+				}
+				switch {
+				case tc.cancel:
+					if !errors.Is(err, ErrNotFound) {
+						t.Fatalf("canceled reservation = %+v, %v", current, err)
+					}
+				case tc.failPath || tc.replace:
+					if err != nil || current == nil || *current != *pending ||
+						errors.Is(resultErr, errCreationOwnershipLost) != tc.replace ||
+						errors.Is(resultErr, pathErr) != tc.failPath {
+						t.Fatalf("protected reservation = %+v, %v, result = %v", current, err, resultErr)
+					}
+				default:
+					if err != nil || current == nil || current.State != StateFailed ||
+						!strings.Contains(current.CreateError, readErr.Error()) || current.CreateRollbackError != "" {
+						t.Fatalf("failed reservation = %+v, %v", current, err)
+					}
 				}
 			})
 		})
