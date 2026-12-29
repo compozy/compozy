@@ -15,6 +15,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 
+import { routineReason, RoutineEvidenceLinks } from "./automation-routine-evidence";
 import { describeFireLimit, formatPromptPreview } from "../lib/automation-formatters";
 import { describeSchedule } from "../lib/automation-sentence";
 import { projectAutomationTarget } from "../lib/automation-target";
@@ -24,6 +25,7 @@ import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-id
 export type AutomationSuggestionPendingAction = "accept" | "dismiss";
 
 export interface AutomationSuggestionsCardProps {
+  renderEvidence?: (sessionIds: readonly string[]) => ReactNode;
   actionErrors?: Partial<Record<string, string>>;
   className?: string;
   errorMessage?: string | null;
@@ -190,6 +192,7 @@ function suggestionFacts(
 }
 
 export function AutomationSuggestionsCard({
+  renderEvidence,
   actionErrors = {},
   className,
   errorMessage = null,
@@ -228,6 +231,7 @@ export function AutomationSuggestionsCard({
         {suggestions.map(suggestion => (
           <AutomationSuggestionRow
             key={suggestion.id}
+            renderEvidence={renderEvidence}
             suggestion={suggestion}
             pendingAction={pendingActions[suggestion.id]}
             actionError={actionErrors[suggestion.id]}
@@ -244,13 +248,17 @@ export function AutomationSuggestionsCard({
 
 function AutomationSuggestionRow({
   suggestion,
+  renderEvidence,
   pendingAction,
   actionError,
   onAccept,
   onDismiss,
   projectBadge,
   timeZone,
-}: Pick<AutomationSuggestionsCardProps, "onAccept" | "onDismiss" | "projectBadge" | "timeZone"> & {
+}: Pick<
+  AutomationSuggestionsCardProps,
+  "onAccept" | "onDismiss" | "projectBadge" | "timeZone" | "renderEvidence"
+> & {
   suggestion: AutomationSuggestion;
   pendingAction?: AutomationSuggestionPendingAction;
   actionError?: string;
@@ -262,6 +270,9 @@ function AutomationSuggestionRow({
     profile: suggestion.payload.profile_name,
   });
   const payload = suggestion.payload;
+  const routine = suggestion.source === "usage";
+  const sessionIds = routine ? [...new Set(suggestion.evidence?.map(item => item.session_id))] : [];
+  const reason = routine ? routineReason(suggestion, timeZone, locale) : null;
   const schedule = describeSchedule(payload.schedule, { timeZone }, locale);
   const target = projectAutomationTarget(payload);
 
@@ -278,7 +289,9 @@ function AutomationSuggestionRow({
             type="button"
             variant="neutral"
           >
-            {m.automation_create_automation({}, { locale })}
+            {routine
+              ? m.automation_routine_review({}, { locale })
+              : m.automation_create_automation({}, { locale })}
           </AutomationSuggestionActionButton>
           <AutomationSuggestionActionButton
             disabled={Boolean(pendingAction)}
@@ -292,12 +305,15 @@ function AutomationSuggestionRow({
           </AutomationSuggestionActionButton>
         </>
       }
-      description={formatPromptPreview(payload.prompt)}
+      description={reason ?? formatPromptPreview(payload.prompt)}
       detail={
         <>
           <div className="rounded-lg bg-sunken px-3 py-2.5">
             <p className="text-form-label leading-relaxed text-fg">{payload.prompt}</p>
           </div>
+          {sessionIds.length > 0
+            ? (renderEvidence?.(sessionIds) ?? <RoutineEvidenceLinks sessionIds={sessionIds} />)
+            : null}
           <p className="font-mono text-mono-id text-subtle tabular-nums">
             {suggestionFacts(suggestion, schedule, target, name => identityOf(name).label, locale)}
           </p>

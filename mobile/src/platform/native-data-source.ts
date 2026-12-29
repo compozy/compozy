@@ -20,6 +20,7 @@ import { createComputerSessionsApi } from "@/data/computer-sessions";
 import type { CompozyDataSource } from "@/data/data-source";
 import { expoBiometrics } from "@/data/expo-biometrics";
 import { createMemoryStore, type KeyValueStore } from "@/data/key-value-store";
+import { createReminderSettings } from "@/data/reminder-settings";
 import { findInterruptedPick } from "@/features/sessions/composer/interrupted-pick";
 import { forgetOutboxes } from "@/features/sessions/session-outbox";
 
@@ -231,6 +232,7 @@ export function createNativeDataSource(): CompozyDataSource {
     sessions,
     biometrics: expoBiometrics,
     notifications: notifications.api,
+    reminders: createReminderSettings(calls, store),
     preferences: openPreferences(),
     storage: store,
   };

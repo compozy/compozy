@@ -131,7 +131,9 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
   // Suggestions are per project: never under User or the all-profiles aggregate.
   const suggestionsSource = automationSuggestionsSource(
     page.dataScope,
-    firstRun && !profile.aggregate
+    !profile.aggregate &&
+      (firstRun ||
+        (items.length > 0 && !page.hasActiveFilters && !partialFailure && !isLoading && !loadError))
   );
 
   const findEntity = (view: AutomationView): AutomationJob | AutomationTrigger | undefined =>
@@ -162,6 +164,7 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
     canLoadMore: lists.canLoadMore,
     counts,
     create: editor.create,
+    openSuggestion: editor.openSuggestion,
     editorDialogProps: editor.editorDialogProps,
     firstRun,
     suggestionsSource,

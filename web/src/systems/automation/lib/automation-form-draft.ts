@@ -385,8 +385,16 @@ export function buildAutomationFormRequest(draft: AutomationFormDraft): Automati
 /** The displayed request (route + redacted-at-render payload) for the preview. */
 export function projectAutomationFormRequest(
   draft: AutomationFormDraft,
-  mode: AutomationEditorMode
+  mode: AutomationEditorMode,
+  suggestionID?: string
 ): AutomationRequestProjection<unknown> {
+  if (suggestionID && draft.workspace_id) {
+    return {
+      method: "POST",
+      path: `/api/workspaces/${encodeURIComponent(draft.workspace_id)}/automation/suggestions/${encodeURIComponent(suggestionID)}/accept`,
+      payload: { job: buildAutomationJobRequest(automationFormJobDraft(draft)) },
+    };
+  }
   return automationFormEntity(draft) === "job"
     ? projectAutomationJobRequest(automationFormJobDraft(draft), mode)
     : projectAutomationTriggerRequest(automationFormTriggerDraft(draft), mode);

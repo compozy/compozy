@@ -401,6 +401,28 @@ describe("automation mutation hooks", () => {
     });
   });
 
+  it("forwards the edited routine with its project and suggestion identity", async () => {
+    vi.mocked(acceptAutomationSuggestion).mockResolvedValue({} as never);
+    const client = new QueryClient();
+    const { result } = renderHook(() => useAcceptAutomationSuggestion(), {
+      wrapper: createWrapper(client),
+    });
+    const job = {
+      name: "Report",
+      scope: "workspace" as const,
+      workspace_id: "ws_alpha",
+      agent_name: "coder",
+      target_kind: "agent_instance",
+      delivery_mode: "act",
+      prompt: "Compile the report.",
+      schedule: { mode: "cron" as const, expr: "0 9 * * 3" },
+    };
+    await act(async () => {
+      await result.current.mutateAsync({ workspaceID: "ws_alpha", suggestionID: "routine", job });
+    });
+    expect(acceptAutomationSuggestion).toHaveBeenCalledWith("ws_alpha", "routine", job);
+  });
+
   it("keeps suggestion and job caches untouched when acceptance fails", async () => {
     vi.mocked(acceptAutomationSuggestion).mockRejectedValue(new Error("accept failed"));
     const queryClient = new QueryClient({

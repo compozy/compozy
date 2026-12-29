@@ -167,6 +167,26 @@ describe("automation suggestions", () => {
     });
   });
 
+  it("posts the edited job to the original suggestion", async () => {
+    const job = {
+      scope: "workspace" as const,
+      workspace_id: "ws_alpha",
+      name: "Report",
+      agent_name: "reviewer",
+      prompt: "Review changes.",
+      target_kind: "agent_instance",
+      delivery_mode: "act",
+      schedule: { mode: "cron" as const, expr: "0 9 * * 3" },
+    };
+    mockJsonResponse({ suggestion: suggestionFixture, job: jobFixture });
+    await acceptAutomationSuggestion("ws_alpha", "suggestion_daily_review", job);
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/automation/suggestions/suggestion_daily_review/accept",
+      body: { job },
+    });
+  });
+
   it("dismisses a suggestion without creating a job", async () => {
     const response = {
       suggestion: { ...suggestionFixture, status: "dismissed" },

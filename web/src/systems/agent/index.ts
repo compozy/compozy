@@ -134,6 +134,7 @@ export {
   agentsListOptions,
   agentSkillReviewOptions,
 } from "./lib/query-options";
+export { useUnavailableEvidenceSessions } from "./hooks/use-agent-skill-evidence";
 export { useAgentSkillReview, type AgentSkillReviewView } from "./hooks/use-agent-skill-review";
 export { AgentSkillViewerDialog, SkillInstallConflictAlert } from "./skill-review-view";
 export type {

@@ -2,9 +2,16 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "@compozy/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { routineSuggestion } from "../../mocks/routine-suggestion";
+import { projectAutomationFormRequest } from "../../lib/automation-form-draft";
 import { AutomationApiError } from "../../adapters/automation-api";
 import { automationEditorSeed, validateAutomationsSearch } from "../../lib/automation-route-search";
 import { automationJobFixtures, automationTriggerFixtures } from "../../mocks/fixtures";
+
+const acceptSuggestionMock = vi.fn();
+vi.mock("../use-automation-suggestion-actions", () => ({
+  useAcceptAutomationSuggestion: () => ({ mutateAsync: acceptSuggestionMock }),
+}));
 
 const createAutomationJobMock = vi.fn();
 const updateAutomationJobMock = vi.fn();
@@ -57,6 +64,56 @@ describe("useAutomationEditor", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("UT-026 preloads the proposed Act job and previews and saves one edited acceptance", async () => {
+    const saved = vi.fn();
+    const { result } = renderHook(() =>
+      useAutomationEditor({ activeWorkspaceId: null, onSaved: saved })
+    );
+    act(() => result.current.openSuggestion(routineSuggestion));
+    const initial = result.current.editorDialogProps.editor;
+    if (!initial) throw new Error("Missing routine editor");
+    expect(initial.mode).toBe("create");
+    expect(initial.draft).toMatchObject({
+      start: "schedule",
+      name: routineSuggestion.payload.name,
+      prompt: routineSuggestion.payload.prompt,
+      agent_name: routineSuggestion.payload.agent_name,
+      target_kind: "agent_instance",
+      delivery_mode: "act",
+      workspace_id: routineSuggestion.workspace_id,
+      schedule: { expr: "0 9 * * 1" },
+    });
+    expect(acceptSuggestionMock).not.toHaveBeenCalled();
+    const schedule = { ...initial.draft.schedule, expr: "0 9 * * 3" };
+    act(() => initial.onChange({ ...initial.draft, schedule }));
+    const edited = result.current.editorDialogProps.editor;
+    if (!edited) throw new Error("Missing edited routine");
+    const preview = projectAutomationFormRequest(edited.draft, edited.mode, edited.suggestionID);
+    expect(preview.path).toBe(
+      "/api/workspaces/" +
+        routineSuggestion.workspace_id +
+        "/automation/suggestions/" +
+        routineSuggestion.id +
+        "/accept"
+    );
+    const job = { ...routineSuggestion.payload, schedule };
+    acceptSuggestionMock.mockResolvedValueOnce({ job });
+    act(() => edited.onSubmit());
+    await waitFor(() => expect(saved).toHaveBeenCalledWith({ entity: "job", automation: job }));
+    expect(acceptSuggestionMock).toHaveBeenCalledTimes(1);
+    expect(acceptSuggestionMock).toHaveBeenCalledWith({
+      workspaceID: routineSuggestion.workspace_id,
+      suggestionID: routineSuggestion.id,
+      job: expect.objectContaining({
+        delivery_mode: "act",
+        schedule: expect.objectContaining({ expr: "0 9 * * 3" }),
+      }),
+    });
+    expect(preview.payload).toEqual({ job: acceptSuggestionMock.mock.calls[0][0].job });
+    expect(createAutomationJobMock).not.toHaveBeenCalled();
+    expect(createAutomationTriggerMock).not.toHaveBeenCalled();
   });
 
   it("clears the resource-bound editor when the active workspace changes", () => {

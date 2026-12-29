@@ -17,7 +17,8 @@ import {
 } from "../lib/automation-form-draft";
 import { createAutomationDialogHandle } from "../lib/dialog-handle";
 import type { WorkspaceOption } from "../lib/trigger-preview";
-import type { AutomationJob, AutomationTrigger } from "../types";
+import { useAcceptAutomationSuggestion } from "./use-automation-suggestion-actions";
+import type { AutomationJob, AutomationSuggestion, AutomationTrigger } from "../types";
 import {
   useCreateAutomationJob,
   useCreateAutomationTrigger,
@@ -47,6 +48,7 @@ interface AutomationEditorShared {
 export type AutomationEditorState =
   | (AutomationEditorShared & {
       mode: "create";
+      suggestion?: Pick<AutomationSuggestion, "id" | "workspace_id">;
       /** Does = Start a Loop is fixed to the seeded Loop (Loop page "Automate"). */
       lockedLoop?: string;
     })
@@ -140,7 +142,8 @@ export function useAutomationEditor({
   const submitError = useSelector(store, snapshot => snapshot.context.submitError);
   const submitErrorField = useSelector(store, snapshot => snapshot.context.submitErrorField);
   const [handle] = useState(createAutomationDialogHandle);
-  const creatingJob = editor?.mode === "create" && editor.draft.start === "schedule";
+  const suggestion = editor?.mode === "create" ? editor.suggestion : undefined;
+  const creatingJob = editor?.mode === "create" && !suggestion && editor.draft.start === "schedule";
   const computers = useComputers({ enabled: creatingJob });
   const requestedComputerId = normalizeComputerId(editor?.draft.computerId);
   const targetComputerId =
@@ -163,9 +166,12 @@ export function useAutomationEditor({
     : workspaces;
   // A global automation still addresses the active project's agents on the chosen computer.
   const agentsQuery = useAgents(
-    isRemoteComputer ? (editor?.draft.workspace_id ?? null) : activeWorkspaceId,
+    isRemoteComputer
+      ? (editor?.draft.workspace_id ?? null)
+      : (suggestion?.workspace_id ?? activeWorkspaceId),
     { computerId: targetComputerId }
   );
+  const acceptSuggestion = useAcceptAutomationSuggestion();
   const createJob = useCreateAutomationJob();
   const updateJob = useUpdateAutomationJob();
   const createTrigger = useCreateAutomationTrigger();
@@ -197,6 +203,13 @@ export function useAutomationEditor({
       section,
     });
 
+  const openSuggestion = (proposal: AutomationSuggestion) =>
+    open({
+      mode: "create",
+      draft: automationJobToFormDraft(proposal.payload),
+      suggestion: { id: proposal.id, workspace_id: proposal.workspace_id },
+    });
+
   const openEdit = (
     automation: AutomationJob | AutomationTrigger,
     { section, computerId }: { section?: AutomationEditorSection; computerId?: ComputerId } = {}
@@ -218,6 +231,22 @@ export function useAutomationEditor({
 
   const save = async (current: AutomationEditorState): Promise<AutomationSaveResult> => {
     const request = buildAutomationFormRequest(current.draft);
+    if (current.mode === "create" && current.suggestion) {
+      const { id: suggestionID, workspace_id: workspaceID } = current.suggestion;
+      if (
+        request.entity !== "job" ||
+        request.create.scope !== "workspace" ||
+        request.create.workspace_id !== workspaceID
+      ) {
+        throw new Error(m.automation_routine_schedule({}, { locale }));
+      }
+      const { job } = await acceptSuggestion.mutateAsync({
+        workspaceID,
+        suggestionID,
+        job: request.create,
+      });
+      return { entity: "job", automation: job };
+    }
     if (request.entity === "job") {
       const automation =
         current.mode === "create"
@@ -256,7 +285,7 @@ export function useAutomationEditor({
   };
 
   const editorDialogProps = {
-    activeWorkspaceId,
+    activeWorkspaceId: suggestion?.workspace_id ?? activeWorkspaceId,
     agents: agentsQuery.data ?? [],
     agentsError: agentCatalogErrorMessage(agentsQuery.error, locale),
     agentsLoading: agentsQuery.isLoading,
@@ -265,6 +294,7 @@ export function useAutomationEditor({
     editor: editor
       ? {
           ...editor,
+          suggestionID: suggestion?.id,
           draft: creatingJob ? { ...editor.draft, computerId: targetComputerId } : editor.draft,
           isPending: pendingRequest !== null,
           onCancel: close,
@@ -277,5 +307,5 @@ export function useAutomationEditor({
       : null,
   };
 
-  return { close, editor, editorDialogProps, openCreate, openEdit };
+  return { close, editor, editorDialogProps, openCreate, openEdit, openSuggestion };
 }

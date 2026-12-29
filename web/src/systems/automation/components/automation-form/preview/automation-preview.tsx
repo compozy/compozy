@@ -25,6 +25,7 @@ import { WebhookEndpointCard } from "./webhook-endpoint-card";
 const NEXT_RUNS_SHOWN = 4;
 
 interface AutomationPreviewProps {
+  suggestionID?: string;
   draft: AutomationFormDraft;
   mode: "create" | "edit";
   now: number;
@@ -42,11 +43,12 @@ export function AutomationPreview({
   mode,
   now,
   sentence,
+  suggestionID,
   timeZone,
 }: AutomationPreviewProps) {
   const locale = useLocale();
 
-  const request = projectAutomationFormRequest(draft, mode);
+  const request = projectAutomationFormRequest(draft, mode, suggestionID);
   return (
     <div className="flex flex-col gap-3" data-testid="automation-preview">
       <PreviewCard icon={Text} label={m.automation_summary({}, { locale })}>

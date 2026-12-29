@@ -10,6 +10,7 @@ import {
 import { AutomationApiError } from "./automation-api";
 import type {
   AutomationSuggestionAcceptanceResponse,
+  CreateAutomationJobRequest,
   AutomationSuggestionDismissalResponse,
   AutomationSuggestionsListResponse,
   AutomationSuggestionStatus,
@@ -87,12 +88,14 @@ export async function listAutomationSuggestionsAggregate(
 export async function acceptAutomationSuggestion(
   workspaceID: string,
   suggestionID: string,
+  job?: CreateAutomationJobRequest,
   signal?: AbortSignal
 ): Promise<AutomationSuggestionAcceptanceResponse> {
   const { data, error, response } = await apiClient.POST(
     "/api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept",
     {
       params: { path: { workspace_id: workspaceID, suggestion_id: suggestionID } },
+      ...(job ? { body: { job } } : {}),
       signal,
     }
   );

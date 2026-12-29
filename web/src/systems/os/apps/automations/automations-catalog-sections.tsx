@@ -126,8 +126,8 @@ export function AutomationsFirstRunActions() {
   );
 }
 
-/** Suggestions shown in the unfiltered empty listing, badged by project under All projects. */
-export function AutomationsEmptySuggestions({ page }: { page: AutomationsPage }) {
+/** Suggestions shown in the unfiltered listing, badged by project under All projects. */
+export function AutomationsCatalogSuggestions({ page }: { page: AutomationsPage }) {
   const source = page.suggestionsSource;
   if (!source) return null;
   const suggestionProject = page.suggestionProject;
@@ -139,6 +139,8 @@ export function AutomationsEmptySuggestions({ page }: { page: AutomationsPage })
           ? suggestion => <WorkspaceBadge identity={suggestionProject(suggestion)} />
           : undefined
       }
+      onReview={page.openSuggestion}
+      routinesOnly={!page.firstRun}
       source={source}
       timeZone={page.timeZone}
     />

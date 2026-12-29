@@ -180,3 +180,14 @@ starts the app in the background opens no connection. Not walked. They need a ne
 6. Set quiet hours to `22:00-08:00`. Open a question at 21:55 and leave it open overnight.
 7. Check for the first alert immediately and one reminder at 08:00 local time.
 8. Disable push and open a new question. Check that **Needs you** lists the question without a phone alert.
+
+### Reminder settings on the phone
+
+1. Connect two phones to one computer. Open **Settings → Notifications** on the first phone.
+2. Enable **Remind me**. Set **Quiet hours** to 22:30–08:15 and save.
+3. Open the same screen on the second phone. Check the hours under the same computer.
+4. Disable **Remind me**. Check that the first alert still arrives for a new approval.
+5. Enable reminders. Tap a reminder while its request is open. Check that the app shows only one card.
+6. Disconnect the computer. Check that the phone shows the last values and prevents changes.
+7. Disable push on the computer and reconnect it. Check the explanation and the disabled controls.
+8. Repeat the steps in Brazilian Portuguese. Check the labels and the alert text.

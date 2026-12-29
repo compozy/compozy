@@ -9,6 +9,7 @@ import {
 import { createFixtureNeedsYou } from "./fixture-needs-you";
 import { createFixtureAccount, type FixtureAccountOptions } from "./fixture-account";
 import { createFixtureNotifications } from "./fixture-notifications";
+import { createFixtureReminderSettings } from "./fixture-reminder-settings";
 import { createFixtureSessionsApi } from "./fixture-sessions-source";
 import {
   fixtureComputers,
@@ -137,6 +138,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
     sessions: createFixtureSessionsApi(latency),
     biometrics: expoBiometrics,
     notifications: createFixtureNotifications(),
+    reminders: createFixtureReminderSettings(),
     preferences: createMemoryStore(),
     storage,
   };

@@ -55,6 +55,7 @@ function startSummary(
 }
 
 interface StartsSectionProps {
+  routine?: boolean;
   draft: AutomationFormDraft;
   form: AutomationFormModel;
   mode: "create" | "edit";
@@ -62,10 +63,10 @@ interface StartsSectionProps {
 }
 
 /** Starts: three start cards decide the entity; the chosen one opens its settings. */
-export function StartsSection({ draft, form, mode, number }: StartsSectionProps) {
+export function StartsSection({ draft, form, mode, number, routine }: StartsSectionProps) {
   const locale = useLocale();
 
-  const locked = mode === "edit";
+  const locked = mode === "edit" || routine;
   const choices = startChoicesForLocale(locale).map(choice =>
     !locked
       ? choice
@@ -78,9 +79,11 @@ export function StartsSection({ draft, form, mode, number }: StartsSectionProps)
     <AutomationFormSection
       data-testid="automation-form-starts"
       description={
-        locked
-          ? m.automation_cant_change_after_creating_make_a_new_automation({}, { locale })
-          : m.automation_when_should_it_run({}, { locale })
+        routine
+          ? m.automation_routine_schedule({}, { locale })
+          : locked
+            ? m.automation_cant_change_after_creating_make_a_new_automation({}, { locale })
+            : m.automation_when_should_it_run({}, { locale })
       }
       number={number}
       title={m.automation_starts({}, { locale })}

@@ -517,7 +517,22 @@ describe("useAutomationsPage", () => {
     expect(mocks.navigate.mock.calls.some(([call]) => call.replace === true)).toBe(false);
   });
 
-  it("Should offer suggestions only for an empty unfiltered listing of a project or All projects", async () => {
+  it("Should offer routine reviews with existing jobs only when the listing is unfiltered", async () => {
+    const { result, rerender } = renderHook(
+      ({ search }: { search: Parameters<typeof useAutomationsPage>[0] }) =>
+        useAutomationsPage(search),
+      { wrapper: wrapper(), initialProps: { search: {} } }
+    );
+    await waitFor(() => expect(result.current.items.length).toBeGreaterThan(0));
+    expect(result.current.suggestionsSource).toEqual({
+      kind: "workspace",
+      workspaceID: "ws_launch_hq",
+    });
+    rerender({ search: { start: "schedule" } });
+    expect(result.current.suggestionsSource).toBeNull();
+  });
+
+  it("Should offer starters only for an empty unfiltered listing of a project or All projects", async () => {
     mocks.listJobs.mockResolvedValue(page("jobs", []));
     mocks.listTriggers.mockResolvedValue(page("triggers", []));
 
