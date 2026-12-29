@@ -254,6 +254,7 @@ These payloads carry ids, digests, and redacted actor data. They never contain t
 | Event           | Sync       | Payload               | Patch               | Fires when                        |
 | --------------- | ---------- | --------------------- | ------------------- | --------------------------------- |
 | `turn.start`    | yes        | `TurnStartPayload`    | `TurnStartPatch`    | When an agent turn starts.        |
+| `turn.delivery_checked` | async only | `TurnDeliveryCheckedPayload` | `AuthoredContextObservationPatch` | After the daemon records the delivery check for a request. |
 | `turn.end`      | yes        | `TurnEndPayload`      | `TurnEndPatch`      | When an agent turn ends.          |
 | `message.start` | yes        | `MessageStartPayload` | `MessageStartPatch` | When a streamed message begins.   |
 | `message.delta` | async only | `MessageDeltaPayload` | `MessageDeltaPatch` | For streaming message deltas.     |

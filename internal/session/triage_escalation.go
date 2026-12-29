@@ -5,6 +5,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/heartbeat"
 )
@@ -75,4 +77,21 @@ func (d *TriageDispatcher) triageTurn(ctx context.Context, id, prompt string) (s
 		return result, denied, errors.New("session: triage turn did not complete successfully")
 	}
 	return result, denied, nil
+}
+
+func triageCreateOpts(target *heartbeat.CheckTarget) CreateOpts {
+	opts := CreateOpts{
+		Origin: workspaceaccess.Origin{
+			Kind: workspaceaccess.ActorDaemon, ID: target.Instance.ID, Ceiling: target.Instance.GrantCeiling,
+		},
+		InstanceID: target.Instance.ID, AgentName: target.Instance.AgentName,
+		ProfileID: target.Instance.ProfileID, Workspace: target.Instance.WorkspaceID,
+		DiscardStartFailure: true,
+		ChainOwner:          ChainOwnerCaller,
+		Type:                SessionTypeTriage, ProvenanceParentSessionID: target.Instance.MainSessionID,
+	}
+	if opts.Workspace == "" {
+		opts.Scope = workspacepkg.ScopeUser
+	}
+	return opts
 }

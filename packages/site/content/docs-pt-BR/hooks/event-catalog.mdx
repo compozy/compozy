@@ -210,6 +210,7 @@ Esses payloads contêm IDs, digests e dados do autor sem conteúdo sensível. El
 | Evento          | Síncrono      | Payload               | Patch               | Quando dispara                                            |
 | --------------- | ------------- | --------------------- | ------------------- | --------------------------------------------------------- |
 | `turn.start`    | Sim           | `TurnStartPayload`    | `TurnStartPatch`    | No início de um turno do agente.                          |
+| `turn.delivery_checked` | Só assíncrono | `TurnDeliveryCheckedPayload` | `AuthoredContextObservationPatch` | Depois que o daemon registra a verificação da entrega de uma solicitação. |
 | `turn.end`      | Sim           | `TurnEndPayload`      | `TurnEndPatch`      | No fim de um turno do agente.                             |
 | `message.start` | Sim           | `MessageStartPayload` | `MessageStartPatch` | No início da transmissão de uma mensagem.                 |
 | `message.delta` | Só assíncrono | `MessageDeltaPayload` | `MessageDeltaPatch` | A cada trecho incremental de uma mensagem em transmissão. |

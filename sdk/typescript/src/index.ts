@@ -350,6 +350,7 @@ export type {
   ExtensionToolRuntimeDescriptor,
   RiskClass,
   TurnContext,
+  TurnDeliveryCheckedPayload,
   TurnEndPatch,
   TurnEndPayload,
   TurnPatch,

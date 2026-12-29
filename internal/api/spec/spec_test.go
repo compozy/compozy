@@ -6727,6 +6727,14 @@ func addAlwaysOnAdditiveSchemas(value any) {
 					values = insertReasonCode(values, event)
 				}
 			}
+			for _, pair := range [][2]string{
+				{"turn.end", "turn.delivery_checked"},
+				{"permission.resolved", "permission.reviewed"},
+			} {
+				if index := slices.Index(values, any(pair[0])); index >= 0 {
+					values = slices.Insert(values, index, any(pair[1]))
+				}
+			}
 			node["enum"] = append(values, "agent.instance.proposal.picked")
 		}
 		if values, ok := node["enum"].([]any); ok && slices.Contains(values, any("agent_progress")) {

@@ -14,8 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type TriageReportReader interface {
@@ -484,21 +482,4 @@ Example proposal with an action:
 		", ",
 	) + ". All other writes must be proposed."
 	return guidance, nil
-}
-
-func triageCreateOpts(target *heartbeat.CheckTarget) CreateOpts {
-	opts := CreateOpts{
-		Origin: workspaceaccess.Origin{
-			Kind: workspaceaccess.ActorDaemon, ID: target.Instance.ID, Ceiling: target.Instance.GrantCeiling,
-		},
-		InstanceID: target.Instance.ID, AgentName: target.Instance.AgentName,
-		ProfileID: target.Instance.ProfileID, Workspace: target.Instance.WorkspaceID,
-		DiscardStartFailure: true,
-		ChainOwner:          ChainOwnerCaller,
-		Type:                SessionTypeTriage, ProvenanceParentSessionID: target.Instance.MainSessionID,
-	}
-	if opts.Workspace == "" {
-		opts.Scope = workspacepkg.ScopeUser
-	}
-	return opts
 }
