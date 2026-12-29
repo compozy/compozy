@@ -6,8 +6,10 @@ import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/li
 import { joinAgentCategorySegments } from "./agent-category";
 import { normalizeRuntimeSpeed, runtimeACPSelections } from "./agent-effective-runtime";
 import { agentCreateAppearance, agentCreateSlug, appearancePayload } from "./agent-create-identity";
+import { normalizeOrderedTokens, sameTokenList } from "./agent-create-tokens";
 import { validateToolPatternList, validateToolsetList } from "./agent-create-tool-patterns";
 import { GLOBAL_SCOPE } from "./agent-instance";
+import { sameAppearance } from "./agent-look-model";
 import { isAgentPermissionLevel } from "./agent-permissions";
 import type { AgentPayload, CreateAgentParams, DuplicateAgentParams } from "../types";
 import {
@@ -33,6 +35,11 @@ export type AgentCreatePermission = NonNullable<CreateAgentParams["agent"]["perm
 export type AgentCreatePermissionChoice = "" | AgentCreatePermission;
 
 export { agentCreateAppearance, agentCreateSlug, agentSlugFor } from "./agent-create-identity";
+export {
+  appendAgentCreateTokens,
+  removeAgentCreateToken,
+  splitAgentCreateTokens,
+} from "./agent-create-tokens";
 
 export type AgentCreateKind = "on_demand" | "always_on";
 
@@ -46,8 +53,10 @@ export interface AgentCreateDialogDraft {
   description: string;
   /** The Short name field: empty derives the slug from `displayName`. */
   name: string;
-  /** `null` until someone picks: the face follows the slug. */
+  /** `null` until someone picks: `agentCreateAppearance` gives the look from `lookChance`. */
   appearance: AgentAvatarAppearance | null;
+  /** From 0 up to 1. It picks the first head and body of this draft, so they stay the same. */
+  lookChance: number;
   kind: AgentCreateKind;
   /** Where an always-on agent starts: a workspace id, `@user`, or `later`. */
   place: string;
@@ -116,6 +125,7 @@ export function createDefaultAgentCreateDraft(
     description: "",
     name: "",
     appearance: null,
+    lookChance: 0,
     kind: "on_demand",
     place: activeWorkspaceId ?? GLOBAL_SCOPE,
     categoryPath: "",
@@ -140,29 +150,6 @@ export function updateAgentCreateScope(
 ): AgentCreateDialogDraft {
   if (draft.scope === scope) return draft;
   return { ...draft, scope };
-}
-
-export function appendAgentCreateTokens(current: readonly string[], rawInput: string): string[] {
-  const next = [...current];
-  const seen = new Set(next);
-  for (const token of splitAgentCreateTokens(rawInput)) {
-    if (seen.has(token)) continue;
-    seen.add(token);
-    next.push(token);
-  }
-  return next;
-}
-
-export function removeAgentCreateToken(current: readonly string[], target: string): string[] {
-  return current.filter(value => value !== target);
-}
-
-export function splitAgentCreateTokens(rawInput: string): string[] {
-  const values = rawInput.split(/[,\n]/).flatMap(value => {
-    const token = value.trim();
-    return token ? [token] : [];
-  });
-  return [...new Set(values)];
 }
 
 export function parseAgentCreateCategoryPath(
@@ -358,6 +345,7 @@ export function buildDraftFromAgentPayload(
     description: agent.description ?? "",
     name: "",
     appearance: agentAvatarAppearance(agent.appearance as AgentAppearanceInput, agent.name),
+    lookChance: 0,
     kind: agent.kind === "always_on" ? "always_on" : "on_demand",
     place: AGENT_PLACE_LATER,
     categoryPath: joinAgentCategorySegments(agent.category_path ?? []),
@@ -374,11 +362,6 @@ export function buildDraftFromAgentPayload(
     denyTools: [...(agent.deny_tools ?? [])],
     disabledSkills: [...(agent.skills?.disabled ?? [])],
   };
-}
-
-function sameTokenList(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) return false;
-  return left.every((value, index) => value === right[index]);
 }
 
 /** Whether two drafts hold the same answers in every field. */
@@ -407,7 +390,8 @@ export function buildDuplicateAgentParams(
   draft: AgentCreateDialogDraft,
   workspaceId: string | null | undefined,
   context: AgentCreateValidationContext,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  avatarColors: readonly string[] = []
 ): DuplicateAgentParams | null {
   const validation = validateAgentCreateDraft(draft, context, locale);
   if (!validation.canSubmit) return null;
@@ -447,6 +431,16 @@ export function buildDuplicateAgentParams(
   const description = draft.description.trim();
   if (displayName.length > 0) overrides.display_name = displayName;
   if (description !== (source.description ?? "")) overrides.description = description;
+  const appearance = agentCreateAppearance(draft);
+  // The copy keeps the look of its source. Another head or body, also a first body, is a change.
+  if (
+    !sameAppearance(
+      appearance,
+      agentAvatarAppearance(source.appearance as AgentAppearanceInput, source.name)
+    )
+  ) {
+    overrides.appearance = appearancePayload(appearance, avatarColors);
+  }
   if (provider !== (source.provider ?? "")) overrides.provider = provider;
   if (prompt !== (source.prompt ?? "")) overrides.prompt = prompt;
   if (model !== (source.model ?? "")) overrides.model = model || undefined;
@@ -484,16 +478,4 @@ export function buildDuplicateAgentParams(
     ...(draft.scope === "workspace" ? { workspace: normalizedWorkspaceId } : {}),
     ...(hasOverrides ? { overrides } : {}),
   };
-}
-
-function normalizeOrderedTokens(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const value of values) {
-    const trimmed = value.trim();
-    if (trimmed.length === 0 || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    normalized.push(trimmed);
-  }
-  return normalized;
 }

@@ -472,6 +472,7 @@ function DesktopShellScopedBody({
         entrySeed={model.agentCreate.entrySeed}
         hasActiveWorkspace={model.agentCreate.hasActiveWorkspace}
         isSubmitting={model.agentCreate.isSubmitting}
+        looksInUse={model.agentCreate.looksInUse}
         modelCatalogError={model.agentCreate.modelCatalogError}
         modelCatalogLoading={model.agentCreate.modelCatalogLoading}
         modelCatalogRefreshing={model.agentCreate.modelCatalogRefreshing}

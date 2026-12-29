@@ -122,6 +122,7 @@ function AgentCreateScreenHarness({
       draft={draft}
       hasActiveWorkspace={hasActiveWorkspace}
       isSubmitting={isSubmitting}
+      looksInUse={[]}
       modelCatalogError={modelCatalogError}
       modelCatalogLoading={modelCatalogLoading}
       modelCatalogRefreshing={false}

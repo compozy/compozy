@@ -113,6 +113,7 @@ vi.mock("../use-agents", () => ({
   }),
 }));
 
+import { agentCreateAppearance } from "../../lib/agent-create-draft";
 import { useAgentCreateDialog } from "../use-agent-create-dialog";
 
 const activeWorkspace = {
@@ -255,6 +256,9 @@ describe("useAgentCreateDialog", () => {
         permissions: "approve-reads",
       });
     });
+    // The look that the screen shows is the one that goes out.
+    const shown = agentCreateAppearance(result.current.draft, result.current.looksInUse);
+    expect(shown.avatar).toBe("character");
 
     act(() => {
       result.current.onSubmit();
@@ -269,13 +273,7 @@ describe("useAgentCreateDialog", () => {
           agent: {
             name: "release-captain",
             kind: "on_demand",
-            appearance: expect.objectContaining({
-              version: 1,
-              avatar: "generated",
-              seed: "release-captain",
-              generation: 1,
-              color: expect.stringMatching(/^#[0-9a-f]{6}$/i),
-            }),
+            appearance: { version: 1, ...shown },
             provider: "codex",
             prompt: "Own release readiness.",
             model: "gpt-5.4",

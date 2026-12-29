@@ -24,6 +24,7 @@ import { agentAppearanceFromPayload } from "../lib/agent-appearance";
 import { agentIdentityPatchPayload, type AgentIdentityPatch } from "../lib/agent-create-identity";
 import { isOrphanAgent } from "../lib/agent-instance-wire";
 import { GLOBAL_SCOPE, type AgentInstanceCapacity } from "../lib/agent-instance";
+import { appearanceToSave, looksInUseOf } from "../lib/agent-look-model";
 import { formatAgentOwner, isAgentReadOnly } from "../lib/agent-ownership";
 import {
   agentActivityView,
@@ -60,6 +61,7 @@ import {
   useAgentDefinitionInstances,
 } from "./use-agent-instances";
 import { useSetAgentInstanceSkillAutoApprove } from "./use-agent-instance-skill-auto-approve";
+import { useAgentIdentityCatalog } from "./use-agent-identity";
 import { useAgentRuntimeEditor } from "./use-agent-runtime-editor";
 import { useAgentSessions } from "./use-agent-sessions";
 import { useAgentWindowScope } from "./use-agent-window-scope";
@@ -147,7 +149,9 @@ function useIdentitySave(agent: AgentPayload) {
           agent: {
             ...params.agent,
             ...agentIdentityPatchPayload(
-              patch,
+              patch.appearance
+                ? { ...patch, appearance: appearanceToSave(agent, patch.appearance) }
+                : patch,
               PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
             ),
           },
@@ -215,6 +219,7 @@ export function useAgentProfile(input: {
   const recent = sessions.slice(0, WORK_SHOWN);
   const now = useRelativeTick(recent.map(session => session.updated_at).join());
   const work = recent.map(session => workItem(session, agent.label, now, locale));
+  const catalog = useAgentIdentityCatalog({ workspace, profile: destination });
   const packageOwned = isAgentReadOnly(agent);
   const readOnly = packageOwned || isOrphanAgent(agent);
   const identity: AgentHeroIdentity = {
@@ -222,6 +227,8 @@ export function useAgentProfile(input: {
     label: agent.label,
     description: agent.description ?? "",
     appearance: agentAppearanceFromPayload(agent.resolved_appearance, agent.name),
+    hasBody: agent.kind === "always_on",
+    looksInUse: looksInUseOf(catalog, agent.name),
     provider: agent.provider || null,
     alwaysOn,
     readOnly,

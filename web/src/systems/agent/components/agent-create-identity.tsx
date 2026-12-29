@@ -1,6 +1,8 @@
 import * as m from "@compozy/i18n/messages/agent";
+import * as looks from "@compozy/i18n/messages/agent_looks";
 import { useLocale } from "@compozy/i18n/react";
-import { Check } from "@compozy/ui/icons";
+import { Check, Pencil } from "@compozy/ui/icons";
+import { useState } from "react";
 
 import {
   Button,
@@ -14,21 +16,99 @@ import {
   cn,
 } from "@compozy/ui";
 
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { PROFILE_IDENTITY_SWATCHES } from "@/systems/profiles";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 
 import type { AgentCreateNameIssue } from "../hooks/use-agent-create-view-state";
-import { agentCreateAppearance, type AgentCreateDialogDraft } from "../lib/agent-create-draft";
+import {
+  agentCreateAppearance,
+  agentCreateSlug,
+  type AgentCreateDialogDraft,
+} from "../lib/agent-create-draft";
+import { withAutoAvatarColor } from "../lib/agent-create-identity";
 import {
   AGENT_INSTRUCTION_TEMPLATES,
   isStarterText,
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
-import { AgentAvatarChooser } from "./agent-avatar-chooser";
+import type { LooksInUse } from "../lib/agent-look-model";
+import { AgentAvatarChooserDialog } from "./agent-avatar-chooser";
 import { AgentFillWithAi } from "./agent-fill-with-ai";
-import { AgentMark } from "./agent-mark";
+import { LookFigure } from "./agent-look/look-figure";
 
 const INLINE_FIELD =
   "-ml-2.5 h-auto w-[calc(100%+0.625rem)] border-transparent bg-transparent px-2.5 shadow-none hover:bg-hover focus-visible:border-transparent focus-visible:bg-hover focus-visible:shadow-none";
+
+const FIGURE = { wide: 128, phone: 100 };
+const FIGURE_BOX = "size-32 max-[760px]:size-25";
+const COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
+/** The seed of the blobs until the agent has a name. */
+const UNNAMED = "new-agent";
+
+interface AgentCreateLookProps {
+  draft: AgentCreateDialogDraft;
+  looksInUse: LooksInUse;
+}
+
+/** The agent as it will be saved. */
+function AgentCreateFigure({ draft, looksInUse }: AgentCreateLookProps) {
+  const phone = useMediaQuery("(max-width: 760px)");
+  return (
+    <LookFigure
+      alwaysOn={draft.kind === "always_on"}
+      appearance={withAutoAvatarColor(agentCreateAppearance(draft, looksInUse), COLORS)}
+      name={agentCreateSlug(draft) || UNNAMED}
+      size={phone ? FIGURE.phone : FIGURE.wide}
+      still
+    />
+  );
+}
+
+/** The look of the new agent. It opens the chooser. */
+function AgentCreateLook({
+  draft,
+  looksInUse,
+  onChange,
+}: AgentCreateLookProps & {
+  onChange: (patch: Partial<AgentCreateDialogDraft>) => void;
+}) {
+  const locale = useLocale();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        aria-label={looks.agent_looks_chooser_open({}, { locale })}
+        className={cn(
+          "relative grid shrink-0 cursor-pointer place-items-center rounded-lg outline-none transition-colors hover:bg-hover focus-visible:shadow-focus-ring motion-reduce:transition-none max-[760px]:-ml-2",
+          FIGURE_BOX
+        )}
+        data-testid="agent-create-avatar"
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        <AgentCreateFigure draft={draft} looksInUse={looksInUse} />
+        <span
+          aria-hidden="true"
+          className="absolute right-1 bottom-1 grid size-7 place-items-center rounded-full bg-elevated text-muted-foreground shadow-card"
+        >
+          <Pencil className="size-3.5" />
+        </span>
+      </button>
+      {/* Inside the dialog of the new agent, so the two dialogs know each other. */}
+      <AgentAvatarChooserDialog
+        alwaysOn={draft.kind === "always_on"}
+        appearance={agentCreateAppearance(draft, looksInUse)}
+        inUse={looksInUse}
+        label={draft.displayName.trim()}
+        name={agentCreateSlug(draft) || UNNAMED}
+        onChange={appearance => onChange({ appearance })}
+        onOpenChange={setOpen}
+        open={open}
+      />
+    </>
+  );
+}
 
 function NameMessage({
   issue,
@@ -63,9 +143,9 @@ function NameMessage({
 export function AgentCreateIdentity({
   draft,
   issue,
+  looksInUse,
   onChange,
-}: {
-  draft: AgentCreateDialogDraft;
+}: AgentCreateLookProps & {
   issue: AgentCreateNameIssue;
   onChange: (patch: Partial<AgentCreateDialogDraft>) => void;
 }) {
@@ -73,13 +153,9 @@ export function AgentCreateIdentity({
 
   return (
     <div className="flex items-start gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
-      <AgentAvatarChooser
-        appearance={agentCreateAppearance(draft)}
-        name={draft.displayName}
-        onChange={appearance => onChange({ appearance })}
-      />
+      <AgentCreateLook draft={draft} looksInUse={looksInUse} onChange={onChange} />
       {/* The name message goes into the space below the fields, so nothing moves while you type. */}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 @sm/agent-create:-mb-3 @sm/agent-create:pt-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 @sm/agent-create:-mb-3 @sm/agent-create:pt-6">
         <Input
           aria-invalid={issue ? true : undefined}
           aria-label={m.agent_name({}, { locale })}
@@ -109,16 +185,11 @@ export function AgentCreateIdentity({
   );
 }
 
-export function AgentCreateIdentityRead({ draft }: { draft: AgentCreateDialogDraft }) {
+export function AgentCreateIdentityRead({ draft, looksInUse }: AgentCreateLookProps) {
   return (
     <div className="flex items-center gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
-      <div className="grid size-28 shrink-0 place-items-center">
-        <AgentMark
-          appearance={agentCreateAppearance(draft)}
-          label={draft.displayName}
-          quietIdle
-          size={92}
-        />
+      <div className={cn("grid shrink-0 place-items-center", FIGURE_BOX)}>
+        <AgentCreateFigure draft={draft} looksInUse={looksInUse} />
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <h2 className="wrap-anywhere text-ui-title-lg leading-normal font-medium text-fg">

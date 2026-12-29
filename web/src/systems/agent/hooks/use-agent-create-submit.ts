@@ -13,12 +13,14 @@ import { useCreateAgent, useDuplicateAgent } from "./use-agents";
 import { useCreateAgentInstance } from "./use-agent-instances";
 import {
   AGENT_PLACE_LATER,
+  agentCreateAppearance,
   buildCreateAgentParams,
   buildDuplicateAgentParams,
   validateAgentCreateDraft,
   type AgentCreateDialogDraft,
 } from "../lib/agent-create-draft";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
+import type { LooksInUse } from "../lib/agent-look-model";
 import type { AgentPayload } from "../types";
 
 interface AgentCreateSubmitArgs {
@@ -27,24 +29,30 @@ interface AgentCreateSubmitArgs {
   draft: AgentCreateDialogDraft;
   flow: AgentCreateFlow;
   instanceCapacity: AgentInstanceCapacity;
+  /** The other agents, so the first head is the one that the screen shows. */
+  looksInUse: LooksInUse;
   providerOptions: RuntimeProviderOption[];
   providersError: string | null;
   providersLoading: boolean;
 }
 
+const AVATAR_COLORS = PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value);
+
 /** Sends the draft: create or duplicate, then the first instance when an always-on agent can start. */
 export function useAgentCreateSubmit({
   activeWorkspaceId,
   dialogStore,
-  draft,
+  draft: storedDraft,
   flow,
   instanceCapacity,
+  looksInUse,
   providerOptions,
   providersError,
   providersLoading,
 }: AgentCreateSubmitArgs) {
   const locale = useLocale();
 
+  const draft = { ...storedDraft, appearance: agentCreateAppearance(storedDraft, looksInUse) };
   const { destination } = useProfileReadScope();
   const { mutateAsync: createAgent } = useCreateAgent();
   const { mutateAsync: duplicateAgent } = useDuplicateAgent();
@@ -97,7 +105,8 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      locale
+      locale,
+      AVATAR_COLORS
     );
     if (!params)
       return reject(m.agent_fix_the_highlighted_fields_before_duplicating_an_agent({}, { locale }));
@@ -117,7 +126,7 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value),
+      AVATAR_COLORS,
       locale
     );
     if (!params)

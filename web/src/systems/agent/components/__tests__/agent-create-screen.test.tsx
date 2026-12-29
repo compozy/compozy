@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -86,6 +86,7 @@ function makeProps(overrides: Partial<AgentCreateScreenProps> = {}): AgentCreate
     hasActiveWorkspace: true,
     workspaceName: "alpha",
     takenNames: new Set(["reviewer"]),
+    looksInUse: [],
     workspaces,
     instanceCapacity: { limit: 10, active: 2, reached: false },
     ...overrides,
@@ -424,6 +425,18 @@ describe("AgentCreateScreen", () => {
 
     renderScreen({ draft: validDraft({ scope: "global" }) });
     expect(screen.getByTestId("workspace-scope-statement")).toHaveTextContent("Creates in User");
+  });
+
+  it("Should close the look chooser and keep the new agent on the screen", async () => {
+    const user = userEvent.setup();
+    renderScreen({ draft: validDraft({ kind: "always_on" }) });
+
+    await user.click(screen.getByTestId("agent-create-avatar"));
+    expect(screen.getByRole("tab", { name: /^Body/u })).toBeInTheDocument();
+    await user.click(screen.getByTestId("agent-look-done"));
+
+    await waitFor(() => expect(screen.queryByTestId("agent-look-chooser")).not.toBeInTheDocument());
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Release Captain");
   });
 
   it("Should head a duplicate with its source", () => {
