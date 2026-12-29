@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json/v2"
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -10,6 +9,7 @@ import (
 // PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
 type PendingInteractionPayload struct {
 	Reach              *PendingReach         `json:"reach,omitempty"`
+	Input              *PendingActionInput   `json:"input,omitempty"`
 	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
 	Mode               string                `json:"mode,omitempty"`
 	Description        string                `json:"description,omitempty"`
@@ -46,47 +46,6 @@ type PendingInteractionPayload struct {
 	ToolKind string `json:"tool_kind,omitempty"`
 }
 
-// PendingReach contains the public part of a combined permission question.
-type PendingReach struct {
-	Agent  string            `json:"agent"`
-	Place  map[string]string `json:"place"`
-	Action map[string]any    `json:"action"`
-}
-
-func sanitizePendingReach(reach *PendingReach) *PendingReach {
-	if reach == nil {
-		return nil
-	}
-	clean := &PendingReach{
-		Agent:  diagnostics.RedactAndBound(reach.Agent, PendingInteractionTitleMaxBytes),
-		Place:  make(map[string]string),
-		Action: diagnostics.RedactEvidence(reach.Action),
-	}
-	for _, key := range []string{
-		"label", "computer_id", "computer_name", "workspace_id", "workspace_name",
-		"session_id", "session_title", "profile_id",
-	} {
-		if value := reach.Place[key]; value != "" {
-			clean.Place[key] = diagnostics.RedactAndBound(value, PendingInteractionTitleMaxBytes)
-		}
-	}
-	delete(clean.Action, "env")
-	delete(clean.Action, "credentials")
-	delete(clean.Action, "credential")
-	// Preserve the risk and destination when the complete input exceeds the durable budget.
-	if raw, err := json.Marshal(clean); err != nil || len(raw) > PendingInteractionPayloadMaxBytes/2 {
-		action := map[string]any{"truncated": true}
-		if risk, ok := clean.Action["risk"].(string); ok {
-			action["risk"] = diagnostics.RedactAndBound(risk, 64)
-		}
-		clean.Action = action
-	}
-	if raw, err := json.Marshal(clean); err != nil || len(raw) > PendingInteractionPayloadMaxBytes/2 {
-		return nil
-	}
-	return clean
-}
-
 func sanitizePendingChoices(choices []string, limit int) []string {
 	result := make([]string, len(choices))
 	for i, raw := range choices {
@@ -97,7 +56,6 @@ func sanitizePendingChoices(choices []string, limit int) []string {
 
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
-		Reach:              sanitizePendingReach(payload.Reach),
 		Answer:             sanitizePendingClarifyAnswer(payload.Answer),
 		Mode:               payload.Mode,
 		ChoicesOnly:        payload.ChoicesOnly,
@@ -118,6 +76,10 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 		AnswerTextTruncated: payload.AnswerTextTruncated,
 		ToolID:              diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
 		ToolKind:            diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+	}
+	result.Reach, result.Input = sanitizePendingAction(payload.Reach, payload.Input)
+	if result.Input != nil && result.Resource != strings.TrimSpace(payload.Resource) {
+		result.Input.Complete = false
 	}
 	if payload.Recommended != nil {
 		result.Recommended = new(*payload.Recommended)

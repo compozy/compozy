@@ -1,4 +1,3 @@
-import { pendingInteractionPermission } from "@compozy/client-core";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { Skeleton, Time } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +8,7 @@ import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { PermissionDock } from "@/systems/session/components/permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
+import { usePendingPermission } from "@/systems/session/hooks/use-pending-permission";
 import { useClosedQuestionnaire } from "@/systems/session/hooks/use-session-questionnaire";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session/types";
@@ -94,6 +94,22 @@ function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskCont
   );
 }
 
+/** The permission dock of the session that asked. */
+function AttentionPermission({ ask, workspaceId, countLabel, onResolved }: AskControlProps) {
+  const permission = usePendingPermission(ask, workspaceId);
+  return (
+    <PermissionDock
+      countLabel={countLabel}
+      // Digit keys stay with the focused session's own dock; the panel answers by pointer.
+      enabled={false}
+      onResolved={onResolved}
+      permission={permission}
+      sessionId={ask.session_id}
+      workspaceId={workspaceId}
+    />
+  );
+}
+
 /**
  * The native control of one request. The answer goes to the session and request that asked, and a
  * failed answer keeps the ask with its cause while the controls stay live for a retry.
@@ -111,12 +127,10 @@ export function AttentionAskControl({
   const workspaceId = session.workspace_id ?? "";
   if (ask.kind === "permission") {
     return (
-      <PermissionDock
+      <AttentionPermission
+        ask={ask}
         countLabel={countLabel}
-        enabled={false}
         onResolved={onResolved}
-        permission={pendingInteractionPermission(ask)}
-        sessionId={ask.session_id}
         workspaceId={workspaceId}
       />
     );

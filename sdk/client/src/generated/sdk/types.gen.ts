@@ -9344,6 +9344,8 @@ export type PendingInteractionPayload = {
   action?: {
     [key: string]: unknown;
   };
+  action_complete?: boolean;
+  action_hidden_fields?: Array<string>;
   agent?: string;
   choice_descriptions?: Array<string>;
   choices?: Array<string>;
@@ -9365,6 +9367,7 @@ export type PendingInteractionPayload = {
   resolution?: string;
   resolved_at?: string | null;
   resolved_by?: string;
+  resource?: string;
   session_id: string;
   status: string;
   title?: string;

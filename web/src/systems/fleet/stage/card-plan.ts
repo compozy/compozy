@@ -3,6 +3,7 @@
  * another character, a name or a mark. Of the free sides it takes one that leaves the lines free.
  * Without a free side only the mark shows, and the card opens for the pointer, the focus or a click.
  */
+import { actionRows, showsFullQuestion } from "../lib/card-interaction";
 import type { Rect } from "./camera";
 import { grown, inside, overlaps, scaled } from "./geometry";
 import type { Occupied } from "./occupied";
@@ -35,6 +36,10 @@ const CARD_REST = 54;
 const WRAPPED_CHOICES = 3;
 const CARD_ROW = 30;
 const MAX_LINES = 2;
+/** One row of the action, and the gap above it. The note of an incomplete action has two rows. */
+const ACTION_LINE = 16;
+const ACTION_GAP = 8;
+const NOTE_ROWS = 2;
 const FONT_SIZE = 13;
 /** From the character to the card. The tail fills it. */
 const RISE = 10;
@@ -73,10 +78,22 @@ function besideOf(span: Span, make: (side: CardSide, tail: number, x: number) =>
 
 const question = (seat: SceneSeat) => seat.session.question ?? "";
 
+/** An approval shows its full question. The other cards cut a long one. */
+function questionRows(seat: SceneSeat): number {
+  const width = textWidth(question(seat), FONT_SIZE);
+  const rows = Math.max(1, Math.ceil(width / (CARD_WIDTH - CARD_PADDING)));
+  return showsFullQuestion(seat.session.interaction) ? rows : Math.min(rows, MAX_LINES);
+}
+
+function actionHeight(seat: SceneSeat): number {
+  const { action, incomplete } = seat.session.interaction ?? {};
+  const rows = incomplete ? NOTE_ROWS : action ? actionRows(action) : 0;
+  return seat.online && rows > 0 ? ACTION_GAP + ACTION_LINE * rows : 0;
+}
+
 function cardHeight(seat: SceneSeat): number {
-  const long = textWidth(question(seat), FONT_SIZE) > CARD_WIDTH - CARD_PADDING;
   const wraps = seat.online && seat.session.interaction?.choices?.length === WRAPPED_CHOICES;
-  return CARD_REST + LINE * (long ? MAX_LINES : 1) + (wraps ? CARD_ROW : 0);
+  return CARD_REST + LINE * questionRows(seat) + actionHeight(seat) + (wraps ? CARD_ROW : 0);
 }
 
 /** Screen pixels that a card needs above the head of its character. */

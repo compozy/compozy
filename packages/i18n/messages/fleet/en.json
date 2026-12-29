@@ -37,6 +37,8 @@
     "fleet_action_update": "Update",
     "fleet_action_upgrade": "Upgrade",
     "fleet_answer_open_session": "Open session",
+    "fleet_answer_incomplete": "Open the session to see the full action.",
+    "fleet_answer_hidden_fields": "Hidden here: {fields}. Open the session to see the full action.",
     "fleet_answer_sending": "Sending your answer",
     "fleet_answer_failed": "Couldn't send your answer. Try again.",
     "fleet_answer_sent": "Answer sent to {session}",

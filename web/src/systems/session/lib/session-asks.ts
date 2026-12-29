@@ -1,4 +1,5 @@
 import {
+  isAllowPermissionDecision,
   isReachRequest,
   normalizePermissionDecision,
   PERMISSION_INTERACTION_KIND,
@@ -7,6 +8,7 @@ import {
   permissionDecisionOptions,
   questionSetBody,
   questionSteps,
+  type IncompletePermission,
 } from "@compozy/client-core";
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as terminalMessages from "@compozy/i18n/messages/terminal";
@@ -21,6 +23,7 @@ import type {
   SessionPendingInteraction,
 } from "../types";
 import { pendingReachTitle } from "./reach-place";
+import { sessionAskAction } from "./session-ask-action";
 
 /** The most choices that a compact surface, such as a map card, offers for one ask. */
 export const SESSION_ASK_CHOICE_LIMIT = 3;
@@ -42,6 +45,10 @@ export interface SessionAsk {
   kind: "approval" | "question";
   title: string;
   createdAt: string;
+  /** The full action of an approval. Absent when the title says it all. */
+  action?: string;
+  /** Present when the ask does not show the full action. Its choices then only reject it. */
+  incomplete?: IncompletePermission;
   /** Absent when only the session can take the answer: a form, free text or too many choices. */
   choices?: readonly SessionAskChoice[];
 }
@@ -54,9 +61,18 @@ export type SessionAskAnswer =
 /**
  * Both once-only decisions, or none. A remembered decision also covers later requests, so the
  * operator makes it in the session, next to the facts of the request. A reach question has its own
- * three answers, and none of them outlives the session.
+ * three answers, and none of them outlives the session. An incomplete action can only be rejected.
  */
 function approvalChoices(
+  ask: SessionPendingInteraction,
+  locale: Locale
+): SessionAskChoice[] | undefined {
+  const answers = onceOnlyChoices(ask, locale);
+  if (!sessionAskAction(ask).incomplete) return answers;
+  return answers?.filter(answer => !isAllowPermissionDecision(answer.id));
+}
+
+function onceOnlyChoices(
   ask: SessionPendingInteraction,
   locale: Locale
 ): SessionAskChoice[] | undefined {
@@ -78,13 +94,15 @@ function approvalChoices(
   ];
 }
 
-/** The choices of one single-choice question. The ID of a choice is its zero-based index. */
+/**
+ * The choices of one question that takes nothing else. The ID of a choice is its zero-based index.
+ * A form, or a question that also takes free text, needs the fields of its session.
+ */
 function questionChoices(ask: SessionPendingInteraction): SessionAskChoice[] | undefined {
   if (ask.tool_id === BROWSER_SIGN_IN_TOOL) return undefined;
-  const steps = questionSteps(ask);
-  const step = steps[0];
-  if (!step || steps.length > 1 || step.multiple) return undefined;
-  if ((ask.questions?.[0]?.truncated_choices ?? 0) > 0) return undefined;
+  if (ask.questions?.length) return undefined;
+  const [step] = questionSteps(ask);
+  if (!step || step.multiple || step.allowsFreeText) return undefined;
   if (step.choices.length === 0 || step.choices.length > SESSION_ASK_CHOICE_LIMIT) return undefined;
   return step.choices.map(choice => ({ id: String(choice.index), label: choice.label }));
 }
@@ -131,6 +149,7 @@ export function sessionAsks(
     const kind = askKind(ask);
     if (!kind) continue;
     const choices = sessionAskChoices(ask, locale);
+    const action = kind === "approval" ? sessionAskAction(ask) : null;
     asks.push({
       id: ask.interaction_id,
       computerId: owner,
@@ -143,6 +162,8 @@ export function sessionAsks(
         ask.tool_id ||
         "",
       createdAt: ask.created_at,
+      ...(action?.text ? { action: action.text } : {}),
+      ...(action?.incomplete ? { incomplete: action.incomplete } : {}),
       ...(choices ? { choices } : {}),
     });
   }

@@ -38,11 +38,19 @@ type SessionWaitResponse struct {
 
 // PendingInteractionPayload is the sanitized public interaction projection.
 type PendingInteractionPayload struct {
-	Agent       string            `json:"agent,omitempty"`
-	Place       map[string]string `json:"place,omitempty"`
-	Action      map[string]any    `json:"action,omitempty"`
-	Mode        string            `json:"mode,omitempty"`
-	ChoicesOnly bool              `json:"choices_only,omitempty"`
+	Agent string            `json:"agent,omitempty"`
+	Place map[string]string `json:"place,omitempty"`
+	// Action holds the public fields of the action that a permission request asks to run.
+	Action map[string]any `json:"action,omitempty"`
+	// ActionComplete is true only when Action and Resource show the full action. Otherwise a
+	// client reads the request from the transcript before it offers to allow it.
+	ActionComplete bool `json:"action_complete,omitzero"`
+	// ActionHiddenFields names the fields that Action removes or masks.
+	ActionHiddenFields []string `json:"action_hidden_fields,omitempty"`
+	// Resource names the file or the object of a permission request.
+	Resource    string `json:"resource,omitempty"`
+	Mode        string `json:"mode,omitempty"`
+	ChoicesOnly bool   `json:"choices_only,omitempty"`
 	// Multiple marks a question answered with a set of choices.
 	Multiple           bool                   `json:"multiple,omitempty"`
 	Description        string                 `json:"description,omitempty"`

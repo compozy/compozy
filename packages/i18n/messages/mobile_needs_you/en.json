@@ -57,6 +57,7 @@
     "mobile_needs_you_irreversible": "This can't be undone",
     "mobile_needs_you_unclassified": "Couldn't be classified, so it always asks.",
     "mobile_needs_you_incomplete": "The full request is not available here. Check it on your computer before you allow it.",
+    "mobile_needs_you_hidden_fields": "Hidden here: {fields}. Check the full request on your computer before you allow it.",
     "mobile_needs_you_in_folder": "In {folder}",
     "mobile_needs_you_full_command": "Show full command",
     "mobile_needs_you_full_request": "Show full request",

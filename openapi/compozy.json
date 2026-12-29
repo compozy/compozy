@@ -34126,6 +34126,15 @@
             "additionalProperties": {},
             "type": "object"
           },
+          "action_complete": {
+            "type": "boolean"
+          },
+          "action_hidden_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "agent": {
             "type": "string"
           },
@@ -34202,6 +34211,9 @@
             "type": "string"
           },
           "resolved_by": {
+            "type": "string"
+          },
+          "resource": {
             "type": "string"
           },
           "session_id": {

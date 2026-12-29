@@ -164,6 +164,10 @@ export const ExecApproval: Story = {
             cwd: "~/dev/atlas-api",
             terminalId: DEV_SERVER_TERMINAL.id,
             risk: "ordinary",
+            parameters: [
+              { name: "env.STAGE", value: "production", protected: false },
+              { name: "env.REGISTRY_TOKEN", value: null, protected: true },
+            ],
           }}
         />
       </div>
@@ -184,6 +188,7 @@ export const IrreversibleApproval: Story = {
             cwd: "~/dev/atlas-api",
             terminalId: DEV_SERVER_TERMINAL.id,
             risk: "irreversible",
+            parameters: [],
           }}
         />
       </div>

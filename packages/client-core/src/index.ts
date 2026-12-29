@@ -67,10 +67,12 @@ export {
   permissionSubject,
   primaryPermissionSubject,
   toPermissionRequest,
+  type IncompletePermission,
   type PermissionDecision,
   type PermissionPartData,
   type PermissionRequest,
 } from "./messages/permission-parts";
+export { permissionParameters, type PermissionParameter } from "./messages/permission-parameters";
 export {
   isReachRequest,
   reachQuestion,
@@ -158,6 +160,7 @@ export {
   QUESTION_INTERACTION_KIND,
   blockingQuestionPending,
   interactionBlocksAgent,
+  isPermissionOfInteraction,
   isPendingInteraction,
   pendingInteractionPermission,
   pendingInteractions,

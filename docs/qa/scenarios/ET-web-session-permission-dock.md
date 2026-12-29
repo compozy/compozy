@@ -118,6 +118,18 @@ Confirm a question without choices still accepts text. Integration QA owns this 
 
 In a 320px pane with all four decisions enabled, inspect a long subject with the keyboard. Verify that the decision row wraps without clipping or changing its order. Check the irreversible terminal warning before dismissing the request.
 
+## Complete action before an approval
+
+1. Request `compozy__terminal_exec` with `env` that has one plain value and one secret. The dock lists the
+   plain value. It names the secret variable as protected and never shows its value.
+2. Request a tool with parameters other than its command or file. The dock lists each one.
+3. Repeat from a session that an always-on agent started, and from a member of a swarm. Look at the dock of
+   the main session and at the team panel. While the details load, the dock names the hidden fields, has no
+   allow button, and keys 1, 2 and 5 do nothing. The rejection works.
+4. After the details load, the same dock lists them and offers the allow decisions.
+
+QA impact 2026-12-28: this section is new. Not walked.
+
 ## Manual decisions and tool outcomes
 
 1. Deny an edit in the dock. Check the matching tool row for a neutral `Declined` pill and `toolOutcome: declined`.

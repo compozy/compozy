@@ -5906,6 +5906,9 @@ export interface PendingInteractionPayload {
   agent?: string;
   place?: Record<string, string>;
   action?: Record<string, JSONValue>;
+  action_complete?: boolean;
+  action_hidden_fields?: string[];
+  resource?: string;
   mode?: string;
   choices_only?: boolean;
   multiple?: boolean;

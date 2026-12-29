@@ -1,6 +1,5 @@
 import {
   isReachRequest,
-  pendingInteractionPermission,
   permissionCardModel,
   reachQuestion,
   type PermissionCardModel,
@@ -53,22 +52,24 @@ export interface PermissionCardProps {
   onDecide?(decision: string): void;
 }
 
-/** The request of a card: the action, what it changes, and the place when the question has one. */
+/**
+ * The request of a card: the action, what it changes, and the place when the question has one. The
+ * pending row has them too, for the time before the transcript loads.
+ */
 function askedPermission({ item: { interaction }, permission: loaded }: NeedsYouEntry) {
   const card = permissionCardModel(interaction, loaded);
-  const isReach = isReachRequest({
-    supportedDecisions: card.choices.map(({ decision }) => decision),
-  });
-  // The pending row has the place and the action too, for the time before the transcript loads.
-  const request = loaded ?? (isReach ? pendingInteractionPermission(interaction) : null);
-  const reach = request && reachQuestion(request);
+  // An incomplete card has no approvals, so its choices do not tell the kind of the question.
+  const isReach = isReachRequest({ supportedDecisions: interaction.decisions });
+  const reach = reachQuestion(card.request);
   // Without its place, the input of a reach question is not the action.
-  const permission = isReach ? (reach?.action ?? null) : request;
+  const permission = isReach ? (reach?.action ?? null) : card.request;
   const subject = describePermission(permission);
   const tool = permissionToolName(permission, card.toolId ?? card.title);
   // The computer refuses an irreversible command before a reach question, and sends no `risk`.
+  // An incomplete card can only reject, so a `risk` that is not here makes no claim.
   const input = permission?.toolInput ?? {};
-  const risk = terminalRisk(tool, reach ? { risk: "ordinary", ...input } : input);
+  const assumed = reach || card.incomplete ? { risk: "ordinary", ...input } : input;
+  const risk = terminalRisk(tool, assumed);
   return { card, isReach, reach, permission, subject, tool, risk };
 }
 
@@ -108,8 +109,7 @@ export function PermissionCard({
   const asked = askedPermission(entry);
   const { card, isReach, permission, subject, tool, risk } = asked;
   const { title, note } = permissionWords(asked, locale);
-  // The computer removes private fields from the pending row, so only the transcript is complete.
-  const complete = entry.permission !== null && detailsShown(permission, subject, tool);
+  const complete = !card.incomplete && detailsShown(permission, subject, tool);
   return (
     <View className="gap-3">
       <Dock.Head icon={permissionIcon(tool, subject)} title={title} count={count ?? undefined} />
@@ -170,6 +170,7 @@ function Details({
 }) {
   const locale = useLocale();
   const folder = permissionFolder(permission);
+  const fields = card.incomplete?.hiddenFields.join(", ");
   return (
     <>
       {note && (
@@ -186,7 +187,9 @@ function Details({
       {subject && <Subject subject={subject} />}
       {!complete && (
         <Text variant="callout" tone="warning">
-          {m.mobile_needs_you_incomplete({}, { locale })}
+          {fields
+            ? m.mobile_needs_you_hidden_fields({ fields }, { locale })
+            : m.mobile_needs_you_incomplete({}, { locale })}
         </Text>
       )}
       {permission && risk === "unclassifiable" && (

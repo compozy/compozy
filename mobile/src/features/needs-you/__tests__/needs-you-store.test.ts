@@ -162,6 +162,27 @@ describe("NeedsYouStore", () => {
     expect(store.getSnapshot().count).toBe(2);
   });
 
+  it("Should only reject a request until its hidden fields arrive (US-018.AC-1)", async () => {
+    const approve = jest.fn(async () => ({ outcome: "applied", decision: "reject-once" }));
+    const confirm = jest.fn(pass);
+    const hidden = {
+      interaction: { ...command.interaction, action_hidden_fields: ["env"] },
+    };
+    const { store } = await loadedStore([needsYouComputer(fixtureStudio, hidden)], { approve });
+
+    await store.decide(entryAt(store, 0), "allow-once", confirm);
+    await store.decide(entryAt(store, 0), "allow-always", confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(approve).not.toHaveBeenCalled();
+
+    await store.decide(entryAt(store, 0), "reject-once", confirm);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(approve).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ decision: "reject-once" })
+    );
+  });
+
   it("Should name the device that answered first (US-018.EC-1)", async () => {
     const { store } = await loadedStore(twoRequests, {
       approve: refuse(409, "interaction_conflict"),

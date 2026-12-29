@@ -413,6 +413,7 @@ describe("SessionMapBody", () => {
                 status: "pending",
                 title: "Run the migration?",
                 decisions: ["allow-once", "reject-once"],
+                action_complete: true,
                 created_at: "2026-12-28T16:00:00Z",
               },
             ],

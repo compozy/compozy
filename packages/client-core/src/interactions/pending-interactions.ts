@@ -27,10 +27,7 @@ export function pendingInteractions<T extends Pick<PendingInteraction, "status">
   return (session.pending_interactions ?? []).filter(isPendingInteraction);
 }
 
-/**
- * The input of a reach question, from the sanitized place and action of its row. The daemon cuts an
- * action that is too long, and then the row says nothing about it.
- */
+/** The input of a reach question, from the sanitized place and action of its row. */
 function pendingReachInput({
   agent,
   place,
@@ -47,13 +44,17 @@ function pendingReachInput({
     target_session_title: place.session_title,
     target_workspace_id: place.workspace_id,
     target_workspace_name: place.workspace_name,
-    action: action?.truncated === true ? {} : action,
+    all_profiles: place.all_profiles === "true",
+    action,
   };
 }
 
 /**
  * A pending permission row as a decision surface's request. Decisions go to the session and
  * request that asked, so any surface that shows another session's ask answers it in place.
+ *
+ * The row can hide a part of the action. Only a row that the daemon marks as complete can be
+ * allowed. A row from an older computer has no mark, so it reads as incomplete.
  */
 export function pendingInteractionPermission(
   ask: Pick<
@@ -66,22 +67,37 @@ export function pendingInteractionPermission(
     | "agent"
     | "place"
     | "action"
+    | "action_complete"
+    | "action_hidden_fields"
+    | "resource"
   >
 ): PermissionRequest {
   // The title of a reach question names the place. The tool ID does not.
-  const named = isReachRequest({ supportedDecisions: ask.decisions })
-    ? ask.title || ask.tool_id
-    : ask.tool_id || ask.title;
+  const isReach = isReachRequest({ supportedDecisions: ask.decisions });
+  const named = isReach ? ask.title || ask.tool_id : ask.tool_id || ask.title;
+  const complete = ask.action_complete === true && (!isReach || Boolean(ask.place?.label));
   return {
     requestId: ask.provider_request_id,
     ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
     toolName: named || "unknown",
-    toolInput: pendingReachInput(ask),
+    toolInput: isReach ? pendingReachInput(ask) : (ask.action ?? {}),
     action: "",
-    resource: "",
+    resource: ask.resource ?? "",
     supportedDecisions: ask.decisions,
     turnId: ask.turn_id,
+    ...(complete ? {} : { incomplete: { hiddenFields: ask.action_hidden_fields ?? [] } }),
   };
+}
+
+/** The request of one pending row in the transcript of its session. A request ID can come again. */
+export function isPermissionOfInteraction(
+  request: Pick<PermissionRequest, "requestId" | "turnId">,
+  ask: Pick<PendingInteraction, "provider_request_id" | "turn_id">
+): boolean {
+  return (
+    request.requestId === ask.provider_request_id &&
+    (!request.turnId || !ask.turn_id || request.turnId === ask.turn_id)
+  );
 }
 
 /**

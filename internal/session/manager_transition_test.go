@@ -636,13 +636,91 @@ func TestPermissionInteractionPayloadShouldKeepPublicReachDetails(t *testing.T) 
 	t.Parallel()
 	payload, _ := permissionInteractionPayload(acp.AgentEvent{Raw: []byte(`{
  "tool_id":"compozy__terminal_exec","options":[{"decision":"allow-session"}],
- "tool_input":{"agent":"coder","place":"computer lab","target_computer_id":"cmp_1",
+ "tool_input":{"agent":"coder","place":"computer lab","target_computer_id":"cmp_1","all_profiles":true,
  "action":{"risk":"unclassifiable","env":{"SECRET":"private"}}}}`)})
 	item := store.SanitizePendingInteraction(store.PendingInteraction{Payload: payload})
-	reach := item.Payload.Reach
+	reach, input := item.Payload.Reach, item.Payload.Input
 	if reach == nil || reach.Agent != "coder" || reach.Place["computer_id"] != "cmp_1" ||
-		reach.Action["risk"] != "unclassifiable" || reach.Action["env"] != nil {
-		t.Fatalf("public reach details = %+v", reach)
+		reach.Place["all_profiles"] != "true" {
+		t.Fatalf("public reach place = %+v", reach)
+	}
+	if input == nil || input.Fields["risk"] != "unclassifiable" || input.Fields["env"] != nil ||
+		input.Complete || !slices.Equal(input.Hidden, []string{"env"}) {
+		t.Fatalf("public reach action = %+v, want an incomplete action that names env", input)
+	}
+}
+
+// A client offers to allow a request only from a complete copy of its action.
+func TestPermissionInteractionPayloadShouldTellIfTheActionIsComplete(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", store.PendingInteractionPayloadMaxBytes)
+	reach := func(action string) string {
+		return `{"tool_id":"compozy__terminal_exec","options":[{"decision":"allow-session"}],
+			"tool_input":{"agent":"coder","place":"computer lab","action":` + action + `}}`
+	}
+	for _, test := range []struct {
+		name     string
+		resource string
+		raw      string
+		complete bool
+		fields   map[string]any
+		hidden   []string
+	}{
+		{
+			name: "Should keep the short command of an ordinary request", raw: `{"tool_input":{"command":"make build"}}`,
+			complete: true, fields: map[string]any{"command": "make build"},
+		},
+		{
+			name: "Should keep the short command of a reach question", raw: reach(`{"command":"ls","risk":"read"}`),
+			complete: true, fields: map[string]any{"command": "ls", "risk": "read"},
+		},
+		{
+			name: "Should accept a request that has only a resource", resource: "protected.txt",
+			raw: `{"tool_call":{"title":"Modify protected file","kind":"edit"}}`, complete: true,
+		},
+		{
+			name: "Should keep an input that is not an object", raw: `{"tool_input":"rm -rf build"}`,
+			complete: true, fields: map[string]any{"input": "rm -rf build"},
+		},
+		{
+			name: "Should keep only the risk of an action that is too long",
+			raw:  reach(`{"command":"` + long + `","risk":"irreversible"}`), fields: map[string]any{"risk": "irreversible"},
+		},
+		{
+			name: "Should name a masked field", raw: `{"tool_input":{"command":"ls","api_key":"private-value"}}`,
+			fields: map[string]any{"command": "ls", "api_key": "[REDACTED]"}, hidden: []string{"api_key"},
+		},
+		{
+			name:   "Should name the credentials that it removes",
+			raw:    `{"tool_input":{"command":"ls","credentials":[{"ref":"a"}]}}`,
+			fields: map[string]any{"command": "ls"}, hidden: []string{"credentials"},
+		},
+		{name: "Should refuse a resource that it cuts", resource: long, raw: `{"tool_input":{}}`},
+		{
+			name: "Should refuse a request that changes more files than the resource names", resource: "a.txt",
+			raw: `{"tool_call":{"locations":[{"path":"a.txt"},{"path":"b.txt"}]}}`,
+		},
+		{name: "Should refuse a request that it cannot read", raw: `{"tool_input":`},
+		{name: "Should refuse a request without its event data"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			payload, _ := permissionInteractionPayload(acp.AgentEvent{Resource: test.resource, Raw: []byte(test.raw)})
+			item := store.PendingInteraction{Payload: payload}
+			// The daemon cleans the row when it writes it and again on each read.
+			for range 2 {
+				item = store.SanitizePendingInteraction(item)
+				got := item.Payload.Input
+				if got == nil {
+					got = &store.PendingActionInput{}
+				}
+				if got.Complete != test.complete || !maps.Equal(got.Fields, test.fields) ||
+					!slices.Equal(got.Hidden, test.hidden) {
+					t.Fatalf("public action = %+v, want complete %t, fields %v, hidden %v",
+						got, test.complete, test.fields, test.hidden)
+				}
+			}
+		})
 	}
 }
 

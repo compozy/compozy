@@ -63,6 +63,7 @@ const PRECEDENCE = session("session-precedence", "waiting-for-auth", [
     turn_id: "turn-1",
     title: "Run the release command",
     decisions: ["allow-once", "reject-once"],
+    action_complete: true,
     status: "pending",
     created_at: "2026-08-16T12:10:00Z",
   },

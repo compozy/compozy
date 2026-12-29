@@ -185,6 +185,7 @@ describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and c
                 provider_request_id: "req-1",
                 title: `Ask of ${computerId ?? "local"}`,
                 decisions: ["allow-once", "reject-once"],
+                action_complete: true,
                 status: "pending",
                 created_at: "2026-11-18T22:00:00Z",
               },

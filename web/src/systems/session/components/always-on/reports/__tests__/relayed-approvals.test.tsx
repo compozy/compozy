@@ -18,6 +18,7 @@ const reads = vi.hoisted(() => ({
   instances: vi.fn(async () => [] as AgentInstancePayload[]),
   pending: vi.fn(async () => [] as SessionPendingInteraction[]),
   approve: vi.fn(async () => undefined),
+  transcript: vi.fn(async (): Promise<unknown> => ({ entries: [] })),
 }));
 
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
@@ -29,6 +30,7 @@ vi.mock("../../../../adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../../../adapters/session-api")>()),
   fetchSessionPendingWithDescendants: reads.pending,
   approveSession: reads.approve,
+  fetchSessionTranscript: reads.transcript,
 }));
 
 vi.mock("../../../../hooks/use-sessions", async importOriginal => ({
@@ -55,6 +57,7 @@ function ask(overrides: Partial<SessionPendingInteraction>): SessionPendingInter
     provider_request_id: "perm-1",
     title: "make migrate",
     decisions: ["allow-once", "reject-once"],
+    action_complete: true,
     status: "pending",
     created_at: "2026-11-01T00:00:00Z",
     ...overrides,
@@ -64,6 +67,7 @@ function ask(overrides: Partial<SessionPendingInteraction>): SessionPendingInter
 describe("Relayed approvals", () => {
   beforeEach(() => {
     reads.approve.mockClear();
+    reads.transcript.mockReset().mockResolvedValue({ entries: [] });
     reads.instances.mockResolvedValue([agentInstanceFixture({ main_session_id: "sess-main" })]);
     reads.pending.mockResolvedValue([ask({})]);
   });
@@ -102,6 +106,73 @@ describe("Relayed approvals", () => {
     );
     expect(screen.getByTestId("permission-dock")).toHaveTextContent("git status");
     expect(screen.getByTestId("permission-allow-session")).toBeInTheDocument();
+  });
+
+  /** One transcript page with the request `perm-1` of `turnId`. */
+  const transcriptOf = (turnId: string, toolInput: Record<string, unknown>) => ({
+    entries: [
+      {
+        message: {
+          id: "message-1",
+          role: "assistant",
+          parts: [
+            {
+              type: "data-compozy-permission",
+              data: {
+                request_id: "perm-1",
+                turn_id: turnId,
+                title: "Bash",
+                raw: {
+                  tool_input: toolInput,
+                  options: [{ decision: "allow-once" }, { decision: "reject-once" }],
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const hidden = {
+    turn_id: "turn-2",
+    action: { command: "make deploy" },
+    action_complete: false,
+    action_hidden_fields: ["env"],
+  };
+
+  it("Should only reject, by pointer and by key, while the ask hides a field", async () => {
+    reads.pending.mockResolvedValue([ask(hidden)]);
+    // The same request ID in an earlier turn is another request.
+    reads.transcript.mockResolvedValue(transcriptOf("turn-1", { command: "ls" }));
+    render(<RelayedApprovalDock sessionId="sess-main" workspaceId="ws-1" />, { wrapper });
+
+    expect(await screen.findByTestId("permission-dock-incomplete")).toHaveTextContent("env");
+    await waitFor(() => expect(reads.transcript).toHaveBeenCalled());
+    expect(screen.queryByTestId("permission-allow-once")).toBeNull();
+    await userEvent.keyboard("1");
+    expect(reads.approve).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId("permission-reject-once"));
+    await waitFor(() => expect(reads.approve).toHaveBeenCalledOnce());
+    expect(JSON.stringify(reads.approve.mock.calls[0])).toContain("reject-once");
+  });
+
+  it("Should allow after the transcript gives the hidden part of the same request", async () => {
+    reads.pending.mockResolvedValue([ask(hidden)]);
+    reads.transcript.mockResolvedValue(
+      transcriptOf("turn-2", {
+        command: "make deploy",
+        env: { STAGE: "production", TOKEN: "[REDACTED]" },
+      })
+    );
+    render(<RelayedApprovalDock sessionId="sess-main" workspaceId="ws-1" />, { wrapper });
+
+    const parameters = await screen.findByTestId("approval-parameters");
+    expect(parameters).toHaveTextContent(/env\.STAGE\s*production/);
+    expect(parameters).toHaveTextContent(/env\.TOKEN\s*protected/);
+    expect(screen.queryByTestId("permission-dock-incomplete")).toBeNull();
+    await userEvent.click(screen.getByTestId("permission-allow-once"));
+    await waitFor(() => expect(reads.approve).toHaveBeenCalledOnce());
   });
 
   it("Should keep the ask docked and show no receipt when the answer fails", async () => {

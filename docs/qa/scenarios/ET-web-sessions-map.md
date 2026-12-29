@@ -22,6 +22,10 @@ overlaps: ET-web-sessions-board-toggle; RT-agent-reach-two-computers
 4. Select Offices, City and Islands. In each style, pan, zoom, fit and open a session with Enter.
 5. Press Escape. Check focus returns to the character. Filter the parent from view and inspect the child.
 6. Request an approval on B. Use the attention counter and select Allow once. Verify B clears the request.
+   Compare the action on the card with the action in the session. They are the same, with each parameter.
+   Repeat with an action that has `env`, and with a command longer than five lines of the card. The card
+   names the hidden field or says to open the session. It offers only **Open session** and the rejection.
+   Repeat with a form, and with a question that takes a choice or free text. The card opens the session.
 7. Answer a second request on B first. Confirm the map clears it without a duplicate answer.
 8. Disconnect B. Confirm A remains usable. Reconnect B and verify its sessions return.
 9. In List, search for a word and set the Agent, Model and Type filters. Change to Kanban and to Map. Confirm the same sessions, the search chip and the filter chips in each view. Confirm that an always-on agent without a session obeys them too. Clear the search in Map and confirm it is empty in List.

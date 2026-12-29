@@ -312,6 +312,9 @@ type PendingInteractionPayload struct {
 	Agent              string            `json:"agent,omitempty"`
 	Place              map[string]string `json:"place,omitempty"`
 	Action             map[string]any    `json:"action,omitempty"`
+	ActionComplete     bool              `json:"action_complete,omitzero"`
+	ActionHiddenFields []string          `json:"action_hidden_fields,omitempty"`
+	Resource           string            `json:"resource,omitempty"`
 	Mode               string            `json:"mode,omitempty"`
 	ChoicesOnly        bool              `json:"choices_only,omitempty"`
 	Multiple           bool              `json:"multiple,omitempty"`

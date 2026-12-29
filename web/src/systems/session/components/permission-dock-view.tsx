@@ -1,4 +1,10 @@
-import { isReachRequest, type PermissionRequest } from "@compozy/client-core";
+import {
+  isReachRequest,
+  permissionParameters,
+  type IncompletePermission,
+  type PermissionParameter,
+  type PermissionRequest,
+} from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
@@ -17,6 +23,7 @@ import {
   KindIcon,
 } from "@compozy/ui";
 
+import { ApprovalParameters } from "@/systems/terminal/components/approval-parameters";
 import { TerminalApprovalDetail } from "@/systems/terminal/components/terminal-approval-detail";
 import {
   terminalAlwaysAllowLabel,
@@ -167,6 +174,35 @@ function genericAskTitle(toolName: string, agentName: string, locale: Locale): s
   return m.transcript_cards_allow_action({ subject, action: phrase }, { locale });
 }
 
+/**
+ * The fields that the subject does not show. The subject is one command or one resource, or else
+ * the full input as text.
+ */
+function hiddenParameters(
+  { toolInput, resource }: PermissionRequest,
+  subject: string | null
+): PermissionParameter[] {
+  const command = typeof toolInput.command === "string" ? toolInput.command.trim() : "";
+  if (command) return permissionParameters(toolInput, subject === command ? ["command"] : []);
+  // Without a command and a resource, the subject is the full input.
+  if (!resource.trim()) return [];
+  return permissionParameters(toolInput).filter(({ value }) => value !== resource.trim());
+}
+
+/** Why the dock does not offer to allow the request, with the fields that the daemon hides. */
+function IncompleteNotice({ incomplete }: { incomplete: IncompletePermission }) {
+  const locale = useLocale();
+
+  const fields = incomplete.hiddenFields.join(", ");
+  return (
+    <Dock.Meta className="text-warning" data-testid="permission-dock-incomplete" role="status">
+      {fields
+        ? m.transcript_cards_action_hidden_fields({ fields }, { locale })
+        : m.transcript_cards_action_incomplete({}, { locale })}
+    </Dock.Meta>
+  );
+}
+
 function PermissionDockBody({
   permission,
   place,
@@ -199,14 +235,18 @@ function PermissionDockBody({
           {subject}
         </Dock.Pre>
       ) : null}
+      {terminalDetail ? null : (
+        <ApprovalParameters parameters={hiddenParameters(permission, subject)} />
+      )}
       {/* The protocol action rides on the dock's data-permission-action; only the resource is shown. */}
       {!terminalDetail &&
       permission.resource.trim() &&
       permission.resource.trim() !== subject?.trim() ? (
         <Dock.Meta data-testid="permission-dock-meta">
-          <code>{permission.resource}</code>
+          <code className="whitespace-pre-wrap">{permission.resource}</code>
         </Dock.Meta>
       ) : null}
+      {permission.incomplete ? <IncompleteNotice incomplete={permission.incomplete} /> : null}
     </Dock.Body>
   );
 }

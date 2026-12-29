@@ -23,6 +23,7 @@ import { sessionWaitingOn } from "@/systems/session/board";
 import { sessionListParentId } from "@/systems/session/board-drawer";
 
 import type { FleetInteraction, FleetSession, FleetSessionState } from "../contract";
+import { cardInteraction } from "./card-interaction";
 import { fleetSessionKey } from "./fleet-keys";
 import {
   agentAsksOwner,
@@ -102,9 +103,7 @@ function askOf(row: SessionPayload): PendingInteraction | null {
 function interactionOf(row: SessionPayload, locale: Locale): FleetInteraction | undefined {
   const shown = askOf(row);
   const ask = sessionAsks(row, undefined, locale).find(({ id }) => id === shown?.interaction_id);
-  if (!ask) return undefined;
-  const { id, kind, createdAt, choices } = ask;
-  return { id, kind, ...(choices ? { choices } : {}), waitingSince: createdAt };
+  return ask && cardInteraction(ask);
 }
 
 function hasAsk(row: SessionPayload): boolean {

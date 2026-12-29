@@ -335,4 +335,5 @@ export const REWIND_OPEN_PERMISSION_DETAIL: TerminalExecPermission = {
   cwd: "/Users/pedro/.compozy/worktrees/compozy/feat-session-pagination",
   terminalId: null,
   risk: "ordinary",
+  parameters: [],
 };

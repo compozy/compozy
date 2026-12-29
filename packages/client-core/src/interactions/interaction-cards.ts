@@ -3,9 +3,14 @@ import type { components } from "@compozy/client";
 import {
   ACP_PERMISSION_DECISIONS,
   permissionSubject,
+  type IncompletePermission,
   type PermissionRequest,
 } from "../messages/permission-parts";
-import type { PendingInteraction } from "./pending-interactions";
+import {
+  isPermissionOfInteraction,
+  pendingInteractionPermission,
+  type PendingInteraction,
+} from "./pending-interactions";
 
 export type ClarifyItem = components["schemas"]["ClarifyItem"];
 export type ClarificationPending = components["schemas"]["ClarificationPendingPayload"];
@@ -25,10 +30,11 @@ export interface PermissionCardModel {
   readonly toolId: string | null;
   readonly title: string;
   readonly description: string | null;
-  /**
-   * The exact command, file, or tool input (US-018.AC-1). Null when the transcript request is not
-   * loaded: the pending interaction alone does not carry it.
-   */
+  /** The request that the card shows: the one of the transcript, or else the pending row. */
+  readonly request: PermissionRequest;
+  /** Present when the card cannot show the full action. It then offers no choice that allows it. */
+  readonly incomplete: IncompletePermission | null;
+  /** The exact command, file, or tool input (US-018.AC-1). Null when nothing names the action. */
   readonly subject: string | null;
   readonly choices: readonly PermissionChoice[];
 }
@@ -47,7 +53,7 @@ export function isDestructivePermissionChoice(decision: string): boolean {
  * choices gets the four ACP decisions.
  *
  * `request` is the same ask read from the transcript (`derivePendingPermissions`). It carries the
- * tool input, so the card can show what the tool will do.
+ * complete tool input. Without it, a row that hides a part of the action offers only denials.
  */
 export function permissionCardModel(
   interaction: PendingInteraction,
@@ -57,13 +63,17 @@ export function permissionCardModel(
     interaction.decisions && interaction.decisions.length > 0
       ? interaction.decisions
       : ACP_PERMISSION_DECISIONS;
+  const loaded = request && isPermissionOfInteraction(request, interaction) ? request : null;
+  const asked = loaded ?? pendingInteractionPermission(interaction);
+  const incomplete = asked.incomplete ?? null;
   const seen = new Set<string>();
   const choices: PermissionChoice[] = [];
   for (const raw of offered) {
     const decision = raw.trim();
     if (decision === "" || seen.has(decision)) continue;
     seen.add(decision);
-    choices.push({ decision, destructive: isDestructivePermissionChoice(decision) });
+    const destructive = isDestructivePermissionChoice(decision);
+    if (destructive || !incomplete) choices.push({ decision, destructive });
   }
   return {
     requestId: interaction.provider_request_id,
@@ -72,10 +82,9 @@ export function permissionCardModel(
     toolId: interaction.tool_id?.trim() || null,
     title: interaction.title?.trim() || interaction.tool_id?.trim() || "unknown",
     description: interaction.description?.trim() || null,
-    subject:
-      request && request.requestId === interaction.provider_request_id
-        ? permissionSubject(request)
-        : null,
+    request: asked,
+    incomplete,
+    subject: permissionSubject(asked),
     choices,
   };
 }

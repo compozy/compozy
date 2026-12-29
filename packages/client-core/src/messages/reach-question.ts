@@ -1,5 +1,4 @@
-import { isRecord } from "../internal/records";
-import type { PermissionRequest } from "./permission-parts";
+import { toolInputRecord, type PermissionRequest } from "./permission-parts";
 
 /** The place outside the project of the agent: its IDs, and the names that the daemon knows. */
 export interface ReachPlace {
@@ -63,8 +62,7 @@ export function reachQuestion(request: PermissionRequest): ReachQuestion | null 
     action: {
       ...request,
       ...(toolId ? { toolId, toolName: toolId } : {}),
-      // An input that is not an object stays visible under its own name.
-      toolInput: isRecord(action) ? action : action == null ? {} : { input: action },
+      toolInput: toolInputRecord(action),
       resource: "",
     },
   };

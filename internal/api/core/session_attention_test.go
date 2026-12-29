@@ -145,7 +145,11 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 				Kind: store.PendingInteractionKindPermission, ProviderRequestID: "request-1",
 				Title: "Deploy with compozy_claim_secret123", Payload: store.PendingInteractionPayload{
 					Choices: []string{"safe", "compozy_claim_secret123"},
-					ToolID:  "compozy__terminal_exec",
+					ToolID:  "compozy__terminal_exec", Resource: "deploy.sh",
+					Input: &store.PendingActionInput{
+						Fields:   map[string]any{"command": "deploy", "env": map[string]any{"TOKEN": "private-value"}},
+						Complete: true,
+					},
 				},
 				Status:    store.PendingInteractionStatusPending,
 				CreatedAt: time.Date(2026, 8, 15, 20, 0, 0, 0, time.UTC),
@@ -168,6 +172,10 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 			payload.Interactions[0].Status != store.PendingInteractionStatusPending ||
 			payload.Interactions[0].ToolID != "compozy__terminal_exec" {
 			t.Fatalf("interactions payload = %#v, want one canonical pending row", payload)
+		}
+		if row := payload.Interactions[0]; row.Action["command"] != "deploy" || row.Resource != "deploy.sh" ||
+			row.ActionComplete || !slices.Equal(row.ActionHiddenFields, []string{"env"}) {
+			t.Fatalf("interaction action = %#v, want an incomplete action that names env", row)
 		}
 	})
 

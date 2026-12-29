@@ -653,6 +653,7 @@ describe("answers for a session on another computer", () => {
     turn_id: "turn-1",
     title: "Ship the release?",
     choices: ["Ship it", "Hold"],
+    choices_only: true,
     status: "pending",
     created_at: "2026-11-18T22:00:00Z",
   };
@@ -814,6 +815,25 @@ describe("answers for a session on another computer", () => {
     expect(answerSessionClarification).not.toHaveBeenCalled();
   });
 
+  it("Should not allow an action that its row does not show completely", async () => {
+    const hidden: SessionPendingInteraction = {
+      ...question,
+      kind: "permission",
+      title: "Run a command",
+      decisions: ["allow-once", "reject-once"],
+      action: { command: "make deploy" },
+      action_complete: false,
+      action_hidden_fields: ["env"],
+    };
+    const paths = stubDaemons({ [sessionPath]: sessionWith(hidden) });
+
+    await expect(answer("allow-once")).resolves.toMatchObject({
+      outcome: "failed",
+      reason: "needs_session",
+    });
+    expect(paths).toEqual([sessionPath]);
+  });
+
   // Invariant (EC-1): a compact surface offers only what one tap can answer. The rest opens the
   // session, so its choices are absent.
   it.each<{ name: string; ask: Partial<SessionPendingInteraction>; ids: string[] | undefined }>([
@@ -821,7 +841,12 @@ describe("answers for a session on another computer", () => {
     {
       name: "a form of one question",
       ask: { choices: [], questions: [{ question: "Ship?", choices: ["Yes", "No", "Later"] }] },
-      ids: ["0", "1", "2"],
+      ids: undefined,
+    },
+    {
+      name: "a question that takes a choice or free text",
+      ask: { choices_only: false },
+      ids: undefined,
     },
     { name: "four choices", ask: { choices: ["A", "B", "C", "D"] }, ids: undefined },
     { name: "free text", ask: { choices: [] }, ids: undefined },
@@ -843,23 +868,123 @@ describe("answers for a session on another computer", () => {
     },
     {
       name: "an approval with every decision",
-      ask: { kind: "permission", decisions: ["allow-once", "allow-always", "reject-once"] },
+      ask: {
+        kind: "permission",
+        decisions: ["allow-once", "allow-always", "reject-once"],
+        action_complete: true,
+      },
       ids: ["allow-once", "reject-once"],
     },
     {
+      name: "an approval of an older computer, which does not say that its action is complete",
+      ask: { kind: "permission", decisions: ["allow-once", "allow-always", "reject-once"] },
+      ids: ["reject-once"],
+    },
+    {
+      name: "an approval with a value that the daemon protects",
+      ask: {
+        kind: "permission",
+        decisions: ["allow-once", "reject-once"],
+        action: { url: "https://api.example.com", header: "[REDACTED]" },
+        action_complete: true,
+      },
+      ids: ["reject-once"],
+    },
+    {
+      name: "a command that nobody can undo",
+      ask: {
+        kind: "permission",
+        tool_id: "compozy__terminal_exec",
+        decisions: ["allow-once", "reject-once"],
+        action: { command: "rm", args: ["-rf", "build"], risk: "irreversible" },
+        action_complete: true,
+      },
+      ids: ["reject-once"],
+    },
+    {
       name: "an approval that only remembers",
-      ask: { kind: "permission", decisions: ["allow-always", "reject-always"] },
+      ask: {
+        kind: "permission",
+        decisions: ["allow-always", "reject-always"],
+        action_complete: true,
+      },
       ids: undefined,
     },
     {
       name: "a question about a place",
-      ask: { kind: "permission", decisions: ["allow-once", "allow-session", "reject-always"] },
+      ask: {
+        kind: "permission",
+        decisions: ["allow-once", "allow-session", "reject-always"],
+        place: { label: "session sess-9", session_id: "sess-9" },
+        action_complete: true,
+      },
       ids: ["allow-once", "allow-session", "reject-always"],
+    },
+    {
+      name: "a question about a place that the row does not name",
+      ask: {
+        kind: "permission",
+        decisions: ["allow-once", "allow-session", "reject-always"],
+        action_complete: true,
+      },
+      ids: ["reject-always"],
     },
   ])("Should offer the short choices of $name", ({ ask, ids }) => {
     const [projected] = sessionAsks({ pending_interactions: [{ ...question, ...ask }] }, STUDIO);
 
     expect(projected).toMatchObject({ id: "int-1", computerId: STUDIO, sessionId: ID });
     expect(projected?.choices?.map(choice => choice.id)).toEqual(ids);
+  });
+
+  it.each<{ name: string; ask: Partial<SessionPendingInteraction>; action: string | undefined }>([
+    {
+      name: "a command in another place",
+      ask: {
+        tool_id: "compozy__terminal_exec",
+        title: "claude wants to work in session sess-9",
+        decisions: ["allow-once", "allow-session", "reject-always"],
+        place: { label: "session sess-9", session_id: "sess-9" },
+        action: {
+          command: "git",
+          args: ["commit", "-m", "Ship it"],
+          cwd: "/work/api",
+          workspace: "ws_api",
+        },
+      },
+      action: "git commit -m 'Ship it'\ncwd: /work/api\nworkspace: ws_api",
+    },
+    {
+      name: "a tool in another place",
+      ask: {
+        tool_id: "compozy__session_stop",
+        title: "claude wants to work in session sess-9",
+        decisions: ["allow-once", "allow-session", "reject-always"],
+        place: { label: "session sess-9", session_id: "sess-9" },
+        action: { session_id: "sess-9" },
+      },
+      action: "compozy__session_stop\nsession_id: sess-9",
+    },
+    {
+      name: "a file without an input",
+      ask: { title: "Modify protected file", resource: "protected.txt" },
+      action: "protected.txt",
+    },
+    {
+      name: "a title that has the full action",
+      ask: { title: "make migrate", resource: "make migrate" },
+      action: undefined,
+    },
+  ])("Should give the full action of $name", ({ ask, action }) => {
+    const approval = {
+      ...question,
+      kind: "permission",
+      choices: undefined,
+      decisions: ["allow-once", "reject-once"],
+      action_complete: true,
+      ...ask,
+    };
+    const [projected] = sessionAsks({ pending_interactions: [approval] }, STUDIO);
+    expect(projected?.action).toBe(action);
+    expect(projected?.incomplete).toBeUndefined();
   });
 });

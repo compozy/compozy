@@ -16,6 +16,8 @@
     "transcript_cards_reject": "Rejeitar",
     "transcript_cards_reach_title": "{agent} quer trabalhar em {place}",
     "transcript_cards_reach_action": "Ação: {action}",
+    "transcript_cards_action_incomplete": "A ação completa ainda não foi carregada. Você pode permitir depois que ela carregar.",
+    "transcript_cards_action_hidden_fields": "Oculto aqui: {fields}. Você pode permitir a ação depois que os detalhes carregarem.",
     "transcript_cards_reach_all_projects": "Todos os projetos",
     "transcript_cards_reach_user_scope": "Escopo do usuário",
     "transcript_cards_reach_profile": "{profile} (perfil)",

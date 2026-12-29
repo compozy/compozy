@@ -37,6 +37,8 @@
     "fleet_action_update": "Atualizar",
     "fleet_action_upgrade": "Assinar Pro",
     "fleet_answer_open_session": "Abrir sessão",
+    "fleet_answer_incomplete": "Abra a sessão para ver a ação completa.",
+    "fleet_answer_hidden_fields": "Oculto aqui: {fields}. Abra a sessão para ver a ação completa.",
     "fleet_answer_sending": "Enviando sua resposta",
     "fleet_answer_failed": "Não foi possível enviar sua resposta. Tente de novo.",
     "fleet_answer_sent": "Resposta enviada para {session}",

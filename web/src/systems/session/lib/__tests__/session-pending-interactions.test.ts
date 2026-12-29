@@ -116,6 +116,22 @@ describe("pendingInteractionReason", () => {
     );
   });
 
+  it("Should say in each language that a reach question covers every project", () => {
+    const reach = interaction({
+      kind: "permission",
+      title: "coder wants to work in all projects",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+      agent: "coder",
+      place: { label: "all projects", all_profiles: "true" },
+    });
+    expect(pendingInteractionReason(sessionWith([reach]), "en")).toBe(
+      "coder wants to work in All projects"
+    );
+    expect(pendingInteractionReason(sessionWith([reach]), "pt-BR")).toBe(
+      "coder quer trabalhar em Todos os projetos"
+    );
+  });
+
   it("Should leave a human pending title untouched", () => {
     expect(
       pendingInteractionReason(

@@ -112,6 +112,7 @@ function ask(overrides: Partial<PendingInteraction> = {}): PendingInteraction {
     kind: "clarify",
     status: "pending",
     title: "Retry 3 times or 5 times?",
+    choices_only: true,
     created_at: isoBefore(120),
     ...overrides,
   };
@@ -285,7 +286,8 @@ describe("fleet snapshot", () => {
 
     it.each<[string, Partial<PendingInteraction>]>([
       ["more choices", { choices: ["1", "2", "3", "4"] }],
-      ["free text", {}],
+      ["free text", { choices_only: false }],
+      ["a choice or free text", { choices: ["Tests", "Docs"], choices_only: false }],
       ["more than one answer", { choices: ["Tests", "Docs"], multiple: true }],
       [
         "a form",
@@ -306,7 +308,12 @@ describe("fleet snapshot", () => {
 
     it("Should offer an approval only when all the answers of its kind exist", () => {
       const ids = (decisions?: string[]) =>
-        interactionFor({ kind: "permission", decisions })?.choices?.map(({ id }) => id);
+        interactionFor({
+          kind: "permission",
+          decisions,
+          place: { label: "project Docs", workspace_id: "ws-docs" },
+          action_complete: true,
+        })?.choices?.map(({ id }) => id);
       expect(ids(["allow-once", "allow-always", "reject-once"])).toEqual([
         "allow-once",
         "reject-once",
@@ -315,6 +322,41 @@ describe("fleet snapshot", () => {
       // A request to reach another project has three answers, and none of them is `reject-once`.
       const reach = ["allow-once", "allow-session", "reject-always"];
       expect(ids(reach)).toEqual(reach);
+    });
+
+    const approval: Partial<PendingInteraction> = {
+      kind: "permission",
+      title: "Run a command",
+      decisions: ["allow-once", "reject-once"],
+      action_complete: true,
+    };
+
+    it("Should show the action that an approval on the card allows", () => {
+      const shown = interactionFor({ ...approval, action: { command: "make deploy" } });
+      expect(shown?.action).toBe("command: make deploy");
+      expect(shown?.incomplete).toBeUndefined();
+      expect(shown?.choices?.map(({ id }) => id)).toEqual(["allow-once", "reject-once"]);
+    });
+
+    it.each<[string, Partial<PendingInteraction>, string[]]>([
+      [
+        "the computer hides a field",
+        {
+          action: { command: "make deploy" },
+          action_complete: false,
+          action_hidden_fields: ["env"],
+        },
+        ["env"],
+      ],
+      ["the computer does not say that it is complete", { action_complete: undefined }, []],
+      ["the action does not fit", { action: { command: "x".repeat(200) } }, []],
+      ["the action has too many lines", { action: { script: "a\nb\nc\nd\ne\nf" } }, []],
+      ["the question does not fit", { title: "Change the file ".repeat(6) }, []],
+    ])("Should only open or reject an approval when %s", (_name, overrides, hiddenFields) => {
+      const shown = interactionFor({ ...approval, ...overrides });
+      expect(shown?.incomplete).toEqual({ hiddenFields });
+      expect(shown?.action).toBeUndefined();
+      expect(shown?.choices?.map(({ id }) => id)).toEqual(["reject-once"]);
     });
 
     it("Should put the longest wait first, then keep the order of the computers", () => {

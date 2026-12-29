@@ -20689,6 +20689,8 @@ export interface components {
       action?: {
         [key: string]: unknown;
       };
+      action_complete?: boolean;
+      action_hidden_fields?: string[];
       agent?: string;
       choice_descriptions?: string[];
       choices?: string[];
@@ -20713,6 +20715,7 @@ export interface components {
       /** Format: date-time */
       resolved_at?: string | null;
       resolved_by?: string;
+      resource?: string;
       session_id: string;
       status: string;
       title?: string;

@@ -71,6 +71,10 @@ export interface FleetInteraction {
   kind: "approval" | "question";
   /** Up to three short choices. Absent: the card opens the session. */
   choices?: readonly FleetChoice[];
+  /** The full action that an approval allows. */
+  action?: string;
+  /** The card cannot show the full action, so it opens the session and its choices only reject. */
+  incomplete?: { readonly hiddenFields: readonly string[] };
   /** ISO time of the question. The longest wait comes first. */
   waitingSince?: string;
 }

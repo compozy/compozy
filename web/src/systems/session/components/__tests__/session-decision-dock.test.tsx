@@ -224,6 +224,33 @@ describe("SessionDecisionDock", () => {
     expect(screen.queryByTestId("permission-dock-meta")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["a terminal command", "compozy__terminal_exec", { command: "make", args: ["deploy"] }],
+    ["a command of another tool", "Bash", { command: "make deploy" }],
+  ])("Should show the environment of %s and name what is protected", (_name, title, input) => {
+    renderDock({
+      messages: [
+        permissionMessage("req-env", {
+          title,
+          resource: "make deploy",
+          raw: {
+            tool_input: {
+              ...input,
+              risk: "ordinary",
+              env: { STAGE: "production", TOKEN: "[REDACTED]" },
+            },
+          },
+        }),
+      ],
+    });
+
+    const parameters = screen.getByTestId("approval-parameters");
+    expect(parameters).toHaveTextContent(/env\.STAGE\s*production/);
+    expect(parameters).toHaveTextContent(/env\.TOKEN\s*protected/);
+    expect(parameters).not.toHaveTextContent("REDACTED");
+    expect(screen.getByTestId("permission-allow-once")).toBeInTheDocument();
+  });
+
   it("Should offer no remembered decision for the fixed irreversible set", () => {
     renderDock({
       messages: [

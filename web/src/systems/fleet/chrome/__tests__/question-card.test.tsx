@@ -157,6 +157,38 @@ describe("question card", () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("ship");
   });
 
+  it("Should show the action that its approval allows", () => {
+    const session = asking("ship");
+    const interaction = { ...session.interaction!, action: "make deploy\ncwd: /work/api" };
+    render(<Cards snapshot={fleet([MACBOOK], [{ ...session, interaction }])} />);
+    expect(screen.getByText(/make deploy\s+cwd: \/work\/api/)).toBeVisible();
+    expect(allow()).toBeEnabled();
+  });
+
+  it("Should name the hidden fields and offer only to open or to reject", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const onAnswer = vi.fn<OnAnswer>(accept);
+    const session = asking("ship", {
+      interaction: {
+        id: "q",
+        kind: "approval",
+        choices: [{ id: "reject-once", label: "Don't allow" }],
+        incomplete: { hiddenFields: ["env", "credential"] },
+      },
+    });
+    render(<Cards onAnswer={onAnswer} onOpen={onOpen} snapshot={fleet([MACBOOK], [session])} />);
+
+    expect(screen.getByText(/env, credential/)).toBeVisible();
+    const buttons = within(screen.getByRole("group")).getAllByRole("button");
+    expect(buttons.map(button => button.textContent)).toEqual(["Open session", "Don't allow"]);
+
+    await user.click(buttons[0]!);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("ship");
+    await user.click(buttons[1]!);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(session, "reject-once");
+  });
+
   it.each<Exclude<FleetComputerLink, "online">>([
     "connecting",
     "reconnecting",
