@@ -40,6 +40,8 @@ import type { AgentPayload } from "../../types";
 import { AgentMark } from "../agent-mark";
 import { checkInActionsProblem } from "../../lib/agent-check-in-authority";
 import { AuthoritySaveConfirm, CheckInAuthorityNotice } from "./check-in-authority";
+import { CheckInRoutine } from "./check-in-routine";
+import { CheckInMonthlyBudget } from "./check-in-monthly-budget";
 import { CheckInBudgetCard } from "./check-in-budget-card";
 import { CheckInBudgetMeter } from "./check-in-budget-meter";
 import { CheckInCadenceCard } from "./check-in-cadence-card";
@@ -325,6 +327,17 @@ function CheckInsMainColumn({
       )}
 
       {instance ? (
+        <CheckInRoutine
+          data={model.controls.data}
+          failed={model.controls.failed}
+          onRetry={model.controls.retry}
+          onChange={model.openRoleSettings}
+          onRelease={model.controls.release}
+          releasing={model.controls.releasing}
+          readOnly={readOnly}
+        />
+      ) : null}
+      {instance ? (
         <CheckInBudgetCard
           instance={instance}
           onResume={model.resumeBlocked ? undefined : model.resume}
@@ -334,6 +347,18 @@ function CheckInsMainColumn({
         />
       ) : null}
 
+      {instance ? (
+        <CheckInMonthlyBudget
+          key={[instance.id, instance.monthly_budget?.tokens, instance.monthly_budget?.usd].join(
+            "/"
+          )}
+          instance={instance}
+          readOnly={readOnly}
+          onSave={model.controls.save}
+          onResume={model.resumeMonthly}
+          saving={model.controls.saving}
+        />
+      ) : null}
       {instance ? (
         <CheckInReadPreviewCard
           onCheckGates={() => void model.tryCheck.tryIt()}

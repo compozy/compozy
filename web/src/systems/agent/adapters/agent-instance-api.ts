@@ -59,7 +59,7 @@ async function failure(response: Response, fallback: string) {
  * These routes aren't in the generated client yet, so the path and body types come from
  * `../types`. Same headers and base as `apiClient`.
  */
-async function request<T>(path: string, options: RequestOptions): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const { method = "GET", body, signal, fallback, computerId } = options;
   const response = await daemonFetch(new URL(computerApiPath(computerId, path), apiBaseUrl), {
     method,
@@ -149,7 +149,7 @@ export async function fetchAgentInstances(
   };
 }
 
-function instancePath(
+export function instancePath(
   { id, profile_name }: AgentInstanceRef,
   suffix = "",
   params: Record<string, string> = {}

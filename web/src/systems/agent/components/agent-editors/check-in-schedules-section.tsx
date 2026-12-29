@@ -201,11 +201,13 @@ export function CheckInSchedulesSection({
                         {readBadge.label}
                       </Pill>
                     ) : null}
-                    {job.delivery_mode === "report_always" ? (
-                      <Pill size="xs" tone="neutral">
-                        {m.agent_editors_always_brief({}, { locale })}
-                      </Pill>
-                    ) : null}
+                    <Pill size="xs" tone="neutral">
+                      {job.delivery_mode === "act"
+                        ? m.agent_editors_routine_act({}, { locale })
+                        : job.delivery_mode === "report_always"
+                          ? m.agent_editors_routine_report({}, { locale })
+                          : m.agent_editors_routine_check({}, { locale })}
+                    </Pill>
                   </div>
                   <span className="truncate text-eyebrow text-subtle">
                     {formatJobCadence(job, schedules.timeZone, locale)}
@@ -270,6 +272,45 @@ export function CheckInSchedulesSection({
         </ul>
       )}
 
+      {schedules.events.length > 0 ? (
+        <section
+          className="border-t border-line-soft pt-3"
+          aria-label={m.agent_editors_routine_events({}, { locale })}
+        >
+          <h4 className="text-small-body font-medium text-fg">
+            {m.agent_editors_routine_events({}, { locale })}
+          </h4>
+          <p className="text-small-body text-subtle">
+            {m.agent_editors_routine_event_reason({}, { locale })}
+          </p>
+          <ul className="divide-y divide-line-soft">
+            {schedules.events.map(event => (
+              <li
+                key={event.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-body text-fg"
+              >
+                {event.name}
+                <span className="text-small-body text-subtle">{event.event}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {schedules.eventError ? (
+        <Button type="button" size="sm" variant="secondary" onClick={schedules.retryEvents}>
+          {m.agent_editors_routine_retry_events({}, { locale })}
+        </Button>
+      ) : schedules.hasMoreEvents ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={schedules.loadingEvents}
+          onClick={schedules.loadMoreEvents}
+        >
+          {m.agent_editors_routine_more_events({}, { locale })}
+        </Button>
+      ) : null}
       {schedules.hasNextPage ? (
         <div className="flex justify-center pt-1">
           <Button

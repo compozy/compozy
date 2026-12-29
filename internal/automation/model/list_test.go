@@ -287,6 +287,25 @@ func TestAutomationListTarget(t *testing.T) {
 			t.Fatalf("cross-target cursor error = %v", err)
 		}
 	})
+	t.Run("Should scope the event page and cursor to the agent", func(t *testing.T) {
+		t.Parallel()
+		triggers := []Trigger{
+			listTestTrigger("first", "Alpha", JobSourceDynamic, nil),
+			listTestTrigger("second", "Beta", JobSourceDynamic, nil),
+			listTestTrigger("third", "Gamma", JobSourceDynamic, nil),
+		}
+		triggers[0].AgentName = "other"
+		query := TriggerListQuery{AgentName: "reviewer", Limit: 1}
+		page, err := BuildTriggerListPage(triggers, query)
+		if err != nil || page.Total != 2 || len(page.Triggers) != 1 || page.Triggers[0].ID != "second" || !page.HasMore {
+			t.Fatalf("trigger page=%+v err=%v", page, err)
+		}
+		query.AgentName = "other"
+		query.Cursor = page.NextCursor
+		if err := ValidateTriggerListQuery(query); !errors.Is(err, ErrListCursorInvalid) {
+			t.Fatalf("cross-agent cursor=%v", err)
+		}
+	})
 	t.Run("Should never match triggers with a task filter", func(t *testing.T) {
 		t.Parallel()
 		page, err := BuildTriggerListPage(

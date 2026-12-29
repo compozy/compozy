@@ -89,6 +89,7 @@ export const instanceHandlers: HttpHandler[] = [
       ? HttpResponse.json(activityState)
       : HttpResponse.json({ code: "not_found" }, { status: 404 })
   ),
+  http.get("*/api/agent-instances/:id/proposal-kinds", () => HttpResponse.json({ kinds: [] })),
   http.get("*/api/agent-instances/:id/reports", () =>
     HttpResponse.json({ reports: reportsState, next_cursor: "" })
   ),

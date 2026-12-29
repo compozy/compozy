@@ -7,6 +7,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import {
   automationJobsListOptions,
+  automationTriggersListOptions,
   useAutomationTimeZone,
   useCreateAutomationJob,
   useDeleteAutomationJob,
@@ -47,6 +48,17 @@ export function useAgentInstanceSchedules(
       computerId
     ),
     enabled: Boolean(instance),
+  });
+  const canReadEvents = Boolean(instance) && !isRemoteComputerId(computerId);
+  const events = useInfiniteQuery({
+    ...automationTriggersListOptions({
+      agent_name: instance?.agent_name || agentName,
+      target: "agent_instance",
+      scope,
+      profile: instanceProfile,
+      ...(instance?.workspace_id ? { workspace_id: instance.workspace_id } : {}),
+    }),
+    enabled: canReadEvents,
   });
   const createMutation = useCreateAutomationJob();
   const updateMutation = useUpdateAutomationJob();
@@ -110,6 +122,21 @@ export function useAgentInstanceSchedules(
 
   return {
     jobs,
+    events: !canReadEvents
+      ? []
+      : (events.data?.pages.flatMap(page => page.triggers) ?? []).filter(
+          event =>
+            event.target_kind === "agent_instance" &&
+            event.agent_name === expectedAgent &&
+            event.profile_name === instanceProfile &&
+            event.scope === scope &&
+            (event.workspace_id ?? "") === (instance?.workspace_id ?? "")
+        ),
+    eventError: canReadEvents && events.isError,
+    retryEvents: () => void events.refetch(),
+    hasMoreEvents: canReadEvents && events.hasNextPage,
+    loadingEvents: events.isFetchingNextPage,
+    loadMoreEvents: () => void events.fetchNextPage(),
     /** The automation zone of the computer, which a schedule without a zone inherits. */
     timeZone,
     isLoading: query.isLoading,

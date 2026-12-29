@@ -1,3 +1,4 @@
+import { fetchProposalKinds } from "../adapters/agent-check-in-controls";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -102,6 +103,16 @@ export function agentInstanceCheckInsOptions(ref: AgentInstanceRef, computerId?:
         : fetchAgentInstanceCheckIns(ref, CHECK_INS_SHOWN, signal),
     staleTime: 30_000,
     retry: false,
+  });
+}
+
+export function proposalKindsOptions(ref: AgentInstanceRef) {
+  return queryOptions({
+    queryKey: agentKeys.proposalKinds(ref.id, ref.profile_name),
+    queryFn: ({ signal }) => fetchProposalKinds(ref, signal),
+    retry: false,
+    staleTime: 0,
+    refetchInterval: 60_000,
   });
 }
 

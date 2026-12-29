@@ -125,6 +125,14 @@ export interface AgentInstancePayload {
   checks_enabled: boolean;
   /** Operator-only: approve this place's eligible skill lessons without review (3 per UTC day). */
   skill_auto_approve?: boolean;
+  monthly_budget?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["monthly_budget"];
+  global_monthly_budget?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["global_monthly_budget"];
   daily_budget?: { tokens?: number; usd?: number };
   daily_budget_usage?: {
     day: string;

@@ -31,6 +31,7 @@ import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import { primaryAgentFixture } from "../../mocks/fixtures";
 import { handlers, resetAgentMockState } from "../../mocks/handlers";
+import { routineFixture, monthlyLimitFixture } from "../../mocks/check-in-control-fixtures";
 import { agentInstanceFixture } from "../../mocks/instance-fixtures";
 import { seedAgentInstanceMock } from "../../mocks/instance-handlers";
 import { seedAgentMemoryMock } from "../../mocks/memory-handlers";
@@ -81,6 +82,9 @@ const shellHandlers = [
   ),
   compozyApiMock.get("/api/sessions", () =>
     HttpResponse.json({ sessions: [], page: { has_more: false, limit: 50, total: 0 } })
+  ),
+  compozyApiMock.get("/api/automation/triggers", () =>
+    HttpResponse.json({ triggers: [], page: { has_more: false, limit: 50, total: 0 } })
   ),
   compozyApiMock.get("/api/automation/jobs", () =>
     HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } })
@@ -1664,6 +1668,133 @@ describe("Heartbeat", () => {
     });
   });
 
+  describe("UT-030 check-in decisions", () => {
+    it("Should hide unknown savings, release a held kind and route model changes to Roles", async () => {
+      serveHeartbeat(heartbeatPayload());
+      const instance = agentInstanceFixture({
+        agent_name: agent.name,
+        last_wake_at: new Date().toISOString(),
+      });
+      seedAgentInstanceMock([instance]);
+      let released = false;
+      server.use(
+        http.get("*/api/agent-instances/:id/proposal-kinds", () =>
+          HttpResponse.json(routineFixture(released ? "released" : "unpriced"))
+        ),
+        http.post(
+          "*/api/agent-instances/:id/proposal-kinds/:kind/release",
+          ({ params, request }) => {
+            released =
+              params.id === instance.id &&
+              params.kind === "calendar" &&
+              new URL(request.url).searchParams.get("profile") === instance.profile_name;
+            return HttpResponse.json(routineFixture(released ? "released" : "unpriced"));
+          }
+        )
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+      expect(await screen.findByText(/Uses Haiku 5.5 for routine checks/)).toBeVisible();
+      expect(screen.queryByText(/cheaper than/)).toBeNull();
+      expect(screen.getByText("Picked 25% · 2 of 8 seen")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Show again" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Show again" })).toBeNull());
+      expect(released).toBe(true);
+      expect(await screen.findByText("About 90% cheaper than Opus 5.6.")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Change" }));
+      expect(navigateMock).toHaveBeenCalledWith({ to: "/settings/roles" });
+    });
+    it("Should preserve the token cap and resume only the selected agent", async () => {
+      serveHeartbeat(heartbeatPayload());
+      const instance = {
+        ...monthlyLimitFixture,
+        agent_name: agent.name,
+        last_wake_at: new Date().toISOString(),
+      };
+      seedAgentInstanceMock([instance]);
+      const writes: unknown[] = [];
+      let current = instance;
+      server.use(
+        http.patch("*/api/agent-instances/:id", async ({ request }) => {
+          writes.push(await request.json());
+          current = {
+            ...current,
+            monthly_budget: { ...monthlyLimitFixture.monthly_budget!, usd: 12.5 },
+          };
+          return HttpResponse.json({ instance: current });
+        }),
+        http.post("*/api/agent-instances/:id/resume", ({ params }) => {
+          writes.push(params.id);
+          current = {
+            ...current,
+            monthly_budget: { ...current.monthly_budget!, paused: false, resumed: true },
+          };
+          seedAgentInstanceMock([current]);
+          return HttpResponse.json({ instance: current });
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+      expect(await screen.findByText(/At least \$6\.75/)).toBeVisible();
+      const field = screen.getByLabelText("Monthly spend (USD)");
+      await user.clear(field);
+      await user.type(field, "12.5");
+      await user.click(screen.getByRole("button", { name: "Save monthly limits" }));
+      await waitFor(() =>
+        expect(writes).toEqual([{ monthly_budget: { tokens: 10000, usd: 12.5 } }])
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Resume this agent" })).toBeEnabled()
+      );
+      await user.click(screen.getByRole("button", { name: "Resume this agent" }));
+      await waitFor(() => expect(writes[1]).toBe(instance.id));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Resume this agent" })).toBeNull()
+      );
+    });
+    it("Should show the agent model after fallback and keep event sources outside schedule modes", async () => {
+      serveHeartbeat(heartbeatPayload());
+      const instance = agentInstanceFixture({
+        agent_name: agent.name,
+        last_wake_at: new Date().toISOString(),
+      });
+      seedAgentInstanceMock([instance]);
+      const trigger = {
+        id: "evt",
+        event: "ext.github.push",
+        name: "Repository changes",
+        profile_name: instance.profile_name,
+        target_kind: "agent_instance",
+        scope: "workspace",
+        workspace_id: instance.workspace_id,
+        agent_name: agent.name,
+      };
+      server.use(
+        http.get("*/api/agent-instances/:id/proposal-kinds", () =>
+          HttpResponse.json(routineFixture("fallback"))
+        ),
+        http.get("*/api/automation/triggers", () =>
+          HttpResponse.json({
+            triggers: [
+              trigger,
+              { ...trigger, id: "other", agent_name: "other", name: "Private event" },
+            ],
+            page: { has_more: false, total: 2, limit: 50 },
+          })
+        )
+      );
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+      expect(
+        await screen.findByText(/Routine checks use the agent’s own model, Opus 5.6/)
+      ).toBeVisible();
+      const events = within(await screen.findByRole("region", { name: "Event sources" }));
+      expect(events.getByText("Repository changes")).toBeVisible();
+      expect(events.getByText(/Only schedules can start work/)).toBeVisible();
+      expect(events.queryByText("Private event")).toBeNull();
+      expect(events.queryByText("Do the work")).toBeNull();
+    });
+  });
+
   describe("IT-008 schedules, active days, paired daily budget, read preview and remediation", () => {
     it("Should edit active days and active hours via ActiveDaysPicker and TimePicker with zero native time inputs [IT-008]", async () => {
       serveHeartbeat(heartbeatPayload());
@@ -2104,6 +2235,17 @@ describe("Heartbeat", () => {
       );
       const modal = await screen.findByTestId("check-in-schedule-modal");
       await user.type(within(modal).getByLabelText("Name"), "Ana reply watch");
+      const modes = within(modal).getByRole("radiogroup", { name: "Delivery mode" });
+      expect(within(modes).getByRole("radio", { name: /Do the work/ })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
+      expect(within(modes).getByRole("radio", { name: /Check quietly/ })).toBeEnabled();
+      expect(within(modes).getByRole("radio", { name: /Always send a report/ })).toBeEnabled();
+      await user.click(within(modal).getByRole("button", { name: "Save schedule" }));
+      expect(within(modal).getByText("Enter an instruction for the agent.")).toBeVisible();
+      expect(createdJobs).toHaveLength(0);
+      await user.type(within(modal).getByLabelText("Instruction"), "Check for a reply from Ana.");
       await user.click(within(modal).getByRole("button", { name: "Add read" }));
       await user.clear(within(modal).getByLabelText("Read ID"));
       await user.type(within(modal).getByLabelText("Read ID"), "ana-thread");
@@ -2113,6 +2255,8 @@ describe("Heartbeat", () => {
       await waitFor(() => expect(createdJobs).toHaveLength(1));
       expect(createdJobs[0]).toMatchObject({
         name: "Ana reply watch",
+        delivery_mode: "act",
+        prompt: "Check for a reply from Ana.",
         agent_name: agent.name,
         target_kind: "agent_instance",
         target_instance_scope: "ws-compozy",

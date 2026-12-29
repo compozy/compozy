@@ -63,6 +63,14 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
    - `Schedules & watches` lists scheduled `agent_instance` jobs with `last_read_status`
      pills (`Verified clean`, `Incomplete read`, `Tool error`) and opens the
      `SchedulePicker` + `DateTimePicker` (`expires_at`) + `required_reads` modal.
+   - Open a new schedule. Confirm that **Do the work** requires an instruction.
+     Switch to **Check quietly**, then **Always send a report**. Save and reopen each mode.
+     Confirm that existing schedules keep their mode. Find an event for this agent.
+     Confirm that the editor explains why the event cannot start autonomous work.
+   - Compare the routine model with the account catalog. Remove its price and confirm that the saving disappears.
+     Select **Change** and confirm that the Roles settings open. Remove the economy model and check the fallback.
+   - Open a paused proposal kind. Check the pick rate, select **Show again**, and reopen the editor.
+     Confirm that the hold ended only for the selected kind and agent.
    - `Preview read` runs an isolated `mode: "read_preview"` check (honoring an active
      daily budget hold, never mixing with live `Run check`), displaying `Zero writes`,
      `read_evidence`, `unsatisfied_reads`, `preview_summary`, and `preview_proposals`.
