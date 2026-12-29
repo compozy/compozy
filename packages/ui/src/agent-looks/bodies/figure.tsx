@@ -78,7 +78,7 @@ export function BodyFigure({
   pose,
   size,
   light = "on",
-  mood = light === "off" ? "asleep" : MOOD[pose],
+  mood: givenMood,
   spriteUrl,
   crown = false,
   far = false,
@@ -86,6 +86,7 @@ export function BodyFigure({
   className,
   style,
 }: BodyFigureProps) {
+  const mood = givenMood ?? (light === "off" ? "asleep" : MOOD[pose]);
   const tones = tonesOf(color ?? body.color);
   const { chin, tilt, lamp } = body.rig(pose);
   const growth = far && !FIXED_HEAD.has(body.id) ? FAR_GROWTH : 1;

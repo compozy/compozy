@@ -55,8 +55,7 @@ function Picture({ name, x, y, ...drawn }: PictureProps) {
   );
 }
 
-const isPaused = (session: SeatArtProps["session"]) =>
-  session.alwaysOn?.pausedReason !== undefined;
+const isPaused = (session: SeatArtProps["session"]) => session.alwaysOn?.pausedReason !== undefined;
 
 /** The first letter of a name, for a small sign. The stage writes the whole name. */
 const letterOf = (title: string) => [...title][0]?.toLocaleUpperCase() ?? "";

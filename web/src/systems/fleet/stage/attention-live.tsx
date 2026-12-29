@@ -11,7 +11,10 @@ export function AttentionLive({ snapshot }: { snapshot: FleetSnapshot }) {
   const locale = useLocale();
   const [source] = useState(() => new AttentionNews());
   const [news, setNews] = useState<News | null>(null);
-  useEffect(() => source.listen(setNews), [source]);
+  useEffect(() => {
+    const unsubscribe = source.listen(setNews);
+    return () => unsubscribe();
+  }, [source]);
   useEffect(() => {
     source.update(
       needsYou(snapshot).map(({ id, title, question, interaction, computerId }) => ({

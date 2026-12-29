@@ -35,7 +35,9 @@ func macModel(name string) Model {
 	}
 }
 
-var macID = regexp.MustCompile(`^(MacBookPro|MacBookAir|MacBook|Macmini|MacStudio|iMacPro|iMac|MacPro|Mac)[0-9]{1,3},[0-9]{1,3}$`)
+var macID = regexp.MustCompile(
+	`^(MacBookPro|MacBookAir|MacBook|Macmini|MacStudio|iMacPro|iMac|MacPro|Mac)[0-9]{1,3},[0-9]{1,3}$`,
+)
 
 func parseMacID(data []byte) Model {
 	match := macID.FindSubmatch(bytes.TrimSpace(data))

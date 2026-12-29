@@ -123,7 +123,12 @@ func TestDMI(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := parseDMI([]byte(tc.chassis), []byte(tc.product), []byte(tc.vendor), tc.container); got != tc.want {
+			if got := parseDMI(
+				[]byte(tc.chassis),
+				[]byte(tc.product),
+				[]byte(tc.vendor),
+				tc.container,
+			); got != tc.want {
 				t.Fatalf("parseDMI = %+v, want %+v", got, tc.want)
 			}
 		})

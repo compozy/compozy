@@ -198,11 +198,21 @@ func TestVerifyCaller(t *testing.T) {
 		f := newCallerFixture(t)
 		f.account.secret = ""
 		req := f.request(t)
-		if token, err := f.source.SignAgentCall(t.Context(), "target", req); token != "" || !errors.Is(err, ErrCallerUnavailable) {
+		if token, err := f.source.SignAgentCall(
+			t.Context(),
+			"target",
+			req,
+		); token != "" ||
+			!errors.Is(err, ErrCallerUnavailable) {
 			t.Fatalf("missing key: %v", err)
 		}
 		f.source.store = &stubRemoteStore{}
-		if token, err := f.source.SignAgentCall(t.Context(), "target", req); token != "" || !errors.Is(err, ErrCallerUnavailable) {
+		if token, err := f.source.SignAgentCall(
+			t.Context(),
+			"target",
+			req,
+		); token != "" ||
+			!errors.Is(err, ErrCallerUnavailable) {
 			t.Fatalf("missing identity: %v", err)
 		}
 	})
@@ -366,15 +376,37 @@ func TestReplyRequestOwner(t *testing.T) {
 		f := newCallerFixture(t)
 		req := f.reply(t, remoteproto.ReplyFindToolID)
 		f.account.secret = ""
-		if _, err := f.source.SignReplyRequest(t.Context(), "target", req, CallerComputer); !errors.Is(err, ErrCallerUnavailable) {
+		if _, err := f.source.SignReplyRequest(
+			t.Context(),
+			"target",
+			req,
+			CallerComputer,
+		); !errors.Is(
+			err,
+			ErrCallerUnavailable,
+		) {
 			t.Fatalf("missing key = %v", err)
 		}
 		f.source.store = &stubRemoteStore{}
 		f.account.status.InstallationLinked = false
-		if _, err := f.source.SignReplyRequest(t.Context(), "target", req, CallerComputer); !errors.Is(err, ErrCallerUnavailable) {
+		if _, err := f.source.SignReplyRequest(
+			t.Context(),
+			"target",
+			req,
+			CallerComputer,
+		); !errors.Is(
+			err,
+			ErrCallerUnavailable,
+		) {
 			t.Fatalf("missing link = %v", err)
 		}
-		if token, err := f.source.SignReplyRequest(t.Context(), "target", req, CallerDevice); token != "" || err != nil {
+		if token, err := f.source.SignReplyRequest(
+			t.Context(),
+			"target",
+			req,
+			CallerDevice,
+		); token != "" ||
+			err != nil {
 			t.Fatalf("device identity = %v", err)
 		}
 		if _, err := f.source.SignReplyRequest(t.Context(), "target", req, ""); !errors.Is(err, ErrCallerInvalid) {
@@ -459,7 +491,10 @@ func TestReplyRequestOwner(t *testing.T) {
 
 func (f *callerFixture) reply(t *testing.T, toolID string) CallerRequest {
 	t.Helper()
-	return CallerRequest{ToolID: toolID, Input: []byte(`{"nonce":"` + f.target.AgentReach().Nonce + `","watch_id":"watch"}`)}
+	return CallerRequest{
+		ToolID: toolID,
+		Input:  []byte(`{"nonce":"` + f.target.AgentReach().Nonce + `","watch_id":"watch"}`),
+	}
 }
 
 func (f *callerFixture) verifyReply(t *testing.T, req CallerRequest, want string, wantErr error) {

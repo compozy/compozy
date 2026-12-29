@@ -27,7 +27,8 @@ func detect(_ context.Context) (model Model) {
 	}()
 
 	var size, kind uint32
-	if syscall.RegQueryValueEx(key, name, nil, &kind, nil, &size) != nil || kind != syscall.REG_BINARY || size < 8 || size > 1<<20 {
+	if syscall.RegQueryValueEx(key, name, nil, &kind, nil, &size) != nil || kind != syscall.REG_BINARY || size < 8 ||
+		size > 1<<20 {
 		return Model{}
 	}
 	data := make([]byte, size)

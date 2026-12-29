@@ -41,7 +41,9 @@ func read(ctx context.Context, probe func(context.Context) Model) Model {
 	return Model{}
 }
 
-var privateValue = regexp.MustCompile(`(?i)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(serial( number)?|uuid|host ?name|user ?name|s/n)[:= ])`)
+var privateValue = regexp.MustCompile(
+	`(?i)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(serial( number)?|uuid|host ?name|user ?name|s/n)[:= ])`,
+)
 
 // Clean accepts known device kinds and at most 64 printable characters per name.
 func Clean(kind, name string) Model {

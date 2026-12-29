@@ -26,9 +26,22 @@ func TestAgentCallProof(t *testing.T) {
 	caller := []byte(`{"session_id":"session"}`)
 	input := []byte(`{"text":"a"}`)
 	digest := AgentCallDigest(tool, caller, input)
-	binding := AgentCallBinding{AccountID: "account", TargetComputerID: "target", DeviceID: "device", CallDigest: digest}
-	proof := AgentCallProof{Protocol: AgentReachProtocol, AccountID: binding.AccountID, TargetComputerID: binding.TargetComputerID,
-		SourceComputerID: "source", DeviceID: binding.DeviceID, CallDigest: digest, ID: "unique", IssuedAt: 1000}
+	binding := AgentCallBinding{
+		AccountID:        "account",
+		TargetComputerID: "target",
+		DeviceID:         "device",
+		CallDigest:       digest,
+	}
+	proof := AgentCallProof{
+		Protocol:         AgentReachProtocol,
+		AccountID:        binding.AccountID,
+		TargetComputerID: binding.TargetComputerID,
+		SourceComputerID: "source",
+		DeviceID:         binding.DeviceID,
+		CallDigest:       digest,
+		ID:               "unique",
+		IssuedAt:         1000,
+	}
 	token, err := SignAgentCall(key, proof)
 	if err != nil {
 		t.Fatal(err)
