@@ -2,6 +2,12 @@
 display_name: Merge Gate
 description: Owns the merge queue of compozy/compozy. It verifies green pull requests, resolves conflicts, merges one at a time, and runs releases.
 kind: always_on
+appearance:
+  version: 1
+  avatar: character
+  character: monsters/tusk
+  body:
+    id: outfits/knight
 name: merge-gate
 provider: agy
 model: gemini-4-neon
