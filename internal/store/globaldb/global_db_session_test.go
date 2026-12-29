@@ -33,6 +33,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
             '',
             '',
             '',
+            '', '', '', '', '', '', '',
             '',
 			'sess-scan',
 			?,
