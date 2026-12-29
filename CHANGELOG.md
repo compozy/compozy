@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.21 - 2026-12-29
+
+### Bug Fixes
+
+- Keep daemon logs current in the local observability stack (#2605)
+- Stop child sessions with their parent and clear alerts from every surface (#2608)
+- Enforce daily budgets for Global always-on instances (#2614)
+- Require repository formatting in preflight (#2619)
+- Bind stopped subagent settlement and audit cached web shards (#2624)
+- Publish project hooks before approval returns (#2628)
+- Send sign-in clicks to the prompt above a desktop page (#2629)
+- Preserve the session runtime when its save fails (#2631)
+- Keep the confirmed worktree binding after mobile recovery (#2633)
+- Keep a running turn when Escape is pressed in the composer (#2641)
+- Mark failed delegations as seen (#2635)
+- Classify canceled credential requests and log store errors (#2646)
+- Isolate CompozyOS daemon shutdown failures (#2649)
+- Keep issued account grants polling during unrelated backoff (#2650)
+- Recover session cleanup when the local store is slow (#2648)
+- Preserve hosted tools during Codex proxy replacement (#2636)
+- Release the database writer between case recovery rows (#2647)
+
+### Features
+
+- Restart a Swarm member with a fresh context (#2609)
+- Deliver specs through Swarm and preserve stopped turn outcomes (#2623)
+- Show agents on a map and let them work on any computer (#2637)
+- Make the session message forwarding limit configurable (#2651)
+
+### Performance Improvements
+
+- Reduce session catalog, transcript and panel overhead (#2606)
+- Bound concurrent agent starts and reduce ACP session overhead
+
+### Refactoring
+
+- Remove expired v0.8.21 compatibility shims
+
+### Testing
+
+- Measure the page area again in E2E-005 and cover 1 px picture bounds (#2626)
+- Take the transcript position again before each diagram scroll in E2E (#2630)
+- Measure agent input on a hidden page of the desktop app (#2627)
+- Return an empty patch from the SDK describe hook fixture
+
 ## 0.8.20 - 2026-12-27
 
 ### Bug Fixes
@@ -2505,6 +2550,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.21]: https://github.com/compozy/compozy/compare/v0.8.20...v0.8.21
 [0.8.20]: https://github.com/compozy/compozy/compare/v0.8.19...v0.8.20
 [0.8.19]: https://github.com/compozy/compozy/compare/v0.8.18...v0.8.19
 [0.8.18]: https://github.com/compozy/compozy/compare/v0.8.17...v0.8.18
