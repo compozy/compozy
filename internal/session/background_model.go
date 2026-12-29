@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -131,13 +132,17 @@ func collectBackgroundOutput(
 ) ([]byte, acp.AgentEvent, error) {
 	var output bytes.Buffer
 	var failure error
+	var providerFailed bool
+	incomplete := func() acp.AgentEvent {
+		return acp.AgentEvent{TurnID: turnID, Timestamp: time.Now().UTC()}
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, acp.AgentEvent{}, ctx.Err()
+			return nil, incomplete(), ctx.Err()
 		case event, ok := <-events:
 			if !ok {
-				return nil, acp.AgentEvent{}, errors.New("session: incomplete background response")
+				return nil, incomplete(), errors.New("session: incomplete background response")
 			}
 			switch event.Type {
 			case acp.EventTypeAgentMessage:
@@ -146,14 +151,22 @@ func collectBackgroundOutput(
 				} else if failure == nil {
 					output.WriteString(event.Text)
 				}
-			case acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeError:
+			case acp.EventTypeError:
+				providerFailed = true
+			case acp.EventTypeToolCall, acp.EventTypeToolResult:
 				failure = errors.New("session: background model failed or requested a tool")
 			case acp.EventTypeDone:
 				event.TurnID = turnID
+				if providerFailed || event.PromptStopReason == acp.PromptStopReasonCancelled {
+					return nil, event, errors.New("session: background model stopped before completion")
+				}
 				if event.PromptStopReason != acp.PromptStopReasonEndTurn {
 					failure = errors.New("session: background model stopped before completion")
 				}
-				return output.Bytes(), event, failure
+				if failure != nil {
+					return nil, event, errors.Join(backgroundmodel.ErrInvalidResponse, failure)
+				}
+				return output.Bytes(), event, nil
 			}
 		}
 	}

@@ -1290,6 +1290,10 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 							t.Fatal("unexpected extractor schema")
 						}
 						if turn.TurnID == "turn2" {
+							if string(req.Schema) == extractionSchema && followUpCalls == 5 {
+								done.PromptStopReason = acp.PromptStopReasonRefusal
+								return nil, done, backgroundmodel.ErrInvalidResponse
+							}
 							return []byte(`{}`), done, nil
 						}
 						return nil, acp.AgentEvent{}, errors.New("model unavailable: token=" + secret)
