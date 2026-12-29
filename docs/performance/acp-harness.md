@@ -28,6 +28,8 @@ The SDK changes start at [Coder 3527267](https://github.com/coder/acp-go-sdk/tre
 That revision includes the [v0.20 migration](https://github.com/coder/acp-go-sdk/blob/35272678141a7533a7dc58977ee419ceceb6af3b/MIGRATION_v0.20.md)
 and the [next migration](https://github.com/coder/acp-go-sdk/blob/35272678141a7533a7dc58977ee419ceceb6af3b/MIGRATION_v0.21.md).
 The generator uses [ACP schema 1.39.1](https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.1).
+The [fork merge](https://github.com/compozy/acp-go-sdk/commit/f7b495c6bf9fea836bd44a1cd626b83d88a51d6d) retains that upstream revision in its history.
+Go computes the replacement version from the fork's tags. Its `v0.13.6-0` prefix does not identify the schema.
 The wire protocol remains v1. Optional draft features still require negotiation.
 
 | Earlier fork commits | Disposition |
@@ -85,6 +87,15 @@ Each revision has six samples. Compare median time, bytes and allocations per op
 | `BenchmarkRuntimeACPToolFrame` | Header inspection and reduction of a tool result with two 5 MiB copies |
 | `BenchmarkConnectionFrameReader` in the SDK | Standard stream and borrowed frame reads for small and large messages |
 | Catalog, label and terminal workloads | Projection, SQLite reads and output retention under the same base and head fixtures |
+
+The [SDK reader job](https://github.com/compozy/acp-go-sdk/actions/runs/52430641455/job/162189062499) measured six samples per reader on Linux amd64.
+The borrowed case starts with a complete line in memory. The stream case reads the same line from a byte reader.
+These medians exclude transport I/O, JSON decoding and handler work.
+
+| Input | Stream | Borrowed frame | Allocations per read, stream → borrowed |
+| --- | ---: | ---: | ---: |
+| 256 bytes | 37.34 ns | 13.36 ns | 0 → 0 |
+| 4 MiB | 2.030 ms | 0.123 ms | 7 → 0 |
 
 Use the same machine, versions, account policy, tools, checkout and cache conditions for live comparisons.
 Measure idle connections, streaming turns, command-heavy work and a second wave of delegates separately.
