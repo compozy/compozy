@@ -244,12 +244,12 @@ func (c *daemonClient) hostedMCPProjection(
 func (c *daemonClient) hostedMCPStreamSnapshot(
 	ctx context.Context, bindID string,
 ) (mcppkg.HostedProjectionResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, max(minHostedMCPSnapshotTimeout, c.httpClient.Timeout))
-	defer cancel()
+	client := *c.streamHTTPClient()
+	client.Timeout = max(minHostedMCPSnapshotTimeout, c.httpClient.Timeout)
 	query := url.Values{"bind_id": {strings.TrimSpace(bindID)}, "stream_snapshot": {"true"}}
 	var response mcppkg.HostedProjectionResponse
 	if err := c.doJSONWithClient(
-		ctx, http.MethodGet, hostedMCPProjectionPath, query, nil, &response, c.streamHTTPClient(),
+		ctx, http.MethodGet, hostedMCPProjectionPath, query, nil, &response, &client,
 	); err != nil {
 		return mcppkg.HostedProjectionResponse{}, err
 	}

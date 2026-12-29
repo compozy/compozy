@@ -150,7 +150,8 @@ func (s *CheckService) recoverPreview(ctx context.Context, row CheckPreviewRecor
 }
 
 // stopInterrupted stops the triage session of an interrupted check. The daemon binds the session ID before
-// the session starts, so an interruption between them leaves an ID that has no session.
+// the session starts, so an interruption between them leaves an ID that has no session. A stop between the
+// deletion of a quiet session and its finish gives the same result: no session exists to show.
 func (s *CheckService) stopInterrupted(
 	ctx context.Context, instanceID, sessionID string,
 ) (noSession bool, err error) {

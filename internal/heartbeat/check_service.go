@@ -38,7 +38,7 @@ type TriageOutcome struct {
 	Result, Reason, Detail string
 	DeniedCalls            int64
 	Report                 *agentinstance.ReportInput
-	// NoSession reports that the bound session ID never became a session.
+	// NoSession reports that the bound session ID has no session.
 	NoSession bool
 }
 

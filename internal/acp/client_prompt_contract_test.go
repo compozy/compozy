@@ -349,67 +349,71 @@ func TestPromptCoalescesRedundantToolUpdates(t *testing.T) {
 func TestPromptPrependsSystemPromptOnce(t *testing.T) {
 	t.Parallel()
 
-	driver := New()
-	proc := startHelperProcess(t, driver, "echo_prompt", "", StartOpts{
-		SystemPrompt: "Memory context first.\nThen agent prompt.",
-	})
-	defer stopProcess(t, driver, proc)
+	t.Run("Should send the startup guidance once, on the first prompt that leaves the daemon", func(t *testing.T) {
+		t.Parallel()
 
-	if !proc.ThreadUnused() {
-		t.Fatal("a new thread was reported as used before its first prompt")
-	}
-	refused, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
-		TurnID:      "turn-refused",
-		Attachments: []PromptAttachment{{Name: "image.png", MIMEType: "image/png", Data: []byte("image")}},
-	})
-	if err != nil {
-		t.Fatalf("Prompt(refused) error = %v", err)
-	}
-	if events := collectEvents(t, refused); len(events) != 1 || events[0].Type != EventTypeError ||
-		!strings.Contains(events[0].Error, ErrPromptImagesUnsupported.Error()) {
-		t.Fatalf("refused prompt events = %#v, want one unsupported image error", events)
-	}
-	if !proc.ThreadUnused() {
-		t.Fatal("a prompt that never left the daemon marked the thread as used")
-	}
-	firstEventsCh, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
-		TurnID:  "turn-1",
-		Message: "first request",
-	})
-	if err != nil {
-		t.Fatalf("Prompt(first) error = %v", err)
-	}
-	firstEvents := collectEvents(t, firstEventsCh)
-	if len(firstEvents) == 0 {
-		t.Fatal("Prompt(first) returned no events")
-	}
-	if proc.ThreadUnused() {
-		t.Fatal("a prompted thread was reported as unused")
-	}
-	if !strings.Contains(firstEvents[0].Text, "Session instructions") {
-		t.Fatalf("first prompt text = %q, want injected system prompt prefix", firstEvents[0].Text)
-	}
-	if !strings.Contains(firstEvents[0].Text, "Memory context first.\nThen agent prompt.") {
-		t.Fatalf("first prompt text = %q, want system prompt content", firstEvents[0].Text)
-	}
-	if !strings.Contains(firstEvents[0].Text, "User request:\n\nfirst request") {
-		t.Fatalf("first prompt text = %q, want user request content", firstEvents[0].Text)
-	}
+		driver := New()
+		proc := startHelperProcess(t, driver, "echo_prompt", "", StartOpts{
+			SystemPrompt: "Memory context first.\nThen agent prompt.",
+		})
+		defer stopProcess(t, driver, proc)
 
-	secondEventsCh, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
-		TurnID:  "turn-2",
-		Message: "second request",
+		if !proc.ThreadUnused() {
+			t.Fatal("a new thread was reported as used before its first prompt")
+		}
+		refused, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
+			TurnID:      "turn-refused",
+			Attachments: []PromptAttachment{{Name: "image.png", MIMEType: "image/png", Data: []byte("image")}},
+		})
+		if err != nil {
+			t.Fatalf("Prompt(refused) error = %v", err)
+		}
+		if events := collectEvents(t, refused); len(events) != 1 || events[0].Type != EventTypeError ||
+			!strings.Contains(events[0].Error, ErrPromptImagesUnsupported.Error()) {
+			t.Fatalf("refused prompt events = %#v, want one unsupported image error", events)
+		}
+		if !proc.ThreadUnused() {
+			t.Fatal("a prompt that never left the daemon marked the thread as used")
+		}
+		firstEventsCh, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
+			TurnID:  "turn-1",
+			Message: "first request",
+		})
+		if err != nil {
+			t.Fatalf("Prompt(first) error = %v", err)
+		}
+		firstEvents := collectEvents(t, firstEventsCh)
+		if len(firstEvents) == 0 {
+			t.Fatal("Prompt(first) returned no events")
+		}
+		if proc.ThreadUnused() {
+			t.Fatal("a prompted thread was reported as unused")
+		}
+		if !strings.Contains(firstEvents[0].Text, "Session instructions") {
+			t.Fatalf("first prompt text = %q, want injected system prompt prefix", firstEvents[0].Text)
+		}
+		if !strings.Contains(firstEvents[0].Text, "Memory context first.\nThen agent prompt.") {
+			t.Fatalf("first prompt text = %q, want system prompt content", firstEvents[0].Text)
+		}
+		if !strings.Contains(firstEvents[0].Text, "User request:\n\nfirst request") {
+			t.Fatalf("first prompt text = %q, want user request content", firstEvents[0].Text)
+		}
+
+		secondEventsCh, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
+			TurnID:  "turn-2",
+			Message: "second request",
+		})
+		if err != nil {
+			t.Fatalf("Prompt(second) error = %v", err)
+		}
+		secondEvents := collectEvents(t, secondEventsCh)
+		if len(secondEvents) == 0 {
+			t.Fatal("Prompt(second) returned no events")
+		}
+		if secondEvents[0].Text != "second request" {
+			t.Fatalf("second prompt text = %q, want plain user request", secondEvents[0].Text)
+		}
 	})
-	if err != nil {
-		t.Fatalf("Prompt(second) error = %v", err)
-	}
-	secondEvents := collectEvents(t, secondEventsCh)
-	if len(secondEvents) == 0 {
-		t.Fatal("Prompt(second) returned no events")
-	}
-	if secondEvents[0].Text != "second request" {
-		t.Fatalf("second prompt text = %q, want plain user request", secondEvents[0].Text)
-	}
 }
 
 // Invariant: startup guidance rebuilt for a live runtime switch replaces the first-turn

@@ -57,7 +57,7 @@ type FinishRequest struct {
 	DeniedCalls                                              int64
 	Now, NextWakeAt, ExpiresAt                               time.Time
 	Report                                                   *agentinstance.ReportInput
-	// NoSession keeps the bound session ID out of the case history, because no such session started.
+	// NoSession keeps the bound session ID out of the case history, because it has no session.
 	NoSession bool
 }
 type SkipRequest struct {

@@ -130,6 +130,26 @@ func TestClientTimeoutDiagnostic(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should explain a hosted catalog read that exceeds the configured limit", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{
+			target:     LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Timeout: 3 * time.Minute},
+			streamClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return nil, context.DeadlineExceeded
+			})},
+		}
+		_, err := client.hostedMCPStreamSnapshot(t.Context(), "bind-1")
+		structured, ok := errors.AsType[*StructuredError](err)
+		if !ok || structured.Item.Code != contract.CodeDaemonRequestTimeout {
+			t.Fatalf("hostedMCPStreamSnapshot() error = %#v, want a request timeout", err)
+		}
+		assertErrorContains(t, err, "3m0s")
+		if client.streamClient.Timeout != 0 {
+			t.Fatal("the catalog read changed the timeout of the shared stream client")
+		}
+	})
 }
 
 func assertDaemonUnavailableDiagnostic(t *testing.T, err error, socketPath string) {
