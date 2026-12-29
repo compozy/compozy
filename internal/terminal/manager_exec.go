@@ -288,11 +288,7 @@ func (m *Service) startExec(
 			m.journal.ReleaseCommandID(JournalWorkspaceID(request.WS, request.Actor.ProfileID), commandID)
 		}
 	}()
-	nonce, err := newMarkerNonce(m.entropy)
-	if err != nil {
-		return nil, err
-	}
-	spec, mode, err := execProcessSpec(request, argv, nonce)
+	spec, mode, err := m.execProcessSpec(request, argv)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +328,7 @@ func (m *Service) startExec(
 	}
 	info := m.execInfo(id, mode, request, argv)
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
-	item := newSession(ctx, m, proc, info, request.Actor, settings, nonce, profileName, 80, 24, true)
+	item := newSession(ctx, m, proc, info, request.Actor, settings, spec.MarkerNonce, profileName, 80, 24, true)
 	if delivery != nil {
 		item.secrets.Store(delivery.filter)
 	}
@@ -372,7 +368,11 @@ func (r *execRun) finishCaptureRead() {
 	}
 }
 
-func execProcessSpec(request ExecRequest, argv []string, nonce string) (ProcSpec, Mode, error) {
+func (m *Service) execProcessSpec(request ExecRequest, argv []string) (ProcSpec, Mode, error) {
+	nonce, err := newMarkerNonce(m.entropy)
+	if err != nil {
+		return ProcSpec{}, "", err
+	}
 	mode, ptyMode, err := execModes(request.Visible, request.Capabilities)
 	if err != nil {
 		return ProcSpec{}, "", err

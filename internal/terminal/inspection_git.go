@@ -12,6 +12,8 @@ import (
 	"golang.org/x/sys/execabs"
 )
 
+const userProfileEnv = "USERPROFILE"
+
 // Ask Git to resolve includes, linked worktrees and subsection names without returning values.
 func inspectionGitConfig(path, cwd string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -20,7 +22,7 @@ func inspectionGitConfig(path, cwd string) bool {
 	cmd := execabs.CommandContext(ctx, path, "--no-pager", "config", "--includes", "--name-only", "--null", "--list")
 	cmd.Dir = cwd
 	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0"}
-	for _, key := range []string{"SystemRoot", homeEnv, "USERPROFILE"} {
+	for _, key := range []string{"SystemRoot", homeEnv, userProfileEnv} {
 		if value := os.Getenv(key); value != "" {
 			cmd.Env = append(cmd.Env, key+"="+value)
 		}
@@ -87,7 +89,7 @@ func ApplyInspectionEnvironment(spec *ProcSpec) {
 		}
 	}
 	spec.Env["PATH"] = os.Getenv("PATH")
-	for _, name := range []string{homeEnv, "USERPROFILE", "XDG_CONFIG_HOME"} {
+	for _, name := range []string{homeEnv, userProfileEnv, "XDG_CONFIG_HOME"} {
 		if value := os.Getenv(name); value != "" {
 			spec.Env[name] = value
 		}
@@ -123,7 +125,7 @@ func inspectionOverride(name string) bool {
 	case "PATH",
 		homeEnv,
 		"XDG_CONFIG_HOME",
-		"USERPROFILE",
+		userProfileEnv,
 		"PAGER",
 		"GH_PAGER",
 		"GH_CONFIG_DIR",
