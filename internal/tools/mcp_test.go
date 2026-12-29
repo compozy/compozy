@@ -163,7 +163,8 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 			t.Fatal("the cached description did not redact the first fixture")
 		}
 		for range 10 {
-			if provider.SecretRevision() != revision || !sameDescriptorSlice(catalog.currentDescriptors(), initial.descriptors) {
+			if provider.SecretRevision() != revision ||
+				!sameDescriptorSlice(catalog.currentDescriptors(), initial.descriptors) {
 				t.Fatal("an unchanged secret registration rebuilt the descriptor view")
 			}
 		}
@@ -181,7 +182,8 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 			t.Fatal("the replacement registration did not update redaction")
 		}
 		secondRelease()
-		if provider.SecretRevision() != ([sha256.Size]byte{}) || !sameDescriptorSlice(catalog.currentDescriptors(), catalog.descriptors) {
+		if provider.SecretRevision() != ([sha256.Size]byte{}) ||
+			!sameDescriptorSlice(catalog.currentDescriptors(), catalog.descriptors) {
 			t.Fatal("releasing the fixture secrets did not restore the original view")
 		}
 	})

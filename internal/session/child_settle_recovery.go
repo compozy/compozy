@@ -64,7 +64,10 @@ func (m *Manager) recoveryChildWake(
 		parents[id] = parent
 	}
 	_, enrolled := parent.registrations[childWatchEventID(info.ID)]
-	return childWakeEnrollment{eligible: enrolled && childWakeParentMatches(parent.info, info), covered: parent.covered}, parent.err
+	return childWakeEnrollment{
+		eligible: enrolled && childWakeParentMatches(parent.info, info),
+		covered:  parent.covered,
+	}, parent.err
 }
 
 func (m *Manager) retryChildSettleWakes(ctx context.Context) {

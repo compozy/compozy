@@ -144,7 +144,10 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 }
 
 func resumeBootSessionsAndEnableWakes(
-	ctx context.Context, state *bootState, blocked *session.CheckpointResumeFilter, childWakeRecovery chan<- func(context.Context),
+	ctx context.Context,
+	state *bootState,
+	blocked *session.CheckpointResumeFilter,
+	childWakeRecovery chan<- func(context.Context),
 ) error {
 	watermarks := state.sessionWatermarks
 	state.sessionWatermarks = nil

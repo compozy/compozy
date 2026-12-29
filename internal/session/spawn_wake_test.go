@@ -796,10 +796,12 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 		h.manager.sessionCatalog = status
 		defer func() { h.manager.sessionCatalog = catalog }()
 		var authorityReads atomic.Int64
-		h.manager.SetMCPAuthorityResolver(lineageAuthorityFunc(func(context.Context, string) (store.SessionPermissionPolicy, error) {
-			authorityReads.Add(1)
-			return store.SessionPermissionPolicy{}, nil
-		}))
+		h.manager.SetMCPAuthorityResolver(
+			lineageAuthorityFunc(func(context.Context, string) (store.SessionPermissionPolicy, error) {
+				authorityReads.Add(1)
+				return store.SessionPermissionPolicy{}, nil
+			}),
+		)
 		defer h.manager.SetMCPAuthorityResolver(nil)
 		var logs bytes.Buffer
 		logger := h.manager.logger
@@ -809,9 +811,14 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 		recorder.unavailable.Store(true)
 		h.manager.recoverAndRetryChildSettleWakes(t.Context(), infos)
 		if recorder.reads.Load() != 1 || status.reads.Load() != 1 {
-			t.Fatalf("parent reads with an error = %d event, %d status, want one each", recorder.reads.Load(), status.reads.Load())
+			t.Fatalf(
+				"parent reads with an error = %d event, %d status, want one each",
+				recorder.reads.Load(),
+				status.reads.Load(),
+			)
 		}
-		if _, wakes := notifier.calls(); len(wakes) != before || !strings.Contains(logs.String(), "enrollment unavailable") {
+		if _, wakes := notifier.calls(); len(wakes) != before ||
+			!strings.Contains(logs.String(), "enrollment unavailable") {
 			t.Fatal("failed enrollment was delivered or did not log its cause")
 		}
 		// Missing historical fixtures are not retained in the pending set after the failed pass.
