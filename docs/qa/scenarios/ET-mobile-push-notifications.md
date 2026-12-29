@@ -141,17 +141,15 @@ starts the app in the background opens no connection. Not walked. They need a ne
 11. Request a password in the same session. Restart the daemon while the request is pending.
 12. Check that a turn completion alert does not replace the password alert. Tap the alert and check the request.
 
-### Password alerts with the v0.8.19 relay
+### Relay refusals and temporary failures
 
-1. Confirm a linked phone for password approvals. Use a test relay on v0.8.19.
-2. Request a test password. Delay the relay response to the first POST.
-3. Remove the approval key. Keep the phone linked. Release the response.
-4. Check that the daemon sends no second POST to that phone.
-5. Confirm the phone again. Repeat the request. Delay the response until the request expires.
-6. Check that the relay receives no retry.
-7. Repeat with an open request and an active key. Check for one retry with the same event ID.
-8. Check that only the retry omits `expires_at`. The phone must alert once.
-9. Deny the request. Check that the phone removes the alert without a sound.
+1. Confirm a linked phone for password approvals. Configure a test relay to return HTTP 400 with `invalid_request`.
+2. Request a test password. Confirm that the relay receives one POST with `expires_at`.
+3. Check that the daemon reports `invalid_request` and sends no second POST for this alert.
+4. Repeat with a new request. Return HTTP 503 once, then accept the next POST.
+5. Check that the retry preserves the event ID and `expires_at`. The phone must alert once.
+6. Repeat step 4. Remove the approval key before the retry. Keep the phone linked.
+7. Check that the daemon sends no second POST to that phone.
 
 ### Password reminder after a long outage
 

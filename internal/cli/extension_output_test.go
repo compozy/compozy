@@ -1088,6 +1088,17 @@ func TestExtensionDevLanguage(t *testing.T) {
 }
 
 func TestExtensionManifestLanguage(t *testing.T) {
+	t.Run("Should translate hook registration guidance and preserve the event name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		invalid := &extensionpkg.ManifestValidationError{
+			Field: "hook_events", Value: "input.pre_submit", Message: "Register a one-shot SDK hook handler.",
+		}
+		got, ok := renderHumanExecutionError(invalid)
+		if !ok || !strings.Contains(got, invalid.Value) ||
+			!strings.Contains(got, "Registre um handler de execução única") {
+			t.Fatalf("localized hook refusal = %q", got)
+		}
+	})
 	t.Run("Should preserve quoted values and field names in typed and reported manifest failures", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		invalid := &extensionpkg.ManifestValidationError{

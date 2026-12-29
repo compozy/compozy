@@ -3356,10 +3356,6 @@ export type ContractWindowManagerPreview = {
   changed: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
-  /**
-   * @deprecated
-   */
-  deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   snapshot: ContractWindowManagerSnapshot;
 };
@@ -3368,10 +3364,6 @@ export type ContractWindowManagerResult = {
   applied: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
-  /**
-   * @deprecated
-   */
-  deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   rebased_from?: number;
   snapshot: ContractWindowManagerSnapshot;
@@ -3900,14 +3892,6 @@ export type DeleteSideFamilyResponse = {
   deleted_predecessor_ids: Array<string>;
   deleted_session_id: string;
   deleted_subagent_ids: Array<string>;
-};
-
-export type Deprecation = {
-  code: string;
-  message: string;
-  removal_release: string;
-  replacement?: string;
-  surface: string;
 };
 
 export type DesktopProcessSample = {

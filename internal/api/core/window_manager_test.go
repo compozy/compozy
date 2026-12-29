@@ -279,13 +279,12 @@ func TestWindowManagerHandlers(t *testing.T) {
 		requireWindowManagerStatus(t, committed, http.StatusOK)
 		var result contract.WindowManagerResult
 		decodeWindowManagerTestBody(t, committed, &result)
-		if proposal.Deprecations == nil || result.Deprecations == nil ||
-			len(proposal.Deprecations) != 0 || len(result.Deprecations) != 0 {
-			t.Fatalf(
-				"expected empty deprecation arrays, got preview %#v and result %#v",
-				proposal.Deprecations,
-				result.Deprecations,
-			)
+		for _, response := range []*httptest.ResponseRecorder{preview, committed} {
+			var fields map[string]json.RawMessage
+			decodeWindowManagerTestBody(t, response, &fields)
+			if _, exists := fields["deprecations"]; exists {
+				t.Fatalf("retired field in command response: %s", response.Body.String())
+			}
 		}
 		if !result.Applied || result.Snapshot.Revision != 1 || len(result.Snapshot.Desktops) != 2 {
 			t.Fatalf("command result = %+v", result)

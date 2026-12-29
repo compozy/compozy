@@ -83,7 +83,7 @@ TypeScript uses `new Extension({...})`, `extension.tool<TInput>(name, options, h
 persistent extension protocol has no hook-execution method.
 Register `extension.hook(event, options, handler)` in TypeScript or `extension.Hook(event, options, handler)` in Go.
 The SDK declares the event and handles `--hook <event>` before startup. Return a patch for the single input object.
-Migrate bare `supported_hook_events` declarations to handlers before 0.8.21.
+The build rejects each `supported_hook_events` entry without a registered handler.
 
 Registering a tool adds `tool.provider` to `capabilities.provides` automatically; do not declare it.
 The handler name plus the extension name produce the tool ID `ext__<extension>__<tool>`: each segment
@@ -123,7 +123,9 @@ The default Host API limit is 10 calls per second with a burst of 20.
 `view/patch` permits 60 per second with a burst of 120 per profile and workspace.
 Use `sdk.RetryAfter(err)` for `-32002` and `429`. Retry only safe operations.
 View handlers have three seconds. Publish slow results later.
-For `sessions/events`, set `limit: 200` and `forward: true`. Continue from the last sequence with `offset`.
+By default, `sessions/events` returns the latest 200 matching events in sequence order.
+For the full history, start with `forward: true`, `limit: 200` and `offset: 0`.
+Set `offset` to the last sequence on each page.
 Each JSON-RPC frame must fit in 10 MiB. An oversized result fails only its own call.
 Use `sdk.NewToolFailure` for public domain errors. Keep private details out of messages.
 The Go SDK accepts `webhook_secret_value` only for trigger creation and updates.

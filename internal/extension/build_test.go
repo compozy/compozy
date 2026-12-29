@@ -738,13 +738,25 @@ min_compozy_version = "9.9.9"
 func TestManifestFromDescribeResources(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should Select One Shot Mode Only For Registered Hook Handlers", func(t *testing.T) {
+	t.Run("Should refuse a hook declaration without an SDK handler", func(t *testing.T) {
+		t.Parallel()
+		payload := validDescribePayload()
+		payload.HookEvents = []extensioncontract.DescribeHookEvent{{Event: "input.pre_submit"}}
+		_, err := manifestFromDescribe(&payload)
+		invalid, ok := errors.AsType[*ManifestValidationError](err)
+		if !ok || invalid.Field != "hook_events" || invalid.Value != "input.pre_submit" ||
+			!strings.Contains(invalid.Message, "one-shot SDK hook handler") {
+			t.Fatalf("manifestFromDescribe() error = %v, want handler registration guidance for input.pre_submit", err)
+		}
+	})
+
+	t.Run("Should add one-shot arguments only to hook commands", func(t *testing.T) {
 		t.Parallel()
 		payload := validDescribePayload()
 		payload.Subprocess.Args = []string{"serve"}
 		payload.HookEvents = []extensioncontract.DescribeHookEvent{
 			{Event: "prompt.post_assemble", Handler: true},
-			{Event: "input.pre_submit"},
+			{Event: "input.pre_submit", Handler: true},
 		}
 		manifest, err := manifestFromDescribe(&payload)
 		if err != nil {
@@ -754,10 +766,7 @@ func TestManifestFromDescribeResources(t *testing.T) {
 			t.Fatalf("hooks = %#v", manifest.Resources.Hooks)
 		}
 		for _, hook := range manifest.Resources.Hooks {
-			want := []string{"serve"}
-			if hook.Event == "prompt.post_assemble" {
-				want = append(want, "--hook", hook.Event)
-			}
+			want := []string{"serve", "--hook", hook.Event}
 			if !slices.Equal(hook.Executor.Args, want) {
 				t.Fatalf("hook %s args = %q, want %q", hook.Event, hook.Executor.Args, want)
 			}
@@ -864,7 +873,7 @@ func TestManifestFromDescribeResources(t *testing.T) {
 			InputSchema: inputSchema, InputSchemaDigest: inputDigest, ReadOnly: true, Risk: toolspkg.RiskRead,
 		}}
 		payload.HookEvents = []extensioncontract.DescribeHookEvent{{
-			Event: " prompt.post_assemble ", Profile: " finance ",
+			Event: " prompt.post_assemble ", Profile: " finance ", Handler: true,
 		}}
 
 		manifest, err := manifestFromDescribe(&payload)

@@ -1876,31 +1876,66 @@ func assertHostAPISessionRuntimePayload(t testing.TB, runtime apicontract.Sessio
 func TestHostAPIHandlerSessionsEventsSupportsSinceFilter(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should preserve unlimited reads in bounded pages and refuse oversized data", func(t *testing.T) {
+	t.Run("Should default to 200 events and continue from the last sequence", func(t *testing.T) {
 		t.Parallel()
+		const total = 202
 		handler := &HostAPIHandler{sessions: promptSessionManagerStub{
-			eventsFn: func(_ context.Context, id string, q store.EventQuery) ([]store.SessionEvent, error) {
-				if q.Limit != hostEventPageSize || !q.Forward || q.Type != "example" {
+			eventsFn: func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+				if q.Limit <= 0 || q.Limit > 200 || q.Type != "example" {
 					t.Fatalf("query = %#v", q)
 				}
-				if id == "large" {
-					return []store.SessionEvent{
-						{Sequence: 1, Content: strings.Repeat("x", subprocess.DefaultMaxMessageBytes+1)},
-					}, nil
+				start := q.AfterSequence + 1
+				if !q.Forward && q.AfterSequence == 0 {
+					start = total - int64(q.Limit) + 1
 				}
-				events := make([]store.SessionEvent, 0)
-				for seq := q.AfterSequence + 1; seq <= hostEventPageSize+2 && len(events) < q.Limit; seq++ {
+				events := make([]store.SessionEvent, 0, q.Limit)
+				for seq := start; seq <= total && len(events) < q.Limit; seq++ {
 					events = append(events, store.SessionEvent{Sequence: seq, Content: "{}"})
 				}
 				return events, nil
 			},
 		}}
-		events, err := handler.sessionEventPage(t.Context(), "normal", store.EventQuery{Type: "example"})
-		if err != nil || len(events) != hostEventPageSize+2 ||
-			events[hostEventPageSize].Sequence != hostEventPageSize+1 {
-			t.Fatalf("events = %d, error = %v", len(events), err)
+		query := store.EventQuery{Type: "example"}
+		tail, err := handler.sessionEventPage(t.Context(), "normal", query)
+		if err != nil || len(tail) != 200 || tail[0].Sequence != 3 || tail[199].Sequence != total {
+			t.Fatalf("tail length = %d, error = %v", len(tail), err)
 		}
-		_, err = handler.sessionEventPage(t.Context(), "large", store.EventQuery{Type: "example"})
+		query.Forward = true
+		page, err := handler.sessionEventPage(t.Context(), "normal", query)
+		if err != nil || len(page) != 200 || page[0].Sequence != 1 || page[199].Sequence != 200 {
+			t.Fatalf("first page length = %d, error = %v", len(page), err)
+		}
+		query.AfterSequence = page[len(page)-1].Sequence
+		next, err := handler.sessionEventPage(t.Context(), "normal", query)
+		if err != nil || len(next) != 2 || next[0].Sequence != 201 || next[1].Sequence != total {
+			t.Fatalf("next page = %v, error = %v", next, err)
+		}
+		query.AfterSequence, query.Limit = 0, total
+		all, err := handler.sessionEventPage(t.Context(), "normal", query)
+		if err != nil || len(all) != total {
+			t.Fatalf("explicit limit returned %d events, error = %v", len(all), err)
+		}
+		for i, event := range all {
+			if event.Sequence != int64(i+1) {
+				t.Fatalf("event %d has sequence %d, want %d", i, event.Sequence, i+1)
+			}
+		}
+	})
+	t.Run("Should refuse oversized event data and negative limits", func(t *testing.T) {
+		t.Parallel()
+		handler := &HostAPIHandler{sessions: promptSessionManagerStub{
+			eventsFn: func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+				if q.Limit != 200 {
+					t.Fatalf("query = %#v", q)
+				}
+				return []store.SessionEvent{
+					{Sequence: 1, Content: strings.Repeat("x", subprocess.DefaultMaxMessageBytes+1)},
+				}, nil
+			},
+		}}
+		_, err := handler.sessionEventPage(t.Context(), "large", store.EventQuery{})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		_, err = handler.sessionEventPage(t.Context(), "normal", store.EventQuery{Limit: -1})
 		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
 	})
 	env := newHostAPITestEnv(t)

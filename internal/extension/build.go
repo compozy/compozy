@@ -30,11 +30,10 @@ type BuildRequest struct {
 
 // BuildResult identifies one immutable, fully validated extension package generation.
 type BuildResult struct {
-	GenerationDir    string    `json:"generation_dir"`
-	GenerationHash   string    `json:"generation_hash"`
-	ManifestPath     string    `json:"manifest_path"`
-	Manifest         *Manifest `json:"manifest"`
-	LegacyHookEvents []string  `json:"-"`
+	GenerationDir  string    `json:"generation_dir"`
+	GenerationHash string    `json:"generation_hash"`
+	ManifestPath   string    `json:"manifest_path"`
+	Manifest       *Manifest `json:"manifest"`
 }
 
 // BuildBundle builds source, runs SDK describe mode, and publishes an immutable generation.
@@ -103,16 +102,7 @@ func buildBundle(ctx context.Context, req BuildRequest, runner buildCommandRunne
 	if err != nil {
 		return nil, err
 	}
-	result, err := publishBuildGeneration(ctx, normalized.OutputDir, normalized.SourceDir, manifest)
-	if err != nil {
-		return nil, err
-	}
-	for _, hook := range payload.HookEvents {
-		if !hook.Handler {
-			result.LegacyHookEvents = append(result.LegacyHookEvents, string(hook.Event))
-		}
-	}
-	return result, nil
+	return publishBuildGeneration(ctx, normalized.OutputDir, normalized.SourceDir, manifest)
 }
 
 func prepareBundleDirectory(outputDir string) error {

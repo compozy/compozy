@@ -227,15 +227,6 @@ type DeleteSideFamilyResponse struct {
 	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
 }
 
-// Deprecation is a daemon API value.
-type Deprecation struct {
-	Code           string `json:"code"`
-	Surface        string `json:"surface"`
-	Replacement    string `json:"replacement,omitempty"`
-	RemovalRelease string `json:"removal_release"`
-	Message        string `json:"message"`
-}
-
 // DesktopID is a daemon API value.
 type DesktopID string
 

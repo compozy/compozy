@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -71,39 +70,19 @@ func (e *Emitter) send(
 	if computer == "" {
 		return event, remoteproto.PushRelayResult{}, ErrRouteOff
 	}
-	result, err := e.sendToPhones(ctx, event, name, preview)
-	// Remove in v0.8.21. The v0.8.19 relay rejects expires_at before admission.
-	// Only the standard deadline can use its shorter provider window.
-	if failure, ok := errors.AsType[*RelayError](err); ok && failure.Status == http.StatusBadRequest &&
-		failure.Code == "invalid_request" && event.Kind != KindReminder &&
-		event.ExpiresAt.Equal(time.UnixMilli(event.Seq).Add(remoteproto.PushDeliveryLifetime)) {
-		current, currentName := e.eligibility.Identity()
-		if current != computer {
-			return event, remoteproto.PushRelayResult{}, ErrRouteOff
-		}
-		legacy := event
-		legacy.ExpiresAt = time.Time{}
-		result, err = e.sendToPhones(ctx, legacy, currentName, preview)
-	}
-	return event, result, err
-}
-
-// Read approval keys and seal a fresh envelope for each eligible phone on every attempt.
-func (e *Emitter) sendToPhones(
-	ctx context.Context, event Event, name, preview string,
-) (remoteproto.PushRelayResult, error) {
 	recipients, err := e.recipients(ctx, event)
 	if err != nil {
-		return remoteproto.PushRelayResult{}, err
+		return event, remoteproto.PushRelayResult{}, err
 	}
 	if len(recipients) == 0 {
-		return remoteproto.PushRelayResult{}, errNoRecipients
+		return event, remoteproto.PushRelayResult{}, errNoRecipients
 	}
 	sealed, err := envelopes(event, name, preview, recipients)
 	if err != nil {
-		return remoteproto.PushRelayResult{}, err
+		return event, remoteproto.PushRelayResult{}, err
 	}
-	return e.relayAll(ctx, event, sealed)
+	result, err := e.relayAll(ctx, event, sealed)
+	return event, result, err
 }
 
 func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, error) {
@@ -160,9 +139,7 @@ func (e *Emitter) relayAll(
 		if err := ctx.Err(); err != nil {
 			return combined, err
 		}
-		// An initial non-credential alert may have waited for the operator on the desktop.
-		legacy := event.Kind != KindTest && event.ExpiresAt.IsZero()
-		if (legacy || event.credential) && !e.now().Before(event.deadline()) {
+		if event.credential && !e.now().Before(event.deadline()) {
 			return combined, context.DeadlineExceeded
 		}
 		result, err := e.relay.Send(ctx, remoteproto.PushRelayRequest{

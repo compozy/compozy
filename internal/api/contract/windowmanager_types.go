@@ -202,21 +202,19 @@ type WindowManagerLayoutReplaceRequest struct {
 
 // WindowManagerResult reports one applied or no-op command.
 type WindowManagerResult struct {
-	Deprecations []windowmanager.Deprecation `json:"deprecations"`
-	Snapshot     WindowManagerSnapshot       `json:"snapshot"`
-	Applied      bool                        `json:"applied"`
-	Changes      windowmanager.ChangeSet     `json:"changes"`
-	Diagnostics  []windowmanager.Diagnostic  `json:"diagnostics,omitempty"`
-	Client       *WindowManagerClientView    `json:"client,omitzero"`
-	RebasedFrom  *WindowManagerRevision      `json:"rebased_from,omitzero"`
+	Snapshot    WindowManagerSnapshot      `json:"snapshot"`
+	Applied     bool                       `json:"applied"`
+	Changes     windowmanager.ChangeSet    `json:"changes"`
+	Diagnostics []windowmanager.Diagnostic `json:"diagnostics,omitempty"`
+	Client      *WindowManagerClientView   `json:"client,omitzero"`
+	RebasedFrom *WindowManagerRevision     `json:"rebased_from,omitzero"`
 }
 
 // WindowManagerPreview reports a validated proposal without a durable write.
 type WindowManagerPreview struct {
-	Deprecations []windowmanager.Deprecation `json:"deprecations"`
-	Snapshot     WindowManagerSnapshot       `json:"snapshot"`
-	Changed      bool                        `json:"changed"`
-	Changes      windowmanager.ChangeSet     `json:"changes"`
-	Diagnostics  []windowmanager.Diagnostic  `json:"diagnostics,omitempty"`
-	Client       *WindowManagerClientView    `json:"client,omitzero"`
+	Snapshot    WindowManagerSnapshot      `json:"snapshot"`
+	Changed     bool                       `json:"changed"`
+	Changes     windowmanager.ChangeSet    `json:"changes"`
+	Diagnostics []windowmanager.Diagnostic `json:"diagnostics,omitempty"`
+	Client      *WindowManagerClientView   `json:"client,omitzero"`
 }

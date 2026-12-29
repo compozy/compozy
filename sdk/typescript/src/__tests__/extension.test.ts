@@ -618,6 +618,9 @@ describe("Extension", () => {
       },
       { describeProcess: harness.captureDescribeProcess() }
     );
+    extension.hook("prompt.post_assemble", { profile: "finance" }, payload => ({
+      prompt: payload.prompt,
+    }));
     extension.tool<{ query: string }>(
       "search",
       {
@@ -709,7 +712,7 @@ describe("Extension", () => {
         },
       ],
       command_groups: [{ path: "review", summary: "Review commands" }],
-      hook_events: [{ event: "prompt.post_assemble", profile: "finance" }],
+      hook_events: [{ event: "prompt.post_assemble", profile: "finance", handler: true }],
       watch_source_kinds: ["reviews"],
       sdk: {
         name: "@compozy/extension-sdk",

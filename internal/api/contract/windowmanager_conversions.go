@@ -116,11 +116,9 @@ func WindowManagerResultFromDomain(result *windowmanager.Result) (WindowManagerR
 		client = &converted
 	}
 	return WindowManagerResult{
-		Snapshot:     snapshot,
-		Deprecations: []windowmanager.Deprecation{},
-		Applied:      result.Applied,
-		Changes:      result.Changes,
-
+		Snapshot:    snapshot,
+		Applied:     result.Applied,
+		Changes:     result.Changes,
 		Diagnostics: result.Diagnostics,
 		Client:      client,
 		RebasedFrom: rebased,
@@ -142,11 +140,9 @@ func WindowManagerPreviewFromDomain(preview *windowmanager.Preview) (WindowManag
 		client = &converted
 	}
 	return WindowManagerPreview{
-		Snapshot:     snapshot,
-		Deprecations: []windowmanager.Deprecation{},
-		Changed:      preview.Changed,
-		Changes:      preview.Changes,
-
+		Snapshot:    snapshot,
+		Changed:     preview.Changed,
+		Changes:     preview.Changes,
 		Diagnostics: preview.Diagnostics,
 		Client:      client,
 	}, nil

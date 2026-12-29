@@ -26,21 +26,6 @@ func public(id, removal, replacement string, files ...string) Shim {
 
 func publicShims() []Shim {
 	earlier := []Shim{
-		public("push-relay-deadline", "v0.8.21", "Use a notification relay that accepts expires_at.",
-			"internal/mobilepush/relay.go"),
-		public(
-			"window-result-deprecations",
-			"v0.8.21",
-			"Ignore the empty deprecations array in command previews and results.",
-			"internal/api/contract/windowmanager_types.go",
-			"internal/api/contract/windowmanager_conversions.go",
-			"internal/api/spec/schema_customizers.go",
-			"web/src/systems/os/lib/window-manager-schemas.ts",
-		),
-		public("extension-sdk-hook", "v0.8.21", "Register a one-shot SDK hook handler.",
-			"internal/cli/extension_authoring.go"),
-		public("extension-event-page", "v0.8.21", "Supply limit and offset to sessions/events.",
-			"internal/extension/host_api_sessions.go"),
 		public(
 			"cli-local-prompt-operator",
 			"v0.8.22",

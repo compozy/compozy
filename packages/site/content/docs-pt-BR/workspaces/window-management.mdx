@@ -268,8 +268,8 @@ Operações concluídas emitem os hooks assíncronos `window_manager.layout.appl
 | `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, `window_manager.stack.activated` | Assine `window_manager.tab.split`, `window_manager.tab.unsplit` e `window_manager.tab.activated`, respectivamente.             |
 
 Em `changes`, use `tab_ids`, `tab_split` e `tab_unsplit`. Use `active_tab` no cliente e `window_in_split` na paleta.
-Remova `include_minimized` das listas de janelas. As ferramentas nativas omitem `deprecations`.
-Os resultados e as prévias de comandos via HTTP e UDS mantêm o array `deprecations` vazio até a v0.8.21.
+Remova `include_minimized` das listas de janelas.
+As ferramentas nativas, HTTP e UDS omitem `deprecations` nas prévias e nos resultados de comandos.
 
 Envie `placement: "tab"` para criar uma aba separada. HTTP e UDS rejeitam `placement` vazio ou ausente em `window.move` com HTTP 422 (`window_manager_invalid_command`).
 A CLI e `compozy__window_move` usam `tab` quando você omite o posicionamento. Ambas rejeitam um valor vazio.

@@ -327,13 +327,16 @@ func manifestHooksFromDescribe(
 		if err := event.Validate(); err != nil {
 			return nil, err
 		}
+		if !described.Handler {
+			return nil, &ManifestValidationError{
+				Field:   "hook_events",
+				Value:   string(event),
+				Message: "Register a one-shot SDK hook handler.",
+			}
+		}
 		mode := string(hookspkg.HookModeAsync)
 		if event.SyncEligible() {
 			mode = string(hookspkg.HookModeSync)
-		}
-		args := slices.Clone(process.Args)
-		if described.Handler {
-			args = append(args, "--hook", string(event))
 		}
 		hooks = append(hooks, HookConfig{
 			Profile: described.Profile,
@@ -343,7 +346,7 @@ func manifestHooksFromDescribe(
 			Executor: HookExecutorConfig{
 				Kind:    describeSubprocessKey,
 				Command: strings.TrimSpace(process.Command),
-				Args:    args,
+				Args:    append(slices.Clone(process.Args), "--hook", string(event)),
 				Env:     cloneStringMap(process.Env),
 			},
 		})

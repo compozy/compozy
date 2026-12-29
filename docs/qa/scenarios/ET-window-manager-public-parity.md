@@ -34,6 +34,9 @@ qa-impact: 2026-09-01 walked P1, P1b, P2 and the zoom walk's CLI check on the st
 
 qa-impact: 2026-12-25. The version 6 contract accepts only the current commands. Walk: Preconditions: an isolated lab from `eng-qa-bootstrap` running this build, one workspace open in the Web shell. Perform the same sequence once per surface (CLI, native tools via an agent, HTTP with curl, UDS): open two windows, split them with `window.move` placement `right`, unsplit with placement `tab`, reorder (`compozy window reorder <id> --index 0` / `compozy__window_reorder` / `window.tab.reorder`), activate, pin, close with scope `left`, reopen. After each surface, `compozy layout get -o json` shows identical topology (IDs aside) and each step advanced the revision once. Send `window.stack.reorder` and `window.stack.set_active` over HTTP. Expect HTTP 422 and no revision change. Confirm the tool catalog omits `window_float`, `window_zoom`, `window_resize`, `window_group`, and `layout_frame_resize`. `GET …/window-manager/migration` and `compozy layout migration status -o json` return the same object.
 
+Over HTTP and UDS, preview and apply the same window command. Compare `changed` in the preview with `applied` in the result.
+Confirm that both responses omit `deprecations`. Check the same omission in the layout replacement response.
+
 Follow-up regression walk (#1741): disconnect after each complete accepted write (layout replace,
 migration acknowledgement/retry, profile put/delete, client claim/unregister). Read back committed
 state from another client. Each mutation retains its bounded 30-second lifetime and actor context;

@@ -1497,7 +1497,6 @@ export type {
   DenyCredentialRequestErrors,
   DenyCredentialRequestResponse,
   DenyCredentialRequestResponses,
-  Deprecation,
   DesktopProcessSample,
   DetailBody,
   DevExtensionData,

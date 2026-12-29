@@ -47,14 +47,9 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 	t.Run("Should remove retired command and projection fields without changing live fields", func(t *testing.T) {
 		t.Parallel()
 		document := sharedSpecDocument(t)
-		for _, name := range []string{"WindowManagerPreview", "WindowManagerResult"} {
-			schema := componentSchema(t, document, name)
-			if !slices.Contains(schema.Required, "deprecations") ||
-				!propertySchema(t, schema, "deprecations").Deprecated {
-				t.Fatalf("%s must retain the deprecated array through v0.8.20", name)
-			}
-		}
 		for component, fields := range map[string][]string{
+			"WindowManagerPreview":              {"deprecations"},
+			"WindowManagerResult":               {"deprecations"},
 			"WindowManagerWindowSpecPayload":    {"floating", "floating_rect"},
 			"WindowManagerOpenWindowPayload":    {"restore_window_id"},
 			"WindowManagerCloseWindowPayload":   {"minimize"},
@@ -633,6 +628,7 @@ func retiredWindowManagerCommand(value any) bool {
 
 func removeRetiredWindowManagerProperties(node, properties map[string]any) {
 	retired := []string{
+		"deprecations",
 		"floating",
 		"floating_rect",
 		"restore_window_id",
@@ -652,9 +648,6 @@ func removeRetiredWindowManagerProperties(node, properties map[string]any) {
 		"raise_on_focus",
 		"drag_away_policy",
 		"group_move_modifier",
-	}
-	if warnings, ok := properties["deprecations"].(map[string]any); ok {
-		warnings["deprecated"] = true
 	}
 	if properties == nil {
 		return

@@ -12686,13 +12686,6 @@
               }
             ]
           },
-          "deprecations": {
-            "deprecated": true,
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -12706,7 +12699,6 @@
         "required": [
           "changed",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"
@@ -12732,13 +12724,6 @@
               }
             ]
           },
-          "deprecations": {
-            "deprecated": true,
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -12757,7 +12742,6 @@
         "required": [
           "applied",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"
@@ -14808,32 +14792,6 @@
           "deleted_predecessor_ids",
           "deleted_session_id",
           "deleted_subagent_ids"
-        ],
-        "type": "object"
-      },
-      "Deprecation": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "removal_release": {
-            "type": "string"
-          },
-          "replacement": {
-            "type": "string"
-          },
-          "surface": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "removal_release",
-          "surface"
         ],
         "type": "object"
       },
@@ -65463,13 +65421,6 @@
               }
             ]
           },
-          "deprecations": {
-            "deprecated": true,
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -65483,7 +65434,6 @@
         "required": [
           "changed",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"
@@ -65610,13 +65560,6 @@
               }
             ]
           },
-          "deprecations": {
-            "deprecated": true,
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -65635,7 +65578,6 @@
         "required": [
           "applied",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"

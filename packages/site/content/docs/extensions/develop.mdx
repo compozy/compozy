@@ -483,9 +483,10 @@ Go `OnReady` starts after the SDK writes the initialize response. It can call th
 In Go, `errors.Is(err, sdk.ErrCanceledBeforeDispatch)` identifies cancellation before the SDK sent the request.
 A context error alone cannot tell you whether the host received it.
 
-Each message has a 10 MiB limit. An oversized result fails that call. For `sessions/events`, start with `forward: true`, `limit: 200`, and `offset: 0`.
+Each message has a 10 MiB limit. An oversized result fails that call.
+By default, `sessions/events` returns the latest 200 matching events in sequence order.
+For the full history, start with `forward: true`, `limit: 200`, and `offset: 0`.
 Set the next offset to the last sequence received. Reduce the limit for large events.
-Without a limit, the current release retains the full response if it fits. The default changes to 200 in v0.8.21.
 
 Return `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Enter a query.", nil)` for a correctable input error.
 Only include facts safe for the agent. A wrapped Host API failure retains the handler context and the original code in `data.host_code`.
@@ -919,7 +920,7 @@ Register one handler per event. The daemon uses the optional profile name to sel
 In Go, call `extension.Hook` before you start the extension.
 The build adds `--hook <event>` to the executor command. Each event starts a separate process.
 The SDK reads one JSON object from stdin and writes a patch to stdout.
-Older declarations without a handler keep the original command during migration.
+The build rejects each `supported_hook_events` entry without a registered handler.
 
 ```ts
 extension.hook("prompt.post_assemble", {}, payload => ({

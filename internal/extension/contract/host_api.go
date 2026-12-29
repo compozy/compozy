@@ -232,7 +232,7 @@ type SessionReadMessage struct {
 	Text   string              `json:"text"`
 }
 
-// SessionEventsParams filters persisted session events.
+// SessionEventsParams selects up to 200 events by default. Set Forward to start with the oldest match.
 type SessionEventsParams struct {
 	WorkspaceID  string    `json:"workspace_id"`
 	SessionID    string    `json:"session_id"`

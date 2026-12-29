@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"slices"
 
 	"github.com/compozy/compozy/internal/store"
@@ -12,7 +11,6 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-// Preserve the pre-v0.8.21 read shape until clients can send an explicit limit and offset.
 func (h *HostAPIHandler) sessionEventPage(
 	ctx context.Context,
 	id string,
@@ -23,16 +21,13 @@ func (h *HostAPIHandler) sessionEventPage(
 	}
 	remaining := query.Limit
 	if remaining == 0 {
-		query.Forward = true
+		remaining = hostEventPageSize
 	}
 	tail := !query.Forward && query.AfterSequence == 0
 	result := make([]hostAPISessionEvent, 0)
 	budget := subprocess.DefaultMaxMessageBytes
 	for {
-		query.Limit = hostEventPageSize
-		if remaining != 0 {
-			query.Limit = min(remaining, query.Limit)
-		}
+		query.Limit = min(remaining, hostEventPageSize)
 		events, err := h.sessions.Events(ctx, id, query)
 		if err != nil {
 			return nil, err
@@ -62,19 +57,13 @@ func (h *HostAPIHandler) sessionEventPage(
 		if len(events) < query.Limit || remaining == len(events) {
 			break
 		}
-		if remaining > 0 {
-			remaining -= len(events)
-		}
+		remaining -= len(events)
 		if err := advanceHostEventCursor(&query, tail, events[len(events)-1].Sequence); err != nil {
 			return nil, err
 		}
 	}
 	if tail {
 		slices.Reverse(result)
-	}
-	if remaining == 0 && len(result) > hostEventPageSize {
-		slog.WarnContext(ctx, "Set limit and offset for sessions/events. The default limit changes to 200 in v0.8.21.",
-			"extension", hostAPIExtensionNameFromContext(ctx), "session_id", id)
 	}
 	return result, nil
 }

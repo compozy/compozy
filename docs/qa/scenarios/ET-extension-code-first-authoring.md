@@ -57,6 +57,8 @@ reconciliation suites cover rejection of unrelated digests.
 
 QA impact for the SDK runtime. Build `sdk/examples/prompt-enhancer` from source.
 Confirm that only its hook command includes `--hook prompt.post_assemble`.
+In a copy, replace the handler registration with a bare `supported_hook_events` entry for that event.
+Confirm that the build fails before publication and identifies the event that needs a handler.
 Install the generated directory without the source or its dependencies. Submit one prompt.
 Check that the workspace prefix occurs once. Verify the first Host API call in `onReady`.
 In TypeScript, make the first ready callback wait for cancellation. Register another callback that reads the Host API.
@@ -72,7 +74,9 @@ Keep a timer open and disable the extension. Verify that the process stops and t
 3. Trigger a handler panic and a result above 10 MiB. Each call must fail independently.
 4. Invoke a tool with invalid input. Confirm the agent sees a corrective reason without credential data.
 5. Wrap a Host API refusal. Confirm the failure keeps the tool context and its backend category.
-6. Request session events in pages of 200. Continue from the last sequence. Confirm an oversized reply leaves the runtime active.
+6. Request `sessions/events` without a limit for a session with 202 events. Expect the latest 200 in sequence order.
+   Repeat with `forward: true`. Set `offset` to the last sequence. Expect the final two events on the next page.
+   Confirm that an oversized reply leaves the runtime active.
 7. Start a tool and reload before it finishes. Confirm the reply arrives before shutdown within the drain period.
 8. Cancel an in-flight panel patch. Reset the panel and confirm that the next update uses the new revision.
 9. Use the Go test host to exercise denied grants, a rate limit and a canceled request.

@@ -340,7 +340,7 @@ HTTP and UDS expose identical workspace routes under:
 The surface includes snapshot, preview, commands, client list/register/unregister, layout
 export/validate/apply, layout profiles, migration status, and the WebSocket stream. A command body is
 `{workspace_id, command_id, expected_revision, payload, client_id?, rebase?, actor?, origin?}`; the
-result is `{snapshot, applied, changes, diagnostics?, client?, rebased_from?, deprecations}` with the
+result is `{snapshot, applied, changes, diagnostics?, client?, rebased_from?}` with the
 revision at `snapshot.revision`. Payload decoding is strict: unknown fields are HTTP 422
 `window_manager_invalid_command`, `mode: "pop"` rejects a non-empty `route`.
 
@@ -599,8 +599,8 @@ structured diagnostics and entity conflicts when reporting failures.
 | `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, `window_manager.stack.activated` | Subscribe to `window_manager.tab.split`, `window_manager.tab.unsplit`, and `window_manager.tab.activated`, respectively. |
 
 Use `tab_ids`, `tab_split`, and `tab_unsplit` in `changes`. Use `active_tab` in the client and `window_in_split` in the palette.
-Remove `include_minimized` from window lists. Native tool results omit `deprecations`.
-HTTP and UDS command results and previews retain an empty `deprecations` array until v0.8.21.
+Remove `include_minimized` from window lists.
+Native tools, HTTP and UDS omit `deprecations` from command previews and results.
 
 Send `placement: "tab"` for a separate tab. HTTP and UDS reject an empty or missing `window.move` placement with HTTP 422 (`window_manager_invalid_command`).
 The CLI and `compozy__window_move` default to `tab` when you omit the placement. Both reject an empty value.

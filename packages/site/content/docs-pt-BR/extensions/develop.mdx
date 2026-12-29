@@ -348,9 +348,9 @@ Em Go, `errors.Is(err, sdk.ErrCanceledBeforeDispatch)` indica cancelamento antes
 Um erro de contexto por si só não informa se o host recebeu a solicitação.
 
 Cada mensagem tem limite de 10 MiB. Um resultado maior falha apenas naquela chamada.
-Para `sessions/events`, comece com `forward: true`, `limit: 200` e `offset: 0`.
+Por padrão, `sessions/events` retorna os 200 eventos mais recentes que atendem aos filtros, em ordem de sequência.
+Para ler todo o histórico, comece com `forward: true`, `limit: 200` e `offset: 0`.
 Use a última sequência recebida como próximo offset. Reduza o limite para eventos grandes.
-Sem limite, a versão atual mantém a resposta completa se ela couber. O limite padrão passa a 200 na versão v0.8.21.
 
 Retorne `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Informe a consulta.", nil)` para um erro de entrada corrigível.
 Inclua apenas dados seguros para o agente. Uma falha da Host API mantém o contexto do handler e o código original em `data.host_code`.
@@ -589,7 +589,7 @@ Registre um handler por evento. O daemon usa o nome opcional do perfil para sele
 Use `extension.Hook` em Go antes de iniciar a extensão.
 O build adiciona `--hook <evento>` ao comando do executor. Cada evento inicia um processo separado.
 O SDK lê um objeto JSON de stdin e grava um patch em stdout.
-As declarações antigas sem handler mantêm o comando anterior durante a migração.
+O build rejeita cada entrada de `supported_hook_events` sem um handler registrado.
 
 ```ts
 extension.hook("prompt.post_assemble", {}, payload => ({
