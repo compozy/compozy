@@ -15,7 +15,8 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import { routineReason, RoutineEvidenceLinks } from "./automation-routine-evidence";
+import { routineReason } from "../lib/automation-routine-reason";
+import { RoutineEvidenceLinks } from "./automation-routine-evidence";
 import { describeFireLimit, formatPromptPreview } from "../lib/automation-formatters";
 import { describeSchedule } from "../lib/automation-sentence";
 import { projectAutomationTarget } from "../lib/automation-target";

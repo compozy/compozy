@@ -110,11 +110,6 @@ export function automationSaveFailure(name: string, locale = getLocale()) {
   };
 }
 
-/**
- * One create/edit controller for every automation. Shared by the listing
- * (create + deep links) and the detail page (edit, optionally at a section).
- * The Starts choice decides whether the save creates a job or a trigger.
- */
 function projectActiveWorkspaceOptions(
   workspaces: ReadonlyArray<{ id: string; name: string; archived_at?: string | null }>
 ): WorkspaceOption[] {
@@ -127,21 +122,11 @@ function projectActiveWorkspaceOptions(
   return active;
 }
 
-export function useAutomationEditor({
-  activeWorkspaceId,
-  onSaved,
-  workspaces,
-}: AutomationEditorParams) {
-  const locale = useLocale();
-
-  const { store } = useStoreBinding(activeWorkspaceId, () =>
-    editorLogic.createStore({ workspaceId: activeWorkspaceId })
-  );
-  const editor = useSelector(store, snapshot => snapshot.context.editor);
-  const pendingRequest = useSelector(store, snapshot => snapshot.context.pendingRequest);
-  const submitError = useSelector(store, snapshot => snapshot.context.submitError);
-  const submitErrorField = useSelector(store, snapshot => snapshot.context.submitErrorField);
-  const [handle] = useState(createAutomationDialogHandle);
+function useAutomationEditorTarget(
+  editor: AutomationEditorState | null,
+  activeWorkspaceId: AutomationEditorParams["activeWorkspaceId"],
+  workspaces: AutomationEditorParams["workspaces"]
+) {
   const suggestion = editor?.mode === "create" ? editor.suggestion : undefined;
   const creatingJob = editor?.mode === "create" && !suggestion && editor.draft.start === "schedule";
   const computers = useComputers({ enabled: creatingJob });
@@ -171,11 +156,84 @@ export function useAutomationEditor({
       : (suggestion?.workspace_id ?? activeWorkspaceId),
     { computerId: targetComputerId }
   );
+  return { suggestion, creatingJob, targetComputerId, effectiveWorkspaces, agentsQuery };
+}
+
+function useAutomationEditorSave(
+  targetComputerId: ComputerId,
+  locale: ReturnType<typeof useLocale>
+) {
   const acceptSuggestion = useAcceptAutomationSuggestion();
   const createJob = useCreateAutomationJob();
   const updateJob = useUpdateAutomationJob();
   const createTrigger = useCreateAutomationTrigger();
   const updateTrigger = useUpdateAutomationTrigger();
+
+  return async (current: AutomationEditorState): Promise<AutomationSaveResult> => {
+    const request = buildAutomationFormRequest(current.draft);
+    if (current.mode === "create" && current.suggestion) {
+      const { id: suggestionID, workspace_id: workspaceID } = current.suggestion;
+      if (
+        request.entity !== "job" ||
+        request.create.scope !== "workspace" ||
+        request.create.workspace_id !== workspaceID
+      ) {
+        throw new Error(m.automation_routine_schedule({}, { locale }));
+      }
+      const { job } = await acceptSuggestion.mutateAsync({
+        workspaceID,
+        suggestionID,
+        job: request.create,
+      });
+      return { entity: "job", automation: job };
+    }
+    if (request.entity === "job") {
+      const automation =
+        current.mode === "create"
+          ? await createJob.mutateAsync({ ...request.create, computerId: targetComputerId })
+          : await updateJob.mutateAsync({
+              computerId: targetComputerId,
+              data: request.update,
+              id: current.id,
+              profile: current.profile,
+            });
+      return { entity: "job", automation };
+    }
+    const automation =
+      current.mode === "create"
+        ? await createTrigger.mutateAsync(request.create)
+        : await updateTrigger.mutateAsync({
+            data: request.update,
+            id: current.id,
+            profile: current.profile,
+          });
+    return { entity: "trigger", automation };
+  };
+}
+
+/**
+ * One create/edit controller for every automation. Shared by the listing
+ * (create + deep links) and the detail page (edit, optionally at a section).
+ * The Starts choice decides whether the save creates a job or a trigger.
+ */
+export function useAutomationEditor({
+  activeWorkspaceId,
+  onSaved,
+  workspaces,
+}: AutomationEditorParams) {
+  const locale = useLocale();
+
+  const { store } = useStoreBinding(activeWorkspaceId, () =>
+    editorLogic.createStore({ workspaceId: activeWorkspaceId })
+  );
+  const editor = useSelector(store, snapshot => snapshot.context.editor);
+  const pendingRequest = useSelector(store, snapshot => snapshot.context.pendingRequest);
+  const submitError = useSelector(store, snapshot => snapshot.context.submitError);
+  const submitErrorField = useSelector(store, snapshot => snapshot.context.submitErrorField);
+  const [handle] = useState(createAutomationDialogHandle);
+  const { suggestion, creatingJob, targetComputerId, effectiveWorkspaces, agentsQuery } =
+    useAutomationEditorTarget(editor, activeWorkspaceId, workspaces);
+  const save = useAutomationEditorSave(targetComputerId, locale);
   const handleSaveSucceeded = useEffectEvent((result: AutomationSaveResult) => onSaved?.(result));
 
   useLayoutEffect(
@@ -228,47 +286,6 @@ export function useAutomationEditor({
   };
 
   const close = () => store.trigger.editorClosed();
-
-  const save = async (current: AutomationEditorState): Promise<AutomationSaveResult> => {
-    const request = buildAutomationFormRequest(current.draft);
-    if (current.mode === "create" && current.suggestion) {
-      const { id: suggestionID, workspace_id: workspaceID } = current.suggestion;
-      if (
-        request.entity !== "job" ||
-        request.create.scope !== "workspace" ||
-        request.create.workspace_id !== workspaceID
-      ) {
-        throw new Error(m.automation_routine_schedule({}, { locale }));
-      }
-      const { job } = await acceptSuggestion.mutateAsync({
-        workspaceID,
-        suggestionID,
-        job: request.create,
-      });
-      return { entity: "job", automation: job };
-    }
-    if (request.entity === "job") {
-      const automation =
-        current.mode === "create"
-          ? await createJob.mutateAsync({ ...request.create, computerId: targetComputerId })
-          : await updateJob.mutateAsync({
-              computerId: targetComputerId,
-              data: request.update,
-              id: current.id,
-              profile: current.profile,
-            });
-      return { entity: "job", automation };
-    }
-    const automation =
-      current.mode === "create"
-        ? await createTrigger.mutateAsync(request.create)
-        : await updateTrigger.mutateAsync({
-            data: request.update,
-            id: current.id,
-            profile: current.profile,
-          });
-    return { entity: "trigger", automation };
-  };
 
   const handleSubmit = () => {
     const current = editor;
