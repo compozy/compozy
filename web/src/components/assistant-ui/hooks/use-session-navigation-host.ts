@@ -1,5 +1,8 @@
 import { flattenTranscriptEntries, nextTranscriptPageParam } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
+import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
+import { loadMatchedTool } from "@/systems/session/lib/session-tool-details";
+import { useProfileSwitchEpoch } from "@/systems/profiles";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -201,6 +204,9 @@ export function useSessionNavigationHost({
 
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
+  const profile = useSessionRuntimeRenderContext()?.sessionProfileName ?? "";
+  const profileSwitch = useProfileSwitchEpoch();
+  const landing = useRef(0);
   const transcriptKey = sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId);
   // A second observer on the canonical transcript query: same cache, no reread
   // of its own — only the continuation (`fetchNextPage`) for jump loading.
@@ -221,6 +227,14 @@ export function useSessionNavigationHost({
   const [released, setReleased] = useState<ReadonlySet<string>>(EMPTY_RELEASED);
   const [visible, setVisible] = useState<VisibleRows>({ first: null, last: null });
   const [pane, setPane] = useState({ height: 0, width: 0 });
+  const epoch = transcriptData?.pages[0]?.epoch;
+  const generation = transcriptData?.pages[0]?.generation;
+  useLayoutEffect(() => {
+    return () => {
+      landing.current += 1;
+      setJumpActive(false);
+    };
+  }, [computerId, profile, profileSwitch, workspaceId, sessionId, epoch, generation]);
 
   // Jumps outlive the render that started them (pages land in between), so the
   // async handlers read the current scroll owner and matches through one ref.
@@ -262,7 +276,16 @@ export function useSessionNavigationHost({
   // Declared after the hook it reads. A closure over a later hook result cannot be memoized.
   const jumpToSequence = (sequence: number) => {
     nativeNavigation.clear();
+    const request = ++landing.current;
     return landNavigationSequence(sequence, {
+      isCurrent: () => request === landing.current,
+      loadDetails: (cursor, index, callId) =>
+        loadMatchedTool(
+          queryClient,
+          { computerId, workspaceId, sessionId, profile, profileSwitch, callId },
+          cursor,
+          index
+        ),
       readIndex,
       latest,
       setJumpActive,
@@ -385,6 +408,8 @@ export function useSessionNavigationHost({
 
   const closeFind = () => {
     findRequest.cancel();
+    landing.current += 1;
+    setJumpActive(false);
     setFindState(null);
     const root = viewportRef.current?.closest(THREAD_ROOT_SELECTOR);
     const editable =

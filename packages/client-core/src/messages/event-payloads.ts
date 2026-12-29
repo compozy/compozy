@@ -4,9 +4,13 @@
  */
 import type { components } from "@compozy/client";
 
+import type { ToolCardDetails, ToolEntryRevision } from "./tool-details";
+
 export type ToolArtifactRef = components["schemas"]["ArtifactRef"];
 
 export interface ToolMetadata {
+  details?: ToolCardDetails;
+  toolRevision?: ToolEntryRevision;
   canonicalToolId?: string;
   toolCategory?: string;
   toolKind?: string;

@@ -13,7 +13,7 @@ func sourceMovePermissionPolicy(
 	info *Info,
 	workspaceRoot string,
 ) (store.SessionPermissionPolicy, error) {
-	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy.Thaw()
 	// The workspace root is generated when a normal session starts. Its equivalent on the
 	// destination is the matched workspace root. Other absolute grants are extra registered
 	// directories (add_dirs): they cannot be represented by their source-machine path, so

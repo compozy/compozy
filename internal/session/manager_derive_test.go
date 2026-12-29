@@ -3279,7 +3279,7 @@ func TestDeriveLineageReadModel(t *testing.T) {
 				t.Fatalf("Status(child) error = %v", err)
 			}
 			want := []string{toolspkg.ToolIDSkillView.String(), toolspkg.ToolIDToolSearch.String()}
-			if got := info.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, want) {
+			if got := info.Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(got, want) {
 				t.Fatalf("derived delegation budget = %v, want %v", got, want)
 			}
 			_, policy, err := subagentPermissions(
@@ -3290,7 +3290,13 @@ func TestDeriveLineageReadModel(t *testing.T) {
 			if err != nil || !testutil.EqualStringSlices(policy.Tools, want) {
 				t.Fatalf("inherited subagent policy = %+v, error = %v", policy, err)
 			}
-			if got := h.childMeta(t, childID).Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, want) {
+			if got := h.childMeta(
+				t,
+				childID,
+			).Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(
+				got,
+				want,
+			) {
 				t.Fatalf("durable delegation budget = %v, want %v", got, want)
 			}
 			if err := h.manager.Stop(t.Context(), childID); err != nil {
@@ -3302,7 +3308,11 @@ func TestDeriveLineageReadModel(t *testing.T) {
 			// Older derived sessions have no materialized delegation tools on disk.
 			metaPath := store.SessionMetaFile(filepath.Join(h.homePaths.SessionsDir, childID))
 			meta := readMeta(t, metaPath)
-			meta.Lineage.PermissionPolicy.Tools = nil
+			{
+				changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
+				changedPolicy.Tools = nil
+				meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+			}
 			if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
 				t.Fatal(err)
 			}
@@ -3311,7 +3321,7 @@ func TestDeriveLineageReadModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := resumed.Info().Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, want) {
+			if got := resumed.Info().Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(got, want) {
 				t.Fatalf("resumed legacy delegation budget = %v, want %v", got, want)
 			}
 		})
@@ -4909,7 +4919,11 @@ func TestOpenSideIdentityAndGuards(t *testing.T) {
 		source.Speed = "fast"
 		source.ACPOptions = []acp.SessionConfigOptionSelection{{ID: "budget", ValueID: "expanded"}}
 		source.EffectivePermissions = "approve-reads"
-		source.Lineage.PermissionPolicy.WorkspacePaths = []string{filepath.Join(source.CWD, "allowed")}
+		{
+			changedPolicy := source.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.WorkspacePaths = []string{filepath.Join(source.CWD, "allowed")}
+			source.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		source.mu.Unlock()
 		h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
 			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, fmt.Sprintf("side-inheritance-%d", sequence))
@@ -6074,7 +6088,11 @@ func TestSideAgentSwitch(t *testing.T) {
 		source := h.newDeriveSource(t)
 		source.mu.Lock()
 		source.EffectivePermissions = "approve-reads"
-		source.Lineage.PermissionPolicy.WorkspacePaths = []string{filepath.Join(source.CWD, "allowed")}
+		{
+			changedPolicy := source.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.WorkspacePaths = []string{filepath.Join(source.CWD, "allowed")}
+			source.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		source.mu.Unlock()
 		side := h.openSide(t, source, "restricted-side")
 		original := side.Info()

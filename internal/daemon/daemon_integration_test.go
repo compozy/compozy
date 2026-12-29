@@ -3384,7 +3384,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 				}
 			}
 			db := d.registry.(*globaldb.GlobalDB)
-			policy := main.Info().Lineage.PermissionPolicy
+			policy := main.Info().Lineage.PermissionPolicy.Thaw()
 			policy.MaterializedTools, policy.MaterializedMCPServers = false, false
 			ceiling, err := json.Marshal(policy)
 			if err != nil {
@@ -3430,7 +3430,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 					t.Fatalf("idle main prompt: %+v", event)
 				}
 			}
-			idlePolicy := idle.Info().Lineage.PermissionPolicy
+			idlePolicy := idle.Info().Lineage.PermissionPolicy.Thaw()
 			idlePolicy.MaterializedTools, idlePolicy.MaterializedMCPServers = false, false
 			idleCeiling, err := json.Marshal(idlePolicy)
 			if err != nil {

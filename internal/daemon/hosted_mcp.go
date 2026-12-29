@@ -58,6 +58,7 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 		return nil, fmt.Errorf("daemon: create the hosted MCP client: %w", err)
 	}
 	return mcppkg.NewHostedService(&mcppkg.HostedConfig{
+		SchemaMaxBytes:    state.hostedSchemaMaxBytes,
 		ProxyClient:       proxy,
 		Enabled:           true,
 		ComponentRenderer: hostedComponentRenderer{state: state},

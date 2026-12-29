@@ -238,6 +238,16 @@ type SessionCatalogPage struct {
 	FolderMemberIDs map[string]struct{}
 }
 
+// ExpireCatalogState changes only a private read projection. The scheduler owns the durable Later transition.
+func (s *SessionInfo) ExpireCatalogState(now time.Time) {
+	if expiry := s.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
+		s.SetAttach("", nil)
+	}
+	if later := s.LaterState(); later != nil && later.ReturnAt != nil && !later.ReturnAt.After(now) {
+		s.Attention.Later = nil
+	}
+}
+
 type SessionCatalogMainOwner struct {
 	ProfileID   string
 	WorkspaceID string

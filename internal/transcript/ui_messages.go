@@ -46,6 +46,7 @@ type UIMessage struct {
 
 // UIMessagePart mirrors the AI SDK UIMessage part wire shape used by the web client.
 type UIMessagePart struct {
+	Details              *ToolCardDetails      `json:"details,omitempty"`
 	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`
 	ToolCategory         string                `json:"toolCategory,omitempty"`
 	ToolKind             string                `json:"toolKind,omitempty"`
@@ -250,6 +251,7 @@ func cloneUIMessageParts(parts []UIMessagePart) []UIMessagePart {
 		if part.ToolPresentation != nil {
 			next.ToolPresentation = new(*part.ToolPresentation)
 		}
+		next.Details = part.Details.Clone()
 		next.Input = acp.CloneRawMessage(part.Input)
 		next.RawInput = acp.CloneRawMessage(part.RawInput)
 		next.Output = acp.CloneRawMessage(part.Output)

@@ -67,15 +67,9 @@ func BenchmarkRuntimeCompactSessionPage(b *testing.B) {
 			ACPCaps: acp.Caps{SupportsLoadSession: true, ConfigOptions: []acp.SessionConfigOption{{
 				ID: "model", Kind: acp.SessionConfigOptionKindSelect, Values: make([]acp.SessionConfigOptionValue, 80),
 			}}},
-			Lineage: &store.SessionLineage{
-				RootSessionID:   "root",
-				ParentSessionID: "root",
-				SpawnDepth:      1,
-				PermissionPolicy: store.SessionPermissionPolicy{
-					Tools:  []string{"read_file"},
-					Skills: []string{"review"},
-				},
-			},
+			Lineage: runtimeBenchLineage(b, store.SessionLineage{
+				RootSessionID: "root", ParentSessionID: "root", SpawnDepth: 1, Kind: store.LineageKindSpawn,
+			}, store.SessionPermissionPolicy{Tools: []string{"read_file"}, Skills: []string{"review"}}),
 		}
 	}
 	manager := &apitest.StubSessionManager{
@@ -292,8 +286,11 @@ func BenchmarkRuntimeAgentEventHookContext(b *testing.B) {
 		tools[i] = fmt.Sprintf("compozy__tool_%02d", i)
 	}
 	target := &session.Session{
-		ID: "sess-1", AgentName: "coder", Provider: "claude", State: session.StateActive,
-		Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}},
+		ID:        "sess-1",
+		AgentName: "coder",
+		Provider:  "claude",
+		State:     session.StateActive,
+		Lineage:   runtimeBenchLineage(b, store.SessionLineage{}, store.SessionPermissionPolicy{Tools: tools}),
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -719,4 +716,22 @@ func BenchmarkRuntimeBrowserAccess(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// Read the same stored policy on both sides of the representation change.
+func runtimeBenchLineage(
+	b *testing.B,
+	lineage store.SessionLineage,
+	policy store.SessionPermissionPolicy,
+) *store.SessionLineage {
+	b.Helper()
+	raw, err := store.EncodeSessionPermissionPolicy(policy)
+	if err != nil {
+		b.Fatal(err)
+	}
+	value, err := store.DecodeCatalogSessionLineage("", "", lineage, raw)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return value
 }

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 
 import { sessionWindow } from "../fixtures/os-navigation";
 import { createNamedSessionForAgent, prepareShell } from "../fixtures/os-shell-helpers";
@@ -126,7 +126,37 @@ function turn(name: string, steps: object[]) {
   return { name, match: { turn_source: "user", user_text: name }, steps };
 }
 
+const hiddenWord = "missingLedgerColumn";
+const reportImage =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
 const turns = [
+  turn("inspect a large report", [
+    {
+      ...call("report-edit", "Edit", "edit", {
+        file_path: "report.ts",
+        old_string: "const previous = 1;",
+        new_string: "const current = 2;\nreturn current;",
+      }),
+      status: "completed",
+      raw_output: { content: "File changed. ".repeat(420) },
+    },
+    {
+      ...call("report-check", "Bash", "execute", { command: "check report.ts" }),
+      status: "failed",
+      content_text: "Command exited with code 7",
+      raw_output: { stderr: hiddenWord + " " + "invalid row ".repeat(450), exit_code: 7 },
+    },
+    {
+      ...call("report-image", "Read", "read", { file_path: "report.png" }),
+      status: "completed",
+      raw_output: [
+        { type: "text", text: "Report preview. ".repeat(320) },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: reportImage } },
+      ],
+    },
+    { kind: "assistant", text: "Report complete." },
+  ]),
   turn("inspect tools", [
     ...families.map(item => item.start),
     permission("edit", "edit", "src/chart.ts", "allow-once"),
@@ -465,4 +495,138 @@ test("E2E-004 switches languages in place across settled work and a running call
   await expect(schema).toContainText("schema.json");
   await ui.composerStopButton.click();
   await expect(live).toHaveCount(0);
+});
+
+async function captureDetailState(page: Page, info: TestInfo, state: string, target: Locator) {
+  const root = page.locator("html");
+  for (const viewport of [
+    { width: 2560, height: 1440 },
+    { width: 320, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const host = viewport.width === 320 ? "os-dock-tabbar-trailing" : "os-rail-foot";
+    const toggle = page.locator(`[data-slot="${host}"] button[data-resolved-theme]`);
+    for (const theme of ["dark", "light"]) {
+      if ((await root.getAttribute("data-theme")) !== theme) await toggle.click();
+      await expect(root).toHaveAttribute("data-theme", theme);
+      await target.scrollIntoViewIfNeeded();
+      await expect(target).toBeVisible();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      await page.screenshot({
+        animations: "disabled",
+        path: info.outputPath(`tool-details-${state}-${theme}-${viewport.width}.png`),
+      });
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+}
+
+test("E2E-002 loads omitted edit and shell results only on disclosure or Find", async ({
+  appPage: page,
+  runtime,
+}, info) => {
+  const { win, send, api } = await openSession(page, runtime);
+  await send("inspect a large report");
+  await expect(win.getByText("Report complete.")).toBeVisible();
+
+  const reads: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith(`${api}/transcript/tools/`)) reads.push(url.pathname);
+  });
+  const pageResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === `${api}/transcript` && url.searchParams.get("tool_details") === "reference"
+    );
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const transcript = await (await pageResponse).json();
+  expect(
+    transcript.entries.flatMap((entry: { message: { parts: unknown[] } }) => entry.message.parts)
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        toolCallId: "report-edit",
+        details: expect.objectContaining({ omitted: true, additions: 2, deletions: 1 }),
+      }),
+      expect.objectContaining({
+        toolCallId: "report-check",
+        details: expect.objectContaining({ omitted: true, exit_code: 7 }),
+      }),
+    ])
+  );
+  await expect(win.getByText("Report complete.")).toBeVisible();
+  const fold = win.getByTestId("turn-fold-row");
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+  const edit = rowFor(win, "report.ts").filter({
+    has: page.locator(verbSlot, { hasText: "Edited" }),
+  });
+  const shell = rowFor(win, "check report.ts");
+  await expect(edit).toHaveAttribute("data-expanded", "false");
+  await expect(edit).toContainText("+2");
+  await expect(edit).toContainText("−1");
+  await expect(shell).toHaveAttribute("data-expanded", "false");
+  await expect(shell.locator(verbSlot)).toHaveText("Ran");
+  await expect(shell.locator(badgesSlot)).toContainText("exit 7");
+  const image = win.getByRole("button", { name: "Open image 1" }).locator("img");
+  await image.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  expect(reads).toHaveLength(0);
+
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(
+    `**${api}/transcript/tools/report-edit?*`,
+    async route => {
+      await held;
+      await route.fulfill({ status: 503, json: { error: "unavailable" } });
+    },
+    { times: 1 }
+  );
+  await edit.locator(triggerSlot).click();
+  const spinner = edit.getByLabel("Loading tool details…");
+  try {
+    await expect(spinner).toBeVisible();
+    await captureDetailState(page, info, "loading", spinner);
+  } finally {
+    release();
+  }
+  const retry = edit.getByRole("button", { name: "Retry" });
+  await expect(edit.getByRole("alert")).toHaveText("Couldn't load tool details");
+  await captureDetailState(page, info, "retry", retry);
+  await retry.click();
+  const diff = edit.getByTestId("edit-content");
+  await expect(diff).toContainText("const current = 2;");
+  await expect(diff).toContainText("const previous = 1;");
+  await captureDetailState(page, info, "diff", diff);
+  await edit.locator(triggerSlot).click();
+  await edit.locator(triggerSlot).click();
+  await expect(diff).toBeVisible();
+  await edit.locator(triggerSlot).click();
+  expect(reads).toEqual(Array(2).fill(`${api}/transcript/tools/report-edit`));
+
+  await page.keyboard.press("ControlOrMeta+f");
+  const input = win.getByTestId("session-find-input");
+  await input.fill(hiddenWord);
+  await expect(win.getByTestId("session-find-match")).toHaveCount(1);
+  await input.press("Enter");
+  const matched = shell.getByTestId("tool-matched-field");
+  await expect(matched).toContainText(hiddenWord);
+  await expect(shell).toHaveAttribute("data-expanded", "true");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Array.from(CSS.highlights.get("session-find-active") ?? [], range => range.toString())
+      )
+    )
+    .toContain(hiddenWord);
+  await captureDetailState(page, info, "find", matched);
+  expect(reads.at(-1)).toBe(`${api}/transcript/tools/report-check`);
 });

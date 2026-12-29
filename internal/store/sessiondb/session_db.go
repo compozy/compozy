@@ -163,7 +163,8 @@ func OpenSessionDBWithComponentRecovery(
 	}
 	sessionDB.writerCtx, sessionDB.cancel = context.WithCancel(context.Background())
 	sessionDB.state.Store(sessionStateOpen)
-	go sessionDB.passiveCheckpointLoop()
+	idle, stopIdle := store.WatchSQLiteIdle(sessionCacheIdle, db, readDB)
+	go sessionDB.passiveCheckpointLoop(idle, stopIdle)
 
 	go func() {
 		defer close(sessionDB.writerDone)

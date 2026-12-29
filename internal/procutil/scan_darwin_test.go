@@ -222,3 +222,26 @@ func TestDarwinNegativeArgsCache(t *testing.T) {
 		}
 	})
 }
+
+func TestDarwinProcessTableReuse(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read fresh kernel data into the same process table", func(t *testing.T) {
+		t.Parallel()
+		table := acquireDarwinTable()
+		defer table.release()
+		rows, err := table.read()
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("initial process table: rows=%d, error=%v", len(rows), err)
+		}
+		// Leave space for unrelated processes that start between these two kernel calls.
+		table.rows = make([]unix.KinfoProc, len(rows)+1024)
+		first := &table.rows[0]
+		rows, err = table.read()
+		if err != nil || len(rows) == 0 || &rows[0] != first {
+			t.Fatalf("second process table: rows=%d, error=%v, want buffer reuse", len(rows), err)
+		}
+		if !slices.ContainsFunc(rows, func(row unix.KinfoProc) bool { return int(row.Proc.P_pid) == os.Getpid() }) {
+			t.Fatal("the second process table has no current process")
+		}
+	})
+}

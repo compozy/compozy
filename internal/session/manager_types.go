@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript/historycache"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -332,16 +333,20 @@ type Manager struct {
 	mcpResolver                  MCPResolver
 	mcpConsentFilter             MCPConsentFilter
 	hostedMCP                    HostedMCPLauncher
+	hostedHTTPRefusals           hostedHTTPRefusals
 	hostedMCPToolListThreshold   int
 	runtimeMCPInventory          RuntimeMCPInventory
 	mcpReader                    MCPReader
 	soulStore                    SoulSnapshotStore
 	soulRunChecker               SoulRunActivityChecker
 	sessionHealthStore           HealthStore
+	catalogWorker                catalogWorker
+	catalogReads                 CatalogReads
 	sessionCatalog               store.SessionCatalog
 	eventLedger                  store.EventSummaryStore
 	attentionStore               store.SessionAttentionStore
 	creationStore                store.SessionCreationStore
+	historyCache                 historycache.Cache
 	transcriptEpochStore         store.SessionTranscriptEpochStore
 	homePaths                    compozyconfig.HomePaths
 	workspace                    WorkspaceResolver

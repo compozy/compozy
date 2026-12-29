@@ -47,6 +47,11 @@ export function matchedToolFieldText(
         ? formatToolInputText(message.toolInput)
         : null;
     case "output":
+      if (message.toolFieldOutput != null) {
+        return typeof message.toolFieldOutput === "string"
+          ? message.toolFieldOutput
+          : JSON.stringify(message.toolFieldOutput, null, 2);
+      }
       return message.toolResult ? formatToolResultText(message.toolResult) : null;
     case "error": {
       const result = message.toolResult;

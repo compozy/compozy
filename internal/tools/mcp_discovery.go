@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 )
 
 // DeferInitialDiscovery keeps vendor MCP startup out of the hosted session handshake.
@@ -29,20 +29,25 @@ func WithMCPDiscoveryBudget(budget time.Duration) MCPProviderOption {
 	}
 }
 
-func (p *MCPProvider) discoverSource(
-	ctx context.Context,
-	source SourceRef,
-	timeout time.Duration,
-) ([]MCPToolDescriptor, error) {
-	if timeout <= 0 {
-		return p.exec.ListTools(ctx, source)
+func (p *MCPProvider) discoverCatalog(
+	ctx context.Context, source SourceRef, timeout time.Duration,
+) (MCPToolListing, error) {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if BackgroundMCPDiscovery(ctx) {
+			ctx = context.WithValue(ctx, mcpDiscoveryResponseBudgetKey{}, timeout/2)
+		}
 	}
-	discoveryCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	if BackgroundMCPDiscovery(ctx) {
-		discoveryCtx = context.WithValue(discoveryCtx, mcpDiscoveryResponseBudgetKey{}, timeout/2)
+	if exec, ok := p.exec.(interface {
+		ListCatalogTools(context.Context, SourceRef) ([]MCPToolDescriptor, *toolcatalog.Catalog, error)
+	}); ok {
+		descriptors, catalog, err := exec.ListCatalogTools(ctx, source)
+		return MCPToolListing{Descriptors: descriptors, Catalog: catalog}, err
 	}
-	return p.exec.ListTools(discoveryCtx, source)
+	descriptors, err := p.exec.ListTools(ctx, source)
+	return MCPToolListing{Descriptors: descriptors}, err
 }
 
 type mcpDiscoveryResponseBudgetKey struct{}
@@ -86,24 +91,13 @@ func (p *MCPProvider) cachedSourceDescriptorsBorrowed(source SourceRef) []Descri
 type mcpDiscoverySnapshot struct {
 	source                   SourceRef
 	content                  [sha256.Size]byte
-	raw                      []MCPToolDescriptor
+	catalog                  *toolcatalog.Catalog
 	descriptors              []Descriptor
-	descriptorCorpus         *redact.BinaryCorpus
+	identityCorpus           *redact.BinaryCorpus
+	masked                   map[int]toolcatalog.Tool
 	availabilitySources      []SourceRef
 	allValid                 bool
 	hasAgentReadOnlyOverride bool
-
-	mu sync.Mutex
-	// A request can temporarily register credentials, then restore the previous material.
-	safeViews                [2]mcpSafeDescriptors
-	safeEffectiveRevision    [sha256.Size]byte
-	safeEffectiveValid       bool
-	safeEffectiveDescriptors []Descriptor
-}
-
-type mcpSafeDescriptors struct {
-	revision    [sha256.Size]byte
-	descriptors []Descriptor
 }
 
 var descriptorJSONKeys = [...]string{
@@ -114,108 +108,6 @@ var descriptorJSONKeys = [...]string{
 	"workspace_id", callScopeFieldProfileID, "scope", "visibility", "risk", "read_only", "destructive",
 	"open_world", "requires_interaction", "concurrency_safe", "toolsets", "tags", "search_hints",
 	"access", "check_in_writable",
-}
-
-func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.descriptorsAt(redact.RegisteredSecretSnapshot())
-}
-
-func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
-	revision := snapshot.MaterialFingerprint()
-	if cached := s.cachedSafeViewAt(revision); cached != nil {
-		return cached
-	}
-	if s.descriptorCorpus == nil && len(s.descriptors) > 0 {
-		s.descriptorCorpus = buildMCPDescriptorCorpus(s.descriptors)
-	}
-	effRev, effOK := snapshot.EffectiveCorpusRevision(s.descriptorCorpus)
-	if effOK {
-		if matched := s.reuseEffectiveDescriptors(revision, effRev); matched != nil {
-			return matched
-		}
-	}
-	safe := s.rebuildSafeDescriptors(snapshot)
-	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return filterDescriptorsAgainstCurrentSecrets(safe)
-	}
-	s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, safe}
-	if effOK {
-		s.safeEffectiveRevision = effRev
-		s.safeEffectiveValid = true
-		s.safeEffectiveDescriptors = safe
-	}
-	return safe
-}
-
-func (s *mcpDiscoverySnapshot) cachedSafeViewAt(revision [sha256.Size]byte) []Descriptor {
-	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return nil
-	}
-	for i, view := range s.safeViews {
-		if view.descriptors != nil && view.revision == revision {
-			s.safeViews[0], s.safeViews[i] = view, s.safeViews[0]
-			return view.descriptors
-		}
-	}
-	return nil
-}
-
-func (s *mcpDiscoverySnapshot) reuseEffectiveDescriptors(
-	revision [sha256.Size]byte,
-	effRev [sha256.Size]byte,
-) []Descriptor {
-	currentRev := redact.RegisteredSecretSnapshot().MaterialFingerprint()
-	if effRev == [sha256.Size]byte{} {
-		if revision == currentRev {
-			s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, s.descriptors}
-			return s.descriptors
-		}
-		var safe bool
-		redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
-			safe = !current.MayAffectCorpus(s.descriptorCorpus)
-		})
-		if safe {
-			return s.descriptors
-		}
-		return nil
-	}
-	if !s.safeEffectiveValid || effRev != s.safeEffectiveRevision || s.safeEffectiveDescriptors == nil {
-		return nil
-	}
-	if revision == currentRev {
-		s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, s.safeEffectiveDescriptors}
-		return s.safeEffectiveDescriptors
-	}
-	var stillSafe bool
-	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
-		curEff, curOK := current.EffectiveCorpusRevision(s.descriptorCorpus)
-		stillSafe = curOK && curEff == effRev
-	})
-	if stillSafe {
-		return s.safeEffectiveDescriptors
-	}
-	return nil
-}
-
-func (s *mcpDiscoverySnapshot) rebuildSafeDescriptors(snapshot *redact.SecretSnapshot) []Descriptor {
-	safe := make([]Descriptor, 0, len(s.descriptors))
-	for i, descriptor := range s.descriptors {
-		if safeMCPDescriptor(snapshot, descriptor) {
-			safe = append(safe, descriptor)
-			continue
-		}
-		redacted, err := RedactMCPToolDescriptor(s.raw[i], snapshot)
-		if err != nil {
-			continue
-		}
-		descriptor, err = mcpRegistryDescriptor(s.source, redacted)
-		if err == nil && safeMCPDescriptor(snapshot, descriptor) {
-			safe = append(safe, descriptor)
-		}
-	}
-	return safe
 }
 
 func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
@@ -243,14 +135,15 @@ func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
 	return safe[:kept]
 }
 
-func buildMCPDescriptorCorpus(descriptors []Descriptor) *redact.BinaryCorpus {
+func buildMCPIdentityCorpus(descriptors []Descriptor, masked map[int]toolcatalog.Tool) *redact.BinaryCorpus {
 	var builder redact.BinaryCorpusBuilder
 	for _, key := range &descriptorJSONKeys {
 		builder.AddString(key)
 	}
 	for i := range descriptors {
 		d := &descriptors[i]
-		if d.ToolExecutionMetadata != nil {
+		_, protected := masked[i]
+		if d.ToolExecutionMetadata != nil || protected {
 			raw, err := json.Marshal(d)
 			if err != nil || builder.AddJSON(raw) != nil {
 				return nil
@@ -267,12 +160,6 @@ func buildMCPDescriptorCorpus(descriptors []Descriptor) *redact.BinaryCorpus {
 		for _, capName := range d.Backend.RequiresCapabilities {
 			builder.AddString(capName)
 		}
-		if p := d.ToolPresentation; p != nil {
-			builder.AddString(p.DisplayTitle)
-			builder.AddString(p.FriendlyVerb)
-			builder.AddString(p.Preview)
-		}
-		builder.AddString(d.Description)
 		builder.AddString(d.InputSchemaDigest)
 		builder.AddString(d.OutputSchemaDigest)
 		builder.AddString(string(d.Source.Kind))
@@ -296,12 +183,6 @@ func buildMCPDescriptorCorpus(descriptors []Descriptor) *redact.BinaryCorpus {
 		for _, hint := range d.SearchHints {
 			builder.AddString(hint)
 		}
-		if err := builder.AddJSON(d.InputSchema); err != nil {
-			return nil
-		}
-		if err := builder.AddJSON(d.OutputSchema); err != nil {
-			return nil
-		}
 	}
 	return builder.Build()
 }
@@ -322,26 +203,52 @@ func safeMCPMetadata(snapshot *redact.SecretSnapshot, raw []byte) bool {
 func (p *MCPProvider) normalizeDiscoveryMode(
 	source SourceRef, discovered []MCPToolDescriptor, cloneResult bool,
 ) ([]Descriptor, error) {
+	return p.normalizeDiscoveredCatalog(source, MCPToolListing{Descriptors: discovered}, cloneResult)
+}
+
+func (p *MCPProvider) normalizeDiscoveredCatalog(
+	source SourceRef, input MCPToolListing, cloneResult bool,
+) ([]Descriptor, error) {
+	discovered := input.Descriptors
+	content, err := FingerprintMCPToolDescriptors(discovered)
+	if err != nil {
+		return nil, err
+	}
+	catalog := input.Catalog
+	if catalog == nil {
+		catalog, err = InternMCPCatalog(toolcatalog.Digest{}, discovered)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if value, ok := p.discovered.Load(source); ok {
-		if cached, ok := value.(*mcpDiscoverySnapshot); ok {
-			// Exact equality reuses schema digests without dropping internal read-authority metadata.
-			if mcpToolDescriptorsEqual(cached.raw, discovered) {
-				current := cached.currentDescriptors()
-				if cloneResult {
-					return cloneDescriptors(current), nil
-				}
-				return current, nil
+		if cached, ok := value.(*mcpDiscoverySnapshot); ok && cached.catalog == catalog && cached.content == content {
+			current := cached.currentDescriptors()
+			if cloneResult {
+				return cloneDescriptors(current), nil
 			}
+			return current, nil
 		}
 	}
 	descriptors := make([]Descriptor, 0, len(discovered))
-	raw := make([]MCPToolDescriptor, len(discovered))
+	if len(catalog.Tools()) != len(discovered) {
+		return nil, NewValidationError("mcp_tools", ReasonSecretMetadata, "MCP tool identity changed during discovery")
+	}
+	var masked map[int]toolcatalog.Tool
 	var availabilitySources []SourceRef
 	seen := make(map[SourceRef]struct{})
 	allValid := true
 	hasAgentOverride := false
 	for i := range discovered {
-		descriptor, err := mcpRegistryDescriptor(source, discovered[i])
+		tool := &catalog.Tools()[i]
+		if tool.RawName != discovered[i].RawName || tool.ID != string(discovered[i].ID) {
+			return nil, NewValidationError(
+				"mcp_tools",
+				ReasonConflictedID,
+				"MCP tool identity changed during discovery",
+			)
+		}
+		descriptor, err := mcpRegistryDescriptor(source, bindDiscoveredTool(tool, &discovered[i], &masked))
 		if err != nil {
 			return nil, wrapField(err, fmt.Sprintf("mcp_tools[%d]", i))
 		}
@@ -358,13 +265,6 @@ func (p *MCPProvider) normalizeDiscoveryMode(
 			seen[healthSource] = struct{}{}
 			availabilitySources = append(availabilitySources, healthSource)
 		}
-		raw[i] = discovered[i]
-		raw[i].InputSchema = cloneRawMessage(raw[i].InputSchema)
-		raw[i].OutputSchema = cloneRawMessage(raw[i].OutputSchema)
-	}
-	content, err := FingerprintMCPToolDescriptors(discovered)
-	if err != nil {
-		return nil, err
 	}
 	slices.SortFunc(availabilitySources, func(a, b SourceRef) int {
 		return strings.Compare(sourceKey(a), sourceKey(b))
@@ -372,9 +272,10 @@ func (p *MCPProvider) normalizeDiscoveryMode(
 	snapshot := &mcpDiscoverySnapshot{
 		source:                   source,
 		content:                  content,
-		raw:                      raw,
+		catalog:                  catalog,
 		descriptors:              descriptors,
-		descriptorCorpus:         buildMCPDescriptorCorpus(descriptors),
+		identityCorpus:           buildMCPIdentityCorpus(descriptors, masked),
+		masked:                   masked,
 		availabilitySources:      availabilitySources,
 		allValid:                 allValid,
 		hasAgentReadOnlyOverride: hasAgentOverride,
@@ -385,31 +286,6 @@ func (p *MCPProvider) normalizeDiscoveryMode(
 		return cloneDescriptors(current), nil
 	}
 	return current, nil
-}
-
-func mcpToolDescriptorsEqual(a, b []MCPToolDescriptor) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		x, y := &a[i], &b[i]
-		if x.ID != y.ID ||
-			x.RawName != y.RawName ||
-			x.Title != y.Title ||
-			x.FriendlyVerb != y.FriendlyVerb ||
-			x.Preview != y.Preview ||
-			x.Description != y.Description ||
-			x.Source != y.Source ||
-			x.ReadOnly != y.ReadOnly ||
-			x.Destructive != y.Destructive ||
-			x.ReadOnlyOverride != y.ReadOnlyOverride ||
-			x.ReadOnlyOverrideOrigin != y.ReadOnlyOverrideOrigin ||
-			!rawBytesEqual(x.InputSchema, y.InputSchema) ||
-			!rawBytesEqual(x.OutputSchema, y.OutputSchema) {
-			return false
-		}
-	}
-	return true
 }
 
 // FingerprintMCPToolDescriptors identifies the contents of one normalized listing.
@@ -459,6 +335,7 @@ func (p *MCPProvider) forgetDiscovered(retire func(SourceRef) bool) {
 	for source := range p.discoveryGenerations {
 		if retire(source) {
 			delete(p.discoveryGenerations, source)
+			p.savedCatalogs.Delete(source)
 			p.discovered.Delete(source)
 			p.discoveryFailures.Delete(source)
 		}

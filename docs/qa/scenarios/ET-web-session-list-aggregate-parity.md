@@ -78,3 +78,29 @@ and one subagent.
 QA impact 2026-12-15 (session labels): Under All projects and multi-profile scopes, Filter → Labels, Sort by → Labels ▸, and Group by → Single or Multiple group keep exact per-bucket root totals and thread-unit pagination without dropping context paths or leaking foreign profile IDs. Owning coverage: UT-002 (`session-list-filter.test.ts`), UT-003 (`query-options.test.ts`, `use-session-catalog-streams.test.tsx`), E2E-004 (`session-hardening.spec.ts`).
 
 In Together and Separate, page Approve independently of Decide. A root with both labels counts once in each section.
+
+## Catalog parity after a change
+
+1. Open the list with at least two pages. Record the order, totals, board columns, and visible parents.
+2. Pin a parent with two children. Confirm that one pin includes both children on the same page.
+3. Replace one child twice. Confirm that only its latest replacement appears under the pin.
+4. Delete a side chat. Confirm that its child stays hidden in the list and on the board.
+5. Reverse two folders. Confirm that Manual order changes immediately and that both folders keep their members.
+6. Select a profile. Confirm that the rows, ancestor context, and totals belong to that profile.
+7. Clear the selection. Confirm that every visible session occurs once across all pages.
+8. Park a stopped session with a return time. Confirm that it returns at that time without a manual refresh.
+9. Restart the daemon. Compare the first list with the next list for each filter and sort order.
+
+## Progress in List and Kanban
+
+1. Open a labeled session in two lists. Select its row and keep the row menu open.
+2. Start ten tools in that session from a second client. Observe requests in the first browser.
+3. Confirm that the current tool and time change. Check the position, selection, menu, and labels in both lists.
+4. Repeat during a drag. Confirm that the drag remains active.
+5. Check the Working column in Kanban. Confirm that the card stays in place during progress.
+6. Count requests for that page over one minute. Expect up to two full reads and one row read per second.
+7. Hide the window. Confirm that reads stop until the window becomes visible.
+8. Have the agent ask a question. Confirm that the card moves to Needs you and the count increases.
+9. Disconnect and reconnect the stream. Confirm one full refresh. Repeat with a missing row.
+10. Change the profile, project, or computer before a row response arrives. Confirm that the new list stays unchanged.
+11. Connect to a daemon without `session_rows.v1`. Confirm that progress still refreshes the list.

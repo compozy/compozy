@@ -51,7 +51,7 @@ func (n *daemonNativeTools) validateSubagentPermissions(ctx context.Context, req
 	}
 	budget := store.SessionPermissionPolicy{}
 	if parent.Lineage != nil {
-		budget = parent.Lineage.PermissionPolicy
+		budget = parent.Lineage.PermissionPolicy.Thaw()
 	}
 	for _, category := range []struct {
 		name          string

@@ -195,25 +195,40 @@ type evaluatorCacheEntry struct {
 	dropped   []string
 }
 
+type recentEntry[T any] struct {
+	cacheUse
+	value T
+}
+
 type registryEvaluatorCache struct {
 	mu      sync.RWMutex
-	entries map[evaluatorCacheKey]evaluatorCacheEntry
+	clock   atomic.Uint64
+	entries map[evaluatorCacheKey]*recentEntry[evaluatorCacheEntry]
 }
 
 func (c *registryEvaluatorCache) lookup(key evaluatorCacheKey) (evaluatorCacheEntry, bool) {
 	c.mu.RLock()
-	entry, ok := c.entries[key]
-	c.mu.RUnlock()
-	return entry, ok
+	defer c.mu.RUnlock()
+	entry := c.entries[key]
+	if entry == nil {
+		return evaluatorCacheEntry{}, false
+	}
+	entry.touch(&c.clock)
+	return entry.value, true
 }
 
 func (c *registryEvaluatorCache) store(key evaluatorCacheKey, entry evaluatorCacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.entries == nil || len(c.entries) >= evaluatorCacheCapacity {
-		c.entries = make(map[evaluatorCacheKey]evaluatorCacheEntry, evaluatorCacheCapacity)
+	if c.entries == nil {
+		c.entries = make(map[evaluatorCacheKey]*recentEntry[evaluatorCacheEntry], evaluatorCacheCapacity)
 	}
-	c.entries[key] = entry
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= evaluatorCacheCapacity {
+		evictOldest(c.entries)
+	}
+	recent := &recentEntry[evaluatorCacheEntry]{value: entry}
+	recent.touch(&c.clock)
+	c.entries[key] = recent
 }
 
 type policyCacheKey struct {
@@ -228,23 +243,33 @@ type policyCacheEntry struct {
 
 type registryPolicyCache struct {
 	mu      sync.RWMutex
-	entries map[policyCacheKey]policyCacheEntry
+	clock   atomic.Uint64
+	entries map[policyCacheKey]*recentEntry[policyCacheEntry]
 }
 
 func (c *registryPolicyCache) lookup(key policyCacheKey) (policyCacheEntry, bool) {
 	c.mu.RLock()
-	entry, ok := c.entries[key]
-	c.mu.RUnlock()
-	return entry, ok
+	defer c.mu.RUnlock()
+	entry := c.entries[key]
+	if entry == nil {
+		return policyCacheEntry{}, false
+	}
+	entry.touch(&c.clock)
+	return entry.value, true
 }
 
 func (c *registryPolicyCache) store(key policyCacheKey, views []ToolView) uint64 {
 	snapshotID := nextPolicySnapshotID.Add(1)
 	c.mu.Lock()
-	if c.entries == nil || len(c.entries) >= policyCacheCapacity {
-		c.entries = make(map[policyCacheKey]policyCacheEntry, policyCacheCapacity)
+	if c.entries == nil {
+		c.entries = make(map[policyCacheKey]*recentEntry[policyCacheEntry], policyCacheCapacity)
 	}
-	c.entries[key] = policyCacheEntry{snapshotID: snapshotID, views: views}
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= policyCacheCapacity {
+		evictOldest(c.entries)
+	}
+	recent := &recentEntry[policyCacheEntry]{value: policyCacheEntry{snapshotID: snapshotID, views: views}}
+	recent.touch(&c.clock)
+	c.entries[key] = recent
 	c.mu.Unlock()
 	registerPolicySnapshot(views, snapshotID)
 	return snapshotID

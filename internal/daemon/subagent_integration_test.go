@@ -1501,7 +1501,7 @@ func startSubagentIntegrationParent(
 	t.Helper()
 	opts := session.CreateOpts{AgentName: "subagent-test", Workspace: workspace}
 	if len(policies) > 0 {
-		opts.Lineage = &store.SessionLineage{PermissionPolicy: policies[0]}
+		opts.Lineage = &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policies[0])}
 	}
 	parent, err := manager.Create(t.Context(), &(opts))
 	if err != nil {
@@ -5266,7 +5266,11 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(parent.Info().Lineage.PermissionPolicy.Tools) <= len(childInfo.Lineage.PermissionPolicy.Tools) {
+			if len(
+				parent.Info().Lineage.PermissionPolicy.Thaw().Tools,
+			) <= len(
+				childInfo.Lineage.PermissionPolicy.Thaw().Tools,
+			) {
 				t.Fatal("child is not narrower than root")
 			}
 			type createOutcome struct {
@@ -5339,8 +5343,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := session.ValidatePermissionSubset(
-				childInfo.Lineage.PermissionPolicy,
-				info.Lineage.PermissionPolicy,
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+				info.Lineage.PermissionPolicy.Thaw(),
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -5352,13 +5356,13 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if callerErr != nil {
 				t.Fatal(callerErr)
 			}
-			if !reflect.DeepEqual(info.Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) ||
-				!reflect.DeepEqual(persistedCaller.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
+			if !reflect.DeepEqual(info.Lineage.PermissionPolicy.Thaw(), childInfo.Lineage.PermissionPolicy.Thaw()) ||
+				!reflect.DeepEqual(persistedCaller.PermissionPolicy, childInfo.Lineage.PermissionPolicy.Thaw()) {
 				t.Fatalf(
 					"instance lost child ceiling: runtime=%#v stored=%#v child=%#v",
-					info.Lineage.PermissionPolicy,
+					info.Lineage.PermissionPolicy.Thaw(),
 					persistedCaller.PermissionPolicy,
-					childInfo.Lineage.PermissionPolicy,
+					childInfo.Lineage.PermissionPolicy.Thaw(),
 				)
 			}
 
@@ -5399,12 +5403,15 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatalf("replacement failed: %#v %v", replacement, err)
 			}
 			if err := session.ValidatePermissionSubset(
-				childInfo.Lineage.PermissionPolicy,
-				cleared.Info().Lineage.PermissionPolicy,
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+				cleared.Info().Lineage.PermissionPolicy.Thaw(),
 			); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(cleared.Info().Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
+			if !reflect.DeepEqual(
+				cleared.Info().Lineage.PermissionPolicy.Thaw(),
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+			) {
 				t.Fatal("replacement changed child ceiling")
 			}
 			if got := cleared.Info().EffectivePermissions; got != string(compozyconfig.PermissionModeApproveAll) {

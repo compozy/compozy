@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -128,6 +129,61 @@ func (h skillInjectionLogHandler) Handle(ctx context.Context, record slog.Record
 
 func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should report five suppressed skills and count the remaining names only when the list changes",
+		func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+			profile := sessionSkillInjectionProfile{
+				sessionID: "sess-native", provider: "claude", logger: slog.New(slog.NewJSONHandler(&logs, nil)),
+			}
+			skills := make([]suppressedSkill, 7)
+			for i := range skills {
+				skills[i] = suppressedSkill{
+					Skill: fmt.Sprintf("native-%d", i), Source: "claude", Reason: skillSuppressedProviderNative,
+				}
+			}
+			assertReport := func(list []suppressedSkill, omitted int) {
+				t.Helper()
+				logs.Reset()
+				profile.logSuppressed(t.Context(), list)
+				var line struct {
+					Level   string            `json:"level"`
+					Message string            `json:"msg"`
+					Count   int               `json:"count"`
+					Omitted *int              `json:"omitted"`
+					Skills  []suppressedSkill `json:"skills"`
+				}
+				if err := json.Unmarshal(logs.Bytes(), &line); err != nil {
+					t.Fatalf("expected one suppression report, got %q: %v", logs.String(), err)
+				}
+				if line.Level != "INFO" || line.Message != "skills.injection.suppressed" || line.Count != len(list) ||
+					!slices.Equal(line.Skills, list[:5]) {
+					t.Fatalf(
+						"suppression report = %s, want count %d and the first five skills",
+						logs.String(),
+						len(list),
+					)
+				}
+				if omitted == 0 && line.Omitted != nil ||
+					omitted > 0 && (line.Omitted == nil || *line.Omitted != omitted) {
+					t.Fatalf("suppression report = %s, want %d omitted and no field for zero", logs.String(), omitted)
+				}
+			}
+			assertReport(skills, 2)
+			logs.Reset()
+			profile.logSuppressed(t.Context(), slices.Clone(skills))
+			if logs.Len() != 0 {
+				t.Fatalf("repeated suppression report = %q, want no info log", logs.String())
+			}
+			changed := slices.Clone(skills)
+			changed[6].Skill = "replacement"
+			assertReport(changed, 2)
+			assertReport(skills[:5], 0)
+		},
+	)
+
 	t.Run("Should suppress only winning native preset roots", func(t *testing.T) {
 		t.Parallel()
 

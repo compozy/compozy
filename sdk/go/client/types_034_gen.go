@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsObservabilityConfigPayload is a daemon API value.
+type SettingsObservabilityConfigPayload struct {
+	Enabled        bool                                   `json:"enabled"`
+	RetentionDays  int                                    `json:"retention_days"`
+	MaxGlobalBytes int64                                  `json:"max_global_bytes"`
+	Transcripts    SettingsObservabilityTranscriptPayload `json:"transcripts"`
+}
+
 // SettingsObservabilityResponse is a daemon API value.
 type SettingsObservabilityResponse struct {
 	Section         SettingsSectionName                 `json:"section"`

@@ -72,6 +72,7 @@ type daemonRuntimeState struct {
 	skillsRegistry    *skills.Registry
 	modelCatalog      *modelCatalogRuntime
 	mcpStdioPool      *mcppkg.StdioSessionPool
+	mcpSavedCatalogs  *mcppkg.SavedCatalogs
 	mcpRemoteSessions *mcppkg.RemoteSessionPool
 	providerUsage     *providerUsageRuntime
 	providerAdapters  *providerAdapterService

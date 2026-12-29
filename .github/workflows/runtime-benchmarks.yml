@@ -89,6 +89,39 @@ jobs:
           go test -tags integration ./internal/acp -run '^TestACPIntegrationAdapterHandshakes$' \
             -count=1 -parallel=3 -timeout=5m -v
 
+  session-rows:
+    name: Session rows on SQL and memory
+    needs: workloads
+    if: contains(needs.workloads.outputs.packages, './internal/session')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: 0
+      GOMAXPROCS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - name: Compare both readers on one catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test ./internal/session -run '^$' -bench '^BenchmarkManagerSessionRows$' -benchmem -count=5 |
+            tee "$RUNNER_TEMP/session-rows.txt"
+          go test -tags integration ./internal/store/globaldb -run '^$' -bench '^BenchmarkSessionRowWrites$' -benchmem -count=5 |
+            tee -a "$RUNNER_TEMP/session-rows.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: session-rows-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/session-rows.txt
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'schedule' && 90 || 14 }}
+
   search:
     name: Session search p95
     needs: workloads

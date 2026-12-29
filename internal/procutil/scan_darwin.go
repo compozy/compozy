@@ -54,7 +54,9 @@ func scanProcessesWithCache(
 		// that group only, keeping the identity check below before attribution.
 		rows, err = unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
 	} else {
-		rows, err = unix.SysctlKinfoProcSlice("kern.proc.all")
+		table := acquireDarwinTable()
+		defer table.release()
+		rows, err = table.read()
 	}
 	if err != nil {
 		return nil, true, fmt.Errorf("scan process table: %w", err)

@@ -597,9 +597,10 @@ func TestSQLiteStatementObservation(t *testing.T) {
 		}
 	})
 
-	t.Run("Should sample only on reuse and release page cache bytes on close", func(t *testing.T) {
+	t.Run("Should sample on reuse without telemetry and release page cache bytes on close", func(t *testing.T) {
 		before := SQLiteCacheBytes()
-		db, err := OpenSQLiteDatabase(t.Context(), filepath.Join(t.TempDir(), "compozy.db"), nil)
+		path := filepath.Join(t.TempDir(), "compozy.db")
+		db, err := openSQLiteHandleWithStmtCache(t.Context(), path, sqliteDSN(path), defaultSQLiteStmtCacheLimit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -609,10 +610,8 @@ func TestSQLiteStatementObservation(t *testing.T) {
 			}
 		})
 		if got := SQLiteCacheBytes(); got != before {
-			t.Fatalf("sampling disabled, bytes = %d", got)
+			t.Fatalf("bytes before first reuse = %d, want %d", got, before)
 		}
-		SetSQLiteCacheSampling(true)
-		t.Cleanup(func() { SetSQLiteCacheSampling(false) })
 		if err := db.PingContext(t.Context()); err != nil {
 			t.Fatal(err)
 		}

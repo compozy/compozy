@@ -70,3 +70,13 @@ Write different HTML to `docs/design/example/index.html` in each checkout. Recor
 Release the idle runtime. Force the next native load to fail and let the session replay its history.
 Check the worktree ID at creation, native load and replay. Each launch must use the same worktree and a new nonce.
 Call `ext__open_design__lint_artifact` from the resumed session. Verify that the output contains only the worktree digest.
+
+### Direct HTTP readiness
+
+1. Prevent the local Codex adapter from binding its hosted HTTP endpoint before the deadline.
+2. Confirm that startup fails and the daemon records one `hosted_mcp.transport_fallback` event.
+3. Remove the fault. Start the same command again and verify that it uses the helper process.
+4. Start Claude and verify that it still uses direct HTTP. Cancel a start before readiness.
+5. Confirm that the cancellation leaves the next Claude start on HTTP.
+6. Restart the daemon. Verify that Codex uses direct HTTP with a new bearer.
+7. Stop and replace the runtime during a pending call. Verify cancellation and rejection of requests to the old endpoint.

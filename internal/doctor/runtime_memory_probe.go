@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -28,6 +29,38 @@ type RuntimeMemorySnapshot struct {
 	RuntimeSysBytes         uint64
 	Goroutines              int
 	UptimeSeconds           int64
+	SQLiteCacheBytes        int64
+	ToolCatalogs            int64
+	ToolCatalogBytes        int64
+	SessionRows             int64
+	SessionRowsBytes        int64
+	HistoryCacheBytes       int64
+	HostedSessionsHTTP      int64
+	HostedSessionsStdio     int64
+}
+
+// MemoryByOwner supplies the same optional measurements to doctor, logs and metrics.
+func (s RuntimeMemorySnapshot) MemoryByOwner() map[string]int64 {
+	values := map[string]int64{
+		"sqlite_cache_bytes":    s.SQLiteCacheBytes,
+		"tool_catalogs":         s.ToolCatalogs,
+		"tool_catalog_bytes":    s.ToolCatalogBytes,
+		"session_rows":          s.SessionRows,
+		"session_rows_bytes":    s.SessionRowsBytes,
+		"history_cache_bytes":   s.HistoryCacheBytes,
+		"hosted_sessions_http":  s.HostedSessionsHTTP,
+		"hosted_sessions_stdio": s.HostedSessionsStdio,
+	}
+	if s.ResidentMemoryAvailable {
+		held := s.RuntimeSysBytes - min(s.RuntimeSysBytes, s.HeapReleasedBytes)
+		outside := s.ResidentMemoryBytes - min(s.ResidentMemoryBytes, held)
+		if outside <= math.MaxInt64 {
+			values["non_go_memory_bytes"] = int64(outside)
+		} else {
+			values["non_go_memory_bytes"] = math.MaxInt64
+		}
+	}
+	return values
 }
 
 // RuntimeMemorySnapshotSource returns the daemon's latest process-memory observation.
@@ -102,7 +135,7 @@ func runtimeMemoryEvidence(snapshot RuntimeMemorySnapshot) map[string]any {
 	if !snapshot.CapturedAt.IsZero() {
 		capturedAt = snapshot.CapturedAt.UTC().Format(time.RFC3339Nano)
 	}
-	return map[string]any{
+	evidence := map[string]any{
 		"enabled":                    snapshot.Enabled,
 		"active":                     snapshot.Active,
 		"captured_at":                capturedAt,
@@ -119,4 +152,10 @@ func runtimeMemoryEvidence(snapshot RuntimeMemorySnapshot) map[string]any {
 		"goroutines":                 snapshot.Goroutines,
 		"uptime_seconds":             snapshot.UptimeSeconds,
 	}
+	if snapshot.Enabled {
+		for name, value := range snapshot.MemoryByOwner() {
+			evidence[name] = value
+		}
+	}
+	return evidence
 }

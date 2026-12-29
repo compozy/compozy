@@ -1,0 +1,176 @@
+//go:build integration
+
+package globaldb
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/compozy/compozy/internal/store"
+)
+
+func TestSessionRowSources(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refresh review membership after a worktree, link, queue or forge write", func(t *testing.T) {
+		t.Parallel()
+		f := newPageContract(t)
+		q := f.query
+		q.Columns = []string{store.SessionBoardInReview}
+		assertReview := func(id string, want bool) {
+			t.Helper()
+			ids := sessionIDsFromInfos(f.page(q).Sessions)
+			if slices.Contains(ids, id) != want {
+				t.Fatalf("review=%v, want %s present=%t", ids, id, want)
+			}
+		}
+		assertReview("review", true)
+		assertReview("linked", true)
+		assertReview("queued", false)
+		f.exec("UPDATE worktree_status SET detached=1")
+		assertReview("review", false)
+		f.exec("UPDATE worktree_status SET detached=0")
+		assertReview("review", true)
+		f.exec("UPDATE worktrees SET state='missing' WHERE id='wt'")
+		assertReview("review", false)
+		f.exec("UPDATE session_input_queue SET dispatchable=0 WHERE id='input'")
+		assertReview("queued", true)
+		f.exec("UPDATE session_work_links SET unlinked=1 WHERE session_id='linked'")
+		assertReview("linked", false)
+		f.exec("UPDATE forge_pull_requests SET pr_state='closed'")
+		assertReview("queued", false)
+	})
+	t.Run(
+		"Should hide replaced sessions, verdict sessions, move targets and descendants of deleted side chats",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newPageContract(t)
+			q := f.query
+			q.ExcludeVerdictOnly = true
+			initial := f.page(q)
+			f.exec("DELETE FROM session_replacements WHERE source_session_id='old'")
+			if p := f.page(q); p.Total != initial.Total+1 {
+				t.Fatalf("removed replacement: %+v", p)
+			}
+			f.exec("UPDATE session_creation_profiles SET profile_json='{}' WHERE profile_ref='verdict'")
+			if p := f.page(q); p.Total != initial.Total+2 {
+				t.Fatalf("changed profile: %+v", p)
+			}
+			f.exec("UPDATE session_moves SET phase='active' WHERE session_id='move'")
+			if p := f.page(q); p.Total != initial.Total+3 {
+				t.Fatalf("activated target: %+v", p)
+			}
+			f.exec("DELETE FROM session_derivations WHERE child_session_id='deleted-side'")
+			if p := f.page(q); p.Total != initial.Total+4 {
+				t.Fatalf("removed side receipt: %+v", p)
+			}
+			f.exec(`INSERT INTO session_derivations(workspace_id,idempotency_key,profile_id,request_fingerprint,
+ source_session_id,child_session_id,kind,outcome_json,created_at,child_deleted_at)
+ VALUES(?,'delete-side',?,'hash','parent','deleted-side','side','{}','2026-12-10T00:00:00Z','2026-12-11T00:00:00Z')`,
+				f.scope.WorkspaceID, f.scope.ProfileID)
+			if p := f.page(q); p.Total != initial.Total+3 {
+				t.Fatalf("deleted side: %+v", p)
+			}
+		},
+	)
+	t.Run("Should reevaluate always-on ownership and automation definitions after each commit", func(t *testing.T) {
+		t.Parallel()
+		f := newPageContract(t)
+		q := f.query
+		q.Facets = &store.SessionListFacets{Kinds: []string{store.SessionKindAlwaysOn}}
+		if p := f.page(q); p.Total != 1 {
+			t.Fatalf("initial mains=%+v", p)
+		}
+		f.exec("UPDATE agent_instances SET archived_at=created_at WHERE main_session_id=?", f.main)
+		if p := f.page(q); p.Total != 0 {
+			t.Fatalf("archived mains=%+v", p)
+		}
+		q.Facets = nil
+		q.ExcludeAutomation = true
+		base := f.page(q).Total
+		f.exec("DELETE FROM automation_runs WHERE id='run'")
+		if p := f.page(q); p.Total != base+2 {
+			t.Fatalf("removed run=%+v", p)
+		}
+		f.exec(
+			`INSERT INTO automation_jobs(id,profile_id,scope,name,agent_name,prompt,retry,fire_limit,created_at,updated_at)
+ VALUES ('gone-job',?,'global','Job','coder','prompt','{}','{}','t','t')`,
+			store.DefaultProfileID,
+		)
+		if p := f.page(q); p.Total != base {
+			t.Fatalf("job=%+v", p)
+		}
+		f.exec("DELETE FROM automation_jobs WHERE id='gone-job'")
+		if p := f.page(q); p.Total != base+2 {
+			t.Fatalf("removed job=%+v", p)
+		}
+		f.exec(
+			`INSERT INTO automation_triggers(id,profile_id,scope,name,agent_name,prompt,event,retry,fire_limit,created_at,updated_at)
+ VALUES ('gone-job',?,'global','Trigger','coder','prompt','event','{}','{}','t','t')`,
+			store.DefaultProfileID,
+		)
+		if p := f.page(q); p.Total != base {
+			t.Fatalf("trigger=%+v", p)
+		}
+	})
+	t.Run("Should omit loads for unrelated check times, scheduler times and unchanged values", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ws := registerSessionForGlobalTests(t, db, "a")
+		f := newSavedCatalog(t, db, ws)
+		f.write(
+			t,
+			`INSERT INTO worktrees(id,profile_id,workspace_id,name,branch,path,state,origin,created_at,updated_at)
+ VALUES('wt',?,?,'name','main','path','ready','manual','t','t')`,
+			store.DefaultProfileID,
+			ws,
+		)
+		f.write(t, `INSERT INTO worktree_status(worktree_id,branch,detached) VALUES('wt','main',0)`)
+		f.write(t, `UPDATE sessions SET worktree_id='wt' WHERE id='a'`)
+		f.write(
+			t,
+			`INSERT INTO automation_jobs(id,profile_id,scope,name,agent_name,prompt,retry,fire_limit,created_at,updated_at)
+ VALUES ('job',?,'global','Job','coder','prompt','{}','{}','t','t')`,
+			store.DefaultProfileID,
+		)
+		f.write(t, `INSERT INTO automation_scheduler_state(job_id,updated_at) VALUES ('job','t')`)
+		f.equal(t)
+		before := f.loader.loads
+		f.write(t, `UPDATE worktree_status SET refreshed_at='2026-12-28T00:00:00Z'`)
+		f.write(t, `UPDATE worktrees SET updated_at='2026-12-28T00:00:00Z'`)
+		f.write(t, `UPDATE automation_scheduler_state SET next_run_at='2026-12-28T00:00:00Z'`)
+		f.write(t, `UPDATE automation_jobs SET updated_at='2026-12-28T00:00:00Z'`)
+		f.write(t, `UPDATE sessions SET name=name`)
+		f.equal(t)
+		if f.loader.loads != before {
+			t.Fatalf("extra loads=%d", f.loader.loads-before)
+		}
+		f.write(t, `UPDATE worktree_status SET branch='topic'`)
+		f.equal(t)
+		if f.loader.loads != before+1 || !slices.Equal(f.loader.last.WorktreeIDs, []string{"wt"}) {
+			t.Fatalf("last=%+v", f.loader.last)
+		}
+	})
+	t.Run("Should read label assignments through SQL on the next list", func(t *testing.T) {
+		t.Parallel()
+		labels := newSessionLabelFixture(t)
+		label := labels.label("Urgent", nil)
+		owner := labels.seed("owner")
+		f := newSavedCatalog(t, labels.db, owner.WorkspaceID)
+		q := f.q
+		q.Labels = &store.LabelQuery{View: "rows", Positive: []string{label}}
+		before, err := f.reads.PageSessions(t.Context(), q)
+		if err != nil || before.Total != 0 {
+			t.Fatalf("before=%+v err=%v", before, err)
+		}
+		if _, err := labels.db.ChangeRootLabels(t.Context(), owner, store.RootLabelChange{
+			ExpectedRevision: "r0", CatalogRevision: labels.revision, Add: []string{label},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := f.reads.PageSessions(t.Context(), q)
+		if err != nil || after.Total != 1 || f.probe.pages != 2 || len(after.Sessions) != 1 ||
+			after.Sessions[0].ID != owner.SessionID {
+			t.Fatalf("after=%+v calls=%d err=%v", after, f.probe.pages, err)
+		}
+	})
+}

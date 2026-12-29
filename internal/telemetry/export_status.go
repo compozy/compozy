@@ -32,7 +32,7 @@ const (
 
 const (
 	// exportLogInterval rate-limits each signal's export failure log.
-	exportLogInterval = time.Minute
+	exportLogInterval = time.Hour
 	// spanQueueSize bounds the spans waiting for export (the SDK batch processor default).
 	spanQueueSize = 2048
 )
@@ -83,18 +83,23 @@ func (t *signalTracker) beginExport() {
 // record stores one export result. The tracking exporters never return err to the SDK, which would print the raw
 // error text on every failed export; status and this rate-limited log carry the class instead.
 func (t *signalTracker) record(err error) {
-	now := time.Now()
 	t.mu.Lock()
+	now := time.Now()
 	if err == nil {
+		recovered := !t.loggedAt.IsZero()
+		t.loggedAt = time.Time{}
 		t.status.LastExportAt = now.UTC()
 		t.status.LastErrorClass = ""
 		t.mu.Unlock()
+		if recovered {
+			t.logger.Info("telemetry: export recovered", "signal", t.name)
+		}
 		return
 	}
 	class := exportErrorClass(err, t.httpStatus.Load())
 	t.status.LastErrorClass = class
 	t.status.FailedExports++
-	logFailure := now.Sub(t.loggedAt) >= exportLogInterval
+	logFailure := t.loggedAt.IsZero() || now.Sub(t.loggedAt) >= exportLogInterval
 	if logFailure {
 		t.loggedAt = now
 	}

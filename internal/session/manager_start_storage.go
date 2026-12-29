@@ -284,7 +284,7 @@ func validateProvenanceLineageShape(lineage *store.SessionLineage) error {
 		return fmt.Errorf("%w: provenance lineage cannot carry a spawn role", ErrValidation)
 	case lineage.SpawnBudget != (store.SessionSpawnBudget{}):
 		return fmt.Errorf("%w: provenance lineage cannot carry a spawn budget", ErrValidation)
-	case !sessionPermissionPolicyIsEmpty(lineage.PermissionPolicy):
+	case !sessionPermissionPolicyIsEmpty(lineage.PermissionPolicy.Thaw()):
 		return fmt.Errorf("%w: provenance lineage cannot carry a permission policy", ErrValidation)
 	}
 	return nil

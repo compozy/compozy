@@ -40,7 +40,7 @@ func (m *Manager) decorateCatalogAuthority(ctx context.Context, infos []*Info, o
 	// The catalog owns these snapshots. A compact row never needs display-only MCP discovery.
 	for _, info := range infos {
 		if info != nil && info.Lineage != nil {
-			info.Lineage.PermissionPolicy = store.SessionPermissionPolicy{}
+			info.Lineage.PermissionPolicy = nil
 			info.Lineage.EffectiveMCPServers = nil
 		}
 	}
@@ -69,7 +69,7 @@ func (m *Manager) addCatalogAncestors(
 	if len(ids) == 0 {
 		return nil
 	}
-	reader, ok := m.sessionCatalog.(store.SessionCatalogAncestorReader)
+	reader, ok := m.catalogReadSource().(store.SessionCatalogAncestorReader)
 	if !ok {
 		return errors.New("session: catalog ancestor reader is required")
 	}

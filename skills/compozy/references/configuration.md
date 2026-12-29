@@ -605,6 +605,11 @@ profile config only (workspace layers are rejected), applies live, and defaults 
 
 ## Runtime MCP Switch And External Tool Policy
 
+`[tools.hosted_mcp].schema_max_bytes` defaults to `5000`. Set `0` to disable shortening or use `1000` through `1000000` bytes.
+The next list uses the new limit on existing stdio and HTTP connections. Remove this key before a downgrade.
+Only external MCP and extension tools can have short input schemas. The daemon can exceed the limit to keep required constraints.
+Use `compozy__tool_info` to inspect the full schema.
+
 `[tools.hosted_mcp].tool_list_threshold` is experimental and read at daemon startup. The default
 `0` keeps the full MCP listing. Set a positive count to defer tools from external servers above
 that count in Claude ACP sessions that have `compozy__tool_search`. Search, list, or inspect a

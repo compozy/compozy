@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/deadentity"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 )
 
 func TestShouldCanonicalizeMCPToolIDs(t *testing.T) {
@@ -137,6 +138,95 @@ func TestShouldCanonicalizeMCPToolIDs(t *testing.T) {
 func TestMCPProviderProjectionGeneration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should share content without sharing source identity or caller writes", func(t *testing.T) {
+		t.Parallel()
+		const secret = "tok-123-registry-73bf"
+		a := SourceRef{
+			Kind:          SourceMCP,
+			Owner:         "linear",
+			RawServerName: "linear",
+			WorkspaceID:   "registered-workspace-a-73bf",
+			ProfileID:     "profile-a",
+		}
+		b := a
+		b.WorkspaceID, b.ProfileID = "workspace-b", "profile-b"
+		raw := []MCPToolDescriptor{
+			{RawName: "search", Description: secret, InputSchema: json.RawMessage(`{"type":"object"}`)},
+		}
+		var provider MCPProvider
+		read := func(source SourceRef) *mcpDiscoverySnapshot {
+			t.Helper()
+			public, err := provider.normalizeDiscoveryMode(source, raw, true)
+			if err != nil || len(public) != 1 {
+				t.Fatalf("discovery: %v, %v", public, err)
+			}
+			public[0].InputSchema[0] = '!'
+			value, _ := provider.discovered.Load(source)
+			return value.(*mcpDiscoverySnapshot)
+		}
+		left, right := read(a), read(b)
+		if left.catalog != right.catalog {
+			t.Fatal("equal content has different catalogs")
+		}
+		release := redact.RegisterRequiredSecret(secret)
+		t.Cleanup(release)
+		for _, binding := range []*mcpDiscoverySnapshot{left, right} {
+			views := binding.currentDescriptors()
+			if len(views) != 1 || views[0].Source.ProfileID != binding.source.ProfileID ||
+				views[0].Source.WorkspaceID != binding.source.WorkspaceID || views[0].Description != redact.Marker {
+				t.Fatalf("unsafe bound views: %+v", views)
+			}
+		}
+		release()
+		t.Cleanup(redact.RegisterRequiredSecret(a.WorkspaceID))
+		if len(left.currentDescriptors()) != 0 || len(right.currentDescriptors()) != 1 {
+			t.Fatal("source redaction crossed a binding")
+		}
+		if err := left.catalog.Verify(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("Should preserve credential masks after the executor releases a request", func(t *testing.T) {
+		t.Parallel()
+		const reflected = "request-header-token-9af702"
+		const later = "late-header-token-b0319"
+		source := SourceRef{Kind: SourceMCP, Owner: "docs", RawServerName: "docs"}
+		raw := MCPToolDescriptor{
+			RawName: "read", Description: reflected + " " + later,
+			InputSchema: json.RawMessage(`{"type":"object","description":"` + reflected + `"}`),
+		}
+		catalog, err := InternMCPCatalog(toolcatalog.Digest{}, []MCPToolDescriptor{raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := redact.RegisterRequiredSecret(reflected)
+		listed, err := RedactMCPToolDescriptor(raw, redact.RegisteredSecretSnapshot())
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var provider MCPProvider
+		first, err := provider.normalizeDiscoveredCatalog(
+			source,
+			MCPToolListing{Descriptors: []MCPToolDescriptor{listed}, Catalog: catalog},
+			false,
+		)
+		if err != nil || len(first) != 1 || first[0].Description != redact.Marker+" "+later ||
+			strings.Contains(string(first[0].InputSchema), reflected) {
+			t.Fatalf("request mask was lost: %v", err)
+		}
+		t.Cleanup(redact.RegisterRequiredSecret(later))
+		current := provider.cachedSourceDescriptors(source)
+		if len(current) != 1 || current[0].Description != redact.Marker+" "+redact.Marker ||
+			strings.Contains(string(current[0].InputSchema), reflected) {
+			t.Fatal("new secret registration removed the request mask")
+		}
+		if err := catalog.Verify(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	// Invariant: redaction changes keep safe descriptors and withhold only newly unsafe metadata.
 	// Owner: MCP provider discovery publication; canonical suite: MCP provider projection generations.
 	for _, scenario := range []struct {
@@ -155,14 +245,12 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				{RawName: "safe", InputSchema: json.RawMessage(`{"type":"object"}`)},
 				{RawName: "marked", Description: marker, InputSchema: json.RawMessage(`{"type":"object"}`)},
 			}
-			catalog := mcpDiscoverySnapshot{source: source, raw: raw}
-			for _, input := range raw {
-				descriptor, err := mcpRegistryDescriptor(source, input)
-				if err != nil {
-					t.Fatal(err)
-				}
-				catalog.descriptors = append(catalog.descriptors, descriptor)
+			var provider MCPProvider
+			if _, err := provider.normalizeDiscoveryMode(source, raw, false); err != nil {
+				t.Fatal(err)
 			}
+			value, _ := provider.discovered.Load(source)
+			catalog := value.(*mcpDiscoverySnapshot)
 			before := redact.RegisteredSecretSnapshot()
 			initial := catalog.descriptorsAt(before)
 			if len(initial) != 2 || initial[1].Description != marker {

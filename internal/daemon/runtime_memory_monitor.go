@@ -11,7 +11,11 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/doctor"
+	"github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/profiling"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 )
 
 const (
@@ -45,6 +49,13 @@ type runtimeMemoryMonitorOptions struct {
 	releaseMemory  func()
 }
 
+type sessionMemorySource interface {
+	SessionRowsMemory() (count, bytes int64)
+	HistoryCacheBytes() int64
+}
+
+var _ sessionMemorySource = (*session.Manager)(nil)
+
 type runtimeMemoryMonitor struct {
 	interval  time.Duration
 	startedAt time.Time
@@ -53,6 +64,8 @@ type runtimeMemoryMonitor struct {
 
 	mu       sync.RWMutex
 	snapshot doctor.RuntimeMemorySnapshot
+	sessions sessionMemorySource
+	hosted   *mcp.HostedService
 	cancel   context.CancelFunc
 	done     chan struct{}
 	started  bool
@@ -133,6 +146,29 @@ func (m *runtimeMemoryMonitor) RuntimeMemorySnapshot() doctor.RuntimeMemorySnaps
 	return m.snapshot
 }
 
+// The baseline precedes session startup. Publish both sources before the next observation.
+func (m *runtimeMemoryMonitor) bindSessionMemory(sessions SessionManager, hosted *mcp.HostedService) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions, _ = sessions.(sessionMemorySource)
+	m.hosted = hosted
+}
+
+func (m *runtimeMemoryMonitor) captureOwners(snapshot *doctor.RuntimeMemorySnapshot) {
+	m.mu.RLock()
+	sessions, hosted := m.sessions, m.hosted
+	m.mu.RUnlock()
+	snapshot.SQLiteCacheBytes = store.SQLiteCacheBytes()
+	snapshot.ToolCatalogs, snapshot.ToolCatalogBytes = toolcatalog.ToolCatalogMemory()
+	if sessions != nil {
+		snapshot.SessionRows, snapshot.SessionRowsBytes = sessions.SessionRowsMemory()
+		snapshot.HistoryCacheBytes = sessions.HistoryCacheBytes()
+	}
+	if hosted != nil {
+		snapshot.HostedSessionsHTTP, snapshot.HostedSessionsStdio = hosted.HostedSessionCounts()
+	}
+}
+
 func (m *runtimeMemoryMonitor) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("daemon: runtime memory monitor shutdown context is required")
@@ -203,6 +239,7 @@ func (m *runtimeMemoryMonitor) capture(phase string, active bool) {
 		Goroutines:              runtime.NumGoroutine(),
 		UptimeSeconds:           int64(max(now.Sub(m.startedAt).Seconds(), 0)),
 	}
+	m.captureOwners(&snapshot)
 	if residentErr != nil {
 		m.logger.Warn("[memory] resident memory unavailable", "error", residentErr, "phase", phase)
 	}
@@ -234,8 +271,7 @@ func (m *runtimeMemoryMonitor) releaseIdleMemory(now time.Time, stats *runtime.M
 }
 
 func (m *runtimeMemoryMonitor) logSnapshot(snapshot doctor.RuntimeMemorySnapshot) {
-	m.logger.Info(
-		"[memory] runtime snapshot",
+	fields := []any{
 		"phase", snapshot.Phase,
 		"resident_memory_bytes", snapshot.ResidentMemoryBytes,
 		"resident_memory_peak_bytes", snapshot.ResidentMemoryPeakBytes,
@@ -248,7 +284,11 @@ func (m *runtimeMemoryMonitor) logSnapshot(snapshot doctor.RuntimeMemorySnapshot
 		"runtime_sys_bytes", snapshot.RuntimeSysBytes,
 		"goroutines", snapshot.Goroutines,
 		"uptime_seconds", snapshot.UptimeSeconds,
-	)
+	}
+	for name, value := range snapshot.MemoryByOwner() {
+		fields = append(fields, name, value)
+	}
+	m.logger.Info("[memory] runtime snapshot", fields...)
 }
 
 type wallClockMemoryTicker struct {

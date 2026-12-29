@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// SettingsExtensionGitHubSourcePayload is a daemon API value.
+type SettingsExtensionGitHubSourcePayload struct {
+	Enabled bool   `json:"enabled"`
+	BaseURL string `json:"base_url"`
+}
+
+// SettingsExtensionGitSourcePayload is a daemon API value.
+type SettingsExtensionGitSourcePayload struct {
+	Enabled bool `json:"enabled"`
+}
+
 // SettingsExtensionRateLimitPayload is a daemon API value.
 type SettingsExtensionRateLimitPayload struct {
 	Requests int    `json:"requests"`
@@ -433,11 +444,3 @@ type SettingsMarketplaceResponse struct {
 
 // SettingsMutationBehavior is a daemon API value.
 type SettingsMutationBehavior string
-
-// SettingsObservabilityConfigPayload is a daemon API value.
-type SettingsObservabilityConfigPayload struct {
-	Enabled        bool                                   `json:"enabled"`
-	RetentionDays  int                                    `json:"retention_days"`
-	MaxGlobalBytes int64                                  `json:"max_global_bytes"`
-	Transcripts    SettingsObservabilityTranscriptPayload `json:"transcripts"`
-}

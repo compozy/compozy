@@ -139,7 +139,7 @@ func applySideCreate(opts *CreateOpts, meta *store.SessionMeta, name string) {
 	opts.Permissions = sidePermissions(meta)
 	opts.PromptOverlay = sideBoundaryV2
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
-	opts.Lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	opts.Lineage.PermissionPolicy = lineage.PermissionPolicy
 }
 
 func validateUserParentLineageShape(lineage *store.SessionLineage) error {
@@ -147,7 +147,7 @@ func validateUserParentLineageShape(lineage *store.SessionLineage) error {
 		return validateProvenanceLineageShape(lineage)
 	}
 	parentLineage := *lineage
-	parentLineage.PermissionPolicy = store.SessionPermissionPolicy{}
+	parentLineage.PermissionPolicy = nil
 	return validateProvenanceLineageShape(&parentLineage)
 }
 

@@ -55,7 +55,7 @@ func stubSessionListPage(infos []*session.Info, query session.ListQuery) session
 }
 
 func stubSessionListMatch(info *session.Info, query session.ListQuery, now time.Time) bool {
-	if info == nil {
+	if info == nil || (len(query.RowIDs) != 0 && !slices.Contains(query.RowIDs, info.ID)) {
 		return false
 	}
 	if lineage := info.Lineage; lineage != nil && session.IsInternalSpawnRole(lineage.SpawnRole) {
@@ -91,7 +91,7 @@ func stubSessionListMatch(info *session.Info, query session.ListQuery, now time.
 }
 
 func stubSessionListTime(info *session.Info, sortKey string) time.Time {
-	if info == nil {
+	if info == nil || (len(query.RowIDs) != 0 && !slices.Contains(query.RowIDs, info.ID)) {
 		return time.Time{}
 	}
 	if strings.TrimSpace(sortKey) == session.ListSortCreated {

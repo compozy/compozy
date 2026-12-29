@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -83,6 +86,7 @@ func newInstanceCatalogFixture(t *testing.T) *instanceCatalogFixture {
 		},
 	}
 	f.Engine.GET("/api/sessions", f.Handlers.ListSessions)
+	f.Engine.GET("/api/sessions/rows", f.Handlers.ListSessionRows)
 	f.Engine.GET("/api/sessions/facets", f.Handlers.ListSessionFacets)
 	f.Engine.GET("/api/sessions/:session_id", f.Handlers.GetSessionByID)
 	return f
@@ -499,6 +503,138 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 		decodeJSON(t, response.Body.Bytes(), &payload)
 		if !strings.Contains(payload.Error, session.ErrListCursorInvalid.Error()) {
 			t.Fatalf("replayed cursor error = %q, want %q", payload.Error, session.ErrListCursorInvalid)
+		}
+	})
+}
+
+func TestSessionCatalogRows(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return only requested rows in order with the same list projections and access", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		main := f.adopt(t, "coder")
+		f.adopt(t, "peer")
+		f.register(t, "child", "coder")
+		f.exec(
+			t,
+			`UPDATE sessions SET parent_session_id=?, root_session_id=?, spawn_depth=1, lineage_kind=? WHERE id='child'`,
+			main.MainSessionID,
+			main.MainSessionID,
+			string(store.LineageKindProvenance),
+		)
+		const foreign = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+		now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		stamp := store.FormatTimestamp(now)
+		f.exec(t, `INSERT INTO profiles(id,name,color,icon,state,created_at)
+			VALUES (?, 'foreign', '#8E8EB5', 'circle', 'active', ?)`, foreign, stamp)
+		if err := f.db.RegisterSession(t.Context(), &store.SessionInfo{
+			ProfileID: foreign, ID: "foreign", WorkspaceID: catalogWorkspace,
+			AgentName: "coder", Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound,
+			State: "active", CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, `INSERT INTO session_folders(id,profile_id,workspace_id,name,position,created_at,updated_at)
+			VALUES ('work',?1,?2,'Work',0,?3,?3)`, store.DefaultProfileID, catalogWorkspace, stamp)
+		f.exec(t, `INSERT INTO session_placements(session_id,profile_id,workspace_id,folder_id,position,updated_at)
+			VALUES (?,?,?,'work',7,?)`, main.MainSessionID, store.DefaultProfileID, catalogWorkspace, stamp)
+		f.Handlers.SessionHealth = sessionHealthPageReaderStub{
+			pageFn: func(_ context.Context, infos []*session.Info) (map[string]heartbeat.SessionHealth, error) {
+				result := make(map[string]heartbeat.SessionHealth)
+				for _, info := range infos {
+					result[info.ID] = heartbeat.SessionHealth{
+						SessionID: info.ID, WorkspaceID: catalogWorkspace, AgentName: info.AgentName,
+						State: heartbeat.SessionHealthStateIdle, Health: heartbeat.SessionHealthHealthy, UpdatedAt: now,
+					}
+				}
+				return result, nil
+			},
+		}
+		for _, peer := range []bool{false, true} {
+			for _, flags := range []string{"", "&include_health=true&include_capabilities=false"} {
+				var list contract.SessionCatalogResponse
+				f.read(t, "", flags, peer, &list)
+				byID := map[string]*contract.SessionPayload{}
+				for i := range list.Sessions {
+					byID[list.Sessions[i].ID] = &list.Sessions[i]
+				}
+				var rows contract.SessionRowsResponse
+				f.read(t, "/rows", flags+"&session_id=child&session_id=foreign&session_id="+main.MainSessionID+
+					"&session_id=child&session_id=unknown&session_id=foreign", peer, &rows)
+				if !slices.Equal(rows.Missing, []string{"foreign", "unknown"}) || len(rows.Sessions) != 2 {
+					t.Fatalf("rows = %+v", rows)
+				}
+				for i, id := range []string{"child", main.MainSessionID} {
+					row := &rows.Sessions[i]
+					if !reflect.DeepEqual(row, byID[id]) || (row.Health != nil) != (flags != "") {
+						t.Fatalf("row %s = %+v, list = %+v", id, row, byID[id])
+					}
+				}
+				owner := &rows.Sessions[1]
+				if (owner.InstanceSummary != nil) == peer || owner.FolderID != "work" || owner.Children == nil ||
+					owner.Children.Total != 1 || owner.BoardColumn == "" {
+					t.Fatalf("main projection for peer=%t: %+v", peer, owner)
+				}
+			}
+		}
+	})
+	t.Run("Should omit all list label fields from a batch of 100 repeated IDs", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		f.register(t, "root", "coder")
+		var rows struct {
+			Sessions []map[string]any `json:"sessions"`
+			Missing  []string         `json:"missing"`
+		}
+		f.read(t, "/rows", "&include_labels=true"+strings.Repeat("&session_id=root", 100), false, &rows)
+		if len(rows.Sessions) != 1 || rows.Sessions[0]["id"] != "root" || rows.Missing == nil ||
+			len(rows.Missing) != 0 {
+			t.Fatalf("repeated rows = %+v", rows)
+		}
+		for _, field := range []string{"label_root_id", "label_revision", "session_labels", "label_sort_key", "label_last_activity_at"} {
+			if _, ok := rows.Sessions[0][field]; ok {
+				t.Fatalf("row includes %s", field)
+			}
+		}
+	})
+	t.Run("Should omit capabilities for phones and for readers that decline them", func(t *testing.T) {
+		t.Parallel()
+		f := newHandlerFixture(t, &testutil.StubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				if !slices.Equal(query.RowIDs, []string{"one"}) || !query.SkipTotal || query.Limit != 1 {
+					t.Fatalf("unexpected lookup: %+v", query)
+				}
+				return session.ListPage{Sessions: []*session.Info{
+					{
+						ID:                 "one",
+						ProfileID:          store.DefaultProfileID,
+						WorkspaceID:        catalogWorkspace,
+						State:              session.StateActive,
+						AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "compact", Description: "Compact"}},
+					},
+				}}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		f.Engine.GET("/api/sessions/rows", f.Handlers.ListSessionRows)
+		for _, tc := range []struct {
+			ctx   context.Context
+			query string
+			want  int
+		}{
+			{t.Context(), "", 1},
+			{t.Context(), "&include_capabilities=false", 0},
+			{testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions), "&include_capabilities=true", 0},
+		} {
+			r := httptest.NewRequestWithContext(tc.ctx, http.MethodGet,
+				"/api/sessions/rows?all_workspaces=true&session_id=one"+tc.query, nil)
+			resp := httptest.NewRecorder()
+			f.Engine.ServeHTTP(resp, r)
+			var rows contract.SessionRowsResponse
+			decodeJSON(t, resp.Body.Bytes(), &rows)
+			if resp.Code != http.StatusOK || len(rows.Sessions) != 1 ||
+				len(rows.Sessions[0].AvailableCommands) != tc.want {
+				t.Fatalf("capabilities = %d %s, want %d commands", resp.Code, resp.Body, tc.want)
+			}
 		}
 	})
 }

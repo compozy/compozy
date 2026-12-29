@@ -25,6 +25,7 @@ func (d *Daemon) newDaemonMCPToolProvider(
 	resolver := newDaemonMCPServerResolver(state)
 	options := []mcppkg.CallExecutorOption{
 		mcppkg.WithToolCatalogNotifications(),
+		mcppkg.WithSavedCatalogs(state.mcpSavedCatalogs),
 		mcppkg.WithAuthRecovery(func(ctx context.Context, resolved *mcppkg.ResolvedServer) error {
 			return recoverResolvedMCPAuthentication(ctx, state, resolved)
 		}),
@@ -88,5 +89,6 @@ func (d *Daemon) newDaemonMCPToolProvider(
 	if err != nil {
 		return nil, nil, err
 	}
+	executor.WatchCredentials(provider)
 	return provider, executor, nil
 }

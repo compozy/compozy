@@ -46,8 +46,9 @@ func SessionLineagePayloadWithSpawnDefault(
 		return nil
 	}
 	normalized := store.NormalizeSessionLineage("", lineage)
+	policy := normalized.PermissionPolicy.Thaw()
 	if normalized.EffectiveMCPServers != nil {
-		normalized.PermissionPolicy.MCPServers = normalized.EffectiveMCPServers
+		policy.MCPServers = append([]string(nil), normalized.EffectiveMCPServers...)
 	}
 	// Project the enforced budget: a stored zero means "unset" and agents read it literally.
 	budget := store.EffectiveSessionSpawnBudget(normalized.SpawnBudget, defaultMaxChildren)
@@ -69,10 +70,10 @@ func SessionLineagePayloadWithSpawnDefault(
 			MaxActivePerWorkspace: budget.MaxActivePerWorkspace,
 		},
 		PermissionPolicy: SpawnPermissionPolicyPayload{
-			Tools:          append([]string(nil), normalized.PermissionPolicy.Tools...),
-			Skills:         append([]string(nil), normalized.PermissionPolicy.Skills...),
-			MCPServers:     append([]string(nil), normalized.PermissionPolicy.MCPServers...),
-			WorkspacePaths: append([]string(nil), normalized.PermissionPolicy.WorkspacePaths...),
+			Tools:          policy.Tools,
+			Skills:         policy.Skills,
+			MCPServers:     policy.MCPServers,
+			WorkspacePaths: policy.WorkspacePaths,
 		},
 	}
 	return NormalizeSessionLineagePayload(payload)

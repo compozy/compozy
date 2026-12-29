@@ -377,7 +377,13 @@ Use `go.goroutine.count`, `go.processor.limit`, and the `go.schedule.duration` h
 Both histograms use seconds. Their sums use the lower bounds of the buckets.
 
 `compozy.sqlite.memory.used` sums the last page cache sample for each open wrapped connection.
-SQLite reports these bytes when a connection returns to use. Other SQLite allocations are outside this measurement.
+SQLite updates the sample when a connection returns to use and after it releases idle pages.
+The sample excludes other SQLite allocations.
+
+With memory reports on, the daemon exports the latest `runtime.memory` values as gauges without labels.
+The byte gauges are `non_go_memory_bytes`, `sqlite_cache_bytes`, `tool_catalog_bytes`, `session_rows_bytes` and `history_cache_bytes`.
+The count gauges are `tool_catalogs`, `session_rows`, `hosted_sessions_http` and `hosted_sessions_stdio`.
+The daemon omits `non_go_memory_bytes` when the operating system cannot report the current memory use.
 
 Use `compozy daemon profile goroutineleak --file leaks.pprof` to save a local snapshot.
 Use `go tool pprof -tags cpu.pprof` to inspect fixed `operation` labels on background work.

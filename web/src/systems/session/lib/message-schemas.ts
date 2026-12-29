@@ -1,3 +1,4 @@
+import { toolCardDetails } from "@compozy/client-core";
 import { getLocale, type Locale } from "@compozy/i18n";
 import { validateUIMessages } from "ai";
 import { z } from "zod";
@@ -200,6 +201,8 @@ function normalizeToolPartForValidation(part: unknown, locale: Locale): unknown 
       delete validationPart.errorText;
       return validationPart;
     case "output-available":
+      // The SDK requires an output key. Only the validation copy gets a placeholder.
+      if (toolCardDetails(part.details)) validationPart.output = null;
       delete validationPart.errorText;
       return validationPart;
     case "output-error":

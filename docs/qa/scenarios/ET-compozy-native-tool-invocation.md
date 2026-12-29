@@ -222,3 +222,15 @@ Record process counts and response statuses. Exclude authorization headers, laun
 7. Stop the session during a tool call. Verify cancellation and closure of its endpoint. Keep the other session active.
 8. Repeat with `session_mcp_transport = "stdio"`. Verify a helper process and the same tool permissions.
 9. Repeat with an adapter that lacks HTTP support. Verify the original provider transport.
+
+### Hosted call identity and bearer confinement
+
+1. Use isolated provider homes and the locked Claude and Codex adapters. Record the versions and advertised MCP capabilities.
+2. Use a unique canary bearer. Inspect descendant arguments, adapter output, logs and files from startup through shutdown.
+3. Record counts only. Fail the run if any of these locations contain the bearer.
+4. Compare successful calls, errors, approval requests, large results and images over direct HTTP and stdio.
+5. Delegate twice in one turn from two clients. Use JSON-RPC ID 1 and omit provider IDs and idempotency keys.
+6. Verify two distinct delegations. Repeat with a shared provider call ID and then with a shared `idempotency_key`.
+7. Verify one delegation per shared identity. Repeat with distinct stdio binds of the same parent.
+8. Drop the response to an HTTP delegation. Record whether the adapter repeats the POST without a new prompt.
+9. Verify that a second POST with no explicit identity creates a separate call. Check that a reused key prevents duplication.

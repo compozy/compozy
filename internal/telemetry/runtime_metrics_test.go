@@ -11,6 +11,38 @@ import (
 
 func TestRuntimeMetrics(t *testing.T) {
 	t.Parallel()
+	t.Run("Should export one unlabeled gauge per memory measurement in the report", func(t *testing.T) {
+		t.Parallel()
+		h := newMetricHarness(t, testRegistries(nil))
+		values := map[string]int64{
+			"non_go_memory_bytes": 9, "sqlite_cache_bytes": 8, "tool_catalogs": 7, "tool_catalog_bytes": 6,
+			"session_rows": 5, "session_rows_bytes": 4, "history_cache_bytes": 3,
+			"hosted_sessions_http": 2, "hosted_sessions_stdio": 0,
+		}
+		err := telemetry.RegisterMemoryOwners(h.provider.Meter(telemetry.ScopeObserve), func() map[string]int64 {
+			return values
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, exported := h.collect(t)
+		for name, want := range values {
+			gauge, ok := findMetric(t, exported, name).Data.(metricdata.Gauge[int64])
+			if !ok || len(gauge.DataPoints) != 1 || gauge.DataPoints[0].Value != want ||
+				gauge.DataPoints[0].Attributes.Len() != 0 {
+				t.Fatalf("%s = %+v, want %d without attributes", name, gauge, want)
+			}
+		}
+		delete(values, "non_go_memory_bytes")
+		_, exported = h.collect(t)
+		for _, scope := range exported.ScopeMetrics {
+			for _, item := range scope.Metrics {
+				if item.Name == "non_go_memory_bytes" {
+					t.Fatal("exported the previous estimate without a current footprint")
+				}
+			}
+		}
+	})
 	t.Run("Should send Go gauges, counters and histograms to OTLP", func(t *testing.T) {
 		t.Parallel()
 		started := startRuntime(t, exportConfig(nil), nil, &fakeNetwork{})

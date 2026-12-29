@@ -95,9 +95,8 @@ func (m *Manager) hostedMCPRetryHooks(
 	opts acp.StartOpts,
 ) *acp.MCPStartupHooks {
 	hooks := opts.MCPStartup.Value()
-	if hooks.StartHTTP == nil || len(opts.MCPServers) != 1 ||
-		opts.MCPServers[0].Name != toolmeta.HostedServerName ||
-		!slices.Contains(opts.MCPServers[0].Args, toolmeta.HostedBindNonceFlag) {
+	index := acp.HostedMCPServerIndex(opts.MCPServers)
+	if hooks.StartHTTP == nil || index < 0 {
 		return opts.MCPStartup
 	}
 	hooks.Renew = func(ctx context.Context) ([]compozyconfig.MCPServer, error) {
@@ -113,11 +112,14 @@ func (m *Manager) hostedMCPRetryHooks(
 		if err != nil {
 			return nil, err
 		}
-		if len(servers) != 1 {
+		fresh := acp.HostedMCPServerIndex(servers)
+		if fresh < 0 {
 			return nil, ErrHostedMCPUnavailable
 		}
+		// Preserve the other entries and their order after the pre-start hook.
 		retry := opts
-		retry.MCPServers = servers
+		retry.MCPServers = slices.Clone(opts.MCPServers)
+		retry.MCPServers[index] = servers[fresh]
 		return m.hostedMCPBudgetedServers(runtime.agent.Harness, retry), nil
 	}
 	return &hooks
@@ -216,14 +218,21 @@ func (m *Manager) configureHostedHTTP(session *Session, gate *hostedMCPGate, opt
 		return
 	}
 	hooks := opts.MCPStartup.Value()
-	hooks.StartHTTP = func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
-		bridge, err := launcher.StartHostedMCPHTTP(ctx, session.ID, server)
-		if bridge != nil {
-			gate.reloadTools = true
-			session.mu.Lock()
-			session.hostedMCPRequiresReload = true
-			session.mu.Unlock()
+	activate := hooks.Activate
+	hooks.Activate = func(ctx context.Context) error {
+		// A new process can advertise different MCP capabilities.
+		gate.direct = false
+		if activate != nil {
+			return activate(ctx)
 		}
+		return nil
+	}
+	hooks.StartHTTP = func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+		if m.hostedHTTPRefusals.contains(gate.command) {
+			return nil, nil
+		}
+		bridge, err := launcher.StartHostedMCPHTTP(ctx, session.ID, server)
+		gate.direct = bridge != nil
 		return bridge, err
 	}
 	opts.MCPStartup = &hooks
@@ -263,9 +272,7 @@ func (m *Manager) hostedMCPBudgetedServers(
 	if !catalog && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
 		return opts.MCPServers
 	}
-	index := slices.IndexFunc(opts.MCPServers, func(server compozyconfig.MCPServer) bool {
-		return server.Name == toolmeta.HostedServerName && slices.Contains(server.Args, toolmeta.HostedBindNonceFlag)
-	})
+	index := acp.HostedMCPServerIndex(opts.MCPServers)
 	if index < 0 {
 		return opts.MCPServers
 	}
@@ -294,7 +301,7 @@ func (m *Manager) prepareSessionReplay(
 	historyAvailable := runtime.agent.SessionMCP && m.hostedMCP != nil &&
 		slices.Contains(tools, toolspkg.ToolIDSessionHistory.String())
 	meta := session.Meta()
-	policy := store.NormalizeSessionLineage(meta.ID, meta.Lineage).PermissionPolicy
+	policy := store.NormalizeSessionLineage(meta.ID, meta.Lineage).PermissionPolicy.Thaw()
 	if len(policy.Tools) > 0 {
 		historyAvailable = historyAvailable && slices.Contains(policy.Tools, toolspkg.ToolIDSessionHistory.String())
 	}

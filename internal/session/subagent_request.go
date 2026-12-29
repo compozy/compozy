@@ -271,7 +271,7 @@ func subagentPermissions(
 		// An unset mode leaves the child on its own resolved level, not a copy of the limit.
 		mode = ""
 	}
-	ceiling := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	ceiling := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy.Thaw()
 	policy := ceiling
 	if n := req.Narrowing; n != nil {
 		if n.Tools != nil {

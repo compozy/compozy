@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/transcript"
@@ -544,7 +545,7 @@ func BenchmarkManagerProcessDemand(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		live, busy := manager.ProcessActivity()
-		if !live || busy {
+		if !live || busy != sessionprocess.ActivityIdle {
 			b.Fatalf("unexpected process demand: live=%v busy=%v", live, busy)
 		}
 	}

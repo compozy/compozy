@@ -21,7 +21,7 @@ func newSubagentStartGrant(
 	original *Info,
 	resolved *store.SessionPermissionPolicy,
 ) *subagentStartGrant {
-	ceiling := store.NormalizeSessionLineage(original.ID, original.Lineage).PermissionPolicy
+	ceiling := store.NormalizeSessionLineage(original.ID, original.Lineage).PermissionPolicy.Thaw()
 	if resolved != nil {
 		ceiling = *resolved
 	}

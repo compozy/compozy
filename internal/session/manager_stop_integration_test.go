@@ -779,7 +779,7 @@ func TestManagerIntegrationCreateAndResumeWithWorkspaceResolver(t *testing.T) {
 					}
 				}
 				lineage := store.NormalizeSessionLineage(id, info.Lineage)
-				policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+				policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 				policy.MCPServers = store.BoundMCPServers(policy, nil)
 				return policy, nil
 			}),

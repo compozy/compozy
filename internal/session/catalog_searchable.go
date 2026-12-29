@@ -222,7 +222,7 @@ func (m *Manager) SearchResultPage(ctx context.Context, query ListQuery, ids []s
 	if len(ids) == 0 {
 		return page, nil
 	}
-	reader, ok := m.sessionCatalog.(store.SessionCatalogAncestorReader)
+	reader, ok := m.catalogReadSource().(store.SessionCatalogAncestorReader)
 	if !ok {
 		return ListPage{}, errors.New("session: catalog row reader is required")
 	}

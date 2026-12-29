@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -35,19 +36,22 @@ func (s *HostedService) StartHostedHTTP(
 		return nil, nil
 	}
 	nonce := server.Args[5]
-	s.mu.Lock()
-	launch := s.launches[sessionID]
-	valid := launch != nil && launch.armed && constantHashEqual(launch.nonceHash, tokenHash(nonce))
-	s.mu.Unlock()
-	if !valid {
-		return nil, ErrHostedNonceInvalid
-	}
 	// Keep the nonce inside the daemon. Only the separate loopback bearer goes to the adapter.
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	handler := &hostedHTTPServer{
 		service: s, sessionID: sessionID, nonce: nonce, catalog: catalog,
 		ctx: lifetime, cancel: cancel,
 	}
+	s.mu.Lock()
+	launch := s.launches[sessionID]
+	if launch == nil || !launch.armed || launch.direct != nil ||
+		!constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
+		s.mu.Unlock()
+		cancel()
+		return nil, ErrHostedNonceInvalid
+	}
+	launch.direct = handler
+	s.mu.Unlock()
 	bridge, err := mcpbridge.StartDirect(ctx, HostedServerName, handler, s.logger)
 	if err != nil && ctx.Err() == nil {
 		// No credentials have left the daemon. The original stdio launch is still valid.
@@ -56,7 +60,38 @@ func (s *HostedService) StartHostedHTTP(
 		}
 		return nil, nil
 	}
+	if err == nil && handler.ctx.Err() != nil {
+		return nil, errors.Join(ErrHostedNonceInvalid, bridge.Close())
+	}
 	return bridge, err
+}
+
+// A replacement revokes pending requests even if the old ACP process still owns its listener.
+func (l *hostedLaunchRecord) revoke() {
+	if l.direct != nil {
+		l.direct.stop()
+	}
+	l.readiness.notify(nil)
+}
+
+// HostedSessionCounts counts a ready launch once, regardless of how many clients use it.
+func (s *HostedService) HostedSessionCounts() (direct, stdio int64) {
+	if s == nil {
+		return 0, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, launch := range s.launches {
+		if !launch.established || launch.readyBindID != launch.bindID || s.binds[launch.readyBindID] == nil {
+			continue
+		}
+		if launch.direct != nil {
+			direct++
+		} else {
+			stdio++
+		}
+	}
+	return direct, stdio
 }
 
 type hostedHTTPServer struct {
@@ -110,6 +145,20 @@ func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
+	if h.ctx.Err() != nil {
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	}
+	// A partial body cannot bind. The listener owns its read timeout and closes it on exit.
+	request, err := hostedHTTPRequest(w, r)
+	if err != nil {
+		status := http.StatusBadRequest
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			status = http.StatusRequestEntityTooLarge
+		}
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -124,15 +173,7 @@ func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(h.ctx, cancel)
 	defer stop()
 	r = r.WithContext(requestCtx)
-	request, err := hostedHTTPRequest(w, r)
-	if err != nil {
-		status := http.StatusBadRequest
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			status = http.StatusRequestEntityTooLarge
-		}
-		http.Error(w, http.StatusText(status), status)
-		return
-	}
+	request.request = requestCtx
 	h.once.Do(h.connect)
 	if h.handler == nil {
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
@@ -151,11 +192,15 @@ func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), hostedHTTPKey{}, request)))
 }
 
-func (h *hostedHTTPServer) Close() error {
+func (h *hostedHTTPServer) stop() {
 	h.mu.Lock()
 	h.closed = true
 	h.mu.Unlock()
 	h.cancel()
+}
+
+func (h *hostedHTTPServer) Close() error {
+	h.stop()
 	h.inflight.Wait()
 	if h.server != nil {
 		hostedServerToolFingerprints.Delete(h.server)
@@ -163,6 +208,11 @@ func (h *hostedHTTPServer) Close() error {
 	if h.bindID != "" {
 		h.service.ReleaseBind(h.bindID)
 	}
+	h.service.mu.Lock()
+	if launch := h.service.launches[h.sessionID]; launch != nil && launch.direct == h {
+		launch.direct = nil
+	}
+	h.service.mu.Unlock()
 	return nil
 }
 
@@ -187,7 +237,12 @@ func newHostedServer(
 	if direct {
 		server.AddReceivingMiddleware(hostedHTTPMiddleware)
 	}
-	catalog.apply(server, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})
+	catalog.apply(
+		server,
+		client,
+		bind.BindID,
+		HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog, Digest: bind.Digest},
+	)
 	return server, catalog
 }
 
@@ -197,7 +252,7 @@ type hostedHTTPIdentity struct {
 	request context.Context
 }
 
-// A stateless POST owns one JSON-RPC message. Preserve the wire ID independently of provider metadata.
+// The SDK echoes the wire ID. Independent HTTP clients can send that same ID in one turn.
 func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (hostedHTTPIdentity, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sdkmcp.DefaultMaxRequestBodyBytes))
 	if err != nil {
@@ -216,7 +271,7 @@ func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (hostedHTTPIdenti
 		return hostedHTTPIdentity{}, errors.New("mcp: expected a JSON-RPC request")
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	return hostedHTTPIdentity{id: string(envelope.ID), request: r.Context()}, nil
+	return hostedHTTPIdentity{id: rand.Text()}, nil
 }
 
 func hostedHTTPMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {

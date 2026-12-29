@@ -56,6 +56,124 @@ func testSessionDBOwner(sessionID string) store.SessionDBOwner {
 	return store.SessionDBOwner{SessionID: sessionID, WorkspaceID: testSessionDBWorkspaceID}
 }
 
+// The cache total spans every connection in this process. Keep these observations serial.
+func TestSessionDBIdleWriterCaches(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		useAgain   bool
+		busy       bool
+		closeEarly bool
+	}{
+		{name: "Should release both idle writer caches at 120 seconds"},
+		{name: "Should move the deadline to 239 seconds after a read at 119 seconds", useAgain: true},
+		{name: "Should release only the idle writer without waiting for its busy peer", busy: true},
+		{name: "Should cancel cache maintenance when the database closes", closeEarly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				baseline := store.SQLiteCacheBytes()
+				db := openTestSessionDB(t, "sess-idle-cache")
+				db.db.SetMaxOpenConns(2)
+				seedWriterPages(t, db)
+				// Let the next checkout measure the pages after the fixture write.
+				time.Sleep(15 * time.Second)
+				readWriterPages(t, db)
+				full := store.SQLiteCacheBytes() - baseline
+				if full < 1500<<10 || db.db.Stats().Idle != 2 {
+					t.Fatalf("warm caches = %d, stats = %+v", full, db.db.Stats())
+				}
+				if tc.busy {
+					busy, err := db.db.Conn(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() {
+						if err := busy.Close(); err != nil {
+							t.Error(err)
+						}
+					}()
+				}
+				waits := db.db.Stats().WaitCount
+				time.Sleep(119 * time.Second)
+				synctest.Wait()
+				if tc.closeEarly {
+					if err := db.Close(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if got := store.SQLiteCacheBytes(); got != baseline || !db.CleanupComplete() {
+						t.Fatalf("closed database retained %d cache bytes", got-baseline)
+					}
+					return
+				}
+				if tc.useAgain {
+					if err := db.readDB.PingContext(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					time.Sleep(119 * time.Second)
+					synctest.Wait()
+				}
+				if bytes := store.SQLiteCacheBytes() - baseline; bytes < 1500<<10 {
+					t.Fatalf("cache released before deadline, bytes = %d", bytes)
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				got := store.SQLiteCacheBytes() - baseline
+				stats := db.db.Stats()
+				if got >= full || stats.WaitCount != waits || stats.OpenConnections != 2 {
+					t.Fatalf("cache = %d after %d, stats = %+v", got, full, stats)
+				}
+				if tc.busy {
+					if got < 700<<10 || got >= 1500<<10 || stats.InUse != 1 {
+						t.Fatalf("busy cache = %d, stats = %+v", got, stats)
+					}
+				} else if got >= 512<<10 || stats.Idle != 2 {
+					t.Fatalf("idle cache = %d, stats = %+v", got, stats)
+				}
+			})
+		})
+	}
+}
+
+// WAL frames fill the page caches even when SQLite can map the main database.
+func seedWriterPages(t *testing.T, db *SessionDB) {
+	t.Helper()
+	if _, err := db.db.ExecContext(
+		t.Context(),
+		"CREATE TABLE cache_fixture (id INTEGER PRIMARY KEY, payload BLOB)",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(t.Context(), `WITH RECURSIVE ids(i) AS (
+        VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i < 2048
+    ) INSERT INTO cache_fixture SELECT i, zeroblob(900) FROM ids`); err != nil {
+		t.Fatal(err)
+	}
+	readWriterPages(t, db)
+}
+
+func readWriterPages(t *testing.T, db *SessionDB) {
+	t.Helper()
+	for range 2 {
+		conn, err := db.db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		var rows, sum int64
+		err = conn.QueryRowContext(t.Context(),
+			"SELECT count(*), sum(id) FROM cache_fixture WHERE payload = zeroblob(900)").Scan(&rows, &sum)
+		if err != nil || rows != 2048 || sum != 2048*2049/2 {
+			t.Fatalf("cache fixture = %d rows, sum = %d, error = %v", rows, sum, err)
+		}
+	}
+}
+
 func TestOpenSessionDBCreatesSchemaAndEnablesWAL(t *testing.T) {
 	t.Run("Should allow a read burst and release its extra SQLite connections", func(t *testing.T) {
 		t.Parallel()
@@ -5120,6 +5238,10 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve the shared tool card facts across both storage formats", testToolCardFixtures)
+	t.Run("Should omit the blobs of 200 closed tool calls before hydration", testToolCardReads)
+	t.Run("Should address one tool by message ID across a rewind", testTranscriptToolDetail)
+
 	t.Run("Should read one tool call with the output that the complete page has", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -8586,5 +8708,361 @@ func TestSessionDBUsageCostMigration(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func testToolCardFixtures(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep exactly 4 KiB and omit larger settled calls", func(t *testing.T) {
+		t.Parallel()
+		part := transcript.UIMessagePart{Type: "tool-Read", ToolCallID: "read", State: "output-available",
+			Input: json.RawMessage(`{}`), Output: json.RawMessage(`"` + strings.Repeat("x", 4092) + `"`)}
+		if card := storedToolCard(part); card != nil {
+			t.Fatalf("4 KiB produced a card: %+v", card)
+		}
+		part.Data = json.RawMessage("1")
+		if card := storedToolCard(part); card == nil || card.Bytes != 4097 {
+			t.Fatalf("4097 bytes produced %+v", card)
+		}
+		part.Preliminary = true
+		if storedToolCard(part) != nil {
+			t.Fatal("preliminary result was omitted")
+		}
+	})
+	t.Run("Should retain raw permission and clarification payloads", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{"permission", "clarification"} {
+			payload := fmt.Sprintf(`{"type":%q,"raw":{"type":"tool_call","tool_call_id":"test"}}`, kind)
+			rows := []sqlcgen.ListTranscriptEntryPartsRow{
+				{Field: partHeaderField, Content: `{"type":"data-compozy-event"}`},
+				{Field: partDataField, Content: payload},
+			}
+			cards, err := prepareToolReferences(rows, transcript.DetailReference)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parts, err := assembleProjectionParts(rows, 1, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cards.apply(parts)
+			if string(parts[0].Data) != payload {
+				t.Fatalf("%s = %s", kind, parts[0].Data)
+			}
+		}
+	})
+	data, err := os.ReadFile(
+		filepath.Join("..", "..", "..", "packages", "client-core", "testdata", "tool-details.json"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name      string                   `json:"name"`
+		Inline    transcript.UIMessagePart `json:"inline"`
+		Reference transcript.UIMessagePart `json:"reference"`
+		Legacy    bool                     `json:"legacy"`
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(compact.Bytes(), &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("no tool card fixtures")
+	}
+	for _, tc := range cases {
+		t.Run("Should project "+tc.Name, func(t *testing.T) {
+			t.Parallel()
+			var parts []transcript.UIMessagePart
+			if tc.Legacy {
+				parts = []transcript.UIMessagePart{tc.Inline}
+				projectedCards{}.apply(parts)
+			} else {
+				changes := []transcript.ProjectedPartChange{{Part: tc.Inline}}
+				persisted, err := prepareProjectionParts("entry", 1, changes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows := make([]sqlcgen.ListTranscriptEntryPartsRow, 0, len(persisted))
+				for _, row := range persisted {
+					rows = append(rows, sqlcgen.ListTranscriptEntryPartsRow{Field: row.Field, Content: row.Content})
+				}
+				slices.SortFunc(
+					rows,
+					func(a, b sqlcgen.ListTranscriptEntryPartsRow) int { return int(a.Field - b.Field) },
+				)
+				cards, err := prepareToolReferences(rows, transcript.DetailReference)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (cards[0] != nil) != (tc.Reference.Details != nil) {
+					t.Fatalf("unexpected stored card: %+v", cards[0])
+				}
+				parts, err = assembleProjectionParts(rows, 1, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cards.apply(parts)
+			}
+			got, err := json.Marshal(parts[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.Marshal(tc.Reference)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var actual, expected any
+			if err := json.Unmarshal(got, &actual); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(want, &expected); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("card = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func testToolCardReads(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-card-blobs")
+	inputs := []string{
+		strings.Repeat("a", 512), strings.Repeat("b", 513), strings.Repeat("c", 1023),
+		strings.Repeat("d", 1024), strings.Repeat("e", 1500), strings.Repeat(`\`, 512), strings.Repeat("🚀", 256),
+	}
+	for len(inputs) < 200 {
+		inputs = append(inputs, fmt.Sprintf("command-%d ", len(inputs))+strings.Repeat("xyz", 700))
+	}
+	events := make([]SessionEvent, 0, 2*len(inputs))
+	output := strings.Repeat("o", 8192)
+	result := func(id, channel, text string) SessionEvent {
+		return SessionEvent{
+			TurnID:    id,
+			Type:      acp.EventTypeToolResult,
+			AgentName: "coder",
+			Content: fmt.Sprintf(
+				`{"schema":%q,"type":"tool_result","tool_name":"Bash","tool_call_id":%q,"tool_result":{%q:%q}}`,
+				transcript.CanonicalSchema,
+				id,
+				channel,
+				text,
+			),
+		}
+	}
+	for i, input := range inputs {
+		id := fmt.Sprintf("tool-%d", i)
+		call := SessionEvent{
+			TurnID:    id,
+			Type:      acp.EventTypeToolCall,
+			AgentName: "coder",
+			Content: fmt.Sprintf(
+				`{"schema":%q,"type":"tool_call","tool_name":"Bash","tool_call_id":%q,"tool_input":{"command":%q},"raw":{"rawInput":{"command":%q}}}`,
+				transcript.CanonicalSchema,
+				id,
+				input,
+				input,
+			),
+		}
+		events = append(events, call, result(id, "stdout", output))
+	}
+	saved, err := db.RecordPersistedBatch(ctx, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 200, Details: transcript.DetailReference})
+	if err != nil || len(page.Entries) != len(inputs) {
+		t.Fatalf("page entries = %d, %v", len(page.Entries), err)
+	}
+	inline, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := transcript.ToUIEntries(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTranscriptEntriesEqual(t, inline.Entries, replay)
+	for i, entry := range page.Entries {
+		id := fmt.Sprintf("tool-%d", i)
+		index := transcript.ToolPartIndex(entry.Message.Parts, id)
+		if index < 0 {
+			t.Fatalf("missing call %s", id)
+		}
+		part := entry.Message.Parts[index]
+		if part.Details == nil || !part.Details.Omitted || part.Details.Outcome != "content" ||
+			len(part.Output)+len(part.Data)+len(part.RawInput) != 0 {
+			t.Fatalf("call %s retained its result or lost its card: %+v", id, part.Details)
+		}
+		var args map[string]string
+		if err := json.Unmarshal(part.Input, &args); err != nil {
+			t.Fatal(err)
+		}
+		command := args["command"]
+		if len(command) == 0 || len(command) > 512 || !strings.HasPrefix(inputs[i], strings.TrimSuffix(command, "…")) ||
+			(len(inputs[i]) <= 512 && command != inputs[i]) ||
+			(len(inputs[i]) > 512) != slices.Contains(part.Details.InputShortened, "command") {
+			t.Fatalf("call %s command = %q, fields = %v", id, command, part.Details.InputShortened)
+		}
+		var calls int
+		for j, event := range entry.Message.Parts {
+			if event.Type != "data-compozy-event" {
+				continue
+			}
+			calls++
+			if bytes.Contains(event.Data, []byte(`"raw"`)) ||
+				!bytes.Contains(inline.Entries[i].Message.Parts[j].Data, []byte(`"raw"`)) {
+				t.Fatalf("call %s has the wrong raw input in the event", id)
+			}
+		}
+		if calls != 1 {
+			t.Fatalf("call %s has %d events", id, calls)
+		}
+	}
+
+	// Exercise the page decoder with the query recorder and a positive control.
+	recorder := &explainQueries{DBTX: db.readDB}
+	queries := sqlcgen.New(recorder)
+	rows, err := queries.ListLatestTranscriptEntries(ctx, 200)
+	if err != nil || len(rows) != 200 {
+		t.Fatalf("rows = %d, %v", len(rows), err)
+	}
+	for i, row := range rows {
+		stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
+		got, err := stored.decodeWithDetails(ctx, queries, transcript.DetailReference)
+		if err != nil || !reflect.DeepEqual(got, page.Entries[len(rows)-1-i].Message) {
+			t.Fatalf("stored reference %d: %v", i, err)
+		}
+	}
+	if strings.Contains(strings.Join(recorder.plan, " "), "content_blobs") {
+		t.Fatal("reference page read content blobs")
+	}
+	row := rows[0]
+	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
+	if _, err := stored.decode(ctx, queries); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(recorder.plan, " "), "content_blobs") {
+		t.Fatal("inline control did not read content blobs")
+	}
+
+	last := page.Entries[len(page.Entries)-1]
+	if _, err := db.RecordPersisted(ctx, result("tool-199", "stderr", "command not found: "+output)); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := db.TranscriptChanges(
+		ctx,
+		transcript.ChangeQuery{
+			Details:       transcript.DetailReference,
+			AfterSequence: last.Sequence,
+			PatchBase: &transcript.PatchBase{
+				Sequence:      last.Sequence,
+				StartSequence: last.StartSequence,
+				Generation:    page.Generation,
+				PartCount:     len(last.Message.Parts),
+			},
+		},
+	)
+	if err != nil || len(changes.Entries) != 1 {
+		t.Fatalf("late result = %d changes, %v", len(changes.Entries), err)
+	}
+	patch := changes.Entries[0]
+	if patch.PartsPatch == nil || len(patch.Message.Parts) != 1 || patch.Message.Parts[0].Details == nil ||
+		patch.Message.Parts[0].Details.Outcome != "failed" || len(patch.Message.Parts[0].Details.Error) > 512 {
+		t.Fatalf("late result did not update the card in the patch: %+v", patch)
+	}
+}
+
+func testTranscriptToolDetail(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-detail-rewind")
+	for _, id := range []string{"first", "second"} {
+		recordRewindPrompt(t, db, id, "prompt-"+id, "Run "+id)
+		recordRewindEvent(
+			t,
+			db,
+			acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: id, ToolCallID: "same", Title: "Bash",
+				Raw: json.RawMessage(`{"rawInput":{"command":"` + id + `"}}`)},
+		)
+		recordRewindEvent(t, db, acp.AgentEvent{
+			Type:       acp.EventTypeToolResult,
+			TurnID:     id,
+			ToolCallID: "same",
+			Raw: json.RawMessage(
+				`{"status":"completed","rawOutput":{"stdout":"` + id + strings.Repeat("o", 8192) + `"}}`,
+			),
+		})
+	}
+	page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+	if err != nil || len(page.Entries) != 4 {
+		t.Fatalf("entries = %d, %v", len(page.Entries), err)
+	}
+	// Some existing projections have optional tool fields that current ACP events do not populate.
+	queries := sqlcgen.New(db.db)
+	entry, err := queries.GetTranscriptDetailEntry(ctx, page.Entries[1].Message.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := transcript.ToolPartIndex(page.Entries[1].Message.Parts, "same")
+	if tool < 0 {
+		t.Fatal("first tool part is absent")
+	}
+	for field, content := range map[int64]string{
+		partRawInputField: `{"command":"original"}`, partDataField: `{"id":"original"}`,
+		partTitleField: "Original title", partErrorField: "Original error",
+	} {
+		if err := queries.UpsertTranscriptEntryPart(ctx, sqlcgen.UpsertTranscriptEntryPartParams{
+			EntryKey: entry.EntryKey, PartIndex: int64(tool), Field: field, Content: content,
+			UpdatedSequence: entry.UpdatedSequence,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err = db.TranscriptPage(ctx, transcript.PageQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := page.Entries[1].Message.Parts[tool]
+	if len(part.Input) == 0 || len(part.Output) == 0 || len(part.RawInput) == 0 || len(part.Data) == 0 ||
+		part.Title == "" || part.ErrorText == "" {
+		t.Fatalf("missing fields in the inline page: %+v", part)
+	}
+	readOnly, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := readOnly.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, reader := range []transcript.ToolDetailReader{db, readOnly} {
+		for _, index := range []int{1, 3} {
+			entry := page.Entries[index]
+			got, found, err := reader.TranscriptToolDetail(ctx, entry.Message.ID, "same")
+			pos := transcript.ToolPartIndex(entry.Message.Parts, "same")
+			if err != nil || !found || got.EntryID != entry.Message.ID || got.Generation != page.Generation ||
+				got.UpdatedSequence != entry.Sequence || pos < 0 || !reflect.DeepEqual(got.Part, entry.Message.Parts[pos]) {
+				t.Fatalf("detail of %q = %+v, %t, %v", entry.Message.ID, got, found, err)
+			}
+		}
+	}
+	if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "prompt-second")); err != nil {
+		t.Fatal(err)
+	}
+	for _, reader := range []transcript.ToolDetailReader{db, readOnly} {
+		if _, found, err := reader.TranscriptToolDetail(ctx, page.Entries[3].Message.ID, "same"); err != nil || found {
+			t.Fatalf("removed call = %t, %v", found, err)
+		}
+		if _, found, err := reader.TranscriptToolDetail(ctx, page.Entries[1].Message.ID, "same"); err != nil || !found {
+			t.Fatalf("retained call = %t, %v", found, err)
+		}
 	}
 }

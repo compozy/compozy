@@ -14,6 +14,7 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { modelCatalogKeys } from "@/systems/model-catalog";
 
 import type { SessionPromptDispatchStore } from "@/components/assistant-ui/session-prompt-dispatch-store";
+import { transcriptToolMode } from "../lib/session-tool-details";
 import { sessionKeys } from "../lib/query-keys";
 import {
   invalidateSessionLiveQueries,
@@ -221,7 +222,13 @@ function buildSessionRuntimeConfig(
         // metadata. Read that input once while the parallel transcript SSE is
         // suspended, retaining its cursor and every streaming assistant message.
         if (messageId !== null) {
-          void fetchSessionTranscript(workspaceId, sessionId, {}, controller.signal, computerId)
+          void fetchSessionTranscript(
+            workspaceId,
+            sessionId,
+            transcriptToolMode(queryClient, computerId),
+            controller.signal,
+            computerId
+          )
             .then(async transcript => {
               // A cold composer may send before its first history read finishes.
               // Join that canonical read before merging, so its older snapshot

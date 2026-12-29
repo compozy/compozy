@@ -1,8 +1,18 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { createDeferred } from "@/test/event-recorder";
+import { normalizeTranscriptEntries } from "../../lib/message-schemas";
+import { threadMessagesForTranscript } from "../../lib/session-thread-repository";
+import { toTimelineParts } from "../../lib/timeline-message-parts";
+import { sessionKeys } from "../../lib/query-keys";
+import type { SessionTranscriptData } from "../../lib/session-transcript-query";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { terminalInputRequestsQuery, type TerminalInputRequest } from "@/systems/terminal";
 import {
@@ -1717,4 +1727,296 @@ it.each(["declined", "timed_out"])("renders just one %s badge", toolOutcome => {
     queryRoot()?.querySelectorAll('[data-slot="pill"][data-status="' + toolOutcome + '"]')
   ).toHaveLength(1);
   expect(screen.queryByTestId("tool-call-state-word")).toBeNull();
+});
+
+// The Go projection and the web adapter share these wire parts. Exercise validation, the
+// assistant-ui conversion, the timeline and the actual row before comparing visible facts.
+type ToolFixture = {
+  name: string;
+  inline: Record<string, unknown>;
+  reference: Record<string, unknown>;
+};
+const cardFixtures: ToolFixture[] = JSON.parse(
+  readFileSync(
+    join(__dirname, "../../../../../../packages/client-core/testdata/tool-details.json"),
+    "utf8"
+  )
+);
+
+async function projectTool(part: Record<string, unknown>, generation = 2) {
+  const entries = await normalizeTranscriptEntries([
+    {
+      sequence: 8,
+      start_sequence: 4,
+      message: { id: "msg-7", role: "assistant", parts: [part] },
+    },
+  ]);
+  const data: SessionTranscriptData = {
+    pages: [
+      { cursor: 8, epoch: 1, generation, max_sequence: 8, has_older: false, limit: 200, entries },
+    ],
+    pageParams: [undefined],
+  };
+  const message = threadMessagesForTranscript(data)[0]!;
+  const tool = toTimelineParts(message)[0];
+  if (tool?.kind !== "tool") throw new Error("The tool did not reach the timeline");
+  return { data, message: toolMessageFromPart(tool) };
+}
+
+function renderCardScope(
+  client: QueryClient,
+  projected: Awaited<ReturnType<typeof projectTool>>,
+  { computer = "local", profile = "one", expanded = false } = {}
+) {
+  client.setQueryData(
+    sessionKeys.forComputer(computer).transcript("ws", "session"),
+    projected.data
+  );
+  return (
+    <ComputerScopeContext value={computer}>
+      <QueryClientProvider client={client}>
+        <SessionRuntimeRenderProvider
+          sessionId="session"
+          workspaceId="ws"
+          sessionProfileName={profile}
+          sessionResolved
+        >
+          <SessionToolCallRow
+            message={projected.message}
+            turnSettled={!projected.message.isStreaming}
+            defaultExpanded={expanded}
+          />
+        </SessionRuntimeRenderProvider>
+      </QueryClientProvider>
+    </ComputerScopeContext>
+  );
+}
+
+function readFixture() {
+  return cardFixtures.find(item => item.name === "read")!;
+}
+
+function detailResponse(content: string, generation = 2) {
+  return Response.json({
+    epoch: 1,
+    generation,
+    updated_sequence: 8,
+    entry_id: "msg-7",
+    part: { ...readFixture().inline, output: { type: "tool_result", raw: { content } } },
+  });
+}
+
+function deferredClipboard() {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn(async (_value: string) => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  onTestFinished(() => {
+    if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  return writeText;
+}
+
+describe("tool details on demand", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(cardFixtures)("Should preserve the closed $name row and its controls", async fixture => {
+    const client = createQueryClient();
+    // Web requests image references in both modes. The shared inline fixture holds the original bytes.
+    const inline =
+      fixture.name === "image"
+        ? {
+            ...fixture.inline,
+            output: {
+              type: "tool_result",
+              raw: {},
+              tool_images: [
+                {
+                  mime: "image/png",
+                  bytes: 16,
+                  digest: "d34fc51dda458d69f127e5101ee73205ce54d85f59ad952b9b5b2d13c4197d92",
+                },
+              ],
+            },
+          }
+        : fixture.inline;
+    async function closed(part: Record<string, unknown>) {
+      const projected = await projectTool(part);
+      const view = render(renderCardScope(client, projected));
+      await waitFor(() => expect(queryRoot()).toBeInTheDocument());
+      const row = queryRoot()!;
+      const facts = {
+        text: row.textContent,
+        status: row.dataset.status,
+        expanded: row.dataset.expanded,
+        terminal: row.closest("[data-terminal-id]")?.getAttribute("data-terminal-id"),
+        actions: Array.from(view.container.querySelectorAll("button"), button =>
+          button.getAttribute("aria-label")
+        ),
+        images: Array.from(view.container.querySelectorAll("img"), image =>
+          image.getAttribute("src")
+        ),
+      };
+      view.unmount();
+      return facts;
+    }
+    expect(await closed(fixture.reference)).toEqual(await closed(inline));
+  });
+
+  it("Should wait for a default-open row to enter the viewport", async () => {
+    const fetch = vi.fn(async () => detailResponse("Visible file"));
+    vi.stubGlobal("fetch", fetch);
+    let intersect!: (isIntersecting: boolean) => void;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          intersect = isIntersecting => callback([{ isIntersecting }]);
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const projected = await projectTool(readFixture().reference);
+    render(renderCardScope(createQueryClient(), projected, { expanded: true }));
+    expect(queryBody()).toBeInTheDocument();
+    act(() => intersect(false));
+    expect(fetch).not.toHaveBeenCalled();
+    act(() => intersect(true));
+    await screen.findByText("Visible file");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should load once, keep its disclosure and translate loading and retry in place", async () => {
+    const locale = getLocalePreference();
+    onTestFinished(() => {
+      act(() => {
+        setLocalePreference(locale);
+      });
+    });
+    const answer = createDeferred<Response>();
+    const fetch = vi
+      .fn((_request: RequestInfo | URL) => answer.promise)
+      .mockImplementationOnce(() => answer.promise)
+      .mockImplementationOnce(async () => detailResponse("Full file body"));
+    vi.stubGlobal("fetch", fetch);
+    const projected = await projectTool(readFixture().reference);
+    expect(projected.message.toolRevision).toEqual({
+      entryId: "msg-7",
+      epoch: 1,
+      generation: 2,
+      sequence: 8,
+    });
+    render(renderCardScope(createQueryClient(), projected));
+    expect(fetch).not.toHaveBeenCalled();
+    const toggle = queryRoot()!.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]')!;
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByLabelText("Loading tool details…")).toBeNull();
+    await screen.findByLabelText("Loading tool details…");
+    const url = requestURL(fetch.mock.calls[0]![0]);
+    expect(url.pathname).toBe("/api/workspaces/ws/sessions/session/transcript/tools/call-read");
+    expect(url.searchParams.get("entry_id")).toBe("msg-7");
+    expect(url.searchParams.get("tool_images")).toBe("reference");
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByLabelText("Carregando detalhes da ferramenta…")).toBeInTheDocument();
+    answer.resolve(Response.json({ error: "offline" }, { status: 503 }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível carregar os detalhes da ferramenta"
+    );
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeEnabled();
+    act(() => {
+      setLocalePreference("en");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load tool details");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("Full file body");
+    fireEvent.click(toggle);
+    expect(screen.queryByText("Full file body")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("Full file body")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([false, true])(
+    "Should copy only the full content of a closed row in the same profile (switch %s)",
+    async change => {
+      const client = createQueryClient();
+      const answer = createDeferred<Response>();
+      const writeText = deferredClipboard();
+      const fetch = vi.fn(() => answer.promise);
+      vi.stubGlobal("fetch", fetch);
+      const projected = await projectTool(readFixture().reference);
+      const view = render(renderCardScope(client, projected));
+      const copy = screen.getByRole("button", { name: "Copy tool details" });
+      fireEvent.click(copy);
+      expect(copy).toHaveAttribute("aria-busy", "true");
+      expect(copy).toBeDisabled();
+      expect(queryBody()).toBeNull();
+      if (change) view.rerender(renderCardScope(client, projected, { profile: "two" }));
+      answer.resolve(detailResponse("complete output"));
+      await waitFor(() =>
+        expect(copy).toHaveAttribute("data-copy-state", change ? "failed" : "copied")
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+      if (change) expect(writeText).not.toHaveBeenCalled();
+      else {
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(writeText.mock.calls[0]![0])).toMatchObject({
+          input: { file_path: "README.md" },
+          output: { content: "complete output" },
+        });
+      }
+    }
+  );
+
+  it.each(["generation", "computer"])(
+    "Should ignore an old reply after a change of %s",
+    async change => {
+      const client = createQueryClient();
+      const answer = createDeferred<Response>();
+      const generation = change === "generation" ? 3 : 2;
+      const fetch = vi
+        .fn(() => answer.promise)
+        .mockImplementationOnce(() => answer.promise)
+        .mockImplementationOnce(async () => detailResponse("current answer", generation));
+      vi.stubGlobal("fetch", fetch);
+      const first = await projectTool(readFixture().reference);
+      const view = render(renderCardScope(client, first));
+      fireEvent.click(
+        queryRoot()!.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]')!
+      );
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      const next = await projectTool(readFixture().reference, generation);
+      view.rerender(
+        renderCardScope(client, next, { computer: change === "computer" ? "cmp_remote" : "local" })
+      );
+      await screen.findByText("current answer");
+      await act(async () => {
+        answer.resolve(detailResponse("old answer"));
+        await answer.promise;
+      });
+      expect(screen.queryByText("old answer")).toBeNull();
+      expect(screen.getByText("current answer")).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each(["small", "running", "read"])(
+    "Should open a complete %s part without a request",
+    async name => {
+      const projected = await projectTool(cardFixtures.find(item => item.name === name)!.inline);
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      render(renderCardScope(createQueryClient(), projected, { expanded: true }));
+      expect(queryBody()).toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
 });

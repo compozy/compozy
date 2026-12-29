@@ -56,7 +56,7 @@ func (m *Manager) applyInstanceCeiling(
 	effective, err := m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, &Info{
 		ID: spec.sessionID, ProfileID: spec.profileID, WorkspaceID: spec.workspace.ID,
 		AgentName: spec.agentName, Type: spec.sessionType,
-		Lineage: &store.SessionLineage{PermissionPolicy: policy},
+		Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policy)},
 	}), spec.sessionID)
 	if err != nil {
 		return err
@@ -84,7 +84,7 @@ func (m *Manager) applyInstanceCeiling(
 		},
 	)
 	spec.lineage = store.NormalizeSessionLineage(spec.sessionID, spec.lineage)
-	spec.lineage.PermissionPolicy = policy
+	spec.lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	spec.origin = workspaceaccess.Origin{Kind: workspaceaccess.ActorDaemon, Ceiling: ceiling.Grant}
 	spec.effectiveWorkspaceAccess = workspaceaccess.NarrowGrant(spec.effectiveWorkspaceAccess, ceiling.Grant)
 	return nil
@@ -100,7 +100,7 @@ func (m *Manager) instanceToolPolicy(
 		return store.SessionPermissionPolicy{}, err
 	}
 	if spec.lineage != nil && (spec.sessionType == SessionTypeSpawned || spec.startAction == sessionStartActionResume) {
-		stored := spec.lineage.PermissionPolicy
+		stored := spec.lineage.PermissionPolicy.Thaw()
 		policy = agentinstance.IntersectPermissions(policy, stored)
 		policy.MaterializedTools = stored.MaterializedTools && slices.Equal(policy.Tools, stored.Tools)
 		policy.MaterializedMCPServers = stored.MaterializedMCPServers &&

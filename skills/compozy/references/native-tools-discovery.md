@@ -69,7 +69,10 @@ sum the best field score for each word, with identity fields weighted above hint
 Ties keep projection order.
 Continue with `offset: next_offset` and the same query. Both views include `count`, `total` and `has_more`; `offset` and `next_offset` are omitted when zero.
 Compact rows summarize descriptors; `result_view: "full"` retains complete descriptors.
-`tool_info` reads one complete descriptor.
+`tool_info` reads one complete descriptor. The response keeps `tool.descriptor`, `tool.availability`, and `tool.decision`.
+The adjacent `listed_schema` field is `short` or `full`. For a short schema, read `tool.descriptor.input_schema` before you call the tool.
+The daemon validates the full input schema. Discovery still activates a callable tool.
+After a clean restart, a list can use saved MCP descriptors. The first call checks the live definition before approval.
 Operator and session HTTP/UDS search share these bounds; CLI uses `tool search --limit --offset`.
 
 ## Discovering both contracts

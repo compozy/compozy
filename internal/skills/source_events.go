@@ -88,6 +88,13 @@ type skillScanLinkSkippedContent struct {
 	Reason string `json:"reason"`
 }
 
+type skippedLinkKey struct {
+	profileID   string
+	workspaceID string
+	rootID      string
+	link        skillscan.SkippedLink
+}
+
 func (r *Registry) writeSkillSourcesApplied(
 	ctx context.Context,
 	generation int64,
@@ -169,26 +176,37 @@ func (r *Registry) emitSkillScanEvents(
 	root compozyconfig.SkillRootSpec,
 	stats skillscan.RootScanStats,
 ) error {
+	if (!stats.Truncated && len(stats.SkippedLinks) == 0) || r == nil || r.events == nil {
+		return nil
+	}
 	correlation := sourceEventCorrelation(ctx, &root)
 	generation := ConfigGenerationFromContext(ctx)
+	rootID := root.RootID()
 	if stats.Truncated {
 		if err := r.writeSourceEvent(ctx, correlation, eventspkg.SkillScanTruncated,
 			"skill source scan truncated",
 			skillScanTruncatedContent{
 				skillSourceEventBase: sourceEventBase(correlation, generation),
-				RootID:               root.RootID(), Path: root.Dir, Scanned: stats.ScannedCount,
+				RootID:               rootID, Path: root.Dir, Scanned: stats.ScannedCount,
 				Cap: skillscan.MaxCandidates,
 			}); err != nil {
 			return err
 		}
 	}
 	for _, skipped := range stats.SkippedLinks {
+		key := skippedLinkKey{
+			profileID: correlation.ProfileID, workspaceID: correlation.WorkspaceID, rootID: rootID, link: skipped,
+		}
+		if _, seen := r.skippedLinks.LoadOrStore(key, struct{}{}); seen {
+			continue
+		}
 		if err := r.writeSourceEvent(ctx, correlation, eventspkg.SkillScanLinkSkipped,
 			"skill source link skipped",
 			skillScanLinkSkippedContent{
 				skillSourceEventBase: sourceEventBase(correlation, generation),
-				RootID:               root.RootID(), Path: skipped.Path, Reason: skipped.Reason,
+				RootID:               rootID, Path: skipped.Path, Reason: skipped.Reason,
 			}); err != nil {
+			r.skippedLinks.Delete(key)
 			return err
 		}
 	}

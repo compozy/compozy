@@ -7,7 +7,11 @@ import type { InfiniteData } from "@tanstack/react-query";
 
 import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error";
 
-import type { SessionMessage, SessionTranscriptPage } from "../types";
+import type {
+  NormalizedSessionTranscriptEntry,
+  SessionMessage,
+  SessionTranscriptPage,
+} from "../types";
 
 export type SessionTranscriptData = InfiniteData<SessionTranscriptPage, unknown>;
 
@@ -74,6 +78,33 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
   return result;
 }
 
+// Attach the entry revision only to omitted parts. Unchanged entries keep their
+// identity when a stream frame replaces the tail or an older page arrives.
+const addressed = new WeakMap<
+  NormalizedSessionTranscriptEntry,
+  { epoch: number; generation: number; message: SessionMessage }
+>();
+function addressToolParts(
+  entry: NormalizedSessionTranscriptEntry,
+  head: SessionTranscriptPage | undefined
+): SessionMessage {
+  const { message } = entry;
+  if (!head || !message.parts) return message;
+  const { epoch, generation } = head;
+  const previous = addressed.get(entry);
+  if (previous?.epoch === epoch && previous.generation === generation) return previous.message;
+  const toolRevision = { entryId: message.id, epoch, generation, sequence: entry.sequence };
+  let parts: typeof message.parts | undefined;
+  for (const [index, part] of message.parts.entries()) {
+    if (!("details" in part) || !isRecord(part.details) || part.details.omitted !== true) continue;
+    parts ??= message.parts.slice();
+    parts[index] = Object.assign({}, part, { toolRevision });
+  }
+  const next = parts ? { ...message, parts } : message;
+  addressed.set(entry, { epoch, generation, message: next });
+  return next;
+}
+
 /**
  * Collect failure turn IDs while extracting messages so ordinary updates
  * need only one pass. The daemon emits both a raw `error` event and a
@@ -89,7 +120,8 @@ export function flattenTranscriptMessages(
   const messages: SessionMessage[] = [];
   let markerTurnIDs: Set<string> | undefined;
   let diagnosticTurnIDs: Set<string> | undefined;
-  for (const { message } of entries) {
+  for (const entry of entries) {
+    const message = addressToolParts(entry, data?.pages[0]);
     messages.push(message);
     if (message.parts?.length === 1 && message.parts[0]?.type !== "data-compozy-event") continue;
     for (const failure of providerFailureParts(message)) {

@@ -24,7 +24,7 @@ const (
 )
 
 const (
-	// HostedServerName is the single stdio MCP server name injected into ACP sessions.
+	// HostedServerName identifies the daemon server on both transports.
 	HostedServerName = toolmeta.HostedServerName
 	hostedNonceBytes = 32
 	hostedBindBytes  = 24
@@ -60,6 +60,7 @@ type HostedResumeWaiter func(
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
+	SchemaMaxBytes       func() int
 	ProxyClient          HostedProxyClient
 	ComponentRenderer    ComponentRenderer
 	ActiveTurnID         func(context.Context, string, string, int64) string
@@ -87,6 +88,7 @@ type HostedConfig struct {
 
 // HostedService owns session-scoped hosted MCP launch and bind lifecycle.
 type HostedService struct {
+	schemaMaxBytes    func() int
 	proxyClient       HostedProxyClient
 	componentRenderer ComponentRenderer
 	activeTurnID      func(context.Context, string, string, int64) string
@@ -148,9 +150,10 @@ type HostedBindResponse struct {
 
 // HostedProjectionResponse is a full session-callable projection snapshot.
 type HostedProjectionResponse struct {
-	Catalog tools.AdvertisedCatalog `json:"catalog"`
-	Tools   []tools.ToolView        `json:"tools"`
-	Digest  string                  `json:"digest"`
+	shortSchemas []*shortSchema
+	Catalog      tools.AdvertisedCatalog `json:"catalog"`
+	Tools        []tools.ToolView        `json:"tools"`
+	Digest       string                  `json:"digest"`
 }
 
 // HostedCallRequest invokes one hosted MCP tool through the registry.
@@ -181,6 +184,7 @@ type HostedReleaseRequest struct {
 }
 
 type hostedLaunchRecord struct {
+	direct           *hostedHTTPServer
 	eagerTools       bool
 	projectionFailed bool
 	readiness        changeSignal
@@ -263,6 +267,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
 	}
 	return &HostedService{
+		schemaMaxBytes:       cfg.SchemaMaxBytes,
 		proxyClient:          cfg.ProxyClient,
 		componentRenderer:    cfg.ComponentRenderer,
 		activeTurnID:         cfg.ActiveTurnID,
@@ -323,19 +328,10 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		correlationID: correlation,
 	}
 	s.mu.Lock()
-	releasedBindIDs := make([]string, 0)
-	for bindID, bind := range s.binds {
-		if bind != nil && bind.sessionID == sessionID {
-			s.removeBindLocked(bindID)
-			releasedBindIDs = append(releasedBindIDs, bindID)
-		}
-	}
-	if previous := s.launches[sessionID]; previous != nil {
-		previous.readiness.notify(nil)
-	}
+	previous := s.revokeLaunchLocked(sessionID)
 	s.launches[sessionID] = record
 	s.mu.Unlock()
-	s.releaseProjectionCaches(releasedBindIDs)
+	s.releaseRevokedLaunch(previous)
 
 	env := map[string]string{}
 	if home := strings.TrimSpace(s.homePaths.HomeDir); home != "" {
@@ -401,7 +397,7 @@ func (s *HostedService) discardUnarmedLaunch(sessionID string, target *hostedLau
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record := s.launches[sessionID]; record == target && !record.armed {
-		record.readiness.notify(nil)
+		record.revoke()
 		delete(s.launches, sessionID)
 	}
 }
@@ -421,17 +417,42 @@ func (s *HostedService) ReleaseSession(sessionID string) {
 		return
 	}
 	s.mu.Lock()
-	if record := s.launches[sessionID]; record != nil {
-		record.readiness.notify(nil)
+	previous := s.revokeLaunchLocked(sessionID)
+	s.mu.Unlock()
+	s.releaseRevokedLaunch(previous)
+}
+
+// Detach the old credentials under the same lock as the replacement. Only that launch owns these binds.
+type revokedHostedLaunch struct {
+	direct *hostedHTTPServer
+	binds  []*hostedBindRecord
+}
+
+func (s *HostedService) revokeLaunchLocked(sessionID string) revokedHostedLaunch {
+	var previous revokedHostedLaunch
+	if launch := s.launches[sessionID]; launch != nil {
+		launch.revoke()
+		previous.direct = launch.direct
+		delete(s.launches, sessionID)
 	}
-	delete(s.launches, sessionID)
-	releasedBindIDs := make([]string, 0)
-	for bindID, record := range s.binds {
-		if record.sessionID == sessionID {
-			s.removeBindLocked(bindID)
-			releasedBindIDs = append(releasedBindIDs, bindID)
+	for id, bind := range s.binds {
+		if bind != nil && bind.sessionID == sessionID {
+			delete(s.binds, id)
+			previous.binds = append(previous.binds, bind)
 		}
 	}
-	s.mu.Unlock()
-	s.releaseProjectionCaches(releasedBindIDs)
+	return previous
+}
+
+// The stream and tool handlers can still need the service lock while they exit.
+func (s *HostedService) releaseRevokedLaunch(previous revokedHostedLaunch) {
+	if previous.direct != nil {
+		previous.direct.inflight.Wait()
+	}
+	ids := make([]string, 0, len(previous.binds))
+	for _, record := range previous.binds {
+		record.release()
+		ids = append(ids, record.bindID)
+	}
+	s.releaseProjectionCaches(ids)
 }

@@ -37,7 +37,7 @@ func (s *subagentService) delegationPermissions(
 		if err != nil {
 			return "", store.SessionPermissionPolicy{}, nil, err
 		}
-		effectiveParent.Lineage.PermissionPolicy = policy
+		effectiveParent.Lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 		resolvedParent = &policy
 	}
 	mode, policy, err := subagentPermissions(&effectiveParent, req, limit)
@@ -49,7 +49,7 @@ func (s *subagentService) delegationPermissions(
 	// The effective set validates the request; only explicitly named categories become lists.
 	if req.Narrowing == nil || req.Narrowing.Tools == nil {
 		policy.ToolsMode = store.PermissionInherit
-		policy.Tools = store.NormalizeSessionLineage(parent.ID, parent.Lineage).PermissionPolicy.Tools
+		policy.Tools = store.NormalizeSessionLineage(parent.ID, parent.Lineage).PermissionPolicy.Thaw().Tools
 	}
 	if req.Narrowing == nil || req.Narrowing.MCPServers == nil {
 		policy.MCPServersMode = store.PermissionInherit

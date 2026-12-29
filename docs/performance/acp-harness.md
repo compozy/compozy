@@ -6,6 +6,8 @@ Measure queue delay, transport cost and completion separately. A connected adapt
 A running command can use more CPU than its adapter.
 Use a single process tree sample per observation. Count each descendant once.
 
+See [Daemon performance](daemon-performance.md) for row reads, tool details, cache limits and the release measurements.
+
 ## Session lifecycle
 
 | Operation | Implementation | Limit or fallback |
@@ -78,6 +80,26 @@ For Claude, sharing a Node process can still leave one CLI per query.
 Keep provider-native children distinct from managed delegates. Do not transfer a parent's authority to another session.
 Use the existing [MCP transport requirements](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) for loopback access.
 The [Go SDK handler](https://github.com/modelcontextprotocol/go-sdk/blob/main/mcp/streamable.go) serves authenticated requests through the existing tool service.
+
+## Hosted MCP transports
+
+Local Claude and Codex adapters can use direct HTTP for the full tool list or a fixed catalog.
+The adapter must advertise HTTP and use a recognized command.
+A launch can also include user servers. Each server keeps its position and transport.
+Each direct endpoint accepts one authenticated JSON-RPC request per POST.
+The daemon refreshes the list on each `tools/list` and reloads a changed catalog at the next turn.
+
+A positive tool list threshold requires the stdio helper for deferred tools.
+A custom wrapper, remote launcher, explicit `stdio`, or nonempty proxy variable also retains the helper.
+HTTP-only providers receive an authenticated bridge for each stdio server.
+A direct readiness failure stops the start and records `hosted_mcp.transport_fallback` once for that command.
+Further starts with the same command use the helper until the daemon restarts.
+Cancellation does not change the selection.
+
+The doctor counts ready launches in `hosted_sessions_http` and `hosted_sessions_stdio`.
+Two clients of one endpoint count as one session.
+Stdio calls use the bind ID and the JSON-RPC ID. Each HTTP POST has a new call identity.
+To retry a delegation after a lost HTTP response, reuse its provider call ID or supply the same `idempotency_key`.
 
 ## Measurement
 

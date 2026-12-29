@@ -11,6 +11,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	m.catalogWorker.stop()
 	m.stopProviderAuthRecovery()
 	m.closeProviderLimits()
 	m.stopAttentionReconciliation()

@@ -22,9 +22,9 @@ func TestExecutionAdditionalDirsForMoveHonorsResolvedPolicy(t *testing.T) {
 		workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: registered},
 		lineage: &store.SessionLineage{
 			Kind: store.LineageKindMove,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				WorkspacePaths: resolved,
-			},
+			}),
 		},
 	}
 
@@ -47,7 +47,7 @@ func TestExecutionAdditionalDirsForMoveWithEmptyResolvedPolicyGrantsNone(t *test
 		workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: registered},
 		lineage: &store.SessionLineage{
 			Kind:             store.LineageKindMove,
-			PermissionPolicy: store.SessionPermissionPolicy{},
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{}),
 		},
 	}
 
@@ -66,9 +66,9 @@ func TestExecutionAdditionalDirsForMoveDropsStaleResolvedDir(t *testing.T) {
 		workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: []string{"/target/current"}},
 		lineage: &store.SessionLineage{
 			Kind: store.LineageKindMove,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				WorkspacePaths: []string{"/target/root", "/target/removed"},
-			},
+			}),
 		},
 	}
 
@@ -83,9 +83,9 @@ func TestExecutionAdditionalDirsWithoutMoveLineageIsUnfiltered(t *testing.T) {
 	registered := []string{"/one", "/two"}
 	for _, lineage := range []*store.SessionLineage{
 		nil,
-		{Kind: store.LineageKindProvenance, PermissionPolicy: store.SessionPermissionPolicy{
+		{Kind: store.LineageKindProvenance, PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 			WorkspacePaths: []string{"/one"},
-		}},
+		})},
 	} {
 		spec := &sessionStartSpec{
 			workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: registered},

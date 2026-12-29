@@ -91,7 +91,7 @@ func TestRuntimeStatusTracksExportFailures(t *testing.T) {
 		}
 	})
 
-	t.Run("Should log a failing signal at most once per minute with its class only", func(t *testing.T) {
+	t.Run("Should log only the signal and class for consecutive export failures", func(t *testing.T) {
 		t.Parallel()
 
 		network := &fakeNetwork{status: func(string) int { return http.StatusUnauthorized }}
@@ -110,6 +110,55 @@ func TestRuntimeStatusTracksExportFailures(t *testing.T) {
 		if failed := started.runtime.Status().Metrics.FailedExports; failed != 2 {
 			t.Fatalf("Status().Metrics.FailedExports = %d, want 2", failed)
 		}
+	})
+
+	t.Run("Should log hourly failures and one recovery for each outage", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			var logs bytes.Buffer
+			record, snapshot := telemetry.TrackSignal("metrics", slog.New(slog.NewTextHandler(&logs, nil)))
+			failure := errors.New("private collector error")
+			const interval = 5 * time.Second
+			const outage = 24 * time.Hour
+			const attempts = int64(outage / interval)
+			record(nil)
+			if logs.Len() != 0 {
+				t.Fatalf("initial success logged %q", logs.String())
+			}
+			for elapsed := time.Duration(0); elapsed < outage; elapsed += interval {
+				before := logs.Len()
+				record(failure)
+				wantLog := elapsed%time.Hour == 0
+				if (logs.Len() > before) != wantLog {
+					t.Fatalf("failure at %s changed the log = %t, want %t", elapsed, logs.Len() > before, wantLog)
+				}
+				time.Sleep(interval)
+			}
+			if got := strings.Count(logs.String(), "telemetry: export failed"); got != 24 {
+				t.Fatalf("failure lines = %d, want 24", got)
+			}
+			if state := snapshot(); state.FailedExports != attempts || state.LastErrorClass != "other" {
+				t.Fatalf("status during outage = %+v, want %d failures with class other", state, attempts)
+			}
+			record(nil)
+			record(nil)
+			if got := strings.Count(logs.String(), "telemetry: export recovered"); got != 1 {
+				t.Fatalf("recovery lines = %d, want 1", got)
+			}
+			if state := snapshot(); state.FailedExports != attempts || state.LastErrorClass != "" ||
+				!state.LastExportAt.Equal(time.Now()) {
+				t.Fatalf("status after recovery = %+v, want a successful export and %d failures", state, attempts)
+			}
+			record(failure)
+			record(nil)
+			record(failure)
+			if strings.Count(logs.String(), "telemetry: export recovered") != 2 ||
+				strings.Count(logs.String(), "telemetry: export failed") != 26 ||
+				strings.Contains(logs.String(), failure.Error()) {
+				t.Fatalf("unexpected logs after two recoveries and a new outage: %s", logs.String())
+			}
+		})
 	})
 
 	t.Run("Should count spans dropped while the export queue is full", func(t *testing.T) {

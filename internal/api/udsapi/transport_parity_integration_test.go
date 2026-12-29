@@ -810,6 +810,14 @@ func TestUDSTransportRuntimeMemoryDoctorMatchesHTTPAndCLI(t *testing.T) {
 			!transportPositiveNumber(httpItem.Evidence["goroutines"]) {
 			t.Fatalf("runtime.memory evidence = %#v, want populated daemon snapshot", httpItem.Evidence)
 		}
+		for _, name := range []string{
+			"non_go_memory_bytes", "sqlite_cache_bytes", "tool_catalogs", "tool_catalog_bytes",
+			"session_rows", "session_rows_bytes", "history_cache_bytes", "hosted_sessions_http", "hosted_sessions_stdio",
+		} {
+			if value, ok := httpItem.Evidence[name].(float64); !ok || value < 0 {
+				t.Fatalf("runtime.memory %s = %v, want a nonnegative number", name, httpItem.Evidence[name])
+			}
+		}
 	})
 }
 
@@ -2142,6 +2150,22 @@ func assertTransportSessionProvenanceParity(
 		{name: "UDS", request: runtimeHarness.UDSJSON},
 		{name: "HTTP", request: runtimeHarness.HTTPJSON},
 	} {
+		for _, path := range []string{
+			"/api/sessions/rows?all_workspaces=true",
+			"/api/workspaces/" + url.PathEscape(parent.WorkspaceID) + "/sessions/rows?include_capabilities=false",
+		} {
+			var rows compozycontract.SessionRowsResponse
+			path += "&session_id=" + explicitChild.Session.ID + "&session_id=unknown&session_id=" + parent.ID +
+				"&session_id=" + explicitChild.Session.ID
+			if err := read.request(ctx, http.MethodGet, path, nil, &rows); err != nil {
+				t.Fatalf("%s read session rows: %v", read.name, err)
+			}
+			if len(rows.Sessions) != 2 || rows.Sessions[0].ID != explicitChild.Session.ID ||
+				rows.Sessions[1].ID != parent.ID || !slices.Equal(rows.Missing, []string{"unknown"}) ||
+				rows.Sessions[1].Children == nil || rows.Sessions[1].Children.Total != 2 {
+				t.Fatalf("%s unexpected session rows: %+v", read.name, rows)
+			}
+		}
 		for _, text := range []string{"ος", "i̇ ος"} {
 			var visibleMatches compozycontract.SessionCatalogResponse
 			path := rootQuery + "&skip_total=true&search_fields=title_agent&q=" + url.QueryEscape(text)
@@ -4554,6 +4578,21 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 			request(false, http.MethodGet, "/api/status/identity", "", browserHeaders, http.StatusOK)
 			if !bytes.Equal(localBody, ownOriginBody) || !bytes.Equal(localBody, browserBody) {
 				t.Fatalf("session reads differ across local, own-origin and app-token requests")
+			}
+			rowsPath := "/api/sessions/rows?workspace_id=" + url.QueryEscape(harness.WorkspaceID)
+			for _, uds := range []bool{false, true} {
+				decodeError(
+					request(uds, http.MethodGet, rowsPath, "", nil, http.StatusBadRequest),
+					"session_ids_required",
+				)
+				decodeError(request(uds, http.MethodGet, rowsPath+strings.Repeat("&session_id=s", 101),
+					"", nil, http.StatusBadRequest), "session_ids_limit")
+			}
+			var rows compozycontract.SessionRowsResponse
+			body := request(false, http.MethodGet, rowsPath+"&session_id=absent", "", browserHeaders, http.StatusOK)
+			if err := json.Unmarshal(body, &rows); err != nil || rows.Sessions == nil || len(rows.Sessions) != 0 ||
+				!slices.Equal(rows.Missing, []string{"absent"}) {
+				t.Fatalf("app token session rows = %s, error = %v", body, err)
 			}
 			// Existing local privileges remain unchanged, including mutations and vault reads.
 			resolveBody, err := json.Marshal(compozycontract.ResolveWorkspaceRequest{Path: harness.WorkspaceRoot})

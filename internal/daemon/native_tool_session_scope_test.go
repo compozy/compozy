@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -245,6 +246,79 @@ func TestNativeSessionAwareAvailability(t *testing.T) {
 // Invariant: tool diagnostics reflect the caller session in status and callability.
 func TestNativeSessionAwareToolInfo(t *testing.T) {
 	t.Parallel()
+	t.Run("Should validate and activate the complete schema of a shortened MCP tool", func(t *testing.T) {
+		t.Parallel()
+		schema := json.RawMessage(
+			`{"type":"object","properties":{"first":{"type":"object","properties":{"second":{"type":"object","properties":{"third":{"type":"object","properties":{"value":{"type":"number"}},"default":{"padding":"` + strings.Repeat(
+				"p",
+				1100,
+			) + `"}}}}}}}}`,
+		)
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "echo", RawServerName: "echo"}
+		exec := &sessionMCPExecutorStub{
+			descriptors: []toolspkg.MCPToolDescriptor{{RawName: "echo", ReadOnly: true, InputSchema: schema}},
+		}
+		provider, err := toolspkg.NewMCPProvider(
+			toolspkg.MCPSourceListerFunc(func(context.Context) ([]toolspkg.SourceRef, error) {
+				return []toolspkg.SourceRef{source}, nil
+			}),
+			exec,
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		limit := 1000
+		inputs := nativeApproveAllPolicyInputs()
+		inputs.ExternalDefault = toolspkg.ExternalDefaultEnabled
+		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, &daemonNativeToolsDeps{
+			SchemaMaxBytes: func() int { return limit },
+			Sessions:       nativeTestSessionManager("ws-1"),
+			Workspaces:     nativeTestWorkspaceService(t),
+		}, toolspkg.NewStaticPolicyInputResolver(inputs), nil, toolspkg.WithProviders(provider))
+		scope := toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-1"}
+		const id = toolspkg.ToolID("mcp__echo__echo")
+		for _, form := range []string{"short", "full"} {
+			ctx, ids := toolspkg.WithCatalogDiscovery(t.Context())
+			result, err := registry.Call(
+				ctx,
+				scope,
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDToolInfo,
+					Input:  json.RawMessage(`{"tool_id":"mcp__echo__echo"}`),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload struct {
+				Tool toolspkg.ToolView `json:"tool"`
+				Form string            `json:"listed_schema"`
+			}
+			if err := json.Unmarshal(result.Structured, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.Form != form || !payload.Tool.Availability.Executable || !payload.Tool.Decision.Callable ||
+				!slices.Contains(
+					ids(),
+					id,
+				) || !strings.Contains(string(payload.Tool.Descriptor.InputSchema), `"value":{"type":"number"}`) {
+				t.Fatalf("tool_info returned %s with activations %v", result.Structured, ids())
+			}
+			_, err = registry.Call(
+				t.Context(),
+				scope,
+				toolspkg.CallRequest{
+					ToolID: id,
+					Input:  json.RawMessage(`{"first":{"second":{"third":{"value":"x"}}}}`),
+				},
+			)
+			if !errors.Is(err, toolspkg.ErrToolInvalidInput) {
+				t.Fatalf("invalid nested number was not refused: %v", err)
+			}
+			limit = 0
+		}
+	})
 	registry, _, _ := newSessionScopeRegistry(t)
 
 	withoutSession, err := registry.DiagnosticGet(

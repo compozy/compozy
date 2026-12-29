@@ -170,6 +170,9 @@ func (s *Service) renewToken(
 		}
 		return Status{}, err
 	}
+	if !scopesCover(current.Scopes, refreshed.Scopes) || !scopesCover(refreshed.Scopes, current.Scopes) {
+		return s.persistReplacementTokenAtGeneration(ctx, cfg, refreshed, generation)
+	}
 	return s.persistTokenAtGeneration(ctx, cfg, refreshed, generation, true)
 }
 
@@ -402,11 +405,10 @@ func (s *Service) DeleteAuthorizationState(ctx context.Context, target Target) e
 }
 
 func (s *Service) deleteAuthorizationState(ctx context.Context, target Target) error {
-	if _, err := s.generation.Advance(target); err != nil {
-		return err
-	}
-	if err := s.store.DeleteMCPAuthorizationState(ctx, target); err != nil {
-		return fmt.Errorf("mcp auth: delete authorization state: %w", err)
-	}
-	return s.generation.forgetRefreshFailure(target)
+	return s.generation.deleteGrant(target, func() error {
+		if err := s.store.DeleteMCPAuthorizationState(ctx, target); err != nil {
+			return fmt.Errorf("mcp auth: delete authorization state: %w", err)
+		}
+		return nil
+	})
 }

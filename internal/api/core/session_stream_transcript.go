@@ -100,7 +100,7 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		cursor,
 		options.expectedEpoch,
 		options.expectedGeneration,
-		transcriptEpoch(info),
+		first.Epoch,
 		first.Generation,
 		first.MaxSequence,
 	)
@@ -121,6 +121,17 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		&first,
 		patches,
 	)
+	if errors.Is(err, errTranscriptEpochChanged) {
+		return h.snapshotTranscriptStream(
+			ctx,
+			writer,
+			sessionID,
+			info,
+			limit,
+			contract.TranscriptSnapshotReasonEpochMismatch,
+			patches,
+		)
+	}
 	if err == nil && nextCursor == cursor && len(first.Entries) == 0 {
 		err = h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, first, nextCursor, patches)
 	}
@@ -129,7 +140,7 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		cursor:      nextCursor,
 		usageCursor: usageCursor,
 		generation:  generation,
-		epoch:       transcriptEpoch(info),
+		epoch:       first.Epoch,
 	}, err
 }
 
@@ -148,42 +159,30 @@ func (h *BaseHandlers) refreshTranscriptStream(
 	if err != nil {
 		return state, info, fmt.Errorf("query transcript stream status: %w", err)
 	}
-	if latest != nil && transcriptEpoch(latest) != state.epoch {
-		resetState, resetErr := h.snapshotTranscriptStream(
-			ctx, writer, sessionID, latest, limit, contract.TranscriptSnapshotReasonEpochMismatch, state.patches,
-		)
-		resetState = preserveTranscriptStreamCommandState(resetState, state)
-		return resetState, latest, resetErr
-	}
 	if latest != nil {
 		info = latest
+	}
+	reset := func(reason string) (transcriptStreamState, *session.Info, error) {
+		next, resetErr := h.snapshotTranscriptStream(ctx, writer, sessionID, info, limit, reason, state.patches)
+		return preserveTranscriptStreamCommandState(next, state), info, resetErr
+	}
+	if latest != nil && latest.TranscriptEpoch != state.epoch {
+		return reset(contract.TranscriptSnapshotReasonEpochMismatch)
 	}
 
 	first, err := h.queryTranscriptChangesPage(ctx, state.patches, sessionID, info, state.cursor, limit)
 	if err != nil {
 		return state, info, err
 	}
-	resetReason := ""
 	switch {
+	case first.Epoch != state.epoch:
+		return reset(contract.TranscriptSnapshotReasonEpochMismatch)
 	case first.Generation != state.generation:
-		resetReason = contract.TranscriptSnapshotReasonGenerationMismatch
+		return reset(contract.TranscriptSnapshotReasonGenerationMismatch)
 	case state.cursor > first.MaxSequence:
-		resetReason = contract.TranscriptSnapshotReasonSequenceReset
+		return reset(contract.TranscriptSnapshotReasonSequenceReset)
 	case state.cursor > 0 && first.MinSequence > state.cursor:
-		resetReason = contract.TranscriptSnapshotReasonCursorExpired
-	}
-	if resetReason != "" {
-		resetState, resetErr := h.snapshotTranscriptStream(
-			ctx,
-			writer,
-			sessionID,
-			info,
-			limit,
-			resetReason,
-			state.patches,
-		)
-		resetState = preserveTranscriptStreamCommandState(resetState, state)
-		return resetState, info, resetErr
+		return reset(contract.TranscriptSnapshotReasonCursorExpired)
 	}
 
 	nextCursor, generation, err := h.writeTranscriptChangePages(
@@ -196,6 +195,9 @@ func (h *BaseHandlers) refreshTranscriptStream(
 		&first,
 		state.patches,
 	)
+	if errors.Is(err, errTranscriptEpochChanged) {
+		return reset(contract.TranscriptSnapshotReasonEpochMismatch)
+	}
 	if err != nil {
 		return state, info, err
 	}
@@ -285,7 +287,7 @@ func (h *BaseHandlers) snapshotTranscriptStream(
 		cursor:      snapshot.cursor,
 		usageCursor: snapshot.cursor,
 		generation:  snapshot.generation,
-		epoch:       transcriptEpoch(info),
+		epoch:       snapshot.epoch,
 	}, err
 }
 

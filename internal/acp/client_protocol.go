@@ -39,23 +39,19 @@ func toSDKMCPServers(servers []compozyconfig.MCPServer) []acpsdk.McpServer {
 		if strings.TrimSpace(server.Command) == "" {
 			continue
 		}
-		envKeys := slices.Sorted(maps.Keys(server.Env))
-
-		env := make([]acpsdk.EnvVariable, 0, len(server.Env))
-		for _, key := range envKeys {
-			env = append(env, acpsdk.EnvVariable{Name: key, Value: server.Env[key]})
-		}
-
-		converted = append(converted, acpsdk.McpServer{
-			Stdio: &acpsdk.McpServerStdio{
-				Name:    server.Name,
-				Command: server.Command,
-				Args:    append([]string(nil), server.Args...),
-				Env:     env,
-			},
-		})
+		converted = append(converted, stdioMCPServer(server))
 	}
 	return converted
+}
+
+func stdioMCPServer(server compozyconfig.MCPServer) acpsdk.McpServer {
+	env := make([]acpsdk.EnvVariable, 0, len(server.Env))
+	for _, key := range slices.Sorted(maps.Keys(server.Env)) {
+		env = append(env, acpsdk.EnvVariable{Name: key, Value: server.Env[key]})
+	}
+	return acpsdk.McpServer{Stdio: &acpsdk.McpServerStdio{
+		Name: server.Name, Command: server.Command, Args: append([]string(nil), server.Args...), Env: env,
+	}}
 }
 
 func captureCaps(

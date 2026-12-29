@@ -80,11 +80,7 @@ func (p *AgentProcess) setHostedToolIdentity(opts StartOpts) {
 		claude: providerexec.IsClaudeAgentBridge(opts.Command),
 		codex:  providerexec.IsCodexAgentBridge(opts.Command),
 	}
-	for _, server := range opts.MCPServers {
-		if server.Name == toolmeta.HostedServerName && slices.Contains(server.Args, toolmeta.HostedBindNonceFlag) {
-			identity.launched = true
-		}
-	}
+	identity.launched = HostedMCPServerIndex(opts.MCPServers) >= 0
 	p.sessionMCPMu.Lock()
 	p.hostedIdentity = identity
 	p.sessionMCPMu.Unlock()

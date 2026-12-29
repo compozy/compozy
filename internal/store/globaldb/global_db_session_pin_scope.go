@@ -102,7 +102,8 @@ func pageSessionCatalogPinnedRoots(
 	if err != nil {
 		return nil, err
 	}
-	sqlQuery := store.AppendWhere("SELECT DISTINCT pin_root FROM "+sessionCatalogPinnedSource(source), where)
+	sqlQuery := store.AppendWhere("SELECT DISTINCT pin_root FROM "+sessionCatalogPinnedSource(source), where) +
+		" ORDER BY pin_root_position, pin_root"
 	// dynamic-sql: page filters alter the pinned root population.
 	rows, err := tx.QueryContext(ctx, sqlQuery, append(sourceArgs, args...)...)
 	if err != nil {

@@ -30,12 +30,12 @@ func newTranscriptFlushPace() *transcriptFlushPace {
 	return &transcriptFlushPace{timer: timer}
 }
 
-// schedule plans the next frame. A frame that already waits keeps its time.
+// schedule waits only for the rest of the previous frame. A cold stream can write at once.
 func (p *transcriptFlushPace) schedule() {
 	if p.due != nil {
 		return
 	}
-	p.timer.Reset(max(transcriptFlushMinDelay, time.Until(p.rest)))
+	p.timer.Reset(time.Until(p.rest))
 	p.due = p.timer.C
 }
 

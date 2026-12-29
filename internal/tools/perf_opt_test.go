@@ -224,6 +224,36 @@ func TestRuntimeRegistryCachesAndInvalidation(t *testing.T) {
 func TestRegistryCachesEvictOneEntry(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain active evaluators and policy views at capacity", func(t *testing.T) {
+		t.Parallel()
+		var evaluators registryEvaluatorCache
+		var policies registryPolicyCache
+		store := func(i uint64) {
+			evaluators.store(
+				evaluatorCacheKey{indexVersion: i},
+				evaluatorCacheEntry{evaluator: new(EffectivePolicyEvaluator)},
+			)
+			policies.store(policyCacheKey{indexVersion: i}, nil)
+		}
+		check := func(i uint64, want bool) {
+			t.Helper()
+			evaluator, evalOK := evaluators.lookup(evaluatorCacheKey{indexVersion: i})
+			views, viewsOK := policies.lookup(policyCacheKey{indexVersion: i})
+			if evalOK != want || viewsOK != want || (want && (evaluator.evaluator == nil || views.snapshotID == 0)) {
+				t.Fatalf("index %d: evaluator=%t views=%t, want both %t", i, evalOK, viewsOK, want)
+			}
+		}
+		for i := range uint64(64) {
+			store(i)
+		}
+		store(63)
+		check(0, true)
+		store(64)
+		for i := range uint64(65) {
+			check(i, i != 1)
+		}
+	})
+
 	t.Run("Should keep the scopes in use in a full index cache", func(t *testing.T) {
 		t.Parallel()
 		var cache registryIndexCache

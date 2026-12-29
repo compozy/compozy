@@ -308,9 +308,11 @@ func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		withProgress bool
+		direct       bool
 	}{
-		{"Should return a tool error and close a silent hosted call", false},
-		{"Should return the result after progress renews the original budget", true},
+		{"Should return a tool error and close a silent hosted call", false, false},
+		{"Should return the result after progress renews the original budget", true, false},
+		{"Should return the HTTP result after progress renews the original budget", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -329,7 +331,7 @@ func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			client, nonce := startCLIHostedWaitDaemon(ctx, t, registry)
+			client, service, launch := startCLIHostedDaemon(ctx, t, registry)
 			client.hostedMCPCallTimeout = timeout
 			transport := client.streamClient.Transport
 			progress := sync.OnceFunc(func() { close(received) })
@@ -348,7 +350,14 @@ func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 
 			watchdog := time.AfterFunc(15*time.Second, cancel)
 			defer watchdog.Stop()
-			session := startCLIHostedWaitProxy(ctx, t, client, nonce)
+			var session *sdkmcp.ClientSession
+			if tc.direct {
+				endpoint := startHostedTestHTTP(ctx, t, service, cliHostedWaitSessionID, launch)
+				session = connectCLIHostedHTTP(ctx, t, endpoint)
+			} else {
+				nonce := launch.Args[slices.Index(launch.Args, "--bind-nonce")+1]
+				session = startCLIHostedWaitProxy(ctx, t, client, nonce)
+			}
 			started := time.Now()
 			result, err := session.CallTool(ctx, &sdkmcp.CallToolParams{
 				Name: toolspkg.ToolIDSkillView.String(), Arguments: map[string]any{},
@@ -413,45 +422,23 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		siblingEndpoint := startHostedTestHTTP(ctx, t, service, sibling, other)
-		requireHostedHTTPDenial(
-			ctx,
-			t,
-			endpoint.URL(),
-			siblingEndpoint.AuthorizationHeader(),
-			"",
-			http.StatusUnauthorized,
-		)
-		requireHostedHTTPDenial(
-			ctx,
-			t,
-			endpoint.URL(),
-			endpoint.AuthorizationHeader(),
-			"https://example.test",
-			http.StatusForbidden,
-		)
-		if service.BindStarted(cliHostedWaitSessionID) || service.BindStarted(sibling) {
-			t.Fatal("a rejected request consumed a launch nonce")
-		}
-
-		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-test", Version: "1"}, nil)
-		httpClient := &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-			clone := req.Clone(req.Context())
-			clone.Header.Set("Authorization", endpoint.AuthorizationHeader())
-			return http.DefaultTransport.RoundTrip(clone)
-		})}
-		conn, err := client.Connect(
-			ctx,
-			&sdkmcp.StreamableClientTransport{Endpoint: endpoint.URL(), HTTPClient: httpClient},
-			nil,
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := conn.Close(); err != nil {
-				t.Error(err)
+		for _, denied := range []struct {
+			auth, origin, host string
+			status             int
+		}{
+			{status: http.StatusUnauthorized},
+			{auth: "Bearer invalid", status: http.StatusUnauthorized},
+			{auth: siblingEndpoint.AuthorizationHeader(), status: http.StatusUnauthorized},
+			{auth: endpoint.AuthorizationHeader(), origin: "https://example.test", status: http.StatusForbidden},
+			{auth: endpoint.AuthorizationHeader(), origin: "null", status: http.StatusForbidden},
+			{auth: endpoint.AuthorizationHeader(), host: "evil.test", status: http.StatusForbidden},
+		} {
+			requireHostedHTTPDenial(ctx, t, endpoint.URL(), denied.auth, denied.origin, denied.host, denied.status)
+			if service.BindStarted(cliHostedWaitSessionID) || service.BindStarted(sibling) {
+				t.Fatal("a rejected request consumed a launch nonce")
 			}
-		})
+		}
+		conn := connectCLIHostedHTTP(ctx, t, endpoint)
 		list, err := conn.ListTools(ctx, nil)
 		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != toolspkg.ToolIDSkillView.String() {
 			t.Fatalf("hosted list = %#v, %v", list, err)
@@ -519,9 +506,209 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+		second := connectCLIHostedHTTP(ctx, t, endpoint)
+		callSkill := func(client *sdkmcp.ClientSession) string {
+			t.Helper()
+			reply, callErr := client.CallTool(
+				ctx,
+				&sdkmcp.CallToolParams{Name: toolspkg.ToolIDSkillView.String(), Arguments: map[string]any{}},
+			)
+			if callErr != nil || reply.IsError {
+				t.Fatalf("concurrent client call: %v", callErr)
+			}
+			select {
+			case call := <-registry.calls:
+				return call.CorrelationID
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+				return ""
+			}
+		}
+		firstID, secondID := callSkill(conn), callSkill(second)
+		if firstID == secondID || !strings.Contains(firstID, "/") || !strings.Contains(secondID, "/") {
+			t.Fatal("the two clients shared a call identity")
+		}
+		registry.mu.Lock()
+		registry.views = nil
+		registry.mu.Unlock()
+		for _, live := range []*sdkmcp.ClientSession{conn, second} {
+			fresh, listErr := live.ListTools(ctx, nil)
+			if listErr != nil || len(fresh.Tools) != 0 {
+				t.Fatalf("stale tools after withdrawal: %v", listErr)
+			}
+		}
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+		registry.mu.Lock()
+		registry.views = []toolspkg.ToolView{cliToolIntegrationView(toolspkg.ToolIDSkillView, true)}
+		registry.mu.Unlock()
+		if fresh, listErr := second.ListTools(ctx, nil); listErr != nil || len(fresh.Tools) != 1 {
+			t.Fatalf("remaining client lost its refreshed tools: %v", listErr)
+		}
+		if thirdID := callSkill(second); thirdID == firstID || thirdID == secondID {
+			t.Fatal("the next call reused an earlier ID")
+		}
 		service.ReleaseSession(cliHostedWaitSessionID)
-		requireHostedHTTPDenial(ctx, t, endpoint.URL(), endpoint.AuthorizationHeader(), "", http.StatusGone)
+		requireHostedHTTPDenial(ctx, t, endpoint.URL(), endpoint.AuthorizationHeader(), "", "", http.StatusGone)
 	})
+
+	for _, action := range []string{"launch replacement", "session stop", "endpoint shutdown"} {
+		t.Run("Should cancel one POST and revoke outstanding calls on "+action, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			registry := &cliHostedBlockRegistry{
+				cliToolIntegrationRegistry: newCLIToolIntegrationRegistry(),
+				started:                    make(chan string, 2),
+				ended:                      make(chan string, 2),
+			}
+			_, service, launch := startCLIHostedDaemon(ctx, t, registry)
+			endpoint := startHostedTestHTTP(ctx, t, service, cliHostedWaitSessionID, launch)
+			wait := func(ch <-chan string, want string) {
+				t.Helper()
+				select {
+				case got := <-ch:
+					if got != want {
+						t.Fatalf("observed call %q, want %q", got, want)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			done := make(chan string, 2)
+			post := func(requestCtx context.Context, name string) {
+				t.Helper()
+				payload := fmt.Sprintf(
+					`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compozy__skill_view","arguments":{"name":%q}}}`,
+					name,
+				)
+				req, err := http.NewRequestWithContext(
+					requestCtx,
+					http.MethodPost,
+					endpoint.URL(),
+					strings.NewReader(payload),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Accept", "application/json, text/event-stream")
+				req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+				req.Header.Set("Authorization", endpoint.AuthorizationHeader())
+				go func() {
+					defer func() { done <- name }()
+					response, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+					if err != nil {
+						return
+					}
+					// The server can close the stream before the last SSE frame arrives.
+					_, readErr := io.Copy(io.Discard, response.Body)
+					if err := response.Body.Close(); err != nil && readErr == nil && requestCtx.Err() == nil {
+						t.Error(err)
+					}
+				}()
+				wait(registry.started, name)
+			}
+			one, stop := context.WithCancel(ctx)
+			defer stop()
+			post(one, "first")
+			post(ctx, "second")
+			stop()
+			wait(registry.ended, "first")
+			wait(done, "first")
+			if action != "launch replacement" {
+				stopped := make(chan error, 1)
+				go func() {
+					if action == "session stop" {
+						service.ReleaseSession(cliHostedWaitSessionID)
+						stopped <- nil
+					} else {
+						stopped <- endpoint.Close()
+					}
+				}()
+				wait(registry.ended, "second")
+				wait(done, "second")
+				select {
+				case err := <-stopped:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-ctx.Done():
+					t.Fatal("hosted endpoint did not stop within the shutdown budget")
+				}
+				if action == "session stop" {
+					requireHostedHTTPDenial(
+						ctx,
+						t,
+						endpoint.URL(),
+						endpoint.AuthorizationHeader(),
+						"",
+						"",
+						http.StatusGone,
+					)
+				} else {
+					req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL(), nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					req.Header.Set("Authorization", endpoint.AuthorizationHeader())
+					if response, err := http.DefaultClient.Do(req); err == nil {
+						if err := response.Body.Close(); err != nil {
+							t.Error(err)
+						}
+						t.Fatal("the closed listener accepted a request")
+					}
+				}
+				return
+			}
+			replacement, err := service.Launch(
+				ctx,
+				mcppkg.HostedLaunchRequest{
+					SessionID:   cliHostedWaitSessionID,
+					WorkspaceID: "ws-1",
+					AgentName:   "coder",
+					EagerTools:  true,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait(registry.ended, "second")
+			wait(done, "second")
+			if err := service.ArmLaunch(ctx, cliHostedWaitSessionID); err != nil {
+				t.Fatal(err)
+			}
+			if stale, err := service.StartHostedHTTP(ctx, cliHostedWaitSessionID, launch); stale != nil ||
+				!errors.Is(err, mcppkg.ErrHostedNonceInvalid) {
+				t.Fatal("a late startup consumed the replacement nonce")
+			}
+			newEndpoint := startHostedTestHTTP(ctx, t, service, cliHostedWaitSessionID, replacement)
+			if newEndpoint.AuthorizationHeader() == endpoint.AuthorizationHeader() {
+				t.Fatal("the new process reused the revoked bearer")
+			}
+			requireHostedHTTPDenial(ctx, t, endpoint.URL(), endpoint.AuthorizationHeader(), "", "", http.StatusGone)
+			requireHostedHTTPDenial(
+				ctx,
+				t,
+				newEndpoint.URL(),
+				endpoint.AuthorizationHeader(),
+				"",
+				"",
+				http.StatusUnauthorized,
+			)
+			if service.BindStarted(cliHostedWaitSessionID) {
+				t.Fatal("a stale request consumed the new nonce")
+			}
+			live := connectCLIHostedHTTP(ctx, t, newEndpoint)
+			if err := endpoint.Close(); err != nil {
+				t.Error(err)
+			}
+			if list, err := live.ListTools(ctx, nil); err != nil || len(list.Tools) != 1 {
+				t.Fatalf("late close revoked the new bind: %v", err)
+			}
+		})
+	}
 
 	t.Run("Should close a partial HTTP request before waiting for handlers", func(t *testing.T) {
 		t.Parallel()
@@ -576,6 +763,28 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 	})
 }
 
+type cliHostedBlockRegistry struct {
+	*cliToolIntegrationRegistry
+	started, ended chan string
+}
+
+func (r *cliHostedBlockRegistry) Call(
+	ctx context.Context,
+	_ toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(req.Input, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	r.started <- input.Name
+	<-ctx.Done()
+	r.ended <- input.Name
+	return toolspkg.ToolResult{}, ctx.Err()
+}
+
 type cliHostedHTTPRegistry struct {
 	*cliToolIntegrationRegistry
 	calls chan toolspkg.CallRequest
@@ -608,7 +817,32 @@ func startHostedTestHTTP(
 	return endpoint
 }
 
-func requireHostedHTTPDenial(ctx context.Context, t *testing.T, url, authorization, origin string, status int) {
+func connectCLIHostedHTTP(ctx context.Context, t *testing.T, endpoint *mcpbridge.Bridge) *sdkmcp.ClientSession {
+	t.Helper()
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-test", Version: "1"}, nil)
+	httpClient := &http.Client{
+		Timeout: 15 * time.Second,
+		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			clone := req.Clone(req.Context())
+			clone.Header.Set("Authorization", endpoint.AuthorizationHeader())
+			return http.DefaultTransport.RoundTrip(clone)
+		}),
+	}
+	conn, err := client.Connect(
+		ctx, &sdkmcp.StreamableClientTransport{Endpoint: endpoint.URL(), HTTPClient: httpClient}, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return conn
+}
+
+func requireHostedHTTPDenial(ctx context.Context, t *testing.T, url, authorization, origin, host string, status int) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -619,7 +853,12 @@ func requireHostedHTTPDenial(ctx context.Context, t *testing.T, url, authorizati
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", authorization)
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	if host != "" {
+		req.Host = host
+	}
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}
@@ -676,16 +915,6 @@ func waitHostedMCPTestPhase(ctx context.Context, duration time.Duration) error {
 }
 
 const cliHostedWaitSessionID = "hosted-lifetime-session"
-
-func startCLIHostedWaitDaemon(
-	ctx context.Context,
-	t *testing.T,
-	registry *cliHostedWaitRegistry,
-) (*daemonClient, string) {
-	t.Helper()
-	client, _, launch := startCLIHostedDaemon(ctx, t, registry)
-	return client, launch.Args[slices.Index(launch.Args, "--bind-nonce")+1]
-}
 
 func startCLIHostedDaemon(
 	ctx context.Context,

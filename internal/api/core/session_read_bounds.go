@@ -48,7 +48,12 @@ func parseSessionTranscriptQuery(c *gin.Context) (transcript.PageQuery, error) {
 	if err != nil {
 		return transcript.PageQuery{}, err
 	}
+	details, err := parseToolDetails(c)
+	if err != nil {
+		return transcript.PageQuery{}, err
+	}
 	query := transcript.PageQuery{
+		Details:        details,
 		Limit:          limit,
 		BeforeSequence: beforeSequence,
 	}

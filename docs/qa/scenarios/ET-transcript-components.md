@@ -199,3 +199,10 @@ E2E-004 covers the visible card and circuit-breaker notice with
 
 1. Open five live cards in a hosted session. Confirm that each WebSocket has a separate ticket.
 2. Send a prompt. Confirm that the controls remain available and a reconnect uses a new ticket.
+
+## Component beside a large tool result
+
+1. Return a result larger than 4 KiB with a bound component. Reload the session.
+2. Confirm that the component stays visible before the tool row loads its result.
+3. Open the row. Check that the result appears and the component occurs only once.
+4. Repeat the [detail checks](ET-transcript-tool-details-on-demand.md) for Copy and Find.

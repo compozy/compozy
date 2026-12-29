@@ -108,7 +108,7 @@ func (g *SessionRepo) PageSessions(
 		if err != nil {
 			return store.SessionCatalogPage{}, err
 		}
-		clearExpiredSessionAttaches(page.Sessions, now)
+		expireSessionCatalogState(page.Sessions, now)
 		return page, nil
 	}
 
@@ -139,7 +139,7 @@ func (g *SessionRepo) PageSessions(
 	// Reading a page must not acquire the writer or sweep unrelated history.
 	// Expired leases are absent in the read projection; attach mutations still
 	// own durable lease reclamation.
-	clearExpiredSessionAttaches(page.Sessions, now)
+	expireSessionCatalogState(page.Sessions, now)
 	if err := tx.Commit(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			// database/sql already rolled back the read, and its error hides the cancellation.
@@ -173,12 +173,9 @@ func readSessionCatalogPageOverlay(
 	return nil
 }
 
-func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
+func expireSessionCatalogState(sessions []store.SessionInfo, now time.Time) {
 	for index := range sessions {
-		info := &sessions[index]
-		if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
-			info.SetAttach("", nil)
-		}
+		sessions[index].ExpireCatalogState(now)
 	}
 }
 
@@ -368,7 +365,7 @@ func sessionCatalogPageFilters(
 		args = append(args, now)
 	}
 	where, args = appendSessionArchiveFilter(where, args, query.Archive)
-	where = appendSessionLaterFilter(where, query.Later)
+	where, args = appendSessionLaterFilter(where, args, query.Later, now)
 	where = appendSessionPinnedFilter(where, query.Pinned)
 	where, args, err = appendSessionInstanceThreadFilter(where, args, query)
 	if err != nil {
@@ -411,14 +408,16 @@ func appendSessionArchiveFilter(
 	return where, args
 }
 
-func appendSessionLaterFilter(where []string, filter store.SessionLaterFilter) []string {
+func appendSessionLaterFilter(
+	where []string, args []any, filter store.SessionLaterFilter, now string,
+) ([]string, []any) {
 	switch filter {
 	case store.SessionLaterExclude:
-		return append(where, "parked_at IS NULL")
+		return append(where, "(parked_at IS NULL OR park_until <= ?)"), append(args, now)
 	case store.SessionLaterOnly:
-		return append(where, "parked_at IS NOT NULL")
+		return append(where, "parked_at IS NOT NULL AND (park_until IS NULL OR park_until > ?)"), append(args, now)
 	default:
-		return where
+		return where, args
 	}
 }
 

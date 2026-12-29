@@ -13,7 +13,11 @@ updates. Neither source presence nor a reasoning-support flag alone confirms adj
 Local Codex and Claude adapters that advertise HTTP can use the daemon's authenticated loopback endpoint.
 Check the hosted bind and tool list before you diagnose a missing helper process.
 The daemon checks permissions on every call and refreshes the adapter's catalog on the next turn after a change.
-Remote sessions and providers with HTTP proxies keep their configured transport.
+Remote sessions, custom wrappers and providers with HTTP proxies keep their configured transport.
+A positive `tool_list_threshold` requires the helper for deferred tools.
+Compare `hosted_sessions_http` and `hosted_sessions_stdio` in the latest doctor sample.
+After `hosted_mcp.transport_fallback`, the daemon uses the helper for that command until restart.
+A configuration change applies to the next start. Active endpoints keep their transport.
 Never record the bearer token or launch nonce.
 
 On Windows, hosted Claude tools use the authenticated HTTP loopback bridge by default.

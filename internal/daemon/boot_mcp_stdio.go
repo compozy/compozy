@@ -50,6 +50,15 @@ func (d *Daemon) bootMCPStdioPool(state *bootState, cleanup *bootCleanup) error 
 	state.mcpStdioPool = pool
 	state.mcpRemoteSessions = mcppkg.NewRemoteSessionPool(settings.IdleTimeout, state.logger)
 	cleanup.add(state.mcpRemoteSessions.Close)
+	catalogs, err := mcppkg.NewSavedCatalogs(d.homePaths.HomeDir, state.logger)
+	if err != nil {
+		if state.logger != nil {
+			state.logger.Warn("mcp_catalog.cache_ignored", "reason", "directory_unavailable")
+		}
+	} else {
+		state.mcpSavedCatalogs = catalogs
+		cleanup.add(catalogs.Close)
+	}
 	removed, err := pool.SweepOrphanHomes()
 	if err != nil && state.logger != nil {
 		state.logger.Warn("daemon: sweep orphaned stdio MCP homes", "error", err)

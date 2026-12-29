@@ -369,6 +369,7 @@ export {
   sessionRewindPreviewOptions,
 } from "./session-checkpoints-options";
 export { sessionInheritedTranscriptOptions } from "./session-inherited-transcript";
+export { sessionToolDetailOptions } from "./session-tool-details";
 export { sessionToolArtifactOptions } from "./session-cache-bounds";
 
 export function sessionRecapOptions(workspace: string, id: string, limit?: number) {

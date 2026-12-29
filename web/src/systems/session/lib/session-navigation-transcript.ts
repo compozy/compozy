@@ -143,7 +143,7 @@ export interface SessionFindMatchSource {
 function partKind(type: string): SessionFindMatchPartKind {
   if (type === "text") return "text";
   if (type === "reasoning") return "reasoning";
-  if (type.startsWith("tool-")) return "tool";
+  if (type === "dynamic-tool" || type.startsWith("tool-")) return "tool";
   if (type === "data" || type.startsWith("data-")) return "data";
   if (type === "file") return "file";
   return "other";
@@ -165,7 +165,10 @@ export function findMatchSource(
   if (part === undefined) return null;
   const kind = partKind(readString(part, "type") ?? "");
   const field = match.field ?? "";
-  const toolName = kind === "tool" ? (readString(part, "type") ?? "").slice("tool-".length) : "";
+  const toolName =
+    kind === "tool"
+      ? (readString(part, "toolName") ?? (readString(part, "type") ?? "").slice("tool-".length))
+      : "";
   return {
     field,
     insideFold:

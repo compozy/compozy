@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -17,12 +18,40 @@ type hostedMCPBindState interface {
 	BindStarted(sessionID string) bool
 }
 
+// The daemon forgets failed commands on restart. Store fingerprints because commands can include secrets.
+type hostedHTTPRefusals struct {
+	mu       sync.Mutex
+	commands map[string]struct{}
+}
+
+func (r *hostedHTTPRefusals) contains(command string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, exists := r.commands[providerCommandFingerprint(command)]
+	return exists
+}
+
+func (r *hostedHTTPRefusals) add(command string) bool {
+	key := providerCommandFingerprint(command)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.commands[key]; exists {
+		return false
+	}
+	if r.commands == nil {
+		r.commands = make(map[string]struct{})
+	}
+	r.commands[key] = struct{}{}
+	return true
+}
+
 // hostedMCPGate describes a start that holds the first prompt until the agent has its CompozyOS tools.
 type hostedMCPGate struct {
 	// required refuses the start when the tools do not load.
 	required bool
 	// reloadTools keeps the tool digest, because the agent reads its tools only once.
 	reloadTools bool
+	direct      bool
 
 	agentName string
 	provider  string
@@ -49,7 +78,7 @@ func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate
 	}
 	started := time.Now()
 	var err error
-	if gate.reloadTools {
+	if gate.reloadTools || gate.direct {
 		err = m.captureHostedMCPDigest(ctx, session)
 	} else {
 		err = m.hostedMCP.WaitForBind(ctx, session.ID)
@@ -67,7 +96,12 @@ func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate
 		session.setHostedToolsReported(false)
 		return nil
 	}
-	if _, unavailable := errors.AsType[*HostedMCPReadinessError](err); gate.required || !unavailable {
+	_, unavailable := errors.AsType[*HostedMCPReadinessError](err)
+	if gate.direct && unavailable && ctx.Err() == nil && !errors.Is(err, context.Canceled) &&
+		m.hostedHTTPRefusals.add(gate.command) {
+		logger.Warn("hosted_mcp.transport_fallback", "reason", "readiness_failed")
+	}
+	if gate.required || !unavailable {
 		m.hostedMCP.CancelLaunch(session.ID)
 		return err
 	}

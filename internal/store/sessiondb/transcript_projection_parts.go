@@ -51,6 +51,7 @@ func appendProjectionPartRows(
 		})
 	}
 	before, part := change.Before, change.Part
+	firstRow := len(rows)
 	for _, value := range []struct {
 		field  int64
 		before json.RawMessage
@@ -80,12 +81,14 @@ func appendProjectionPartRows(
 	if before.ErrorText != part.ErrorText {
 		add(partErrorField, 0, part.ErrorText)
 	}
+	full := part
 	part.Input, part.RawInput, part.Output, part.Data = nil, nil, nil, nil
 	part.Title, part.ErrorText = "", ""
 	before.Input, before.RawInput, before.Output, before.Data = nil, nil, nil, nil
 	before.Title, before.ErrorText = "", ""
-	if !transcriptPartHeaderEqual(before, part) {
-		header, err := jsonv2.Marshal(part, json.DefaultOptionsV1())
+	if !transcriptPartHeaderEqual(before, part) || (part.ToolCallID != "" && len(rows) > firstRow) {
+		stored := projectionPartHeader{UIMessagePart: part, Card: storedToolCard(full)}
+		header, err := jsonv2.Marshal(stored, json.DefaultOptionsV1())
 		if err != nil {
 			return nil, err
 		}
@@ -127,6 +130,14 @@ type projectedMessage struct {
 }
 
 func (m projectedMessage) decode(ctx context.Context, queries *sqlcgen.Queries) (transcript.UIMessage, error) {
+	return m.decodeWithDetails(ctx, queries, transcript.DetailInline)
+}
+
+func (m projectedMessage) decodeWithDetails(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	details transcript.DetailMode,
+) (transcript.UIMessage, error) {
 	var message transcript.UIMessage
 	if !m.raw.Valid {
 		return message, fmt.Errorf("%w: missing transcript message %q", transcript.ErrProjectionCorrupt, m.key)
@@ -139,11 +150,18 @@ func (m projectedMessage) decode(ctx context.Context, queries *sqlcgen.Queries) 
 		return message, fmt.Errorf("%w: decode message %q: %v", transcript.ErrProjectionCorrupt, m.key, err)
 	}
 	if m.parts == 0 {
+		if details == transcript.DetailReference {
+			projectedCards{}.apply(message.Parts)
+		}
 		return message, nil
 	}
 	rows, err := queries.ListTranscriptEntryParts(ctx, m.key)
 	if err != nil {
 		return message, fmt.Errorf("store: read transcript entry %q parts: %w", m.key, err)
+	}
+	cards, err := prepareToolReferences(rows, details)
+	if err != nil {
+		return message, err
 	}
 	if err := hydrateEntryParts(ctx, queries, rows); err != nil {
 		return message, fmt.Errorf("store: restore transcript entry %q parts: %w", m.key, err)
@@ -152,6 +170,7 @@ func (m projectedMessage) decode(ctx context.Context, queries *sqlcgen.Queries) 
 	if err != nil {
 		return message, fmt.Errorf("%w: decode message %q parts: %v", transcript.ErrProjectionCorrupt, m.key, err)
 	}
+	cards.apply(message.Parts)
 	return message, nil
 }
 

@@ -476,6 +476,51 @@ describe("CodeBlock", () => {
     expect(root).toHaveAttribute("data-highlight-state", "failed");
   });
 
+  it("Should start one clipboard write during the click and wait for the complete value", async () => {
+    let finish!: (text: string) => void;
+    const deferred = new Promise<string>(resolve => {
+      finish = resolve;
+    });
+    const read = vi.fn(() => deferred);
+    class PromisedItem {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal("ClipboardItem", PromisedItem);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    let written: Blob | undefined;
+    const write = vi.fn(async ([item]: PromisedItem[]) => {
+      written = await item!.data["text/plain"];
+    });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+    const { getByRole } = render(<CopyIconButton value={read} />);
+    const button = getByRole("button");
+    fireEvent.click(button);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveAttribute("data-copy-state", "pending");
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(read).toHaveBeenCalledTimes(1);
+    finish("complete");
+    await waitFor(() => expect(button).toHaveAttribute("data-copy-state", "copied"));
+    expect(written?.size).toBe("complete".length);
+    expect(written?.type).toBe("text/plain");
+    expect(button).toBeEnabled();
+  });
+
+  it("Should report a rejected deferred value without writing partial text", async () => {
+    const { getByRole } = render(
+      <CopyIconButton value={() => Promise.reject(new Error("Unavailable"))} />
+    );
+    const button = getByRole("button");
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("data-copy-state", "failed"));
+    expect(clipboard.writeText).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
+  });
+
   it("Should export CopyIconButton as a standalone copy primitive", async () => {
     const { container } = render(<CopyIconButton value="copy me" />);
     const button = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!;

@@ -91,7 +91,7 @@ func (f *nativeComputerForwarder) sourceMayForward(
 		return false
 	}
 	// A root session's generated workspace paths are its delegation budget for children.
-	if lineage := info.Lineage; lineage != nil && len(lineage.PermissionPolicy.WorkspacePaths) > 0 &&
+	if lineage := info.Lineage; lineage != nil && len(lineage.PermissionPolicy.Thaw().WorkspacePaths) > 0 &&
 		(lineage.ParentSessionID != "" || info.InstanceID != "") {
 		return false
 	}

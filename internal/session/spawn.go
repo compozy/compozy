@@ -420,9 +420,13 @@ func (m *Manager) spawnLineage(
 	parentLineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
 	if opts.SpawnRole == store.SubagentSpawnRole {
 		return store.NormalizeSessionLineage("", &store.SessionLineage{
-			ParentSessionID: parent.ID, RootSessionID: parentLineage.RootSessionID,
-			SpawnDepth: parentLineage.SpawnDepth + 1, SpawnRole: opts.SpawnRole,
-			AutoStopOnParent: true, NotifyCreator: false, PermissionPolicy: opts.PermissionPolicy,
+			ParentSessionID:  parent.ID,
+			RootSessionID:    parentLineage.RootSessionID,
+			SpawnDepth:       parentLineage.SpawnDepth + 1,
+			SpawnRole:        opts.SpawnRole,
+			AutoStopOnParent: true,
+			NotifyCreator:    false,
+			PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
 		}), nil
 	}
 	budget := m.effectiveSpawnBudget(parentLineage.SpawnBudget)
@@ -473,6 +477,6 @@ func (m *Manager) spawnLineage(
 		AutoStopOnParent: opts.AutoStopOnParent,
 		NotifyCreator:    opts.NotifyCreator,
 		SpawnBudget:      budget,
-		PermissionPolicy: opts.PermissionPolicy,
+		PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
 	}), nil
 }

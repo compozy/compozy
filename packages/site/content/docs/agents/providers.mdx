@@ -137,7 +137,10 @@ The daemon still checks tool permissions and workspace access on each call.
 The session refreshes a changed tool catalog at the next turn.
 
 An explicit `session_mcp_transport = "stdio"` keeps the helper process.
-The provider transport also stays in effect for remote sessions and adapters with a configured HTTP proxy.
+Remote sessions, custom wrappers and adapters with a configured proxy keep the provider transport.
+A positive `tool_list_threshold` also requires the helper. Other MCP servers retain their order.
+If hosted tools fail to become ready over HTTP, the start fails.
+The daemon uses the helper for subsequent starts with the same command until the daemon restarts.
 
 ### Configure and inspect native login
 

@@ -209,6 +209,12 @@ type SessionRewindRestoredFile struct {
 	Action string `json:"action"`
 }
 
+// SessionRowsResponse is a daemon API value.
+type SessionRowsResponse struct {
+	Sessions []SessionPayload `json:"sessions"`
+	Missing  []string         `json:"missing"`
+}
+
 // SessionRuntimePayload is a daemon API value.
 type SessionRuntimePayload struct {
 	Status            SessionRuntimeStatus           `json:"status"`
@@ -438,13 +444,3 @@ type SessionSoulRefreshRequest struct {
 	ExpectedDigest string `json:"expected_digest"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
-
-// SessionSpec is a daemon API value.
-type SessionSpec struct {
-	Handle   string `json:"handle,omitempty"`
-	Isolated bool   `json:"isolated,omitzero"`
-	Mode     string `json:"mode,omitempty"`
-}
-
-// SessionState is a daemon API value.
-type SessionState string

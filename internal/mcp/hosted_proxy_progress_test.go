@@ -123,6 +123,10 @@ func TestHostedToolProgressKeepalive(t *testing.T) {
 			if got := second.Progress; got != 2 {
 				t.Fatalf("second progress = %v, want 2", got)
 			}
+			third := <-progress
+			if third.Progress != 3 || third.ProgressToken != "keepalive-token" {
+				t.Fatalf("progress after the idle timeout = %#v", third)
+			}
 
 			releaseHostedCall(t, release, callErr)
 			synctest.Wait()

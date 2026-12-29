@@ -109,6 +109,7 @@ export function browserToolStep(message: UIMessage): BrowserToolStep | null {
   if (!result || !toolIdentity(message).startsWith("compozy__browser_")) return null;
   const input = toolArguments(message.toolInput);
   const found =
+    findStep(message.details?.page, input, 1) ??
     findStep(result.rawOutput, input, PROVIDER_DEPTH + 1) ??
     findStep(result.content, input, PROVIDER_DEPTH) ??
     findStep(result.stdout, input, PROVIDER_DEPTH);

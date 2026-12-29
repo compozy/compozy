@@ -107,6 +107,31 @@ func (q *Queries) GetReplySourceEntryKey(ctx context.Context, id string) (string
 	return transcript_entry_key, err
 }
 
+const getTranscriptDetailEntry = `-- name: GetTranscriptDetailEntry :one
+SELECT entry_key, updated_sequence, message_json, part_count
+FROM transcript_entries
+WHERE message_id = CAST(?1 AS TEXT) AND message_json IS NOT NULL
+`
+
+type GetTranscriptDetailEntryRow struct {
+	EntryKey        string         `json:"entry_key"`
+	UpdatedSequence int64          `json:"updated_sequence"`
+	MessageJson     sql.NullString `json:"message_json"`
+	PartCount       int64          `json:"part_count"`
+}
+
+func (q *Queries) GetTranscriptDetailEntry(ctx context.Context, messageID string) (GetTranscriptDetailEntryRow, error) {
+	row := q.db.QueryRowContext(ctx, getTranscriptDetailEntry, messageID)
+	var i GetTranscriptDetailEntryRow
+	err := row.Scan(
+		&i.EntryKey,
+		&i.UpdatedSequence,
+		&i.MessageJson,
+		&i.PartCount,
+	)
+	return i, err
+}
+
 const getTranscriptEntryIdentity = `-- name: GetTranscriptEntryIdentity :one
 SELECT entry_key, kind, logical_id, turn_id, base_message_id,
        COALESCE(message_id, '') AS message_id,
@@ -733,6 +758,53 @@ func (q *Queries) ListTranscriptCostEntryKeysForUpgrade(ctx context.Context) ([]
 			return nil, err
 		}
 		items = append(items, transcript_entry_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTranscriptDetailFields = `-- name: ListTranscriptDetailFields :many
+SELECT part_index, field, content, content_encoding
+FROM transcript_entry_parts
+WHERE entry_key = ?1 AND part_index = ?2
+ORDER BY field, sequence
+`
+
+type ListTranscriptDetailFieldsParams struct {
+	EntryKey  string `json:"entry_key"`
+	PartIndex int64  `json:"part_index"`
+}
+
+type ListTranscriptDetailFieldsRow struct {
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
+}
+
+func (q *Queries) ListTranscriptDetailFields(ctx context.Context, arg ListTranscriptDetailFieldsParams) ([]ListTranscriptDetailFieldsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptDetailFields, arg.EntryKey, arg.PartIndex)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptDetailFieldsRow{}
+	for rows.Next() {
+		var i ListTranscriptDetailFieldsRow
+		if err := rows.Scan(
+			&i.PartIndex,
+			&i.Field,
+			&i.Content,
+			&i.ContentEncoding,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

@@ -271,7 +271,7 @@ func readLabelPage(
 	if err := f.hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
 	}
-	clearExpiredSessionAttaches(page.Sessions, now)
+	expireSessionCatalogState(page.Sessions, now)
 	return page, nil
 }
 

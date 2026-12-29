@@ -70,7 +70,9 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 		return
 	}
 	var response mcppkg.HostedProjectionResponse
-	if c.Query("stream_snapshot") == "true" {
+	if digest, refresh := c.GetQuery("installed_digest"); refresh {
+		response, err = h.HostedMCP.RefreshProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer, digest)
+	} else if c.Query("stream_snapshot") == "true" {
 		response, err = h.HostedMCP.StreamSnapshotReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	} else {
 		response, err = h.HostedMCP.ProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer)

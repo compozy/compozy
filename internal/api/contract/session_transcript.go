@@ -3,6 +3,10 @@ package contract
 import "github.com/compozy/compozy/internal/transcript"
 
 const (
+	CapabilityToolDetails       = "tool_details.v1"
+	SessionToolDetailsInline    = "inline"
+	SessionToolDetailsReference = "reference"
+
 	SessionStreamFrameRaw        = "raw"
 	SessionStreamFrameTranscript = "transcript"
 
@@ -24,6 +28,9 @@ const (
 	TranscriptSnapshotReasonSequenceReset      = "sequence_reset"
 	TranscriptSnapshotReasonCursorExpired      = "cursor_expired"
 )
+
+// SessionTranscriptToolResponse returns one complete tool call.
+type SessionTranscriptToolResponse = transcript.ToolDetail
 
 // SessionTranscriptResponse wraps one bounded chronological transcript page.
 type SessionTranscriptResponse struct {

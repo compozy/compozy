@@ -158,3 +158,14 @@ In a short window, open the process and monitor lists. Check long command and wa
 1. Keep a handle to a recorded tool process. Let the process exit, then restart the test daemon.
 2. Check that the daemon starts and marks the obsolete record stale. Close the held handle.
 3. Verify that a permission error for a live process still prevents an unsafe takeover.
+
+## Scan frequency and visibility
+
+1. Keep the app connected with all sessions idle. Close both process views.
+2. Start a listener in an existing background process. Check its port in the session summary within 30 seconds.
+3. Send a prompt. Check for an immediate full scan and a full scan every five seconds during the turn.
+4. Run a tool. Check the known process trees every 250 milliseconds and the full table every five seconds.
+5. End the turn. Check that idle scans return to 30 seconds.
+6. Open **Processes**. Check the immediate route request and a new request every five seconds.
+7. Hide the browser tab. Check that requests stop. Show the tab and check that requests resume.
+8. Close the popover. Check that requests stop. Repeat steps 6 and 7 for **Processes left running**.

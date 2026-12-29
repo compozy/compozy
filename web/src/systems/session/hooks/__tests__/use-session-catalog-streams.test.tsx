@@ -14,6 +14,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
+import { statusKeys } from "@/systems/status";
 import { createDeferred } from "@/test/event-recorder";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
@@ -59,6 +60,13 @@ import {
   sessionCatalogPageQueryOptions,
   sessionFacetsOptions,
 } from "../../lib/session-catalog-options";
+
+vi.mock("../../adapters/session-catalog-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/session-catalog-api")>()),
+  fetchSessionRows: vi.fn(),
+}));
+
+import { fetchSessionRows } from "../../adapters/session-catalog-api";
 
 vi.mock("../../adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/session-api")>()),
@@ -1480,6 +1488,297 @@ describe("useSessionCatalogStreams", () => {
     const before = invalidate.mock.calls.length;
     void act(() => vi.advanceTimersByTime(60_000));
     expect(invalidate.mock.calls).toHaveLength(before);
+  });
+
+  describe("progress on visible catalog rows", () => {
+    const updated = { ...primarySessionFixture, updated_at: "2026-12-28T14:55:00Z" };
+    const event = {
+      kind: "upserted",
+      activity_only: true,
+      workspace_id: WORKSPACE_ID,
+      session_id: SESSION_ID,
+      profile_id: primarySessionFixture.profile_id,
+      profile_name: primarySessionFixture.profile_name,
+    };
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+    function mountProgressStream(supported = true) {
+      vi.useFakeTimers();
+      const client = createQueryClient();
+      client.setQueryData(statusKeys.identity(), {
+        capabilities: supported ? ["session_rows.v1"] : [],
+      });
+      vi.mocked(fetchSessionRows).mockResolvedValue({ sessions: [updated], missing: [] });
+      const initialData = { sessions: [primarySessionFixture] };
+      const read = vi.fn(async () => initialData);
+      const key = sessionKeys.catalogPage({ workspace_id: WORKSPACE_ID });
+      const observer = new QueryObserver<typeof initialData>(client, {
+        queryKey: key,
+        staleTime: Infinity,
+        queryFn: read,
+        initialData,
+      });
+      const unsubscribe = observer.subscribe(() => {});
+      let stream!: FakeCatalogEventSource;
+      const factory = (url: string) => (stream = new FakeCatalogEventSource(url));
+      const { unmount } = renderHook(
+        () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+        {
+          wrapper: wrapper(client),
+        }
+      );
+      return {
+        client,
+        read,
+        observer,
+        key,
+        progress: (session_id = SESSION_ID) =>
+          act(() => stream.emit("session_catalog_changed", { ...event, session_id })),
+        emit: (type: string, payload?: unknown) => act(() => stream.emit(type, payload)),
+        close() {
+          unmount();
+          unsubscribe();
+          client.clear();
+        },
+      };
+    }
+
+    it.each([true, false])(
+      "Should cap progress reads for one minute (visible = %s)",
+      async visible => {
+        const page = mountProgressStream();
+        for (let second = 0; second < 60; second++) {
+          page.progress(visible ? SESSION_ID : "not-in-this-list");
+          await settle(1_000);
+        }
+        expect(fetchSessionRows).toHaveBeenCalledTimes(visible ? 60 : 0);
+        expect(page.read).toHaveBeenCalledTimes(2);
+        page.close();
+      }
+    );
+
+    it.each(["missing", "reconnect", "older daemon"])(
+      "Should recover with one full read on %s",
+      async reason => {
+        const page = mountProgressStream(reason !== "older daemon");
+        if (reason === "missing") {
+          vi.mocked(fetchSessionRows).mockResolvedValueOnce({
+            sessions: [],
+            missing: [SESSION_ID],
+          });
+        }
+        page.progress();
+        await settle(1);
+        if (reason === "reconnect") {
+          expect(page.read).not.toHaveBeenCalled();
+          page.emit("error");
+          page.emit("open");
+        }
+        await settle(60_000);
+        expect(fetchSessionRows).toHaveBeenCalledTimes(reason === "older daemon" ? 0 : 1);
+        expect(page.read).toHaveBeenCalledTimes(1);
+        expect(page.observer.getCurrentResult().data?.sessions).toEqual([primarySessionFixture]);
+        page.close();
+      }
+    );
+
+    it("Should batch each visible ID once and split at the route limit", async () => {
+      const page = mountProgressStream();
+      const sessions = Array.from({ length: 101 }, (_, index) => ({
+        ...primarySessionFixture,
+        id: `row-${index}`,
+      }));
+      page.client.setQueryData(page.key, { sessions });
+      vi.mocked(fetchSessionRows).mockImplementation(async query => ({
+        sessions: sessions.filter(row => query.session_id.includes(row.id)),
+        missing: [],
+      }));
+      for (const session of sessions) {
+        page.progress(session.id);
+        page.progress(session.id);
+      }
+      await settle(1);
+      expect(vi.mocked(fetchSessionRows).mock.calls.map(([query]) => query.session_id)).toEqual([
+        sessions.slice(0, 100).map(row => row.id),
+        [sessions[100]!.id],
+      ]);
+      expect(page.read).not.toHaveBeenCalled();
+      page.close();
+    });
+
+    it("Should retain progress that arrives while a page read is in flight", async () => {
+      const page = mountProgressStream();
+      const deferred = createDeferred<{ sessions: SessionPayload[] }>();
+      page.read.mockReturnValueOnce(deferred.promise);
+      page.emit("open");
+      page.progress();
+      await settle(1);
+      expect(fetchSessionRows).not.toHaveBeenCalled();
+      deferred.resolve({ sessions: [primarySessionFixture] });
+      await settle(1_000);
+      expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+      expect(page.observer.getCurrentResult().data?.sessions[0]?.updated_at).toBe(
+        updated.updated_at
+      );
+      page.close();
+    });
+
+    it("Should defer all progress reads in a hidden window", async () => {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      const page = mountProgressStream();
+      try {
+        page.progress();
+        await settle(60_000);
+        expect(fetchSessionRows).not.toHaveBeenCalled();
+        expect(page.read).not.toHaveBeenCalled();
+        visibility.mockReturnValue("visible");
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await settle(1);
+        expect(page.read).toHaveBeenCalledTimes(1);
+      } finally {
+        visibility.mockRestore();
+        page.close();
+      }
+    });
+
+    it("Should let the normal attention read win over a late row response", async () => {
+      const page = mountProgressStream();
+      const deferred = createDeferred<Awaited<ReturnType<typeof fetchSessionRows>>>();
+      vi.mocked(fetchSessionRows).mockReturnValueOnce(deferred.promise);
+      page.emit("open");
+      await settle(1);
+      page.progress();
+      await settle(100);
+      expect(fetchSessionRows).toHaveBeenCalledOnce();
+      const waiting = { ...primarySessionFixture, badge: "waiting-for-input" } as const;
+      page.read.mockResolvedValueOnce({ sessions: [waiting] });
+      page.emit("session_attention_changed", {
+        session_id: SESSION_ID,
+        workspace_id: WORKSPACE_ID,
+        from: "running",
+        to: waiting.badge,
+        class: "needs-you",
+        at: updated.updated_at,
+      });
+      await settle(4_898);
+      expect(page.read).toHaveBeenCalledTimes(1);
+      await settle(1);
+      expect(page.read).toHaveBeenCalledTimes(2);
+      deferred.resolve({ sessions: [updated], missing: [] });
+      await settle(1);
+      expect(page.observer.getCurrentResult().data?.sessions).toEqual([waiting]);
+      page.close();
+    });
+
+    it("Should keep the label fields, position and cursor of each list in one row read", async () => {
+      const page = mountProgressStream();
+      const labeled = ["backend", "web"].map(id => {
+        const labels = {
+          label_root_id: SESSION_ID,
+          label_revision: id,
+          label_sort_key: {
+            archived: false,
+            created_at: updated.created_at,
+            position: 1,
+            root_id: SESSION_ID,
+            value_id: id,
+          },
+          label_last_activity_at: primarySessionFixture.updated_at,
+          session_labels: [
+            {
+              id,
+              archived: false,
+              name: id,
+              name_key: id,
+              position: 1,
+              group_id: null,
+              color: "blue",
+            },
+          ],
+        };
+        const initialData = {
+          pageParams: [undefined],
+          pages: [
+            {
+              sessions: [
+                { ...primarySessionFixture, id: "before" },
+                { ...primarySessionFixture, ...labels },
+              ],
+              page: { next_cursor: id },
+            },
+          ],
+        };
+        const queryKey = sessionKeys.catalogPage({
+          workspace_id: WORKSPACE_ID,
+          include_labels: true,
+          q: id,
+        });
+        const observer = new QueryObserver<typeof initialData>(page.client, {
+          queryKey,
+          initialData,
+          staleTime: Infinity,
+        });
+        return { observer, labels, unsubscribe: observer.subscribe(() => {}) };
+      });
+      page.progress();
+      page.progress();
+      await settle(1);
+      expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+      expect(fetchSessionRows).toHaveBeenCalledWith(
+        {
+          workspace_id: WORKSPACE_ID,
+          profile: event.profile_name,
+          session_id: [SESSION_ID],
+          include_health: false,
+          include_capabilities: false,
+        },
+        expect.any(AbortSignal)
+      );
+      for (const { observer, labels, unsubscribe } of labeled) {
+        const data = observer.getCurrentResult().data;
+        expect(data?.pages[0]?.sessions.map(row => row.id)).toEqual(["before", SESSION_ID]);
+        expect(data?.pages[0]?.sessions[1]).toMatchObject({
+          ...labels,
+          updated_at: updated.updated_at,
+          catalogOrder: { updatedAt: primarySessionFixture.updated_at },
+        });
+        expect(data?.pages[0]?.page.next_cursor).toBe(labels.label_revision);
+        unsubscribe();
+      }
+      page.close();
+    });
+
+    it.each(["profile", "workspace", "computer"])(
+      "Should drop a late response after a change of %s",
+      async scope => {
+        const page = mountProgressStream();
+        const deferred = createDeferred<Awaited<ReturnType<typeof fetchSessionRows>>>();
+        vi.mocked(fetchSessionRows).mockReturnValueOnce(deferred.promise);
+        page.progress();
+        await settle(1);
+        expect(fetchSessionRows).toHaveBeenCalledOnce();
+        if (scope === "profile") {
+          act(() => setProfileView({ kind: "profile", profile: "marketing" }));
+        } else {
+          const queryKey =
+            scope === "computer"
+              ? sessionKeys.forComputer("remote").catalogPage({ workspace_id: WORKSPACE_ID })
+              : sessionKeys.catalogPage({ workspace_id: "another-project" });
+          page.observer.setOptions({
+            queryKey,
+            initialData: { sessions: [primarySessionFixture] },
+            staleTime: Infinity,
+          });
+        }
+        deferred.resolve({ sessions: [updated], missing: [] });
+        await settle(1);
+        expect(page.client.getQueryData(page.key)).toEqual({ sessions: [primarySessionFixture] });
+        expect(page.observer.getCurrentResult().data?.sessions).toEqual([primarySessionFixture]);
+        page.close();
+      }
+    );
   });
 
   describe("window focus", () => {

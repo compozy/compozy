@@ -59,6 +59,7 @@ func (e *CallExecutor) descriptorFromToolTracked(
 		ResourceID:      source.ResourceID,
 		ResourceVersion: source.ResourceVersion,
 		WorkspaceID:     source.WorkspaceID,
+		ProfileID:       toolspkg.MCPDeclarationSource(source).ProfileID,
 		Scope:           source.Scope,
 	}
 	readOnlyOverride := false

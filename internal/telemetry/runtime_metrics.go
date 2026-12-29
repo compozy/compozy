@@ -44,6 +44,33 @@ func RegisterSQLiteCache(bytes func() int64) error {
 	return nil
 }
 
+// RegisterMemoryOwners samples one report per collection without labels or session identities.
+func RegisterMemoryOwners(meter metric.Meter, read func() map[string]int64) error {
+	names := []string{
+		"non_go_memory_bytes", "sqlite_cache_bytes", "tool_catalogs", "tool_catalog_bytes",
+		"session_rows", "session_rows_bytes", "history_cache_bytes", "hosted_sessions_http", "hosted_sessions_stdio",
+	}
+	gauges := make(map[string]metric.Int64ObservableGauge, len(names))
+	observables := make([]metric.Observable, 0, len(names))
+	for _, name := range names {
+		gauge, err := meter.Int64ObservableGauge(name, metric.WithUnit(instruments[name].unit))
+		if err != nil {
+			return fmt.Errorf("telemetry: register %s: %w", name, err)
+		}
+		gauges[name] = gauge
+		observables = append(observables, gauge)
+	}
+	_, err := meter.RegisterCallback(func(_ context.Context, observer metric.Observer) error {
+		for name, value := range read() {
+			if gauge, ok := gauges[name]; ok {
+				observer.ObserveInt64(gauge, value)
+			}
+		}
+		return nil
+	}, observables...)
+	return err
+}
+
 // The runtime instrumentation at v0.72 provides the scheduler histogram only.
 type runtimeProducer struct {
 	schedule sdkmetric.Producer

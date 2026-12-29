@@ -435,7 +435,7 @@ func applySessionToolPolicy(inputs *toolspkg.PolicyInputs, info *session.Info) e
 	if lineage == nil {
 		return nil
 	}
-	return applyConcreteSessionToolPolicy(inputs, info.ID, lineage.PermissionPolicy)
+	return applyConcreteSessionToolPolicy(inputs, info.ID, lineage.PermissionPolicy.Thaw())
 }
 
 func applyConcreteSessionToolPolicy(

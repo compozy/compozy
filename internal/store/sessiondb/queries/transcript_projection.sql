@@ -361,3 +361,14 @@ WHERE e.complete = 1 AND e.kind IN ('user', 'assistant')
     LIMIT sqlc.arg(sequence_limit)
   )
 ORDER BY e.updated_sequence ASC, e.start_sequence ASC;
+
+-- name: GetTranscriptDetailEntry :one
+SELECT entry_key, updated_sequence, message_json, part_count
+FROM transcript_entries
+WHERE message_id = CAST(sqlc.arg(message_id) AS TEXT) AND message_json IS NOT NULL;
+
+-- name: ListTranscriptDetailFields :many
+SELECT part_index, field, content, content_encoding
+FROM transcript_entry_parts
+WHERE entry_key = sqlc.arg(entry_key) AND part_index = sqlc.arg(part_index)
+ORDER BY field, sequence;

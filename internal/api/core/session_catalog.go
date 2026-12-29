@@ -28,9 +28,20 @@ type sessionRowParts struct {
 
 // ListSessions returns one bounded page from the shared public session catalog.
 func (h *BaseHandlers) ListSessions(c *gin.Context) {
+	h.listSessionCatalog(c, false)
+}
+
+func (h *BaseHandlers) listSessionCatalog(c *gin.Context, rows bool) {
 	c.Request = c.Request.WithContext(h.toolReadContext(c.Request.Context()))
 	if !h.requireOperatorOrGrantedAgent(c, "session catalog") {
 		return
+	}
+	var ids []string
+	if rows {
+		ids = requestedSessionIDs(c)
+		if len(ids) == 0 {
+			return
+		}
 	}
 	query, parts, err := h.parseSessionListQuery(c)
 	if err != nil {
@@ -50,15 +61,9 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: paged session catalog is required"))
 		return
 	}
-	query.ExcludeInstanceMain, err = parseBoolQuery(c, "exclude_instance_main")
-	if err != nil {
-		h.respondError(c, http.StatusBadRequest, err)
-		return
-	}
-	if !applySessionCatalogInstanceThreads(c, &query) {
-		return
-	}
-	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+	if rows {
+		query = sessionRowsQuery(&query, ids)
+	} else if !h.applySessionCatalogOptions(c, &query) {
 		return
 	}
 	if _, err := h.instanceFacets(c, &query, false); err != nil {
@@ -67,7 +72,6 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		}
 		return
 	}
-	query.Folder = strings.TrimSpace(c.Query("folder"))
 	page, err := h.AgentInstances.CatalogPage(c.Request.Context(), pager, &query)
 	if err != nil {
 		if _, ok := errors.AsType[*store.LabelError](err); ok {
@@ -81,6 +85,10 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
+	if rows {
+		h.respondSessionRows(c, page, ids, parts)
+		return
+	}
 	response, err := h.sessionCatalogPageResponse(c.Request.Context(), page, query.SkipTotal, parts)
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
@@ -88,6 +96,16 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 	}
 	response.InstanceThreads = sessionCatalogInstanceThreadsEcho(query.InstanceThreads)
 	c.JSON(http.StatusOK, response)
+}
+
+func (h *BaseHandlers) applySessionCatalogOptions(c *gin.Context, query *session.ListQuery) bool {
+	exclude, err := parseBoolQuery(c, "exclude_instance_main")
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return false
+	}
+	query.ExcludeInstanceMain = exclude
+	return applySessionCatalogInstanceThreads(c, query) && (!query.Labels.Enabled() || h.requireLabelListGrant(c))
 }
 
 func (h *BaseHandlers) sessionCatalogPageResponse(

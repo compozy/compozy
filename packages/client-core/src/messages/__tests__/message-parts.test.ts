@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveToolRowStatus,
+  fileDiffStatForTool,
+  toolCardDetails,
   isToolImagePayload,
   resolveToolResult,
   toolResultIsEmpty,
@@ -73,5 +75,49 @@ describe("isToolImagePayload", () => {
     ["other data", { status: "ok" }, false],
   ])("Should tell whether %s holds only images", (_name, value, expected) => {
     expect(isToolImagePayload(value)).toBe(expected);
+  });
+});
+
+// A missing count must stay unknown even when a shortened edit looks like a complete edit.
+describe("tool card facts", () => {
+  it("Should prefer the settled outcome and exact counts over shortened input and absent output", () => {
+    const details = toolCardDetails({
+      omitted: true,
+      bytes: 8192,
+      outcome: "failed",
+      expandable: true,
+      exit_code: 27,
+      images: [image],
+      input_shortened: ["new_string"],
+    });
+    expect(details).toBeDefined();
+    expect(deriveToolRowStatus({ details, hasInput: true, turnSettled: true }).status).toBe(
+      "failed"
+    );
+    expect(resolveToolResult(undefined, details)?.images).toEqual([image]);
+    const args = { file_path: "index.ts", new_string: "short" };
+    expect(fileDiffStatForTool("Edit", args, details)).toBeNull();
+    expect(fileDiffStatForTool("Edit", args, { ...details!, additions: 42, deletions: 0 })).toEqual(
+      {
+        path: "index.ts",
+        additions: 42,
+        deletions: 0,
+      }
+    );
+  });
+  it("Should keep empty output neutral until the turn settles", () => {
+    const details = toolCardDetails({
+      omitted: true,
+      bytes: 8192,
+      outcome: "empty",
+      expandable: false,
+    });
+    expect(deriveToolRowStatus({ details, hasInput: true, turnSettled: false }).status).toBe(
+      "empty"
+    );
+    expect(deriveToolRowStatus({ details, hasInput: true, turnSettled: true }).status).toBe(
+      "success"
+    );
+    expect(toolCardDetails({ omitted: false })).toBeUndefined();
   });
 });

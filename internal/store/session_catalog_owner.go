@@ -23,7 +23,7 @@ type SessionOwner struct {
 	WorkspaceID      string
 	DatabaseOwner    SessionDBOwner
 	CreationIdentity *SessionCreationIdentity
-	PermissionPolicy SessionPermissionPolicy
+	PermissionPolicy *FrozenPermissionPolicy
 }
 
 // BindMetadata proves the immutable owner before applying migrated catalog scope
@@ -52,14 +52,17 @@ func (o SessionOwner) BindMetadata(meta *SessionMeta) error {
 	}
 	meta.WorkspaceID = o.WorkspaceID
 	meta.ProfileID = o.ProfileID
-	if o.PermissionPolicy.ToolsMode != "" || o.PermissionPolicy.MCPServersMode != "" {
+	intent := o.PermissionPolicy.canonical().policy
+	if intent.ToolsMode != "" || intent.MCPServersMode != "" {
 		meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
-	}
-	if o.PermissionPolicy.ToolsMode != "" {
-		meta.Lineage.PermissionPolicy.ToolsMode = o.PermissionPolicy.ToolsMode
-	}
-	if o.PermissionPolicy.MCPServersMode != "" {
-		meta.Lineage.PermissionPolicy.MCPServersMode = o.PermissionPolicy.MCPServersMode
+		policy := meta.Lineage.PermissionPolicy.policy
+		if intent.ToolsMode != "" {
+			policy.ToolsMode = intent.ToolsMode
+		}
+		if intent.MCPServersMode != "" {
+			policy.MCPServersMode = intent.MCPServersMode
+		}
+		meta.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
 	}
 	return nil
 }

@@ -100,8 +100,10 @@ func (h *reparentHarness) spawnParent(t *testing.T) *Session {
 	parent, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
 		AgentName: "coder", Name: "orchestrator", Workspace: h.workspaceID, Type: SessionTypeUser,
 		Lineage: &store.SessionLineage{
-			SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
-			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+			SpawnBudget: store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
+			PermissionPolicy: store.FreezePermissionPolicy(
+				store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+			),
 		},
 	}))
 	if err != nil {
@@ -403,7 +405,7 @@ func TestManagerAdoptSession(t *testing.T) {
 		lineage := store.NormalizeSessionLineage(worker.ID, meta.Lineage)
 		if lineage.SpawnRole != "" || lineage.TTLExpiresAt != nil || lineage.AutoStopOnParent ||
 			lineage.NotifyCreator || lineage.SpawnBudget != (store.SessionSpawnBudget{}) ||
-			len(lineage.PermissionPolicy.Tools) != 0 {
+			len(lineage.PermissionPolicy.Thaw().Tools) != 0 {
 			t.Fatalf("taken-over lineage kept spawn governance: %#v", lineage)
 		}
 		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
@@ -970,8 +972,10 @@ func TestStopIfParentStopped(t *testing.T) {
 		parent, err := h.manager.Create(ctx, new(CreateOpts{
 			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeUser,
 			Lineage: &store.SessionLineage{
-				SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				SpawnBudget: store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				),
 			},
 		}))
 		if err != nil {
@@ -1013,8 +1017,10 @@ func TestStopIfParentStopped(t *testing.T) {
 		parent, err := h.manager.Create(ctx, new(CreateOpts{
 			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeUser,
 			Lineage: &store.SessionLineage{
-				SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				SpawnBudget: store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				),
 			},
 		}))
 		if err != nil {

@@ -516,12 +516,12 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 		info := &Info{
 			EffectivePermissions: "approve-reads",
 			Lineage: &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					Tools:          []string{"A", "B"},
 					Skills:         []string{"A"},
 					MCPServers:     []string{"A"},
 					WorkspacePaths: []string{"A"},
-				},
+				}),
 			},
 		}
 		req := subagentTestRequest()
@@ -8264,8 +8264,13 @@ func TestSideSubagentDelegation(t *testing.T) {
 		s, db, runtime := newSubagentTestService(t)
 		parent := runtime.snapshots["parent"]
 		parent.Info.Lineage = &store.SessionLineage{
-			Kind: store.LineageKindSide, ParentSessionID: "main", RootSessionID: "main", SpawnDepth: 1,
-			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"read"}, ToolsMode: store.PermissionList},
+			Kind:            store.LineageKindSide,
+			ParentSessionID: "main",
+			RootSessionID:   "main",
+			SpawnDepth:      1,
+			PermissionPolicy: store.FreezePermissionPolicy(
+				store.SessionPermissionPolicy{Tools: []string{"read"}, ToolsMode: store.PermissionList},
+			),
 		}
 		req := subagentTestRequest()
 		req.PermissionMode = compozyconfig.PermissionModeApproveAll
@@ -8279,7 +8284,7 @@ func TestSideSubagentDelegation(t *testing.T) {
 		spawn := runtime.spawned[0]
 		if spawn.ParentSessionID != parent.Info.ID || spawn.SpawnRole != store.SubagentSpawnRole ||
 			spawn.Permissions != compozyconfig.PermissionModeApproveReads || spawn.NotifyCreator ||
-			!slices.Equal(spawn.PermissionPolicy.Tools, parent.Info.Lineage.PermissionPolicy.Tools) {
+			!slices.Equal(spawn.PermissionPolicy.Tools, parent.Info.Lineage.PermissionPolicy.Thaw().Tools) {
 			t.Fatalf("side spawn = %+v", spawn)
 		}
 		parent.Active = false

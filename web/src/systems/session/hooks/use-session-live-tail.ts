@@ -4,6 +4,8 @@ import { shallowEqual } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { runtimeIdentityOptions } from "@/systems/status";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { SessionTranscriptThreadStatus } from "../lib/session-transcript-thread-context-value";
 import {
@@ -11,6 +13,7 @@ import {
   sessionDetailOptions,
   sessionTranscriptOptions,
 } from "../lib/query-options";
+import { retainSessionToolDetails } from "../lib/session-tool-details";
 import { threadMessagesForTranscript } from "../lib/session-thread-repository";
 import {
   rescheduleSessionStreamBackedReads,
@@ -64,10 +67,20 @@ export function useSessionLiveTail({
       !skipDetailQuery && providedSessionState === undefined && queryEnabled && projectLiveEnabled,
   }).data?.state;
   const sessionState = providedSessionState ?? fallbackSessionState;
+  // The shell observes the local identity. A remote session needs its own computer's capability.
+  const identity = useQuery({
+    ...runtimeIdentityOptions(queryEnabled && isRemoteComputerId(computerId), computerId),
+    select: value => value.capabilities?.includes("tool_details.v1") ?? false,
+  });
+  const referenceTools = identity.data === true;
   const transcriptQuery = useInfiniteQuery({
     ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
     enabled: queryEnabled,
   });
+  useEffect(
+    () => retainSessionToolDetails(queryClient, computerId, workspaceId, sessionId),
+    [queryClient, computerId, workspaceId, sessionId]
+  );
   const streamShouldOpen =
     projectLiveEnabled &&
     queryEnabled &&
@@ -81,6 +94,7 @@ export function useSessionLiveTail({
     const runtime = createSessionLiveTailRuntime({
       computerId,
       eventSourceFactory: eventSourceFactory ?? defaultEventSourceFactory,
+      referenceTools,
       queryClient,
       sessionId,
       workspaceId,
@@ -95,6 +109,7 @@ export function useSessionLiveTail({
     eventSourceFactory,
     queryClient,
     resetGeneration,
+    referenceTools,
     sessionId,
     store,
     workspaceId,

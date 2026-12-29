@@ -25,10 +25,10 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 				ParentSessionID: "parent",
 				RootSessionID:   "parent",
 				SpawnDepth:      1,
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					MaterializedTools: true,
 					Tools:             []string{toolspkg.ToolIDToolInfo.String()},
-				},
+				}),
 			},
 		}
 		if err := spec.materializeRootDelegationPolicy(
@@ -40,7 +40,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 			t.Fatal(err)
 		}
 		policy.Session.Enforced = true
-		for _, id := range spec.lineage.PermissionPolicy.Tools {
+		for _, id := range spec.lineage.PermissionPolicy.Thaw().Tools {
 			policy.Session.Tools = append(policy.Session.Tools, toolspkg.ToolID(id))
 		}
 		if !slices.Equal(policy.Session.Tools, []toolspkg.ToolID{toolspkg.ToolIDToolInfo}) {
@@ -225,7 +225,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		}
 		if !resolved.ToolPolicyEnforced || !slices.Equal(resolved.Tools, []string{"compozy__memory_list"}) ||
 			spec.lineage == nil ||
-			!slices.Equal(spec.lineage.PermissionPolicy.Tools, []string{"compozy__memory_list"}) {
+			!slices.Equal(spec.lineage.PermissionPolicy.Thaw().Tools, []string{"compozy__memory_list"}) {
 			t.Fatalf("retired override lost restriction: %#v, %#v", resolved, spec.lineage)
 		}
 		if err := validateAllowedToolsOverrideSubset(
@@ -286,7 +286,7 @@ func TestSessionCanRedirectShellWaits(t *testing.T) {
 		"Should skip a spawned child narrowed below the wait tools": {
 			spec: sessionStartSpec{sessionID: "child", lineage: &store.SessionLineage{
 				ParentSessionID: "parent", RootSessionID: "parent", SpawnDepth: 1,
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: both[:1]},
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{Tools: both[:1]}),
 			}},
 			resolved: compozyconfig.ResolvedAgent{SessionMCP: true},
 		},

@@ -15,6 +15,7 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -25,6 +26,7 @@ const (
 )
 
 var hostedServerToolFingerprints sync.Map
+var hostedSDKTools toolcatalog.Interner[string, sdkmcp.Tool]
 
 type hostedToolRegistry interface {
 	AddTool(tool *sdkmcp.Tool, handler sdkmcp.ToolHandler)
@@ -39,6 +41,7 @@ type HostedProxyClient interface {
 	ReportHostedMCPServed(context.Context, HostedServedRequest) error
 	BindHostedMCP(ctx context.Context, req HostedBindRequest) (HostedBindResponse, error)
 	HostedMCPProjection(ctx context.Context, bindID string) (HostedProjectionResponse, error)
+	RefreshHostedMCPProjection(ctx context.Context, bindID, digest string) (HostedProjectionResponse, error)
 	StreamHostedMCPProjection(
 		ctx context.Context,
 		bindID string,
@@ -256,6 +259,12 @@ func registerHostedTool(
 	requiresStructured := descriptor.RequiresStructuredResult()
 	fingerprint := hostedToolFingerprint(tool, requiresStructured)
 	if fingerprint == "" || fingerprint != previousFingerprint {
+		if fingerprint != "" {
+			shared, err := hostedSDKTools.Intern(fingerprint, func() (*sdkmcp.Tool, error) { return tool, nil })
+			if err == nil {
+				tool = shared
+			}
+		}
 		registry.AddTool(tool, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 			return callHostedTool(ctx, client, bindID, requiresStructured, req, discover)
 		})
@@ -329,7 +338,7 @@ func callHostedTool(
 		BindID:        bindID,
 		ToolName:      req.Params.Name,
 		ToolCallID:    hostedToolCallID(req),
-		CorrelationID: hostedRequestIdentity(req),
+		CorrelationID: hostedCallIdentity(bindID, hostedRequestIdentity(req)),
 		Input:         rawInput,
 		DiscoverTools: discoverTools,
 	})
@@ -373,6 +382,10 @@ func callHostedTool(
 }
 
 func hostedToolDescription(descriptor tools.Descriptor) string {
+	short := strings.HasSuffix(descriptor.Description, shortSchemaNotice)
+	if short {
+		descriptor.Description = strings.TrimSuffix(descriptor.Description, shortSchemaNotice)
+	}
 	sections := make([]string, 0, 2)
 	if title := strings.TrimSpace(descriptor.Presentation().DisplayTitle); title != "" {
 		if description := strings.TrimSpace(descriptor.Description); description != "" {
@@ -388,6 +401,9 @@ func hostedToolDescription(descriptor tools.Descriptor) string {
 		sections = append(sections, "Compozy canonical tool ID: "+id)
 	}
 
+	if short {
+		sections = append(sections, shortSchemaNotice)
+	}
 	return strings.Join(sections, "\n\n")
 }
 

@@ -1034,7 +1034,7 @@ func TestDaemonHostedMCPLiveAuthRefresh(t *testing.T) {
 		authorizeDistributionMCP(t, ctx, harness.HTTPJSON, authority, "")
 		assertListed(true)
 		fresh := createBoundFixtureBackedSession(t, ctx, harness, "mock-live-mcp", "ready-mcp")
-		if fresh.Lineage == nil || !slices.Contains(fresh.Lineage.PermissionPolicy.MCPServers, "github") {
+		if fresh.Lineage == nil || !slices.Contains(fresh.Lineage.PermissionPolicy.Thaw().MCPServers, "github") {
 			t.Fatalf("new session omitted current MCP budget: %+v", fresh.Lineage)
 		}
 		diagnostics, err = acpmock.ReadDiagnostics(registration.DiagnosticsPath)
@@ -1505,7 +1505,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 			if info.Lineage == nil {
 				t.Fatalf("session %s has no lineage", id)
 			}
-			got := info.Lineage.PermissionPolicy.MCPServers
+			got := info.Lineage.PermissionPolicy.Thaw().MCPServers
 			slices.Sort(got)
 			if !slices.Equal(got, servers) {
 				t.Fatalf("session %s MCP servers = %v, want %v", id, got, servers)

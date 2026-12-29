@@ -33,6 +33,8 @@ type secretRefResolver interface {
 
 // CallExecutor lists and calls configured MCP servers through official MCP SDK clients.
 type CallExecutor struct {
+	catalogs       *SavedCatalogs
+	owners         catalogSourceOwners
 	digestKey      []byte
 	consent        func(context.Context, toolspkg.SourceRef, ResolvedServer) error
 	authNetwork    func(context.Context, mcpauth.ServerConfig) error

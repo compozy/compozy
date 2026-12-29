@@ -76,16 +76,19 @@ func (s *HostedService) bindLaunch(
 func (s *HostedService) removeBindLocked(bindID string) *hostedBindRecord {
 	record := s.binds[bindID]
 	delete(s.binds, bindID)
-	if record == nil {
-		return nil
+	if record != nil {
+		record.release()
 	}
+	return record
+}
+
+func (record *hostedBindRecord) release() {
 	if record.flight != nil {
 		record.flight.cancel()
 	}
 	if record.releaseCatalog != nil {
 		record.releaseCatalog()
 	}
-	return record
 }
 
 func (s *HostedService) recordForBind(
@@ -154,6 +157,7 @@ func hostedProjectionResponse(views []tools.ToolView, memo *hostedProjectionDige
 }
 
 type hostedProjectionDigestMemo struct {
+	listed   listedSchemaProjection
 	mu       sync.Mutex
 	previous HostedProjectionResponse
 }

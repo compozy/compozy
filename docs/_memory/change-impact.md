@@ -1,11 +1,11 @@
-## ACP scheduling and schema 1.39.1 — 2026-12-28
+## ACP scheduling, schema 1.39.1 and daemon performance — 2026-12-29
 
 - **Native tools.** A queued `compozy__subagent_delegate` can return before child creation. The delegation ID remains stable. Terminal starts can wait under CPU pressure.
-- **Extension and configuration.** Hosted tools retain the same authorization, hooks and UDS service. The wrapper flag is optional. Existing load and idle settings apply.
+- **Extension and configuration.** Hosted tools retain the same authorization, hooks and UDS service. The wrapper flag is optional. The live key `tools.hosted_mcp.schema_max_bytes` controls listed schemas. Calls still use full validation.
 - **Isolation.** Recheck the parent, runtime generation, workspace, profile, worktree and permission ceiling at admission. Revoke each hosted binding separately.
-- **Data and public contracts.** No schema change to SQLite. Keep the same public HTTP, CLI and UDS shapes. Preserve final answers and legacy ACP usage.
-- **Web and documentation.** Compact session lists omit unused projections. No renderer change. Both site locales and the official skill describe scheduling and provider behavior.
-- **QA.** Cover hosted MCP, adapter startup, delegation, terminal limits, checkpoint recovery, worktrees, host pressure, ACP bursts and usage. See [ACP performance](../performance/acp-harness.md).
+- **Data and public contracts.** Existing SQLite rows remain readable. Add scoped session rows and tool detail reads over HTTP and UDS. Inline details remain the default. Extend doctor evidence and tool information.
+- **Web and documentation.** The app reconciles visible rows and requests large tool results on demand. Both site locales and the official skill describe the behavior and settings.
+- **QA.** Cover hosted MCP, adapter startup, delegation, terminal limits, checkpoint recovery, worktrees, host pressure, ACP bursts and usage. Exercise list, board, transcript, search, memory and process journeys. See [ACP performance](../performance/acp-harness.md) and [daemon performance](../performance/daemon-performance.md).
 
 ## Spec delivery through Swarm (spec `spec-cycle-on-swarm`) — 2026-12-28
 

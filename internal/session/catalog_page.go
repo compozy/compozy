@@ -59,6 +59,7 @@ type ListQuery struct {
 	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
+	RowIDs           []string
 	Columns          []string
 	Subagents        string
 	ReadScope        store.ReadScope
@@ -194,8 +195,7 @@ func cutSessionCatalogPage(
 	return candidates, total, false
 }
 
-// ListPage returns a stable, bounded union of durable and active sessions.
-// Active snapshots replace their durable rows before filtering, counting, and cutting.
+// ListPage overlays active sessions before filtering, counting and cutting a catalog page.
 func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, error) {
 	if ctx == nil {
 		return ListPage{}, fmt.Errorf("%w: context is required", ErrListQueryInvalid)
@@ -207,7 +207,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	if err := ctx.Err(); err != nil {
 		return ListPage{}, fmt.Errorf("session: list page canceled: %w", err)
 	}
-	pager, ok := m.sessionCatalog.(store.SessionCatalogPager)
+	pager, ok := m.catalogReadSource().(store.SessionCatalogPager)
 	if !ok || pager == nil {
 		return ListPage{}, errors.New("session: paged session catalog is required")
 	}

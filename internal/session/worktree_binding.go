@@ -87,8 +87,9 @@ func (s *sessionStartSpec) executionAdditionalDirs(ctx context.Context) []string
 	if s.lineage == nil || s.lineage.Kind != store.LineageKindMove {
 		return dirs
 	}
-	allowed := make(map[string]struct{}, len(s.lineage.PermissionPolicy.WorkspacePaths))
-	for _, path := range s.lineage.PermissionPolicy.WorkspacePaths {
+	paths := s.lineage.PermissionPolicy.Thaw().WorkspacePaths
+	allowed := make(map[string]struct{}, len(paths))
+	for _, path := range paths {
 		if key := moveExecutionPathKey(ctx, path); key != "" {
 			allowed[key] = struct{}{}
 		}

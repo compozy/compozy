@@ -75,6 +75,14 @@ func (e *CallExecutor) CallTool(
 		}
 		e.runtimeHealth.RecordSuccess(healthObservation)
 	}()
+	if e.remoteSessions != nil && resolved.Server.EffectiveTransport() == compozyconfig.MCPServerTransportHTTP {
+		if _, targetErr := resolved.Target.Key(); targetErr == nil {
+			resolved.credentialEpoch, err = e.authGeneration.CredentialEpoch(resolved.Target)
+			if err != nil {
+				return toolspkg.ToolResult{}, err
+			}
+		}
+	}
 	if call.header, err = e.prepareAuthorization(setup, &resolved); err != nil {
 		call.healthErr = err
 		return toolspkg.ToolResult{}, err
@@ -176,8 +184,10 @@ func (e *CallExecutor) openCallClient(
 	if err := e.renderHTTPServer(ctx, resolved); err != nil {
 		return nil, err
 	}
+	resolved.remoteAuth = &remoteAuthorization{epoch: resolved.credentialEpoch}
+	resolved.remoteAuth.update(call.header, resolved.authRevision)
 	return e.remoteSessions.acquire(
-		ctx, remoteSessionKey{target: target, session: sessionID}, remoteSessionBinding(resolved, call.header),
+		ctx, remoteSessionKey{target: target, session: sessionID}, remoteSessionBinding(resolved), resolved.remoteAuth,
 		func() (*managedMCPClient, error) { return e.openRenderedClient(ctx, resolved, call.header) },
 	)
 }

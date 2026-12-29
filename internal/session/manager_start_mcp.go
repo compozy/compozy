@@ -128,7 +128,7 @@ func sessionRequiresHostedMCP(spec *sessionStartSpec, resolved compozyconfig.Res
 	if spec == nil {
 		return false
 	}
-	policy := store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	policy := lineage.PermissionPolicy.Thaw()
 	return len(policy.Tools) > 0 && (!policy.MaterializedTools || !resolved.SessionMCP)
 }
 

@@ -180,6 +180,8 @@ memory sampling. A trace larger than 64 MiB fails. Request a shorter trace.
 
 Background work has fixed `operation` labels during captures. Check them with `go tool pprof -tags cpu.pprof`.
 The OTLP metric `compozy.sqlite.memory.used` sums page cache samples from open wrapped connections.
+With memory reports on, OTLP also exports the available owner measurements from `runtime.memory` as gauges.
+See [runtime diagnostics](runtime-operations-diagnostics.md) for the field names and the optional footprint estimate.
 Use `go.schedule.duration` and `go.memory.gc.pause.duration` to compare scheduler delays and GC pauses in seconds.
 
 Labels are enabled during captures on session event processing, ACP callbacks, native tool

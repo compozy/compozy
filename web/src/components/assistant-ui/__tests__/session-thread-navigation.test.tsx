@@ -18,6 +18,8 @@ import type { SessionMessage, SessionTranscriptSearchResponse } from "@/systems/
 import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 
 import { SessionThread } from "../session-thread";
+import { collectFindRanges } from "../session-find-ranges";
+import * as landing from "../hooks/thread-scroll-landing";
 
 const renderedFolds = vi.hoisted(() => [] as string[]);
 
@@ -548,6 +550,90 @@ describe("SessionThread navigation host", () => {
     expect(log.olderPageRequests).toBe(1);
     expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
     expect(screen.queryByTestId("session-find-input")).not.toBeInTheDocument();
+  });
+
+  it("Should scroll and mark only the last selected result when tool reads finish out of order", async () => {
+    const user = userEvent.setup();
+    const land = vi.spyOn(landing, "landMessageRow");
+    onTestFinished(() => {
+      land.mockRestore();
+    });
+    const deferred = createDeferred<Response>();
+    const fallback = createFetchMock(log, () => searchResponse);
+    const requested: string[] = [];
+    const details = (sequence: number) =>
+      jsonResponse({
+        entry_id: "msg-" + sequence,
+        epoch: 1,
+        generation: 1,
+        updated_sequence: sequence,
+        part: {
+          type: "tool-Read",
+          toolCallId: "call-" + sequence,
+          state: "output-available",
+          input: { file_path: "report.md" },
+          output: { type: "tool_result", raw: { content: "ledger hit " + sequence } },
+        },
+      });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (!url.pathname.startsWith(SESSION_PATH + "/transcript/tools/")) return fallback(input);
+      requested.push(url.pathname);
+      return url.pathname.endsWith("call-101") ? deferred.promise : details(102);
+    });
+    const sequences = [101, 102];
+    searchResponse = {
+      matches: sequences.map(sequence => ({
+        field: "output",
+        part_index: 0,
+        role: "assistant" as const,
+        sequence,
+        snippet: "ledger hit " + sequence,
+        turn_id: "turn-" + sequence,
+      })),
+      truncated: false,
+    };
+    const entries = sequences.map(sequence => {
+      const message = workedMessage("msg-" + sequence, "turn-" + sequence);
+      const parts = [
+        {
+          ...message.parts[1],
+          toolCallId: "call-" + sequence,
+          output: undefined,
+          details: { omitted: true, bytes: 6144, outcome: "content", expandable: true },
+        },
+        message.parts[2],
+      ] as unknown as SessionMessage["parts"];
+      return entry(sequence, { ...message, parts });
+    });
+    const page = {
+      ...HEAD_PAGE,
+      entries: [HEAD_PAGE.entries[0]!, ...entries, HEAD_PAGE.entries[2]!],
+    };
+    const { container } = renderNavigationThread({ page });
+    await screen.findByText("Ship it.");
+    pressFindShortcut();
+    await user.type(await screen.findByTestId("session-find-input"), "ledger");
+    await screen.findAllByTestId("session-find-match");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(requested).toHaveLength(1));
+    expect(screen.getByTestId("session-find-count")).toHaveTextContent("1 of 2");
+    expect(land).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByTestId("tool-matched-field")).toHaveTextContent("ledger hit 102");
+    await waitFor(() => expect(land).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      deferred.resolve(details(101));
+      await deferred.promise;
+    });
+    expect(land.mock.calls[0]![0].messageId).toBe("msg-102");
+    expect(land).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("session-find-count")).toHaveTextContent("2 of 2");
+    expect(screen.getByTestId("tool-matched-field")).toHaveTextContent("ledger hit 102");
+    const { active } = collectFindRanges(container, ["ledger"], "msg-102");
+    expect(active).toHaveLength(1);
+    expect(active[0]!.toString()).toBe("ledger");
+    expect(screen.queryByText(/ledger hit 101/u, { selector: "pre" })).toBeNull();
   });
 
   it("Should reveal reasoning and tool details inside the same mixed work disclosure", async () => {

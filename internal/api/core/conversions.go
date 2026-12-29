@@ -119,7 +119,7 @@ func (parts sessionRowParts) populateRuntimeAndLineage(
 		payload.Runtime.ACPCaps = contract.ACPCapsPayloadFromACP(info.ACPCaps, info.ACPCapsKnown)
 	} else if lineage != nil {
 		compact := *lineage
-		compact.PermissionPolicy = store.SessionPermissionPolicy{}
+		compact.PermissionPolicy = nil
 		compact.EffectiveMCPServers = nil
 		lineage = &compact
 	}

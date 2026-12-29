@@ -217,6 +217,12 @@ describe("api client helpers", () => {
         apiErrorMessage({ code: "config_invalid", error: "The configuration is invalid." })
       ).toBe("A configuração é inválida.");
       expect(apiErrorMessage({ code: "config_invalid" })).toBe("A configuração é inválida.");
+      expect(
+        apiErrorMessage({ code: "session_ids_required", error: "Specify at least one session ID." })
+      ).toBe("Informe pelo menos um ID de sessão.");
+      expect(
+        apiErrorMessage({ code: "session_ids_limit", error: "Specify up to 100 session IDs." })
+      ).toBe("Informe até 100 IDs de sessão.");
       expect(apiErrorMessage({ ...payload, code: "new_error" })).toBe("Unknown session 27");
       expect(apiErrorMessage({ ...payload, provider_error: "upstream" })).toBe(
         "Unknown session 27"

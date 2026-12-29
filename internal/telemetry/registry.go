@@ -302,6 +302,8 @@ func unionKeySets(named map[string]keySet, extra ...keySet) keySet {
 	return union
 }
 
+const sessionUnit = "{session}"
+
 // Only Go runtime instruments use non-monotonic sums.
 type instrumentKind int
 
@@ -334,6 +336,15 @@ var instruments = map[string]instrument{
 	"go.schedule.duration":  {kind: kindHistogram, unit: "s", keys: newKeySet()},
 	gcPauseDuration:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
 	MetricSQLiteMemory:      {kind: kindGauge, unit: "By", keys: newKeySet()},
+	"non_go_memory_bytes":   {kind: kindGauge, unit: "By", keys: newKeySet()},
+	"sqlite_cache_bytes":    {kind: kindGauge, unit: "By", keys: newKeySet()},
+	"tool_catalogs":         {kind: kindGauge, unit: "{catalog}", keys: newKeySet()},
+	"tool_catalog_bytes":    {kind: kindGauge, unit: "By", keys: newKeySet()},
+	"session_rows":          {kind: kindGauge, unit: "{row}", keys: newKeySet()},
+	"session_rows_bytes":    {kind: kindGauge, unit: "By", keys: newKeySet()},
+	"history_cache_bytes":   {kind: kindGauge, unit: "By", keys: newKeySet()},
+	"hosted_sessions_http":  {kind: kindGauge, unit: sessionUnit, keys: newKeySet()},
+	"hosted_sessions_stdio": {kind: kindGauge, unit: sessionUnit, keys: newKeySet()},
 	MetricProfileCaptures:   {kind: kindCounter, unit: "{capture}", keys: newKeySet(AttrOutcome)},
 
 	MetricSessionTurnDuration: {
@@ -379,7 +390,7 @@ var instruments = map[string]instrument{
 	MetricToolCalls:          {kind: kindCounter, unit: "{call}", keys: newKeySet(AttrTool, AttrOutcome)},
 	MetricPermissionRequests: {kind: kindCounter, unit: "{request}", keys: newKeySet(AttrOutcome)},
 	MetricAgentErrors:        {kind: kindCounter, unit: "{error}", keys: newKeySet(AttrGenAISystem, AttrErrorType)},
-	MetricSessionActive:      {kind: kindGauge, unit: "{session}", keys: newKeySet()},
+	MetricSessionActive:      {kind: kindGauge, unit: sessionUnit, keys: newKeySet()},
 	MetricAgentActive:        {kind: kindGauge, unit: "{agent}", keys: newKeySet()},
 	MetricUptime:             {kind: kindGauge, unit: "s", keys: newKeySet()},
 	MetricMCPProjectionObservations: {

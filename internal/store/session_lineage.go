@@ -86,10 +86,10 @@ type SessionLineage struct {
 	AutoStopOnParent    bool                    `json:"auto_stop_on_parent"`
 	NotifyCreator       bool                    `json:"notify_creator"`
 	SpawnBudget         SessionSpawnBudget      `json:"spawn_budget"`
-	PermissionPolicy    SessionPermissionPolicy `json:"permission_policy"`
+	PermissionPolicy    *FrozenPermissionPolicy `json:"permission_policy"`
 }
 
-// CloneSessionLineage returns a deep copy of lineage metadata.
+// CloneSessionLineage shares the frozen policy and copies all mutable metadata.
 func CloneSessionLineage(lineage *SessionLineage) *SessionLineage {
 	if lineage == nil {
 		return nil
@@ -99,7 +99,7 @@ func CloneSessionLineage(lineage *SessionLineage) *SessionLineage {
 	if lineage.TTLExpiresAt != nil {
 		cloned.TTLExpiresAt = new(lineage.TTLExpiresAt.UTC())
 	}
-	cloned.PermissionPolicy = NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	cloned.PermissionPolicy = lineage.PermissionPolicy.canonical()
 	return &cloned
 }
 
@@ -120,7 +120,7 @@ func NormalizeSessionLineage(sessionID string, lineage *SessionLineage) *Session
 	if normalized.TTLExpiresAt != nil {
 		normalized.TTLExpiresAt = new(normalized.TTLExpiresAt.UTC())
 	}
-	normalized.PermissionPolicy = NormalizeSessionPermissionPolicy(normalized.PermissionPolicy)
+	normalized.PermissionPolicy = normalized.PermissionPolicy.canonical()
 
 	if normalized.ParentSessionID == "" && normalized.RootSessionID == "" {
 		normalized.RootSessionID = strings.TrimSpace(sessionID)
@@ -136,7 +136,9 @@ func DecodeCatalogSessionLineage(
 	if err != nil {
 		return nil, err
 	}
-	lineage.PermissionPolicy = withPermissionIntent(policy, lineage.Kind, sessionType)
+	lineage.PermissionPolicy = freezeCanonicalPolicy(
+		normalizeSessionPermissionPolicyInPlace(withPermissionIntent(policy, lineage.Kind, sessionType)),
+	)
 	normalized := normalizeDecodedSessionLineage(sessionID, lineage)
 	if err := validateNormalizedSessionLineage(sessionID, normalized); err != nil {
 		return nil, err
@@ -155,7 +157,6 @@ func normalizeDecodedSessionLineage(sessionID string, normalized SessionLineage)
 		utc := normalized.TTLExpiresAt.UTC()
 		normalized.TTLExpiresAt = &utc
 	}
-	normalized.PermissionPolicy = normalizeSessionPermissionPolicyInPlace(normalized.PermissionPolicy)
 
 	if normalized.ParentSessionID == "" && normalized.RootSessionID == "" {
 		normalized.RootSessionID = strings.TrimSpace(sessionID)
@@ -178,7 +179,7 @@ func validateNormalizedSessionLineage(sessionID string, normalized *SessionLinea
 	if err := validateSessionSpawnBudget(normalized.SpawnBudget); err != nil {
 		return err
 	}
-	if err := validateSessionPermissionPolicy(normalized.PermissionPolicy); err != nil {
+	if err := validateSessionPermissionPolicy(normalized.PermissionPolicy.canonical().policy); err != nil {
 		return err
 	}
 

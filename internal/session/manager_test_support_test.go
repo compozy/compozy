@@ -231,7 +231,7 @@ func newManagerWithHarness(t testing.TB, h *harness, extraOpts ...Option) *Manag
 				}
 			}
 			lineage := store.NormalizeSessionLineage(id, info.Lineage)
-			policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+			policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 			names := fixtureMCPAuthorityNames(h, manager, info, policy)
 			policy.MCPServers = store.BoundMCPServers(policy, names)
 			return policy, nil

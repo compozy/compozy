@@ -30,6 +30,7 @@ func sessionTranscriptOperations() []OperationSpec {
 					"Return entries whose stable start sequence is before this cursor",
 				),
 				toolImagesQueryParam(),
+				toolDetailsQueryParam(),
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionTranscriptResponse{}},
@@ -71,6 +72,8 @@ func sessionTranscriptOperations() []OperationSpec {
 		globalSessionHistoryOperation(inheritedSessionTranscriptOperation()),
 		sessionTranscriptImageOperation(),
 		globalSessionHistoryOperation(sessionTranscriptImageOperation()),
+		sessionTranscriptToolOperation(),
+		globalSessionHistoryOperation(sessionTranscriptToolOperation()),
 	)
 }
 
@@ -99,6 +102,43 @@ func sessionTranscriptStreamParameters() []ParameterSpec {
 			"Send changed parts of an active transcript entry after its first full revision",
 		),
 		toolImagesQueryParam(),
+		toolDetailsQueryParam(),
+	}
+}
+
+func toolDetailsQueryParam() ParameterSpec {
+	param := enumQueryParam(
+		"tool_details",
+		"Use reference to omit large settled tool results. Raw frames require inline.",
+		[]string{contract.SessionToolDetailsInline, contract.SessionToolDetailsReference},
+	)
+	param.Default = contract.SessionToolDetailsInline
+	return param
+}
+
+func sessionTranscriptToolOperation() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}",
+		AppAccess:   AppAccessAllowed,
+		OperationID: "readSessionTranscriptTool",
+		Summary:     "Read one complete tool call and its transcript revision",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: []ParameterSpec{
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Session id"),
+			pathParam("tool_call_id", "Tool call ID from the transcript part"),
+			queryParam("entry_id", "Message ID of the transcript entry", true),
+			toolImagesQueryParam(),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "OK", Body: contract.SessionTranscriptToolResponse{}},
+			{Status: 400, Description: "Missing entry ID or invalid image mode", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: "Session, entry or tool call not found", Body: contract.ErrorPayload{}},
+			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+			{Status: 503, Description: specTranscriptIncompatibleDescription, Body: contract.ErrorPayload{}},
+		},
 	}
 }
 
@@ -155,6 +195,11 @@ func inheritedSessionTranscriptOperation() OperationSpec {
 			intQueryParam("limit", "Maximum page size; defaults to the newest 200 entries and is capped at 1000"),
 			beforeSequenceQueryParam("Return inherited entries whose stable start sequence is before this cursor"),
 			toolImagesQueryParam(),
+			enumQueryParam(
+				"tool_details",
+				"Inherited tools retain all content",
+				[]string{contract.SessionToolDetailsInline},
+			),
 		},
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SessionTranscriptResponse{}},

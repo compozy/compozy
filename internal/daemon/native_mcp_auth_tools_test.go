@@ -1665,7 +1665,11 @@ func TestSessionMCPReadModel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		meta.Lineage.PermissionPolicy.MCPServers = []string{"fixture"}
+		{
+			changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.MCPServers = []string{"fixture"}
+			meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
 			t.Fatal(err)
 		}
@@ -1745,7 +1749,11 @@ func TestSessionMCPReadModel(t *testing.T) {
 				t.Fatal("the stream reused policy after a stored change")
 			}
 		}
-		meta.Lineage.PermissionPolicy.MCPServers = []string{"fixture", "other-server"}
+		{
+			changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.MCPServers = []string{"fixture", "other-server"}
+			meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
 			t.Fatal(err)
 		}
@@ -2147,12 +2155,12 @@ func TestSessionMCPReadModel(t *testing.T) {
 		publish("permission mode restored")
 
 		lineage := info.Lineage
-		limited := store.CloneSessionLineage(store.NormalizeSessionLineage(id, lineage))
-		limited.PermissionPolicy.MCPServersMode = store.PermissionList
-		limited.PermissionPolicy.MCPServers = nil
-		active.SetMCPPermissionPolicy(limited.PermissionPolicy)
+		limited := store.NormalizeSessionLineage(id, lineage).PermissionPolicy.Thaw()
+		limited.MCPServersMode = store.PermissionList
+		limited.MCPServers = nil
+		active.SetMCPPermissionPolicy(limited)
 		publish("lineage ceiling")
-		active.SetMCPPermissionPolicy(lineage.PermissionPolicy)
+		active.SetMCPPermissionPolicy(lineage.PermissionPolicy.Thaw())
 		publish("lineage restored")
 
 		target := mcpauth.Target{ServerName: "fixture", Owner: "manual", Scope: mcpauth.ScopeUser}

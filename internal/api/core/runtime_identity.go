@@ -18,7 +18,11 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 	if reader, ok := h.DrainController.(DaemonReadinessReporter); ok {
 		readiness = reader.DaemonReadiness()
 	}
-	capabilities := []string{contract.CapabilityCredentials}
+	capabilities := []string{
+		contract.CapabilityCredentials,
+		contract.CapabilitySessionRows,
+		contract.CapabilityToolDetails,
+	}
 	if h.MoveCoordinator != nil {
 		capabilities = append(
 			capabilities,

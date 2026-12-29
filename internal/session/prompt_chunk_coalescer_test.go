@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -250,25 +251,24 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		h := newHarness(t)
 		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			events := make(chan acp.AgentEvent, 4)
-			go func() {
-				defer close(events)
-				now := time.Now().UTC()
-				for _, text := range []string{"hel", "lo ", "world"} {
-					events <- acp.AgentEvent{
-						Type:      acp.EventTypeAgentMessage,
-						SessionID: proc.handle.SessionID,
-						TurnID:    req.TurnID,
-						Timestamp: now,
-						Text:      text,
-					}
-				}
+			// All three chunks must be ready when the pump receives the first one.
+			now := time.Now().UTC()
+			for _, text := range []string{"hel", "lo ", "world"} {
 				events <- acp.AgentEvent{
-					Type:      acp.EventTypeDone,
+					Type:      acp.EventTypeAgentMessage,
 					SessionID: proc.handle.SessionID,
 					TurnID:    req.TurnID,
-					Timestamp: now.Add(time.Millisecond),
+					Timestamp: now,
+					Text:      text,
 				}
-			}()
+			}
+			events <- acp.AgentEvent{
+				Type:      acp.EventTypeDone,
+				SessionID: proc.handle.SessionID,
+				TurnID:    req.TurnID,
+				Timestamp: now.Add(time.Millisecond),
+			}
+			close(events)
 			return events, nil
 		}
 		session := createSession(t, h)
@@ -732,4 +732,206 @@ func (r *failingBatchRecorder) QueryEventMetadata(
 ) ([]store.EventMetadata, error) {
 	rows, err := r.Query(ctx, query)
 	return testMetadataFromEvents(rows), err
+}
+
+// A steady stream shares one deadline per batch. A silent source must never
+// hold the first visible chunk for a second arrival.
+func TestPromptChunkDeadlines(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		spacing      time.Duration
+		count, limit int
+	}{
+		{"Should send the first chunk immediately after each pause", 25 * time.Millisecond, 40, 40},
+		{"Should limit the wait during continuous output", 5 * time.Millisecond, 200, 41},
+		{"Should send isolated chunks without a coalescing wait", 30 * time.Millisecond, 34, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				source := make(chan acp.AgentEvent)
+				go func() {
+					defer close(source)
+					for i := 0; i < tc.count; i++ {
+						if i > 0 {
+							<-time.After(tc.spacing)
+						}
+						source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "text", Timestamp: time.Now()}
+					}
+				}()
+				loop := &promptPumpLoopState{source: source}
+				manager := &Manager{}
+				chunks := &promptChunkCoalescer{}
+				writes, delivered := 0, 0
+				for loop.active() {
+					event, runtimeEvent, ok, flush := manager.nextPromptPumpEventWithPendingChunk(
+						t.Context(),
+						loop,
+						chunks,
+					)
+					if ok {
+						if !chunks.append(event, runtimeEvent) {
+							t.Fatal("text did not enter the batch")
+						}
+						continue
+					}
+					batch, pending := chunks.take()
+					if !pending {
+						if flush {
+							t.Fatal("timer fired without a pending batch")
+						}
+						continue
+					}
+					writes++
+					for _, text := range batch {
+						delay := time.Since(text.Timestamp)
+						if delay > 25*time.Millisecond ||
+							(delivered == 0 || tc.spacing >= 25*time.Millisecond) && delay != 0 {
+							t.Fatalf("chunk %d waited %s", delivered, delay)
+						}
+						delivered++
+					}
+				}
+				if delivered != tc.count || writes > tc.limit {
+					t.Fatalf(
+						"delivered %d chunks in %d writes, want %d in at most %d",
+						delivered,
+						writes,
+						tc.count,
+						tc.limit,
+					)
+				}
+			})
+		})
+	}
+
+	t.Run("Should reserve the leading edge until a secret prefix clears", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const prefix = "opaque-held-prefix"
+			unregister := redact.RegisterDynamicSecret(prefix + "-tail")
+			defer unregister()
+			target := &Session{}
+			target.addProviderSecretRedactions([]func(){unregister})
+			run := &promptPumpRun{
+				session:   target,
+				turnState: newPromptTurnDispatchState(target, "first-visible", TurnSourceUser, ""),
+			}
+			chunks := &promptChunkCoalescer{}
+			loop := &promptPumpLoopState{}
+			manager := &Manager{}
+			appendReply := func(text string) {
+				t.Helper()
+				event := acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: text, Timestamp: time.Now()}
+				if manager.batchPromptPumpEvent(run, loop, chunks, event, false) {
+					t.Fatal("pump stopped on text")
+				}
+			}
+			appendReply(prefix)
+			if chunks.hasPending() {
+				t.Fatal("a held prefix produced a pending event")
+			}
+			<-time.After(5 * time.Millisecond)
+			appendReply("-tail")
+			_, _, _, flush := manager.nextPromptPumpEventWithPendingChunk(t.Context(), loop, chunks)
+			batch, _ := chunks.take()
+			if !flush || len(batch) != 1 || batch[0].Text != redact.Marker {
+				t.Fatal("expected a single immediate redacted chunk")
+			}
+		})
+	})
+}
+
+type promptCommitBarrier struct {
+	failingBatchRecorder
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (r *promptCommitBarrier) RecordPersistedBatch(
+	ctx context.Context,
+	events []store.SessionEvent,
+) ([]store.SessionEvent, error) {
+	close(r.entered)
+	<-r.release
+	return r.failingBatchRecorder.RecordPersistedBatch(ctx, events)
+}
+
+func TestPromptChunkCommitOrder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		cancel bool
+	}{
+		{"Should send the first chunk when its commit completes", false},
+		{"Should suppress delivery after cancellation during the commit", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			target := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+			synctest.Test(t, func(t *testing.T) {
+				original := target.recorderHandle()
+				defer target.setRecorder(original)
+				recorder := &promptCommitBarrier{entered: make(chan struct{}), release: make(chan struct{})}
+				target.setRecorder(recorder)
+				delivery, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				out := make(chan acp.AgentEvent, 1)
+				source := make(chan acp.AgentEvent, 1)
+				source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "first", Timestamp: time.Now()}
+				start := time.Now()
+				go func() {
+					defer close(out)
+					loop := &promptPumpLoopState{source: source}
+					coalescer := &promptChunkCoalescer{}
+					run := &promptPumpRun{
+						lifecycleCtx: t.Context(),
+						deliveryCtx:  delivery,
+						session:      target,
+						turnState: newPromptTurnDispatchState(
+							target,
+							"turn-first",
+							TurnSourceUser,
+							"",
+						),
+						out:   out,
+						fatal: &promptPumpFatal{},
+					}
+					event, runtimeEvent, _, _ := h.manager.nextPromptPumpEventWithPendingChunk(
+						t.Context(),
+						loop,
+						coalescer,
+					)
+					h.manager.batchPromptPumpEvent(run, loop, coalescer, event, runtimeEvent)
+					_, _, _, flush := h.manager.nextPromptPumpEventWithPendingChunk(t.Context(), loop, coalescer)
+					if flush {
+						h.manager.flushPromptPumpRun(run, loop, coalescer)
+					}
+				}()
+				<-recorder.entered
+				if len(out) != 0 || time.Since(start) != 0 {
+					t.Error("first chunk waited for a timer or arrived before commit")
+				}
+				if tc.cancel {
+					cancel()
+				}
+				<-time.After(13 * time.Millisecond)
+				commit := time.Now()
+				close(recorder.release)
+				got, ok := <-out
+				if ok == tc.cancel || ok && (got.Text != "first" || time.Since(commit) != 0) {
+					t.Fatalf(
+						"delivery after commit: got %q, received=%t, canceled=%t, wait=%s",
+						got.Text,
+						ok,
+						tc.cancel,
+						time.Since(commit),
+					)
+				}
+			})
+		})
+	}
 }

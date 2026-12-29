@@ -29,6 +29,7 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/version"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -2863,8 +2864,11 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 		command       string
 		advertised    bool
 		explicitStdio bool
-		routeProxy    bool
+		proxy         string
+		budget        bool
+		catalog       bool
 		remote        bool
+		unavailable   bool
 		wantDirect    bool
 	}{
 		{name: "Should offer a local Codex bridge the direct server", command: "codex-acp", advertised: true, wantDirect: true},
@@ -2888,8 +2892,14 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 		{name: "Should keep stdio without the HTTP capability", command: "codex-acp"},
 		{name: "Should preserve explicit stdio", command: "codex-acp", advertised: true, explicitStdio: true},
 		{name: "Should preserve stdio for an unknown adapter", command: "custom-acp", advertised: true},
-		{name: "Should keep the bearer away from an HTTP proxy", command: "codex-acp", advertised: true, routeProxy: true},
+		{name: "Should keep the bearer away from an HTTP proxy", command: "codex-acp", advertised: true, proxy: "http_proxy=http://proxy.invalid"},
+		{name: "Should respect HTTPS proxy settings", command: "codex-acp", advertised: true, proxy: "HTTPS_PROXY=http://proxy.invalid"},
+		{name: "Should respect ALL_PROXY", command: "codex-acp", advertised: true, proxy: "ALL_PROXY=socks5://proxy.invalid"},
+		{name: "Should use HTTP with an empty proxy variable", command: "codex-acp", advertised: true, proxy: "HTTP_PROXY=", wantDirect: true},
+		{name: "Should keep a budgeted list on stdio", command: "claude-agent-acp", advertised: true, budget: true},
+		{name: "Should send a fixed catalog over HTTP", command: "codex-acp", advertised: true, catalog: true, wantDirect: true},
 		{name: "Should keep the bearer local", command: "codex-acp", advertised: true, remote: true},
+		{name: "Should keep the helper when loopback is unavailable", command: "codex-acp", advertised: true, wantDirect: true, unavailable: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2899,37 +2909,170 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 				Command:  tc.command,
 				Launcher: NewLocalLauncher(nil, time.Second),
 				MCPServers: []compozyconfig.MCPServer{
-					{Name: "compozy", Command: "compozy", Args: []string{"tool", "mcp"}},
+					{
+						Name:    toolmeta.HostedServerName,
+						Command: "compozy",
+						Args: []string{
+							"tool",
+							"mcp",
+							"--session",
+							"session",
+							toolmeta.HostedBindNonceFlag,
+							"fixture",
+						},
+					},
 				},
 				ProviderConfig: &compozyconfig.ProviderConfig{},
 			}
 			if tc.explicitStdio {
 				opts.ProviderConfig.SessionMCPTransport = compozyconfig.MCPServerTransportStdio
 			}
-			if tc.routeProxy {
-				opts.Env = []string{"http_proxy=http://proxy.invalid"}
+			if tc.proxy != "" {
+				opts.Env = []string{tc.proxy}
+			}
+			if tc.budget {
+				opts.MCPServers[0].Args = append(opts.MCPServers[0].Args, toolmeta.HostedToolListThresholdFlag, "4")
+			}
+			if tc.catalog {
+				opts.MCPServers[0].Args = append(opts.MCPServers[0].Args, toolmeta.HostedCatalogFlag)
 			}
 			if tc.remote {
 				opts.Launcher = &recordingLauncher{}
 			}
 			called := false
 			opts.MCPStartup = &MCPStartupHooks{
-				StartHTTP: func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+				StartHTTP: func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
 					called = true
-					// An unavailable listener leaves the original launch usable.
-					return nil, nil
+					if tc.unavailable {
+						return nil, nil
+					}
+					return mcpbridge.StartDirect(ctx, server.Name, &testDirectMCPServer{}, nil)
 				},
 			}
 			if err := New().prepareSessionMCPServers(t.Context(), proc, opts); err != nil {
 				t.Fatal(err)
 			}
-			servers := proc.sessionMCPServers()
-			if called != tc.wantDirect || len(servers) != 1 || servers[0].Stdio == nil ||
+			t.Cleanup(func() {
+				if err := proc.closeMCPBridges(); err != nil {
+					t.Error(err)
+				}
+			})
+			servers := proc.sessionSetupRequest(opts, proc.CapsSnapshot(), acpsdk.AgentMethodSessionNew).McpServers
+			if called != tc.wantDirect || len(servers) != 1 {
+				t.Fatalf("direct attempt = %v, want %v and one server", called, tc.wantDirect)
+			}
+			if tc.wantDirect && !tc.unavailable {
+				if servers[0].Http == nil || servers[0].Stdio != nil || len(proc.mcpBridges) != 1 ||
+					servers[0].Http.Url != proc.mcpBridges[0].URL() {
+					t.Fatal("session/new did not receive the direct hosted endpoint")
+				}
+			} else if servers[0].Stdio == nil || len(proc.mcpBridges) != 0 ||
 				!slices.Equal(servers[0].Stdio.Args, opts.MCPServers[0].Args) {
-				t.Fatalf("direct attempt = %v, want %v and unchanged stdio fallback", called, tc.wantDirect)
+				t.Fatal("session/new did not preserve the stdio launch")
 			}
 		})
 	}
+
+	t.Run(
+		"Should replace only the hosted entry and keep the live endpoint when the next launch uses stdio",
+		func(t *testing.T) {
+			t.Parallel()
+			opts := StartOpts{
+				Command: "codex-acp", Launcher: NewLocalLauncher(nil, time.Second),
+				ProviderConfig: &compozyconfig.ProviderConfig{},
+				MCPServers: []compozyconfig.MCPServer{
+					{
+						Name:    "user-stdio",
+						Command: "/bin/echo",
+						Args:    []string{"data"},
+						Env:     map[string]string{"KEY": "one"},
+					},
+					{
+						Name:    toolmeta.HostedServerName,
+						Command: "compozy",
+						Args: []string{
+							"tool",
+							"mcp",
+							"--session",
+							"session",
+							toolmeta.HostedBindNonceFlag,
+							"fixture",
+							toolmeta.HostedCatalogFlag,
+						},
+					},
+					{
+						Name:    "user-http",
+						URL:     "https://example.test/mcp",
+						Headers: map[string]string{"X-Account": "two"},
+					},
+				},
+			}
+			opts.MCPStartup = &MCPStartupHooks{
+				StartHTTP: func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+					if server.Name != toolmeta.HostedServerName || !slices.Equal(server.Args, opts.MCPServers[1].Args) {
+						t.Fatal("unexpected server for the direct endpoint")
+					}
+					return mcpbridge.StartDirect(ctx, server.Name, &testDirectMCPServer{}, nil)
+				},
+			}
+			launch := func() acpsdk.McpServer {
+				t.Helper()
+				proc := &AgentProcess{}
+				proc.setCaps(Caps{SupportsHTTPMCP: true})
+				if err := New().prepareSessionMCPServers(t.Context(), proc, opts); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := proc.closeMCPBridges(); err != nil {
+						t.Error(err)
+					}
+				})
+				servers := proc.sessionSetupRequest(opts, proc.CapsSnapshot(), acpsdk.AgentMethodSessionNew).McpServers
+				if len(servers) != 3 || servers[0].Stdio == nil || servers[2].Http == nil {
+					t.Fatal("a user server changed position or transport")
+				}
+				local, remote := servers[0].Stdio, servers[2].Http
+				if local.Name != "user-stdio" || local.Command != "/bin/echo" ||
+					!slices.Equal(local.Args, opts.MCPServers[0].Args) ||
+					len(local.Env) != 1 ||
+					local.Env[0].Name != "KEY" ||
+					local.Env[0].Value != "one" ||
+					remote.Name != "user-http" ||
+					remote.Url != opts.MCPServers[2].URL ||
+					remote.Type != "http" ||
+					len(remote.Headers) != 1 ||
+					remote.Headers[0].Name != "X-Account" ||
+					remote.Headers[0].Value != "two" {
+					t.Fatal("user MCP settings changed")
+				}
+				return servers[1]
+			}
+			first, retry := launch().Http, launch().Http
+			if first == nil || retry == nil || first.Url == retry.Url || len(first.Headers) != 1 ||
+				len(retry.Headers) != 1 ||
+				first.Headers[0].Value == retry.Headers[0].Value ||
+				first.Name != toolmeta.HostedServerName {
+				t.Fatal("expected a separate hosted endpoint and token per launch")
+			}
+			opts.ProviderConfig.SessionMCPTransport = compozyconfig.MCPServerTransportStdio
+			if stdio := launch().Stdio; stdio == nil || !slices.Equal(stdio.Args, opts.MCPServers[1].Args) {
+				t.Fatal("the explicit stdio setting did not select the helper")
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, first.Url, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", first.Headers[0].Value)
+			res, err := (&http.Client{Timeout: time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := res.Body.Close(); err != nil || res.StatusCode != http.StatusNoContent ||
+				res.Header.Get("X-Test-Hosted") != "live" {
+				t.Fatalf("previous endpoint stopped after configuration changed: %d, %v", res.StatusCode, err)
+			}
+		},
+	)
 
 	t.Run("Should redact a bearer echoed in a session creation error", func(t *testing.T) {
 		t.Parallel()
@@ -3591,6 +3734,9 @@ func TestCleanupFailedStartIncludesRedactedBoundedStderr(t *testing.T) {
 			{Http: &acpsdk.McpServerHttpInline{
 				Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: "Bearer session-secret-value"}},
 			}},
+			{Http: &acpsdk.McpServerHttpInline{
+				Name: "user-http", Headers: []acpsdk.HttpHeader{{Name: "X-API-Key", Value: "remote-secret-value"}},
+			}},
 			{Stdio: &acpsdk.McpServerStdio{
 				Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "launch-secret-value"},
 			}},
@@ -3598,7 +3744,9 @@ func TestCleanupFailedStartIncludesRedactedBoundedStderr(t *testing.T) {
 		if err := process.setSessionMCPServers(servers, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := process.stderr.Write([]byte("failure: session-secret-value launch-secret-value")); err != nil {
+		if _, err := process.stderr.Write(
+			[]byte("failure: session-secret-value launch-secret-value remote-secret-value"),
+		); err != nil {
 			t.Fatal(err)
 		}
 		cause := fmt.Errorf("adapter echoed session-secret-value and launch-secret-value: %w", context.Canceled)
@@ -3610,8 +3758,8 @@ func TestCleanupFailedStartIncludesRedactedBoundedStderr(t *testing.T) {
 		if err := process.closeMCPBridges(); err != nil {
 			t.Fatal(err)
 		}
-		if got := process.Stderr(); got != "failure: [REDACTED] [REDACTED]" {
-			t.Fatal("stderr did not preserve the diagnostic and remove both credentials")
+		if got := process.Stderr(); got != "failure: [REDACTED] [REDACTED] [REDACTED]" {
+			t.Fatal("stderr did not preserve the diagnostic and remove all credentials")
 		}
 	})
 
@@ -4863,3 +5011,12 @@ func TestStartRuntimeIdentity(t *testing.T) {
 		}
 	})
 }
+
+type testDirectMCPServer struct{}
+
+func (*testDirectMCPServer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("X-Test-Hosted", "live")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (*testDirectMCPServer) Close() error { return nil }

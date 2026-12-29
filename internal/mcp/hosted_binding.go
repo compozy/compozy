@@ -83,6 +83,7 @@ func (s *HostedService) Bind(
 	if !delivered {
 		return HostedBindResponse{}, ErrHostedBindNotFound
 	}
+	projection = cloneHostedProjectionResponse(s.listedProjectionForBind(record, projection))
 	return HostedBindResponse{
 		Catalog: projection.Catalog,
 		BindID:  record.bindID,
@@ -186,7 +187,8 @@ func (s *HostedService) Projection(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	return s.projection(ctx, record)
+	response, err := s.projectionReadOnly(ctx, record)
+	return cloneHostedProjectionResponse(s.listedProjectionForBind(record, response)), err
 }
 
 // ProjectionReadOnly returns the shared immutable projection snapshot without cloning it.
@@ -200,7 +202,40 @@ func (s *HostedService) ProjectionReadOnly(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	return s.projectionReadOnly(ctx, record)
+	response, err := s.projectionReadOnly(ctx, record)
+	return s.listedProjectionForBind(record, response), err
+}
+
+// RefreshProjectionReadOnly evaluates this bind without the stream refresh interval.
+func (s *HostedService) RefreshProjectionReadOnly(
+	ctx context.Context, bindID string, peer PeerInfo, installed string,
+) (HostedProjectionResponse, error) {
+	record, err := s.recordForBind(ctx, bindID, peer)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	registry := s.currentRegistry()
+	if registry == nil {
+		return HostedProjectionResponse{}, ErrHostedRegistryRequired
+	}
+	if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
+		ctx, _ = runtime.HostedProjectionContext(runtime.FreshReadContext(ctx))
+	}
+	response, err := catalogProjectionWithRedactionCheck(ctx, registry, record, buildHostedProjection)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	response = s.listedProjectionForBind(record, response)
+	s.mu.Lock()
+	owned := s.ownsBindRecord(record)
+	s.mu.Unlock()
+	if !owned {
+		return HostedProjectionResponse{}, ErrHostedBindNotFound
+	}
+	if installed != "" && response.Digest == installed {
+		return HostedProjectionResponse{Digest: installed}, nil
+	}
+	return response, nil
 }
 
 // Call routes a hosted MCP tool call through the registry dispatch pipeline inside an mcp.hosted.call span.

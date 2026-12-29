@@ -9,7 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-func readChangedTranscriptEntry(
+func (read transcriptRead) readChangedTranscriptEntry(
 	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptChangesRow, base *transcript.PatchBase,
 ) (transcript.Entry, error) {
 	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
@@ -18,7 +18,7 @@ func readChangedTranscriptEntry(
 		base.PartCount > 0 &&
 		int64(base.PartCount) <= stored.parts &&
 		!row.MarkerJson.Valid {
-		entry, err := stored.readPartChanges(ctx, queries, base)
+		entry, err := stored.readPartChanges(ctx, queries, base, read.details)
 		if err != nil {
 			return transcript.Entry{}, fmt.Errorf("store: read changed parts of %q: %w", stored.key, err)
 		}
@@ -29,7 +29,7 @@ func readChangedTranscriptEntry(
 			return entry, nil
 		}
 	}
-	return materializedTranscriptEntry(
+	return read.entry(
 		ctx,
 		queries,
 		stored,
@@ -41,7 +41,7 @@ func readChangedTranscriptEntry(
 }
 
 func (m projectedMessage) readPartChanges(
-	ctx context.Context, queries *sqlcgen.Queries, base *transcript.PatchBase,
+	ctx context.Context, queries *sqlcgen.Queries, base *transcript.PatchBase, details transcript.DetailMode,
 ) (transcript.Entry, error) {
 	changes, err := queries.ListChangedTranscriptEntryParts(ctx, sqlcgen.ListChangedTranscriptEntryPartsParams{
 		EntryKey: m.key, AfterSequence: base.Sequence, TextField: partTextField,
@@ -65,6 +65,10 @@ func (m projectedMessage) readPartChanges(
 		rows[i] = sqlcgen.ListTranscriptEntryPartsRow(change)
 		rows[i].PartIndex = int64(len(indexes) - 1)
 	}
+	cards, err := prepareToolReferences(rows, details)
+	if err != nil {
+		return transcript.Entry{}, err
+	}
 	if err := hydrateEntryParts(ctx, queries, rows); err != nil {
 		return transcript.Entry{}, err
 	}
@@ -84,6 +88,7 @@ func (m projectedMessage) readPartChanges(
 	if err != nil {
 		return transcript.Entry{}, fmt.Errorf("%w: decode changed parts: %v", transcript.ErrProjectionCorrupt, err)
 	}
+	cards.apply(message.Parts)
 	for i := range message.Parts {
 		part := &message.Parts[i]
 		if (part.Type == "text" || part.Type == "reasoning") && part.Text == "" {

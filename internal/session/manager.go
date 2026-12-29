@@ -134,6 +134,7 @@ func NewManager(opts ...Option) (*Manager, error) {
 		return nil, err
 	}
 
+	manager.startCatalogReads(manager.lifecycleCtx)
 	return manager, nil
 }
 
@@ -353,22 +354,6 @@ func (m *Manager) activeSessions() []*Session {
 		sessions = append(sessions, session)
 	}
 	return sessions
-}
-
-// ProcessActivity reports sampling demand without hydrating session read models.
-func (m *Manager) ProcessActivity() (live bool, toolBusy bool) {
-	for _, target := range m.activeSessions() {
-		target.mu.RLock()
-		active := target.State != StateStopped
-		busy := active && target.Liveness != nil && target.Liveness.Activity != nil &&
-			target.Liveness.Activity.CurrentTool != ""
-		target.mu.RUnlock()
-		live = live || active
-		if busy {
-			return true, true
-		}
-	}
-	return live, false
 }
 
 func (m *Manager) lookup(id string) (*Session, error) {

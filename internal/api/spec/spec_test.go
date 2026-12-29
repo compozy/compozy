@@ -776,6 +776,18 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				t.Helper()
 
 				listSessions := operationFor(t, doc, "/api/sessions", "GET")
+				for _, path := range []string{"/api/sessions/rows", "/api/workspaces/{workspace_id}/sessions/rows"} {
+					rows := operationFor(t, doc, path, http.MethodGet)
+					assertRequired(t, jsonResponseSchema(t, rows, 200), "sessions", "missing")
+					assertParameter(t, rows, "session_id", openapi3.ParameterInQuery, true)
+					ids := parameterSchema(t, rows, "session_id", openapi3.ParameterInQuery)
+					if ids.MinItems != 1 || ids.MaxItems == nil || *ids.MaxItems != 100 {
+						t.Fatalf("%s session_id limits = %#v", path, ids)
+					}
+					for _, field := range []string{"profile", "all_profiles", "include_health", "include_capabilities"} {
+						assertParameter(t, rows, field, openapi3.ParameterInQuery, false)
+					}
+				}
 				listSessionsSchema := jsonResponseSchema(t, listSessions, 200)
 				assertRequired(t, listSessionsSchema, "sessions", "page")
 				assertRequired(t, propertySchema(t, listSessionsSchema, "page"), "has_more", "limit")
@@ -1098,6 +1110,37 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					contract.SessionToolImagesInline,
 					contract.SessionToolImagesReference,
 				)
+				for _, root := range []string{"/api/workspaces/{workspace_id}/sessions/{session_id}", "/api/sessions/{session_id}"} {
+					for _, suffix := range []string{"/transcript", "/stream"} {
+						mode := parameterSchema(
+							t,
+							operationFor(t, doc, root+suffix, "GET"),
+							"tool_details",
+							openapi3.ParameterInQuery,
+						)
+						assertEnumValues(
+							t,
+							mode,
+							contract.SessionToolDetailsInline,
+							contract.SessionToolDetailsReference,
+						)
+					}
+					inherited := operationFor(t, doc, root+"/transcript/inherited", "GET")
+					assertEnumValues(
+						t,
+						parameterSchema(t, inherited, "tool_details", openapi3.ParameterInQuery),
+						contract.SessionToolDetailsInline,
+					)
+					tool := operationFor(t, doc, root+"/transcript/tools/{tool_call_id}", "GET")
+					assertParameter(t, tool, "tool_call_id", openapi3.ParameterInPath, true)
+					assertParameter(t, tool, "entry_id", openapi3.ParameterInQuery, true)
+					assertParameter(t, tool, "tool_images", openapi3.ParameterInQuery, false)
+					assertResponseStatus(t, tool, 400)
+					assertResponseStatus(t, tool, 404)
+					detail := jsonResponseSchema(t, tool, 200)
+					assertRequired(t, detail, "entry_id", "epoch", "generation", "updated_sequence", "part")
+					propertySchema(t, propertySchema(t, detail, "part"), "details")
+				}
 				imageOperation := operationFor(
 					t,
 					doc,
@@ -3054,7 +3097,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// Insert the resume cursor first. It shifts the historical index of limit.
 		addOptionalStreamUpgrades(t, baseline, current)
 		addTranscriptPartPatches(t, baseline, current)
-		addTranscriptToolImages(t, baseline, current)
+		addTranscriptToolMode(t, baseline, current, "tool_images")
+		addTranscriptToolMode(t, baseline, current, "tool_details")
 		addOptionalQueryFlag(t, baseline, current,
 			"/api/workspaces/{workspace_id}/worktrees/{worktree_id}", "delete", "force", "confirm_submodules")
 		addBrowserAnnotationFields(t, baseline, newComponents)
@@ -3259,6 +3303,7 @@ func addUnifiedToolCallFields(t *testing.T, baseline, components map[string]any)
 		t.Fatal("UIMessagePart.toolPresentation must reference ToolPresentationPart")
 	}
 	fields := []string{
+		"details",
 		"canonicalToolId",
 		"mcpServer",
 		"mcpTool",

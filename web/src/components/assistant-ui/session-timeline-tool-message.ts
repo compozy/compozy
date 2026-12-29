@@ -17,7 +17,7 @@ export function toolMessageFromPart(part: SessionTimelineToolPart): UIMessage {
     toolName: part.toolName,
     toolTitle: part.toolTitle,
     toolInput: part.args,
-    toolResult: resolveToolResult(part.result),
+    toolResult: resolveToolResult(part.result, part.details),
     toolError: part.isError,
     isStreaming: part.status === "running",
     timestamp: part.timestamp ? Date.parse(part.timestamp) : Date.now(),

@@ -16,6 +16,7 @@ type GetSessionInheritedTranscriptParams struct {
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
 	ToolImages     *string `url:"tool_images"`
+	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -34,6 +35,9 @@ func (c *Client) GetSessionInheritedTranscript(ctx context.Context, params GetSe
 	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -298,6 +302,7 @@ type GetSessionTranscriptParams struct {
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
 	ToolImages     *string `url:"tool_images"`
+	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -316,6 +321,9 @@ func (c *Client) GetSessionTranscript(ctx context.Context, params GetSessionTran
 	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -427,24 +435,4 @@ func (c *Client) GetSessionUsageTurns(ctx context.Context, params GetSessionUsag
 type GetSettingsAttentionParams struct {
 	Scope   *string `url:"scope"`
 	Profile *string `url:"profile"`
-}
-
-// GetSettingsAttention Read the operator attention settings section
-func (c *Client) GetSettingsAttention(ctx context.Context, params GetSettingsAttentionParams) (*SettingsAttentionResponse, error) {
-	path := "/api/settings/attention"
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsAttentionResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

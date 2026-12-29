@@ -100,7 +100,7 @@ func BenchmarkRuntimeCatalogProjection(b *testing.B) {
 		row.ID = fmt.Sprintf("session-%d", i)
 		row.Name = fmt.Sprintf("Session %d", i)
 		row.State = "active"
-		row.Lineage = &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}}
+		row.Lineage = runtimeBenchToolLineage(b, tools)
 		row.Attention = &store.SessionAttention{LastSettledRevision: int64(i % 2)}
 		// The benchmark runs on both sides of the catalog projection rename.
 		active[row.ID] = activeCatalogMatch(row, nil)
@@ -143,10 +143,15 @@ func BenchmarkRuntimePromptEventReads(b *testing.B) {
 		tools[i] = fmt.Sprintf("compozy__tool_%02d", i)
 	}
 	target := &Session{
-		ID: "session-prompt-reads", AgentName: "coder", Provider: "codex", State: StateActive,
-		ACPSessionID: "acp-prompt-reads", AdvertisedCommands: commands,
-		Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}},
-		ACPCaps: caps, process: NewAgentProcess(AgentProcessOptions{Caps: caps}),
+		ID:                 "session-prompt-reads",
+		AgentName:          "coder",
+		Provider:           "codex",
+		State:              StateActive,
+		ACPSessionID:       "acp-prompt-reads",
+		AdvertisedCommands: commands,
+		Lineage:            runtimeBenchToolLineage(b, tools),
+		ACPCaps:            caps,
+		process:            NewAgentProcess(AgentProcessOptions{Caps: caps}),
 	}
 	manager := &Manager{}
 	b.Run("Info", func(b *testing.B) {
@@ -281,4 +286,19 @@ func BenchmarkRuntimeSessionMetaWrite(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// Decode the permission fixture before the benchmark starts. The stored
+// shape is common to the two revisions that run this file.
+func runtimeBenchToolLineage(b *testing.B, tools []string) *store.SessionLineage {
+	b.Helper()
+	raw, err := store.EncodeSessionPermissionPolicy(store.SessionPermissionPolicy{Tools: tools})
+	if err != nil {
+		b.Fatal(err)
+	}
+	value, err := store.DecodeCatalogSessionLineage("", "", store.SessionLineage{}, raw)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return value
 }

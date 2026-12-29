@@ -223,7 +223,7 @@ func (m *Manager) createSessionLineage(
 	}
 	lineage, err := m.normalizeCreateOptsLineage(ctx, sessionID, sessionType, workspaceID, opts)
 	if err == nil {
-		policy := &lineage.PermissionPolicy
+		policy := lineage.PermissionPolicy.Thaw()
 		if policy.MCPServersMode == "" {
 			policy.MCPServersMode = store.PermissionInherit
 			if sessionType == SessionTypeSpawned || sessionType == SessionTypeCoordinator ||
@@ -237,6 +237,7 @@ func (m *Manager) createSessionLineage(
 				policy.ToolsMode = store.PermissionList
 			}
 		}
+		lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	}
 	return sessionID, lineage, err
 }

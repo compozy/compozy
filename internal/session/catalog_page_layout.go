@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -114,7 +115,7 @@ func (m *Manager) readCatalogPageRows(
 		activeIDs = append(activeIDs, query.InstanceMainIDs...)
 	}
 	durableQuery.ExcludeIDs = activeIDs
-	durable, err := pager.PageSessions(ctx, durableQuery)
+	durable, err := m.readCatalogCandidates(ctx, pager, durableQuery, query.RowIDs)
 	if err != nil {
 		return store.SessionCatalogPage{}, nil, nil, fmt.Errorf("session: page durable catalog: %w", err)
 	}
@@ -130,9 +131,28 @@ func (m *Manager) readCatalogPageRows(
 		return store.SessionCatalogPage{}, nil, nil, err
 	}
 	activeMatches = slices.DeleteFunc(activeMatches, func(info store.SessionInfo) bool {
-		return !belongs(info.ID) || query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, info.ID)
+		return len(query.RowIDs) > 0 && !slices.Contains(query.RowIDs, info.ID) ||
+			!belongs(info.ID) || query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, info.ID)
 	})
 	return durable, activeByID, activeMatches, nil
+}
+
+// Exact reads use the same scoped lookup as missing parents. Keep live relatives for child counts.
+func (m *Manager) readCatalogCandidates(
+	ctx context.Context, pager store.SessionCatalogPager, query store.SessionCatalogPageQuery, ids []string,
+) (store.SessionCatalogPage, error) {
+	if len(ids) == 0 {
+		return pager.PageSessions(ctx, query)
+	}
+	reader, ok := m.catalogReadSource().(store.SessionCatalogAncestorReader)
+	if !ok {
+		return store.SessionCatalogPage{}, errors.New("session: catalog ancestor reader is required")
+	}
+	rows, err := reader.SessionCatalogAncestors(ctx, query, ids)
+	if err != nil {
+		return store.SessionCatalogPage{}, err
+	}
+	return store.SessionCatalogPage{Sessions: rows}, nil
 }
 
 func catalogFolderMembership(folder string, members map[string]struct{}) func(string) bool {

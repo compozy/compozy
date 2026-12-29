@@ -68,6 +68,7 @@ type Registry struct {
 
 	skillFilesMu sync.Mutex
 	skillFiles   map[string]*parsedSkillFile
+	skippedLinks sync.Map // skippedLinkKey to struct{} for the lifetime of this registry
 
 	globalVersion    atomic.Int64
 	configGeneration atomic.Int64

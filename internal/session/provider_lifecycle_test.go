@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -1207,6 +1208,82 @@ func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
 // The budget follows the effective provider command and applies only to the daemon-issued proxy.
 func TestHostedMCPToolListProviderGate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should renew only the hosted launch in a mixed list", func(t *testing.T) {
+		t.Parallel()
+		launcher := newRecordingReplayLauncher()
+		m := &Manager{hostedMCP: launcher}
+		spec := &sessionStartSpec{sessionID: "session"}
+		runtime := &sessionStartRuntime{agent: compozyconfig.ResolvedAgent{Name: "coder", SessionMCP: true}}
+		first, err := launcher.Launch(t.Context(), spec.hostedLaunchRequest("coder"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts := acp.StartOpts{
+			Command:      "codex-acp",
+			ProviderName: "codex",
+			MCPServers: []compozyconfig.MCPServer{
+				{Name: "user-stdio", Command: "local", Args: []string{"fixture"}},
+				first,
+				{Name: "user-http", URL: "https://example.test/mcp", Headers: map[string]string{"X-Account": "two"}},
+			},
+			MCPStartup: &acp.MCPStartupHooks{
+				StartHTTP: func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error) { return nil, nil },
+			},
+		}
+		opts.MCPServers = m.hostedMCPBudgetedServers(runtime.agent.Harness, opts)
+		hooks := m.hostedMCPRetryHooks(spec, runtime, nil, opts)
+		if hooks.Renew == nil {
+			t.Fatal("missing retry hook")
+		}
+		renewed, err := hooks.Renew(t.Context())
+		if err != nil || len(renewed) != 3 || renewed[0].Command != "local" || !slices.Equal(renewed[0].Args, opts.MCPServers[0].Args) ||
+			renewed[2].URL != opts.MCPServers[2].URL || !maps.Equal(renewed[2].Headers, opts.MCPServers[2].Headers) ||
+			renewed[1].Name != toolmeta.HostedServerName ||
+			len(renewed[1].Args) != 7 ||
+			renewed[1].Args[6] != toolmeta.HostedCatalogFlag ||
+			renewed[1].Args[5] == first.Args[5] ||
+			opts.MCPServers[1].Args[5] != first.Args[5] {
+			t.Fatalf("mixed retry lost a server, reused a nonce, or changed the original launch: %v", err)
+		}
+	})
+	t.Run("Should remember one readiness failure per command until the manager restarts", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		launcher := &directHostedTestLauncher{newRecordingReplayLauncher()}
+		manager := &Manager{hostedMCP: launcher, logger: slog.New(slog.NewTextHandler(&logs, nil))}
+		servers := []compozyconfig.MCPServer{
+			{Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "fixture"}},
+		}
+		attempt := func(m *Manager, provider string, cause error, wantDirect bool) {
+			t.Helper()
+			launcher.bindErr = cause
+			active := &Session{ID: "session"}
+			opts := m.prepareHostedMCPStartup(active, &sessionStartRuntime{mcpServers: servers}, acp.StartOpts{
+				Command:      map[string]string{"codex": "codex-acp", "claude": "claude-agent-acp"}[provider],
+				ProviderName: provider, MCPServers: servers,
+			})
+			bridge, err := opts.MCPStartup.StartHTTP(t.Context(), servers[0])
+			if err != nil || (bridge != nil) != wantDirect {
+				t.Fatalf("%s direct = %t, want %t: %v", provider, bridge != nil, wantDirect, err)
+			}
+			_, _, err = opts.FinalizeStartup(t.Context())
+			if !errors.Is(err, cause) ||
+				cause == nil && active.hostedMCPRequiresReload != (wantDirect || provider == "codex") {
+				t.Fatalf("readiness = %v, reload = %t", err, active.hostedMCPRequiresReload)
+			}
+		}
+		attempt(manager, "codex", context.Canceled, true)
+		attempt(manager, "codex", &HostedMCPReadinessError{Cause: errors.New("tool readiness failed")}, true)
+		attempt(manager, "codex", nil, false)
+		attempt(manager, "claude", nil, true)
+		attempt(&Manager{hostedMCP: launcher}, "codex", nil, true)
+		if strings.Count(logs.String(), "hosted_mcp.transport_fallback") != 1 ||
+			!strings.Contains(logs.String(), "provider=codex") ||
+			!strings.Contains(logs.String(), "reason=readiness_failed") ||
+			strings.Contains(logs.String(), "codex-acp") {
+			t.Fatal("expected one redacted fallback event for Codex")
+		}
+	})
 	t.Run("Should bridge Claude hosted tools on Windows unless a transport was selected", func(t *testing.T) {
 		t.Parallel()
 		const stdio = compozyconfig.MCPServerTransportStdio
@@ -2260,4 +2337,14 @@ func (r *reloadEventFailingRecorder) AppendEventIfAbsent(
 		return store.SessionEvent{}, false, errors.New("reload event store unavailable")
 	}
 	return r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
+}
+
+type directHostedTestLauncher struct{ *recordingHostedMCPLauncher }
+
+func (*directHostedTestLauncher) StartHostedMCPHTTP(
+	context.Context,
+	string,
+	compozyconfig.MCPServer,
+) (*mcpbridge.Bridge, error) {
+	return &mcpbridge.Bridge{}, nil
 }

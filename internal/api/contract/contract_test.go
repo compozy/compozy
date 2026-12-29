@@ -740,16 +740,16 @@ func TestSessionPayloadJSONShape(t *testing.T) {
 			lineage := &store.SessionLineage{
 				RootSessionID:       "root",
 				EffectiveMCPServers: effective,
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					MCPServersMode: store.PermissionInherit,
 					MCPServers:     []string{"stale-snapshot"},
-				},
+				}),
 			}
 			payload := contract.SessionLineagePayloadWithSpawnDefault(lineage, 0)
 			if !slices.Equal(payload.PermissionPolicy.MCPServers, effective) {
 				t.Fatalf("public authority=%+v", payload.PermissionPolicy)
 			}
-			if !slices.Equal(lineage.PermissionPolicy.MCPServers, []string{"stale-snapshot"}) {
+			if !slices.Equal(lineage.PermissionPolicy.Thaw().MCPServers, []string{"stale-snapshot"}) {
 				t.Fatal("public mapper mutated stored intent")
 			}
 		}
@@ -785,11 +785,11 @@ func TestSessionPayloadJSONShape(t *testing.T) {
 				SpawnDepth:    0,
 				TTLExpiresAt:  &ttl,
 				SpawnBudget:   store.SessionSpawnBudget{TTLSeconds: 3600},
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					Tools:                  []string{"read"},
 					MaterializedTools:      true,
 					MaterializedMCPServers: true,
-				},
+				}),
 			},
 
 			CreatedAt:    now,

@@ -17,13 +17,15 @@ func WithMutationGeneration(generation *MutationGeneration) ServiceOption {
 
 // MutationGeneration coordinates durable token mutations across Service instances.
 type MutationGeneration struct {
-	notifyGrantRejection func(GrantRejection)
-	revision             atomic.Uint64
-	mu                   sync.Mutex
-	targets              map[string]*targetMutationGeneration
+	beforeReplacement, afterReplacement func(Target)
+	notifyGrantRejection                func(GrantRejection)
+	revision                            atomic.Uint64
+	mu                                  sync.Mutex
+	targets                             map[string]*targetMutationGeneration
 }
 
 type targetMutationGeneration struct {
+	grant    uint64
 	mu       sync.Mutex
 	value    uint64
 	revision uint64
@@ -156,22 +158,6 @@ func (g *MutationGeneration) recordRefreshFailure(target Target, expected uint64
 	return nil
 }
 
-// forgetRefreshFailure drops the record after logout or removal; beginning a login keeps it.
-func (g *MutationGeneration) forgetRefreshFailure(target Target) error {
-	generation, err := g.forTarget(target)
-	if err != nil {
-		return err
-	}
-	generation.mu.Lock()
-	defer generation.mu.Unlock()
-	if generation.refreshFailure != nil {
-		generation.refreshFailure = nil
-		generation.revision++
-		g.revision.Add(1)
-	}
-	return nil
-}
-
 func (g *MutationGeneration) lastRefreshFailure(target Target) (*RefreshFailure, error) {
 	generation, err := g.forTarget(target)
 	if err != nil {
@@ -223,8 +209,14 @@ func (g *MutationGeneration) commitIfCurrent(
 	if generation.value != expected {
 		return false, nil
 	}
+	if failure != nil {
+		g.beforeGrantChange(target)
+	}
 	if err := commit(); err != nil {
 		return false, err
+	}
+	if failure != nil {
+		g.grantChanged(target, generation)
 	}
 	if replacesAccess {
 		// Replacing access material settles the renewal: success clears the failure, rejection records it.
@@ -253,6 +245,7 @@ func (g *MutationGeneration) CommitAndAdvanceIfCurrent(
 	if generation.value != expected {
 		return false, nil
 	}
+	g.beforeGrantChange(target)
 	if err := commit(); err != nil {
 		return false, err
 	}
@@ -262,6 +255,7 @@ func (g *MutationGeneration) CommitAndAdvanceIfCurrent(
 	generation.revision++
 	generation.credentialRevision++
 	g.revision.Add(1)
+	g.grantChanged(target, generation)
 	return true, nil
 }
 

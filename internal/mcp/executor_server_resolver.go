@@ -13,6 +13,9 @@ import (
 
 // ResolvedServer binds one MCP config to its OAuth credential owner.
 type ResolvedServer struct {
+	catalogBinding          catalogBinding
+	credentialEpoch         mcpauth.CredentialEpoch
+	remoteAuth              *remoteAuthorization
 	requestHeaders          http.Header
 	listingSpec             *mcpStdioSpec
 	listingBinding          string

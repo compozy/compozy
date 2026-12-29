@@ -140,3 +140,10 @@ QA impact 2026-12-25: step 31 is new and is not walked.
 3. Select **Working**. Verify that the older session appears even when the first 50 matches were idle.
 4. Repeat with `compozy session search --all --badge running <word>` and `compozy__session_search_all`.
 5. Link an older computer. Verify that its results still filter locally and that no unknown parameter error appears.
+
+## Search page replacement
+
+1. Index 200 messages with unique terms and file names in one session.
+2. Compare the message matches, target rows and use counts in the palette and CLI.
+3. Rewind past the last use of a file. Check that its result disappears.
+4. Rebuild the index. Repeat the search and compare the remaining messages and use counts.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -74,9 +75,14 @@ func (e *CallExecutor) openToolListingClient(
 	if !supportsToolListChanges(session) {
 		return &managedMCPClient{session: session}, nil
 	}
+	unlock, current := resolved.credentialEpoch.LockCurrent()
+	if !current {
+		return nil, errors.Join(mcpauth.ErrTokenMutationStale, session.Close())
+	}
 	kept, retired := catalog.store(key, mcpCatalogHTTPEntry{
 		session: session, stream: stream, usedAt: time.Now(),
 	})
+	unlock()
 	retireErr := closeMCPClient(retired)
 	if kept.session == nil {
 		return nil, errors.Join(mcpsdk.ErrConnectionClosed, retireErr)

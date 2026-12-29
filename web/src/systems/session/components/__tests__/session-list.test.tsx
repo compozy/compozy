@@ -803,6 +803,32 @@ describe("SessionList selection", () => {
     );
   });
 
+  it("Should refresh the tool and time without losing the selected row or its position", async () => {
+    const user = userEvent.setup();
+    const { update } = renderList();
+    const row = screen.getByTestId("session-sidebar-session-running");
+    await user.click(screen.getByRole("checkbox", { name: "Select Running work" }));
+    const before = screen.getAllByTestId(/^session-sidebar-session-/);
+    const at = "2026-12-29T16:18:29Z";
+    const activity = {
+      current_tool: "Inspect files",
+      last_activity_at: at,
+      elapsed_ms: 300,
+      elapsed_seconds: 0,
+      idle_seconds: 0,
+      iteration_current: 1,
+      iteration_max: 5,
+    };
+    update(
+      sessions.map(session => (session.id === "running" ? { ...session, activity } : session))
+    );
+    expect(screen.getAllByTestId(/^session-sidebar-session-/)).toEqual(before);
+    expect(screen.getByTestId("session-sidebar-session-running")).toBe(row);
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    expect(row).toHaveAccessibleName(/Inspect files/);
+    expect(row).toHaveAttribute("title", `Running work\n${formatAbsoluteTime(at)}`);
+  });
+
   it("Should offer all five sort choices and send the selected stable order", async () => {
     const user = userEvent.setup();
     const setSort = vi.fn();

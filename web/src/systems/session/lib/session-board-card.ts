@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/session_list";
 /**
  * Pure view model for one board card (`_uiux.md` S5, US-013/US-014). The card
  * shows at most one status: the needs-you reason first, else the shared PR
- * pill (`pullRequestPill`, the same mapping behind the topbar chip). Color
+ * pill, then the current tool if the session has no PR status. Color
  * marks only a decision or readiness.
  */
 import type { PillTone, StateGlyphState } from "@compozy/ui";
@@ -15,6 +15,7 @@ import { ENDED_EARLY_ATTENTION, TURN_FAILED_ATTENTION } from "./session-attentio
 import { sessionBadgeSignal } from "./session-badge";
 import { type SessionOriginKind, sessionOriginView } from "./session-origin";
 import { getBackFromLaterReason } from "./session-attention-reason";
+import { sessionRowTool } from "./session-running";
 import { pendingPermissionCount } from "./session-pending-interactions";
 
 export interface SessionBoardCardStatus {
@@ -102,7 +103,8 @@ export function sessionBoardCardStatus(
 ): SessionBoardCardStatus | null {
   if (column === "needs_you")
     return needsYouReason(session, locale) ?? pullRequestStatus(session, locale);
-  return pullRequestStatus(session, locale);
+  const tool = column === "working" && sessionRowTool(session);
+  return pullRequestStatus(session, locale) ?? (tool ? { label: tool, tone: "neutral" } : null);
 }
 
 export function sessionBoardCardMeta(

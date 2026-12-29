@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
@@ -102,7 +103,9 @@ func (n *daemonNativeTools) toolInfo(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return structuredResult(map[string]any{"tool": view}, view.Descriptor.ID.String())
+	return structuredResult(map[string]any{
+		"tool": view, "listed_schema": mcp.ListedSchema(view.Descriptor, n.deps.SchemaMaxBytes),
+	}, view.Descriptor.ID.String())
 }
 
 func (n *daemonNativeTools) skillList(

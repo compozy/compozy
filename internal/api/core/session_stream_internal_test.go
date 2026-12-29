@@ -22,10 +22,13 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	commandpkg "github.com/compozy/compozy/internal/command"
+	"github.com/compozy/compozy/internal/diagnostics"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/transcript/historycache"
 	"github.com/gin-gonic/gin"
 )
 
@@ -581,7 +584,7 @@ func TestTranscriptPushTreatsRawSequenceAsWakeOnly(t *testing.T) {
 				) (transcript.Page, error) {
 					pageCalls++
 					close(streamDone)
-					return transcript.Page{
+					return transcript.Page{Epoch: 4,
 						Entries:     []transcript.Entry{{StartSequence: 1, Sequence: 1}},
 						Generation:  5,
 						MaxSequence: 1,
@@ -655,7 +658,7 @@ func TestTranscriptPushDrainsPersistedEventsBeforeStopping(t *testing.T) {
 					changeCalls++
 					switch query.AfterSequence {
 					case 6:
-						return transcript.ChangePage{
+						return transcript.ChangePage{Epoch: 3,
 							Entries: []transcript.Entry{{
 								StartSequence: 7,
 								Sequence:      7,
@@ -667,7 +670,7 @@ func TestTranscriptPushDrainsPersistedEventsBeforeStopping(t *testing.T) {
 							Generation: 4, MaxSequence: 7, NextAfter: 7,
 						}, nil
 					case 7:
-						return transcript.ChangePage{
+						return transcript.ChangePage{Epoch: 3,
 							Entries: []transcript.Entry{{
 								StartSequence: 8,
 								Sequence:      8,
@@ -679,7 +682,7 @@ func TestTranscriptPushDrainsPersistedEventsBeforeStopping(t *testing.T) {
 							Generation: 4, MaxSequence: 8, NextAfter: 8,
 						}, nil
 					case 8:
-						return transcript.ChangePage{
+						return transcript.ChangePage{Epoch: 3,
 							Generation: 4, MaxSequence: 9, NextAfter: 9,
 						}, nil
 					default:
@@ -744,7 +747,7 @@ func TestTranscriptPushCoalescesWakeWatermarks(t *testing.T) {
 					t.Fatalf("change query = %#v, want bounded replay after 1", query)
 				}
 				close(streamDone)
-				return transcript.ChangePage{
+				return transcript.ChangePage{Epoch: 3,
 					Generation: 4, MaxSequence: 101, NextAfter: 101,
 					Entries: []transcript.Entry{{StartSequence: 2, Sequence: 101,
 						Message: transcript.UIMessage{ID: "burst", Role: transcript.UIRoleAssistant}}},
@@ -781,10 +784,10 @@ func TestTranscriptPushUsesLastDeliveredRevision(t *testing.T) {
 	t.Parallel()
 	t.Run("Should retain the previous revision after a failed flush", func(t *testing.T) {
 		t.Parallel()
-		before := transcript.PatchBase{Generation: 4, StartSequence: 1, Sequence: 2, PartCount: 1}
+		before := transcript.PatchBase{Epoch: 3, Generation: 4, StartSequence: 1, Sequence: 2, PartCount: 1}
 		patches := &transcriptRevisions{base: new(before)}
 		info := streamTestSessionInfo("sess-flush-error")
-		page := transcript.ChangePage{Generation: 4, MaxSequence: 3, Entries: []transcript.Entry{{
+		page := transcript.ChangePage{Epoch: 3, Generation: 4, MaxSequence: 3, Entries: []transcript.Entry{{
 			StartSequence: 1, Sequence: 3,
 			Message: transcript.UIMessage{Role: transcript.UIRoleAssistant, ID: "turn",
 				Parts: []transcript.UIMessagePart{{Type: "text", Text: "update"}}},
@@ -830,7 +833,7 @@ func TestTranscriptPushUsesLastDeliveredRevision(t *testing.T) {
 					events: func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error) { return nil, nil },
 					status: func(context.Context, string) (*session.Info, error) { return info, nil },
 					transcriptPage: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
-						return transcript.Page{
+						return transcript.Page{Epoch: 3,
 							Generation:  4,
 							MaxSequence: 1,
 							Entries:     []transcript.Entry{entry(1)},
@@ -844,7 +847,7 @@ func TestTranscriptPushUsesLastDeliveredRevision(t *testing.T) {
 								t.Fatalf("unexpected patch query: %+v", query.PatchBase)
 							}
 						} else {
-							want := transcript.PatchBase{
+							want := transcript.PatchBase{Epoch: 3,
 								StartSequence: 1,
 								Sequence:      seq - 1,
 								Generation:    4,
@@ -869,7 +872,7 @@ func TestTranscriptPushUsesLastDeliveredRevision(t *testing.T) {
 						default:
 							t.Fatalf("unexpected frame %d", seq)
 						}
-						return transcript.ChangePage{
+						return transcript.ChangePage{Epoch: 3,
 							Generation:  4,
 							MaxSequence: seq,
 							NextAfter:   seq,
@@ -932,6 +935,7 @@ func TestTranscriptPushPausesInProportionToTheLastDelta(t *testing.T) {
 		{"Should keep the short pause after a small delta", 64, 0, acp.EventTypeAgentMessage, 1, 50 * time.Millisecond},
 		{"Should pause longer after a large delta", large, 0, acp.EventTypeAgentMessage, 150 * time.Millisecond, 300 * time.Millisecond},
 		{"Should pause longer after a slow delta", 64, 40 * time.Millisecond, acp.EventTypeAgentMessage, 100 * time.Millisecond, 300 * time.Millisecond},
+		{"Should rest for four frame times after a 50 ms write", 64, 50 * time.Millisecond, acp.EventTypeAgentMessage, 200 * time.Millisecond, 200 * time.Millisecond},
 		{"Should bound the pause after a blocked delta", 64, 5 * time.Second, acp.EventTypeAgentMessage, 100 * time.Millisecond, 300 * time.Millisecond},
 		{"Should not hold the end of a turn", large, 0, acp.EventTypeDone, 0, 0},
 		{"Should not hold a failed turn", large, 0, acp.EventTypeError, 0, 0},
@@ -948,7 +952,7 @@ func TestTranscriptPushPausesInProportionToTheLastDelta(t *testing.T) {
 					status: func(context.Context, string) (*session.Info, error) { return info, nil },
 					transcriptChanges: func(_ context.Context, _ string, query transcript.ChangeQuery) (transcript.ChangePage, error) {
 						sequence := query.AfterSequence + 1
-						return transcript.ChangePage{
+						return transcript.ChangePage{Epoch: 3,
 							Generation: 4, MaxSequence: sequence, NextAfter: sequence,
 							Entries: []transcript.Entry{{StartSequence: 2, Sequence: sequence,
 								Message: transcript.UIMessage{
@@ -976,8 +980,12 @@ func TestTranscriptPushPausesInProportionToTheLastDelta(t *testing.T) {
 						200, sessionEventStreamSubscription{events: wakes, cancel: func() {}})
 				}()
 
+				start := time.Now()
 				wakes <- store.SessionEvent{Sequence: 2, Type: acp.EventTypeAgentMessage}
 				first := <-writer.deltas
+				if elapsed := first.Sub(start); elapsed != tc.delay {
+					t.Fatalf("first frame took %s, want only the write time of %s", elapsed, tc.delay)
+				}
 				wakes <- store.SessionEvent{Sequence: 3, Type: tc.next}
 				second := <-writer.deltas
 				cancel()
@@ -1079,7 +1087,7 @@ func TestInitializeTranscriptStream(t *testing.T) {
 				return []store.SessionEvent{{Sequence: 14, TurnID: "A", Type: acp.EventTypeDone}}, nil
 			},
 			transcriptChanges: func(context.Context, string, transcript.ChangeQuery) (transcript.ChangePage, error) {
-				return transcript.ChangePage{Generation: 4, MaxSequence: 14, NextAfter: 14}, nil
+				return transcript.ChangePage{Epoch: 3, Generation: 4, MaxSequence: 14, NextAfter: 14}, nil
 			},
 		}}
 		writer := &streamTestFlushWriter{}
@@ -1109,7 +1117,7 @@ func TestInitializeTranscriptStream(t *testing.T) {
 			t.Parallel()
 			handlers := &BaseHandlers{Sessions: sessionManagerStub{
 				transcriptPage: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
-					return transcript.Page{Generation: 4, MaxSequence: 12, Entries: []transcript.Entry{
+					return transcript.Page{Epoch: 3, Generation: 4, MaxSequence: 12, Entries: []transcript.Entry{
 						{
 							StartSequence: 5,
 							Sequence:      10,
@@ -1137,7 +1145,7 @@ func TestInitializeTranscriptStream(t *testing.T) {
 				t.Fatalf("initial state=%#v frames=%s err=%v", state, output.String(), err)
 			}
 			if state.patches == nil || state.patches.base == nil ||
-				*state.patches.base != (transcript.PatchBase{Generation: 4, StartSequence: 5, Sequence: 10, PartCount: 1}) {
+				*state.patches.base != (transcript.PatchBase{Epoch: 3, Generation: 4, StartSequence: 5, Sequence: 10, PartCount: 1}) {
 				t.Fatalf("patch state=%+v", state.patches)
 			}
 		},
@@ -1148,7 +1156,7 @@ func TestInitializeTranscriptStream(t *testing.T) {
 		handlers := &BaseHandlers{Sessions: sessionManagerStub{
 			events: func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error) { return nil, nil },
 			transcriptChanges: func(context.Context, string, transcript.ChangeQuery) (transcript.ChangePage, error) {
-				return transcript.ChangePage{Generation: 4, MaxSequence: 7, NextAfter: 7}, nil
+				return transcript.ChangePage{Epoch: 3, Generation: 4, MaxSequence: 7, NextAfter: 7}, nil
 			},
 		}}
 		writer := &streamTestFlushWriter{}
@@ -1198,7 +1206,7 @@ func TestInitializeTranscriptStream(t *testing.T) {
 					transcript.PageQuery,
 				) (transcript.Page, error) {
 					pageCalls++
-					return transcript.Page{
+					return transcript.Page{Epoch: 3,
 						Entries:     []transcript.Entry{{StartSequence: 7, Sequence: 7}},
 						Generation:  4,
 						MaxSequence: 7,
@@ -1210,7 +1218,13 @@ func TestInitializeTranscriptStream(t *testing.T) {
 					transcript.ChangeQuery,
 				) (transcript.ChangePage, error) {
 					changeCalls++
-					return transcript.ChangePage{Generation: 4, MinSequence: tc.min, MaxSequence: 7, NextAfter: 5}, nil
+					return transcript.ChangePage{
+						Epoch:       3,
+						Generation:  4,
+						MinSequence: tc.min,
+						MaxSequence: 7,
+						NextAfter:   5,
+					}, nil
 				},
 			}}
 			writer := &streamTestFlushWriter{}
@@ -1868,4 +1882,342 @@ func (s *subagentStreamStub) List(_ context.Context, q store.SubagentListQuery) 
 		return s.pages[q.Cursor], nil
 	}
 	return store.SubagentPage{Items: []store.SessionSubagent{{ID: "sub-1", Status: "running"}}}, nil
+}
+
+type countingStreamHistory struct {
+	scope historycache.Read
+	loads int
+}
+
+func (h *countingStreamHistory) ReadEntry(
+	ctx context.Context,
+	generation int64,
+	id string,
+	sequence int64,
+	details transcript.DetailMode,
+	load func(context.Context) (transcript.Entry, error),
+) (transcript.Entry, error) {
+	return h.scope.ReadEntry(
+		ctx,
+		generation,
+		id,
+		sequence,
+		details,
+		func(ctx context.Context) (transcript.Entry, error) {
+			h.loads++
+			return load(ctx)
+		},
+	)
+}
+
+func TestTranscriptStreamHistory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		details transcript.DetailMode
+	}{
+		{"Should share completed inline entries across three streams", transcript.DetailInline},
+		{"Should share completed reference entries across three streams", transcript.DetailReference},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(t.Context(), streamToolDetailsKey{}, tc.details)
+			info := streamTestSessionInfo("sess-history")
+			owner := store.SessionDBOwner{SessionID: info.ID, WorkspaceID: info.WorkspaceID}
+			path := store.SessionDBFile(t.TempDir())
+			db, err := sessiondb.OpenSessionDB(ctx, owner, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+					t.Error(err)
+				}
+			})
+			record := func(event acp.AgentEvent) {
+				t.Helper()
+				event.SessionID, event.TurnID = info.ID, "turn"
+				content, err := transcript.MarshalAgentEvent(event)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Record(
+					ctx,
+					store.SessionEvent{Type: event.Type, TurnID: event.TurnID, AgentName: "coder", Content: content},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			history := &countingStreamHistory{
+				scope: historycache.Read{Cache: &historycache.Cache{}, SessionID: info.ID, Epoch: info.TranscriptEpoch},
+			}
+			handlers := &BaseHandlers{Sessions: sessionManagerStub{
+				status: func(context.Context, string) (*session.Info, error) { return info, nil },
+				transcriptPage: func(ctx context.Context, _ string, q transcript.PageQuery) (transcript.Page, error) {
+					q.History = history
+					page, err := db.TranscriptPage(ctx, q)
+					page.Epoch = info.TranscriptEpoch
+					return page, err
+				},
+				transcriptChanges: func(ctx context.Context, _ string, q transcript.ChangeQuery) (transcript.ChangePage, error) {
+					q.History = history
+					page, err := db.TranscriptChanges(ctx, q)
+					page.Epoch = info.TranscriptEpoch
+					return page, err
+				},
+			}}
+			record(
+				acp.AgentEvent{
+					Type:       acp.EventTypeToolCall,
+					ToolCallID: "call",
+					Title:      "Bash",
+					Raw:        json.RawMessage(`{"rawInput":{"command":"echo example"}}`),
+				},
+			)
+			direct := func() transcript.Page {
+				t.Helper()
+				page, err := db.TranscriptPage(ctx, transcript.PageQuery{Details: tc.details})
+				if err != nil || len(page.Entries) != 1 {
+					t.Fatalf("page = %+v, %v", page, err)
+				}
+				return page
+			}
+			before := direct()
+			var states [3]transcriptStreamState
+			for i := range states {
+				writer := &streamTestFlushWriter{}
+				states[i], err = handlers.initializeTranscriptStream(
+					ctx,
+					writer,
+					info.ID,
+					info,
+					0,
+					20,
+					sessionStreamOptions{partsPatch: true},
+					nil,
+				)
+				if err != nil || states[i].patches.base == nil {
+					t.Fatalf("snapshot %d: %v", i, err)
+				}
+				var snapshot contract.TranscriptSnapshotPayload
+				decodeHistoryFrame(t, writer, &snapshot)
+				assertHistoryWireEqual(t, snapshot.Entries, before.Entries)
+			}
+			record(
+				acp.AgentEvent{
+					Type:       acp.EventTypeToolResult,
+					ToolCallID: "call",
+					Raw: json.RawMessage(
+						`{"status":"completed","rawOutput":{"stdout":"` + strings.Repeat("data ", 2048) + `"}}`,
+					),
+				},
+			)
+			settled := direct()
+			refresh := func(i int) transcript.Entry {
+				t.Helper()
+				writer := &streamTestFlushWriter{}
+				state, _, err := handlers.refreshTranscriptStream(
+					ctx,
+					writer,
+					info.ID,
+					info,
+					states[i],
+					20,
+					[]store.SessionEvent{},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				states[i] = state
+				var delta contract.TranscriptDeltaPayload
+				decodeHistoryFrame(t, writer, &delta)
+				if len(delta.Entries) != 1 || delta.Epoch != state.epoch || delta.Generation != state.generation {
+					t.Fatalf("delta = %+v", delta)
+				}
+				return delta.Entries[0]
+			}
+			for i := range states {
+				base := states[i].patches.base
+				uncached, err := db.TranscriptChanges(
+					ctx,
+					transcript.ChangeQuery{AfterSequence: states[i].cursor, PatchBase: base, Details: tc.details},
+				)
+				if err != nil || len(uncached.Entries) != 1 {
+					t.Fatalf("direct changes = %+v, %v", uncached, err)
+				}
+				patch := refresh(i)
+				assertHistoryWireEqual(t, patch, uncached.Entries[0])
+				if patch.PartsPatch == nil || len(patch.PartsPatch.Indexes) != 1 || len(patch.Message.Parts) != 1 {
+					t.Fatalf("patch = %+v", patch.PartsPatch)
+				}
+				parts := append([]transcript.UIMessagePart(nil), before.Entries[0].Message.Parts...)
+				index := transcript.ToolPartIndex(parts, "call")
+				if index < 0 || patch.PartsPatch.Indexes[0] != index {
+					t.Fatalf("tool index = %d, patch = %+v", index, patch.PartsPatch)
+				}
+				parts[index] = patch.Message.Parts[0]
+				assertHistoryWireEqual(t, parts, settled.Entries[0].Message.Parts)
+				tool := parts[index]
+				if (tc.details == transcript.DetailReference) != (tool.Details != nil) {
+					t.Fatalf("unexpected tool details: %+v", tool.Details)
+				}
+			}
+			if history.loads != 0 {
+				t.Fatalf("open turn loads = %d", history.loads)
+			}
+			secret := "stored text for " + t.Name()
+			record(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: secret})
+			record(acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn})
+			completed := direct()
+			header := transcript.PageQuery{
+				AssignedSequence: completed.Entries[0].StartSequence,
+				PartHeaders:      true,
+				History:          history,
+			}
+			if _, err := db.TranscriptPage(ctx, header); err != nil || history.loads != 0 {
+				t.Fatalf("headers: %v, loads %d", err, history.loads)
+			}
+			cut := transcript.PageQuery{ThroughSequence: &completed.MaxSequence, History: history}
+			if fixed, err := db.TranscriptPage(ctx, cut); err != nil || len(fixed.Entries) != 1 || history.loads != 0 {
+				t.Fatalf("fixed page = %+v, %v, loads %d", fixed, err, history.loads)
+			}
+			for i := range states {
+				assertHistoryWireEqual(t, refresh(i), completed.Entries[0])
+			}
+			if history.loads != 1 {
+				t.Fatalf("completed entry loads = %d", history.loads)
+			}
+			t.Cleanup(diagnostics.RegisterDynamicSecret(secret))
+			query := transcript.PageQuery{History: history, Details: tc.details}
+			page, err := db.TranscriptPage(ctx, query)
+			if err != nil || !reflect.DeepEqual(page, direct()) || history.loads != 1 {
+				t.Fatalf("cached page = %+v, %v, loads %d", page, err, history.loads)
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pool := sessiondb.NewReadOnlyPool(sessiondb.ReadOnlyPoolConfig{})
+			t.Cleanup(func() {
+				if err := pool.Close(context.WithoutCancel(ctx)); err != nil {
+					t.Error(err)
+				}
+			})
+			history.scope.Cache = &historycache.Cache{}
+			for range 3 {
+				lease, err := pool.Open(ctx, owner, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				page, err := lease.(transcript.Reader).TranscriptPage(ctx, query)
+				if err = errors.Join(err, lease.Close(ctx)); err != nil || !reflect.DeepEqual(page, completed) {
+					t.Fatalf("pooled read = %+v, %v", page, err)
+				}
+			}
+			if history.loads != 2 {
+				t.Fatalf("pooled loads = %d, want 1", history.loads-1)
+			}
+		})
+	}
+}
+
+func assertHistoryWireEqual(t *testing.T, got, want any) {
+	t.Helper()
+	left, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(left, right) {
+		t.Fatalf("got %s, want %s", left, right)
+	}
+}
+
+func decodeHistoryFrame(t *testing.T, writer *streamTestFlushWriter, target any) {
+	t.Helper()
+	for line := range strings.SplitSeq(writer.String(), "\n") {
+		if raw, ok := strings.CutPrefix(line, "data: "); ok {
+			if err := json.Unmarshal([]byte(raw), target); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing transcript frame: %s", writer.String())
+}
+
+func TestTranscriptStreamHistoryFence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		changedAt int
+	}{
+		{"Should reset the stream when the epoch changes after status", 1},
+		{"Should reset the stream when the epoch changes between pages", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			info := streamTestSessionInfo("sess-reset")
+			calls := 0
+			handlers := &BaseHandlers{Sessions: sessionManagerStub{
+				status: func(context.Context, string) (*session.Info, error) { return info, nil },
+				transcriptChanges: func(_ context.Context, _ string, q transcript.ChangeQuery) (transcript.ChangePage, error) {
+					calls++
+					if calls < tc.changedAt {
+						return transcript.ChangePage{
+							Epoch:       3,
+							Generation:  1,
+							MaxSequence: q.AfterSequence + 2,
+							NextAfter:   q.AfterSequence + 1,
+							HasMore:     true,
+						}, nil
+					}
+					return transcript.ChangePage{
+						Epoch:      4,
+						Generation: 1,
+						NextAfter:  q.AfterSequence + 1,
+						Entries:    []transcript.Entry{{Message: transcript.UIMessage{ID: "invalid-delta"}}},
+					}, nil
+				},
+				transcriptPage: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+					return transcript.Page{
+						Epoch:       4,
+						Generation:  1,
+						MaxSequence: 1,
+						Entries: []transcript.Entry{
+							{Message: transcript.UIMessage{ID: "replacement", Role: transcript.UIRoleUser}},
+						},
+					}, nil
+				},
+			}}
+			writer := &streamTestFlushWriter{}
+			state := transcriptStreamState{
+				cursor:     5,
+				epoch:      3,
+				generation: 1,
+				patches:    &transcriptRevisions{base: &transcript.PatchBase{Epoch: 3, Generation: 1, Sequence: 5}},
+			}
+			next, _, err := handlers.refreshTranscriptStream(
+				t.Context(),
+				writer,
+				info.ID,
+				info,
+				state,
+				1,
+				[]store.SessionEvent{},
+			)
+			if err != nil || next.cursor != 1 || next.epoch != 4 || next.patches.base != nil || calls != tc.changedAt {
+				t.Fatalf("stream state = %+v, calls = %d, error = %v", next, calls, err)
+			}
+			body := writer.String()
+			if strings.Contains(body, "invalid-delta") || strings.Count(body, "event: transcript_snapshot") != 1 ||
+				!strings.Contains(body, `"epoch":4`) ||
+				!strings.Contains(body, "replacement") ||
+				!strings.Contains(body, contract.TranscriptSnapshotReasonEpochMismatch) {
+				t.Fatalf("reset frames = %s", body)
+			}
+		})
+	}
 }

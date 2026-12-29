@@ -169,3 +169,35 @@ func (p *browserPromptPage) filter() {
 	p.URL = diagnostics.Redact(actor.RedactClaimTokens(p.URL))
 	p.BrowserProfile = diagnostics.Redact(actor.RedactClaimTokens(p.BrowserProfile))
 }
+
+// BrowserResultPage reads the same provider fields for a stored result and a live event.
+func BrowserResultPage(raw, input map[string]any) (browserPromptPage, bool) {
+	output, ok := findBrowserPromptOutput(raw, browserResultSearchDepth+1)
+	if !ok {
+		output, ok = findBrowserPromptOutput(raw["stdout"], browserResultSearchDepth)
+	}
+	page := output.browserPromptPage
+	if output.BrowserArtifact.TabID != "" {
+		page = output.BrowserArtifact
+	}
+	if !ok {
+		page.TabID, _ = input["tab_id"].(string)
+		if !browserTabID.MatchString(page.TabID) {
+			return browserPromptPage{}, false
+		}
+	}
+	if strings.TrimSpace(page.URL) == "" {
+		page.URL, _ = input["url"].(string)
+	}
+	if private, _ := input["ephemeral"].(bool); private || page.BrowserProfile == "incognito" {
+		ephemeral := true
+		page.Ephemeral = &ephemeral
+	}
+	page.URL = strings.TrimSpace(page.URL)
+	page.Title = strings.TrimSpace(page.Title)
+	lower := strings.ToLower(page.Title)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		page.Title = ""
+	}
+	return page, true
+}

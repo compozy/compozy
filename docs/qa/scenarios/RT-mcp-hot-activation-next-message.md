@@ -81,3 +81,13 @@ The full projected catalog drives Ready and pending status throughout the walk.
 Release the idle provider and resume the same logical session. Its transcript should still show
 the earlier tool call. The replacement bind starts with the initial budget and can rediscover
 and call the deferred tool in the resumed turn.
+
+### Direct HTTP and mixed servers
+
+1. Start local Claude and Codex with a stdio server and a Streamable HTTP server.
+2. Confirm that the two user servers keep their order and that each echo tool works.
+3. Verify that the hosted server uses direct HTTP without a helper process. Check `hosted_sessions_http` in the next doctor sample.
+4. Connect two MCP clients to one hosted endpoint. Change the list during a turn.
+5. Confirm that both clients see the change on their next `tools/list`. The agent refreshes at the next turn.
+6. Close the first client. Call a tool from the second client and verify that the session count stays constant.
+7. Repeat with explicit `stdio`. Check `hosted_sessions_stdio` and verify that existing HTTP sessions still work.

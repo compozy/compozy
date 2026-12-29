@@ -9,16 +9,24 @@ import (
 	"github.com/compozy/compozy/internal/telemetry"
 )
 
-func startSlowDiagnostics(cfg config.ObservabilitySlowConfig, status telemetry.Status, logger *slog.Logger) {
+func startSlowDiagnostics(
+	cfg config.ObservabilitySlowConfig, status telemetry.Status, logger *slog.Logger, memory *runtimeMemoryMonitor,
+) {
 	store.SetSlowStatementThreshold(cfg.StatementThreshold)
 	ginutil.SetSlowRequestThreshold(cfg.RequestThreshold)
 	if status.State != telemetry.StateOK || !status.Metrics.Enabled {
 		return
 	}
+	if memory != nil && memory.interval > 0 {
+		err := telemetry.RegisterMemoryOwners(telemetry.Meter(telemetry.ScopeObserve), func() map[string]int64 {
+			return memory.RuntimeMemorySnapshot().MemoryByOwner()
+		})
+		if err != nil {
+			logger.Warn("daemon: memory gauges unavailable", "error", err)
+		}
+	}
 	if err := telemetry.RegisterSQLiteCache(store.SQLiteCacheBytes); err != nil {
 		logger.Warn("daemon: SQLite page cache metric unavailable")
-	} else {
-		store.SetSQLiteCacheSampling(true)
 	}
 	record, err := telemetry.RegisterDBReadMetrics(telemetry.Meter(telemetry.ScopeStore), store.SQLitePoolWaits)
 	if err != nil {
@@ -34,7 +42,6 @@ func startSlowDiagnostics(cfg config.ObservabilitySlowConfig, status telemetry.S
 
 func stopSlowDiagnostics() {
 	store.SetStatementObserver(nil)
-	store.SetSQLiteCacheSampling(false)
 	store.SetSlowStatementThreshold(0)
 	ginutil.SetSlowRequestThreshold(0)
 }

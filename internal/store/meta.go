@@ -39,7 +39,7 @@ func ReadSessionMeta(path string) (SessionMeta, error) {
 	// the same kind the catalog backfill wrote. The next lifecycle write persists it.
 	UpgradeSessionLineageKind(meta.SessionType, meta.Lineage)
 	meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
-	meta.Lineage.PermissionPolicy = DecodeIntent(meta.Lineage.PermissionPolicy, meta.Lineage.Kind, meta.SessionType)
+	meta.Lineage.PermissionPolicy = meta.Lineage.PermissionPolicy.WithIntent(meta.Lineage.Kind, meta.SessionType)
 	if err := meta.validate(true); err != nil {
 		return SessionMeta{}, err
 	}
