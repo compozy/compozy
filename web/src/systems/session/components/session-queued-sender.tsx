@@ -5,24 +5,37 @@ import { Folder } from "@compozy/ui/icons";
 import { cn } from "@/lib/utils";
 import { Button, Skeleton } from "@compozy/ui";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
+import { ComputerTag } from "@/systems/computers";
 
-import { sessionPartyMark } from "./session-messages/session-message-party";
+import {
+  peerComputerName,
+  sessionPartyMark,
+  sessionPartyNoReply,
+} from "./session-messages/session-message-party";
 import type { SessionLabel } from "./session-messages/use-session-label";
 import { useSessionMessageOpen } from "./session-messages/use-session-message-open";
 import { SubagentAvatar } from "./subagents/subagent-avatar";
 
-/** "From {title}" with the sender's provider mark and, across workspaces, its workspace (Gap 5). */
+/** "From {title}" with the sender's provider mark and its other workspace or computer (Gap 5). */
 export function SessionQueuedSender({ party, title }: { party: SessionLabel; title: string }) {
   const locale = useLocale();
 
   const open = useSessionMessageOpen();
+  const computerName = party.computer ? peerComputerName(party.computer, locale) : null;
+  const from = m.transcript_messages_from_value({ value: title }, { locale });
+  const tooltip =
+    sessionPartyNoReply(party, locale) ??
+    (computerName === null
+      ? from
+      : m.transcript_messages_phrase_on_computer(
+          { phrase: from, computer: computerName },
+          { locale }
+        ));
   return (
     <span
       data-testid="composer-queued-sender"
       aria-busy={party.pending || undefined}
-      title={
-        party.pending ? undefined : m.transcript_messages_from_value({ value: title }, { locale })
-      }
+      title={party.pending ? undefined : tooltip}
       className="inline-flex max-w-full @lg/queue:max-w-2/5 min-w-0 items-center gap-1.5 text-micro text-muted-foreground"
     >
       {party.alwaysOn ? (
@@ -61,7 +74,15 @@ export function SessionQueuedSender({ party, title }: { party: SessionLabel; tit
           {title}
         </span>
       )}
-      {party.workspaceName ? (
+      {party.computer && computerName !== null ? (
+        <span className="inline-flex min-w-0" data-testid="composer-queued-sender-computer">
+          <ComputerTag
+            iconKind={party.computer.iconKind}
+            name={computerName}
+            platform={party.computer.platform}
+          />
+        </span>
+      ) : party.workspaceName ? (
         <span
           className="inline-flex min-w-0 items-center gap-0.5 text-subtle"
           data-testid="composer-queued-sender-workspace"

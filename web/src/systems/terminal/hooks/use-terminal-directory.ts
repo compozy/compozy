@@ -8,6 +8,7 @@ import {
   terminalDirectoryTarget,
   terminalFileRoot,
 } from "../lib/terminal-links";
+import { terminalSessionOwner } from "../lib/terminal-owner";
 import type {
   TerminalDirectoryActions,
   TerminalWindowActions,
@@ -35,6 +36,7 @@ export function useTerminalDirectory({
   const cwd = current || terminal.cwd;
   const target = terminalDirectoryTarget(root, cwd);
   const { onOpenDirectory, onRestartTerminal } = actions;
+  const owner = terminalSessionOwner(terminal);
   const directory: TerminalDirectoryActions = {
     cwd,
     label: terminalDirectoryLabel(cwd, target),
@@ -51,7 +53,7 @@ export function useTerminalDirectory({
               terminalId: terminal.id,
               cwd: target ? cwd : terminal.cwd,
               worktreeId: root?.worktreeId ?? null,
-              ...(terminal.owner ? { sessionId: terminal.owner.session_id } : {}),
+              ...(owner ? { sessionId: owner.session_id } : {}),
             })
         : undefined,
   };

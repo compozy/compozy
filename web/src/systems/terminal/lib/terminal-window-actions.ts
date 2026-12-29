@@ -31,10 +31,12 @@ export interface TerminalDirectoryActions {
 /** The session behind a terminal that an agent opened, as the head names it. */
 export interface TerminalOwnerSession {
   title: string;
+  /** "Opened by {agent} on {computer}", when the agent runs on another computer. */
+  openedBy?: string;
   /** The agent's face. The host draws it, because agents are not the terminal's to know. */
   mark?: ReactNode;
-  /** Focuses the session window, or opens it. */
-  onOpen: () => void;
+  /** Focuses the session window, or opens it. Absent for a session that this app cannot open. */
+  onOpen?: () => void;
 }
 
 /** A ready worktree checkout of the window's project. The head names the one a terminal runs in. */

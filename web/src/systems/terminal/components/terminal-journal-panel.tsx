@@ -13,7 +13,8 @@ import {
   type Filter,
 } from "@compozy/ui";
 
-import type { TerminalJournalEntry } from "../types";
+import { terminalRemoteOwners } from "../lib/terminal-owner";
+import type { TerminalInfo, TerminalJournalEntry } from "../types";
 import {
   TerminalJournalActionsContext,
   TerminalJournalStateContext,
@@ -74,8 +75,12 @@ export function TerminalJournalHead({
   );
 }
 
+const NO_TERMINALS: readonly TerminalInfo[] = [];
+
 export interface TerminalJournalPanelProps {
   entries: readonly TerminalJournalEntry[];
+  /** The open terminals of this project. They name the agent and computer that opened each one. */
+  terminals?: readonly TerminalInfo[];
   /** The filter chips, exactly as the `Filters` primitive edits them. */
   chips: Filter<string>[];
   /** True while another page is available behind the cursor. */
@@ -128,6 +133,7 @@ export function TerminalJournalPanel(props: TerminalJournalPanelProps) {
 function TerminalJournalProvider({
   children,
   entries,
+  terminals = NO_TERMINALS,
   chips,
   hasMore,
   isLoadingMore = false,
@@ -170,6 +176,7 @@ function TerminalJournalProvider({
     isLoadingMore,
     loaded,
     loading,
+    remoteOwners: terminalRemoteOwners(terminals),
     replay,
     selected,
     selectedId,
@@ -233,7 +240,7 @@ function TerminalJournalContent() {
 }
 
 function TerminalJournalTable() {
-  const { compact, entries, inline, replay, selected, selectedId, showOwner } =
+  const { compact, entries, inline, remoteOwners, replay, selected, selectedId, showOwner } =
     useTerminalJournalState();
   const { onCopyCommand, onOpenTerminal, onReplay, select } = useTerminalJournalActions();
   const timeZone = getLocalTimezone();
@@ -253,6 +260,7 @@ function TerminalJournalTable() {
               key={entry.command_id}
               onReplay={recordingId && onReplay ? () => onReplay(recordingId, entry) : undefined}
               onSelect={() => select(entry.command_id)}
+              remoteOwner={entry.terminal_id ? remoteOwners.get(entry.terminal_id) : undefined}
               selected={entry.command_id === selectedId}
               showOwner={showOwner}
               timeZone={timeZone}
@@ -267,6 +275,7 @@ function TerminalJournalTable() {
           onClose={() => select(null)}
           onCopyCommand={onCopyCommand}
           onOpenTerminal={openSelectedTerminal}
+          remoteOwner={selectedTerminalId ? remoteOwners.get(selectedTerminalId) : undefined}
           timeZone={timeZone}
         />
       ) : null}

@@ -16,7 +16,7 @@ const isOperatorForLocale = (locale = getLocale()) => [
   { value: "is", label: m.terminal_is({}, { locale }) },
 ];
 
-const ACTOR_KINDS: readonly TerminalActorKind[] = ["human", "agent", "system"];
+const ACTOR_KINDS: readonly TerminalActorKind[] = ["human", "agent", "remote_agent", "system"];
 
 function isActorKind(value: string): value is TerminalActorKind {
   return (ACTOR_KINDS as readonly string[]).includes(value);
@@ -32,6 +32,10 @@ export function terminalJournalFilterFields(locale = getLocale()): FilterFieldsC
       options: [
         { value: "human", label: m.terminal_a_person({}, { locale }) },
         { value: "agent", label: m.terminal_an_agent({}, { locale }) },
+        {
+          value: "remote_agent",
+          label: m.terminal_an_agent_on_another_computer({}, { locale }),
+        },
         { value: "system", label: "CompozyOS" },
       ],
     },

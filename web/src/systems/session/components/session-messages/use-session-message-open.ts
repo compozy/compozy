@@ -1,10 +1,33 @@
-import { isRemoteComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use } from "react";
 
-import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
+import {
+  SubagentNavigationContext,
+  type SubagentNavigation,
+} from "@/systems/session/contexts/session-subagents-context-value";
 
 import type { SessionMessageOpen } from "./session-message-party";
+
+/** Opens a party on its own computer, or on the computer that the surface shows. */
+export function sessionPartyOpener(
+  openSession: SubagentNavigation["openSession"],
+  currentComputerId: ComputerId
+): SessionMessageOpen {
+  return (party, options) => {
+    const computerId =
+      party.computer?.id ?? (isRemoteComputerId(currentComputerId) ? currentComputerId : null);
+    openSession(
+      {
+        sessionId: party.sessionId,
+        agentName: party.agentName ?? "",
+        workspaceId: party.workspaceId,
+        ...(computerId ? { computerId } : {}),
+      },
+      options
+    );
+  };
+}
 
 /**
  * Opens the session a message names through the window's navigation (the
@@ -14,15 +37,5 @@ import type { SessionMessageOpen } from "./session-message-party";
 export function useSessionMessageOpen(): SessionMessageOpen | undefined {
   const computerId = useCurrentComputerId();
   const navigation = use(SubagentNavigationContext);
-  if (!navigation) return undefined;
-  return (party, options) =>
-    navigation.openSession(
-      {
-        sessionId: party.sessionId,
-        agentName: party.agentName ?? "",
-        workspaceId: party.workspaceId,
-        ...(isRemoteComputerId(computerId) ? { computerId } : {}),
-      },
-      options
-    );
+  return navigation ? sessionPartyOpener(navigation.openSession, computerId) : undefined;
 }

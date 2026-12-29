@@ -41,6 +41,10 @@ export interface SessionMessageOrigin {
   replyWatchId: string | null;
   /** The message id this one answers (`in_reply_to`); absent when it answers nothing. */
   inReplyTo?: string;
+  /** The account ID of the sender's computer; absent for this computer and for a device. */
+  computerId?: string;
+  /** The computer name when it sent, or the device name when there is no computer ID. */
+  computerName?: string;
 }
 
 /**
@@ -120,6 +124,8 @@ export function sessionMessageOriginFromPayload(
   const sessionId = origin.session_id?.trim();
   if (!sessionId) return null;
   const inReplyTo = trimmedOrNull(origin.in_reply_to);
+  const computerId = trimmedOrNull(origin.computer_id);
+  const computerName = trimmedOrNull(origin.computer_name);
   return {
     sessionId,
     workspaceId: origin.workspace_id?.trim() ?? "",
@@ -129,6 +135,8 @@ export function sessionMessageOriginFromPayload(
     notifyOnComplete: origin.notify_on_complete === true,
     replyWatchId: trimmedOrNull(origin.reply_watch_id),
     ...(inReplyTo ? { inReplyTo } : {}),
+    ...(computerId ? { computerId } : {}),
+    ...(computerName ? { computerName } : {}),
   };
 }
 
@@ -148,6 +156,8 @@ function originPayloadFromRecord(value: unknown): PromptOriginPayload | null {
     notify_on_complete: value.notify_on_complete === true,
     reply_watch_id: stringField(value, "reply_watch_id"),
     in_reply_to: stringField(value, "in_reply_to"),
+    computer_id: stringField(value, "computer_id"),
+    computer_name: stringField(value, "computer_name"),
   };
 }
 

@@ -294,5 +294,11 @@
     "terminal_input_hide_output": "Ocultar saída",
     "terminal_input_more": "Mais {count}",
     "terminal_input_show_less": "Mostrar menos",
-    "terminal_input_view_only": "Você pode ver este terminal, mas não pode responder daqui."
+    "terminal_input_view_only": "Você pode ver este terminal, mas não pode responder daqui.",
+    "terminal_an_agent_on_another_computer": "Um agente em outro computador",
+    "terminal_another_computer": "outro computador",
+    "terminal_agent_on_computer": "{agent} em {computer}",
+    "terminal_opened_by": "Aberto por",
+    "terminal_opened_by_agent_on_computer": "Aberto por {agent} em {computer}",
+    "terminal_opened_by_an_agent_on_computer": "Aberto por um agente em {computer}"
 }

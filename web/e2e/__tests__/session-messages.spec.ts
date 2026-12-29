@@ -374,6 +374,63 @@ async function headerGeometry(card: Locator): Promise<HeaderGeometry> {
   });
 }
 
+/** Adds the computer of the sender to each message origin that names this session. */
+function withSenderComputer(value: unknown, senderId: string, computer: object): unknown {
+  if (Array.isArray(value)) return value.map(item => withSenderComputer(item, senderId, computer));
+  if (value === null || typeof value !== "object") return value;
+  const next = Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, withSenderComputer(item, senderId, computer)])
+  );
+  return next.kind === "session" && next.session_id === senderId ? { ...next, ...computer } : next;
+}
+
+// One daemon cannot sign as another computer, so the test delivers a real message and adds the
+// public computer fields to the transcript read. The daemon side is IT-owned in `internal`.
+test("E2E-005: a message from another computer shows its sender", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const scene = await prepare(appPage, runtime);
+  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const senderId = await createSender(scene, receiverId);
+  await promptSession(scene, senderId, "send the reviewer a question");
+  await expect(
+    receiver.window.getByText("Per job. The retry budget caps attempts across a job's requests.")
+  ).toBeVisible();
+
+  let computer: object = { computer_id: "cmp_e2e_studio", computer_name: "Mac Studio" };
+  await appPage.route(
+    url => url.pathname.endsWith(`/sessions/${encodeURIComponent(receiverId)}/transcript`),
+    async route => {
+      const response = await route.fetch();
+      const json = withSenderComputer(await response.json(), senderId, computer);
+      await route.fulfill({ response, json });
+    }
+  );
+
+  await appPage.reload();
+  const message = receiver.window.getByRole("article", {
+    name: `Message from ${senderTitle} on Mac Studio`,
+  });
+  await expect(message).toBeVisible();
+  await expect(message.getByTestId("session-message-party-computer")).toHaveText("Mac Studio");
+  // This app has no such computer, so the sender keeps its title and has no link.
+  await expect(message.getByRole("button", { name: senderTitle })).toHaveCount(0);
+  await expect(message.getByTestId("session-message-no-reply")).toHaveCount(0);
+  await browserArtifacts.captureScreenshot("session-message-remote-sender", appPage);
+
+  computer = { computer_name: "Office laptop" };
+  await appPage.reload();
+  const device = receiver.window.getByRole("article", {
+    name: `Message from ${senderTitle} on Office laptop`,
+  });
+  await expect(device.getByTestId("session-message-no-reply")).toHaveText(
+    `${senderTitle} on Office laptop. You can't reply to it from here.`
+  );
+});
+
 test("E2E-004: a long session title ellipsizes on the Sent to and Reply from cards without covering the reply state or time (#1097)", async ({
   appPage,
   runtime,

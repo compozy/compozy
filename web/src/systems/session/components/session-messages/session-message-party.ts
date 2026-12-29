@@ -1,5 +1,6 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
+import type { SessionPeerComputer } from "../../lib/session-peer-computer";
 import type { ReportAgent } from "../../lib/session-report-identity";
 
 // The other session a session-message surface names (S1–S4), and the copy
@@ -35,6 +36,8 @@ export interface SessionMessageParty {
   alwaysOn?: ReportAgent | null;
   /** Set only when the party lives in another workspace than this transcript (Gap 5). */
   workspaceName?: string | null;
+  /** Set only when the party runs on another computer than this transcript. */
+  computer?: SessionPeerComputer | null;
 }
 
 export interface SessionMessageOpenOptions {
@@ -111,7 +114,29 @@ export function sessionPartyPhrase(
   locale: Locale
 ): string {
   if (party.pending) return PENDING_PHRASE(locale)[verb];
-  return `${sessionPartyVerb(verb, locale)} ${party.title ?? getDeletedSessionLabel({}, { locale })}`;
+  const phrase = `${sessionPartyVerb(verb, locale)} ${party.title ?? getDeletedSessionLabel({}, { locale })}`;
+  if (!party.computer) return phrase;
+  return m.transcript_messages_phrase_on_computer(
+    { phrase, computer: peerComputerName(party.computer, locale) },
+    { locale }
+  );
+}
+
+/** The name of the other computer; a record without a name still says that it is another one. */
+export function peerComputerName(computer: SessionPeerComputer, locale: Locale): string {
+  return computer.name ?? m.transcript_messages_another_computer({}, { locale });
+}
+
+/** The sentence for a sender without a computer address; `null` when a reply can reach it. */
+export function sessionPartyNoReply(party: SessionMessageParty, locale: Locale): string | null {
+  if (!party.computer || party.computer.addressed || party.pending) return null;
+  return m.transcript_messages_no_direct_reply(
+    {
+      title: party.title ?? getDeletedSessionLabel({}, { locale }),
+      device: peerComputerName(party.computer, locale),
+    },
+    { locale }
+  );
 }
 
 /** The left-aligned card frame of agent-authored turns: the subagent card's grammar. */

@@ -13,6 +13,7 @@ import {
 import {
   DEV_SERVER_TERMINAL,
   JOURNAL_FIXTURES,
+  REMOTE_AGENT_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "../../mocks/terminal-fixtures";
 import {
@@ -98,6 +99,14 @@ describe("terminal REST requests", () => {
       DEV_SERVER_TERMINAL
     );
     expect(lastRequest().url).toContain("/term%2Fone?profile=work+profile");
+  });
+
+  it("Should keep the agent and computer that opened a terminal in the catalog", async () => {
+    respond({ terminals: [DEV_SERVER_TERMINAL, REMOTE_AGENT_TERMINAL] });
+    await expect(fetchTerminals(WORKSPACE_ID, PROFILE)).resolves.toStrictEqual([
+      DEV_SERVER_TERMINAL,
+      REMOTE_AGENT_TERMINAL,
+    ]);
   });
 
   it.each([

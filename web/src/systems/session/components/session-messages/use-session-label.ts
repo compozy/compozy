@@ -14,9 +14,11 @@ import {
 } from "@/systems/session/lib/query-options";
 import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-title";
 import { useSessionAgentLabelOf } from "@/systems/session/hooks/use-session-display-title";
+import { useSessionPeerComputer } from "@/systems/session/hooks/use-session-peer-computer";
 import { useAgentInstances } from "@/systems/agent";
 import { useWorkspace } from "@/systems/workspace";
 
+import type { SessionPeerAddress } from "../../lib/session-peer-computer";
 import { reportAgent, type ReportAgent } from "../../lib/session-report-identity";
 import type { SessionMessageParty } from "./session-message-party";
 
@@ -29,6 +31,8 @@ export interface SessionLabelInput {
   /** What the daemon recorded with the message, used until the detail read lands. */
   agentName: string | null;
   titleAtSend?: string | null;
+  /** The recorded computer of the other session; absent on the computer of this transcript. */
+  address?: SessionPeerAddress | null;
 }
 
 export interface SessionLabel extends SessionMessageParty {
@@ -43,6 +47,8 @@ export interface SessionLabel extends SessionMessageParty {
  * While the read is in flight the recorded title stands in; with none, the
  * label is `pending` and names nothing. A failed read that is not a 404 keeps
  * the recorded title, or the session id, because the session may still exist.
+ * A session on another computer reads from that computer. When this app cannot
+ * reach it, nothing is read: the recorded title stays and has no link.
  */
 export function useSessionLabel({
   sessionId,
@@ -50,13 +56,18 @@ export function useSessionLabel({
   currentWorkspaceId,
   agentName,
   titleAtSend = null,
+  address = null,
 }: SessionLabelInput): SessionLabel {
   const locale = useLocale();
 
-  const computerId = useCurrentComputerId();
+  const currentComputerId = useCurrentComputerId();
+  const computer = useSessionPeerComputer(address);
+  const computerId = computer?.id ?? currentComputerId;
+  // The IDs of a computer that this app cannot reach mean nothing to the one it shows.
+  const reachable = computer?.id !== null;
   const owner = useQuery({
     ...sessionOwnerOptions(sessionId, computerId),
-    enabled: workspaceId === "" && sessionId !== "",
+    enabled: reachable && workspaceId === "" && sessionId !== "",
   });
   // A failed refetch can leave stale owner data in the cache.
   const resolvedWorkspaceId =
@@ -64,11 +75,13 @@ export function useSessionLabel({
   const detail = useQuery({
     ...sessionDetailOptions(resolvedWorkspaceId, sessionId, computerId),
     staleTime: SESSION_NAME_STALE_TIME_MS,
-    enabled: resolvedWorkspaceId !== "" && sessionId !== "",
+    enabled: reachable && resolvedWorkspaceId !== "" && sessionId !== "",
     refetchInterval: false,
     retry: false,
   });
-  const crossWorkspace = resolvedWorkspaceId !== "" && resolvedWorkspaceId !== currentWorkspaceId;
+  // Another computer is named instead of its workspace.
+  const crossWorkspace =
+    !computer && resolvedWorkspaceId !== "" && resolvedWorkspaceId !== currentWorkspaceId;
   const userDestination = resolvedWorkspaceId === "@user";
   const workspace = useWorkspace(resolvedWorkspaceId, {
     computerId,
@@ -80,18 +93,21 @@ export function useSessionLabel({
     workspace: detail.data?.workspace_id,
     profile: detail.data?.profile_name,
   });
-  const alwaysOn = useAlwaysOnIdentity(sessionId, computerId);
+  const alwaysOn = useAlwaysOnIdentity(reachable ? sessionId : "", computerId);
   const labelRead = resolvedWorkspaceId === "" ? owner : detail;
-  const { title, pending } = sessionLabelTitle(
-    { data: detail.data, error: labelRead.error, isError: labelRead.isError },
-    sessionId,
-    titleAtSend || null,
-    agentLabelOf,
-    locale
-  );
+  const recorded = titleAtSend || null;
+  const { title, pending } = reachable
+    ? sessionLabelTitle(
+        { data: detail.data, error: labelRead.error, isError: labelRead.isError },
+        sessionId,
+        recorded,
+        agentLabelOf,
+        locale
+      )
+    : { title: recorded ?? sessionId, pending: false };
   return {
     sessionId,
-    ownerResolved: resolvedWorkspaceId !== "",
+    ownerResolved: reachable && resolvedWorkspaceId !== "",
     workspaceId: userDestination ? "" : resolvedWorkspaceId,
     ...alwaysOnParty(title, pending, alwaysOn),
     agentName: detail.data?.agent_name || agentName,
@@ -102,6 +118,7 @@ export function useSessionLabel({
       workspace.data?.workspace.name ?? owner.data?.workspace_name,
       locale
     ),
+    ...(computer ? { computer } : {}),
   };
 }
 

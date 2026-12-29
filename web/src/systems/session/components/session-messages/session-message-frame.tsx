@@ -13,11 +13,14 @@ import {
   formatMessageTimestamp,
   formatMessageTimestampFull,
 } from "@/systems/session/lib/format-timestamp";
+import { ComputerTag } from "@/systems/computers";
 
 import {
   getDeletedSessionLabel,
   SESSION_MESSAGE_FRAME_CLASS,
   canOpenSessionParty,
+  peerComputerName,
+  sessionPartyNoReply,
   type SessionMessageOpen,
   type SessionMessageParty,
 } from "./session-message-party";
@@ -26,7 +29,7 @@ import {
  * "From {title}" / "Reply from {title}" / "Sent to {title}": the title is a
  * link to the session (Enter opens it, ⌘/Ctrl opens a new window); a deleted
  * session reads plainly with no link. A party in another workspace adds its
- * folder and name after the link.
+ * folder and name after the link; one on another computer adds that computer.
  */
 export function SessionMessagePartyLabel({
   verb,
@@ -49,7 +52,7 @@ export function SessionMessagePartyLabel({
     <span
       className={cn(
         "inline-grid min-w-0 max-w-max items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
-        party.workspaceName
+        party.workspaceName || party.computer
           ? "flex-[1_1_15rem] grid-cols-[auto_minmax(1.5rem,1fr)_fit-content(33%)]"
           : "flex-[1_1_10rem] grid-cols-[auto_minmax(1.5rem,1fr)]"
       )}
@@ -91,7 +94,19 @@ export function SessionMessagePartyLabel({
           {party.title}
         </span>
       )}
-      {party.workspaceName ? (
+      {party.computer ? (
+        <span
+          className="ms-0.5 inline-flex min-w-0 self-center overflow-hidden"
+          data-testid="session-message-party-computer"
+          title={sessionPartyNoReply(party, locale) ?? party.computer.name ?? undefined}
+        >
+          <ComputerTag
+            iconKind={party.computer.iconKind}
+            name={peerComputerName(party.computer, locale)}
+            platform={party.computer.platform}
+          />
+        </span>
+      ) : party.workspaceName ? (
         <span
           className="ms-0.5 inline-flex min-w-0 items-center gap-0.5 self-center overflow-hidden text-transcript-caption text-subtle"
           data-testid="session-message-party-workspace"

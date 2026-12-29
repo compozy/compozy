@@ -267,6 +267,7 @@ function SessionQueuedSessionMessageRow({
     currentWorkspaceId: viewWorkspaceId,
     agentName: sender.agentName,
     titleAtSend: sender.titleAtSend,
+    address: sender,
   });
   const dispatching = prompt.status === "dispatching";
   const title = party.title ?? getDeletedSessionLabel({}, { locale });

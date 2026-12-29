@@ -2,6 +2,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 import { terminalDisplayTitle } from "./terminal-copy";
+import { terminalSessionOwner } from "./terminal-owner";
 
 /** What one terminal needs from the person who watches it, most urgent first. */
 export type SessionTerminalState = "input" | "running" | "idle" | "exited";
@@ -57,8 +58,8 @@ export function sessionTerminalTitle(terminal: TerminalInfo, locale: Locale = ge
 
 /** True when the session, or one of its subagents, opened the terminal. */
 export function terminalBelongsToSession(terminal: TerminalInfo, sessionId: string): boolean {
-  const owner = terminal.owner;
-  return owner != null && [owner.session_id, owner.home_session_id].includes(sessionId);
+  const owner = terminalSessionOwner(terminal);
+  return owner !== undefined && [owner.session_id, owner.home_session_id].includes(sessionId);
 }
 
 /** Joins catalog rows with their open questions and puts what needs a person first. */

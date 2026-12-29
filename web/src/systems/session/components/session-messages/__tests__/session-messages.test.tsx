@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { computersListOptions } from "@/systems/computers";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-computer";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
 import { sessionDetailOptions, sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
@@ -54,7 +58,9 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
 // reply state from it; a deleted session reads "a deleted session" with no link; a session
 // message queued for this session offers Steer and Remove, never Edit; `in_reply_to` resolves to
 // the loaded original and consecutive inbound messages group per sender (#760). A token of
-// another message changes neither of the two lookups, so it wakes no card.
+// another message changes neither of the two lookups, so it wakes no card. A sender on another
+// computer reads and opens there with the computer named (US-005); a computer that this app does
+// not know and a device keep the recorded title, start no session read and have no link.
 // Owning layer: session-messages components and their adapter (props in, callbacks out). Canonical suite: this file (`_tests.md`).
 // Boundary IN: session detail / workspace detail reads (fetch). Boundary OUT: openSession.
 
@@ -98,6 +104,41 @@ function stubDetailReads(sessions: Record<string, ReturnType<typeof sessionDetai
         : Response.json({ error: `Session not found: ${id}` }, { status: 404 });
     })
   );
+}
+
+const STUDIO_ID = "cmp_studio";
+const LOCAL_ID = "cmp_local";
+
+/** The registry knows this computer and Mac Studio. Records every session read by its path. */
+function stubComputerReads() {
+  const sessionReads: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://x"
+      );
+      if (pathname === "/api/computers") {
+        return Response.json({
+          computers: DEFAULT_COMPUTERS_LIST.computers.map(computer => ({
+            ...computer,
+            id: STUDIO_ID,
+            name: "Mac Studio",
+          })),
+          local: { ...DEFAULT_COMPUTERS_LIST.local, id: LOCAL_ID, name: "MacBook Pro" },
+        });
+      }
+      if (pathname.includes("/sessions/")) {
+        sessionReads.push(pathname);
+        if (pathname.endsWith(`/sessions/${SENDER_ID}`)) {
+          return Response.json(sessionDetail(SENDER_ID, "Billing on the studio"));
+        }
+      }
+      return Response.json({ error: "Not found" }, { status: 404 });
+    })
+  );
+  return sessionReads;
 }
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -158,6 +199,14 @@ describe("session message payload adapter", () => {
       sessionMessageOrigin({ custom: { origin: { ...origin, in_reply_to: " msg-ask-1 " } } })
         ?.inReplyTo
     ).toBe("msg-ask-1");
+    const remote = { ...origin, computer_id: STUDIO_ID, computer_name: " Mac Studio " };
+    expect(sessionMessageOrigin({ custom: { origin: remote } })).toMatchObject({
+      computerId: STUDIO_ID,
+      computerName: "Mac Studio",
+    });
+    expect(sessionMessageOriginFromPayload(remote)).toEqual(
+      sessionMessageOrigin({ custom: { origin: remote } })
+    );
     expect(sessionMessageOrigin({ custom: { origin: { ...origin, kind: "goal" } } })).toBeNull();
     expect(sessionMessageOrigin({ custom: { turn_id: "turn-1" } })).toBeNull();
     expect(sessionMessageOriginFromPayload(origin)?.sessionId).toBe(SENDER_ID);
@@ -459,6 +508,30 @@ describe("session message replies (#760)", () => {
     expect(groups.get("a5")?.group.memberIds).toEqual(["a5", "a6"]);
     expect(groups.has("a7")).toBe(false);
   });
+
+  it("Should end a group when the same session ID comes from another computer", () => {
+    const from = (id: string, computerId: string) => ({
+      id,
+      role: "user",
+      metadata: {
+        custom: {
+          origin: {
+            kind: "session",
+            session_id: SENDER_ID,
+            workspace_id: WS,
+            hop: 1,
+            computer_id: computerId,
+          },
+        },
+      },
+    });
+    const groups = sessionInboundGroups(
+      [from("a1", STUDIO_ID), from("a2", STUDIO_ID), from("b1", "cmp_other")],
+      () => false
+    );
+    expect(groups.get("a1")?.group.memberIds).toEqual(["a1", "a2"]);
+    expect(groups.has("b1")).toBe(false);
+  });
 });
 
 describe("SessionMessageCard", () => {
@@ -540,6 +613,62 @@ describe("SessionMessageCard", () => {
       { newWindow: true }
     );
     expect(renderHook(() => useSessionMessageOpen()).result.current).toBeUndefined();
+  });
+
+  it("Should open a sender on its own computer, also from the window of another one", () => {
+    const openSession = vi.fn();
+    const onStudio = {
+      ...sender,
+      computer: { id: STUDIO_ID, name: "Mac Studio", addressed: true },
+    };
+    const here = { ...sender, computer: { id: "local", name: "MacBook Pro", addressed: true } };
+    const { result } = renderHook(() => useSessionMessageOpen(), {
+      wrapper: ({ children }) => (
+        <ComputerScopeContext value="cmp_other">
+          <SubagentNavigationContext value={{ openSession }}>{children}</SubagentNavigationContext>
+        </ComputerScopeContext>
+      ),
+    });
+    for (const party of [onStudio, here, sender]) result.current?.(party, { newWindow: false });
+    expect(openSession.mock.calls.map(([target]) => target.computerId)).toEqual([
+      STUDIO_ID,
+      "local",
+      "cmp_other",
+    ]);
+  });
+
+  it("Should name the computer of the sender, and say when no reply can reach a device", () => {
+    const card = (computer: SessionMessageParty["computer"], ownerResolved: boolean) => (
+      <SessionMessageCard
+        sender={{ ...sender, computer, ownerResolved }}
+        delivery={null}
+        replyRequested={false}
+        timestampMs={AT}
+        onOpenSender={vi.fn()}
+      >
+        Hi
+      </SessionMessageCard>
+    );
+    const view = render(card({ id: STUDIO_ID, name: "Mac Studio", addressed: true }, true), {
+      wrapper,
+    });
+    const known = screen.getByRole("article", {
+      name: "Message from Refactor billing on Mac Studio",
+    });
+    expect(within(known).getByTestId("session-message-party-computer")).toHaveTextContent(
+      "Mac Studio"
+    );
+    expect(within(known).getByRole("button", { name: "Refactor billing" })).toBeInTheDocument();
+    expect(within(known).queryByTestId("session-message-no-reply")).toBeNull();
+
+    view.rerender(card({ id: null, name: "Office phone", addressed: false }, false));
+    const device = screen.getByRole("article", {
+      name: "Message from Refactor billing on Office phone",
+    });
+    expect(within(device).queryByRole("button")).toBeNull();
+    expect(within(device).getByTestId("session-message-no-reply")).toHaveTextContent(
+      "Refactor billing on Office phone. You can't reply to it from here."
+    );
   });
 
   it("Should read a deleted sender plainly with no link (UT-063)", () => {
@@ -932,6 +1061,82 @@ describe("useSessionLabel", () => {
     );
     await waitFor(() => expect(result.current.workspaceName).toBe("compozy-site"));
     expect(result.current.workspaceId).toBe("ws_site");
+  });
+
+  const labelFrom = (address: SessionPeerAddress) =>
+    renderHook(
+      () =>
+        useSessionLabel({
+          sessionId: SENDER_ID,
+          workspaceId: WS,
+          currentWorkspaceId: "ws_here",
+          agentName: "claude",
+          titleAtSend: "Refactor billing",
+          address,
+        }),
+      { wrapper }
+    ).result;
+
+  it("Should read a sender on a known computer from that computer and name it", async () => {
+    const reads = stubComputerReads();
+    const label = labelFrom({ computerId: STUDIO_ID, computerName: "Old name" });
+    await waitFor(() => expect(label.current.title).toBe("Billing on the studio"));
+    expect(label.current).toMatchObject({
+      ownerResolved: true,
+      workspaceName: null,
+      computer: { id: STUDIO_ID, name: "Mac Studio", addressed: true },
+    });
+    expect(new Set(reads)).toEqual(
+      new Set([`/c/${STUDIO_ID}/api/workspaces/${WS}/sessions/${SENDER_ID}`])
+    );
+  });
+
+  it("Should read a sender with the address of this computer as a local one", async () => {
+    const reads = stubComputerReads();
+    const label = labelFrom({ computerId: LOCAL_ID, computerName: "MacBook Pro" });
+    await waitFor(() => expect(label.current.title).toBe("Billing on the studio"));
+    expect(label.current.computer).toBeUndefined();
+    expect(new Set(reads)).toEqual(new Set([`/api/workspaces/${WS}/sessions/${SENDER_ID}`]));
+  });
+
+  it("Should keep the recorded title of a sender on an unknown computer without a read", async () => {
+    const reads = stubComputerReads();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(
+      () =>
+        useSessionLabel({
+          sessionId: SENDER_ID,
+          workspaceId: WS,
+          currentWorkspaceId: WS,
+          agentName: "claude",
+          titleAtSend: "Refactor billing",
+          address: { computerId: "cmp_gone", computerName: "Old Mac" },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(computersListOptions().queryKey)?.status).toBe("success")
+    );
+    expect(result.current).toMatchObject({
+      title: "Refactor billing",
+      ownerResolved: false,
+      computer: { id: null, name: "Old Mac", addressed: true },
+    });
+    expect(reads).toEqual([]);
+  });
+
+  it("Should keep the recorded title of a sender on a device without a read", () => {
+    const reads = stubComputerReads();
+    expect(labelFrom({ computerName: "Office phone" }).current).toMatchObject({
+      title: "Refactor billing",
+      ownerResolved: false,
+      computer: { id: null, name: "Office phone", addressed: false },
+    });
+    expect(reads).toEqual([]);
   });
 });
 
@@ -1332,6 +1537,32 @@ describe("SessionQueueEntryRow session message", () => {
     );
     expect(await screen.findByTestId("composer-queued-sender-workspace")).toHaveTextContent(
       "compozy-site"
+    );
+  });
+
+  it("Should name the computer of a queued sender and open it there", async () => {
+    stubComputerReads();
+    const openSession = vi.fn();
+    render(
+      <SubagentNavigationContext value={{ openSession }}>
+        <SessionQueueEntryRow
+          prompt={{
+            ...prompt,
+            sender: { ...prompt.sender!, computerId: STUDIO_ID, computerName: "Mac Studio" },
+          }}
+          disabled={false}
+          actionsHidden={false}
+          onSteer={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </SubagentNavigationContext>,
+      { wrapper }
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open Billing on the studio" }));
+    expect(screen.getByTestId("composer-queued-sender-computer")).toHaveTextContent("Mac Studio");
+    expect(openSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: SENDER_ID, computerId: STUDIO_ID }),
+      { newWindow: false }
     );
   });
 

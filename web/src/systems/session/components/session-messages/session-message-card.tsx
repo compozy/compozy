@@ -14,6 +14,7 @@ import {
 } from "./session-message-frame";
 import {
   sessionPartyMark,
+  sessionPartyNoReply,
   sessionPartyPhrase,
   type SessionMessageOpen,
   type SessionMessageParty,
@@ -69,7 +70,8 @@ export interface SessionMessageCardProps {
 /**
  * A user turn another session sent (S1, VC-01): left-aligned and framed, with
  * the sender's provider mark, "From {title}", how it arrived, whether a reply
- * was asked for, and when. The operator's own prompts stay right-aligned bubbles.
+ * was asked for, and when. A sender without a computer address says that no reply
+ * can reach it. The operator's own prompts stay right-aligned bubbles.
  */
 export function SessionMessageCard({
   sender,
@@ -86,6 +88,7 @@ export function SessionMessageCard({
   const chip = delivery ? deliveryChips(locale)[delivery] : null;
   const superseded = delivery === "superseded";
   const name = sessionPartyPhrase("Message from", sender, locale);
+  const noReply = sessionPartyNoReply(sender, locale);
   return (
     <SessionMessageFrame
       aria-label={superseded ? m.transcript_messages_name_superseded({ name }, { locale }) : name}
@@ -134,7 +137,21 @@ export function SessionMessageCard({
       }
       timestampMs={timestampMs}
       subdued={superseded}
-      footer={attachments}
+      footer={
+        noReply ? (
+          <>
+            {attachments}
+            <p
+              className="text-transcript-caption text-subtle [overflow-wrap:anywhere]"
+              data-testid="session-message-no-reply"
+            >
+              {noReply}
+            </p>
+          </>
+        ) : (
+          attachments
+        )
+      }
     >
       {children}
     </SessionMessageFrame>

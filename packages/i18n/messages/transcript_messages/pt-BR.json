@@ -44,5 +44,8 @@
     "transcript_messages_sending_to": "Enviando para",
     "transcript_messages_interim_reply": "Resposta parcial",
     "transcript_messages_sent_to": "Enviada para",
-    "transcript_messages_could_not_send_to": "Não foi possível enviar para"
+    "transcript_messages_could_not_send_to": "Não foi possível enviar para",
+    "transcript_messages_phrase_on_computer": "{phrase} em {computer}",
+    "transcript_messages_another_computer": "outro computador",
+    "transcript_messages_no_direct_reply": "{title} em {device}. Você não pode responder daqui."
 }

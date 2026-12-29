@@ -67,11 +67,13 @@ function buildSessionInspectorProps({
   liveDataEnabled,
   page,
   onOpenSubagent,
+  onOpenSession,
 }: {
   session: SessionPayload;
   liveDataEnabled: boolean;
   page: ReturnType<typeof useSessionWindowPage>["page"];
   onOpenSubagent: NonNullable<SessionInspectorProps["onOpenSubagent"]>;
+  onOpenSession: NonNullable<SessionInspectorProps["onOpenSession"]>;
 }): SessionWindowInspectorInput {
   return {
     activitySource: {
@@ -86,6 +88,7 @@ function buildSessionInspectorProps({
     commands: page.sessionCommandCatalog,
     commandsLoading: page.sessionCommandCatalogLoading,
     onOpenSubagent,
+    onOpenSession,
     turns: page.sessionUsageTurns.data,
     turnsUnavailable: page.sessionUsageTurns.isError,
     turnsLoading: page.sessionUsageTurns.isLoading,
@@ -246,6 +249,7 @@ export function SessionWindowContent({
                       liveDataEnabled,
                       page,
                       onOpenSubagent: openSubagent,
+                      onOpenSession: sidebar.openSession,
                     })}
                   >
                     <SessionWindowRailLayout
