@@ -166,8 +166,11 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 		unblock := holdHostedLossCommit(t, service, request.SessionID)
 		deadline := service.binds[bind.BindID].initialDeadline
 		var expired atomic.Bool
+		waitCtx, cancelWait := context.WithCancel(t.Context())
+		defer cancelWait()
 		entered := observeHostedTransitionClock(service, func() time.Time {
 			if expired.Load() {
+				cancelWait()
 				return deadline.Add(time.Millisecond)
 			}
 			return deadline.Add(-time.Millisecond)
@@ -179,6 +182,9 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 		}()
 		<-entered
 		expired.Store(true)
+		if err := service.WaitForBind(waitCtx, request.SessionID); !errors.Is(err, context.Canceled) {
+			t.Fatalf("readiness while a timely receipt waits for commit = %v, want caller cancellation", err)
+		}
 		unblock()
 		if err := <-result; err != nil {
 			t.Fatal(err)
