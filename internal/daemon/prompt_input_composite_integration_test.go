@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,9 @@ import (
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/searchdb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 
@@ -1064,7 +1067,7 @@ func TestPromptInputCompositeIntegrationLearnedMemory(t *testing.T) {
 			prompt(first, turn.Operator)
 			second := start()
 			prompt(second, "Read the weather report")
-			owner := memoryOwner{"instance", key}
+			owner := registerExtractionOwner(t, db, key, first)
 			calls, charges := 0, 0
 			enabled := true
 			runner := backgroundmodel.New(
@@ -1090,13 +1093,27 @@ func TestPromptInputCompositeIntegrationLearnedMemory(t *testing.T) {
 				},
 			)
 			w := &memoryUpkeep{
-				store:   memory,
-				runner:  runner,
-				pending: map[memoryOwner][]memoryTurn{},
+				store:  memory,
+				runner: runner,
+				repo:   db.Instances(),
+				read: func(_ context.Context, sessionID, turnID string, at time.Time) (operatorTurn, bool, error) {
+					if sessionID != first {
+						t.Fatalf("unexpected session %s", sessionID)
+					}
+					next := turn
+					next.TurnID, next.At = turnID, at
+					return next, true, nil
+				},
 				wake:    make(chan struct{}, 1),
 				resolve: func(context.Context, string) (agentmemory.Key, bool, error) { return key, enabled, nil },
 			}
-			w.queue(owner, turn)
+			queue := func(next operatorTurn) {
+				t.Helper()
+				if err := w.queue(ctx, owner, next, true, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			queue(turn)
 			w.runDue(ctx, now.Add(14*time.Minute))
 			if calls != 0 {
 				t.Fatal("early extraction")
@@ -1158,8 +1175,12 @@ func TestPromptInputCompositeIntegrationLearnedMemory(t *testing.T) {
 			if _, err := memory.ForgetEntry(key, doc.Entries[0].EntryDigest); err != nil {
 				t.Fatal(err)
 			}
-			w.queue(owner, turn)
-			w.runDue(ctx, now.Add(20*time.Minute))
+			// An extraction that already read the turn must also honor the removal.
+			if err := w.extract(ctx, owner, now.Add(20*time.Minute), []memoryTurn{{
+				ID: turn.TurnID, sessionID: first, Operator: redact.String(turn.Operator),
+			}}); err != nil {
+				t.Fatal(err)
+			}
 			if got := recall(related, ""); got != related {
 				t.Fatalf("deleted note = %q", got)
 			}
@@ -1168,19 +1189,40 @@ func TestPromptInputCompositeIntegrationLearnedMemory(t *testing.T) {
 			}
 			for i := range memoryBatchSize {
 				next := turn
-				next.TurnID = fmt.Sprintf("turn%d", i+1)
-				w.queue(owner, next)
+				next.TurnID = fmt.Sprintf("turn%d", i+2)
+				next.At = now.Add(time.Duration(i+1) * time.Second)
+				queue(next)
 			}
-			w.runDue(ctx, now)
+			w.runDue(ctx, now.Add(memoryBatchSize*time.Second))
 			if calls != 3 {
 				t.Fatal("twenty turns did not trigger extraction")
 			}
 			enabled = false
-			w.queue(owner, turn)
-			w.runDue(ctx, now.Add(memoryIdle))
+			turn.TurnID = "disabled"
+			turn.At = now.Add(time.Minute)
+			queue(turn)
+			w.runDue(ctx, turn.At.Add(memoryIdle))
 			if calls != 3 {
 				t.Fatal("disabled extraction reached the model")
 			}
 		},
 	)
+}
+
+func registerExtractionOwner(t *testing.T, db *globaldb.GlobalDB, key agentmemory.Key, sessionID string) memoryOwner {
+	t.Helper()
+	ctx := t.Context()
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: sessionID, AgentName: key.Agent, ProfileID: key.ProfileID,
+		SessionType: "user", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID: key.ProfileID, AgentName: key.Agent, PermissionCeiling: "{}", CreatedByKind: "human",
+	}, sessionID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return memoryOwner{instance.ID, key}
 }

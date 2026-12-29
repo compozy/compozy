@@ -3,10 +3,17 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/backgroundmodel"
+	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -1178,6 +1185,188 @@ func TestBootMarksRestartOperationReadyAfterFreshDaemonInfo(t *testing.T) {
 		}
 		if !info.StartedAt.Equal(replacementStartedAt) {
 			t.Fatalf("replacement started_at = %v, want %v", info.StartedAt, replacementStartedAt)
+		}
+	})
+}
+
+func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	t.Run("Should retry independent extractors after a restart and persist each result once", func(t *testing.T) {
+		ctx := t.Context()
+		home := t.TempDir()
+		path := filepath.Join(home, store.GlobalDatabaseName)
+		open := func() *globaldb.GlobalDB {
+			t.Helper()
+			db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return db
+		}
+		db := open()
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		turn := operatorTurn{SessionID: "session-1", TurnID: "turn1", At: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC),
+			Operator: "Use pnpm here. I will send the proposal to Ana tomorrow."}
+		owner := registerExtractionOwner(t, db, key, turn.SessionID)
+		var logs bytes.Buffer
+		var memoryCalls, followUpCalls int
+		const secret = "sk-abcdefghijklmnopqrstuvwxyz1234567890"
+		runner := backgroundmodel.New(func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+			if req.InstanceID != owner.id || req.Role != backgroundmodel.RoleBackground {
+				t.Fatalf("unexpected model request for %q", req.InstanceID)
+			}
+			return backgroundmodel.Invocation{
+				Execute: func(_ context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
+					if !strings.Contains(prompt, turn.Operator) {
+						t.Fatal("missing original operator input")
+					}
+					done := acp.AgentEvent{Type: acp.EventTypeDone}
+					switch string(req.Schema) {
+					case memorySchema:
+						memoryCalls++
+						if turn.TurnID == "turn1" && memoryCalls > 2 {
+							return []byte(`{"notes":[{"action":"add","turn_id":"turn1","quote":"Use pnpm here","text":"Use pnpm here","until":"","replace":""}]}`), done, nil
+						}
+					case extractionSchema:
+						followUpCalls++
+						if turn.TurnID == "turn1" && followUpCalls > 1 {
+							return []byte(`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will send the proposal to Ana tomorrow","date_quote":"tomorrow","title":"Send the proposal"}]}`), done, nil
+						}
+					default:
+						t.Fatal("unexpected extractor schema")
+					}
+					return nil, acp.AgentEvent{}, errors.New("model unavailable: token=" + secret)
+				},
+				Charge: func(context.Context, acp.AgentEvent) error { return nil },
+			}, nil
+		})
+		var records *followups.Service
+		boot := func() *memoryUpkeep {
+			memory := agentmemory.NewStore(home)
+			repo := db.Instances()
+			records = followups.NewService(repo)
+			memory.BindLedger(repo)
+			return &memoryUpkeep{
+				store: memory, repo: repo, runner: runner, wake: make(chan struct{}, 1),
+				logger:  slog.New(slog.NewTextHandler(&logs, nil)),
+				resolve: func(_ context.Context, id string) (agentmemory.Key, bool, error) { return key, id == owner.id, nil },
+				read: func(_ context.Context, sid, tid string, at time.Time) (operatorTurn, bool, error) {
+					if sid != turn.SessionID || tid != turn.TurnID || !at.Equal(turn.At) {
+						t.Fatalf("unexpected turn %s/%s at %v", sid, tid, at)
+					}
+					return turn, true, nil
+				},
+				followUp: func(ctx context.Context, id string, source operatorTurn) error {
+					return extractFollowUps(ctx, runner, records, id, source, nil)
+				},
+			}
+		}
+		w := boot()
+		restart := func() {
+			t.Helper()
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			w = boot()
+		}
+		check := func(extractor string, committed bool) {
+			t.Helper()
+			sid, tid, err := db.Instances().ExtractionCursor(ctx, owner.id, extractor)
+			if !committed {
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("%s cursor advanced before success: %s/%s, %v", extractor, sid, tid, err)
+				}
+				return
+			}
+			if err != nil || sid != turn.SessionID || tid != turn.TurnID {
+				t.Fatalf("%s cursor = %s/%s, %v", extractor, sid, tid, err)
+			}
+		}
+		step := func(now time.Time, wantMemory, wantFollowUp int) {
+			t.Helper()
+			w.runDue(ctx, now)
+			if memoryCalls != wantMemory || followUpCalls != wantFollowUp {
+				t.Fatalf("at %v model calls = (%d, %d), want (%d, %d)", now, memoryCalls, followUpCalls, wantMemory, wantFollowUp)
+			}
+		}
+		record := func() {
+			t.Helper()
+			if err := w.recordOperatorTurn(ctx, owner.id, key.ProfileID, session.PromptRunIdentity{
+				SessionID: turn.SessionID, TurnID: turn.TurnID, StartedAt: turn.At,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		record()
+		due := turn.At.Add(memoryIdle)
+		restart()
+		step(due, 1, 1)
+		check(globaldb.ExtractMemory, false)
+		check(globaldb.ExtractFollowUp, false)
+		if strings.Contains(logs.String(), secret) || !strings.Contains(logs.String(), "model unavailable") ||
+			strings.Count(logs.String(), "level=WARN") != 2 {
+			t.Fatal("extractor warnings must describe both failures and redact the provider secret")
+		}
+		restart()
+		step(due.Add(29*time.Second), 1, 1)
+		step(due.Add(30*time.Second), 2, 2)
+		check(globaldb.ExtractMemory, false)
+		check(globaldb.ExtractFollowUp, true)
+		restart()
+		step(due.Add(89*time.Second), 2, 2)
+		step(due.Add(90*time.Second), 3, 2)
+		restart()
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		record()
+		step(due.Add(24*time.Hour), 3, 2)
+		doc, err := w.store.Read(key)
+		if err != nil || len(doc.Entries) != 1 || doc.Entries[0].TurnID != turn.TurnID ||
+			doc.Entries[0].SessionID != turn.SessionID {
+			t.Fatalf("memory after restart = %+v, %v", doc, err)
+		}
+		items, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
+		if err != nil || len(items) != 1 || items[0].SourceTurnID != turn.TurnID ||
+			items[0].SourceSessionID != turn.SessionID || items[0].DueAt == nil ||
+			!items[0].DueAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("follow-ups after restart = %+v, %v", items, err)
+		}
+		// An exhausted turn must never advance either cursor or start a new retry cycle.
+		successful := turn
+		turn.TurnID = "turn2"
+		turn.At = turn.At.Add(48 * time.Hour)
+		record()
+		due = turn.At.Add(memoryIdle)
+		step(due, 4, 3)
+		restart()
+		step(due.Add(30*time.Second), 5, 4)
+		restart()
+		step(due.Add(90*time.Second), 6, 5)
+		restart()
+		record()
+		step(due.Add(24*time.Hour), 6, 5)
+		turn = successful
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		// A stop between the write and the cursor update can repeat an extraction on a later date.
+		if err := w.extract(ctx, owner, due, []memoryTurn{{ID: turn.TurnID, sessionID: turn.SessionID, Operator: turn.Operator}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.followUp(ctx, owner.id, turn); err != nil {
+			t.Fatal(err)
+		}
+		replay, err := w.store.Read(key)
+		if err != nil || replay.Content != doc.Content {
+			t.Fatalf("memory changed on replay: %+v, %v", replay, err)
+		}
+		repeated, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
+		if err != nil || len(repeated) != 1 || repeated[0].ID != items[0].ID {
+			t.Fatalf("follow-up changed on replay: %+v, %v", repeated, err)
 		}
 	})
 }
