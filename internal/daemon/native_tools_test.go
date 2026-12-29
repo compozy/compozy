@@ -10928,7 +10928,7 @@ func (f *oldTargetFixture) Link(context.Context, remoteproto.ComputerID) (comput
 	return &f.link, nil
 }
 func (f *oldTargetFixture) Get(context.Context, remoteproto.ComputerID) (computers.View, error) {
-	return computers.View{Computer: store.Computer{ID: f.link.ID(), Name: "Studio"}}, nil
+	return computers.View{ID: f.link.ID(), Name: "Studio"}, nil
 }
 func (f *oldAgentLink) Reach(context.Context) (remoteproto.AgentReach, error) {
 	return remoteproto.AgentReach{}, nil

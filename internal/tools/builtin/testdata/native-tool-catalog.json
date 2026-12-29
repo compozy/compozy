@@ -3373,7 +3373,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "e8135c284183bd9953ed4f8e42e9d0419b4efcb0a9fe1bb3e177c2028d72a0c4",
+    "input_schema_digest": "35807b3dd59076119fd24a76cc70541d8695db245d49b342807e5cc2ca1abd2b",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "minimal"
@@ -3449,7 +3449,7 @@
     "read_only": false,
     "destructive": true,
     "open_world": false,
-    "input_schema_digest": "690c67e77e4fac2a158c3f3da504f8f95900dda642f1ecb7caa7c2fddfacc16c",
+    "input_schema_digest": "468c945866b9dad80ca4319e794a15ddd015b53b5eae8fb38269000b3f541f19",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "minimal"

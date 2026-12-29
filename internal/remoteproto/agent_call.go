@@ -92,6 +92,13 @@ func containsNull(raw []byte) bool {
 	}
 }
 
+// The approvals that a caller can give for its own session.
+const (
+	CallerApprovalsNone = "none"
+	CallerApprovalsOnce = "once"
+	CallerApprovalsAny  = "any"
+)
+
 func (c CallerCeiling) valid() bool {
 	switch c.Level {
 	case "deny-all", "approve-reads", "approve-edits", "auto", "approve-all":
@@ -99,7 +106,7 @@ func (c CallerCeiling) valid() bool {
 		return false
 	}
 	return c.InstanceDepth >= 0 && (c.WorkspaceAccess == "" || c.WorkspaceAccess == "unrestricted") &&
-		(c.Approvals == "none" || c.Approvals == "once" || c.Approvals == "any")
+		(c.Approvals == CallerApprovalsNone || c.Approvals == CallerApprovalsOnce || c.Approvals == CallerApprovalsAny)
 }
 
 // The digest binds the transmitted JSON, including its whitespace and member order.

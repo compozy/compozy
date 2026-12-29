@@ -56,7 +56,7 @@ func computerForwarderForBoot(state *bootState) toolspkg.ComputerForwarder {
 }
 
 func (f *nativeComputerForwarder) ResolveComputer(
-	ctx context.Context, scope toolspkg.Scope, descriptor toolspkg.Descriptor, req toolspkg.CallRequest,
+	ctx context.Context, scope toolspkg.Scope, _ toolspkg.Descriptor, req toolspkg.CallRequest,
 ) (remoteproto.ComputerID, error) {
 	if req.ToolID == toolspkg.ToolIDSessionCheckpointsRecover && !releaseToolOperator(ctx, scope) {
 		return "", checkpointRecoveryOperatorError(req.ToolID)
@@ -170,7 +170,7 @@ func (c *nativeComputerCall) envelope(ctx context.Context, req toolspkg.CallRequ
 		return nil, err
 	}
 	var fields map[string]stdjson.RawMessage
-	if err = json.Unmarshal(body, &fields); err != nil {
+	if err := json.Unmarshal(body, &fields); err != nil {
 		return nil, err
 	}
 	proof, err := c.source.signer.SignAgentCall(

@@ -207,13 +207,8 @@ type Outcome struct {
 }
 
 func normalizeSpec(spec Spec) (Spec, error) {
-	if spec.ComputerID != "" && spec.Kind != KindTerminal && spec.Kind != KindSession {
-		return Spec{}, invalid("Only session and terminal monitors accept a remote computer.")
-	}
-	for _, id := range spec.Targets {
-		if strings.ContainsAny(id, ":/@") {
-			return Spec{}, invalid("One monitor watches one computer.")
-		}
+	if err := checkKindSelectors(&spec); err != nil {
+		return Spec{}, err
 	}
 	spec.TargetScopes = slices.Clone(spec.TargetScopes)
 	spec.WorkspaceID = strings.TrimSpace(spec.WorkspaceID)
@@ -223,9 +218,6 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	spec.TerminalID = strings.TrimSpace(spec.TerminalID)
 	spec.Until = strings.TrimSpace(spec.Until)
 	spec.Branch = strings.TrimSpace(spec.Branch)
-	if spec.Kind != KindSession && (len(spec.Targets) != 0 || len(spec.States) != 0) {
-		return Spec{}, invalid("target_session_ids and states require kind session")
-	}
 	// User sessions have a profile but no workspace ID. Remote targets use the
 	// device scope on their own computer and need no local workspace.
 	userOwner := spec.ComputerID != "" && spec.ProfileID != ""
@@ -234,9 +226,6 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	}
 	if spec.Description == "" || len([]rune(spec.Description)) > MaxDescriptionRunes {
 		return Spec{}, invalid("description must be 1-200 characters")
-	}
-	if spec.Kind != KindBrowser && (spec.BrowserTabID != "" || spec.StatusMin != 0) {
-		return Spec{}, invalid("tab_id and status_min require kind browser")
 	}
 	switch spec.Kind {
 	case KindBrowser:
@@ -252,6 +241,25 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	default:
 		return Spec{}, invalid("kind must be terminal, timer, browser, session or pull_request")
 	}
+}
+
+// checkKindSelectors refuses the selectors that belong to another kind.
+func checkKindSelectors(spec *Spec) error {
+	if spec.ComputerID != "" && spec.Kind != KindTerminal && spec.Kind != KindSession {
+		return invalid("Only session and terminal monitors accept a remote computer.")
+	}
+	for _, id := range spec.Targets {
+		if strings.ContainsAny(id, ":/@") {
+			return invalid("One monitor watches one computer.")
+		}
+	}
+	if spec.Kind != KindSession && (len(spec.Targets) != 0 || len(spec.States) != 0) {
+		return invalid("target_session_ids and states require kind session")
+	}
+	if spec.Kind != KindBrowser && (spec.BrowserTabID != "" || spec.StatusMin != 0) {
+		return invalid("tab_id and status_min require kind browser")
+	}
+	return nil
 }
 
 func normalizeTimerSpec(spec Spec) (Spec, error) {

@@ -271,13 +271,13 @@ func (c *nativeComputerCall) callerCeiling(
 	ceiling := remoteproto.CallerCeiling{
 		Level:           info.EffectivePermissions,
 		WorkspaceAccess: info.EffectiveWorkspaceAccess,
-		Approvals:       "any",
+		Approvals:       remoteproto.CallerApprovalsAny,
 		InstanceDepth:   instance.InstanceDepth,
 	}
 	if instance.InstanceID != "" || info.InstanceID != "" {
-		ceiling.Approvals = "none"
-		if info.EffectiveSessionApproval == "workspace" {
-			ceiling.Approvals = "once"
+		ceiling.Approvals = remoteproto.CallerApprovalsNone
+		if info.EffectiveSessionApproval == resourceScopeWorkspaceKind {
+			ceiling.Approvals = remoteproto.CallerApprovalsOnce
 		}
 	}
 	if policy.ToolsMode == store.PermissionList {

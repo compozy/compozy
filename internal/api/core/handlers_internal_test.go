@@ -515,7 +515,7 @@ func TestAgentToolDestination(t *testing.T) {
 			t.Parallel()
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", http.NoBody)
 			h := BaseHandlers{
 				Workspaces: reachWorkspaceStub{},
 				Sessions: sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
@@ -554,7 +554,7 @@ func TestAgentTerminalDestination(t *testing.T) {
 			t.Parallel()
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", http.NoBody)
 			h := BaseHandlers{Terminal: reachTerminalStub{}}
 			scope := toolspkg.Scope{Operator: true, WorkspaceID: "source"}
 			accepted := h.bindAgentDestination(

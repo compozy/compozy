@@ -143,15 +143,8 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 				"hung, stopped or failed",
 		)
 	}
-	if slices.Contains(spec.States, TargetStateNextIdle) {
-		if slices.Contains(spec.States, TargetStateIdle) {
-			return Spec{}, invalid("Select idle or next-idle.")
-		}
-		for _, id := range spec.Targets {
-			if _, found := spec.settlementBaseline(id); !found && spec.ComputerID == "" {
-				return Spec{}, invalid("The next-idle condition requires a settlement revision for each target.")
-			}
-		}
+	if err := checkNextIdle(&spec); err != nil {
+		return Spec{}, err
 	}
 	if spec.Timeout == 0 {
 		spec.Timeout = DefaultSessionTimeout
@@ -160,6 +153,21 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 		return Spec{}, invalid("session timeout must be between 1 millisecond and 6 hours")
 	}
 	return spec, nil
+}
+
+func checkNextIdle(spec *Spec) error {
+	if !slices.Contains(spec.States, TargetStateNextIdle) {
+		return nil
+	}
+	if slices.Contains(spec.States, TargetStateIdle) {
+		return invalid("Select idle or next-idle.")
+	}
+	for _, id := range spec.Targets {
+		if _, found := spec.settlementBaseline(id); !found && spec.ComputerID == "" {
+			return invalid("The next-idle condition requires a settlement revision for each target.")
+		}
+	}
+	return nil
 }
 
 func allSelectable(states []string) bool {

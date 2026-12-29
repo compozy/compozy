@@ -48,14 +48,8 @@ func readMonitorTarget(
 	}
 	for check := 1; ; check++ {
 		info, err := readStatus(ctx, target)
-		switch {
-		case errors.Is(err, session.ErrSessionNotFound),
-			errors.Is(err, store.ErrSessionNotFound),
-			errors.Is(err, store.ErrSessionSuperseded):
-			status.State = monitorpkg.TargetStateGone
-			return status
-		case err != nil || info == nil:
-			status.State = monitorpkg.TargetStateUnknown
+		if err != nil || info == nil {
+			status.State = unreadableTargetState(err)
 			return status
 		}
 		if device && (info.Type == session.SessionTypeTriage || info.ID != target) {
@@ -96,6 +90,15 @@ func readMonitorTarget(
 			return status
 		}
 	}
+}
+
+// unreadableTargetState separates a target that no longer exists from a read that failed.
+func unreadableTargetState(err error) string {
+	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) ||
+		errors.Is(err, store.ErrSessionSuperseded) {
+		return monitorpkg.TargetStateGone
+	}
+	return monitorpkg.TargetStateUnknown
 }
 
 func settledBadgeState(state string) bool {

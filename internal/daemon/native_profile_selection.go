@@ -263,16 +263,16 @@ func nativeProfilePromptLabel(selection nativeProfileSelectionInput, targetProfi
 	return nativeAccessPromptProfilePrefix + targetProfile
 }
 
-func (selection *nativeProfileSelectionInput) applyMoveTarget(id toolspkg.ToolID, sessionID, callerID string) error {
+func (s *nativeProfileSelectionInput) applyMoveTarget(id toolspkg.ToolID, sessionID, callerID string) error {
 	if sessionID == callerID {
 		return nativeSelfTargetError(id)
 	}
-	if raw, ok := selection.input["target_profile"]; ok {
-		if err := json.Unmarshal(raw, &selection.requested); err != nil {
+	if raw, ok := s.input["target_profile"]; ok {
+		if err := json.Unmarshal(raw, &s.requested); err != nil {
 			return err
 		}
-		selection.requested = strings.TrimSpace(selection.requested)
-		selection.present = true
+		s.requested = strings.TrimSpace(s.requested)
+		s.present = true
 	}
 	return nil
 }

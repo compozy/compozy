@@ -20,13 +20,6 @@ type remotePromptSender struct {
 	verifiedAt     time.Time
 }
 
-func (r promptRequest) sender() remotePromptSender {
-	if r.remote == nil {
-		return remotePromptSender{}
-	}
-	return *r.remote
-}
-
 type promptRequest struct {
 	remote                   *remotePromptSender
 	extensionReplayBinding   *string
@@ -79,6 +72,13 @@ type promptRequest struct {
 	batch *queuedPromptBatch
 	// queuedLinks are the spans that queued this request's inputs; its turn span starts as a root linked to them.
 	queuedLinks []trace.Link
+}
+
+func (r promptRequest) sender() remotePromptSender {
+	if r.remote == nil {
+		return remotePromptSender{}
+	}
+	return *r.remote
 }
 
 func (m *Manager) recordPromptInputEvent(

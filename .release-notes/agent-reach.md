@@ -14,7 +14,7 @@ If you previously granted wider access, remove it too. That grant permits access
 
 Open **Sessions → Map** and choose **Offices**, **City** or **Islands**.
 Follow a line to see who started a session or sent a recent message. Select a character to open its session.
-Choose a head in the agent editor. For an always-on agent, you can also choose its body on the map.
+Choose a head in the agent editor. For an always-on agent, you can also choose the body that the map shows.
 
 **Migration notes.** [Make a backup](https://compozy.com/docs/operations/backup-and-restore/) before the upgrade.
 Older versions cannot open the upgraded databases. Review your agents after the upgrade.

@@ -196,30 +196,8 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 		}
 	}
 	now := s.now()
-	window := normalized.Timeout
-	if normalized.Kind == KindTimer {
-		window = normalized.Delay
-	}
 	item := &entry{
-		state: Monitor{
-			ComputerID:       normalized.ComputerID,
-			ID:               id,
-			SessionID:        normalized.SessionID,
-			Kind:             normalized.Kind,
-			Description:      normalized.Description,
-			BrowserTabID:     normalized.BrowserTabID,
-			StatusMin:        normalized.StatusMin,
-			TerminalID:       normalized.TerminalID,
-			Until:            normalized.Until,
-			Pattern:          normalized.Pattern,
-			Branch:           normalized.Branch,
-			Status:           StatusActive,
-			CreatedAt:        now,
-			DeadlineAt:       now.Add(window),
-			TargetSessionIDs: normalized.Targets,
-			States:           normalized.States,
-			TargetScopes:     normalized.TargetScopes,
-		},
+		state:       newMonitorState(&normalized, id, now),
 		pullRequest: newPullRequestWatch(normalized, target),
 		terminalKey: terminalKey(normalized),
 		sessionKey:  sessionKey(normalized),
@@ -243,6 +221,32 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	}
 	s.pruneStore()
 	return created, nil
+}
+
+func newMonitorState(spec *Spec, id string, now time.Time) Monitor {
+	window := spec.Timeout
+	if spec.Kind == KindTimer {
+		window = spec.Delay
+	}
+	return Monitor{
+		ComputerID:       spec.ComputerID,
+		ID:               id,
+		SessionID:        spec.SessionID,
+		Kind:             spec.Kind,
+		Description:      spec.Description,
+		BrowserTabID:     spec.BrowserTabID,
+		StatusMin:        spec.StatusMin,
+		TerminalID:       spec.TerminalID,
+		Until:            spec.Until,
+		Pattern:          spec.Pattern,
+		Branch:           spec.Branch,
+		Status:           StatusActive,
+		CreatedAt:        now,
+		DeadlineAt:       now.Add(window),
+		TargetSessionIDs: spec.Targets,
+		States:           spec.States,
+		TargetScopes:     spec.TargetScopes,
+	}
 }
 
 func (s *Service) prepareWatch(ctx context.Context, normalized *Spec) (Watch, error) {

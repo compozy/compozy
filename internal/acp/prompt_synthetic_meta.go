@@ -82,25 +82,14 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 
 // IsZero reports whether the synthetic metadata carries any fields.
 func (m PromptSyntheticMeta) IsZero() bool {
-	normalized := m.Normalize()
-	return normalized.ChildWorkspaceID == "" && !normalized.ReplyTruncated && normalized.Hop == 0 &&
-		normalized.Kind == "" && len(normalized.SubagentIDs) == 0 &&
-		normalized.TaskID == "" && normalized.TaskRunID == "" && normalized.WorkflowID == "" &&
-		normalized.ClaimTokenHash == "" &&
-		normalized.CoordinatorSessionID == "" &&
-		normalized.ChildSessionID == "" &&
-		normalized.ChildComputerID == "" &&
-		normalized.ChildComputerName == "" &&
-		normalized.ChildTitle == "" &&
-		normalized.ChildAgentName == "" &&
-		normalized.Badge == "" &&
-		normalized.Reason == "" &&
-		normalized.Summary == "" &&
-		normalized.WakeEventID == "" &&
-		normalized.PolicySnapshotID == "" &&
-		normalized.PolicyDigest == "" &&
-		normalized.ConfigDigest == "" &&
-		normalized.Goal == nil
+	n := m.Normalize()
+	text := strings.Join([]string{
+		n.ChildWorkspaceID, n.Kind, n.TaskID, n.TaskRunID, n.WorkflowID, n.ClaimTokenHash,
+		n.CoordinatorSessionID, n.ChildSessionID, n.ChildComputerID, n.ChildComputerName, n.ChildTitle,
+		n.ChildAgentName, n.Badge, n.Reason, n.Summary, n.WakeEventID, n.PolicySnapshotID, n.PolicyDigest,
+		n.ConfigDigest,
+	}, "")
+	return text == "" && !n.ReplyTruncated && n.Hop == 0 && len(n.SubagentIDs) == 0 && n.Goal == nil
 }
 
 // Validate ensures the synthetic metadata carries the minimum wake-up identity.
