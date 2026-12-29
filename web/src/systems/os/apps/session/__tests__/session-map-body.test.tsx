@@ -279,7 +279,7 @@ describe("SessionMapBody", () => {
     );
 
     await user.click(within(drawer).getByTestId("session-board-drawer-close"));
-    expect(lastRoute().search).toEqual({ computer: STUDIO });
+    expect(lastRoute().search).toEqual({ computer: STUDIO, workspace: "ws-1" });
     applyLastRetarget();
     rerender();
     await waitFor(() =>
