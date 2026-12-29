@@ -610,8 +610,11 @@ func TestApprovalEdits(t *testing.T) {
 					fields,
 					map[string]json.RawMessage{tc.path: json.RawMessage(tc.value)},
 				)
+				if args != nil {
+					t.Fatalf("field %q accepted or misclassified: %v", tc.path, err)
+				}
 				edit, ok := errors.AsType[*ApprovalEditError](err)
-				if args != nil || !ok || edit.Path != tc.path ||
+				if !ok || edit.Path != tc.path ||
 					!errors.Is(err, ErrApprovalInvalid) ||
 					errors.Is(err, ErrCannotDeferSecrets) != tc.secret {
 					t.Fatalf("field %q accepted or misclassified: %v", tc.path, err)

@@ -50,7 +50,7 @@ func (a heldAuthority) authorize(
 		return tools.ErrApprovalUnauthorized
 	}
 	info, err := a.actions.status(ctx, id)
-	if err != nil || invalidHeldCaller(info, id, status.ProfileID, status.WorkspaceID) {
+	if err != nil || invalidHeldCaller(info, id, status) {
 		return tools.ErrApprovalUnauthorized
 	}
 	instance, err := a.instance(ctx, info.InstanceID)
@@ -71,9 +71,9 @@ func (a heldAuthority) authorize(
 	return nil
 }
 
-func invalidHeldCaller(info *session.Info, id, profileID, workspaceID string) bool {
+func invalidHeldCaller(info *session.Info, id string, status *tools.ApprovalStatus) bool {
 	return info == nil || info.ID != id || info.InstanceID == "" ||
-		info.ProfileID != profileID || info.WorkspaceID != workspaceID
+		info.ProfileID != status.ProfileID || info.WorkspaceID != status.WorkspaceID
 }
 
 func (a heldAuthority) action(

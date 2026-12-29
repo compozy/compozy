@@ -252,9 +252,9 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		firstWon := errs[0] == nil && errors.Is(errs[1], toolspkg.ErrApprovalTerminal)
-		secondWon := errs[1] == nil && errors.Is(errs[0], toolspkg.ErrApprovalTerminal)
-		if !firstWon && !secondWon {
+		oneWinner := errs[0] == nil && errors.Is(errs[1], toolspkg.ErrApprovalTerminal) ||
+			errs[1] == nil && errors.Is(errs[0], toolspkg.ErrApprovalTerminal)
+		if !oneWinner {
 			t.Fatalf("concurrent decisions %v", errs)
 		}
 		for _, ticket := range tickets {

@@ -197,7 +197,12 @@ func removalCommand(exe string) bool {
 
 func removesFiles(exe, verb string, args []string) bool {
 	return exe == gitExecutable && (verb == "rm" || verb == "clean") ||
-		removalCommand(exe) || exe == "find" && slices.Contains(args, "-delete")
+		exe == "rm" || exe == "rmdir" || exe == "unlink" ||
+		exe == "find" && slices.Contains(args, "-delete")
+}
+
+func pullRequestAction(exe, verb string, args []string, action string) bool {
+	return exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == action
 }
 
 func mergeNeedsPerson(c Call) bool {
@@ -232,19 +237,16 @@ func classifyStageEffect(c Call, result Classification, exe, verb string, args [
 		if mergeNeedsPerson(c) {
 			result.Class = ClassPersonOnly
 		}
-	case exe == "gh" && verb == "pr" && len(args) > 1:
-		switch args[1] {
-		case "merge":
-			result.Class = ClassPersonOnly
-			if c.MergeAllowed {
-				result.Class = ClassOutward
-			}
-			result.External = true
-			result.Target = repositoryArgument(args[2:])
-		case "create":
+	case pullRequestAction(exe, verb, args, "merge"):
+		result.Class = ClassPersonOnly
+		if c.MergeAllowed {
 			result.Class = ClassOutward
-			result.Target = repositoryArgument(args[2:])
 		}
+		result.External = true
+		result.Target = repositoryArgument(args[2:])
+	case pullRequestAction(exe, verb, args, "create"):
+		result.Class = ClassOutward
+		result.Target = repositoryArgument(args[2:])
 	case exe == "chmod":
 		if !workspaceChmod(c, args) {
 			result.Class, result.External = ClassPersonOnly, true

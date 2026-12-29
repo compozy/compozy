@@ -110,7 +110,7 @@ func (r deliveryRequest) canCheck(old store.DeliveryCheck, id PromptRunIdentity,
 	case old.State == "":
 		return !r.correction
 	case old.CheckedTurnID == id.TurnID:
-		return recovery && old.State == deliveryChecking
+		return old.State == deliveryChecking && recovery
 	case r.correction:
 		return old.State == receiptQueued && old.CorrectionSessionID == id.SessionID
 	case r.approval:
@@ -164,7 +164,7 @@ func (c *deliveryChecks) evaluate(
 	state := deliveryBlocked
 	if !blocked {
 		e.operator = r.operator
-		state = c.outcome(ctx, main.InstanceID, e, current.CorrectionMessageID != "" || r.correction)
+		state = c.outcome(ctx, main.InstanceID, e, current.CorrectionMessageID, r.correction)
 	}
 	next := current
 	next.State, next.UpdatedAt = state, m.now().UnixMilli()
@@ -178,7 +178,9 @@ func (c *deliveryChecks) evaluate(
 	return c.Publish(ctx, main, id, next)
 }
 
-func (c *deliveryChecks) outcome(ctx context.Context, instanceID string, e deliveryEvidence, corrected bool) string {
+func (c *deliveryChecks) outcome(
+	ctx context.Context, instanceID string, e deliveryEvidence, correctionMessageID string, correction bool,
+) string {
 	state := c.judge(ctx, instanceID, e)
 	if !c.Enabled() {
 		return deliveryUnchecked
@@ -186,7 +188,7 @@ func (c *deliveryChecks) outcome(ctx context.Context, instanceID string, e deliv
 	if state != "continue" {
 		return state
 	}
-	if corrected {
+	if correctionMessageID != "" || correction {
 		return deliveryBlocked
 	}
 	return receiptDue

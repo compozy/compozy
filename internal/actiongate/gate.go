@@ -48,6 +48,10 @@ type Facts struct {
 
 // Decide evaluates the first matching rule. A reason never contains call arguments.
 func Decide(f Facts) (Verdict, Reason) {
+	auto := f.Level == config.PermissionModeAuto
+	edits := auto || f.Level == config.PermissionModeApproveEdits
+	builtURL := auto && f.Suspicious && f.BuiltURL && (f.Class == ClassInspect || f.Class == ClassRead)
+	external := f.Suspicious && (f.External || f.Class == ClassOutward)
 	switch {
 	case f.Denied || f.Level == config.PermissionModeDenyAll || f.Level.Rank() < 0:
 		return Refuse, "denied"
@@ -57,24 +61,16 @@ func Decide(f Facts) (Verdict, Reason) {
 		return Run, "full_access"
 	case f.AlwaysAsk:
 		return Ask, "always_ask"
-	}
-	return decideAction(f)
-}
-
-func decideAction(f Facts) (Verdict, Reason) {
-	auto := f.Level == config.PermissionModeAuto
-	edits := auto || f.Level == config.PermissionModeApproveEdits
-	builtURL := auto && f.Suspicious && f.BuiltURL && (f.Class == ClassInspect || f.Class == ClassRead)
-	external := f.Suspicious && (f.External || f.Class == ClassOutward)
-	permitted := f.Class == ClassRead || f.Class == ClassOwnWork ||
-		edits && (f.Class == ClassEdit || f.Class == ClassInspect)
-	switch {
-	case !builtURL && permitted:
+	case !builtURL && permitsClass(f.Class, edits):
 		return Run, "permitted"
 	case f.Remembered == DecisionAllow && !external && !builtURL:
 		return Run, "remembered_allow"
 	}
 	return decideReview(f, external, auto)
+}
+
+func permitsClass(class Class, edits bool) bool {
+	return class == ClassRead || class == ClassOwnWork || edits && (class == ClassEdit || class == ClassInspect)
 }
 
 func decideReview(f Facts, external, auto bool) (Verdict, Reason) {

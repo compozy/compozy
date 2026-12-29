@@ -262,10 +262,10 @@ func inspectionOptions(key string, args []string, flags inspectionFlags) bool {
 		}
 		if slices.Contains(strings.Fields(flags.numbers), arg) {
 			remaining := args[i+1:]
+			i++
 			if len(remaining) == 0 || !inspectionNumber(remaining[0]) {
 				return false
 			}
-			i++
 			continue
 		}
 		if !inspectionShortOption(key, arg, flags) {
