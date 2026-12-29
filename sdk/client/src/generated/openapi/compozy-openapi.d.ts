@@ -12702,6 +12702,7 @@ export interface components {
       content: string;
       digest: string;
       entries?: components["schemas"]["AgentMemoryEntry"][];
+      search_ready?: boolean | null;
     };
     AgentMemoryEditRequest: {
       text: string;

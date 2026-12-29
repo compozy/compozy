@@ -1013,6 +1013,7 @@ export type AgentMemoryDocument = {
   content: string;
   digest: string;
   entries?: Array<AgentMemoryEntry>;
+  search_ready?: boolean | null;
 };
 
 export type AgentMemoryEditRequest = {

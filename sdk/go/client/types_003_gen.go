@@ -161,10 +161,11 @@ type AgentMemoryBudget struct {
 
 // AgentMemoryDocument is a daemon API value.
 type AgentMemoryDocument struct {
-	Entries []AgentMemoryEntry `json:"entries,omitzero"`
-	Content string             `json:"content"`
-	Digest  string             `json:"digest"`
-	Budget  AgentMemoryBudget  `json:"budget"`
+	SearchReady *bool              `json:"search_ready,omitempty"`
+	Entries     []AgentMemoryEntry `json:"entries,omitzero"`
+	Content     string             `json:"content"`
+	Digest      string             `json:"digest"`
+	Budget      AgentMemoryBudget  `json:"budget"`
 }
 
 // AgentMemoryEditRequest is a daemon API value.

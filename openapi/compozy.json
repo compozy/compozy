@@ -3854,6 +3854,10 @@
               "$ref": "#/components/schemas/AgentMemoryEntry"
             },
             "type": "array"
+          },
+          "search_ready": {
+            "nullable": true,
+            "type": "boolean"
           }
         },
         "required": [
