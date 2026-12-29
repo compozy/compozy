@@ -54,9 +54,9 @@ compozy session prompt <id> [message] [flags]
 ```
       --acp-option stringArray    Substituir seleção ACP como id=value (repetível)
       --acp-toggle stringArray    Substituir valor booleano ACP como id=true|false (repetível)
-      --attachment stringArray    Anexar um caminho de arquivo (repetível)
+      --attachment stringArray    Anexar um arquivo (repetível). Com --computer, a sessão gerenciada usa caminhos no computador selecionado
       --expected-turn string      Restrição estrita opcional ao turno ativo
-      --from-session string       Enviar como sessão de agente para identificar o autor e permitir resposta. Use um ID de sessão ou "auto" para a sessão gerenciada atual (COMPOZY_SESSION_ID). Omita ou use "none" para enviar como operador
+      --from-session string       Informe o ID da sessão, auto para a sessão atual ou none para o operador. Com --computer, a sessão gerenciada sempre envia em nome próprio
   -h, --help                      ajuda para prompt
       --idempotency-key string    Chave de idempotência estável do comando para nova tentativa explícita
       --in-reply-to string        ID da mensagem respondida por este prompt. Exige uma sessão de agente de origem
