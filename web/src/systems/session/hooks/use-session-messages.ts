@@ -35,10 +35,10 @@ export function useSessionMessages(computers: readonly (ComputerFixture | LocalC
     combine: messageResults,
   });
   const byComputer = new Map<ComputerId, readonly SessionMessageItem[]>();
-  for (const [index, { id }] of answering.entries()) {
+  answering.forEach(({ id }, index) => {
     const messages = results[index]?.data;
     if (messages) byComputer.set(id, messages);
-  }
+  });
   return {
     byComputer,
     /** When the newest answer or event came, in milliseconds. */
