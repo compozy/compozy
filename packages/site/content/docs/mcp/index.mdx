@@ -169,6 +169,63 @@ When an agent calls a tool it can't use, the error names the fix, for example
 `sentry is waiting for approval in compozy. Allow it in Settings → MCP servers.` or
 `linear needs sign-in. Sign in to linear in CompozyOS (Settings → MCP servers).`
 
+## Tool approvals for MCP servers
+
+Return approval metadata on each tool in `tools/list`. This example lets a person edit recipients and text before they approve a message.
+
+```json
+{
+  "name": "send",
+  "annotations": { "readOnlyHint": false, "idempotentHint": false },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "to": { "type": "array", "items": { "type": "string" } },
+      "body": { "type": "string" },
+      "client_request_id": { "type": "string" }
+    },
+    "required": ["to", "body"]
+  },
+  "_meta": {
+    "compozy.com/editable": [
+      { "path": "/to", "label": "To", "kind": "email_list" },
+      { "path": "/body", "label": "Message", "kind": "multiline" }
+    ],
+    "compozy.com/idempotency_key": "/client_request_id"
+  }
+}
+```
+
+Use a unique JSON Pointer for each explicit field in `inputSchema`. Only fields present in the call can change.
+Use a short label without credentials or control characters.
+
+| Kind | Accepted value |
+| --- | --- |
+| `text` | A string on one line. |
+| `multiline` | A string that can contain line breaks. |
+| `email_list` | A comma-separated address list or an array with one address per string. Keep the original type. |
+
+For a payment tool, set `"compozy.com/payment": true` in `_meta`. This overrides a read-only hint.
+Below Full access, a person must approve the payment. Tool metadata cannot remove a required approval.
+
+If the server accepts an idempotency key, declare an optional string outside all editable paths.
+For a tracked operation, the daemon keeps a valid key or supplies one if absent.
+It reuses that key for the same operation. The server must prevent duplicate effects for that key.
+Without a key, `idempotentHint` alone permits some updates but cannot authorize a second send or creation.
+If you receive `operation_uncertain`, check the external result before another attempt.
+
+Without `editable`, a person can approve or deny the original arguments. CompozyOS ignores invalid editable entries and invalid key declarations.
+It logs `mcp_invalid_approval_metadata` and keeps the tool and other valid entries.
+
+### When a call needs a decision
+
+In an always-on session, a hosted call can return `state: awaiting_approval`, `approval_id` and `expires_at`.
+The server has not received that call. Continue independent work and do not repeat it.
+The hosted proxy omits `outputSchema` for MCP and extension tools in these sessions so clients can accept the ticket.
+Successful calls keep their structured results.
+
+See [session permissions](/docs/sessions/permissions), [extension manifests](/docs/extensions/manifest) and [approval hooks](/docs/hooks/event-catalog).
+
 ## Next steps
 
 - [Add a server and use it](/docs/mcp/add-a-server) in a session that is already open.

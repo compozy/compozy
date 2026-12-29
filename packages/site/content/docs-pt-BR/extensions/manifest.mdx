@@ -264,6 +264,48 @@ Uma ferramenta com visibilidade `operator` não entra na lista de ferramentas da
 
 O schema e o handler vêm da mesma declaração de código. Isso evita divergências no hash do schema, que podiam ocorrer com manifestos mantidos à mão.
 
+### `[resources.tools.<handler>.approval]`
+
+Declare os campos de aprovação no registro da ferramenta. Neste pagamento, o schema de entrada define a string `memo` e a string opcional `request_id`.
+Passe `approval` nas opções da ferramenta em TypeScript ou `Approval: approval` em `ToolOptions` no Go.
+
+```ts
+const approval = {
+  payment: true,
+  editable: [{ path: "/memo", label: "Descrição", kind: "text" }],
+  idempotency_key: "/request_id",
+};
+```
+
+```go
+approval := &compozysdk.ExtensionToolApproval{
+    Payment: true,
+    Editable: []compozysdk.EditableField{{Path: "/memo", Label: "Descrição", Kind: "text"}},
+    IdempotencyKey: "/request_id",
+}
+```
+
+Execute `compozy extension build .` no diretório da extensão. Para o handler `pay`, o manifesto gerado inclui estes campos.
+
+```toml
+[resources.tools.pay.approval]
+payment = true
+idempotency_key = "/request_id"
+
+[[resources.tools.pay.approval.editable]]
+path = "/memo"
+label = "Descrição"
+kind = "text"
+```
+
+O SDK informa a mesma declaração em `__describe` e `provide_tools`. Uma divergência impede a execução.
+Um caminho ou tipo inválido impede a validação do manifesto. Omita `approval` para manter as regras de permissão usuais sem campos editáveis ou chave.
+Abaixo de Acesso total, uma pessoa precisa aprovar pagamentos mesmo quando o registro indica somente leitura.
+
+As [regras dos campos MCP](/docs/mcp) também se aplicam aqui. Use `text`, `multiline` ou `email_list` para valores existentes.
+O daemon valida a entrada completa após a edição. Mantenha credenciais e a chave de idempotência fora dos campos editáveis.
+Trate chaves repetidas no serviço para que uma nova tentativa não cobre o cliente duas vezes.
+
 ### `[resources.cmd_palette]`
 
 Para extensões com subprocessos, o SDK gera esta tabela a partir do campo `resources.cmd_palette` da definição. Arquivos `extension.toml` exclusivos de recursos podem declarar entradas estáticas da paleta de comandos diretamente. Entradas programáveis ou baseadas em ferramentas ainda exigem os recursos correspondentes implementados em código. O runtime usa o nome da extensão como prefixo dos IDs locais. Ações de ferramentas só podem usar ferramentas do mesmo manifesto. As fontes de visualizações declarativas devem permitir apenas leitura. Consulte o contrato completo e os exemplos em [Contribuições para a paleta de comandos](/docs/extensions/cmd-palette).
@@ -346,5 +388,9 @@ O comando `validate` nunca executa o código da extensão. Ele informa os proble
 Declare `heartbeat.source` e registre os tipos com `extension.HeartbeatSource` em Go ou `extension.heartbeatSource` em TypeScript. Os dois métodos incluem `heartbeat_source_kinds` nos resultados da descrição e da inicialização e negociam `heartbeat/source_poll`. Cada tipo declara `kind`, `title`, o campo opcional `description` e `params_schema`. O catálogo usa o nome da extensão como prefixo do tipo local, por exemplo, `example/issues`.
 
 Antes de consultar a fonte, o daemon valida `context.sources[].with` com base em `params_schema`. A solicitação contém `version: 1`, `source_id`, o `kind` local, `params`, o `state` confirmado, `limits` (`max_items`, `max_summary_bytes`, `max_state_bytes`), `workspace` (`id`, `root_dir`), `now` e `dry_run`. Retorne `{items: [], state, more: false}`. Cada item tem uma `key` estável, um `title` e os campos opcionais `summary`, `url` e `attributes`. Omita `state` para manter o cursor. Avance o cursor apenas pelos itens retornados. O daemon salva o cursor ao concluir a verificação. Simulações devem preservar o estado do provider. Se atingir o limite de requisições, retorne o erro JSON-RPC com os dados `{code: "rate_limited"}`. Outras falhas do processo resultam em `source_extension_failed`.
+
+Antes da triagem, o daemon examina a chave, o título, o resumo, a URL e os atributos de cada item.
+Ele separa itens suspeitos para revisão e mantém o cursor da fonte. Uma simulação exclui esses itens sem salvá-los.
+Acompanhe novas ocorrências com [`agent.instance.content.held`](/docs/hooks/event-catalog).
 
 O CompozyOS identifica os tipos no workspace e no perfil selecionados. O escopo do usuário usa a instância global do perfil. Uma extensão ativa apenas em outro workspace fica indisponível. Consulte os tipos e limites disponíveis com `compozy agent heartbeat sources <agent> --workspace <workspace> -o json` ou `compozy__agent_heartbeat_sources`.

@@ -249,6 +249,9 @@ These payloads carry ids, digests, and redacted actor data. They never contain t
 | `agent.instance.archived`          | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
 | `agent.instance.proposal.picked`   | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
 | `agent.instance.follow_up.changed` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When a follow-up changes state.                                           |
+| `agent.instance.content.held` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When the daemon holds suspicious content for an always-on agent. |
+
+Use `follow_up_id` to identify the follow-up. For held content, use `content_id` and `reason`. The event excludes the suspicious text.
 
 ## Turn And Message Events
 
@@ -307,6 +310,20 @@ fields on post events stop the hook chain but do not undo an already completed t
 request. CompozyOS rejects escalation patches that try to turn a blocked, denied, or rejected decision
 into an allow decision; those hook runs are recorded as `rejected`. Request and resolved payloads
 include `tool_input`; denied payloads omit it so rejected input is not exposed to async hooks.
+
+### Track an approval
+
+Run `compozy hooks events -o json` to list available events. These hooks only observe the outcome.
+
+- `permission.reviewed` identifies the decision with `decision_id` and reports `verdict` and `reason`.
+- `approval.held` means the action awaits a decision. At this point, the daemon does not call the tool or emit `tool.post_call`.
+- Match `approval.executed` to the request by `approval_id`. Read `execution_status` to determine the execution outcome.
+- For an unknown result, use `operation_id` from `operation.uncertain`. When present, `read_tool` identifies a tool that can check the external state.
+- `turn.delivery_checked` identifies the request with `request_id` and reports `delivery_state`.
+
+Synchronous `permission.request` and `tool.pre_call` hooks can still deny the action.
+If a hook changes the arguments after approval, the daemon stops the call.
+See [session permissions](/docs/sessions/permissions).
 
 ## Context Events (experimental)
 
