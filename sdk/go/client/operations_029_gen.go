@@ -9,6 +9,63 @@ import (
 	"strings"
 )
 
+// ListLoopExecutions List Loop executions
+func (c *Client) ListLoopExecutions(ctx context.Context, params ListLoopExecutionsParams) (*List, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	query := url.Values{}
+	if params.NodeID != nil {
+		query.Set("node_id", *params.NodeID)
+	}
+	if params.Kind != nil {
+		for _, value := range *params.Kind {
+			query.Add("kind", value)
+		}
+	}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
+	if params.EndedSince != nil {
+		query.Set("ended_since", *params.EndedSince)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out List
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListLoopExecutionsAggregateParams carries the path, query, and header parameters.
+type ListLoopExecutionsAggregateParams struct {
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceID   *[]string `url:"workspace_id"`
+	RunID         *string   `url:"run_id"`
+	NodeID        *string   `url:"node_id"`
+	Kind          *[]string `url:"kind"`
+	Status        *string   `url:"status"`
+	EndedSince    *string   `url:"ended_since"`
+	Cursor        *string   `url:"cursor"`
+	Limit         *int      `url:"limit"`
+	Profile       *string   `url:"profile"`
+	AllProfiles   *bool     `url:"all_profiles"`
+}
+
 // ListLoopExecutionsAggregate List Loop executions
 func (c *Client) ListLoopExecutionsAggregate(ctx context.Context, params ListLoopExecutionsAggregateParams) (*List, error) {
 	path := "/api/loop-executions"
@@ -386,62 +443,6 @@ func (c *Client) ListLoopRunsAggregate(ctx context.Context, params ListLoopRunsA
 		path += "?" + query.Encode()
 	}
 	var out LoopRunsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListLoopsParams carries the path, query, and header parameters.
-type ListLoopsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Q           *string `url:"q"`
-	Kind        *string `url:"kind"`
-	Category    *string `url:"category"`
-	Status      *string `url:"status"`
-	Sort        *string `url:"sort"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListLoops List Loop catalog entries
-func (c *Client) ListLoops(ctx context.Context, params ListLoopsParams) (*LoopsResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loops"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.Category != nil {
-		query.Set("category", *params.Category)
-	}
-	if params.Status != nil {
-		query.Set("status", *params.Status)
-	}
-	if params.Sort != nil {
-		query.Set("sort", *params.Sort)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

@@ -398,6 +398,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 		}, "stale", nil)
 		marker = "Stale child wake discarded before dispatch."
 	}
+	if entry.syntheticPrompt != nil {
+		m.notifyActTurnSettled(ctx, PromptRunIdentity{SessionID: target, TurnID: entry.turnID}, summary)
+	}
 	m.emitQueuedInputFailure(ctx, session, &entry, req.turnID, marker, cause)
 	m.startNextQueuedInputPrompt(target)
 }

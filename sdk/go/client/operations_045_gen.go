@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// RevokeProjectDeclarationParams carries the path, query, and header parameters.
+type RevokeProjectDeclarationParams struct {
+	ID          string  `url:"id"`
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // RevokeProjectDeclaration Revoke approval for a project declaration
 func (c *Client) RevokeProjectDeclaration(ctx context.Context, params RevokeProjectDeclarationParams) (*ProjectDeclarationResponse, error) {
 	path := "/api/settings/project-declarations/{id}/approval"

@@ -73,6 +73,34 @@ func (c *Client) ListAgentInstanceCheckIns(ctx context.Context, params ListAgent
 	return &out, nil
 }
 
+// ListAgentInstanceProposalKindsParams carries the path, query, and header parameters.
+type ListAgentInstanceProposalKindsParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceProposalKinds List pick rates and active holds for each proposal kind
+func (c *Client) ListAgentInstanceProposalKinds(ctx context.Context, params ListAgentInstanceProposalKindsParams) (*AgentInstanceProposalKindsResponse, error) {
+	path := "/api/agent-instances/{id}/proposal-kinds"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceProposalKindsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentInstanceQuietCheckInsParams carries the path, query, and header parameters.
 type ListAgentInstanceQuietCheckInsParams struct {
 	Instance    *string `url:"instance"`
@@ -391,55 +419,4 @@ type ListAgentsAggregateParams struct {
 	Cursor        *string   `url:"cursor"`
 	Limit         *int      `url:"limit"`
 	Profile       *string   `url:"profile"`
-}
-
-// ListAgentsAggregate List a filtered agent fleet with exact session metrics
-func (c *Client) ListAgentsAggregate(ctx context.Context, params ListAgentsAggregateParams) (*AgentCatalogResponse, error) {
-	path := "/api/agents/aggregate"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceIds != nil {
-		for _, value := range *params.WorkspaceIds {
-			query.Add("workspace_ids", value)
-		}
-	}
-	if params.Group != nil {
-		query.Set("group", *params.Group)
-	}
-	if params.Name != nil {
-		query.Set("name", *params.Name)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Category != nil {
-		query.Set("category", *params.Category)
-	}
-	if params.Status != nil {
-		query.Set("status", *params.Status)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentCatalogResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAppTokensParams carries the path, query, and header parameters.
-type ListAppTokensParams struct {
-	State *string `url:"state"`
 }

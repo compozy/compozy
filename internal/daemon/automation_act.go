@@ -48,8 +48,14 @@ func (d *Daemon) bindActRuntime(state *bootState, runtime automationRuntime) {
 		now: d.now, childTTL: state.cfg.Agents.AlwaysOn.ApprovalTimeout,
 	})
 	sessions.SetAutomationActAdmission(manager.AdmitActTurn)
-	sessions.SetActTurnSettled(func(ctx context.Context, identity session.PromptRunIdentity) {
-		if err := manager.SettleActTurn(ctx, identity); err != nil {
+	sessions.SetActTurnSettled(func(ctx context.Context, identity session.PromptRunIdentity, refusal string) {
+		var err error
+		if refusal != "" {
+			err = manager.FailActInput(ctx, identity, refusal)
+		} else {
+			err = manager.SettleActTurn(ctx, identity)
+		}
+		if err != nil {
 			state.logger.ErrorContext(ctx, "automation: settle Act turn", "session_id", identity.SessionID, "turn_id", identity.TurnID, "error", err)
 		}
 	})

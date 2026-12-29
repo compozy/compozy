@@ -652,6 +652,7 @@ export type AgentInstancePickResponse = {
 
 export type AgentInstanceProposal = {
   action?: AgentInstanceProposalAction | null;
+  action_text?: string;
   auto_accept_status:
     | "picked"
     | "limit"
@@ -661,7 +662,13 @@ export type AgentInstanceProposal = {
     | "inactive"
     | "none";
   body: string;
+  confidence?: string;
+  fact?: string;
+  group_key?: string;
+  held_until?: string | null;
   item_keys: Array<string>;
+  kind?: string;
+  next_step?: string;
   sources?: Array<AgentInstanceProposalSource>;
   title: string;
 };
@@ -680,6 +687,10 @@ export type AgentInstanceProposalDisposition = {
   snoozed_until?: string | null;
   state: "dismissed" | "snoozed";
   updated_at: string;
+};
+
+export type AgentInstanceProposalKindsResponse = {
+  kinds: Array<ProposalKind>;
 };
 
 export type AgentInstanceProposalSource = {
@@ -741,6 +752,10 @@ export type AgentInstanceReportsResponse = {
 
 export type AgentInstanceResponse = {
   instance: AgentInstancePayload;
+};
+
+export type AgentInstanceSeenRequest = {
+  items?: Array<ProposalRef>;
 };
 
 export type AgentInstanceSeenResponse = {
@@ -3564,6 +3579,7 @@ export type CreateSupportBundleRequest = {
 
 export type CreateTriggerRequest = {
   agent_name: string;
+  delivery_mode?: string;
   enabled?: boolean | null;
   endpoint_slug?: string;
   event: string;
@@ -6188,6 +6204,8 @@ export type Inventory = {
 
 export type JobPayload = {
   agent_name: string;
+  author_level?: string;
+  authored_by?: string;
   created_at: string;
   delivery_mode?: string;
   enabled: boolean;
@@ -6216,6 +6234,7 @@ export type JobPayload = {
   target_kind: string;
   task?: JobTaskConfig | null;
   updated_at: string;
+  warning?: string;
   workspace_id?: string;
 };
 
@@ -9682,6 +9701,20 @@ export type PromptRuntimeSelectionPayload = {
   provider: string;
   reasoning_effort?: string;
   speed?: "normal" | "fast";
+};
+
+export type ProposalKind = {
+  held_until?: string | null;
+  kind: string;
+  pick_rate: number;
+  picked: number;
+  released_at?: string | null;
+  seen: number;
+};
+
+export type ProposalRef = {
+  proposal_index: number;
+  report_id: string;
 };
 
 export type ProtocolRange = {
@@ -13310,6 +13343,59 @@ export type SettingsActionMetadataPayload = {
   name: string;
 };
 
+export type SettingsAlwaysOnConfigPayload = {
+  approval_timeout: string;
+  auto_accept_per_day: number;
+  check_in_audit_retention: string;
+  check_in_max_tool_calls: number;
+  check_in_max_write_calls: number;
+  check_in_tools: string;
+  inspection: Array<SettingsInspectionPattern>;
+  max_active_instances: number;
+  max_proposals: number;
+  rotation_threshold: number;
+  triage_timeout: string;
+  unattended_turn_limit: number;
+};
+
+export type SettingsAlwaysOnPatch = {
+  approval_timeout?: string | null;
+  auto_accept_per_day?: number | null;
+  check_in_audit_retention?: string | null;
+  check_in_max_tool_calls?: number | null;
+  check_in_max_write_calls?: number | null;
+  check_in_tools?: string | null;
+  inspection?: Array<SettingsInspectionPattern> | null;
+  max_active_instances?: number | null;
+  max_proposals?: number | null;
+  rotation_threshold?: number | null;
+  triage_timeout?: string | null;
+  unattended_turn_limit?: number | null;
+};
+
+export type SettingsAlwaysOnResponse = {
+  available_scopes: Array<"user">;
+  config: SettingsAlwaysOnConfigPayload;
+  revision?: string;
+  scope: "user";
+  section:
+    | "general"
+    | "persona"
+    | "roles"
+    | "skills"
+    | "automation"
+    | "window-manager"
+    | "cmd-palette"
+    | "attention"
+    | "shell"
+    | "provider-usage"
+    | "provider-adapters"
+    | "always-on"
+    | "observability"
+    | "hooks-extensions"
+    | "marketplace";
+};
+
 export type SettingsApplyFailurePayload = {
   diagnostic: DiagnosticItem;
   subsystem: string;
@@ -13341,6 +13427,7 @@ export type SettingsApplyResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace"
@@ -13388,6 +13475,7 @@ export type SettingsAttentionResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13421,6 +13509,7 @@ export type SettingsAutomationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13438,6 +13527,13 @@ export type SettingsAutomationRuntimePayload = {
   scheduler_running: boolean;
   trigger_enabled: number;
   trigger_total: number;
+};
+
+export type SettingsBackgroundRolePayload = {
+  enabled: boolean;
+  model: string;
+  provider: string;
+  reasoning_effort: string;
 };
 
 export type SettingsBrowserPayload = {
@@ -13490,6 +13586,7 @@ export type SettingsCmdPaletteResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13636,6 +13733,7 @@ export type SettingsGeneralResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13812,6 +13910,7 @@ export type SettingsHooksExtensionsResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13825,6 +13924,10 @@ export type SettingsHooksResponse = {
   profile?: string;
   scope: "user" | "profile" | "workspace";
   workspace_id?: string;
+};
+
+export type SettingsInspectionPattern = {
+  argv: Array<string>;
 };
 
 export type SettingsInstalledExtensionPaletteCommandPayload = {
@@ -14100,6 +14203,7 @@ export type SettingsMarketplaceResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14134,6 +14238,7 @@ export type SettingsObservabilityResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14196,6 +14301,7 @@ export type SettingsPersonaResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14223,6 +14329,7 @@ export type SettingsProviderAdaptersResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14392,6 +14499,7 @@ export type SettingsProviderUsageResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14460,7 +14568,9 @@ export type SettingsRoleFallbackPayload = {
 };
 
 export type SettingsRolesConfigPayload = {
+  action_review?: SettingsBackgroundRolePayload | null;
   auto_title: SettingsRoleConfigPayload;
+  background?: SettingsBackgroundRolePayload | null;
 };
 
 export type SettingsRolesResponse = {
@@ -14480,6 +14590,7 @@ export type SettingsRolesResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14527,6 +14638,7 @@ export type SettingsShellMutationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace"
@@ -14572,6 +14684,7 @@ export type SettingsShellResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14677,6 +14790,7 @@ export type SettingsSkillsMutationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14727,6 +14841,7 @@ export type SettingsSkillsResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -15034,6 +15149,7 @@ export type SettingsWindowManagerMutationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -15070,6 +15186,7 @@ export type SettingsWindowManagerResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -17516,6 +17633,11 @@ export type UpdateProfileRequest = {
   icon?: string | null;
 };
 
+export type UpdateSettingsAlwaysOnRequest = {
+  config: SettingsAlwaysOnPatch;
+  expected_revision?: string;
+};
+
 export type UpdateSettingsAttentionPayload = {
   muted_workspaces?: Array<string> | null;
   sound: boolean;
@@ -17606,6 +17728,7 @@ export type UpdateTabRequest = {
 };
 
 export type UpdateTriggerRequest = {
+  delivery_mode?: string | null;
   enabled?: boolean | null;
   endpoint_slug?: string | null;
   event?: string | null;
@@ -19974,7 +20097,10 @@ export type GetAgentInstanceAwayResponse =
   GetAgentInstanceAwayResponses[keyof GetAgentInstanceAwayResponses];
 
 export type MarkAgentInstanceSeenData = {
-  body?: never;
+  /**
+   * JSON request body
+   */
+  body?: AgentInstanceSeenRequest;
   path: {
     /**
      * Instance ID
@@ -20415,6 +20541,144 @@ export type PauseAgentInstanceResponses = {
 
 export type PauseAgentInstanceResponse =
   PauseAgentInstanceResponses[keyof PauseAgentInstanceResponses];
+
+export type ListAgentInstanceProposalKindsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/proposal-kinds";
+};
+
+export type ListAgentInstanceProposalKindsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceProposalKindsError =
+  ListAgentInstanceProposalKindsErrors[keyof ListAgentInstanceProposalKindsErrors];
+
+export type ListAgentInstanceProposalKindsResponses = {
+  /**
+   * Proposal kinds
+   */
+  200: AgentInstanceProposalKindsResponse;
+};
+
+export type ListAgentInstanceProposalKindsResponse =
+  ListAgentInstanceProposalKindsResponses[keyof ListAgentInstanceProposalKindsResponses];
+
+export type ReleaseAgentInstanceProposalKindData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Proposal kind
+     */
+    kind: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/proposal-kinds/{kind}/release";
+};
+
+export type ReleaseAgentInstanceProposalKindErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ReleaseAgentInstanceProposalKindError =
+  ReleaseAgentInstanceProposalKindErrors[keyof ReleaseAgentInstanceProposalKindErrors];
+
+export type ReleaseAgentInstanceProposalKindResponses = {
+  /**
+   * Proposal kinds
+   */
+  200: AgentInstanceProposalKindsResponse;
+};
+
+export type ReleaseAgentInstanceProposalKindResponse =
+  ReleaseAgentInstanceProposalKindResponses[keyof ReleaseAgentInstanceProposalKindResponses];
 
 export type ListAgentInstanceReportsData = {
   body?: never;
@@ -41407,6 +41671,86 @@ export type GetSettingsRestartStatusResponses = {
 
 export type GetSettingsRestartStatusResponse =
   GetSettingsRestartStatusResponses[keyof GetSettingsRestartStatusResponses];
+
+export type GetSettingsAlwaysOnData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/settings/always-on";
+};
+
+export type GetSettingsAlwaysOnErrors = {
+  /**
+   * Invalid settings scope
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type GetSettingsAlwaysOnError = GetSettingsAlwaysOnErrors[keyof GetSettingsAlwaysOnErrors];
+
+export type GetSettingsAlwaysOnResponses = {
+  /**
+   * OK
+   */
+  200: SettingsAlwaysOnResponse;
+};
+
+export type GetSettingsAlwaysOnResponse =
+  GetSettingsAlwaysOnResponses[keyof GetSettingsAlwaysOnResponses];
+
+export type UpdateSettingsAlwaysOnData = {
+  /**
+   * JSON request body
+   */
+  body: UpdateSettingsAlwaysOnRequest;
+  path?: never;
+  query?: never;
+  url: "/api/settings/always-on";
+};
+
+export type UpdateSettingsAlwaysOnErrors = {
+  /**
+   * Invalid settings payload
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type UpdateSettingsAlwaysOnError =
+  UpdateSettingsAlwaysOnErrors[keyof UpdateSettingsAlwaysOnErrors];
+
+export type UpdateSettingsAlwaysOnResponses = {
+  /**
+   * OK
+   */
+  200: SettingsApplyResponse;
+};
+
+export type UpdateSettingsAlwaysOnResponse =
+  UpdateSettingsAlwaysOnResponses[keyof UpdateSettingsAlwaysOnResponses];
 
 export type ListSettingsApplyRecordsData = {
   body?: never;

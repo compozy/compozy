@@ -52,6 +52,18 @@ func (m *Manager) StartJob(ctx context.Context, id string, waitTimeout time.Dura
 		return Run{}, err
 	}
 
+	if job.EffectiveDeliveryMode() == DeliveryModeAct && waitTimeout > 0 {
+		select {
+		case result := <-done:
+			receipt, err := manualDispatchRun(result)
+			if err != nil || receipt.Status != RunRunning {
+				return receipt, err
+			}
+			return m.waitAct(ctx, receipt, waitTimeout)
+		case <-ctx.Done():
+			return Run{}, ctx.Err()
+		}
+	}
 	var receipt Run
 	select {
 	case receipt = <-admitted:
@@ -110,4 +122,25 @@ func manualDispatchRun(result manualDispatchResult) (Run, error) {
 		return Run{}, result.err
 	}
 	return Run{}, errors.New("automation: manual job dispatch returned no run")
+}
+
+func (m *Manager) waitAct(ctx context.Context, receipt Run, timeout time.Duration) (Run, error) {
+	ready := make(chan struct{})
+	m.actWaiters.Store(receipt.ID, ready)
+	defer m.actWaiters.Delete(receipt.ID)
+	// Register before the read. The turn can finish before enqueue returns.
+	current, err := m.GetRun(ctx, receipt.ID)
+	if err != nil || current.Status != RunRunning {
+		return current, err
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ready:
+		return m.GetRun(ctx, receipt.ID)
+	case <-timer.C:
+		return receipt, nil
+	case <-ctx.Done():
+		return receipt, nil
+	}
 }

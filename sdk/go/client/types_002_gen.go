@@ -294,6 +294,13 @@ type AgentInstancePickResponse struct {
 
 // AgentInstanceProposal is a daemon API value.
 type AgentInstanceProposal struct {
+	Kind             string                        `json:"kind,omitempty"`
+	Fact             string                        `json:"fact,omitempty"`
+	ActionText       string                        `json:"action_text,omitempty"`
+	NextStep         string                        `json:"next_step,omitempty"`
+	Confidence       string                        `json:"confidence,omitempty"`
+	HeldUntil        *time.Time                    `json:"held_until,omitempty"`
+	GroupKey         string                        `json:"group_key,omitempty"`
 	Action           *AgentInstanceProposalAction  `json:"action,omitempty"`
 	AutoAcceptStatus AutoAcceptStatus              `json:"auto_accept_status"`
 	Sources          []AgentInstanceProposalSource `json:"sources,omitempty"`
@@ -307,6 +314,11 @@ type AgentInstanceProposalAction struct {
 	ID         string `json:"id"`
 	Title      string `json:"title"`
 	AutoAccept bool   `json:"auto_accept"`
+}
+
+// AgentInstanceProposalKindsResponse is a daemon API value.
+type AgentInstanceProposalKindsResponse struct {
+	Kinds []ProposalKind `json:"kinds"`
 }
 
 // AgentInstanceProposalSource is a daemon API value.
@@ -373,6 +385,11 @@ type AgentInstanceReportsResponse struct {
 // AgentInstanceResponse is a daemon API value.
 type AgentInstanceResponse struct {
 	Instance AgentInstancePayload `json:"instance"`
+}
+
+// AgentInstanceSeenRequest is a daemon API value.
+type AgentInstanceSeenRequest struct {
+	Items []ProposalRef `json:"items,omitempty"`
 }
 
 // AgentInstanceSeenResponse is a daemon API value.

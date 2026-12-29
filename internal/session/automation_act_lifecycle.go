@@ -6,18 +6,20 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (m *Manager) SetActTurnSettled(notify TurnEndNotifier) {
+type ActTurnNotifier func(context.Context, PromptRunIdentity, string)
+
+func (m *Manager) SetActTurnSettled(notify ActTurnNotifier) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.actTurnSettled = notify
 }
 
-func (m *Manager) notifyActTurnSettled(ctx context.Context, identity PromptRunIdentity) {
+func (m *Manager) notifyActTurnSettled(ctx context.Context, identity PromptRunIdentity, refusal string) {
 	m.mu.RLock()
 	notify := m.actTurnSettled
 	m.mu.RUnlock()
 	if notify != nil {
-		notify(ctx, identity)
+		notify(ctx, identity, refusal)
 	}
 }
 

@@ -39,6 +39,9 @@ type InvokeStatus string
 
 // JobPayload is a daemon API value.
 type JobPayload struct {
+	Warning             string                           `json:"warning,omitempty"`
+	AuthoredBy          string                           `json:"authored_by,omitempty"`
+	AuthorLevel         string                           `json:"author_level,omitempty"`
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`

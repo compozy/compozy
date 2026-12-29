@@ -31,6 +31,16 @@ func (c *Client) GetSessionUsageTurns(ctx context.Context, params GetSessionUsag
 	return &out, nil
 }
 
+// GetSettingsAlwaysOn Read the always-on settings
+func (c *Client) GetSettingsAlwaysOn(ctx context.Context) (*SettingsAlwaysOnResponse, error) {
+	path := "/api/settings/always-on"
+	var out SettingsAlwaysOnResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSettingsAttentionParams carries the path, query, and header parameters.
 type GetSettingsAttentionParams struct {
 	Scope   *string `url:"scope"`

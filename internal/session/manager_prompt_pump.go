@@ -315,7 +315,7 @@ func (m *Manager) finishPromptPump(
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
 		if turnState != nil && turnState.turnSource == TurnSourceSynthetic {
-			m.notifyActTurnSettled(lifecycleCtx, identity)
+			m.notifyActTurnSettled(lifecycleCtx, identity, "")
 		}
 		if fatalPromptFailure == nil {
 			notifier := m.currentTurnEndNotifier()

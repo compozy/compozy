@@ -8,6 +8,24 @@ import (
 	"strings"
 )
 
+// ResetCmdPalettePersonalization Reset command palette personalization
+func (c *Client) ResetCmdPalettePersonalization(ctx context.Context, params ResetCmdPalettePersonalizationParams) (*CmdPalettePersonalizationResetResponse, error) {
+	path := "/api/cmd-palette/personalization"
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CmdPalettePersonalizationResetResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ResetOnboarding Clear the onboarding completion flag
 func (c *Client) ResetOnboarding(ctx context.Context) (*OnboardingStatusResponse, error) {
 	path := "/api/onboarding"
@@ -426,11 +444,4 @@ func (c *Client) RevokeCredentialGrant(ctx context.Context, params RevokeCredent
 	path := "/api/credentials/grants/{id}"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// RevokeProjectDeclarationParams carries the path, query, and header parameters.
-type RevokeProjectDeclarationParams struct {
-	ID          string  `url:"id"`
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

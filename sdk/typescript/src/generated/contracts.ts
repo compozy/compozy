@@ -965,6 +965,9 @@ export interface AutomationJobsParams {
 export type JobSource = string;
 
 export interface Job {
+  authored_by?: string;
+  author_level?: string;
+  warning?: string;
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   delivery_mode?: string;
@@ -1043,6 +1046,7 @@ export interface AutomationTargetParams {
 }
 
 export interface AutomationTriggerCreateParams {
+  delivery_mode?: string;
   target_instance_scope?: string;
   scope: Scope;
   name: string;
@@ -1099,6 +1103,7 @@ export interface AutomationTriggerRunsParams {
 
 export interface AutomationTriggerUpdateParams {
   id: string;
+  delivery_mode?: string;
   target_instance_scope?: string;
   name?: string;
   prompt?: string;

@@ -344,7 +344,7 @@ type MarkAgentInstanceSeenParams struct {
 }
 
 // MarkAgentInstanceSeen Mark the instance seen by the local operator
-func (c *Client) MarkAgentInstanceSeen(ctx context.Context, params MarkAgentInstanceSeenParams) (*AgentInstanceSeenResponse, error) {
+func (c *Client) MarkAgentInstanceSeen(ctx context.Context, params MarkAgentInstanceSeenParams, body AgentInstanceSeenRequest) (*AgentInstanceSeenResponse, error) {
 	path := "/api/agent-instances/{id}/away"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
@@ -355,7 +355,7 @@ func (c *Client) MarkAgentInstanceSeen(ctx context.Context, params MarkAgentInst
 		path += "?" + query.Encode()
 	}
 	var out AgentInstanceSeenResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

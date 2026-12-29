@@ -25,6 +25,7 @@
         "unarchive",
         "unsnooze",
         "checks",
+        "proposal-kinds",
         "skill-auto-approve"
     ]
 }

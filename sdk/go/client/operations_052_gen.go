@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// UpdateSettingsAlwaysOn Update the always-on settings
+func (c *Client) UpdateSettingsAlwaysOn(ctx context.Context, body UpdateSettingsAlwaysOnRequest) (*SettingsApplyResponse, error) {
+	path := "/api/settings/always-on"
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // UpdateSettingsAttentionParams carries the path, query, and header parameters.
 type UpdateSettingsAttentionParams struct {
 	Scope   *string `url:"scope"`

@@ -2458,6 +2458,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "getSettingsAlwaysOn": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getSettingsAlwaysOn();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetSettingsAlwaysOn(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
+            "app_access": "denied"
+        },
         "getSettingsAttention": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getSettingsAttention();",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetSettingsAttention(ctx, client.GetSettingsAttentionParams{})\nif err != nil { return err }\nfmt.Println(result)",
@@ -2839,6 +2846,13 @@
         "listAgentInstanceCheckIns": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceCheckIns({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceCheckIns(ctx, client.ListAgentInstanceCheckInsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "listAgentInstanceProposalKinds": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceProposalKinds({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceProposalKinds(ctx, client.ListAgentInstanceProposalKindsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -3656,8 +3670,8 @@
             "app_access": "denied"
         },
         "markAgentInstanceSeen": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.markAgentInstanceSeen({ path: { \"id\": \"id\" } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.MarkAgentInstanceSeen(ctx, client.MarkAgentInstanceSeenParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.markAgentInstanceSeen({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.MarkAgentInstanceSeen(ctx, client.MarkAgentInstanceSeenParams{ID: \"id\"}, client.AgentInstanceSeenRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -4346,6 +4360,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RejectTerminalInputRequest(ctx, client.RejectTerminalInputRequestParams{WorkspaceID: \"workspace_id\", ID: \"id\", RequestID: \"request_id\"}, client.TerminalRejectInputRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
+            "app_access": "denied"
+        },
+        "releaseAgentInstanceProposalKind": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.releaseAgentInstanceProposalKind({ path: { \"id\": \"id\", \"kind\": \"kind\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReleaseAgentInstanceProposalKind(ctx, client.ReleaseAgentInstanceProposalKindParams{ID: \"id\", Kind: \"kind\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
             "app_access": "denied"
         },
         "releaseCheckout": {
@@ -5397,6 +5418,13 @@
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"
+        },
+        "updateSettingsAlwaysOn": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.updateSettingsAlwaysOn({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateSettingsAlwaysOn(ctx, client.UpdateSettingsAlwaysOnRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
+            "app_access": "denied"
         },
         "updateSettingsAttention": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.updateSettingsAttention({ body: { /* request fields */ } });",

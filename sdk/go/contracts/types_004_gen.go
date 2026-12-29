@@ -115,6 +115,7 @@ type AutomationTargetParams struct {
 
 // AutomationTriggerCreateParams is the shared automation trigger create payload.
 type AutomationTriggerCreateParams struct {
+	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               Scope             `json:"scope"`
 	Name                string            `json:"name"`
@@ -176,6 +177,7 @@ type AutomationTriggerRunsParams struct {
 // AutomationTriggerUpdateParams patches one automation trigger definition by id.
 type AutomationTriggerUpdateParams struct {
 	ID                  string            `json:"id"`
+	DeliveryMode        *string           `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
 	Name                *string           `json:"name,omitempty"`
 	Prompt              *string           `json:"prompt,omitempty"`

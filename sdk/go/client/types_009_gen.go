@@ -280,6 +280,7 @@ type CreateSupportBundleRequest struct {
 
 // CreateTriggerRequest is a daemon API value.
 type CreateTriggerRequest struct {
+	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               ModelScope        `json:"scope"`
 	Name                string            `json:"name"`

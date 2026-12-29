@@ -2457,6 +2457,9 @@
               }
             ]
           },
+          "action_text": {
+            "type": "string"
+          },
           "auto_accept_status": {
             "enum": [
               "picked",
@@ -2472,11 +2475,31 @@
           "body": {
             "type": "string"
           },
+          "confidence": {
+            "type": "string"
+          },
+          "fact": {
+            "type": "string"
+          },
+          "group_key": {
+            "type": "string"
+          },
+          "held_until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "item_keys": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "next_step": {
+            "type": "string"
           },
           "sources": {
             "items": {
@@ -2553,6 +2576,20 @@
           "report_id",
           "state",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceProposalKindsResponse": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalKind"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
         ],
         "type": "object"
       },
@@ -2796,6 +2833,17 @@
         "required": [
           "instance"
         ],
+        "type": "object"
+      },
+      "AgentInstanceSeenRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalRef"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "AgentInstanceSeenResponse": {
@@ -13546,6 +13594,9 @@
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
             "type": "string"
           },
+          "delivery_mode": {
+            "type": "string"
+          },
           "enabled": {
             "nullable": true,
             "type": "boolean"
@@ -22451,6 +22502,12 @@
           "agent_name": {
             "type": "string"
           },
+          "author_level": {
+            "type": "string"
+          },
+          "authored_by": {
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -22612,6 +22669,9 @@
           },
           "updated_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "warning": {
             "type": "string"
           },
           "workspace_id": {
@@ -35370,6 +35430,55 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ProposalKind": {
+        "properties": {
+          "held_until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "pick_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "picked": {
+            "type": "integer"
+          },
+          "released_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "seen": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "pick_rate",
+          "picked",
+          "seen"
+        ],
+        "type": "object"
+      },
+      "ProposalRef": {
+        "properties": {
+          "proposal_index": {
+            "type": "integer"
+          },
+          "report_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_index",
+          "report_id"
+        ],
         "type": "object"
       },
       "ProtocolRange": {
@@ -49231,6 +49340,176 @@
         ],
         "type": "object"
       },
+      "SettingsAlwaysOnConfigPayload": {
+        "properties": {
+          "approval_timeout": {
+            "type": "string"
+          },
+          "auto_accept_per_day": {
+            "type": "integer"
+          },
+          "check_in_audit_retention": {
+            "type": "string"
+          },
+          "check_in_max_tool_calls": {
+            "type": "integer"
+          },
+          "check_in_max_write_calls": {
+            "type": "integer"
+          },
+          "check_in_tools": {
+            "type": "string"
+          },
+          "inspection": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsInspectionPattern"
+            },
+            "type": "array"
+          },
+          "max_active_instances": {
+            "type": "integer"
+          },
+          "max_proposals": {
+            "type": "integer"
+          },
+          "rotation_threshold": {
+            "format": "double",
+            "type": "number"
+          },
+          "triage_timeout": {
+            "type": "string"
+          },
+          "unattended_turn_limit": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_timeout",
+          "auto_accept_per_day",
+          "check_in_audit_retention",
+          "check_in_max_tool_calls",
+          "check_in_max_write_calls",
+          "check_in_tools",
+          "inspection",
+          "max_active_instances",
+          "max_proposals",
+          "rotation_threshold",
+          "triage_timeout",
+          "unattended_turn_limit"
+        ],
+        "type": "object"
+      },
+      "SettingsAlwaysOnPatch": {
+        "properties": {
+          "approval_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
+          "auto_accept_per_day": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "check_in_audit_retention": {
+            "nullable": true,
+            "type": "string"
+          },
+          "check_in_max_tool_calls": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "check_in_max_write_calls": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "check_in_tools": {
+            "nullable": true,
+            "type": "string"
+          },
+          "inspection": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsInspectionPattern"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "max_active_instances": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "max_proposals": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "rotation_threshold": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "triage_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
+          "unattended_turn_limit": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SettingsAlwaysOnResponse": {
+        "properties": {
+          "available_scopes": {
+            "items": {
+              "enum": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "$ref": "#/components/schemas/SettingsAlwaysOnConfigPayload"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "user"
+            ],
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "general",
+              "persona",
+              "roles",
+              "skills",
+              "automation",
+              "window-manager",
+              "cmd-palette",
+              "attention",
+              "shell",
+              "provider-usage",
+              "provider-adapters",
+              "always-on",
+              "observability",
+              "hooks-extensions",
+              "marketplace"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "available_scopes",
+          "config",
+          "scope",
+          "section"
+        ],
+        "type": "object"
+      },
       "SettingsApplyFailurePayload": {
         "properties": {
           "diagnostic": {
@@ -49323,6 +49602,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace",
@@ -49448,6 +49728,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -49537,6 +49818,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -49601,6 +49883,29 @@
           "scheduler_running",
           "trigger_enabled",
           "trigger_total"
+        ],
+        "type": "object"
+      },
+      "SettingsBackgroundRolePayload": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "model",
+          "provider",
+          "reasoning_effort"
         ],
         "type": "object"
       },
@@ -49755,6 +50060,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -50221,6 +50527,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -50536,6 +50843,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -50602,6 +50910,20 @@
           "collection",
           "hooks",
           "scope"
+        ],
+        "type": "object"
+      },
+      "SettingsInspectionPattern": {
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "argv"
         ],
         "type": "object"
       },
@@ -51577,6 +51899,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -51659,6 +51982,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -51814,6 +52138,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -51879,6 +52204,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -52466,6 +52792,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -52727,8 +53054,34 @@
       },
       "SettingsRolesConfigPayload": {
         "properties": {
+          "action_review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsBackgroundRolePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "auto_title": {
             "$ref": "#/components/schemas/SettingsRoleConfigPayload"
+          },
+          "background": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsBackgroundRolePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -52774,6 +53127,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -52936,6 +53290,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace",
@@ -53057,6 +53412,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -53465,6 +53821,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -53644,6 +54001,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -54685,6 +55043,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -54812,6 +55171,7 @@
               "shell",
               "provider-usage",
               "provider-adapters",
+              "always-on",
               "observability",
               "hooks-extensions",
               "marketplace"
@@ -62049,6 +62409,20 @@
         },
         "type": "object"
       },
+      "UpdateSettingsAlwaysOnRequest": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/SettingsAlwaysOnPatch"
+          },
+          "expected_revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "type": "object"
+      },
       "UpdateSettingsAttentionPayload": {
         "properties": {
           "muted_workspaces": {
@@ -62330,6 +62704,10 @@
       },
       "UpdateTriggerRequest": {
         "properties": {
+          "delivery_mode": {
+            "nullable": true,
+            "type": "string"
+          },
           "enabled": {
             "nullable": true,
             "type": "boolean"
@@ -70345,6 +70723,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentInstanceSeenRequest"
+              }
+            }
+          },
+          "description": "JSON request body"
+        },
         "responses": {
           "200": {
             "content": {
@@ -71182,6 +71570,273 @@
           }
         },
         "summary": "Pause an agent instance",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/proposal-kinds": {
+      "get": {
+        "operationId": "listAgentInstanceProposalKinds",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceProposalKindsResponse"
+                }
+              }
+            },
+            "description": "Proposal kinds"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List pick rates and active holds for each proposal kind",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/proposal-kinds/{kind}/release": {
+      "post": {
+        "operationId": "releaseAgentInstanceProposalKind",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Proposal kind",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceProposalKindsResponse"
+                }
+              }
+            },
+            "description": "Proposal kinds"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "End the hold on a proposal kind",
         "tags": [
           "agents"
         ],
@@ -113363,6 +114018,155 @@
           }
         },
         "summary": "Get the persisted status for one daemon restart operation",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/settings/always-on": {
+      "get": {
+        "operationId": "getSettingsAlwaysOn",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsAlwaysOnResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid settings scope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflicting settings change"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Read the always-on settings",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "updateSettingsAlwaysOn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsAlwaysOnRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsApplyResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid settings payload"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflicting settings change"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Update the always-on settings",
         "tags": [
           "settings"
         ],

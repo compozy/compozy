@@ -129,6 +129,14 @@ func (m *Manager) AdmitActTurn(ctx context.Context, sessionID, runID string) err
 }
 
 func (m *Manager) SettleActTurn(ctx context.Context, identity session.PromptRunIdentity) error {
+	return m.endActTurn(ctx, identity, "")
+}
+
+func (m *Manager) FailActInput(ctx context.Context, identity session.PromptRunIdentity, reason string) error {
+	return m.endActTurn(ctx, identity, reason)
+}
+
+func (m *Manager) endActTurn(ctx context.Context, identity session.PromptRunIdentity, refusal string) error {
 	repo, ok := m.store.(actStore)
 	if !ok || identity.TurnID == "" {
 		return nil
@@ -139,6 +147,9 @@ func (m *Manager) SettleActTurn(ctx context.Context, identity session.PromptRunI
 	}
 	if err != nil {
 		return err
+	}
+	if refusal != "" {
+		return m.finishAct(ctx, run, RunFailed, refusal, nil)
 	}
 	result, err := m.dispatcher.act.TurnResult(ctx, run.SessionID, run.TurnID)
 	if err != nil {
@@ -169,6 +180,9 @@ func (m *Manager) finishAct(ctx context.Context, run Run, status RunStatus, reas
 	changed, err := repo.FinishAct(ctx, run, details)
 	if err != nil || !changed {
 		return err
+	}
+	if done, ok := m.actWaiters.LoadAndDelete(run.ID); ok {
+		close(done.(chan struct{}))
 	}
 	if run.FireID != "" && status == RunFailed {
 		m.reviewFailedRun(ctx, run.ID)

@@ -1052,6 +1052,9 @@ import type {
   GetSessionUsageTurnsData,
   GetSessionUsageTurnsErrors,
   GetSessionUsageTurnsResponses,
+  GetSettingsAlwaysOnData,
+  GetSettingsAlwaysOnErrors,
+  GetSettingsAlwaysOnResponses,
   GetSettingsAttentionData,
   GetSettingsAttentionErrors,
   GetSettingsAttentionResponses,
@@ -1216,6 +1219,9 @@ import type {
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceProposalKindsData,
+  ListAgentInstanceProposalKindsErrors,
+  ListAgentInstanceProposalKindsResponses,
   ListAgentInstanceQuietCheckInsData,
   ListAgentInstanceQuietCheckInsErrors,
   ListAgentInstanceQuietCheckInsResponses,
@@ -1861,6 +1867,9 @@ import type {
   RejectTerminalInputRequestData,
   RejectTerminalInputRequestErrors,
   RejectTerminalInputRequestResponses,
+  ReleaseAgentInstanceProposalKindData,
+  ReleaseAgentInstanceProposalKindErrors,
+  ReleaseAgentInstanceProposalKindResponses,
   ReleaseCheckoutData,
   ReleaseCheckoutErrors,
   ReleaseCheckoutResponses,
@@ -2245,6 +2254,9 @@ import type {
   UpdateSessionPresenceData,
   UpdateSessionPresenceErrors,
   UpdateSessionPresenceResponses,
+  UpdateSettingsAlwaysOnData,
+  UpdateSettingsAlwaysOnErrors,
+  UpdateSettingsAlwaysOnResponses,
   UpdateSettingsAttentionData,
   UpdateSettingsAttentionErrors,
   UpdateSettingsAttentionResponses,
@@ -2942,6 +2954,10 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/away",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -3050,6 +3066,52 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/pause",
+      ...options,
+    });
+  }
+
+  /**
+   * List pick rates and active holds for each proposal kind
+   */
+  public listAgentInstanceProposalKinds<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceProposalKindsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceProposalKindsResponses,
+    ListAgentInstanceProposalKindsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceProposalKindsResponses,
+      ListAgentInstanceProposalKindsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/proposal-kinds",
+      ...options,
+    });
+  }
+
+  /**
+   * End the hold on a proposal kind
+   */
+  public releaseAgentInstanceProposalKind<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseAgentInstanceProposalKindData, ThrowOnError>
+  ): RequestResult<
+    ReleaseAgentInstanceProposalKindResponses,
+    ReleaseAgentInstanceProposalKindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReleaseAgentInstanceProposalKindResponses,
+      ReleaseAgentInstanceProposalKindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/proposal-kinds/{kind}/release",
       ...options,
     });
   }
@@ -11456,6 +11518,51 @@ export class settings extends HeyApiClient {
       responseStyle: "data",
       url: "/api/settings/actions/restart/{operation_id}",
       ...options,
+    });
+  }
+
+  /**
+   * Read the always-on settings
+   */
+  public getSettingsAlwaysOn<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsAlwaysOnData, ThrowOnError>
+  ): RequestResult<GetSettingsAlwaysOnResponses, GetSettingsAlwaysOnErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsAlwaysOnResponses,
+      GetSettingsAlwaysOnErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/always-on",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the always-on settings
+   */
+  public updateSettingsAlwaysOn<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsAlwaysOnData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsAlwaysOnResponses,
+    UpdateSettingsAlwaysOnErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsAlwaysOnResponses,
+      UpdateSettingsAlwaysOnErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/always-on",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

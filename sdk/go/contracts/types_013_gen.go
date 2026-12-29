@@ -197,6 +197,9 @@ const (
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
+	AuthoredBy          string             `json:"authored_by,omitempty"`
+	AuthorLevel         string             `json:"author_level,omitempty"`
+	Warning             string             `json:"warning,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`
