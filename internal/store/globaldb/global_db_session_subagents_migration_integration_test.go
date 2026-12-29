@@ -136,13 +136,23 @@ func TestSubagentFailureSeenMigration(t *testing.T) {
 			t.Helper()
 			for _, id := range []string{"seen", "unseen"} {
 				row, err := db.GetSubagent(ctx, ws, id)
-				if err != nil || row.DelegationFailureSeen != (id == "seen") || row.Status != store.SubagentStatusFailed ||
-					row.Result == nil || *row.Result != "partial answer" ||
-					row.Error == nil ||
-					*row.Error != "provider failed" ||
-					row.SettledAt == nil ||
-					!row.SettledAt.Equal(now) {
-					t.Fatalf("migrated %s delegation = %+v, %v", id, row, err)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if row.DelegationFailureSeen != (id == "seen") {
+					t.Fatalf("%s failure seen = %t", id, row.DelegationFailureSeen)
+				}
+				if row.Status != store.SubagentStatusFailed {
+					t.Fatalf("%s status = %q, want failed", id, row.Status)
+				}
+				if row.Result == nil || *row.Result != "partial answer" {
+					t.Fatalf("%s result = %v, want partial answer", id, row.Result)
+				}
+				if row.Error == nil || *row.Error != "provider failed" {
+					t.Fatalf("%s error = %v, want provider failed", id, row.Error)
+				}
+				if row.SettledAt == nil || !row.SettledAt.Equal(now) {
+					t.Fatalf("%s settled at = %v, want %s", id, row.SettledAt, now)
 				}
 			}
 			status, err := store.Status(ctx, db.DB(), MigrationStream())
