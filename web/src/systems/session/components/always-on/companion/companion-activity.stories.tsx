@@ -21,7 +21,7 @@ function InteractiveActivity({ activity }: { activity: CompanionActivity }) {
   );
 }
 const meta = {
-  title: "Session/Always on/Activity",
+  title: "systems/session/components/CompanionActivity",
   component: InteractiveActivity,
   args: { activity: companionActivityFixture },
   decorators: [
