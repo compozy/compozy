@@ -7,6 +7,8 @@ import (
 
 // SessionMessagingConfig bounds agent-to-agent messages sent with compozy__session_prompt.
 type SessionMessagingConfig struct {
+	// MaxHops limits forwarding depth. Zero selects the default.
+	MaxHops int `toml:"max_hops,omitempty"`
 	// RateLimitMessages is the most messages one sender session may admit into one target per window.
 	// -1 disables the budget; 0 means the default.
 	RateLimitMessages int `toml:"rate_limit_messages,omitempty"`
@@ -21,6 +23,10 @@ type SessionMessagingConfig struct {
 }
 
 const (
+	// DefaultSessionMessageHops preserves the original forwarding limit.
+	DefaultSessionMessageHops = 8
+	// MaxSessionMessageHops also bounds stored origins, independent of the active policy.
+	MaxSessionMessageHops         = 64
 	minSessionMessagingRateLimit  = 1
 	maxSessionMessagingRateLimit  = 10000
 	minSessionMessagingRateWindow = time.Second
@@ -36,6 +42,7 @@ const (
 // DefaultSessionMessagingConfig returns the default agent messaging guards.
 func DefaultSessionMessagingConfig() SessionMessagingConfig {
 	return SessionMessagingConfig{
+		MaxHops:           DefaultSessionMessageHops,
 		RateLimitMessages: 30,
 		RateLimitWindow:   10 * time.Minute,
 		ReplyWatchTTL:     24 * time.Hour,
@@ -47,6 +54,9 @@ func DefaultSessionMessagingConfig() SessionMessagingConfig {
 // keep an explicit zero because zero disables them.
 func (c SessionMessagingConfig) Normalize() SessionMessagingConfig {
 	defaults := DefaultSessionMessagingConfig()
+	if c.MaxHops == 0 {
+		c.MaxHops = defaults.MaxHops
+	}
 	if c.RateLimitMessages == 0 {
 		c.RateLimitMessages = defaults.RateLimitMessages
 	}
@@ -59,6 +69,12 @@ func (c SessionMessagingConfig) Normalize() SessionMessagingConfig {
 // Validate ensures the messaging guards stay inside their supported bounds.
 func (c SessionMessagingConfig) Validate() error {
 	normalized := c.Normalize()
+	if normalized.MaxHops < 1 || normalized.MaxHops > MaxSessionMessageHops {
+		return fmt.Errorf(
+			"session.messaging.max_hops must be 0 (default) or between 1 and %d: %d",
+			MaxSessionMessageHops, normalized.MaxHops,
+		)
+	}
 	if normalized.RateLimitMessages != SessionMessagingRateLimitDisabled &&
 		(normalized.RateLimitMessages < minSessionMessagingRateLimit ||
 			normalized.RateLimitMessages > maxSessionMessagingRateLimit) {
@@ -100,6 +116,7 @@ func (c SessionMessagingConfig) Validate() error {
 }
 
 type sessionMessagingOverlay struct {
+	MaxHops           *int           `toml:"max_hops"`
 	RateLimitMessages *int           `toml:"rate_limit_messages"`
 	RateLimitWindow   *time.Duration `toml:"rate_limit_window"`
 	ReplyWatchTTL     *time.Duration `toml:"reply_watch_ttl"`
@@ -107,6 +124,9 @@ type sessionMessagingOverlay struct {
 }
 
 func (o sessionMessagingOverlay) Apply(dst *SessionMessagingConfig) {
+	if o.MaxHops != nil {
+		dst.MaxHops = *o.MaxHops
+	}
 	if o.RateLimitMessages != nil {
 		dst.RateLimitMessages = *o.RateLimitMessages
 	}

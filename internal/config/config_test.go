@@ -1669,11 +1669,32 @@ func TestSessionDeriveConfigDefaultsAndValidation(t *testing.T) {
 func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should expose an integer setting and apply its overlay", func(t *testing.T) {
+		t.Parallel()
+		path := []string{"session", "messaging", "max_hops"}
+		policy, err := ClassifyToolConfigPath(path)
+		if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
+			t.Fatalf("ClassifyToolConfigPath() = %#v, %v; want a writable int key", policy, err)
+		}
+		cfg := DefaultSessionMessagingConfig()
+		hops := 16
+		overlay := sessionMessagingOverlay{MaxHops: &hops}
+		overlay.Apply(&cfg)
+		if cfg.Normalize().MaxHops != 16 || cfg.RateLimitMessages != 30 {
+			t.Fatalf("messaging overlay = %#v", cfg)
+		}
+		hops = 0
+		overlay.Apply(&cfg)
+		if cfg.Normalize().MaxHops != 8 {
+			t.Fatalf("normalized hop limit = %d, want 8", cfg.Normalize().MaxHops)
+		}
+	})
+
 	t.Run("Should default to a 24h watch TTL, a 30/10m budget, and 2m promotion", func(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{}).Session.Messaging
 		if cfg.ReplyWatchTTL != 24*time.Hour || cfg.RateLimitMessages != 30 || cfg.RateLimitWindow != 10*time.Minute ||
-			cfg.QueuePromoteAfter != 2*time.Minute {
+			cfg.QueuePromoteAfter != 2*time.Minute || cfg.MaxHops != 8 {
 			t.Fatalf("default Session.Messaging = %#v", cfg)
 		}
 		cfg.ReplyWatchTTL = 0
@@ -1690,6 +1711,16 @@ func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 		cfg     SessionMessagingConfig
 		wantErr string
 	}{
+		{name: "Should accept one hop", cfg: SessionMessagingConfig{MaxHops: 1}},
+		{name: "Should accept the maximum depth", cfg: SessionMessagingConfig{MaxHops: 64}},
+		{
+			name: "Should reject unlimited forwarding", cfg: SessionMessagingConfig{MaxHops: -1},
+			wantErr: "session.messaging.max_hops must be 0 (default) or between 1 and 64: -1",
+		},
+		{
+			name: "Should reject a depth above the storage limit", cfg: SessionMessagingConfig{MaxHops: 65},
+			wantErr: "session.messaging.max_hops must be 0 (default) or between 1 and 64: 65",
+		},
 		{name: "Should accept a disabled rate budget", cfg: SessionMessagingConfig{RateLimitMessages: -1}},
 		{name: "Should accept a custom reply watch TTL", cfg: SessionMessagingConfig{ReplyWatchTTL: time.Hour}},
 		{
