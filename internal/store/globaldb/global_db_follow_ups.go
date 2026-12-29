@@ -82,6 +82,26 @@ func (r *InstanceRepo) GetFollowUp(ctx context.Context, id string) (followups.It
 	}
 	return followItem(row), err
 }
+
+// CheckFollowUpSource accepts previous main sessions, but never a descendant or another instance.
+func (r *InstanceRepo) CheckFollowUpSource(ctx context.Context, instanceID, sessionID string) error {
+	return checkFollowUpSource(ctx, r.readQueries, instanceID, sessionID)
+}
+
+func checkFollowUpSource(ctx context.Context, q *sqlcgen.Queries, instanceID, sessionID string) error {
+	owner, err := q.GetSessionInstanceID(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrSessionNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !owner.Valid || owner.String != instanceID {
+		return followups.ErrConflict
+	}
+	return nil
+}
+
 func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) (followups.Item, bool, error) {
 	id, err := store.NewID("fup")
 	if err != nil {
@@ -120,10 +140,13 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		if err != nil {
 			return err
 		}
-		if i.ArchivedAt.Valid ||
-			item.Origin == "conversation" &&
-				(i.FollowUpsEnabled == 0 || i.MainSessionID.String != item.SourceSessionID) {
+		if i.ArchivedAt.Valid || item.Origin == "conversation" && i.FollowUpsEnabled == 0 {
 			return followups.ErrConflict
+		}
+		if item.Origin == "conversation" {
+			if err := checkFollowUpSource(ctx, q, item.InstanceID, item.SourceSessionID); err != nil {
+				return err
+			}
 		}
 		count, err := q.InsertFollowUp(ctx, args)
 		if err != nil {

@@ -115,8 +115,10 @@ func extractInstanceFollowUps(
 	records *followups.Service, id string, turn operatorTurn,
 ) error {
 	instance, err := env.instances.Get(ctx, id)
-	if err != nil || !instance.FollowUpsEnabled || instance.ArchivedAt != nil ||
-		instance.MainSessionID != turn.SessionID {
+	if err != nil || !instance.FollowUpsEnabled || instance.ArchivedAt != nil {
+		return err
+	}
+	if err := env.instances.CheckFollowUpSource(ctx, id, turn.SessionID); err != nil {
 		return err
 	}
 	target := heartbeat.CheckTarget{Instance: instance}

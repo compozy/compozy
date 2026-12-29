@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/followups"
@@ -1302,6 +1303,10 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			memory := agentmemory.NewStore(home)
 			repo := db.Instances()
 			records = followups.NewService(repo)
+			env := &instanceCheckEnvironment{
+				instanceDigestCollector: instanceDigestCollector{instances: repo},
+				definitions:             instanceDefinitions{workspaces: &workspacepkg.Resolver{}},
+			}
 			memory.BindLedger(repo)
 			return &memoryUpkeep{
 				store:   memory,
@@ -1323,7 +1328,7 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 					return turn, true, nil
 				},
 				followUp: func(ctx context.Context, id string, source operatorTurn) error {
-					return extractFollowUps(ctx, runner, records, id, source, nil)
+					return extractInstanceFollowUps(ctx, env, runner, records, id, source)
 				},
 			}
 		}
@@ -1470,6 +1475,10 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 				}
 			}
 		}
+		// A new main takes over while the original turn still waits for budget.
+		const successor = "session-2"
+		rotateExtractionOwner(t, db, owner, turn.SessionID, successor)
+		restart()
 		budgetBlocked, offline = false, true
 		// Memory must finish while follow-up calls fail. Reopen the database
 		// during the outage and check both sides of each retry deadline.
@@ -1494,6 +1503,13 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		check(globaldb.ExtractMemory, true)
 		check(globaldb.ExtractFollowUp, true)
 		record()
+		// Replaying even a turn older than the current cursor must not start a second extraction.
+		for _, replayed := range []operatorTurn{successful, turn} {
+			if err := w.queue(ctx, owner, replayed, true, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		restart()
 		step(due.Add(24*time.Hour), beforeMemory+1, beforeFollowUp+len(delays)+1)
 		recovered, err := w.store.Read(key)
 		if err != nil || len(recovered.Entries) != 2 || !strings.Contains(recovered.Content, "Use Go here") {
@@ -1501,10 +1517,23 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		}
 		saved, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
 		if err != nil || len(saved) != 2 || !slices.ContainsFunc(saved, func(item followups.Item) bool {
-			return item.SourceTurnID == turn.TurnID && item.Title == "Call João"
+			return item.SourceTurnID == turn.TurnID && item.SourceSessionID == turn.SessionID &&
+				item.Title == "Call João" && item.Quote == "I will call João"
 		}) {
 			t.Fatalf("follow-ups after provider recovery = %+v, %v", saved, err)
 		}
+		otherKey := key
+		otherKey.Agent = "another-agent"
+		other := registerExtractionOwner(t, db, otherKey, "other-session")
+		if err := w.followUp(ctx, other.id, turn); !errors.Is(err, followups.ErrConflict) {
+			t.Fatalf("foreign session before model call: %v", err)
+		}
+		foreign := saved[0]
+		foreign.InstanceID = other.id
+		if _, _, err := db.Instances().InsertFollowUp(ctx, foreign); !errors.Is(err, followups.ErrConflict) {
+			t.Fatalf("foreign session at commit: %v", err)
+		}
+		turn.SessionID = successor
 		// The first turn lost its session. The next has no transcript. The
 		// last shares their memory batch but must still reach both extractors.
 		missingAt := due.Add(48 * time.Hour)
@@ -1548,4 +1577,28 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		check(globaldb.ExtractFollowUp, true)
 		step(deadline.Add(24*time.Hour), beforeMemory+1, beforeFollowUp+1)
 	})
+}
+
+func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwner, previous, successor string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: successor, AgentName: owner.key.Agent, ProfileID: owner.key.ProfileID,
+		SessionType: "user", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Instances().PublishRotation(ctx, agentinstance.RotationPublication{
+		InstanceID: owner.id, PredecessorID: previous, SuccessorID: successor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+		ID: previous, State: string(session.StateStopped), UpdatedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
+		t.Fatal(err)
+	}
 }
