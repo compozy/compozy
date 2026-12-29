@@ -1986,7 +1986,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 		"approved", "scheduled", "scheduled-read-error", "narrowed", "no-main", "semantic-error",
 		"override-unapproved", "override-invalid", "override-malformed",
 		"read-preview", "verified", "wrong-thread", "partial", "read-error", "write-only", "omitted", "diagnostic"} {
-		t.Run("Should enforce current main authority and project MCP audit for "+mode+" [IT-006]", func(t *testing.T) {
+		t.Run("Should enforce current main authority and project MCP audit for "+mode+" [IT-006 IT-008]", func(t *testing.T) {
 			scheduled := mode == "scheduled" || mode == "scheduled-read-error"
 			verified := mode == "verified" || mode == "wrong-thread" || mode == "partial" || mode == "read-error" ||
 				mode == "write-only" ||
@@ -2141,6 +2141,11 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 				ApproveAuthority(t.Context(), h.instance.ProfileID, h.dir, hash, "cli", h.now()); err != nil {
 				t.Fatal(err)
 			}
+			if verified && mode != "verified" {
+				if err := h.db.Instances().RevokeAuthority(t.Context(), h.instance.ProfileID, h.dir); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if mode == "no-main" {
 				if _, err := h.db.DB().
 					ExecContext(t.Context(), "UPDATE agent_instances SET main_session_id=NULL WHERE id=?", h.instance.ID); err != nil {
@@ -2284,6 +2289,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 			fixture := checkInGatewayFixture{
 				mode: mode,
 				inner: &session.TriageDispatcher{
+					Authority:    h.db.Instances(),
 					Manager:      h.manager,
 					Reports:      h.db.InstanceReports(),
 					MaxProposals: 2,
@@ -2301,9 +2307,12 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 						AgentName:   target.Instance.AgentName,
 					}
 					input := `{}`
-					if verified || mode == "read-preview" {
+					if scheduled || verified || mode == "read-preview" {
 						instance, occurrence, boundMode, err := h.db.Instances().CheckInSessionBinding(ctx, id)
-						wantMode := heartbeat.CheckModeScheduledJob
+						wantMode := heartbeat.CheckModeScheduled
+						if scheduled {
+							wantMode = heartbeat.CheckModeReportAlways
+						}
 						if target.Preview {
 							wantMode = heartbeat.CheckModeReadPreview
 						}
@@ -2342,7 +2351,9 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 							Input:  []byte(`{"message":"fixture write"}`),
 						},
 					)
-					if (err == nil) != (mode == "approved" || mode == "semantic-error") {
+					allowWrite := mode == "approved" || mode == "semantic-error" ||
+						(mode == "verified" && target.RequiredReads[0].ExpectedArgs["threadId"] == "A")
+					if (err == nil) != allowWrite {
 						return fmt.Errorf("write at %s: %v", mode, err)
 					}
 					return nil
@@ -2890,7 +2901,7 @@ func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string)
 		t.Fatalf("coverage %+v", row)
 	}
 	calls := row.ToolCalls
-	if mode != "omitted" && (len(calls) == 0 || calls[len(calls)-1].DenyReason != "check_in_write_not_allowed") {
+	if mode != "verified" && mode != "omitted" && (len(calls) == 0 || calls[len(calls)-1].DenyReason != "check_in_write_not_allowed") {
 		t.Fatalf("write approval leaked %+v", calls)
 	}
 	if mode == "verified" {
@@ -2899,8 +2910,14 @@ func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string)
 			len(calls) != 3 ||
 			len(calls[0].MatchedReadIDs) != 1 ||
 			calls[0].MatchedReadIDs[0] != "thread" ||
-			calls[0].Outcome != "ok" {
+			calls[0].Outcome != "ok" ||
+			calls[1].DenyReason != "check_in_write_not_allowed" ||
+			calls[2].ToolID != "mcp__fixture__echo" || calls[2].Decision != "allowed" ||
+			calls[2].Outcome != "ok" || calls[2].Effect != "done" {
 			t.Fatalf("verified %+v %+v", row, status)
+		}
+		if err := h.db.Instances().RevokeAuthority(ctx, h.instance.ProfileID, h.dir); err != nil {
+			t.Fatal(err)
 		}
 		jobs = append(jobs, h.dispatchScheduledJob(t, "thread-b", read("B")))
 		result, err := h.checks.Check(ctx, h.instance.ID, false)
@@ -2915,6 +2932,10 @@ func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string)
 			jobs[0].LastReadStatus.ReadStatus != "ok" || jobs[1].LastReadStatus == nil ||
 			jobs[1].LastReadStatus.ReadStatus != "incomplete_read" {
 			t.Fatalf("independent job statuses %+v %+v: %v", jobs[0].LastReadStatus, jobs[1].LastReadStatus, err)
+		}
+		second, err := h.db.Instances().Occurrence(ctx, h.instance.ID, result.OccurrenceID)
+		if err != nil || len(second.ToolCalls) != 3 || second.ToolCalls[2].DenyReason != "check_in_write_not_allowed" {
+			t.Fatalf("revoked scheduled write %+v: %v", second.ToolCalls, err)
 		}
 		return
 	}

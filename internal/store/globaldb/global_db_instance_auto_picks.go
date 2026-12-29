@@ -67,7 +67,8 @@ func autoPickFinishedReport(
 	exec globalSQLExecutor,
 	req *heartbeat.FinishRequest,
 ) ([]agentinstance.Pick, error) {
-	if req.Scheduled || req.Result != "reported" || req.Report == nil || req.Report.Kind != instanceReportProposal {
+	if req.Preview || (req.Scheduled && req.DeliveryMode != heartbeat.CheckModeScheduled) ||
+		req.Result != "reported" || req.Report == nil || req.Report.Kind != instanceReportProposal {
 		return nil, nil
 	}
 	q := sqlcgen.New(exec)

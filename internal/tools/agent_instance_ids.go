@@ -22,6 +22,7 @@ const (
 	ToolIDAgentInstanceEnsureMain       ToolID = "compozy__agent_instance_ensure_main"
 	ToolIDAgentInstanceClearMain        ToolID = "compozy__agent_instance_clear_main"
 	ToolIDAgentInstanceProposalDismiss  ToolID = "compozy__agent_instance_proposal_dismiss"
+	ToolIDAgentInstanceProposalKinds    ToolID = "compozy__agent_instance_proposal_kinds"
 	ToolIDAgentInstanceProposalPick     ToolID = "compozy__agent_instance_proposal_pick"
 	ToolIDAgentInstanceProposalSnooze   ToolID = "compozy__agent_instance_proposal_snooze"
 	ToolIDAgentInstanceProposalUnsnooze ToolID = "compozy__agent_instance_proposal_unsnooze"

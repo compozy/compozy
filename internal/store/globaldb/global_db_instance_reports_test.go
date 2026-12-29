@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
@@ -1657,7 +1658,7 @@ func TestCheckInActivityReports(t *testing.T) {
 }
 
 func TestInstanceProposalPicks(t *testing.T) {
-	for _, mode := range []string{"auto", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
+	for _, mode := range []string{"auto", "check", "report_always", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
 		t.Run("Should enforce pick transaction and lifecycle for "+mode+" [IT-003 IT-004]", func(t *testing.T) {
 			db := openTestGlobalDB(t)
 			workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "picks", "sess-picks")
@@ -1697,16 +1698,26 @@ func TestInstanceProposalPicks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			admitted, err := repo.Admit(
-				t.Context(),
-				heartbeat.AdmitRequest{
-					InstanceID:    instance.ID,
-					OccurrenceID:  "pick-occ",
-					Now:           now,
-					NextWakeAt:    now.Add(time.Hour),
-					MaxConcurrent: 2,
-				},
-			)
+			admission := heartbeat.AdmitRequest{
+				InstanceID: instance.ID, OccurrenceID: "pick-occ", Now: now,
+				NextWakeAt: now.Add(time.Hour), MaxConcurrent: 2,
+			}
+			if mode == "check" || mode == "report_always" {
+				job := automationJobForTest(automation.AutomationScopeWorkspace, "picks", workspace, automation.JobSourceDynamic)
+				job.TargetKind, job.AgentName, job.DeliveryMode = automation.TargetKindAgentInstance, instance.AgentName, mode
+				job, err = db.CreateJob(t.Context(), job)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+ (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode)
+ VALUES ('pick-event',?,'','pick-run','Report',?,'job',?,?)`, instance.ID, store.FormatTimestamp(now), job.ID, mode); err != nil {
+					t.Fatal(err)
+				}
+				admission.Scheduled = true
+				admission.EventIDs = []string{"pick-event"}
+			}
+			admitted, err := repo.Admit(t.Context(), admission)
 			if err != nil || !admitted {
 				t.Fatalf("admit=%v err=%v", admitted, err)
 			}
@@ -1792,7 +1803,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := 0
-			if mode == "auto" {
+			if mode == "auto" || mode == "check" {
 				want = 1
 			}
 			if len(result.Picks) != want {

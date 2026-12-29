@@ -37,6 +37,11 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 
 4. **Scheduled Responsibilities, Verified `required_reads` & Briefings (`US-008`, `US-009`):**
    - Create a scheduled `agent_instance` job with an IANA timezone, `expires_at`, `delivery_mode` (`check` and `report_always`), `respect_quiet_window`, and `required_reads` (both from Check-ins & Schedules and the shared Automations editor, verifying Trigger <-> Schedule tab switching preserves all always-on fields).
+   - Approve one `allow_writes` selector and one `auto_accept` action for the agent.
+   - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
+   - Inspect the tool audit and the evidence for each required read.
+   - Run the same task with `report_always` and `read_preview`. Verify zero writes and zero automatic picks.
+   - Revoke the approval. Verify that the next `check` job denies the write and leaves the proposal for review.
    - Change only `expected_args.threadId` in `config.toml`. Reload the config and verify the next run checks the new thread.
    - Repeat with only `require_complete` changed. Verify the new coverage rule applies.
    - Keep the main busy on an inactive day.

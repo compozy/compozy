@@ -42,6 +42,7 @@ type FinishRequest struct {
 	Preview                                                  bool
 	Preferences                                              Preferences
 	Scheduled                                                bool
+	DeliveryMode                                             string
 	Actions                                                  []ActionDecl
 	AuthorityDigest, DefinitionDir                           string
 	AutoAcceptPerDay, QueueCap                               int

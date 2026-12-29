@@ -174,6 +174,7 @@ func writePolicyInputsHash(h *streamHasher, inputs PolicyInputs) {
 		h.writeBool(false)
 	} else {
 		h.writeBool(true)
+		h.writeString(inputs.CheckIn.Mode)
 		h.writeBool(inputs.CheckIn.AuthorityApproved)
 		h.writeBool(inputs.CheckIn.NoMainSession)
 		h.writeBool(inputs.CheckIn.Disabled)

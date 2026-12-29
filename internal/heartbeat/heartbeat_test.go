@@ -2426,7 +2426,7 @@ func TestRequiredReadAudit(t *testing.T) {
 			if tc.change != nil {
 				tc.change(&c, &out.ReadEvidence[0])
 			}
-			got := verifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{c}, out)
+			got := VerifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{c}, out)
 			if tc.reason == "" {
 				if got.Result != "quiet" || got.ReadStatus != "ok" || got.Report != nil {
 					t.Fatalf("verified=%+v", got)
@@ -2482,14 +2482,14 @@ func TestRequiredReadAudit(t *testing.T) {
 			if out.Result == "failed" {
 				t.Fatalf("invalid fixture %s", reply)
 			}
-			got := verifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{call}, out)
+			got := VerifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{call}, out)
 			if got.Reason != "incomplete_read" || got.Report == nil ||
 				strings.Contains(string(got.Report.Payload), "No reply") {
 				t.Fatalf("unsupported claim=%+v", got)
 			}
 			optional := rule
 			optional.RequireComplete = new(false)
-			got = verifyRequiredReads([]RequiredReadSpec{optional}, []agentinstance.CheckInToolCall{call}, out)
+			got = VerifyRequiredReads([]RequiredReadSpec{optional}, []agentinstance.CheckInToolCall{call}, out)
 			if got.ReadStatus != "ok" || got.Result != out.Result {
 				t.Fatalf("optional=%+v", got)
 			}
@@ -2499,7 +2499,7 @@ func TestRequiredReadAudit(t *testing.T) {
 		t.Parallel()
 		reply := `{"summary":{"title":"Calendar","body":"No conflicts","read_evidence":` + evidence + `}}`
 		out := TriageReplyOutcome(reply, CheckDigest{DeliveryMode: "report_always"}, 1)
-		got := verifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{call}, out)
+		got := VerifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{call}, out)
 		if got.ReadStatus != "ok" || got.Reason != "scheduled_briefing" || got.Report == nil ||
 			got.Report.Kind != "activity" ||
 			got.Detail != "No conflicts" {

@@ -19,7 +19,7 @@ func TestCheckInSessionPolicy(t *testing.T) {
 	t.Run("Should project the router for a non-core triage read [UT-085]", func(t *testing.T) {
 		t.Parallel()
 		policy := tools.DefaultPolicyInputs()
-		policy.CheckIn = &tools.CheckInPolicy{ReadOnly: true, OccurrenceID: "triage"}
+		policy.CheckIn = &tools.CheckInPolicy{Mode: heartbeat.CheckModeReadPreview, OccurrenceID: "triage"}
 		registry := newDaemonNativeRegistry(
 			t,
 			&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},

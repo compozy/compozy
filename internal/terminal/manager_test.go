@@ -7322,3 +7322,134 @@ func TestCredentialProcessDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestInspectionCatalog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should accept each read shape and reject unknown flags", func(t *testing.T) {
+		t.Parallel()
+		commands := []string{
+			"ls -lah", "pwd", "cat -n README.md", "head -n 20", "tail -10", "wc -l", "stat README.md", "file README.md", "which git",
+			"tree -L 2", "rg -n needle src", "grep -ri needle src", "find . -type f -name *.go", "jq -r .name package.json", "sort -u", "uniq -c", "cut -d , -f 1",
+			"git status --short", "git diff --cached", "git log --oneline -n 3", "git show HEAD", "git branch --list", "git rev-parse --show-toplevel", "git blame README.md", "git ls-files --cached",
+			"git --version", "node --version",
+		}
+		for _, noun := range []string{"pr", "issue", "run"} {
+			for _, verb := range []string{"view", "list", "status"} {
+				commands = append(commands, "gh "+noun+" "+verb)
+			}
+		}
+		for _, command := range commands {
+			argv := strings.Fields(command)
+			if !inspectionShape(argv[0], argv, nil) || inspectionShape(argv[0], append(argv, "--unrecognized"), nil) {
+				t.Errorf("unexpected flag policy for %q", command)
+			}
+		}
+	})
+	t.Run("Should reject actions and match only one exact project pattern", func(t *testing.T) {
+		t.Parallel()
+		patterns := [][]string{{"make", "-n", "*"}}
+		if !inspectionShape("make", []string{"make", "-n", "docs"}, patterns) {
+			t.Fatal("project pattern did not match")
+		}
+		for _, command := range []string{
+			"make docs", "make -n docs extra", "make -n --eval=run", "rg --pre run needle", "rg -g -- --pre run",
+			"find . -delete", "find . -exec run", "find . -- -delete", "jq -f script", "sort -o target", "uniq src dst", "tree -o file",
+			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web",
+		} {
+			argv := strings.Fields(command)
+			if inspectionShape(argv[0], argv, patterns) {
+				t.Errorf("accepted %q", command)
+			}
+		}
+	})
+	t.Run("Should require a contained read at every stage", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		roots := []string{root}
+		for _, command := range []string{"git log | head", "git status && git diff", "git status 2>&1", "ls 2>/dev/null", "cat 'a file' | wc -l", "git --version"} {
+			if ok, reason := ClassifyInspection(command, root, roots, nil); !ok {
+				t.Errorf("rejected %q: %s", command, reason)
+			}
+		}
+		for _, command := range []string{
+			"git status && rm -r build", "git status;", "ls; pwd", "ls > file", "ls 2>file", "ls 2>&2", "ls &", "ls || pwd", "ls |& head",
+			"cat $(pwd)", "ls `pwd`", "cat <(ls)", "ls $HOME", "PATH=bin git status", "ls\npwd", "cat *", "ls --bad", "cat .ssh/id_ed25519", "git show HEAD:.env",
+			"cat ../file", "cat /etc/passwd", "./git status", "git status | bash", "pwd && (ls)", "cat '.env'", "ls # comment",
+		} {
+			if ok, reason := ClassifyInspection(command, root, roots, nil); ok || reason == "" {
+				t.Errorf("unexpected verdict for %q: %v, %s", command, ok, reason)
+			}
+		}
+		if ok, reason := ClassifyInspection("rm -rf /", root, roots, [][]string{{"rm", "-rf", "*"}}); ok || reason != commandReasonIrreversible {
+			t.Fatalf("irreversible verdict = %v, %s", ok, reason)
+		}
+		if ok, _ := ClassifyInspection("ls", t.TempDir(), roots, nil); ok {
+			t.Fatal("accepted cwd outside the workspace")
+		}
+	})
+	t.Run("Should reject symlinks to sensitive files and other roots", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for name, path := range map[string]string{"private": filepath.Join(root, "id_rsa"), "outside": filepath.Join(t.TempDir(), "data")} {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(path, filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+			if ok, reason := ClassifyInspection("cat "+name, root, []string{root}, nil); ok || reason != "inspection_path" {
+				t.Errorf("symlink %s = %v, %s", name, ok, reason)
+			}
+		}
+	})
+	t.Run("Should refuse Git programs in local and included config", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		dir := filepath.Join(root, ".git")
+		for _, sub := range []string{"objects", "refs"} {
+			if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "config"), []byte("[include]\npath = settings\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, setting := range []string{"[diff]\nexternal", "[core]\nfsmonitor", "[filter \"x\"]\nprocess", "[diff \"x\"]\ncommand", "[diff \"x\"]\ntextconv"} {
+			if err := os.WriteFile(filepath.Join(dir, "settings"), []byte(setting+" = run\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if ok, reason := ClassifyInspection("git diff", root, []string{root}, nil); ok || reason != "inspection_git_config" {
+				t.Errorf("Git setting %q = %v, %s", setting, ok, reason)
+			}
+		}
+	})
+	t.Run("Should pin Git and remove launch overrides", func(t *testing.T) {
+		t.Parallel()
+		spec := ProcSpec{Argv: []string{"git", "status"}, Cwd: t.TempDir(), Env: map[string]string{"PATH": ".", "GIT_EXTERNAL_DIFF": "run", "GIT_CONFIG_PARAMETERS": "run", "RIPGREP_CONFIG_PATH": "run", "GIT_CONFIG_COUNT": "55"}}
+		ApplyInspectionEnvironment(&spec)
+		if !filepath.IsAbs(spec.Argv[0]) || spec.Env["PATH"] != os.Getenv("PATH") || spec.Env["GIT_CONFIG_COUNT"] != "4" || spec.Env["GIT_CONFIG_VALUE_0"] != "false" || spec.Env["GIT_CONFIG_VALUE_1"] != os.DevNull {
+			t.Fatal("inspection did not pin Git and its configuration")
+		}
+		for _, key := range []string{"GIT_EXTERNAL_DIFF", "GIT_CONFIG_PARAMETERS", "RIPGREP_CONFIG_PATH"} {
+			if _, present := spec.Env[key]; present {
+				t.Errorf("retained %s", key)
+			}
+		}
+	})
+}
+
+func TestInspectionExecutable(t *testing.T) {
+	t.Run("Should reject a workspace executable before reading Git configuration", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "git"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if ok, reason := ClassifyInspection("git status", root, []string{root}, nil); ok || reason != "inspection_executable" {
+			t.Fatalf("workspace git = %v, %s", ok, reason)
+		}
+	})
+}

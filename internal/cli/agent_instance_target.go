@@ -14,7 +14,8 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 	restore := cmd.Name() == agentInstanceUnarchiveAction
 	if strings.HasPrefix(target, "ainst-") {
 		proposal := cmd.Name() == proposalPick || cmd.Name() == proposalDismiss || cmd.Name() == proposalSnooze ||
-			cmd.Name() == proposalUnsnooze
+			cmd.Name() == proposalUnsnooze || cmd.Name() == proposalKindsCommand ||
+			(cmd.Parent() != nil && cmd.Parent().Name() == proposalKindsCommand)
 		if (restore || proposal) && (cmd.Flags().Changed(workspaceSkillSource) || cmd.Flags().Changed("global")) {
 			current, err := client.MutateAgentInstance(cmd.Context(), target, configShowKey)
 			if err != nil {

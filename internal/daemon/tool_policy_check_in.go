@@ -75,12 +75,14 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 	if err := r.applyCheckInAuthority(ctx, policy, info, workspace, cfg, repo); err != nil {
 		return err
 	}
-	if mode == heartbeat.CheckModeScheduledJob || mode == heartbeat.CheckModeReadPreview {
-		policy.ReadOnly = true
+	policy.Mode = mode
+	if mode != heartbeat.CheckModeRun {
 		policy.RequiredReads, err = repo.BoundRequiredReads(ctx, instanceID, occurrence)
 		if err != nil {
 			return err
 		}
+	}
+	if !policy.AllowsApprovedWrites() {
 		policy.AllowWrites = nil
 		policy.MaxWriteCalls = 0
 		policy.AuthorityApproved = false

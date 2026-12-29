@@ -181,6 +181,7 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		return err
 	}
 	req.Scheduled = true
+	req.DeliveryMode = row.DeliveryMode
 	status, code := req.ReadStatus, ""
 	if status == string(heartbeat.WakeResultFailed) {
 		code = "tool_error"
@@ -192,7 +193,16 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		if req.Reason == heartbeat.ReasonIncompleteRead {
 			status = heartbeat.ReasonIncompleteRead
 		}
-		if row.AttemptCount >= 3 {
+		// A retry can repeat an effect even when the model failed to submit read evidence.
+		summary, err := q.CheckInToolCallSummary(ctx, req.OccurrenceID)
+		if err != nil {
+			return err
+		}
+		if summary.WritesDone+summary.WritesMaybe > 0 {
+			if err := consumeFinishedInstanceEvents(ctx, q, req, 1); err != nil {
+				return err
+			}
+		} else if row.AttemptCount >= 3 {
 			if req.Report == nil || req.Report.Kind != instanceReportKindFailure {
 				req.Report = &agentinstance.ReportInput{
 					Kind:    instanceReportKindFailure,

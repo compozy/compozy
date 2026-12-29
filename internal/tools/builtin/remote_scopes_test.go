@@ -43,6 +43,7 @@ func TestForwardableCallerInventory(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceGet,
 			toolspkg.ToolIDAgentInstanceList,
 			toolspkg.ToolIDAgentInstanceOccurrence,
+			toolspkg.ToolIDAgentInstanceProposalKinds,
 			toolspkg.ToolIDAgentInstanceQuietCheckIns,
 			toolspkg.ToolIDAgentInstanceReports,
 			toolspkg.ToolIDAgentList,

@@ -8,7 +8,10 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-const CheckModeScheduledJob = "scheduled_job"
+const (
+	CheckModeScheduled    = "check"
+	CheckModeReportAlways = "report_always"
+)
 
 type ScheduledEvent struct {
 	RequiredReads                    []RequiredReadSpec

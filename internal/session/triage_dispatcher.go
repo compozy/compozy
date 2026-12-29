@@ -321,7 +321,11 @@ func triagePrompt(
 		writes = "Use only read tools. You may return a summary object with title and body instead of proposals. "
 	} else if target.Scheduled != nil {
 		task = "Perform a scheduled check. "
-		writes = "Use only read tools. Propose all writes for operator review. "
+		if target.Scheduled.DeliveryMode == heartbeat.CheckModeScheduled {
+			writes = "Use only approved write selectors for this task. Propose all other writes for operator review. "
+		} else {
+			writes = "Use only read tools. Propose all writes for operator review. "
+		}
 	}
 	evidence := target.Preview || len(target.RequiredReads) > 0
 	output := "Return exactly NOTHING_TO_REPORT or one JSON object with proposals containing title, body and item_keys. "
@@ -330,7 +334,7 @@ func triagePrompt(
 		output = `Return exactly one JSON object. Set "quiet" to true or include proposals with title, body and item_keys. `
 		final = "Return only the JSON object. Include read_evidence with each result, including a quiet result. "
 	}
-	if target.Scheduled != nil && target.Scheduled.DeliveryMode == "report_always" {
+	if target.Scheduled != nil && target.Scheduled.DeliveryMode == heartbeat.CheckModeReportAlways {
 		output = `Return a JSON object with "summary" containing title, body and optional item_keys. ` +
 			`Use "proposals" for actionable items. `
 		if evidence {
@@ -400,7 +404,8 @@ func (d *TriageDispatcher) checkInGuidance(ctx context.Context, target *heartbea
 	guidance := target.Policy.GuidanceMarkdown
 	selectors := []string(nil)
 	actions := make([]heartbeat.ActionDecl, 0)
-	if d.Authority != nil && target.Scheduled == nil && !target.Preview {
+	if d.Authority != nil && !target.Preview &&
+		(target.Scheduled == nil || target.Scheduled.DeliveryMode == heartbeat.CheckModeScheduled) {
 		hash, err := heartbeat.AuthorityDigest(
 			target.Policy.Frontmatter.CheckIns,
 			heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools,

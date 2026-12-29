@@ -59,7 +59,7 @@ func (s *CheckService) auditReads(
 		out.ReadStatus = observedReadStatus(calls)
 		return out
 	}
-	out = verifyRequiredReads(target.RequiredReads, calls, out)
+	out = VerifyRequiredReads(target.RequiredReads, calls, out)
 	if len(out.UnsatisfiedReads) > 0 {
 		slog.WarnContext(ctx, "instance.check.required_read_failed", "instance_id", target.Instance.ID,
 			"occurrence_id", occurrence, "unsatisfied_reads", len(out.UnsatisfiedReads), "preview", target.Preview)
@@ -88,9 +88,8 @@ func auditFailure(out TriageOutcome) TriageOutcome {
 	return failure
 }
 
-// Only the gateway can attest the input, access class and execution outcome.
-// A model's coverage statement must cite the same successful call.
-func verifyRequiredReads(
+// VerifyRequiredReads checks model evidence against successful gateway calls.
+func VerifyRequiredReads(
 	rules []RequiredReadSpec,
 	calls []agentinstance.CheckInToolCall,
 	out TriageOutcome,

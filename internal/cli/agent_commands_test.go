@@ -1332,6 +1332,22 @@ func TestAgentIdentityFlags(t *testing.T) {
 }
 
 func TestAgentInstanceLanguage(t *testing.T) {
+	t.Run("Should localize proposal counts and dates and preserve the source name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		until := time.Date(2027, 1, 9, 8, 0, 0, 0, time.UTC)
+		result := contract.AgentInstanceProposalKindsResponse{Kinds: []agentinstance.ProposalKind{
+			{Kind: "source/calendar", Seen: 2000, Picked: 500, PickRate: 0.25, HeldUntil: &until},
+		}}
+		text := proposalKindsText(result)
+		if !strings.Contains(text, "Taxa de seleção") || !strings.Contains(text, "source/calendar\t2.000\t500\t25,0%\t09/01/2027 08:00:00 +00:00") {
+			t.Fatalf("proposal kinds = %q", text)
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if text = proposalKindsText(result); !strings.Contains(text, "source/calendar\t2000\t500\t25.0%\t2027-01-09T08:00:00Z") {
+			t.Fatalf("proposal kinds = %q", text)
+		}
+	})
+
 	t.Run(
 		"Should localize instance state and daily limits without rounding costs or changing data",
 		func(t *testing.T) {
@@ -1379,6 +1395,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 	}{
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
+		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\n"},
+		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"kinds\":[]}\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
 		{"dismiss", []string{"dismiss", "triage", "report-test", "2"}, "Proposal 2 dismissed\n"},
 		{"snooze", []string{"snooze", "ainst-test", "report-test", "2", "--workspace", "work", "--until", "2027-01-09T08:00:00Z"}, "Proposal 2 snoozed until 2027-01-09T08:00:00Z\n"},
@@ -1418,7 +1436,7 @@ func TestAgentInstanceCommands(t *testing.T) {
 					"/api/agent-instances/ainst-test/unarchive",
 					"/api/agent-instances/ainst-test/ensure-main":
 					switch {
-					case tc.name == "dismiss" && r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet:
+					case (tc.name == "dismiss" || tc.name == "proposal kinds") && r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet:
 						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
 							t.Errorf("dismiss scope=%s", r.URL.RawQuery)
 						}
@@ -1465,6 +1483,16 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/proposal-kinds":
+					if r.Method != http.MethodGet {
+						t.Errorf("proposal kinds method = %s", r.Method)
+					}
+					body = `{"kinds":[{"kind":"source/calendar","seen":4,"picked":1,"pick_rate":0.25,"held_until":"2027-01-09T08:00:00Z"}]}`
+				case "/api/agent-instances/ainst-test/proposal-kinds/source/calendar/release":
+					if r.Method != http.MethodPost || r.URL.EscapedPath() != "/api/agent-instances/ainst-test/proposal-kinds/source%2Fcalendar/release" {
+						t.Errorf("release = %s %s", r.Method, r.URL.EscapedPath())
+					}
+					body = `{"kinds":[]}`
 				case "/api/agent-instances/ainst-test/reports/report-test/dismiss",
 					"/api/agent-instances/ainst-test/reports/report-test/snooze",
 					"/api/agent-instances/ainst-test/reports/report-test/unsnooze":
@@ -1611,6 +1639,24 @@ func TestAgentInstanceCommands(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should refuse a proposal release from an agent before client creation", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, nil)
+		deps.getenv = func(key string) string {
+			if key == agentidentity.EnvAgent {
+				return "coder"
+			}
+			return ""
+		}
+		deps.newClient = func(ClientTarget) (DaemonClient, error) {
+			t.Error("release reached the client")
+			return nil, errors.New("unexpected client")
+		}
+		_, _, err := executeRootCommand(t, deps, "agent", "instance", "proposal-kinds", "release", "ainst-test", "source/calendar", "--global")
+		if err == nil || !strings.Contains(err.Error(), "proposal_disposition_operator_only") {
+			t.Fatalf("release error = %v", err)
+		}
+	})
 	t.Run("Should refuse a pick from an agent session before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		deps := newWorkspaceTestDeps(t, nil)

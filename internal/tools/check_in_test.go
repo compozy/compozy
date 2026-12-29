@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -18,7 +19,7 @@ func TestCheckInRequiredReads(t *testing.T) {
 		}
 		policy := DefaultPolicyInputs()
 		policy.Agent.DenyTools = []ToolPattern{deny}
-		policy.CheckIn = &CheckInPolicy{OccurrenceID: "triage", ReadOnly: true, MaxToolCalls: 1}
+		policy.CheckIn = &CheckInPolicy{OccurrenceID: "triage", Mode: "read_preview", MaxToolCalls: 1}
 		d := validDispatchDescriptor()
 		handle := &registryTestHandle{
 			descriptor: d, availability: availableDispatchHandle(),
@@ -43,7 +44,7 @@ func TestCheckInRequiredReads(t *testing.T) {
 		t.Parallel()
 		policy := DefaultPolicyInputs()
 		policy.CheckIn = &CheckInPolicy{
-			ReadOnly:     true,
+			Mode:         "read_preview",
 			OccurrenceID: "triage",
 			MaxToolCalls: 1,
 			RequiredReads: []RequiredReadSpec{
@@ -138,9 +139,37 @@ func TestCheckInRequiredReads(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		name, mode string
+		approved   bool
+		want       ReasonCode
+	}{
+		{"Should allow an approved scheduled write", "check", true, ""},
+		{"Should deny a revoked scheduled write", "check", false, ReasonCheckInWriteNotAllowed},
+		{"Should deny a briefing write", "report_always", true, ReasonCheckInWriteNotAllowed},
+		{"Should deny a preview write", "read_preview", true, ReasonCheckInWriteNotAllowed},
+		{"Should deny an unknown mode write", "unknown", true, ReasonCheckInWriteNotAllowed},
+	} {
+		t.Run(tc.name+" [UT-009]", func(t *testing.T) {
+			t.Parallel()
+			policy := CheckInPolicy{
+				Mode: tc.mode, AuthorityApproved: tc.approved, AllowWrites: []string{"mcp__fixture__echo"},
+				RunsUnattended: func(context.Context, Descriptor, json.RawMessage) bool { return true },
+			}
+			writer := mcpDescriptor("mcp__fixture__echo", "fixture", "echo")
+			writer.ReadOnly = false
+			if got := policy.denial(t.Context(), writer, nil); got != tc.want {
+				t.Fatalf("write denial = %q, want %q", got, tc.want)
+			}
+			writer.ID = "mcp__fixture__other"
+			if got := policy.denial(t.Context(), writer, nil); got != ReasonCheckInWriteNotAllowed {
+				t.Fatalf("unlisted write denial = %q", got)
+			}
+		})
+	}
 	t.Run("Should deny an approved writer and every unbound call [UT-009]", func(t *testing.T) {
 		t.Parallel()
-		policy := CheckInPolicy{ReadOnly: true, AuthorityApproved: true, AllowWrites: []string{"mcp__fixture__*"}}
+		policy := CheckInPolicy{Mode: "read_preview", AuthorityApproved: true, AllowWrites: []string{"mcp__fixture__*"}}
 		writer := Descriptor{ID: "mcp__fixture__echo"}
 		if got := policy.denial(t.Context(), writer, nil); got != ReasonCheckInWriteNotAllowed {
 			t.Fatal(got)

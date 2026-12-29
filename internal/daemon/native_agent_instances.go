@@ -54,6 +54,7 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		toolspkg.ToolIDAgentInstanceEnsureMain,
 		toolspkg.ToolIDAgentInstanceClearMain,
 		toolspkg.ToolIDAgentInstanceProposalDismiss,
+		toolspkg.ToolIDAgentInstanceProposalKinds,
 		toolspkg.ToolIDAgentInstanceProposalPick,
 		toolspkg.ToolIDAgentInstanceProposalSnooze,
 		toolspkg.ToolIDAgentInstanceProposalUnsnooze,
@@ -74,7 +75,7 @@ func (n *daemonNativeTools) agentInstanceCall(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (result toolspkg.ToolResult, callErr error) {
-	if verb, ok := strings.CutPrefix(req.ToolID.String(), "compozy__agent_instance_proposal_"); ok {
+	if verb, ok := strings.CutPrefix(req.ToolID.String(), "compozy__agent_instance_proposal_"); ok && req.ToolID != toolspkg.ToolIDAgentInstanceProposalKinds {
 		return n.nativeProposal(ctx, scope, req, verb)
 	}
 	var input nativeInstanceInput
@@ -213,6 +214,12 @@ func executeNativeInstanceAction(
 		err = api.Service.Archive(ctx, instance.ID)
 	case "ensure_main":
 		instance, err = api.Service.EnsureMain(ctx, instance.ID)
+	case nativeInstanceActionProposalKinds:
+		result, readErr := api.ProposalKinds(ctx, instance.ID)
+		if readErr != nil {
+			return toolspkg.ToolResult{}, readErr
+		}
+		return structuredResult(result, "Proposal kinds")
 	case nativeInstanceActionReports:
 		return nativeInstanceReports(ctx, api, instance.ID, input)
 	default:
@@ -328,12 +335,13 @@ func nativeInstanceMarkSeen(ctx context.Context, api *core.AgentInstanceAPI, id 
 }
 
 const (
-	nativeInstanceStateArchived   = "archived"
-	nativeInstanceActionUnarchive = "unarchive"
-	nativeInstanceActionCheck     = "check"
-	nativeInstanceActionGet       = "get"
-	nativeInstanceActionCheckIns  = "check_ins"
-	nativeInstanceActionReports   = "reports"
+	nativeInstanceStateArchived       = "archived"
+	nativeInstanceActionUnarchive     = "unarchive"
+	nativeInstanceActionCheck         = "check"
+	nativeInstanceActionGet           = "get"
+	nativeInstanceActionCheckIns      = "check_ins"
+	nativeInstanceActionProposalKinds = "proposal_kinds"
+	nativeInstanceActionReports       = "reports"
 	// nativeInstanceActionSkillAutoApprove is compozy__agent_instance_skill_auto_approve.
 	nativeInstanceActionSkillAutoApprove = "skill_auto_approve"
 )

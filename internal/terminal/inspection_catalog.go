@@ -1,0 +1,152 @@
+package terminal
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Only switches with no operand can form a short option group.
+type inspectionFlags struct {
+	short   string
+	exact   string
+	numbers string
+}
+
+var inspectionCatalog = map[string]inspectionFlags{
+	"ls":            {"aAbBcCdDFghHilLmnpqQrRstTuUX1", "--all --almost-all --classify --directory --human-readable --recursive --reverse --color=never --color=auto", ""},
+	"pwd":           {"LP", "", ""},
+	"cat":           {"AbEnstTuv", "--number --show-all --squeeze-blank", ""},
+	"head":          {"qv", "--quiet --verbose", "-n -c --lines --bytes"},
+	"tail":          {"qv", "--quiet --verbose", "-n -c --lines --bytes"},
+	"wc":            {"clLmw", "--lines --words --bytes --chars --max-line-length", ""},
+	"stat":          {"Ltx", "--dereference --terse", ""},
+	"file":          {"biIhLN", "--brief --mime --mime-type --mime-encoding", ""},
+	"which":         {"as", "--all", ""},
+	"tree":          {"adfFhilnpqrsu", "--dirsfirst --noreport", "-L"},
+	"rg":            {"aibcFHhIlnNoqSsuvwWx", "--files --hidden --no-ignore --line-number --files-with-matches --files-without-match --count --fixed-strings --ignore-case --smart-case --no-heading --heading --no-filename --with-filename --word-regexp --stats --json --no-config --color=never --sort=path -g --glob -t --type -e --regexp", "-A -B -C -m --max-count --max-depth --context --before-context --after-context"},
+	"grep":          {"abcilnoshvwxEFHIqrz", "--recursive --line-number --ignore-case --fixed-strings --extended-regexp --invert-match --count --files-with-matches --word-regexp --no-filename --with-filename --color=never -e --regexp", "-A -B -C -m --max-count --context"},
+	"find":          {"", "-name -iname -path -ipath -type -size -mtime -mmin -empty -regex -iregex -not -and -or -a -o -print -print0", "-maxdepth -mindepth"},
+	"jq":            {"cerRsSMaj", "--compact-output --exit-status --raw-output --raw-input --slurp --sort-keys --monochrome-output", ""},
+	"sort":          {"bcdfghinrstuV", "--reverse --numeric-sort --unique --ignore-case --human-numeric-sort -k -t", ""},
+	"uniq":          {"cdiuz", "--count --repeated --unique --ignore-case", ""},
+	"cut":           {"ns", "-b -c -d -f --bytes --characters --delimiter --fields --complement --only-delimited", ""},
+	"git status":    {"sbu", "--short --branch --porcelain --porcelain=v1 --porcelain=v2 --ignored --show-stash --untracked-files=no --untracked-files=all --untracked-files=normal -uno -uall", ""},
+	"git diff":      {"bpRw", "--stat --shortstat --numstat --name-only --name-status --summary --check --cached --staged --patch --no-color --no-ext-diff --no-textconv --color=never --ignore-space-change --ignore-all-space --exit-code --quiet", "-U --unified"},
+	"git log":       {"p", "--oneline --graph --all --decorate --no-decorate --stat --shortstat --name-only --name-status --no-merges --merges --first-parent --reverse --no-color --patch --pretty=oneline --pretty=short --pretty=full --pretty=fuller", "-n --max-count --skip"},
+	"git show":      {"ps", "--stat --shortstat --name-only --name-status --summary --oneline --no-patch --no-color --patch --no-ext-diff --no-textconv", ""},
+	"git branch":    {"arv", "--list --all --remotes --verbose --no-color --merged --no-merged --contains", ""},
+	"git rev-parse": {"q", "--short --verify --quiet --show-toplevel --show-prefix --git-dir --abbrev-ref --is-inside-work-tree --is-bare-repository --symbolic-full-name", ""},
+	"git blame":     {"belnsw", "--line-porcelain --porcelain --show-email -L", ""},
+	"git ls-files":  {"cdimostuvz", "--cached --deleted --modified --others --ignored --stage --unmerged --exclude-standard --full-name", ""},
+}
+
+func inspectionShape(name string, argv []string, extra [][]string) bool {
+	args := argv[1:]
+	if len(args) == 1 && args[0] == "-V" && slices.Contains([]string{"git", "rg", "grep", "jq", "python", "python3", "rustc", "cargo"}, name) {
+		return true
+	}
+	if len(args) == 1 && args[0] == "-v" && slices.Contains([]string{"node", "npm", "bun", "ruby"}, name) {
+		return true
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		if _, ok := inspectionCatalog[name]; ok {
+			return true
+		}
+		if slices.Contains([]string{"git", "gh", "go", "node", "bun", "python", "python3", "ruby", "rustc", "cargo", "make", "npm", "deno", "java", "bash"}, name) {
+			return true
+		}
+	}
+	key := name
+	switch name {
+	case "git":
+		if len(args) == 0 {
+			return false
+		}
+		key += " " + args[0]
+		args = args[1:]
+		if key == "git branch" && (len(args) == 0 || args[0] != "--list") {
+			return false
+		}
+	case "gh":
+		if len(args) < 2 || !slices.Contains([]string{"pr", "issue", "run"}, args[0]) || !slices.Contains([]string{"view", "list", "status"}, args[1]) {
+			return false
+		}
+		return inspectionOptions(name, args[2:], inspectionFlags{"", "--json --state --author --assignee --label --search --repo --comments --log --log-failed --status --branch --workflow -R -s -a -l -S", "-L --limit"})
+	case "jq":
+		for _, arg := range args {
+			if strings.Contains(arg, "import") || strings.Contains(arg, "include") {
+				return false
+			}
+		}
+	}
+	if flags, ok := inspectionCatalog[key]; ok {
+		return inspectionOptions(key, args, flags)
+	}
+	if name == "git" {
+		return false
+	}
+	for _, pattern := range extra {
+		if len(pattern) == 0 || pattern[0] != argv[0] || !matchArgvPattern(argv, pattern) {
+			continue
+		}
+		match := true
+		for i, arg := range argv {
+			if pattern[i] == "*" && (strings.HasPrefix(arg, "-") || strings.ContainsAny(arg, "=$")) {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+func inspectionOptions(key string, args []string, flags inspectionFlags) bool {
+	positional := 0
+	operandsOnly := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if operandsOnly && strings.HasPrefix(arg, "-") {
+			return false
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			positional++
+			continue
+		}
+		if arg == "--" {
+			if key == "find" {
+				return false
+			}
+			operandsOnly = true
+			continue
+		}
+		if slices.Contains(strings.Fields(flags.exact), arg) {
+			continue
+		}
+		if slices.Contains(strings.Fields(flags.numbers), arg) {
+			i++
+			if i >= len(args) || !inspectionNumber(args[i]) {
+				return false
+			}
+			continue
+		}
+		if (key == "head" || key == "tail" || key == "git log") && inspectionNumber(arg[1:]) {
+			continue
+		}
+		if len(arg) > 2 && slices.Contains(strings.Fields(flags.numbers), arg[:2]) && inspectionNumber(arg[2:]) {
+			continue
+		}
+		if strings.HasPrefix(arg, "--") || strings.Trim(arg[1:], flags.short) != "" {
+			return false
+		}
+	}
+	return key != "uniq" || positional <= 1
+}
+
+func inspectionNumber(value string) bool {
+	_, err := strconv.ParseUint(value, 10, 32)
+	return err == nil
+}
