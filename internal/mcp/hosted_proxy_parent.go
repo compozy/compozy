@@ -3,6 +3,8 @@ package mcp
 import (
 	"os"
 	"time"
+
+	"github.com/compozy/compozy/internal/procutil"
 )
 
 type hostedProxyParent struct {
@@ -12,11 +14,11 @@ type hostedProxyParent struct {
 
 // inspectHostedProxyParent identifies the process that launched the authenticated proxy.
 func inspectHostedProxyParent(pid int) hostedProxyParent {
-	ppid, start := hostedProcessIdentity(pid)
+	ppid, start := procutil.ProcessParent(pid)
 	if ppid <= 1 || ppid == os.Getpid() || start.IsZero() {
 		return hostedProxyParent{}
 	}
-	_, parentStart := hostedProcessIdentity(ppid)
+	_, parentStart := procutil.ProcessParent(ppid)
 	if parentStart.IsZero() || parentStart.After(start) {
 		return hostedProxyParent{}
 	}

@@ -1,4 +1,4 @@
-package mcp
+package procutil
 
 import (
 	"time"
@@ -7,7 +7,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func hostedProcessIdentity(pid int) (int, time.Time) {
+// ProcessParent reads a live process's parent PID and the process's own start time.
+func ProcessParent(pid int) (int, time.Time) {
 	handle, err := windows.OpenProcess(
 		windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE,
 		false,
@@ -23,12 +24,9 @@ func hostedProcessIdentity(pid int) (int, time.Time) {
 	); err != nil {
 		return 0, time.Time{}
 	}
-	var created, exit, kernel, user windows.Filetime
-	if err := windows.GetProcessTimes(handle, &created, &exit, &kernel, &user); err != nil {
+	startedAt, err := windowsProcessStartTime(handle, pid)
+	if err != nil {
 		return 0, time.Time{}
 	}
-	if state, err := windows.WaitForSingleObject(handle, 0); err != nil || state != uint32(windows.WAIT_TIMEOUT) {
-		return 0, time.Time{}
-	}
-	return int(info.InheritedFromUniqueProcessId), time.Unix(0, created.Nanoseconds()).UTC()
+	return int(info.InheritedFromUniqueProcessId), startedAt
 }
