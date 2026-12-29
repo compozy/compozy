@@ -1052,6 +1052,7 @@ test.describe("A page that the app hosts", () => {
     launchDesktop,
   }, testInfo) => {
     const purple = "#7e22ce";
+    const teal = "#0f766e";
     const frame = new URL(site.url("/card"));
     frame.hostname = "localhost";
     site.serve(
@@ -1062,7 +1063,8 @@ test.describe("A page that the app hosts", () => {
     site.serve(
       "/work",
       `<body style="margin:0;background:${purple}">
-       <button onclick="this.textContent = 'Clicked ' + ++clicks">Click</button>
+       <button onclick="this.textContent = 'Clicked ' + ++clicks;
+         if (clicks > 5) document.body.style.background = '${teal}'">Click</button>
        <iframe src="${frame}" style="display:block;width:240px;height:120px;border:0"></iframe>
        <script>
          let clicks = 0, frames = 0, presses = 0;
@@ -1119,7 +1121,8 @@ test.describe("A page that the app hosts", () => {
       ({ type }) => type === "image"
     );
     if (!image?.data) throw new Error("The snapshot of the hidden page has no image.");
-    await expectPageColor(product, image.data, purple);
+    // The clicks on the hidden page changed the color, so an image from before them does not pass.
+    await expectPageColor(product, image.data, teal);
 
     const timing = JSON.stringify({
       platform: process.platform,
