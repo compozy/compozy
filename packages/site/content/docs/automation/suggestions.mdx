@@ -10,7 +10,8 @@ List the pending suggestions for that workspace with the CLI.
 compozy automation suggestions --workspace /absolute/path/to/workspace -o json
 ```
 
-The first list adds starter jobs from the catalog. They use the default workspace agent.
+If your workspace has no jobs or triggers, the first list adds suggestions from the starter catalog.
+These suggestions use the default workspace agent.
 A suggestion with `source: "usage"` comes from repeated requests to an always-on agent.
 
 Once a day, CompozyOS searches the last 30 days of your messages in the same profile and workspace.
@@ -33,6 +34,7 @@ compozy automation suggestions accept <suggestion-id> \
 ```
 
 For HTTP or UDS, send the complete edited job in `job` on the acceptance request.
+If you omit `job.scope` in the native acceptance tool, the job stays in the suggestion’s workspace.
 CompozyOS validates the job and saves it with the acceptance in one transaction. Concurrent requests create only one job.
 A prompt that asks the agent to stop or restart the daemon leaves the proposal pending.
 If the project folder is missing, acceptance returns HTTP 410 with `workspace_root_missing`. You can still list and dismiss proposals.
@@ -46,6 +48,9 @@ compozy automation suggestions dismiss <suggestion-id> \
 
 A dismissed catalog suggestion stays hidden. A routine can return after 30 days if you repeat the request.
 Each workspace can have five pending suggestions by default.
+Routine discovery uses the lower of five and `pending_cap`.
+After you add a job or trigger, Automations hides starter suggestions.
+If the list is full, a new routine can replace a hidden starter that still awaits a decision.
 To disable routine discovery and keep the catalog, set `routine_suggestions` to `false` in [config.toml](/docs/configuration/config-toml).
 
 ```toml

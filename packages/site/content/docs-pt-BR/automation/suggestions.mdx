@@ -10,7 +10,8 @@ Liste as sugestões pendentes desse workspace pela CLI.
 compozy automation suggestions --workspace /absolute/path/to/workspace -o json
 ```
 
-A primeira consulta adiciona jobs do catálogo inicial. Eles usam o agente padrão do workspace.
+Se o workspace não tiver jobs nem gatilhos, a primeira consulta adiciona sugestões do catálogo inicial.
+Essas sugestões usam o agente padrão do workspace.
 Uma sugestão com `source: "usage"` vem de pedidos repetidos a um agente sempre ativo.
 
 Uma vez por dia, o CompozyOS pesquisa suas mensagens dos últimos 30 dias no mesmo perfil e workspace.
@@ -33,6 +34,7 @@ compozy automation suggestions accept <suggestion-id> \
 ```
 
 Em HTTP ou UDS, envie o job editado completo em `job` na solicitação de aceite.
+Se você omitir `job.scope` na ferramenta nativa de aceite, o job permanece no workspace da sugestão.
 O CompozyOS valida o job e salva o job e o aceite na mesma transação. Solicitações simultâneas criam apenas um job.
 Um prompt que pede ao agente para parar ou reiniciar o daemon mantém a proposta pendente.
 Se a pasta do projeto não existir, o aceite retorna HTTP 410 com `workspace_root_missing`. Você ainda pode listar e dispensar propostas.
@@ -46,6 +48,9 @@ compozy automation suggestions dismiss <suggestion-id> \
 
 Uma sugestão dispensada do catálogo permanece oculta. Uma rotina pode voltar após 30 dias se você repetir o pedido.
 Cada workspace aceita cinco sugestões pendentes por padrão.
+A descoberta de rotinas usa o menor valor entre cinco e `pending_cap`.
+Após a criação de um job ou gatilho, Automações oculta as sugestões do catálogo inicial.
+Se a lista estiver cheia, uma nova rotina pode substituir uma sugestão oculta do catálogo que ainda aguarda uma decisão.
 Para desativar a descoberta de rotinas e manter o catálogo, defina `routine_suggestions` como `false` no [config.toml](/docs/configuration/config-toml).
 
 ```toml
