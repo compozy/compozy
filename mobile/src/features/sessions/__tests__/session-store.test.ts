@@ -828,8 +828,24 @@ describe("SessionStore prompts (US-014)", () => {
       store.acceptWorktreeRestore(late, restored);
       await advance(0);
       expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      // The latest summary has no binding, so a restore of the old folder cannot return it.
+      store.acceptWorktreeRestore(store.checkWorktree(), restored);
+      await advance(0);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
       expect(sent).toHaveLength(2);
       stop();
+    });
+
+    it("Should start no second read after the screen closes during a read", async () => {
+      const { store, stop, api } = setup();
+      await advance(0);
+      const get = jest.spyOn(api, "get");
+      get.mockImplementationOnce(() => later(100, RUNNING));
+      store.refresh();
+      store.refresh();
+      stop();
+      await advance(100);
+      expect(get).toHaveBeenCalledTimes(1);
     });
   });
 

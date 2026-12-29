@@ -18,7 +18,11 @@ export class SummaryReads {
   private again = false;
   private confirmed = 0;
 
-  constructor(private readonly read: (stale: StaleCheck) => Promise<void>) {}
+  constructor(
+    private readonly read: (stale: StaleCheck) => Promise<void>,
+    /** False when the store cannot read now, so no read starts, the next one included. */
+    private readonly canRead: () => boolean
+  ) {}
 
   /** The read now, or null. */
   get active(): Promise<void> | null {
@@ -26,6 +30,7 @@ export class SummaryReads {
   }
 
   request(): Promise<void> {
+    if (!this.canRead()) return Promise.resolve();
     if (this.reading) {
       this.again = true;
       return this.reading;

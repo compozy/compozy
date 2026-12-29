@@ -73,7 +73,10 @@ export class SessionStore {
   private poll: ReturnType<typeof setInterval> | null = null;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
   private reopenDelay = REOPEN_MIN_MS;
-  private readonly summaryReads = new SummaryReads(stale => this.fetchSummary(stale));
+  private readonly summaryReads = new SummaryReads(
+    stale => this.fetchSummary(stale),
+    () => this.running && this.available()
+  );
   private readonly changes = pacedRuns(async () => {
     await this.summaryReads.active;
     await this.readSummary();
@@ -154,8 +157,8 @@ export class SessionStore {
 
   /** The computer has the same folder again. Its refused prompts wait for a tap on Retry. */
   acceptWorktreeRestore({ refused, stale }: WorktreeCheck, current: SessionSummary) {
-    const bound = this.snapshot.summary?.worktree_id;
-    if (!this.running || stale() || (bound && bound !== current.worktree_id)) return;
+    const bound = this.currentBinding();
+    if (!this.running || stale() || (bound !== undefined && bound !== current.worktree_id)) return;
     this.summaryReads.confirm();
     void this.applySummary(current, refused);
   }
@@ -428,10 +431,7 @@ export class SessionStore {
     this.watch = handle;
   }
 
-  private readSummary(): Promise<void> {
-    if (!this.running || !this.available()) return Promise.resolve();
-    return this.summaryReads.request();
-  }
+  private readSummary = () => this.summaryReads.request();
 
   private async fetchSummary(stale: StaleCheck): Promise<void> {
     const queuedBefore = this.outbox.queuedIds();
