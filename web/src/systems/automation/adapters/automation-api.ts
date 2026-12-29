@@ -285,6 +285,7 @@ export async function listAutomationTriggers(
         target: filters.target,
         enabled: filters.enabled,
         event: normalizeOptionalText(filters.event),
+        agent_name: normalizeOptionalText(filters.agent_name),
         q: normalizeOptionalText(filters.q),
         cursor: normalizeOptionalText(filters.cursor),
         limit: filters.limit,

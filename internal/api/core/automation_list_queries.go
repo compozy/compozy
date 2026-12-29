@@ -92,6 +92,7 @@ func ParseAutomationTriggerListQuery(
 		return automationpkg.TriggerListQuery{}, err
 	}
 	query := automationpkg.TriggerListQuery{
+		AgentName:    strings.TrimSpace(c.Query("agent_name")),
 		WorkspaceIDs: breadth.WorkspaceIDs,
 		ReadScope:    readScope,
 		// The breadth carries the selector with a migrated legacy alias already resolved.

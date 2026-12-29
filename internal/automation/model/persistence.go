@@ -63,6 +63,7 @@ type JobListQuery struct {
 
 // TriggerListQuery filters persisted automation trigger listings.
 type TriggerListQuery struct {
+	AgentName     string          `json:"agent_name,omitempty"`
 	AllWorkspaces bool            `json:"all_workspaces,omitempty"`
 	WorkspaceIDs  []string        `json:"workspace_ids,omitempty"`
 	ReadScope     store.ReadScope `json:"read_scope"`

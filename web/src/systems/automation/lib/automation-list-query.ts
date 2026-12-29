@@ -65,6 +65,7 @@ export function normalizeAutomationTriggerFilter(
     target: filters.target,
     enabled: filters.enabled,
     event: normalizeOptionalText(filters.event),
+    agent_name: normalizeOptionalText(filters.agent_name),
     q: normalizeOptionalText(filters.q),
     limit: filters.limit,
     loop: normalizeOptionalText(filters.loop),

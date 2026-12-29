@@ -18,10 +18,40 @@ import {
   permissionsPageBlocked,
   permissionsPageChanges,
 } from "../../lib/agent-permissions-page";
-import { buildSettingsDraftFromAgent } from "../../lib/agent-settings-draft";
+import {
+  buildSettingsDraftFromAgent,
+  type AgentSettingsDraft,
+} from "../../lib/agent-settings-draft";
 import type { AgentEditorProps } from "./agent-what-it-does-editor";
 import { EditorLoading } from "./editor-states";
 import { AgentPermissionsView } from "./permissions-view";
+
+function reviewOfferKey(
+  agent: AgentEditorProps["agent"],
+  workspace: AgentEditorProps["workspace"],
+  destination: string
+) {
+  return (
+    "compozy:auto-review:" +
+    JSON.stringify([
+      destination,
+      agent.layer ?? agent.origin,
+      agent.origin === "workspace" || agent.layer === "project" ? workspace : null,
+      agent.name,
+    ])
+  );
+}
+
+function canOfferReview(
+  agent: AgentEditorProps["agent"],
+  level: AgentSettingsDraft["permissions"],
+  readOnly: boolean,
+  dirty: boolean
+) {
+  return (
+    agent.kind === "always_on" && !readOnly && !dirty && (level === "" || level === "approve-edits")
+  );
+}
 
 function offerDismissed(key: string) {
   try {
@@ -38,14 +68,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
   const page = useAgentSettingsPage({ name: agent.name, section: "runtime" });
   const provider = usePermissionsProvider(agent, workspace);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const offerKey =
-    "compozy:auto-review:" +
-    JSON.stringify([
-      page.destination,
-      agent.layer ?? agent.origin,
-      agent.origin === "workspace" || agent.layer === "project" ? workspace : null,
-      agent.name,
-    ]);
+  const offerKey = reviewOfferKey(agent, workspace, page.destination);
   const settings = useSettingsGeneral();
   const { sessions } = useAgentSessions(workspace, agent.name);
   const draft = page.draft;
@@ -53,10 +76,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
 
   const baseline = buildSettingsDraftFromAgent(page.agent ?? agent);
   const showOffer =
-    agent.kind === "always_on" &&
-    !readOnly &&
-    !page.dirty &&
-    (baseline.permissions === "" || baseline.permissions === "approve-edits") &&
+    canOfferReview(agent, baseline.permissions, readOnly, page.dirty) &&
     dismissed !== offerKey &&
     !offerDismissed(offerKey);
   const invalidRule = invalidPermissionRule(draft.permissionRules, locale);
