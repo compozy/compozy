@@ -38,6 +38,15 @@ func normalizeMCPServers(src map[string]MCPServerConfig) map[string]MCPServerCon
 	return dst
 }
 
+func cloneToolApproval(src *ToolApproval) *ToolApproval {
+	if src == nil {
+		return nil
+	}
+	dst := *src
+	dst.Editable = slices.Clone(src.Editable)
+	return &dst
+}
+
 func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 	if len(src) == 0 {
 		return nil

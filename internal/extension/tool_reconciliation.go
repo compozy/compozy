@@ -90,6 +90,7 @@ func runtimeDescriptorMatches(
 		manifest.ReadOnly == runtime.ReadOnly &&
 		manifest.Risk == runtime.Risk &&
 		manifest.RequiresInteraction == runtime.RequiresInteraction &&
+		approvalSpecsEqual(manifest.Approval, runtime.Approval) &&
 		commandSpecsEqual(manifest.Command, runtime.Command)
 }
 
@@ -105,6 +106,17 @@ func extensionSchemaDigestMatches(schema json.RawMessage, identity, supplied str
 	// Recompute against the authoritative schema before accepting the SDK's separator encoding.
 	digest, err := toolspkg.TypeScriptSeparatorSchemaDigest(schema)
 	return err == nil && supplied == digest
+}
+
+func approvalSpecsEqual(left, right *ToolApproval) bool {
+	var a, b ToolApproval
+	if left != nil {
+		a = *left
+	}
+	if right != nil {
+		b = *right
+	}
+	return a.Payment == b.Payment && a.IdempotencyKey == b.IdempotencyKey && slices.Equal(a.Editable, b.Editable)
 }
 
 func commandSpecsEqual(left, right *toolspkg.ExtensionCommandSpec) bool {

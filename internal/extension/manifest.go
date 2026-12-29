@@ -239,11 +239,7 @@ type MCPServerAuthConfig struct {
 }
 
 // ToolApproval declares payments, editable fields and the idempotency key.
-type ToolApproval struct {
-	Editable       []toolspkg.EditableField `toml:"editable,omitempty"        json:"editable,omitempty"`
-	IdempotencyKey string                   `toml:"idempotency_key,omitempty" json:"idempotency_key,omitempty"`
-	Payment        bool                     `toml:"payment,omitempty"         json:"payment,omitzero"`
-}
+type ToolApproval = toolspkg.ExtensionToolApproval
 
 // ToolConfig declares one static tool packaged with the extension.
 type ToolConfig struct {

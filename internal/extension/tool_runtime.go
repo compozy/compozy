@@ -347,6 +347,7 @@ func cloneRuntimeToolDescriptors(
 	for index := range src {
 		cloned[index] = src[index]
 		cloned[index].Capabilities = slices.Clone(src[index].Capabilities)
+		cloned[index].Approval = cloneToolApproval(src[index].Approval)
 		cloned[index].Command = cloneExtensionCommandSpec(src[index].Command)
 	}
 	return cloned

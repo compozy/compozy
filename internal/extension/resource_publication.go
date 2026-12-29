@@ -421,6 +421,9 @@ func manifestRuntimeDescriptor(
 		Capabilities:        append([]string(nil), tool.Backend.RequiresCapabilities...),
 		Command:             cloneExtensionCommandSpec(command),
 	}
+	if tool.Payment || len(tool.Editable) > 0 || tool.IdempotencyKey != "" {
+		descriptor.Approval = &ToolApproval{Payment: tool.Payment, Editable: slices.Clone(tool.Editable), IdempotencyKey: tool.IdempotencyKey}
+	}
 	if tool.Backend.Kind != toolspkg.BackendExtensionHost {
 		return descriptor, nil
 	}

@@ -261,7 +261,12 @@ func manifestToolsFromDescribe(
 				Message: "duplicate tool handler",
 			}
 		}
+		var approval ToolApproval
+		if descriptor.Approval != nil {
+			approval = *cloneToolApproval(descriptor.Approval)
+		}
 		result[handler] = ToolConfig{
+			Approval:     approval,
 			Profile:      strings.TrimSpace(descriptor.Profile),
 			ID:           descriptor.ID.String(),
 			Description:  strings.TrimSpace(descriptor.Description),
