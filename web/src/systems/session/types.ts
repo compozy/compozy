@@ -20,7 +20,10 @@ export type SessionsResponse = Omit<SessionCatalogPageResponse, "page"> & {
   page: SessionCatalogPageResponse["page"] & { total: number };
 };
 type SessionCatalogStreamPayload = OperationResponse<"streamSessionCatalog", 200>;
-export type SessionCatalogEventPayload = Extract<SessionCatalogStreamPayload, { kind: string }>;
+export type SessionCatalogEventPayload = Extract<
+  SessionCatalogStreamPayload,
+  { kind: string; profile_id: string; workspace_id: string }
+>;
 export type SessionAttentionEventPayload = Extract<SessionCatalogStreamPayload, { from: string }>;
 export type OperatorNotificationEventPayload = Extract<
   SessionCatalogStreamPayload,

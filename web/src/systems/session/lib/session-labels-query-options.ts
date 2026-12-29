@@ -177,7 +177,7 @@ export function isRemoteLabelCatalogPaused(error: unknown): boolean {
 
 function remoteLabelCatalogInterval(computerId: ComputerId) {
   const interval = remoteCatalogRefetchInterval(computerId, REMOTE_SESSION_REFETCH_MS);
-  return (query: Parameters<typeof interval>[0] & { state: { error: unknown } }) =>
+  return (query: Parameters<typeof interval>[0] & { state: { error: Error | null } }) =>
     isRemoteLabelCatalogPaused(query.state.error) ? false : interval(query);
 }
 

@@ -144,7 +144,7 @@ export function appearanceToSave(
   next: AgentAvatarAppearance
 ): AgentAvatarAppearance {
   const shown = agentAppearanceFromPayload(agent.resolved_appearance, agent.name);
-  const resolved = agent.resolved_appearance as AgentAppearancePayload;
+  const resolved = agent.resolved_appearance as unknown as AgentAppearancePayload;
   const stored = agent.appearance as AgentAppearancePayload | null | undefined;
   const { version: _version, body: resolvedBody, ...resolvedHead } = resolved;
   const head = sameHead(next, shown) ? (resolvedHead as AgentAvatarAppearance) : next;

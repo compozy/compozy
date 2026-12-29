@@ -93,7 +93,7 @@ async function storedResult(
 ): Promise<AnswerSessionAskResult> {
   try {
     const stored = await fetchSessionInteraction(
-      session.workspace_id,
+      session.workspace_id ?? "",
       session.id,
       interactionId,
       undefined,
@@ -113,7 +113,7 @@ async function sendAnswer(
 ): Promise<AnswerSessionAskResult> {
   if (answer.kind === "approval") {
     const response = await approveSession(
-      session.workspace_id,
+      session.workspace_id ?? "",
       ask.session_id,
       {
         request_id: ask.provider_request_id,
@@ -126,7 +126,7 @@ async function sendAnswer(
     return settledResult(interactionAnswerState(response ?? {}));
   }
   const response = await answerSessionClarification(
-    session.workspace_id,
+    session.workspace_id ?? "",
     ask.session_id,
     ask.provider_request_id,
     answer.body,
@@ -185,6 +185,6 @@ export async function answerSessionAsk(
         : notSent(error);
     }
   }
-  void rereadSessionMutationQueries(queryClient, session.workspace_id, [session.id], computerId);
+  void rereadSessionMutationQueries(queryClient, session.workspace_id ?? "", [session.id], computerId);
   return result;
 }
