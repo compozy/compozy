@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -110,6 +111,56 @@ func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should hold idle until the daemon records turn cancellation", func(t *testing.T) {
+		t.Parallel()
+
+		receipt := make(chan struct{})
+		releaseReceipt := make(chan struct{})
+		dispatcher := &spyHookDispatcher{
+			dispatchEventPreRecordFn: func(_ context.Context, payload hookspkg.EventPreRecordPayload) (hookspkg.EventPreRecordPayload, error) {
+				if payload.RecordType == eventspkg.SessionTurnQuiesced {
+					close(receipt)
+					<-releaseReceipt
+				}
+				return payload, nil
+			},
+		}
+		h, session, clock := newWaitTestHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		unblockReceipt := sync.OnceFunc(func() { close(releaseReceipt) })
+		t.Cleanup(unblockReceipt)
+		source := make(chan acp.AgentEvent)
+		closeSource := sync.OnceFunc(func() { close(source) })
+		t.Cleanup(closeSource)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return source, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error {
+			closeSource()
+			return nil
+		}
+		output, err := h.manager.Prompt(t.Context(), session.ID, "Read the workspace note")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		turnID := session.CurrentTurnID()
+		if err := h.manager.CancelTurn(t.Context(), session.ID, turnID, CauseUserRequested); err != nil {
+			t.Fatalf("CancelTurn() error = %v", err)
+		}
+		select {
+		case <-receipt:
+		case <-time.After(2 * time.Second):
+			t.Fatal("turn cancellation did not reach the receipt hook")
+		}
+		collectEvents(t, output)
+		assertWaitPromptActivity(t, t.Context(), h.manager, session, false)
+		result := startBadgeWait(t, h.manager, WaitRequest{
+			SessionID: session.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute,
+		})
+		awaitWaitTimerCount(t, clock, 1)
+		unblockReceipt()
+		assertWaitReachedIdle(t, result)
+	})
 }
 
 func assertWaitPromptActivity(
