@@ -712,6 +712,28 @@ describe("HeldActionDock", () => {
     expect(screen.getByText("A rule changed. This action did not run.")).toBeVisible();
   });
 
+  it("Should show the gate reason instead of a missing terminal classification", () => {
+    const props = { decide: vi.fn(), isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} approval={heldCommand} />);
+    expect(screen.getByText("This command affects a shared branch.")).toBeVisible();
+    expect(screen.queryByTestId("terminal-approval-unclassifiable")).toBeNull();
+
+    rerender(<HeldActionDock {...props} approval={{ ...heldCommand, reason: "" }} />);
+    expect(screen.getByTestId("terminal-approval-unclassifiable")).toHaveTextContent(
+      "Couldn't be classified, so it always asks."
+    );
+  });
+
+  it("Should keep the irreversible warning when the gate explains the request", () => {
+    const approval = {
+      ...heldCommand,
+      input: { command: "git", args: ["push", "--force"], risk: "irreversible" },
+    };
+    render(<HeldActionDock approval={approval} decide={vi.fn()} isSubmitting={false} />);
+    expect(screen.getByText("This command affects a shared branch.")).toBeVisible();
+    expect(screen.getByTestId("terminal-approval-irreversible")).toBeVisible();
+  });
+
   it("Should keep terminal arguments visible and send only a denial with the optional note", () => {
     const decide = vi.fn();
     const props = { decide, isSubmitting: false };

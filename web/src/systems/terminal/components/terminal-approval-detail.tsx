@@ -9,6 +9,7 @@ import { ApprovalParameters } from "./approval-parameters";
 
 export interface TerminalApprovalDetailProps {
   detail: TerminalPermissionDetail;
+  hasGateReason?: boolean;
 }
 
 /**
@@ -18,11 +19,14 @@ export interface TerminalApprovalDetailProps {
  * terminal facts that surface has no way to infer. What runs is what you read:
  * no summary, no paraphrase, no client-side risk guess.
  */
-export function TerminalApprovalDetail({ detail }: TerminalApprovalDetailProps) {
+export function TerminalApprovalDetail({
+  detail,
+  hasGateReason = false,
+}: TerminalApprovalDetailProps) {
   if (detail.kind === "open") {
     return <TerminalOpenApprovalDetail detail={detail} />;
   }
-  return <TerminalExecApprovalDetail detail={detail} />;
+  return <TerminalExecApprovalDetail detail={detail} hasGateReason={hasGateReason} />;
 }
 
 function TerminalOpenApprovalDetail({
@@ -60,8 +64,10 @@ function TerminalOpenApprovalDetail({
 
 function TerminalExecApprovalDetail({
   detail,
+  hasGateReason,
 }: {
   detail: Extract<TerminalPermissionDetail, { kind: "exec" }>;
+  hasGateReason: boolean;
 }) {
   const locale = useLocale();
 
@@ -106,7 +112,7 @@ function TerminalExecApprovalDetail({
         </span>
       ) : null}
       <ApprovalParameters parameters={detail.parameters} />
-      {detail.risk === "unclassifiable" ? (
+      {detail.risk === "unclassifiable" && !hasGateReason ? (
         <p className="text-eyebrow text-faint" data-testid="terminal-approval-unclassifiable">
           {m.terminal_couldnt_be_classified_so_it_always_asks({}, { locale })}
         </p>

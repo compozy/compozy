@@ -336,7 +336,11 @@ function HeldActionInput({
   approval: ComponentToolApprovalStatus;
   terminal: ReturnType<typeof heldTerminal>;
 }) {
-  if (terminal) return <TerminalApprovalDetail detail={terminal} />;
+  if (terminal) {
+    return (
+      <TerminalApprovalDetail detail={terminal} hasGateReason={Boolean(approval.reason?.trim())} />
+    );
+  }
   if (fieldProps.fields.length) return <EditableActionFields {...fieldProps} />;
   if (approval.input == null) return null;
   return <Dock.Pre tabIndex={0}>{actionText(approval.input)}</Dock.Pre>;
