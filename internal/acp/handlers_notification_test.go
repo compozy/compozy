@@ -11,6 +11,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -158,18 +159,98 @@ func TestSDKLoggerProtectsSessionCredentials(t *testing.T) {
 	t.Parallel()
 
 	const secret = "test-session-token"
-	proc := &AgentProcess{}
-	if err := proc.setSessionMCPServers([]acpsdk.McpServer{{Http: &acpsdk.McpServerHttpInline{
-		Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: "Bearer " + secret}},
-	}}}, nil); err != nil {
-		t.Fatal(err)
+	withBearer := func(t *testing.T) *AgentProcess {
+		t.Helper()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		if err := proc.setSessionMCPServers([]acpsdk.McpServer{{Http: &acpsdk.McpServerHttpInline{
+			Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: "Bearer " + secret}},
+		}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return proc
 	}
-	var logs lockedBuffer
-	logger := newSDKLogger(proc, newConnectionLogger(slog.New(slog.NewTextHandler(&logs, nil))))
-	logger.Error("failed to parse incoming message", "err", "invalid "+secret, "raw", "unexpected "+secret, "len", 4096)
-	output := logs.String()
-	if strings.Contains(output, secret) || !strings.Contains(output, "unexpected") ||
-		!strings.Contains(output, "raw_bytes=4096") {
-		t.Fatalf("the SDK log must preserve the original size and remove the credential: %s", output)
+
+	t.Run("Should protect session credentials", func(t *testing.T) {
+		t.Parallel()
+		proc := withBearer(t)
+		var logs lockedBuffer
+		logger := newSDKLogger(proc, newConnectionLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		logger.Error(
+			"failed to parse incoming message",
+			"err",
+			"invalid "+secret,
+			"raw",
+			"unexpected "+secret,
+			"len",
+			4096,
+		)
+		output := logs.String()
+		if strings.Contains(output, secret) || !strings.Contains(output, "unexpected") ||
+			!strings.Contains(output, "raw_bytes=4096") {
+			t.Fatal("the SDK log must preserve the original size and remove the credential")
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		padding int
+		want    string
+	}{
+		{
+			name:    "Should redact the complete token at the SDK byte limit",
+			padding: 1024 - len(secret),
+			want:    strings.Repeat("x", 1024-len(secret)) + redact.Marker,
+		},
+		{
+			name:    "Should hide the method when the SDK cuts the last token byte",
+			padding: 1025 - len(secret),
+			want:    redact.Marker,
+		},
+		{
+			name:    "Should hide the method when the SDK retains only the first token byte",
+			padding: 1023,
+			want:    redact.Marker,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proc := withBearer(t)
+			var logs lockedBuffer
+			sink := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			reader, writer := io.Pipe()
+			conn := acpsdk.NewConnection(proc.handleInbound, io.Discard, reader, acpsdk.WithNotificationBackpressure())
+			conn.SetLogger(newSDKLogger(proc, newConnectionLogger(sink)))
+			t.Cleanup(func() {
+				if err := writer.Close(); err != nil {
+					t.Errorf("close the SDK notification pipe: %v", err)
+				}
+			})
+
+			method := strings.Repeat("x", tc.padding) + secret
+			frame := `{"jsonrpc":"2.0","method":"` + method + `","params":{}}` + "\n"
+			if _, err := io.WriteString(writer, frame); err != nil {
+				t.Fatalf("write the SDK notification: %v", err)
+			}
+			testutil.Eventually(t, "the ignored notification log", 3*time.Second, func() bool {
+				return strings.Contains(logs.String(), inboundNotificationIgnoredLog)
+			})
+			if !strings.Contains(logs.String(), `"method":"`+tc.want+`"`) {
+				t.Fatal("the SDK logged an unexpected method or part of a credential")
+			}
+		})
 	}
+
+	t.Run("Should suppress escaped credentials without hiding short diagnostic text", func(t *testing.T) {
+		t.Parallel()
+		var logs lockedBuffer
+		logger := newSDKLogger(withBearer(t), newConnectionLogger(slog.New(slog.NewJSONHandler(&logs, nil))))
+		logger.Error("failed to parse incoming message",
+			"raw", `test-session-to\u006ben`, "err", `test-session-to\x6ben`, "id", "test-session-to%6ben",
+			"len", 32, "detail", "small frame... (2048 bytes)")
+		output := logs.String()
+		if strings.Contains(output, "test-session-to") || strings.Count(output, redact.Marker) != 3 ||
+			!strings.Contains(output, "small frame... (2048 bytes)") {
+			t.Fatal("the SDK must hide escaped credentials and keep the unrelated diagnostic")
+		}
+	})
 }

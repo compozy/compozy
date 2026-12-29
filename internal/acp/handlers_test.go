@@ -2176,7 +2176,7 @@ func TestHandleSessionUpdateMarksToolCallAsPrecheckedAfterGatewayIntercept(t *te
 		Path:    filepath.Join(proc.Cwd, "prechecked.txt"),
 		Content: "patched",
 	})
-	proc.recordProviderNativeToolPrecheck(providerNativeToolIDWrite, rawInput)
+	proc.recordProviderNativeToolPrecheck("", ToolExecutionRequest{ToolID: providerNativeToolIDWrite, Input: rawInput})
 
 	toolCall := mustMarshalJSON(wireSessionNotification{
 		SessionID: "sess-direct",
