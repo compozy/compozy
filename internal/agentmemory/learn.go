@@ -129,10 +129,36 @@ func replaceLearnedEntry(all []string, id, entry string) error {
 	return nil
 }
 
+// Profile deletion can finish while the derived database is unavailable.
+func (s *Store) pruneIndex(ctx context.Context, root string) error {
+	index := s.currentIndex()
+	if index == nil {
+		return nil
+	}
+	profiles, err := index.IndexedMemoryProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range profiles {
+		if id == "" || id == "." || id == ".." || filepath.Base(id) != id {
+			continue
+		}
+		_, err := os.Lstat(filepath.Join(root, id))
+		if errors.Is(err, os.ErrNotExist) {
+			if err := index.DeleteProfileMemoryNotes(ctx, id); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Sweep visits existing memory directories only. It never follows a symlink or visits revisions.
 func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 	root := filepath.Join(s.home, "agent-memory")
-	var failures []error
+	failures := []error{s.pruneIndex(ctx, root)}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()

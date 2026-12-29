@@ -1386,7 +1386,12 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		t.Parallel()
 
 		desktops := &fakeDesktopPartitions{byProfile: map[string]int{}}
-		manager, database, home := newTestManagerWithDesktops(t, desktops)
+		var removedIndex string
+		manager, database, home := newTestManagerWithOptions(
+			t,
+			WithDesktopPartitionCatalog(desktops),
+			WithMemoryIndexRemover(func(_ context.Context, id string) error { removedIndex = id; return nil }),
+		)
 		ctx := testutil.Context(t)
 		created, err := manager.Create(ctx, CreateInput{
 			Name: "growth", Activate: &Lens{Kind: SelectionLensGlobal},
@@ -1579,6 +1584,9 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			Scan(&approvals); err != nil ||
 			approvals != 0 {
 			t.Fatalf("approvals=%d err=%v", approvals, err)
+		}
+		if removedIndex != created.ID {
+			t.Fatalf("removed memory index = %q", removedIndex)
 		}
 		if _, err := os.Stat(memoryDir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("profile memory remains: %v", err)

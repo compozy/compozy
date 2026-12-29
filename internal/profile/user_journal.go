@@ -48,6 +48,10 @@ func (m *Manager) removeUserJournal(ctx context.Context, opID string) error {
 	return m.userJournal.RemoveUserJournal(ctx, profileID)
 }
 
+func WithMemoryIndexRemover(remove func(context.Context, string) error) Option {
+	return func(m *Manager) error { m.deleteMemoryIndex = remove; return nil }
+}
+
 func (m *Manager) removeAgentMemory(ctx context.Context, opID string) error {
 	var profileID string
 	if err := m.store.ReadDB().QueryRowContext(ctx,
@@ -59,14 +63,19 @@ func (m *Manager) removeAgentMemory(ctx context.Context, opID string) error {
 	}
 	root := filepath.Join(m.home.HomeDir, "agent-memory")
 	info, err := os.Lstat(root)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	if info != nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
 		return errors.New("profile: invalid agent memory root")
 	}
-	return os.RemoveAll(filepath.Join(root, profileID))
+	if info != nil {
+		if err := os.RemoveAll(filepath.Join(root, profileID)); err != nil {
+			return err
+		}
+	}
+	if m.deleteMemoryIndex != nil {
+		return m.deleteMemoryIndex(ctx, profileID)
+	}
+	return nil
 }

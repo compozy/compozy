@@ -22,6 +22,17 @@ type MemoryNote struct {
 	Score          float64
 }
 
+// DeleteProfileMemoryNotes removes the profile from the content and full-text tables.
+func (s *Store) DeleteProfileMemoryNotes(ctx context.Context, profileID string) error {
+	return s.write(ctx, "remove profile memory index", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.DeleteProfileMemoryNotes(ctx, profileID)
+	})
+}
+
+func (s *Store) IndexedMemoryProfiles(ctx context.Context) ([]string, error) {
+	return sqlcgen.New(s.readDB).IndexedMemoryProfiles(ctx)
+}
+
 func (s *Store) replaceMemory(ctx context.Context, k MemoryScope, notes []MemoryNote) error {
 	return s.write(ctx, "replace memory index", func(ctx context.Context, q *sqlcgen.Queries) error {
 		if err := q.ClearMemoryNotes(ctx, sqlcgen.ClearMemoryNotesParams{

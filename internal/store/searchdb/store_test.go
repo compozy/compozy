@@ -1100,6 +1100,14 @@ func TestSearchDatabaseMemory(t *testing.T) {
 			if got := find("pnpm", true); len(got) != 2 || got[1].Digest != "second" {
 				t.Fatalf("budget = %v", got)
 			}
+			if err := db.DeleteProfileMemoryNotes(ctx, scope.ProfileID); err != nil {
+				t.Error(err)
+			}
+			profiles, err := db.IndexedMemoryProfiles(ctx)
+			if err != nil || len(profiles) != 1 || profiles[0] != other.ProfileID {
+				t.Errorf("indexed profiles=%v err=%v", profiles, err)
+			}
+
 		},
 	)
 }
