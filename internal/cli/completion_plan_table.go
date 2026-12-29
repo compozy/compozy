@@ -192,6 +192,20 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance unsnooze":           singleArgSpec(kindAgent),
 	"agent instance pick":               singleArgSpec(kindAgent),
 
+	"agent instance always-ask":             singleArgSpec(kindAgent),
+	"agent instance always-ask add":         singleArgSpec(kindAgent),
+	"agent instance always-ask remove":      singleArgSpec(kindAgent),
+	"agent instance auto-memory on":         singleArgSpec(kindAgent),
+	"agent instance auto-memory off":        singleArgSpec(kindAgent),
+	"agent instance decisions":              singleArgSpec(kindAgent),
+	"agent instance follow-ups list":        singleArgSpec(kindAgent),
+	"agent instance follow-ups add":         singleArgSpec(kindAgent),
+	"agent instance follow-ups on":          singleArgSpec(kindAgent),
+	"agent instance follow-ups off":         singleArgSpec(kindAgent),
+	"agent instance operations":             singleArgSpec(kindAgent),
+	"agent instance proposal-kinds":         singleArgSpec(kindAgent),
+	"agent instance proposal-kinds release": singleArgSpec(kindAgent),
+
 	"agent instance skill-auto-approve on":  singleArgSpec(kindAgent),
 	"agent instance skill-auto-approve off": singleArgSpec(kindAgent),
 
@@ -363,6 +377,11 @@ var completionCommandOptOut = map[string]struct{}{
 	"profile ops retry":                    {}, // profile operation ID
 	"account devices rename":               {}, // account device ID
 	"account token revoke":                 {}, // account token ID
+	"agent instance follow-ups dismiss":    {}, // instance-scoped follow-up ID
+	"agent instance follow-ups done":       {}, // instance-scoped follow-up ID
+	"agent instance follow-ups reschedule": {}, // instance-scoped follow-up ID
+	"agent instance follow-ups snooze":     {}, // instance-scoped follow-up ID
+	"agent instance operations resolve":    {}, // instance-scoped operation ID
 	"agent instance occurrence":            {}, // occurrence ID (not globally listable)
 	"agent skill install-conflict resolve": {}, // install conflict operation ID
 	"agent skill review show":              {}, // skill review ID

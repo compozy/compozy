@@ -162,6 +162,50 @@ func TestCompletionPlanWiring(t *testing.T) {
 		}
 	})
 
+	t.Run("Should complete workspace agents and omit files for instance-scoped record IDs", func(t *testing.T) {
+		t.Parallel()
+		stub := &stubClient{
+			listAgentsFn: func(_ context.Context, query AgentQuery) ([]AgentRecord, error) {
+				if query.Workspace != "ws_1" {
+					t.Fatalf("agent workspace = %q, want ws_1", query.Workspace)
+				}
+				return []AgentRecord{{Name: "assistant", DisplayName: "Assistant"}, {Name: "planner"}}, nil
+			},
+		}
+		root := newRootCommand(newTestDeps(t, stub))
+		check := func(path string, want []string) {
+			t.Helper()
+			cmd, _, err := root.Find(strings.Fields("agent instance " + path))
+			if err != nil {
+				t.Fatalf("Find(agent instance %s) error = %v", path, err)
+			}
+			if cmd.ValidArgsFunction == nil {
+				t.Fatalf("agent instance %s has no completion function", path)
+			}
+			if want != nil {
+				if err := cmd.Flags().Set(workspaceFlagName, "ws_1"); err != nil {
+					t.Fatalf("agent instance %s workspace flag: %v", path, err)
+				}
+			}
+			got, directive := cmd.ValidArgsFunction(cmd, nil, "ass")
+			if !slices.Equal(got, want) || directive != cobra.ShellCompDirectiveNoFileComp {
+				t.Errorf("agent instance %s completion = (%v, %v), want (%v, NoFileComp)", path, got, directive, want)
+			}
+		}
+		for _, path := range []string{
+			"always-ask", "always-ask add", "always-ask remove", "auto-memory on", "auto-memory off",
+			"decisions", "follow-ups list", "follow-ups add", "follow-ups on", "follow-ups off",
+			"operations", "proposal-kinds", "proposal-kinds release",
+		} {
+			check(path, []string{"assistant\tAssistant"})
+		}
+		for _, path := range []string{
+			"follow-ups dismiss", "follow-ups done", "follow-ups reschedule", "follow-ups snooze", "operations resolve",
+		} {
+			check(path, nil)
+		}
+	})
+
 	t.Run("Should complete only side chat IDs for promotion and deletion", func(t *testing.T) {
 		t.Parallel()
 
