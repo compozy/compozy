@@ -54,6 +54,8 @@ Use an isolated home, a disposable macOS login with launchd, and a disposable Li
 2. Inject a monitor prune failure. Expect `monitor.prune_failed` with the redacted `error`.
 3. Inject a subagent wake cancellation failure. Expect `session: subagent transition failed` with `operation`, `session_id`, and the redacted `error`.
 4. Repeat with one or more known delegations. Expect `subagent_id` for one delegation and `subagent_ids` for multiple delegations.
+5. Inject a long error. Expect credential redaction and truncation to the diagnostic limit.
+6. Cancel a wake successfully. Expect no transition failure log.
 
 CI runs these cases in `TestServiceLifecycleLoggingOfFailureAndInterruption` and `TestSubagentLifecycleBoundaries`.
 

@@ -81,12 +81,18 @@ func (s *subagentService) onChildSessionDeleted(ctx context.Context, before *sto
 	return s.OnChildSettled(ctx, before.ParentSessionID)
 }
 
+const defaultSubagentFailureLogBytes = 2048
+
 func (m *Manager) logSubagentError(operation, sessionID string, subagentIDs []string, err error) {
 	if err == nil {
 		return
 	}
+	limit := m.subagentFailureLogBytes
+	if limit <= 0 {
+		limit = defaultSubagentFailureLogBytes
+	}
 	attrs := []slog.Attr{
-		slog.String("error", diagnostics.RedactAndBound(err.Error(), 2048)),
+		slog.String("error", diagnostics.RedactAndBound(err.Error(), limit)),
 		slog.String("operation", operation),
 		slog.String("session_id", sessionID),
 	}
