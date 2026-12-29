@@ -149,6 +149,9 @@ func (s *HostedService) logBindOutcome(
 }
 
 func hostedBindFailureReason(err error) string {
+	if refusal, ok := errors.AsType[hostedRefusal](err); ok {
+		return string(refusal)
+	}
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "request_canceled"

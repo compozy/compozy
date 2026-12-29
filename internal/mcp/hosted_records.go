@@ -15,6 +15,12 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+// The UDS boundary maps all launch refusals to the same public error.
+type hostedRefusal string
+
+func (r hostedRefusal) Error() string { return ErrHostedNonceInvalid.Error() }
+func (r hostedRefusal) Unwrap() error { return ErrHostedNonceInvalid }
+
 // bindLaunch consumes one armed bind window and gives the resulting binding its own digest memo. The caller
 // runs flight when the returned record holds it. Another flight belongs to the lost proxy of this launch.
 func (s *HostedService) bindLaunch(
@@ -28,11 +34,14 @@ func (s *HostedService) bindLaunch(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	launch, ok := s.launches[sessionID]
-	if !ok || launch == nil || !constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
-		return nil, ErrHostedNonceInvalid
+	if !ok || launch == nil {
+		return nil, hostedRefusal("launch_missing")
+	}
+	if !constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
+		return nil, hostedRefusal("nonce_mismatch")
 	}
 	if !launch.armed {
-		return nil, ErrHostedNonceInvalid
+		return nil, hostedRefusal("launch_unarmed")
 	}
 	if launch.established {
 		return s.takeOverBindLocked(launch, peer, flight.request, now)

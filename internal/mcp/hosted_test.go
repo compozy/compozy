@@ -488,6 +488,37 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		})
 	})
 
+	t.Run("Should distinguish launch refusals without disclosing the reason to the proxy", func(t *testing.T) {
+		t.Parallel()
+		executable := hostedTestExecutable(t, "compozy")
+		service := newHostedTestService(t, executable, &hostedRegistryStub{}, time.Now)
+		peer := hostedTestPeer(executable)
+		req := HostedBindRequest{SessionID: "sess-refused", Nonce: "wrong"}
+		refused := func(reason string) {
+			t.Helper()
+			_, err := service.Bind(t.Context(), req, peer)
+			if !errors.Is(err, ErrHostedNonceInvalid) || err.Error() != ErrHostedNonceInvalid.Error() ||
+				hostedBindFailureReason(err) != reason {
+				t.Fatalf("Bind() = %v, reason = %q, want invalid nonce and %q", err, hostedBindFailureReason(err), reason)
+			}
+		}
+		refused("launch_missing")
+		server, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: req.SessionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused("nonce_mismatch")
+		req.Nonce = hostedLaunchNonce(t, server.Args)
+		refused("launch_unarmed")
+		if err := service.ArmLaunch(t.Context(), req.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Bind(t.Context(), req, peer); err != nil {
+			t.Fatal(err)
+		}
+		refused("takeover_refused")
+	})
+
 	t.Run("Should replace a bind that its stopped proxy never confirmed", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now()
