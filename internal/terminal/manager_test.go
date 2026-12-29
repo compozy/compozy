@@ -7548,6 +7548,22 @@ func TestInspectionCatalog(t *testing.T) {
 }
 
 func TestInspectionExecutable(t *testing.T) {
+	t.Run("Should restrict the Linux rust-coreutils directory to known inspection applets", func(t *testing.T) {
+		const dir = "/usr/lib/cargo/bin/coreutils"
+		for _, name := range []string{"ls", "pwd", "cat", "head", "tail", "wc", "stat", "sort", "uniq", "cut"} {
+			if inspectionInstallDir(filepath.Join(dir, name)) != (runtime.GOOS == "linux") {
+				t.Errorf("unexpected installation policy for %s on %s", name, runtime.GOOS)
+			}
+		}
+		for _, path := range []string{
+			"/usr/lib/cargo/bin/cat", dir + "-local/cat", dir + "/nested/cat",
+			dir + "/git", dir + "/coreutils", dir + "/rm", dir + "/env",
+		} {
+			if inspectionInstallDir(path) {
+				t.Errorf("trusted unexpected executable %q", path)
+			}
+		}
+	})
 	t.Run("Should reject a workspace executable before reading Git configuration", func(t *testing.T) {
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, "git"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {

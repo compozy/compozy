@@ -231,6 +231,16 @@ func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 }
 
 func inspectionInstallDir(path string) bool {
+	// Ubuntu links system utilities to same-name rust-coreutils applets.
+	// Trust only the inspection applets in that exact package directory.
+	if runtime.GOOS == "linux" && filepath.Dir(path) == "/usr/lib/cargo/bin/coreutils" {
+		switch filepath.Base(path) {
+		case "ls", "pwd", "cat", "head", "tail", "wc", "stat", "sort", "uniq", "cut":
+			return true
+		default:
+			return false
+		}
+	}
 	dirs := []string{
 		"/usr/bin",
 		"/bin",
