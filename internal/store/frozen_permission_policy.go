@@ -23,6 +23,10 @@ var (
 	listedPermissionPolicy = encodeFrozenPolicy(
 		DecodeIntent(SessionPermissionPolicy{}, LineageKindSpawn, sessionTypeSpawned),
 	)
+	// A coordinator has a list of tools, and its paths are not limited.
+	coordinatorPermissionPolicy = encodeFrozenPolicy(
+		DecodeIntent(SessionPermissionPolicy{}, LineageKindRoot, "coordinator"),
+	)
 )
 
 // FreezePermissionPolicy detaches all lists from the caller, including the ancestor ceiling.
@@ -32,16 +36,18 @@ func FreezePermissionPolicy(policy SessionPermissionPolicy) *FrozenPermissionPol
 
 // An empty list denies access. Keep it separate from inheritance and from an explicit ancestor ceiling.
 func freezeCanonicalPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
-	if policy.ToolsMode == policy.MCPServersMode && policy.ToolsMode == policy.WorkspacePathsMode &&
-		policy.AncestorMCPCeiling == nil &&
+	if policy.AncestorMCPCeiling == nil &&
 		!policy.MaterializedTools && !policy.MaterializedMCPServers &&
 		len(policy.Tools) == 0 && len(policy.Skills) == 0 &&
 		len(policy.MCPServers) == 0 && len(policy.WorkspacePaths) == 0 {
-		switch policy.ToolsMode {
-		case PermissionInherit:
-			return inheritedPermissionPolicy
-		case PermissionList:
-			return listedPermissionPolicy
+		for _, shared := range []*FrozenPermissionPolicy{
+			inheritedPermissionPolicy, listedPermissionPolicy, coordinatorPermissionPolicy,
+		} {
+			if policy.ToolsMode == shared.policy.ToolsMode &&
+				policy.MCPServersMode == shared.policy.MCPServersMode &&
+				policy.WorkspacePathsMode == shared.policy.WorkspacePathsMode {
+				return shared
+			}
 		}
 	}
 	return encodeFrozenPolicy(policy)
@@ -61,6 +67,8 @@ func decodeCatalogPermissionPolicy(raw string, kind LineageKind, sessionType str
 		return inheritedPermissionPolicy, nil
 	case listedPermissionPolicy.encoded:
 		return listedPermissionPolicy, nil
+	case coordinatorPermissionPolicy.encoded:
+		return coordinatorPermissionPolicy, nil
 	}
 	policy, err := parseSessionPermissionPolicy(raw)
 	if err != nil {

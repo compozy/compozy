@@ -646,12 +646,15 @@ func TestFrozenPolicyJSON(t *testing.T) {
 			kind        LineageKind
 			sessionType string
 			mode        PermissionIntent
+			paths       PermissionIntent
 		}{
-			{LineageKindRoot, defaultSessionType, PermissionInherit},
-			{LineageKindRoot, "coordinator", PermissionList},
-			{LineageKindSpawn, sessionTypeSpawned, PermissionList},
+			{LineageKindRoot, defaultSessionType, PermissionInherit, PermissionInherit},
+			{LineageKindRoot, "coordinator", PermissionList, PermissionInherit},
+			{LineageKindSpawn, sessionTypeSpawned, PermissionList, PermissionList},
 		} {
-			policy := SessionPermissionPolicy{ToolsMode: tc.mode, MCPServersMode: tc.mode}
+			policy := SessionPermissionPolicy{
+				ToolsMode: tc.mode, MCPServersMode: tc.mode, WorkspacePathsMode: tc.paths,
+			}
 			want := FreezePermissionPolicy(policy)
 			raw, err := EncodeSessionPermissionPolicy(policy)
 			if err != nil {

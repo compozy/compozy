@@ -535,7 +535,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 			t.Fatalf("prompt title = %q, want both target workspace and profile", title)
 		}
 		raw, ok := request.ToolCall.RawInput.Value()
-		var input map[string]string
+		var input map[string]any
 		if !ok || json.Unmarshal(raw, &input) != nil || input["target_profile"] != "p-target" ||
 			input["target_workspace_id"] != "ws-target" {
 			t.Fatalf("prompt input = %s, want both target workspace and profile", raw)
@@ -569,7 +569,7 @@ func TestWorkspaceAccessPromptBridgeFailurePaths(t *testing.T) {
 			t.Fatalf("prompt title = %q, want both target workspace and profile", title)
 		}
 		raw, ok := request.ToolCall.RawInput.Value()
-		var input map[string]string
+		var input map[string]any
 		if !ok || json.Unmarshal(raw, &input) != nil || input["target_profile"] != "p-target" ||
 			input["target_workspace_id"] != workspaceaccess.UserSelector {
 			t.Fatalf("prompt input = %s, want both target workspace and profile", raw)
