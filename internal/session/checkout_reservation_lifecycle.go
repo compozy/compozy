@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -116,13 +118,38 @@ func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(
 		return func() {}, nil
 	}
 	return func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-		defer cancel()
-		// On a failed close the durable open writer continues to block restores.
-		if err := history.CloseCheckoutWriter(cleanup, writer, m.now().UTC()); err != nil {
-			m.logger.ErrorContext(cleanup, "session.checkpoint.writer_close_failed", "session_id", sid, "error", err)
+		finishedAt := m.now().UTC()
+		closeWriter := func(ctx context.Context) error {
+			attempt, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+			defer cancel()
+			return history.CloseCheckoutWriter(attempt, writer, finishedAt)
+		}
+		cleanup := context.WithoutCancel(ctx)
+		if err := closeWriter(cleanup); err != nil {
+			m.logger.ErrorContext(cleanup, "session.checkpoint.writer_close_failed",
+				"session_id", sid, "writer_id", writer.ID, "error", err)
+			m.startTrackedPromptTask(func() {
+				m.retryCheckoutWriterClose(writer, closeWriter)
+			})
 		}
 	}, nil
+}
+
+func (m *Manager) retryCheckoutWriterClose(writer store.CheckoutWriter, closeWriter func(context.Context) error) {
+	ctx := m.fallbackLifecycleContext()
+	var err error
+	for _, delay := range [...]time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second} {
+		if retry.Wait(ctx, delay) != nil {
+			return
+		}
+		err = closeWriter(ctx)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+	}
+	// The open record still blocks restores and remains available for crash recovery.
+	m.logger.ErrorContext(ctx, "session.checkpoint.writer_close_retries_exhausted",
+		"session_id", writer.SessionID, "writer_id", writer.ID, "error", err)
 }
 
 func (m *Manager) recordCheckoutActivity(ctx context.Context, sid, cwd string, readOnly bool) error {

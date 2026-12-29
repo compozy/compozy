@@ -75,6 +75,17 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 7. Stop that process. In a disposable checkout, edit a restored file while the daemon restores the remaining files.
 8. Expect `rewind_recovery_incomplete`, the external edit, the original conversation and the safety snapshot. Inspect the checkout before recovery.
 
+### Check recovery after a writer close fails
+
+1. In a test fixture, fail the database call that closes a completed turn's writer record.
+2. Keep the session live. Check that a peer's file checkpoint reports `shared_workspace` while the record stays open.
+3. Start another turn in the first session. Let the retry close the first writer. Check that the second writer stays open.
+4. Check that the retry used the first turn's original finish time. End the second turn.
+5. Send a new peer prompt. Check that its file checkpoint reports `ready`.
+6. Repeat the failure and interrupt the daemon before the retry. Check that restart recovery examines the open writer record.
+
+The session regression suite covers the writer IDs, timestamps, checkpoint availability, and restart reconciliation in `TestCheckoutWriterCloseRetry`.
+
 ### Capture files in difficult repositories
 
 Use a disposable clone for each case. Read `file_state` and `unavailable_reason` with `compozy session checkpoints <session-id> -o json`.
