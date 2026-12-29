@@ -104,5 +104,7 @@
     "transcript_cards_held_approve": "Aprovar",
     "transcript_cards_held_discard": "Descartar alterações",
     "transcript_cards_held_cancel": "Cancelar",
+    "transcript_cards_held_child": "Pedidos das sessões filhas ({count})",
+    "transcript_cards_held_return": "Voltar para esta ação",
     "transcript_cards_held_version": "Aprovar esta versão"
 }

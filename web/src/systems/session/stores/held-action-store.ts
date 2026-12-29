@@ -21,6 +21,10 @@ export const heldActionLogic = createStoreLogic({
       ...draft,
       edits: { ...draft.edits, [event.path]: event.value },
     }),
-    explain: (draft, event: { note: string }) => ({ ...draft, note: event.note }),
+    explain: (draft, event: { note: string }) => ({
+      ...draft,
+      note: event.note,
+      submitted: undefined,
+    }),
   },
 });

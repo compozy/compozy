@@ -20,6 +20,7 @@ import { EditableActionFields } from "./editable-action-fields";
 export interface HeldActionDockProps {
   approval: ComponentToolApprovalStatus;
   isSubmitting: boolean;
+  checking?: boolean;
   decide: (request: components["schemas"]["ResolveToolApprovalRequest"]) => void;
   decidedElsewhere?: boolean;
   announce?: boolean;
@@ -310,9 +311,10 @@ function HeldDraftActions({
         <Button
           disabled={isSubmitting}
           variant="destructive"
-          onClick={() =>
-            decide({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
-          }
+          onClick={() => {
+            submit();
+            decide({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) });
+          }}
         >
           {m.transcript_cards_held_deny({}, { locale })}
         </Button>
@@ -349,7 +351,8 @@ function HeldActionInput({
 function HeldActionForm({
   approval,
   decide,
-  isSubmitting,
+  isSubmitting: submitting,
+  checking,
   fieldErrors,
   error,
   countLabel,
@@ -357,6 +360,7 @@ function HeldActionForm({
 }: HeldActionDockProps) {
   const locale = useLocale();
   const store = useStore(heldActionLogic);
+  const isSubmitting = submitting || Boolean(checking);
   const { mode, edits, note, submitted } = useSelector(store, state => state.context);
   const editing = mode === "edit";
   const denying = mode === "deny";
@@ -411,7 +415,10 @@ function HeldActionForm({
             <Button
               disabled={isSubmitting}
               variant={irreversible ? "destructive" : "primary"}
-              onClick={() => decide({ decision: "approved" })}
+              onClick={() => {
+                store.trigger.submit();
+                decide({ decision: "approved" });
+              }}
             >
               {m.transcript_cards_held_approve({}, { locale })}
             </Button>
@@ -428,10 +435,7 @@ function HeldActionForm({
           />
         )}
       </Dock.Actions>
-      <HeldSubmission
-        isSubmitting={isSubmitting}
-        error={!fieldErrors || submitted === edits ? error : undefined}
-      />
+      <HeldSubmission isSubmitting={submitting} error={submitted === edits ? error : undefined} />
     </>
   );
 }

@@ -5,9 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { UIProvider } from "@compozy/ui";
+import { createDeferred } from "@/test/event-recorder";
+import { agentInstanceFixture } from "@/systems/agent/mocks";
+import { heldMail } from "../../mocks/held-actions";
+import { useCompanionNeeds } from "../use-companion-needs";
+import { CompanionHeldDecision } from "../../components/always-on/companion/companion-held-decision";
+import { companionNeedsOptions } from "../../lib/companion-needs-query-options";
 import { SessionHeldActions } from "../../components/session-held-actions";
 import { heldReceiptOptions } from "../../lib/session-component-query-options";
 import { sessionHeldActionsOptions } from "../../lib/query-options";
+import {
+  sessionComposerFocusStore,
+  withoutSessionComposerFocus,
+} from "../../lib/session-composer-focus";
 import { sessionMessageWake } from "../../lib/session-message-wakes";
 import { useHeldActionDecision, useHeldActionQueue } from "../use-held-actions";
 
@@ -53,12 +63,161 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
 });
 afterEach(() => {
+  withoutSessionComposerFocus(() => undefined);
   relay.mockReset();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
+const ref = { id: "ainst-test", profile_name: scope.profile, computerId: scope.computerId };
+const agent = agentInstanceFixture({ id: ref.id, profile_name: ref.profile_name });
+
+function CompanionRequests() {
+  const needs = useCompanionNeeds(
+    { instance: agent, computerId: scope.computerId, readOnly: false, archived: false },
+    []
+  );
+  return (
+    <>
+      {needs.held.map(row => (
+        <CompanionHeldDecision key={row.approval_id} approval={row} needs={needs} />
+      ))}
+    </>
+  );
+}
+
 describe("held actions in the decision dock", () => {
+  it("Should keep a companion edit until the final read and retain the failure until dismissal", async () => {
+    const { client, wrapper } = setup();
+    const row = { ...heldMail, instance_id: ref.id, workspace_id: scope.workspaceId };
+    const receipt = createDeferred<Response>();
+    vi.mocked(fetch).mockImplementation(async input => {
+      const url = new URL(new Request(input).url);
+      if (url.pathname.endsWith("/approvals")) return Response.json({ approvals: [row] });
+      if (url.pathname.endsWith("/" + row.approval_id)) return receipt.promise;
+      return Response.json({ items: [], kinds: [] });
+    });
+    render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <CompanionRequests />
+      </UIProvider>,
+      { wrapper }
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const to = screen.getByRole("textbox", { name: "To" });
+    fireEvent.change(to, { target: { value: "new@example.org" } });
+    const key = companionNeedsOptions(ref).held.queryKey;
+    act(() => {
+      client.setQueryData(key, []);
+    });
+    await waitFor(() => expect(to).toBeDisabled());
+    expect(to).toHaveValue("new@example.org");
+    receipt.resolve(
+      Response.json(
+        { error: "approval_no_longer_valid", approval_status: "approved" },
+        { status: 409 }
+      )
+    );
+    expect(await screen.findByText("A rule changed. This action did not run.")).toBeVisible();
+    act(() => {
+      client.setQueryData(key, []);
+    });
+    expect(screen.getByText(row.title)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText(row.title)).toBeNull();
+  });
+
+  it("Should share a local decision across both observers and invalidate the companion list", async () => {
+    const { client, wrapper } = setup();
+    const key = companionNeedsOptions(ref).held.queryKey;
+    const row = { ...pending, instance_id: ref.id };
+    client.setQueryData(key, [row]);
+    vi.mocked(fetch).mockImplementation(async () => Response.json(decided));
+    const next = vi.fn();
+    const { result } = renderHook(
+      () => ({
+        dock: useHeldActionDecision(scope, "apr_1", row, next, true),
+        companion: useHeldActionDecision(scope, "apr_1", row, vi.fn()),
+      }),
+      { wrapper }
+    );
+    act(() => result.current.companion.decide(edit));
+    await waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+    expect(result.current.dock.decidedElsewhere).toBe(false);
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it("Should recognize a local decision after a lost POST response", async () => {
+    const { client, wrapper } = setup();
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("lost reply"));
+    const { result } = renderHook(() => useHeldActionDecision(scope, "apr_1", pending, vi.fn()), {
+      wrapper,
+    });
+    act(() => result.current.decide(edit));
+    await waitFor(() => expect(result.current.error).toBeDefined());
+    act(() => {
+      client.setQueryData(heldReceiptOptions(scope, "apr_1").queryKey, decided);
+    });
+    await waitFor(() => expect(result.current.approval).toEqual(decided));
+    expect(result.current.decidedElsewhere).toBe(false);
+  });
+
+  it("Should include a child permission and return to an open edit", async () => {
+    const { wrapper } = setup();
+    relay.mockReturnValue({ asks: [{ session_id: "child", interaction_id: "relay" }] });
+    mockJsonResponse({ approvals: [{ ...heldMail, session_id: scope.sessionId }] });
+    render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <SessionHeldActions enabled sessionId={scope.sessionId} workspaceId={scope.workspaceId}>
+          <span>Child approval</span>
+        </SessionHeldActions>
+      </UIProvider>,
+      { wrapper }
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByText("1/2")).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox", { name: "To" }), {
+      target: { value: "new@example.org" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Child session requests (1)" }));
+    expect(screen.getByText("Child approval")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Back to this action" }));
+    expect(screen.getByRole("textbox", { name: "To" })).toHaveValue("new@example.org");
+  });
+
+  it.each([true, false])(
+    "Should return focus to the composer only when the final dock owned it (%s)",
+    async inside => {
+      const { wrapper } = setup();
+      vi.mocked(fetch).mockImplementation(async input => {
+        const url = new URL(new Request(input).url);
+        if (url.pathname.endsWith("/approvals")) return Response.json({ approvals: [pending] });
+        return Response.json({ ...decided, execution_status: "failed" });
+      });
+      render(
+        <UIProvider reducedMotion="never" skipAnimations>
+          <button type="button">Outside</button>
+          <SessionHeldActions enabled sessionId={scope.sessionId} workspaceId={scope.workspaceId}>
+            {null}
+          </SessionHeldActions>
+        </UIProvider>,
+        { wrapper }
+      );
+      const approve = await screen.findByRole("button", { name: "Approve" });
+      approve.focus();
+      fireEvent.click(approve);
+      const close = await screen.findByRole("button", { name: "Close" });
+      const outside = screen.getByRole("button", { name: "Outside" });
+      if (inside) close.focus();
+      else outside.focus();
+      fireEvent.click(close);
+      expect(sessionComposerFocusStore.getSnapshot().context.request?.sessionId).toBe(
+        inside ? scope.sessionId : undefined
+      );
+      if (!inside) expect(outside).toHaveFocus();
+    }
+  );
+
   it("Should keep the active ID when another client removes it and isolate the next session", async () => {
     const { client, wrapper } = setup();
     mockJsonResponse({ approvals: [pending] });
@@ -121,7 +280,13 @@ describe("held actions in the decision dock", () => {
       if (request.approval_id === "apr_3") {
         relay.mockReturnValue({ asks: [{ session_id: "child", interaction_id: "relay" }] });
       }
-      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      const approve = screen.getByRole("button", { name: "Approve" });
+      if (request.approval_id === "apr_1") approve.focus();
+      if (request.approval_id === "apr_2") {
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement).toContainElement(approve);
+      }
+      fireEvent.click(approve);
     }
     expect(await screen.findByText("Child approval")).toBeVisible();
     expect(submitted).toEqual(["apr_1", "apr_2", "apr_3"]);
@@ -338,7 +503,8 @@ describe("held actions in the decision dock", () => {
     const failure = { error: "approval_no_longer_valid", approval_status: "approved" };
     vi.mocked(fetch).mockResolvedValueOnce(Response.json(failure, { status: 409 }));
     mockJsonResponse(failure, { status: 409 });
-    const { result } = renderHook(() => useHeldActionDecision(scope, "apr_1", pending, vi.fn()), {
+    const row = { ...pending, title: heldMail.title, tool_id: heldMail.tool_id };
+    const { result } = renderHook(() => useHeldActionDecision(scope, "apr_1", row, vi.fn()), {
       wrapper,
     });
     act(() => result.current.decide(edit));
@@ -346,6 +512,8 @@ describe("held actions in the decision dock", () => {
     expect(result.current.approval).toMatchObject({
       execution_status: "failed",
       error: { code: failure.error },
+      title: row.title,
+      tool_id: row.tool_id,
     });
     expect(result.current.decidedElsewhere).toBe(false);
     act(() => result.current.decide(edit));

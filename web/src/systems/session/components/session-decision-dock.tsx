@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/composer";
 import { derivePendingPermissions } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 
+import { Activity } from "react";
 import { X } from "@compozy/ui/icons";
 import { Button, Dock } from "@compozy/ui";
 
@@ -28,11 +29,21 @@ export interface SessionDecisionDockProps {
  * questionnaires — with a mono "1/N" counter when decisions queue up. The
  * transcript keeps only one-line receipts.
  */
-export function SessionDecisionDock({
-  enabled = true,
-  sessionId,
-  workspaceId,
-}: SessionDecisionDockProps) {
+export function SessionDecisionDock(props: SessionDecisionDockProps) {
+  const live = useLiveDecision(props);
+  return (
+    <>
+      {live}
+      <Activity mode={live ? "hidden" : "visible"}>
+        <SessionHeldActions {...props} enabled={props.enabled ?? true}>
+          <RelayedApprovalDock sessionId={props.sessionId} workspaceId={props.workspaceId} />
+        </SessionHeldActions>
+      </Activity>
+    </>
+  );
+}
+
+function useLiveDecision({ enabled = true, sessionId, workspaceId }: SessionDecisionDockProps) {
   const locale = useLocale();
 
   const { dismissedError, dismissError, resolvedIds, markResolved } = useDecisionDockDismissals();
@@ -103,14 +114,6 @@ export function SessionDecisionDock({
     );
   }
 
-  if (total === 0) {
-    // This session's own asks lead; only then do asks from the sessions it started dock.
-    return (
-      <SessionHeldActions sessionId={sessionId} workspaceId={workspaceId} enabled={enabled}>
-        <RelayedApprovalDock sessionId={sessionId} workspaceId={workspaceId} />
-      </SessionHeldActions>
-    );
-  }
   const countLabel = total > 1 ? `1/${total}` : null;
 
   const clarification = questionnaires[0];

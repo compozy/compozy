@@ -104,5 +104,7 @@
     "transcript_cards_held_approve": "Approve",
     "transcript_cards_held_discard": "Discard changes",
     "transcript_cards_held_cancel": "Cancel",
+    "transcript_cards_held_child": "Child session requests ({count})",
+    "transcript_cards_held_return": "Back to this action",
     "transcript_cards_held_version": "Approve this version"
 }

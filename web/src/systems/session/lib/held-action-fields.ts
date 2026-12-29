@@ -70,7 +70,19 @@ export function changedFields(fields: ActionField[], edits: Record<string, strin
   for (const { path, kind, value, list } of fields) {
     const next = edits[path];
     if (!kind || next === undefined || next === value) continue;
-    changes[path] = list ? next.split("\n").map(line => line.trim()) : next;
+    if (!list) {
+      changes[path] = next;
+      continue;
+    }
+    const addresses = recipientLines(next);
+    if (addresses.join("\n") !== recipientLines(value).join("\n")) changes[path] = addresses;
   }
   return changes;
+}
+
+function recipientLines(text: string) {
+  return text
+    .split("\n")
+    .map(line => line.trim())
+    .filter(Boolean);
 }

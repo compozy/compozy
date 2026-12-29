@@ -1,3 +1,6 @@
+import { createStoreLogic } from "@xstate/store";
+import { useSelector } from "@xstate/store-react";
+import { useStoreBinding } from "@/hooks/use-store-binding";
 import { useWindowQuery } from "@/hooks/use-window-query";
 import type { components } from "@compozy/client";
 import * as m from "@compozy/i18n/messages/session_background";
@@ -33,6 +36,9 @@ export interface CompanionNeeds {
   onSeen?: (item: CompanionProposalItem) => void;
   onReleaseKind?: (kind: string) => void;
   onDecideSuspicious?: (id: string, decision: ContentDecision) => void;
+  shownHeld?: (row: ComponentToolApprovalStatus) => void;
+  dismissHeld?: (id: string) => void;
+  pendingHeld?: ReadonlySet<string>;
   renderHeld?: (approval: ComponentToolApprovalStatus) => ReactNode;
 }
 
@@ -117,6 +123,54 @@ function pendingApprovals(
   return [...approvals.values()];
 }
 
+// A list refresh can remove a request before the detail query receives its final receipt.
+const visibleApprovals = createStoreLogic({
+  context: () => ({
+    shown: new Map<string, ComponentToolApprovalStatus>(),
+    closed: new Set<string>(),
+  }),
+  on: {
+    shown: (context, { row }: { row: ComponentToolApprovalStatus }) => {
+      const id = row.approval_id;
+      if (!id || context.shown.has(id) || context.closed.has(id)) return context;
+      return { ...context, shown: new Map(context.shown).set(id, row) };
+    },
+    dismissed: (context, { id }: { id: string }) => {
+      const shown = new Map(context.shown);
+      shown.delete(id);
+      return { shown, closed: new Set(context.closed).add(id) };
+    },
+  },
+});
+
+function useVisibleApprovals(
+  ref: NeedsRef,
+  pending: CompanionNeeds["held"],
+  uncertain: readonly { approval_id?: string }[],
+  canWrite: boolean
+) {
+  const { store } = useStoreBinding(
+    JSON.stringify([ref.computerId, ref.id, ref.profile_name, canWrite]),
+    () => visibleApprovals.createStore()
+  );
+  const { shown, closed } = useSelector(store, state => state.context);
+  const rows = new Map(shown);
+  const pendingHeld = new Set<string>();
+  for (const row of pending) {
+    const id = row.approval_id;
+    if (!id || closed.has(id)) continue;
+    rows.set(id, row);
+    pendingHeld.add(id);
+  }
+  for (const row of uncertain) if (row.approval_id) rows.delete(row.approval_id);
+  return {
+    held: [...rows.values()],
+    pendingHeld,
+    shownHeld: (row: ComponentToolApprovalStatus) => store.trigger.shown({ row }),
+    dismissHeld: (id: string) => store.trigger.dismissed({ id }),
+  };
+}
+
 function heldSuspiciousItems(rows: CompanionNeeds["suspicious"], instanceId: string) {
   const items = new Map<string, SuspiciousItem>();
   for (const row of rows) {
@@ -136,17 +190,22 @@ export function useCompanionNeeds(
     ref,
     Boolean(instance && !readOnly && !archived)
   );
-  const held = pendingApprovals(sources.held, ref.id, uncertain);
+  const approvals = useVisibleApprovals(
+    ref,
+    pendingApprovals(sources.held, ref.id, uncertain),
+    uncertain,
+    !readOnly && !archived
+  );
   const suspicious = heldSuspiciousItems(sources.suspicious, ref.id);
   const now = useRelativeTick(ref.id);
   const heldKinds = sources.kinds.filter(row => row.held_until && Date.parse(row.held_until) > now);
   return {
     ref,
-    held,
+    ...approvals,
     suspicious,
     heldKinds,
     ...actions,
-    pendingCount: held.length + suspicious.length,
+    pendingCount: approvals.pendingHeld.size + suspicious.length,
     loading: sources.loading,
     error: sources.failed
       ? m.session_background_needs_partial({}, { locale })

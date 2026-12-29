@@ -4,7 +4,9 @@ import * as m from "@compozy/i18n/messages/session_api";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Dock } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import * as cards from "@compozy/i18n/messages/transcript_cards";
+import { useHeldQueueFocus } from "../hooks/use-held-action-focus";
+import { Activity, useState, type ReactNode } from "react";
 
 import type { HeldActionScope } from "../adapters/held-actions-api";
 import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
@@ -43,19 +45,25 @@ export function SessionHeldActions({
 }
 
 function HeldQueue({ scope, children }: { scope: HeldActionScope; children: ReactNode }) {
-  const { id, pending, count, hasNext, dismiss, announce, query } = useHeldActionQueue(scope);
+  const { id, pending, snapshot, count, hasNext, dismiss, announce, query } =
+    useHeldActionQueue(scope);
+  const focus = useHeldQueueFocus(scope.sessionId, id);
   if (id)
     return (
-      <HeldDecision
-        key={id}
-        scope={scope}
-        id={id}
-        pending={pending}
-        count={count}
-        hasNext={hasNext}
-        dismiss={dismiss}
-        announce={announce}
-      />
+      <div {...focus} tabIndex={-1} className="min-w-0">
+        <HeldDecision
+          key={id}
+          snapshot={snapshot}
+          relay={children}
+          scope={scope}
+          id={id}
+          pending={pending}
+          count={count}
+          hasNext={hasNext}
+          dismiss={dismiss}
+          announce={announce}
+        />
+      </div>
     );
   return (
     <OperationSlot scope={scope}>
@@ -69,6 +77,8 @@ function HeldDecision({
   scope,
   id,
   pending,
+  snapshot,
+  relay,
   count,
   hasNext,
   dismiss,
@@ -77,6 +87,8 @@ function HeldDecision({
   scope: HeldActionScope;
   id: string;
   pending: ComponentToolApprovalStatus | undefined;
+  snapshot: ComponentToolApprovalStatus | undefined;
+  relay: ReactNode;
   count: number;
   hasNext: boolean;
   dismiss: () => void;
@@ -88,29 +100,67 @@ function HeldDecision({
     id,
     pending,
     dismiss,
-    hasNext || asks.length > 0
+    hasNext || asks.length > 0,
+    snapshot
   );
   const open = useHeldActionTurn(scope, id);
   if (!approval)
     return receipt.isError ? (
       <HeldReadError retry={() => void receipt.refetch()} dismiss={dismiss} />
     ) : null;
+  const total = count + asks.length;
   const dock = (
     <HeldActionDock
       {...decision}
       approval={approval}
       announce={announce}
-      countLabel={count > 1 ? `1/${count}` : null}
+      countLabel={total > 1 ? `1/${total}` : null}
       onDismiss={dismiss}
       onOpenTurn={open}
     />
   );
-  return approval.execution_status === "uncertain" ? (
-    <OperationSlot scope={scope} instanceId={approval.instance_id} approvalId={id}>
-      {dock}
-    </OperationSlot>
-  ) : (
-    dock
+  const content =
+    approval.execution_status === "uncertain" ? (
+      <OperationSlot scope={scope} instanceId={approval.instance_id} approvalId={id}>
+        {dock}
+      </OperationSlot>
+    ) : (
+      dock
+    );
+  return (
+    <HeldOrRelay relay={relay} count={asks.length}>
+      {content}
+      {decision.checking && receipt.isError ? (
+        <HeldReadError retry={() => void receipt.refetch()} dismiss={dismiss} />
+      ) : null}
+    </HeldOrRelay>
+  );
+}
+
+function HeldOrRelay({
+  children,
+  relay,
+  count,
+}: {
+  children: ReactNode;
+  relay: ReactNode;
+  count: number;
+}) {
+  const [showRelay, setShowRelay] = useState(false);
+  const locale = useLocale();
+  const showing = count > 0 && showRelay;
+  return (
+    <>
+      {count > 0 ? (
+        <Button type="button" size="xs" variant="link" onClick={() => setShowRelay(!showing)}>
+          {showing
+            ? cards.transcript_cards_held_return({}, { locale })
+            : cards.transcript_cards_held_child({ count }, { locale })}
+        </Button>
+      ) : null}
+      <Activity mode={showing ? "hidden" : "visible"}>{children}</Activity>
+      {showing ? relay : null}
+    </>
   );
 }
 
@@ -168,7 +218,7 @@ export function HeldActionTurnReceipt({ approvalId }: { approvalId: string }) {
   );
 }
 
-function HeldReadError({ retry, dismiss }: { retry: () => void; dismiss?: () => void }) {
+export function HeldReadError({ retry, dismiss }: { retry: () => void; dismiss?: () => void }) {
   const locale = useLocale();
   return (
     <Dock>

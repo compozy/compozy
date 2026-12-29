@@ -1,12 +1,13 @@
 import * as m from "@compozy/i18n/messages/session_api";
 import { useLocale } from "@compozy/i18n/react";
 import {
-  type MutationStatus,
+  useMutationState,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { agentKeys } from "@/systems/agent";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
@@ -26,13 +27,20 @@ import { sessionMessageWake } from "../lib/session-message-wakes";
 // Keep the displayed ID when another device removes it from the pending list.
 // Only the authoritative detail can tell us which decision won.
 const queueLogic = createStoreLogic({
-  context: () => ({ active: "", initial: null as Set<string> | null, closed: new Set<string>() }),
+  context: (): {
+    active?: ComponentToolApprovalStatus;
+    initial: Set<string> | null;
+    closed: Set<string>;
+  } => ({ initial: null, closed: new Set<string>() }),
   on: {
     loaded: (context, event: { ids: string[] }) => ({ ...context, initial: new Set(event.ids) }),
-    shown: (context, event: { id: string }) => ({ ...context, active: event.id }),
+    shown: (context, event: { row: ComponentToolApprovalStatus }) => ({
+      ...context,
+      active: event.row,
+    }),
     dismissed: (context, event: { id: string }) => ({
       ...context,
-      active: "",
+      active: undefined,
       closed: new Set(context.closed).add(event.id),
     }),
   },
@@ -54,12 +62,14 @@ export function useHeldActionQueue(scope: HeldActionScope) {
   useEffect(() => {
     if (rows && !initial) store.trigger.loaded({ ids: rows.map(row => row.approval_id ?? "") });
   }, [store, rows, initial]);
-  const id = active || pending[0]?.approval_id || "";
+  const first = pending[0];
+  const id = active?.approval_id || first?.approval_id || "";
   useEffect(() => {
-    if (id && !active) store.trigger.shown({ id });
-  }, [store, id, active]);
+    if (first && !active) store.trigger.shown({ row: first });
+  }, [store, first, active]);
   return {
     id,
+    snapshot: active ?? first,
     announce: initial !== null && !initial.has(id),
     pending: pending.find(row => row.approval_id === id),
     count: pending.length,
@@ -75,33 +85,21 @@ export function useHeldActionDecision(
   id: string,
   pending: ComponentToolApprovalStatus | undefined,
   dismiss: () => void,
-  hasNext = false
+  hasNext = false,
+  snapshot = pending
 ) {
   const locale = useLocale();
   const client = useQueryClient();
-  const queue = sessionHeldActionsOptions(scope);
-  const detail = heldReceiptOptions(scope, id);
-  const mutationKey = [...detail.queryKey, "decide"] as const;
-  const decision = useMutation({
-    mutationKey,
-    mutationFn: (request: HeldActionDecision) => decideHeldAction(scope, id, request),
-    retry: false,
-    onSuccess: async status => {
-      await client.cancelQueries({ queryKey: detail.queryKey, exact: true });
-      client.setQueryData(detail.queryKey, status);
-    },
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: queue.queryKey, exact: true });
-    },
-  });
+  const { mutationKey, decision, detail } = useDecisionMutation(scope, id, snapshot);
   const failure = decisionFailure(id, decision.error);
   const receipt = useQuery({
     ...detail,
     enabled: !pending || decision.isSuccess || failure.final,
   });
-  const approval = displayedApproval(receipt.data, decision.data, failure, pending);
-  const decidedElsewhere = isExternalDecision(approval, decision.status, failure.invalid);
-  const delay = receiptDelay(approval, decision.isSuccess, decidedElsewhere, hasNext);
+  const approval = displayedApproval(receipt.data, decision.data, failure, snapshot);
+  const { local, busy } = useLocalDecision(mutationKey, approval);
+  const decidedElsewhere = isExternalDecision(approval, local, failure.invalid);
+  const delay = receiptDelay(approval, local, decidedElsewhere, hasNext);
   const close = useEffectEvent(dismiss);
   useEffect(() => {
     if (delay === null) return;
@@ -117,12 +115,14 @@ export function useHeldActionDecision(
   return {
     approval,
     decidedElsewhere,
-    isSubmitting: decision.isPending,
+    isSubmitting: busy || decision.isPending,
+    checking: !pending && approval?.approval_status === "pending",
     fieldErrors: failure.fields,
     error,
     receipt,
     decide: (request: HeldActionDecision) => {
       if (
+        !pending ||
         approval?.approval_status !== "pending" ||
         decision.isPending ||
         client.isMutating({ mutationKey, exact: true })
@@ -131,6 +131,38 @@ export function useHeldActionDecision(
       decision.mutate(request);
     },
   };
+}
+
+function useDecisionMutation(
+  scope: HeldActionScope,
+  id: string,
+  snapshot: ComponentToolApprovalStatus | undefined
+) {
+  const client = useQueryClient();
+  const queue = sessionHeldActionsOptions(scope);
+  const detail = heldReceiptOptions(scope, id);
+  const mutationKey = [...detail.queryKey, "decide"] as const;
+  const decision = useMutation({
+    mutationKey,
+    mutationFn: (request: HeldActionDecision) => decideHeldAction(scope, id, request),
+    retry: false,
+    onSuccess: async status => {
+      await client.cancelQueries({ queryKey: detail.queryKey, exact: true });
+      client.setQueryData(detail.queryKey, status);
+    },
+    onSettled: status => {
+      void client.invalidateQueries({ queryKey: queue.queryKey, exact: true });
+      const instance = status?.instance_id || snapshot?.instance_id;
+      if (instance)
+        void client.invalidateQueries({
+          queryKey: agentKeys
+            .forComputer(scope.computerId)
+            .needsYou(instance, scope.profile, "held"),
+          exact: true,
+        });
+    },
+  });
+  return { mutationKey, decision, detail };
 }
 
 // A conflict can arrive before the final read. Never show the losing draft as accepted.
@@ -158,8 +190,16 @@ function displayedApproval(
   failure: ReturnType<typeof decisionFailure>,
   pending: ComponentToolApprovalStatus | undefined
 ) {
-  if (receipt && receipt.approval_status !== "pending") return receipt;
-  return local ?? (failure.final ? failure.fallback : pending);
+  const final =
+    receipt && receipt.approval_status !== "pending"
+      ? receipt
+      : (local ?? (failure.final ? failure.fallback : undefined));
+  if (!final) return pending;
+  return {
+    ...final,
+    title: final.title || pending?.title,
+    tool_id: final.tool_id || pending?.tool_id,
+  };
 }
 
 // A decision can be final while the tool still runs. The turn keeps the result,
@@ -178,12 +218,31 @@ function receiptDelay(
   return hasNext ? 0 : 1500;
 }
 
+// The dock and companion share the decision, including a request whose response was lost.
+function useLocalDecision(
+  mutationKey: readonly unknown[],
+  approval: ComponentToolApprovalStatus | undefined
+) {
+  const attempts = useMutationState({
+    filters: { mutationKey, exact: true },
+    select: ({ state: { status, variables, error } }) => {
+      if (status === "error" && error instanceof HeldActionError && error.status < 500) return null;
+      if (!variables || typeof variables !== "object" || !("decision" in variables)) return null;
+      return { status, decision: variables.decision };
+    },
+  });
+  return {
+    busy: attempts.some(attempt => attempt?.status === "pending"),
+    local: attempts.some(attempt => attempt && attempt.decision === approval?.approval_status),
+  };
+}
+
 function isExternalDecision(
   approval: ComponentToolApprovalStatus | undefined,
-  mutationStatus: MutationStatus,
+  local: boolean,
   invalid: boolean
 ) {
-  if (mutationStatus === "success" || mutationStatus === "pending" || invalid) return false;
+  if (local || invalid) return false;
   if (!approval || approval.execution_status === "failed") return false;
   return approval.approval_status === "approved" || approval.approval_status === "denied";
 }

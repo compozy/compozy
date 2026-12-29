@@ -650,6 +650,31 @@ describe("HeldActionDock", () => {
     expect(to).toBeDisabled();
   });
 
+  it("Should ignore blank recipient lines and clear a rejected submission after a correction or discard", () => {
+    const decide = vi.fn();
+    const props = { approval: heldMail, decide, isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const to = screen.getByRole("textbox", { name: "To" });
+    const approve = screen.getByRole("button", { name: "Approve this version" });
+    fireEvent.change(to, { target: { value: " ana@example.org \n\n" } });
+    expect(approve).toBeDisabled();
+    fireEvent.change(to, { target: { value: "\n ana@example.org\n  \n jo@example.org\n" } });
+    fireEvent.click(approve);
+    expect(decide).toHaveBeenCalledWith({
+      decision: "approved",
+      edits: { "/to": ["ana@example.org", "jo@example.org"] },
+    });
+    rerender(<HeldActionDock {...props} error="Remove credentials." />);
+    expect(screen.getByText("Remove credentials.")).toBeVisible();
+    fireEvent.change(to, { target: { value: " \n " } });
+    expect(screen.queryByText("Remove credentials.")).toBeNull();
+    fireEvent.click(approve);
+    expect(decide).toHaveBeenLastCalledWith({ decision: "approved", edits: { "/to": [] } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByText("Remove credentials.")).toBeNull();
+  });
+
   it("Should match escaped pointer tokens without treating sibling paths as editable", () => {
     const decide = vi.fn();
     const approval = {

@@ -39,6 +39,8 @@ import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-st
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
+import * as heldApi from "../../adapters/held-actions-api";
+import { heldMail } from "../../mocks/held-actions";
 import { SessionDecisionDock } from "../session-decision-dock";
 
 const WORKSPACE_ID = "ws_alpha";
@@ -177,6 +179,42 @@ describe("SessionDecisionDock", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("Should preserve the held draft when a live permission takes priority", async () => {
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([]);
+    vi.spyOn(heldApi, "fetchHeldActions").mockResolvedValue({
+      approvals: [{ ...heldMail, session_id: SESSION_ID }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const dock = (messages: readonly ThreadMessage[]) => (
+      <QueryClientProvider client={client}>
+        <SessionRuntimeRenderProvider
+          sessionProfileName="work"
+          sessionId={SESSION_ID}
+          workspaceId={WORKSPACE_ID}
+        >
+          <SessionTranscriptThreadProvider
+            messages={messages}
+            status="success"
+            error={null}
+            retry={vi.fn()}
+          >
+            <SessionDecisionDock sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+          </SessionTranscriptThreadProvider>
+        </SessionRuntimeRenderProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(dock([]));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "To" }), {
+      target: { value: "draft@example.org" },
+    });
+    rerender(dock([permissionMessage("live")]));
+    expect(screen.getByTestId("permission-dock-title")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "To" })).toBeNull();
+    rerender(dock([]));
+    expect(await screen.findByRole("textbox", { name: "To" })).toHaveValue("draft@example.org");
   });
 
   it("Should render nothing when no decision is pending", async () => {
