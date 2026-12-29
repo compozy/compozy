@@ -116,7 +116,17 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			"person_only",
 		)
 		const unscheduled = `{"job":{"name":"Report","target_kind":"agent_instance","agent_name":"coder","delivery_mode":"act","prompt":"Prepare the report"}}`
+		p.both(
+			"POST",
+			path,
+			unscheduled,
+			map[string]string{agentidentity.HeaderSessionID: "caller"},
+			403,
+			"person_only",
+		)
 		p.both("POST", path, unscheduled, nil, 400, "act_mode_requires_schedule")
+		invalidMode := strings.Replace(string(body), `"cron"`, `"unsupported"`, 1)
+		p.both("POST", path, invalidMode, nil, 400, "job.schedule.mode")
 		client, target := clients.HTTPClient, h.HTTPURL(path)
 		if transport == "uds" {
 			client, target = clients.UDSClient, h.UDSURL(path)
