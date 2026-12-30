@@ -189,6 +189,67 @@ func TestSaveProviderProxyRollbackSafety(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should preserve untouched Vault secret on partial proxy writes and treat missing management ref as optional",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := testHomePaths(t)
+			db := openDaemonTestGlobalDB(t)
+			secrets, err := vault.NewService(db, vault.NewFileKeyProvider(t.TempDir(), nil))
+			if err != nil {
+				t.Fatalf("vault.NewService() error = %v", err)
+			}
+			if _, err := secrets.PutSecret(ctx, providerproxy.ClientRef, "", "saved-client"); err != nil {
+				t.Fatal(err)
+			}
+			gotMgmt, err := resolveProviderProxySecret(ctx, secrets, providerproxy.ManagementRef)
+			if err != nil || gotMgmt != "" {
+				t.Fatalf("missing ManagementRef = %q (err=%v), want empty nil", gotMgmt, err)
+			}
+			d := &Daemon{homePaths: home}
+			cfg := compozyconfig.DefaultProviderProxyConfig()
+			cfg.Enabled = true
+			cfg.BaseURL = "http://127.0.0.1:8317"
+			cfg.ClientKeyRef = providerproxy.ClientRef
+			cfg.ManagementKeyRef = providerproxy.ManagementRef
+			noopOverlay := func(
+				compozyconfig.HomePaths,
+				compozyconfig.WriteTarget,
+				compozyconfig.ProviderProxyConfig,
+			) error {
+				return nil
+			}
+			if err := d.saveProviderProxyWith(
+				ctx,
+				nil,
+				secrets,
+				cfg,
+				map[string]string{providerproxy.ManagementRef: "added-mgmt"},
+				noopOverlay,
+			); err != nil {
+				t.Fatalf("saveProviderProxyWith(mgmt only) error = %v", err)
+			}
+			if err := d.saveProviderProxyWith(
+				ctx,
+				nil,
+				secrets,
+				cfg,
+				map[string]string{providerproxy.ClientRef: "rotated-client"},
+				noopOverlay,
+			); err != nil {
+				t.Fatalf("saveProviderProxyWith(client only) error = %v", err)
+			}
+			gotClient, err := secrets.ResolveRef(ctx, providerproxy.ClientRef)
+			if err != nil || gotClient != "rotated-client" {
+				t.Fatalf("ClientRef = %q (err=%v), want rotated-client", gotClient, err)
+			}
+			gotMgmt, err = secrets.ResolveRef(ctx, providerproxy.ManagementRef)
+			if err != nil || gotMgmt != "added-mgmt" {
+				t.Fatalf("ManagementRef = %q (err=%v), want added-mgmt", gotMgmt, err)
+			}
+		},
+	)
 }
 
 func TestSaveProviderProxySettingsBaseline(t *testing.T) {
