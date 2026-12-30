@@ -264,7 +264,7 @@ function bubbleSurfaceClass(
   outgoing: boolean,
   continues: boolean,
   rung: boolean,
-  reduced: boolean
+  reduced: boolean | null
 ): string {
   return cn(
     "max-w-full rounded-xl px-3.5 py-2.5 text-small-body leading-relaxed text-fg",

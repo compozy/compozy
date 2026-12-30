@@ -3,13 +3,14 @@ import {
   useVirtualizer,
   type Range,
   type VirtualItem,
-  type Virtualizer,
 } from "@tanstack/react-virtual";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSessionFindHighlights } from "@/components/assistant-ui/hooks/use-session-find-highlights";
-import { measureVirtualRow } from "@/components/assistant-ui/hooks/use-thread-scroll-controller";
-import { isRenderedElement } from "@/lib/scroll-owner";
+import {
+  measureVirtualRow,
+  observeViewportRect,
+} from "@/components/assistant-ui/hooks/use-thread-scroll-controller";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
@@ -57,26 +58,6 @@ export function extractDrawerRange(rows: readonly AgentMessageDrawerRow[], range
   const firstWindowIndex = base[0];
   if (firstWindowIndex !== undefined && firstWindowIndex <= momentIndex) return base;
   return [momentIndex, ...base];
-}
-
-function observeDrawerViewportRect(
-  virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>,
-  publish: (rect: { width: number; height: number }) => void
-): (() => void) | undefined {
-  const viewport = virtualizer.scrollElement;
-  if (!viewport) return undefined;
-  const measure = () => {
-    if (!isRenderedElement(viewport)) return;
-    publish({
-      width: viewport.clientWidth || INITIAL_VIEWPORT_RECT.width,
-      height: viewport.clientHeight || INITIAL_VIEWPORT_RECT.height,
-    });
-  };
-  measure();
-  if (typeof ResizeObserver === "undefined") return undefined;
-  const observer = new ResizeObserver(measure);
-  observer.observe(viewport);
-  return () => observer.disconnect();
 }
 
 function distanceFromEnd(viewport: HTMLElement): number {
@@ -238,7 +219,7 @@ export function useAgentMessageList({
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
-    observeElementRect: observeDrawerViewportRect,
+    observeElementRect: observeViewportRect,
     getItemKey: index => rows[index]?.key ?? index,
     estimateSize: index => estimateDrawerRow(rows[index]),
     rangeExtractor: range => extractDrawerRange(rows, range),
