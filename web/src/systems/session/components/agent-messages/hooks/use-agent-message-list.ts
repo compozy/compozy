@@ -19,7 +19,7 @@ import {
   findMiddleBubbleKey,
   isNearEnd,
   restoreMountedPrependAnchor,
-  scrollFindRangeIntoView,
+  findRangeScrollTop,
   type PrependAnchor,
 } from "./agent-message-list-dom";
 
@@ -33,6 +33,8 @@ const ESTIMATE_MOMENT_PX = 36;
 const ESTIMATE_CONTINUED_BUBBLE_PX = 64;
 const ESTIMATE_BUBBLE_PX = 112;
 const ESTIMATE_SECTION_END_PX = 20;
+const FIND_ALIGN_STABLE_FRAMES = 4;
+const FIND_ALIGN_MAX_FRAMES = 30;
 
 interface PendingPrependAnchor extends PrependAnchor {
   passes: number;
@@ -136,9 +138,19 @@ export function useAgentMessageList({
   const previousFirstKeyRef = useRef<string | null>(null);
   const previousLeadingKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
+  const findAlignFrameRef = useRef<number | null>(null);
   const visibleAnchorRef = useRef<PrependAnchor | null>(null);
   const pendingPrependAnchorRef = useRef<PendingPrependAnchor | null>(null);
   const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
+
+  // Rows re-render while they are measured, so the frame outlives one effect run. A new jump, a
+  // scroll by the reader and unmount end it.
+  const cancelFindAlign = () => {
+    if (findAlignFrameRef.current === null) return;
+    cancelAnimationFrame(findAlignFrameRef.current);
+    findAlignFrameRef.current = null;
+  };
+  useEffect(() => cancelFindAlign, []);
 
   const runProgrammaticScroll = (viewport: HTMLElement | null, action: () => void) => {
     programmaticDepthRef.current += 1;
@@ -195,6 +207,7 @@ export function useAgentMessageList({
     if (targetIndex < 0) return undefined;
     if (lastJumpedSeqRef.current === target.seq) return undefined;
     lastJumpedSeqRef.current = target.seq;
+    cancelFindAlign();
     lastReportedViewRef.current = target.itemKey;
     pendingPrependAnchorRef.current = null;
 
@@ -217,31 +230,32 @@ export function useAgentMessageList({
     const needles = target.needles;
     if (!viewport || !needles || needles.length === 0) return undefined;
 
-    let cancelled = false;
-    let frameId = 0;
-    let attempts = 0;
+    // The index command keeps correcting the offset while rows are measured, which would undo the
+    // alignment. Each pass replaces that command, until the match stays on screen.
+    let frames = 0;
+    let stableFrames = 0;
     const alignRange = () => {
-      if (cancelled) return;
+      findAlignFrameRef.current = null;
       const content = contentRef.current;
-      if (
-        content &&
-        scrollFindRangeIntoView(viewport, content, target.itemKey, needles, action =>
-          runProgrammaticScroll(viewport, action)
-        )
-      ) {
-        atEndRef.current = isNearEnd(viewport);
-        return;
+      const top = content ? findRangeScrollTop(viewport, content, target.itemKey, needles) : null;
+      if (top !== null) {
+        const moved = Math.abs(top - viewport.scrollTop) > 0.5;
+        if (moved || stableFrames === 0) {
+          runProgrammaticScroll(viewport, () => {
+            virtualizer.scrollToOffset(top, { align: "start" });
+            viewport.scrollTop = top;
+          });
+          atEndRef.current = isNearEnd(viewport);
+        }
+        stableFrames = moved ? 1 : stableFrames + 1;
       }
-      if (attempts < 4) {
-        attempts += 1;
-        frameId = requestAnimationFrame(alignRange);
+      frames += 1;
+      if (stableFrames < FIND_ALIGN_STABLE_FRAMES && frames < FIND_ALIGN_MAX_FRAMES) {
+        findAlignFrameRef.current = requestAnimationFrame(alignRange);
       }
     };
     alignRange();
-    return () => {
-      cancelled = true;
-      if (frameId !== 0) cancelAnimationFrame(frameId);
-    };
+    return undefined;
   }, [rows, target, targetIndex, targetStickyHeight, viewportRef, virtualizer]);
 
   // Detect a change above the first bubble (older items, a moment, the button) using the
@@ -382,6 +396,7 @@ export function useAgentMessageList({
     }
 
     programmaticScrollTopRef.current = null;
+    cancelFindAlign();
     pendingPrependAnchorRef.current = null;
     atEndRef.current = isNearEnd(viewport);
     visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);

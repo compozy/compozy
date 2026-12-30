@@ -409,7 +409,7 @@ test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer
   const receiver = await openNamedSession(scene, receiverAgent, receiverId);
   const ui = sessionWindowSelectors(receiver.window, appPage);
   await expect(receiver.window.getByText("Threshold check queued.")).toBeVisible();
-  await expect(receiver.window.getByTestId("agent-message-mark")).toHaveCount(1);
+  await expect(receiver.window.getByTestId("agent-message-mark").first()).toBeVisible();
   await expect(messagesDrawer(receiver.window)).toHaveCount(0);
   await expect(receiver.window.getByText(hiddenWord)).toHaveCount(0);
 
@@ -427,10 +427,9 @@ test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer
   const matchedBubble = drawerBubbleByBody(drawer, "in", hiddenWord);
   await expect(matchedBubble).toHaveCount(1);
   await expect(matchedBubble).toBeVisible();
-  await expect(receiver.window.getByTestId("agent-message-count")).toHaveAttribute(
-    "aria-expanded",
-    "true"
-  );
+  await expect(
+    receiver.window.locator('[data-testid="agent-message-count"][aria-expanded="true"]')
+  ).toHaveCount(1);
   await expect
     .poll(() =>
       appPage.evaluate(() => [
@@ -443,4 +442,31 @@ test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer
       ])
     )
     .toContain(hiddenWord);
+
+  // The match is on the last line of a long message, with other messages above and below. The list measures
+  // those rows after the jump, so the match must stay on screen for a full second.
+  const matchStaysVisible = () =>
+    appPage.evaluate(async () => {
+      const isVisible = () => {
+        const range = [
+          ...(CSS.highlights.get("session-find-active") ?? []),
+          ...(CSS.highlights.get("session-find-match") ?? []),
+        ].find(
+          entry =>
+            entry.startContainer.parentElement?.closest('[data-testid="agent-message-list"]') !=
+            null
+        ) as Range | undefined;
+        const list = document.querySelector('[data-testid="agent-message-list"]');
+        if (!range || !list) return false;
+        const match = range.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        return match.height > 0 && match.top >= bounds.top && match.bottom <= bounds.bottom;
+      };
+      for (let frame = 0; frame < 60; frame += 1) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (!isVisible()) return false;
+      }
+      return true;
+    });
+  await expect.poll(matchStaysVisible).toBe(true);
 });

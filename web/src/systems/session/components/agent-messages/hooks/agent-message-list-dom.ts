@@ -111,31 +111,31 @@ export function restoreMountedPrependAnchor(
   return "adjusted";
 }
 
-export function scrollFindRangeIntoView(
+/**
+ * The scroll offset that shows the first match of `needles` in a bubble: the current offset when
+ * the match is on screen, or `null` while the bubble is not mounted.
+ */
+export function findRangeScrollTop(
   viewport: HTMLElement,
   content: HTMLElement,
   itemKey: string,
-  needles: readonly string[],
-  runProgrammatic: (action: () => void) => void
-): boolean {
+  needles: readonly string[]
+): number | null {
   const bubble = findBubbleByKey(content, itemKey);
-  if (!bubble) return false;
+  if (!bubble) return null;
   const body = bubble.querySelector<HTMLElement>('[data-testid="agent-message-body"]') ?? bubble;
   const range = firstFindRange(body, needles) ?? firstFindRange(bubble, needles);
-  if (!range) return true;
   const viewportRect = viewport.getBoundingClientRect();
-  if (viewportRect.height <= 0) return true;
+  if (!range || viewportRect.height <= 0) return viewport.scrollTop;
   const rangeRect = range.getBoundingClientRect();
-  if (rangeRect.height <= 0 && rangeRect.top === 0 && rangeRect.bottom === 0) return true;
+  if (rangeRect.height <= 0 && rangeRect.top === 0 && rangeRect.bottom === 0) {
+    return viewport.scrollTop;
+  }
   const visibleTop = viewportRect.top + activeStickyInset(viewport, content);
-  if (rangeRect.top >= visibleTop && rangeRect.bottom <= viewportRect.bottom) return true;
+  if (rangeRect.top >= visibleTop && rangeRect.bottom <= viewportRect.bottom) {
+    return viewport.scrollTop;
+  }
   const visibleHeight = Math.max(0, viewportRect.bottom - visibleTop);
   const desiredTop = visibleTop + Math.max(0, (visibleHeight - rangeRect.height) / 2);
-  const delta = rangeRect.top - desiredTop;
-  if (Math.abs(delta) > 0.5) {
-    runProgrammatic(() => {
-      viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
-    });
-  }
-  return true;
+  return Math.max(0, viewport.scrollTop + rangeRect.top - desiredTop);
 }

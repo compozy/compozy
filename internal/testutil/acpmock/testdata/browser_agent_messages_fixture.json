@@ -329,12 +329,188 @@
                         {
                             "kind": "native_tool_call",
                             "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-1",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 1.\nDetail 1 of note 1.\nDetail 2 of note 1.",
+                                "message_id": "am-find-note-1",
+                                "idempotency_key": "am-find-note-1-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-2",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 2.\nDetail 1 of note 2.\nDetail 2 of note 2.\nDetail 3 of note 2.",
+                                "message_id": "am-find-note-2",
+                                "idempotency_key": "am-find-note-2-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-3",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 3.\nDetail 1 of note 3.\nDetail 2 of note 3.\nDetail 3 of note 3.\nDetail 4 of note 3.",
+                                "message_id": "am-find-note-3",
+                                "idempotency_key": "am-find-note-3-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-4",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 4.\nDetail 1 of note 4.",
+                                "message_id": "am-find-note-4",
+                                "idempotency_key": "am-find-note-4-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-5",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 5.\nDetail 1 of note 5.\nDetail 2 of note 5.",
+                                "message_id": "am-find-note-5",
+                                "idempotency_key": "am-find-note-5-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-6",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 6.\nDetail 1 of note 6.\nDetail 2 of note 6.\nDetail 3 of note 6.",
+                                "message_id": "am-find-note-6",
+                                "idempotency_key": "am-find-note-6-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-7",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 7.\nDetail 1 of note 7.\nDetail 2 of note 7.\nDetail 3 of note 7.\nDetail 4 of note 7.",
+                                "message_id": "am-find-note-7",
+                                "idempotency_key": "am-find-note-7-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-8",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 8.\nDetail 1 of note 8.",
+                                "message_id": "am-find-note-8",
+                                "idempotency_key": "am-find-note-8-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-9",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 9.\nDetail 1 of note 9.\nDetail 2 of note 9.",
+                                "message_id": "am-find-note-9",
+                                "idempotency_key": "am-find-note-9-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-10",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 10.\nDetail 1 of note 10.\nDetail 2 of note 10.\nDetail 3 of note 10.",
+                                "message_id": "am-find-note-10",
+                                "idempotency_key": "am-find-note-10-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
                             "tool_call_id": "am-send-hidden",
                             "raw_input": {
                                 "session_id": "__TARGET_SESSION_ID__",
-                                "message": "Please verify the quasarbudget threshold before release.",
+                                "message": "Release checklist line 1.\nRelease checklist line 2.\nRelease checklist line 3.\nRelease checklist line 4.\nRelease checklist line 5.\nRelease checklist line 6.\nRelease checklist line 7.\nRelease checklist line 8.\nRelease checklist line 9.\nRelease checklist line 10.\nRelease checklist line 11.\nRelease checklist line 12.\nRelease checklist line 13.\nRelease checklist line 14.\nRelease checklist line 15.\nRelease checklist line 16.\nRelease checklist line 17.\nRelease checklist line 18.\nRelease checklist line 19.\nRelease checklist line 20.\nRelease checklist line 21.\nRelease checklist line 22.\nRelease checklist line 23.\nRelease checklist line 24.\nRelease checklist line 25.\nRelease checklist line 26.\nRelease checklist line 27.\nRelease checklist line 28.\nRelease checklist line 29.\nRelease checklist line 30.\nRelease checklist line 31.\nRelease checklist line 32.\nRelease checklist line 33.\nRelease checklist line 34.\nRelease checklist line 35.\nRelease checklist line 36.\nPlease verify the quasarbudget threshold before release.",
                                 "message_id": "am-find-hidden",
                                 "idempotency_key": "am-find-hidden-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-11",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 11.\nDetail 1 of note 11.\nDetail 2 of note 11.\nDetail 3 of note 11.\nDetail 4 of note 11.\nDetail 5 of note 11.",
+                                "message_id": "am-find-note-11",
+                                "idempotency_key": "am-find-note-11-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-12",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 12.\nDetail 1 of note 12.\nDetail 2 of note 12.\nDetail 3 of note 12.\nDetail 4 of note 12.\nDetail 5 of note 12.",
+                                "message_id": "am-find-note-12",
+                                "idempotency_key": "am-find-note-12-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-13",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 13.\nDetail 1 of note 13.\nDetail 2 of note 13.\nDetail 3 of note 13.\nDetail 4 of note 13.\nDetail 5 of note 13.",
+                                "message_id": "am-find-note-13",
+                                "idempotency_key": "am-find-note-13-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-14",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 14.\nDetail 1 of note 14.\nDetail 2 of note 14.\nDetail 3 of note 14.\nDetail 4 of note 14.\nDetail 5 of note 14.",
+                                "message_id": "am-find-note-14",
+                                "idempotency_key": "am-find-note-14-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-15",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 15.\nDetail 1 of note 15.\nDetail 2 of note 15.\nDetail 3 of note 15.\nDetail 4 of note 15.\nDetail 5 of note 15.",
+                                "message_id": "am-find-note-15",
+                                "idempotency_key": "am-find-note-15-key"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-16",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 16.\nDetail 1 of note 16.\nDetail 2 of note 16.\nDetail 3 of note 16.\nDetail 4 of note 16.\nDetail 5 of note 16.",
+                                "message_id": "am-find-note-16",
+                                "idempotency_key": "am-find-note-16-key"
                             }
                         },
                         {
@@ -399,7 +575,9 @@
                             "tool_call_id": "am-alpha-read",
                             "title": "Read",
                             "tool_kind": "read",
-                            "raw_input": { "file_path": "billing.toml" },
+                            "raw_input": {
+                                "file_path": "billing.toml"
+                            },
                             "status": "completed",
                             "content_text": "retry_cap = 3"
                         }
@@ -461,7 +639,9 @@
                             "tool_call_id": "am-scroll-read",
                             "title": "Read",
                             "tool_kind": "read",
-                            "raw_input": { "file_path": "audit.log" },
+                            "raw_input": {
+                                "file_path": "audit.log"
+                            },
                             "status": "completed",
                             "content_text": "ok"
                         }
@@ -478,7 +658,9 @@
                             "tool_call_id": "am-live-read",
                             "title": "Read",
                             "tool_kind": "read",
-                            "raw_input": { "file_path": "live.log" },
+                            "raw_input": {
+                                "file_path": "live.log"
+                            },
                             "status": "completed",
                             "content_text": "ok"
                         }
@@ -536,6 +718,18 @@
                         {
                             "kind": "assistant",
                             "text": "Threshold check queued."
+                        }
+                    ]
+                },
+                {
+                    "name": "background-note-silent",
+                    "match": {
+                        "user_text_contains": "Background note"
+                    },
+                    "steps": [
+                        {
+                            "kind": "thought",
+                            "text": "Noted."
                         }
                     ]
                 }
