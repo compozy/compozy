@@ -349,16 +349,46 @@ describe("settingsUpdateTracks", () => {
         status: "failed",
         targets: ["app"],
         description: "The update didn't finish. Install the update manually:",
-        recommendation: command,
-        download,
+        recommendation: null,
+        appInstall: { command, download },
         releaseUrl: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
       });
       expect(settingsProductUpdate(failed, "pt-BR")).toMatchObject({
         description: "A atualização não terminou. Instale a atualização manualmente:",
-        recommendation: command,
+        appInstall: { command, download },
       });
     }
   );
+
+  it("Should show a failed deb install's command beside a managed runtime's upgrade", () => {
+    const product = settingsProductUpdate(
+      {
+        ...settingsUpdateManagedFixture,
+        aggregate: "failed",
+        app: {
+          ...settingsUpdateAppAvailableFixture.app!,
+          status: "failed",
+          latest_version: "0.8.23",
+          release_url: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
+          package_type: "deb",
+        },
+      },
+      "en"
+    );
+    expect(product).toMatchObject({
+      status: "failed",
+      targets: ["app"],
+      description: "The update didn't finish. Install the update manually:",
+      recommendation: "brew upgrade compozy",
+      appInstall: {
+        command: "sudo apt install ./CompozyOS-0.8.23-linux-x64.deb",
+        download: {
+          asset: "CompozyOS-0.8.23-linux-x64.deb",
+          url: "https://github.com/compozy/compozy/releases/download/v0.8.23/CompozyOS-0.8.23-linux-x64.deb",
+        },
+      },
+    });
+  });
 
   it.each(["rpm", undefined])("Should keep only the release link for a %s install", type => {
     const failed = {
@@ -372,7 +402,7 @@ describe("settingsUpdateTracks", () => {
     };
     for (const locale of ["en", "pt-BR"] as const) {
       const product = settingsProductUpdate(failed, locale);
-      expect(product).toMatchObject({ recommendation: null, download: null, targets: ["app"] });
+      expect(product).toMatchObject({ recommendation: null, appInstall: null, targets: ["app"] });
       expect(product.releaseUrl).not.toBeNull();
       expect(product.description).toBe(
         locale === "en" ? "The update didn't finish." : "A atualização não terminou."

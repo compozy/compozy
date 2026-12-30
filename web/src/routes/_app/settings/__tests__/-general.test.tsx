@@ -1019,7 +1019,7 @@ describe("GeneralSettingsPage — Updates section", () => {
     render(<GeneralSettingsPage />);
 
     expect(row()).toHaveTextContent("The update didn't finish. Install the update manually:");
-    const command = screen.getByTestId("settings-page-general-update-recommendation");
+    const command = screen.getByTestId("settings-page-general-update-app-install");
     expect(command).toHaveTextContent("sudo apt install ./CompozyOS-0.8.23-linux-x64.deb");
     expect(within(row()).getByRole("button", { name: /copy/iu })).toBeInTheDocument();
     expect(screen.getByTestId("settings-page-general-update-download")).toHaveAttribute(

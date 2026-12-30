@@ -37,8 +37,11 @@ export interface SettingsProductUpdateView {
   description: string | null;
   /** The manual upgrade command for any part still behind, shown verbatim. */
   recommendation: string | null;
-  /** The release package a failed deb install command names, or `null`. */
-  download: { asset: string; url: string } | null;
+  /**
+   * The package command that replaces a failed in-app desktop install, shown verbatim, with the
+   * release package a deb command names. Independent of the runtime recommendation.
+   */
+  appInstall: SettingsManualAppInstall | null;
   /** Everything this surface may apply in one click, or `null` when it may not. */
   targets: SettingsUpdateTargetSet | null;
   /** True while an operation is actively running (not a dormant staged record). */
@@ -49,6 +52,11 @@ export interface SettingsProductUpdateView {
   phase: string | null;
   canCancel: boolean;
   lastError: string | null;
+}
+
+export interface SettingsManualAppInstall {
+  command: string;
+  download: { asset: string; url: string } | null;
 }
 
 /** What the menubar renders: nothing, an offer, live work, or a failure to look at. */
@@ -94,9 +102,7 @@ function manualRecommendation(snapshot: SettingsUpdateStatus): string | null {
  * installs have one; rpm and unknown installs keep the release link alone. The asset URL is
  * the recorded release's download path, so commands and names stay verbatim in every locale.
  */
-function manualAppInstall(
-  snapshot: SettingsUpdateStatus
-): { command: string; download: { asset: string; url: string } | null } | null {
+function manualAppInstall(snapshot: SettingsUpdateStatus): SettingsManualAppInstall | null {
   const app = snapshot.app;
   if (app?.status !== "failed") return null;
   const version = text(app.latest_version)?.replace(/^v/u, "");
@@ -206,9 +212,8 @@ export function settingsProductUpdate(
   const status = productStatus(snapshot, targets);
   const currentVersion = snapshot.runtime.current_version;
   const live = liveTrack(tracks);
-  const runtimeRecommendation = manualRecommendation(snapshot);
-  const manualApp = runtimeRecommendation ? null : manualAppInstall(snapshot);
-  const recommendation = runtimeRecommendation ?? manualApp?.command ?? null;
+  const recommendation = manualRecommendation(snapshot);
+  const appInstall = manualAppInstall(snapshot);
   const operation = snapshot.operation ?? null;
 
   return {
@@ -219,11 +224,11 @@ export function settingsProductUpdate(
     latestVersion: pendingVersion(tracks, currentVersion),
     releaseUrl: tracks.find(track => track.releaseUrl)?.releaseUrl ?? null,
     description: productDescription(
-      { status, snapshot, tracks, targets, recommendation, manualApp: manualApp !== null },
+      { status, snapshot, tracks, targets, recommendation, manualApp: appInstall !== null },
       locale
     ),
     recommendation,
-    download: manualApp?.download ?? null,
+    appInstall,
     targets,
     updating: operation !== null && (operation.holder !== null || live !== null),
     percent: live?.progress?.percent ?? null,
