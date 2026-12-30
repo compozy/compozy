@@ -1690,6 +1690,8 @@ type ForgePullRequest struct {
 	FailureCount      int64          `json:"failure_count"`
 	RetryAfter        sql.NullString `json:"retry_after"`
 	OriginObservation sql.NullString `json:"origin_observation"`
+	BranchCaseCutoff  sql.NullInt64  `json:"branch_case_cutoff"`
+	OriginCaseCutoff  sql.NullInt64  `json:"origin_case_cutoff"`
 }
 
 type HeartbeatAuthorityApproval struct {

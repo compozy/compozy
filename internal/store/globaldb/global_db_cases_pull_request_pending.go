@@ -95,14 +95,20 @@ func pendingCasePullRequestEntry(row *sqlcgen.CasePullRequestPending) (worktree.
 
 // A missing-write repair covers one target. Only the full projection can remove the observation.
 func (target *casePullRequestTarget) repairEntry(
-	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry, now time.Time,
+	ctx context.Context, q *sqlcgen.Queries, source *sqlcgen.ForgePullRequest,
+	entry worktree.PullRequestEntry, now time.Time,
 ) (worktree.PullRequestEntry, time.Time, error) {
 	key := entry.Key
 	row, err := q.GetFirstPendingCasePullRequest(ctx, sqlcgen.GetFirstPendingCasePullRequestParams{
 		WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch, OriginOnly: boolInt64(key.OriginOnly),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return entry, now, nil
+		// Legacy branch gaps have no attempt to check against a membership cutoff.
+		if target.attemptID == "" || entry.Facts == nil || entry.Facts.PRURL == "" {
+			return entry, now, nil
+		}
+		target.cutoff, err = caseReplayCutoff(ctx, q, source, key.OriginOnly, target.caseID, entry.Facts.PRURL)
+		return entry, now, err
 	}
 	if err != nil {
 		return worktree.PullRequestEntry{}, time.Time{}, err
@@ -149,32 +155,69 @@ func (target *casePullRequestTarget) selectAttempt(
 type casePullRequestReplay struct {
 	target casePullRequestTarget
 	entry  worktree.PullRequestEntry
+	source *sqlcgen.ForgePullRequest
 }
 
-// A new session link can appear after the last batch removed the queue row.
-// The grouped fact retains the cutoff for attempts that already belonged to this case.
+func caseReplaySource(
+	ctx context.Context, q *sqlcgen.Queries, key worktree.PullRequestKey,
+) (sqlcgen.ForgePullRequest, error) {
+	row, err := q.GetCasePullRequestForReplay(ctx, sqlcgen.GetCasePullRequestForReplayParams{
+		WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch, OriginOnly: boolInt64(key.OriginOnly),
+	})
+	if err != nil {
+		return row, err
+	}
+	// Compare only the fields that supply this slot. Older rows can supply both slots from the branch.
+	if key.OriginOnly && row.OriginObservation.Valid {
+		return sqlcgen.ForgePullRequest{
+			WorkspaceID: row.WorkspaceID, RepoKey: row.RepoKey, Branch: row.Branch,
+			OriginObservation: row.OriginObservation, OriginCaseCutoff: row.OriginCaseCutoff,
+		}, nil
+	}
+	row.OriginObservation, row.OriginCaseCutoff = sql.NullString{}, sql.NullInt64{}
+	return row, nil
+}
+
+// A concurrent refresh invalidates only the slot that supplied this observation.
+func (r casePullRequestReplay) record(ctx context.Context, tx *store.WriteTx, now time.Time) error {
+	row, err := caseReplaySource(ctx, sqlcgen.New(tx), r.entry.Key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("recheck case pull request source: %w", err)
+	}
+	if row != *r.source {
+		return nil
+	}
+	r.target.record(ctx, tx, r.entry, now)
+	return nil
+}
+
+// Read each slot separately. A failed branch savepoint must not hide a completed origin or vice versa.
 func prepareCasePullRequestReplay(
-	ctx context.Context, q *sqlcgen.Queries, source worktree.PullRequestKey, row sqlcgen.ForgePullRequest,
+	ctx context.Context, q *sqlcgen.Queries, source worktree.PullRequestKey,
 ) ([]casePullRequestReplay, error) {
 	targets, err := casePullRequestTargets(ctx, q, source)
-	if err != nil {
+	if err != nil || len(targets) == 0 {
 		return nil, err
 	}
-	entries := casePullRequestEntries(ctx, row)
 	var ready []casePullRequestReplay
-	for _, target := range targets {
-		session, err := target.session(ctx, q, source)
+	for _, origin := range []bool{false, true} {
+		source.OriginOnly = origin
+		row, err := caseReplaySource(ctx, q, source)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read case pull request session: %w", err)
+			return nil, fmt.Errorf("read case pull request source: %w", err)
 		}
-		for _, entry := range entries {
-			if entry.Key.OriginOnly != (session.LinkedNumber != 0) || entry.Facts == nil || entry.Facts.PRURL == "" {
-				continue
-			}
-			ok, err := target.prepareReplay(ctx, q, entry)
+		entry, ok := casePullRequestSlot(ctx, row, origin)
+		if !ok || entry.Facts == nil || entry.Facts.PRURL == "" {
+			continue
+		}
+		for _, target := range targets {
+			ok, err := target.prepareReplay(ctx, q, entry, &row)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) || skipCaseBackfillRow(ctx, target.caseID, err) {
 					continue
@@ -182,16 +225,44 @@ func prepareCasePullRequestReplay(
 				return nil, err
 			}
 			if ok {
-				ready = append(ready, casePullRequestReplay{target: target, entry: entry})
+				ready = append(ready, casePullRequestReplay{target: target, entry: entry, source: &row})
 			}
 		}
 	}
 	return ready, nil
 }
 
+func caseReplayCutoff(
+	ctx context.Context, q *sqlcgen.Queries, row *sqlcgen.ForgePullRequest, origin bool, caseID, url string,
+) (*int64, error) {
+	cutoff := row.BranchCaseCutoff
+	if origin && row.OriginObservation.Valid {
+		cutoff = row.OriginCaseCutoff
+	}
+	if !cutoff.Valid {
+		return nil, nil
+	}
+	// Initial backfill can discover a case that did not exist when the forge saved its observation.
+	linked, err := q.CaseHasPullRequestHistory(ctx, sqlcgen.CaseHasPullRequestHistoryParams{CaseID: caseID, Url: url})
+	if err != nil {
+		return nil, fmt.Errorf("read case pull request history: %w", err)
+	}
+	if !linked {
+		return nil, nil
+	}
+	return &cutoff.Int64, nil
+}
+
 func (target *casePullRequestTarget) prepareReplay(
-	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry,
+	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry, row *sqlcgen.ForgePullRequest,
 ) (bool, error) {
+	session, err := target.session(ctx, q, entry.Key)
+	if err != nil {
+		return false, fmt.Errorf("read case pull request session: %w", err)
+	}
+	if entry.Key.OriginOnly != (session.LinkedNumber != 0) {
+		return false, nil
+	}
 	if entry.Facts.FetchedAt == nil {
 		return true, nil
 	}
@@ -201,8 +272,14 @@ func (target *casePullRequestTarget) prepareReplay(
 		return false, err
 	}
 	if observed.cutoff == nil {
-		// Initial backfill and legacy observations have no saved membership.
-		return true, nil
+		// An unchanged refresh advances the forge observation without adding a fact.
+		observed.cutoff, err = caseReplayCutoff(ctx, q, row, entry.Key.OriginOnly, target.caseID, entry.Facts.PRURL)
+		if err != nil {
+			return false, err
+		}
+		if observed.cutoff == nil {
+			return true, nil
+		}
 	}
 	last, err := q.GetLatestCasePullRequestLink(ctx, sqlcgen.GetLatestCasePullRequestLinkParams{
 		CaseID: target.caseID, SessionID: target.sessionID, Url: entry.Facts.PRURL,

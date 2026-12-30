@@ -26,6 +26,9 @@ CREATE TABLE forge_pull_requests (
  failure_count INTEGER NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
  retry_after TEXT,
  origin_observation TEXT CHECK (origin_observation IS NULL OR json_valid(origin_observation)),
+ -- Each slot keeps its membership even when an unchanged refresh emits no new fact.
+ branch_case_cutoff INTEGER,
+ origin_case_cutoff INTEGER,
  PRIMARY KEY (workspace_id, repo_key, branch)
 );
 

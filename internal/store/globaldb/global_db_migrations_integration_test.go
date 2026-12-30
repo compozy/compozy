@@ -189,8 +189,13 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 		}
 		addAttempt(prior, "a")
 		addAttempt(prior, "b")
+		const originURL = "https://github.com/example/project/pull/55"
 		insertPrefixRow(t, prior, "forge_pull_requests", map[string]any{
 			"workspace_id": workspace, "repo_key": key.RepoKey, "branch": key.Branch, "pr_url": url,
+			"observed_at": stamp, "title": "Review", "pr_state": "open", "lookup_state": "ok",
+			"origin_observation": fmt.Sprintf(
+				`{"lookup_state":"ok","number":55,"url":%q,"state":"closed","fetched_at":%q}`, originURL, stamp,
+			),
 		})
 		insertPrefixRow(t, prior, "case_pull_request_pending", map[string]any{
 			"workspace_id": workspace, "repo_key": key.RepoKey, "branch": key.Branch, "origin_only": 0,
@@ -206,6 +211,19 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 		db, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
+		}
+		origin := key
+		origin.OriginOnly = true
+		entries, err := db.Worktrees.ReadPullRequests(ctx, []worktree.PullRequestKey{key, origin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for slot, want := range map[worktree.PullRequestKey]string{key: url, origin: originURL} {
+			facts := entries[slot].Facts
+			if facts == nil || facts.PRURL != want || facts.FetchedAt == nil ||
+				store.FormatTimestamp(*facts.FetchedAt) != stamp {
+				t.Fatalf("migrated pull request = %+v, want %s at %s", facts, want, stamp)
+			}
 		}
 		addAttempt(db.DB(), "late")
 		if err := db.Worktrees.projectPendingCasePullRequests(ctx, key); err != nil {

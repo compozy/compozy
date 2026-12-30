@@ -58,7 +58,6 @@ type casePullRequestTarget struct {
 	caseID, sessionID string
 	attemptID         string
 	cutoff            *int64
-	repair            bool
 }
 
 func (target casePullRequestTarget) member(
@@ -116,13 +115,6 @@ func (target casePullRequestTarget) record(
 	now time.Time,
 ) (caseWriteKey, bool) {
 	q := sqlcgen.New(exec)
-	if target.repair {
-		var err error
-		entry, now, err = target.repairEntry(ctx, q, entry, now)
-		if err != nil {
-			return casePullRequestLookupFailure(ctx, err)
-		}
-	}
 	facts := entry.Facts
 	if facts == nil || facts.PRURL == "" {
 		return caseWriteKey{}, false
@@ -178,38 +170,48 @@ func casePullRequestLookupFailure(ctx context.Context, err error) (caseWriteKey,
 }
 
 // Both slots can name different repositories. Decode each slot independently so a corrupt slot cannot hide the other.
-func casePullRequestEntries(ctx context.Context, row sqlcgen.ForgePullRequest) []worktree.PullRequestEntry {
-	var entries []worktree.PullRequestEntry
+func casePullRequestSlot(
+	ctx context.Context,
+	row sqlcgen.ForgePullRequest,
+	origin bool,
+) (worktree.PullRequestEntry, bool) {
+	if origin && row.OriginObservation.Valid {
+		entry, err := storedOriginEntry(row)
+		if err != nil {
+			warnCaseRead(ctx, "case origin observation unavailable", "error", err)
+		}
+		return entry, err == nil
+	}
 	branch, err := pullRequestEntry(row)
 	if err != nil {
 		warnCaseRead(ctx, "case branch observation unavailable", "error", err)
-	} else {
-		entries = append(entries, branch)
+		return branch, false
 	}
-	if row.OriginObservation.Valid {
-		origin, err := storedOriginEntry(row)
-		if err != nil {
-			warnCaseRead(ctx, "case origin observation unavailable", "error", err)
-		} else {
-			entries = append(entries, origin)
-		}
-	} else if err == nil && matchesLinkedOrigin(branch, row.PrNumber.Int64) {
-		branch.Key.OriginOnly = true
-		entries = append(entries, branch)
+	if origin && !matchesLinkedOrigin(branch, row.PrNumber.Int64) {
+		return branch, false
 	}
-	return entries
+	branch.Key.OriginOnly = origin
+	return branch, true
 }
 
-func replayCasePullRequests(
+func (r *caseRepair) replayCasePullRequests(
 	ctx context.Context,
-	exec globalSQLExecutor,
-	entries []worktree.PullRequestEntry,
-	now time.Time,
+	row *sqlcgen.ForgePullRequest,
 	target casePullRequestTarget,
 ) []caseWriteKey {
 	var recorded []caseWriteKey
-	for _, entry := range entries {
-		if key, ok := target.record(ctx, exec, entry, now); ok {
+	for _, origin := range []bool{false, true} {
+		entry, ok := casePullRequestSlot(ctx, *row, origin)
+		if !ok {
+			continue
+		}
+		slot := target
+		entry, now, err := slot.repairEntry(ctx, r.q, row, entry, r.now)
+		if err != nil {
+			casePullRequestLookupFailure(ctx, err)
+			continue
+		}
+		if key, ok := slot.record(ctx, r.exec, entry, now); ok {
 			recorded = append(recorded, key)
 		}
 	}
@@ -386,7 +388,7 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, ke
 	if err != nil {
 		return false, caseRepairSourceError(ctx, err)
 	}
-	target := casePullRequestTarget{caseID: key.caseID, attemptID: key.attemptID, repair: true}
+	target := casePullRequestTarget{caseID: key.caseID, attemptID: key.attemptID}
 	var attempt sqlcgen.CaseAttempt
 	if key.attemptID != "" {
 		attempt, err = r.q.GetCaseAttempt(ctx, key.attemptID)
@@ -402,8 +404,7 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, ke
 			return false, err
 		}
 	}
-	entries := casePullRequestEntries(ctx, row)
-	for _, written := range replayCasePullRequests(ctx, r.exec, entries, r.now, target) {
+	for _, written := range r.replayCasePullRequests(ctx, &row, target) {
 		if key.attemptID == "" {
 			if written.prURL != row.PrUrl {
 				continue

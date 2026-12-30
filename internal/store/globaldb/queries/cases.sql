@@ -410,7 +410,15 @@ SELECT EXISTS (SELECT 1 FROM case_pull_request_pending WHERE seq = ?);
 DELETE FROM case_pull_request_pending WHERE seq = ?;
 
 -- name: GetCasePullRequestForReplay :one
--- A concurrent save must project its earlier pending observations first.
-SELECT f.* FROM forge_pull_requests f WHERE f.workspace_id = ? AND f.repo_key = ? AND f.branch = ?
+-- A numbered link with no origin slot still reads its evidence from the branch.
+SELECT f.* FROM forge_pull_requests f
+WHERE f.workspace_id = sqlc.arg(workspace_id) AND f.repo_key = sqlc.arg(repo_key) AND f.branch = sqlc.arg(branch)
  AND NOT EXISTS (SELECT 1 FROM case_pull_request_pending p
-  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch);
+  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch
+   AND p.origin_only = sqlc.arg(origin_only))
+ AND (sqlc.arg(origin_only) = 0 OR f.origin_observation IS NOT NULL OR NOT EXISTS (
+  SELECT 1 FROM case_pull_request_pending p
+  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch AND p.origin_only = 0));
+
+-- name: CaseHasPullRequestHistory :one
+SELECT EXISTS (SELECT 1 FROM case_pull_request_links WHERE case_id = ? AND url = ?);

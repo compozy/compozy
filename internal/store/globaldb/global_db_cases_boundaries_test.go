@@ -395,6 +395,42 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 			}
 			delete(want, o.AttemptID)
 		}
+
+		// An unchanged refresh creates no fact. It must still preserve the membership at that refresh.
+		unchanged := later.Add(time.Hour)
+		entry.Facts.FetchedAt = &unchanged
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		registerSubagentSession(t, db, workspace, "after-refresh", "", "", at)
+		add("backdated-after-refresh", "after-refresh")
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE sessions SET branch='delivery' WHERE id='after-refresh'",
+		); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 6 {
+			t.Fatalf("unchanged refresh outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM case_facts WHERE outcome_kind='pull_request'").
+			Scan(&count); err != nil || count != 2 {
+			t.Fatalf("fact count after unchanged refresh = %d, error = %v", count, err)
+		}
+		next := unchanged.Add(time.Hour)
+		entry.Facts.FetchedAt = &next
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 7 ||
+			!slices.ContainsFunc(snapshot.Outcomes, func(o cases.OutcomeRecord) bool {
+				return o.AttemptID == "backdated-after-refresh" && o.At == store.FormatTimestamp(next) &&
+					o.URL == entry.Facts.PRURL
+			}) {
+			t.Fatalf("next refresh outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
 	})
 	t.Run("Should retain a recorded pull request after its session disappears", func(t *testing.T) {
 		t.Parallel()

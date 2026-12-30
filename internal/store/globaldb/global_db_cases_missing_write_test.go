@@ -224,6 +224,87 @@ func TestCaseMissingWrites(t *testing.T) {
 		}
 	})
 
+	for _, blocked := range []string{"branch", "origin"} {
+		t.Run("Should recover the completed observation while a write fails for the "+blocked, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, workspace, parent, at := subagentFixture(t)
+			id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+			const repo = "github.com/example/project"
+			link := func(session string, origin bool) {
+				t.Helper()
+				number := 0
+				if origin {
+					number = 42
+				}
+				if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+					WorkspaceID: workspace, SessionID: session, Repository: repo,
+					Branch: "delivery", PRNumber: number, Provenance: "user",
+				}, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, session := range []string{"complete", "delayed"} {
+				registerSubagentSession(t, db, workspace, session, "", "", at)
+				if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+					ID: session, CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+					WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			failedOrigin := blocked == "origin"
+			link(parent, failedOrigin)
+			link("complete", !failedOrigin)
+			exec(t, db, `CREATE TRIGGER reject_first BEFORE INSERT ON case_facts
+				WHEN NEW.outcome_kind='pull_request' AND NEW.label='Blocked'
+				BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+			save := func(origin bool, title string, seen time.Time) string {
+				t.Helper()
+				url := "https://github.com/upstream/project/pull/42"
+				if origin {
+					url = "https://github.com/example/project/pull/42"
+				}
+				if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+					Key: worktree.PullRequestKey{
+						WorkspaceID: workspace,
+						RepoKey:     repo,
+						Branch:      "delivery",
+						OriginOnly:  origin,
+					},
+					LookupState: "ok",
+					Facts: &worktree.ForgeStatus{
+						PRNumber: new(42), PRURL: url, Title: title, PRState: new("open"), FetchedAt: &seen,
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return url
+			}
+			save(failedOrigin, "Blocked", at.Add(time.Hour))
+			save(failedOrigin, "Must wait", at.Add(2*time.Hour))
+			url := save(!failedOrigin, "Complete", at.Add(3*time.Hour))
+			link("delayed", !failedOrigin)
+			maintainCaseLedger(t, db)
+			snapshot, err := db.Cases().Load(ctx, id)
+			if err != nil || len(snapshot.Outcomes) != 2 || len(snapshot.Gaps) != 1 ||
+				count(t, db, id, globalDBOutcomeKey) != 1 {
+				t.Fatalf("outcomes = %+v, gaps = %+v, error = %v", snapshot.Outcomes, snapshot.Gaps, err)
+			}
+			var attempts []string
+			for _, outcome := range snapshot.Outcomes {
+				if outcome.Label != "Complete" || outcome.URL != url {
+					t.Fatalf("unexpected observation %+v", outcome)
+				}
+				attempts = append(attempts, outcome.AttemptID)
+			}
+			slices.Sort(attempts)
+			if !slices.Equal(attempts, []string{"complete", "delayed"}) {
+				t.Fatalf("completed attempts = %v", attempts)
+			}
+		})
+	}
+
 	t.Run("Should repair an older attempt when only its sibling has a legacy fact", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

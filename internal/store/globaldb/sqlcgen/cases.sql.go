@@ -69,6 +69,22 @@ func (q *Queries) CaseFactCount(ctx context.Context, id string) (int64, error) {
 	return count, err
 }
 
+const caseHasPullRequestHistory = `-- name: CaseHasPullRequestHistory :one
+SELECT EXISTS (SELECT 1 FROM case_pull_request_links WHERE case_id = ? AND url = ?)
+`
+
+type CaseHasPullRequestHistoryParams struct {
+	CaseID string `json:"case_id"`
+	Url    string `json:"url"`
+}
+
+func (q *Queries) CaseHasPullRequestHistory(ctx context.Context, arg CaseHasPullRequestHistoryParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, caseHasPullRequestHistory, arg.CaseID, arg.Url)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const casePullRequestHasLaterFact = `-- name: CasePullRequestHasLaterFact :one
 SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_pull_request
  WHERE case_id = ? AND url = ? AND at > ? AND kind = 'outcome' AND outcome_kind = 'pull_request')
@@ -392,7 +408,7 @@ func (q *Queries) GetCaseOwner(ctx context.Context, id string) (GetCaseOwnerRow,
 }
 
 const getCasePullRequest = `-- name: GetCasePullRequest :one
-SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?
+SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation, branch_case_cutoff, origin_case_cutoff FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?
 `
 
 type GetCasePullRequestParams struct {
@@ -432,25 +448,38 @@ func (q *Queries) GetCasePullRequest(ctx context.Context, arg GetCasePullRequest
 		&i.FailureCount,
 		&i.RetryAfter,
 		&i.OriginObservation,
+		&i.BranchCaseCutoff,
+		&i.OriginCaseCutoff,
 	)
 	return i, err
 }
 
 const getCasePullRequestForReplay = `-- name: GetCasePullRequestForReplay :one
-SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation FROM forge_pull_requests f WHERE f.workspace_id = ? AND f.repo_key = ? AND f.branch = ?
+SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation, f.branch_case_cutoff, f.origin_case_cutoff FROM forge_pull_requests f
+WHERE f.workspace_id = ?1 AND f.repo_key = ?2 AND f.branch = ?3
  AND NOT EXISTS (SELECT 1 FROM case_pull_request_pending p
-  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch)
+  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch
+   AND p.origin_only = ?4)
+ AND (?4 = 0 OR f.origin_observation IS NOT NULL OR NOT EXISTS (
+  SELECT 1 FROM case_pull_request_pending p
+  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch AND p.origin_only = 0))
 `
 
 type GetCasePullRequestForReplayParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	RepoKey     string `json:"repo_key"`
 	Branch      string `json:"branch"`
+	OriginOnly  int64  `json:"origin_only"`
 }
 
-// A concurrent save must project its earlier pending observations first.
+// A numbered link with no origin slot still reads its evidence from the branch.
 func (q *Queries) GetCasePullRequestForReplay(ctx context.Context, arg GetCasePullRequestForReplayParams) (ForgePullRequest, error) {
-	row := q.db.QueryRowContext(ctx, getCasePullRequestForReplay, arg.WorkspaceID, arg.RepoKey, arg.Branch)
+	row := q.db.QueryRowContext(ctx, getCasePullRequestForReplay,
+		arg.WorkspaceID,
+		arg.RepoKey,
+		arg.Branch,
+		arg.OriginOnly,
+	)
 	var i ForgePullRequest
 	err := row.Scan(
 		&i.WorkspaceID,
@@ -480,6 +509,8 @@ func (q *Queries) GetCasePullRequestForReplay(ctx context.Context, arg GetCasePu
 		&i.FailureCount,
 		&i.RetryAfter,
 		&i.OriginObservation,
+		&i.BranchCaseCutoff,
+		&i.OriginCaseCutoff,
 	)
 	return i, err
 }
