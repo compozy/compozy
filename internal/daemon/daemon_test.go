@@ -37,6 +37,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
@@ -1240,6 +1241,35 @@ func setAttachmentCreatedAt(
 		return fmt.Errorf("write attachment metadata: %w", err)
 	}
 	return nil
+}
+
+func TestRemoteOperatorHandler(t *testing.T) {
+	t.Run("Should refuse requests until the operator router takes over", func(t *testing.T) {
+		t.Parallel()
+		var handler remoteOperatorHandler
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/sessions/one", nil)
+		before := httptest.NewRecorder()
+		handler.ServeHTTP(before, request)
+		var refusal contract.ErrorPayload
+		if err := json.Unmarshal(before.Body.Bytes(), &refusal); err != nil {
+			t.Fatalf("decode refusal: %v, body=%s", err, before.Body)
+		}
+		if before.Code != http.StatusServiceUnavailable || refusal.Code != admission.StartingCode ||
+			!refusal.Retryable || before.Header().Get("Retry-After") != "2" {
+			t.Fatalf("startup response = %d %v %s", before.Code, before.Header(), before.Body)
+		}
+
+		handler.swap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Operator-Path", r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		after := httptest.NewRecorder()
+		handler.ServeHTTP(after, request)
+		if after.Code != http.StatusNoContent || after.Header().Get("X-Operator-Path") != request.URL.Path ||
+			after.Header().Get("Retry-After") != "" || after.Body.Len() != 0 {
+			t.Fatalf("operator response = %d %v %s", after.Code, after.Header(), after.Body)
+		}
+	})
 }
 
 func TestBootServersKeepsTheSocketWhenHTTPIsDisabled(t *testing.T) {

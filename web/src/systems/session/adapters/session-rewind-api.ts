@@ -4,11 +4,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { computerApiPath, daemonFetch } from "@/lib/api-client";
 
 import type { SessionPayload } from "../types";
-import {
-  SessionApiError,
-  SessionNotFoundError,
-  throwSessionRequestError,
-} from "./session-api-errors";
+import { SessionApiError, isSessionNotFound, throwSessionRequestError } from "./session-api-errors";
 import {
   isRecoverResponse,
   isSessionRewindResult,
@@ -192,12 +188,7 @@ export const AUTHORITATIVE_REWIND_REFUSAL_CODES: ReadonlySet<string> = new Set([
 const AUTHORITATIVE_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 404, 409, 422]);
 
 export function isSessionNotFoundRewindError(error: unknown): boolean {
-  if (error instanceof SessionNotFoundError) return true;
-  return (
-    error instanceof SessionApiError &&
-    error.status === 404 &&
-    (error.code === null || error.code === "session_not_found")
-  );
+  return error instanceof SessionApiError && isSessionNotFound(error.status, error.code);
 }
 
 /**

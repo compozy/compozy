@@ -1,7 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { expectFetchRequest, fetchRequest, mockEmptyResponse } from "@/test/fetch-test-utils";
+import {
+  expectFetchRequest,
+  fetchRequest,
+  mockEmptyResponse,
+  mockJsonResponse,
+} from "@/test/fetch-test-utils";
 
 import { answerSessionAsk } from "../../lib/session-ask-answer";
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -101,7 +106,7 @@ describe("approveSession", () => {
   });
 
   it("throws 404 for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(
       approveSession(WORKSPACE_ID, "unknown", {

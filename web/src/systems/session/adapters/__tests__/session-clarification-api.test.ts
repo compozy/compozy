@@ -58,7 +58,7 @@ describe("fetchSessionClarifications", () => {
   });
 
   it("throws a not-found error for an unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(fetchSessionClarifications(WORKSPACE_ID, "unknown")).rejects.toThrow(
       "Session not found: unknown"
@@ -179,7 +179,7 @@ describe("answerSessionClarification", () => {
   });
 
   it("throws a not-found error on a 404", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(
       answerSessionClarification(WORKSPACE_ID, SESSION_ID, "req-1", { choice_index: 0 })

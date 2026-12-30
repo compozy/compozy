@@ -1,3 +1,4 @@
+import { isSessionUnavailable } from "../session-api-errors";
 import { toReadonlyThreadMessages } from "../../lib/session-thread-repository";
 import { toTimelineParts } from "../../lib/timeline-message-parts";
 import { fetchSessionTranscriptOutline, searchSessionTranscript } from "../session-navigation-api";
@@ -1141,8 +1142,32 @@ describe("fetchSession", () => {
     });
   });
 
+  it.each([
+    { status: 503, code: "daemon_starting", missing: false },
+    { status: 404, code: null, missing: false },
+    { status: 404, code: "route_not_found", missing: false },
+    { status: 404, code: "session_not_found", missing: true },
+  ])(
+    "Should classify a remote session read with HTTP $status and code $code",
+    async ({ status, code, missing }) => {
+      if (code) mockJsonResponse({ code }, { status });
+      else
+        vi.mocked(globalThis.fetch).mockResolvedValue(
+          new Response("404 page not found\n", { status })
+        );
+
+      const error: unknown = await fetchSession(WORKSPACE_ID, "one", undefined, "cmp_remote").catch(
+        error => error
+      );
+      expect(error).toBeInstanceOf(SessionApiError);
+      expect(error).toMatchObject({ status, code });
+      expect(error instanceof SessionNotFoundError).toBe(missing);
+      expect(isSessionUnavailable(error)).toBe(missing);
+    }
+  );
+
   it("throws 404 error for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(fetchSession(WORKSPACE_ID, "unknown")).rejects.toThrow(
       "Session not found: unknown"
@@ -1256,7 +1281,7 @@ describe("stopSession", () => {
   });
 
   it("throws 404 error for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(stopSession(WORKSPACE_ID, "unknown", "studio")).rejects.toThrow(
       "Session not found: unknown"
@@ -1352,7 +1377,7 @@ describe("deleteSession", () => {
   });
 
   it("throws 404 error for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(deleteSession(WORKSPACE_ID, "unknown", "work")).rejects.toThrow(
       "Session not found: unknown"
@@ -1553,7 +1578,7 @@ describe("compactSession", () => {
   );
 
   it("reports an unknown session as not found", async () => {
-    mockJsonResponse({ error: "session not found" }, { status: 404 });
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(compactSession(WORKSPACE_ID, "unknown")).rejects.toBeInstanceOf(
       SessionNotFoundError
@@ -1584,11 +1609,20 @@ describe("cancelSessionPrompt", () => {
   });
 
   it("throws 404 error for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(cancelSessionPrompt(WORKSPACE_ID, "unknown")).rejects.toThrow(
       "Session not found: unknown"
     );
+  });
+
+  it("Should keep plain 404 responses distinct from missing sessions on direct requests", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      async () => new Response("404 page not found", { status: 404 })
+    );
+    for (const request of [cancelSessionPrompt, clearSessionConversation]) {
+      await expect(request(WORKSPACE_ID, "one")).rejects.toMatchObject({ status: 404, code: null });
+    }
   });
 
   it("passes abort signal to fetch", async () => {
@@ -1934,6 +1968,9 @@ describe("rewindSession", () => {
         })
       )
     ).toBe(false);
+    expect(isAuthoritativeRewindRefusal(new SessionApiError("404 page not found", 404))).toBe(
+      false
+    );
     // 404 session_not_found is terminal on fresh submit, but stays conservative on retry of an
     // already-locked ambiguous attempt because 404 alone does not prove earlier non-commit.
     expect(isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"))).toBe(true);
@@ -2196,7 +2233,7 @@ describe("session input queue operations", () => {
       await expect(result).rejects.toMatchObject({ status: 404 });
       await expect(result).rejects.not.toBeInstanceOf(SessionNotFoundError);
     }
-    mockJsonResponse({ error: "session not found" }, { status: 404 });
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
     await expect(fetchSessionInputs(WORKSPACE_ID, "sess-001")).rejects.toBeInstanceOf(
       SessionNotFoundError
     );
@@ -2298,14 +2335,11 @@ describe("repairSession", () => {
   });
 
   it("throws 404 error for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
-    await expect(repairSession(WORKSPACE_ID, "unknown")).rejects.toBeInstanceOf(
-      SessionNotFoundError
-    );
-    await expect(repairSession(WORKSPACE_ID, "unknown")).rejects.toThrow(
-      "Session not found: unknown"
-    );
+    const failed = repairSession(WORKSPACE_ID, "unknown");
+    await expect(failed).rejects.toBeInstanceOf(SessionNotFoundError);
+    await expect(failed).rejects.toThrow("Session not found: unknown");
   });
 
   it("throws typed adapter error for non-404 failures", async () => {
@@ -2422,7 +2456,7 @@ describe("fetchSessionEvents", () => {
   });
 
   it("throws 404 for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(fetchSessionEvents(WORKSPACE_ID, "unknown")).rejects.toThrow(
       "Session not found: unknown"
@@ -2672,7 +2706,7 @@ describe("fetchSessionTranscript", () => {
   });
 
   it("throws 404 for unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(fetchSessionTranscript(WORKSPACE_ID, "unknown")).rejects.toThrow(
       "Session not found: unknown"
@@ -2732,7 +2766,7 @@ describe("profile-bound session monitors", () => {
   });
 
   it("reports a missing session on the list and a settled monitor on cancel", async () => {
-    mockJsonResponse({ error: "session not found" }, { status: 404 });
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
     await expect(fetchSessionMonitors(WORKSPACE_ID, "sess-001")).rejects.toBeInstanceOf(
       SessionNotFoundError
     );

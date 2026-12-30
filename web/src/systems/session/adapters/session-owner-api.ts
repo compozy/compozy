@@ -35,7 +35,7 @@ async function fetchSessionByIDWithQuery(
  * Workspace-agnostic ownership projection (`{session_id, workspace_id, workspace_name}`).
  * It is the only session read the deep-link flows may issue before the operator confirms a
  * workspace switch — no agent, provider, transcript, or activity fields exist on this surface.
- * A 404 surfaces as `SessionNotFoundError`, which keeps the not-found route outcome unchanged.
+ * Only a 404 with `session_not_found` produces a `SessionNotFoundError`.
  */
 export async function fetchSessionOwner(
   sessionId: string,

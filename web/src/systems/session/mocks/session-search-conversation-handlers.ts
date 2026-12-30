@@ -2,6 +2,7 @@ import type { TextUIPart } from "ai";
 import { HttpResponse } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "./session-not-found";
 
 import type { PartMetadata } from "../lib/message-part-metadata";
 import { searchWords } from "../lib/session-search-text";
@@ -147,7 +148,7 @@ export function searchedConversationHandlers(entry: SearchableSession) {
     compozyApiMock.get(SESSION_ROUTE, ({ params }) => {
       const session = sessions.get(String(params.session_id));
       return session === undefined
-        ? HttpResponse.json({ error: "session not found" }, { status: 404 })
+        ? sessionNotFoundResponse(String(params.session_id))
         : HttpResponse.json({ session });
     }),
     compozyApiMock.get(GOAL_ROUTE, () => HttpResponse.json({ goal: null })),

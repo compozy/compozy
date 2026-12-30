@@ -28,6 +28,7 @@ import type {
 import {
   SessionApiError,
   SessionGoalCommandError,
+  isSessionNotFound,
   SessionNotFoundError,
   throwSessionRequestError,
 } from "./session-api-errors";
@@ -197,6 +198,12 @@ export async function fetchSession(
   ).session;
 }
 
+async function checkMissingSession(response: Response, id: string): Promise<void> {
+  if (response.status !== 404) return;
+  const error: unknown = await response.json().catch(() => null);
+  if (isSessionNotFound(response.status, apiErrorCode(error))) throw new SessionNotFoundError(id);
+}
+
 export async function cancelSessionPrompt(
   workspaceId: string,
   id: string,
@@ -218,9 +225,7 @@ export async function cancelSessionPrompt(
   );
   const response = await daemonFetch(request);
   if (!response.ok) {
-    if (response.status === 404) {
-      throw new SessionNotFoundError(id);
-    }
+    await checkMissingSession(response, id);
     throw new SessionApiError(
       m.session_api_failed_to_cancel_prompt_for_session_id_status(
         { id, status: response.status },
@@ -419,7 +424,7 @@ export async function clearSessionConversation(
     new Request(new URL(path, origin), { method: "POST", signal })
   );
   if (!response.ok) {
-    if (response.status === 404) throw new SessionNotFoundError(id);
+    await checkMissingSession(response, id);
     const message =
       response.status === 409
         ? m.session_api_cannot_clear_session_id_while_a_prompt_is({ id }, { locale: getLocale() })

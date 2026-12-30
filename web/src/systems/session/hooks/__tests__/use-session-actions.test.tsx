@@ -1595,7 +1595,8 @@ describe("session actions", () => {
     it("counts a selected child as done when its parent's tree already took it", async () => {
       const grandchild = { ...createdSession, id: "sess-grandchild" };
       vi.mocked(deleteSessionTree).mockImplementation(async (_workspace, id) => {
-        if (id === child.id) throw new SessionApiError("gone", 404);
+        if (id === child.id)
+          throw new SessionApiError("gone", 404, child.id, { code: "session_not_found" });
       });
       vi.mocked(listSessionDescendants).mockImplementation(async (_workspace, id) =>
         id === createdSession.id ? [child, grandchild] : []

@@ -151,6 +151,10 @@ function requestPathname(request: unknown): string {
   return new URL(request instanceof Request ? request.url : String(request)).pathname;
 }
 
+function missingSessionResponse(): Response {
+  return Response.json({ error: "Session not found", code: "session_not_found" }, { status: 404 });
+}
+
 function fetchedPathnames(): string[] {
   return vi.mocked(globalThis.fetch).mock.calls.map(call => requestPathname(call[0]));
 }
@@ -185,7 +189,7 @@ function stubUserSessionBackend(session: OwnedSession): void {
         })
       );
     }
-    return Promise.resolve(new Response(null, { status: 404 }));
+    return Promise.resolve(missingSessionResponse());
   });
 }
 
@@ -208,7 +212,7 @@ function stubForeignSessionBackend(): void {
     ) {
       return Promise.resolve(Response.json({ session: foreignSession }));
     }
-    return Promise.resolve(new Response(null, { status: 404 }));
+    return Promise.resolve(missingSessionResponse());
   });
 }
 
@@ -237,7 +241,7 @@ function stubSiblingProfileSessionBackend(): void {
     ) {
       return Promise.resolve(Response.json({ session: siblingProfileSession }));
     }
-    return Promise.resolve(new Response(null, { status: 404 }));
+    return Promise.resolve(missingSessionResponse());
   });
 }
 
@@ -457,7 +461,10 @@ describe("cross-workspace session deep-link router integration", () => {
   beforeEach(() => {
     localStorage.clear();
     setActiveWorkspaceId(BENCH_WORKSPACE_ID);
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => missingSessionResponse())
+    );
   });
 
   afterEach(() => {
