@@ -2094,6 +2094,14 @@ After a clean restart, the daemon can list MCP tools from a private cache in `$C
 The first call checks the current list before policy evaluation and approval.
 A change to the account, scopes, server definition, or configured secrets invalidates the saved list.
 
+Tool descriptions keep labels such as `element_token: AX action path`.
+The daemon still masks bearer tokens and assignments to other credential fields, including `page_token`.
+If a tool name or schema key matches a provider credential, the daemon can omit that tool. This includes some mixed-case names.
+The daemon masks registered secrets and recognizable provider tokens in metadata. It refuses to save lists that contain these credentials.
+The daemon applies these MCP checks even when `redact.enabled` is `false`.
+The `mcp_catalog.cache_ignored` warning identifies the server and the rule. It omits the matched text.
+The daemon suppresses repeat warnings while the list and the reason stay the same.
+
 The daemon reads the experimental threshold at startup. The Claude ACP bridge lists each external
 MCP server at or below the threshold in full. For larger servers, the description of
 `compozy__tool_search` shows a directory of up to 16 servers with their tool counts. Search, list,

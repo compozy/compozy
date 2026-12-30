@@ -62,6 +62,10 @@ func exactRedactStringWithSecrets(value string, secrets []string) string {
 }
 
 func exactRedactStringCanonical(value string) string {
+	return redactCanonical(value, replaceAssignments)
+}
+
+func redactCanonical(value string, assignments func(string) string) string {
 	if value == "" {
 		return ""
 	}
@@ -86,11 +90,13 @@ func exactRedactStringCanonical(value string) string {
 			redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
 		}
 	}
-	redacted = redactCanonicalStructuredTokens(redacted, mask, hasColonOrEqual)
+	redacted = redactCanonicalStructuredTokens(redacted, mask, hasColonOrEqual, assignments)
 	return redacted
 }
 
-func redactCanonicalStructuredTokens(redacted string, mask uint8, hasColonOrEqual bool) string {
+func redactCanonicalStructuredTokens(
+	redacted string, mask uint8, hasColonOrEqual bool, assignments func(string) string,
+) string {
 	if (mask&(exactTriggerColon|exactTriggerSlash|exactTriggerAt)) ==
 		(exactTriggerColon|exactTriggerSlash|exactTriggerAt) &&
 		strings.Contains(redacted, "://") {
@@ -100,7 +106,7 @@ func redactCanonicalStructuredTokens(redacted string, mask uint8, hasColonOrEqua
 		if (mask & exactTriggerQuote) != 0 {
 			redacted = replaceQuotedAssignments(redacted)
 		}
-		redacted = replaceAssignments(redacted)
+		redacted = assignments(redacted)
 	}
 	if (mask&(exactTriggerDash|exactTriggerSpace)) == (exactTriggerDash|exactTriggerSpace) &&
 		strings.Contains(redacted, "--") &&
