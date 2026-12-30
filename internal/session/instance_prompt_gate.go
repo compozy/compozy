@@ -72,8 +72,42 @@ func (m *Manager) ReleaseInstanceChildInputs(ctx context.Context, id string) err
 	return err
 }
 
+// The message can be canceled or replaced after the reconciler selected the session.
+func (m *Manager) hasQueuedChildMessage(ctx context.Context, id string) (bool, error) {
+	if m.inputQueue == nil {
+		return false, nil
+	}
+	entries, err := m.inputQueue.List(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for i := range entries {
+		entry := &entries[i]
+		if entry.Status != store.SessionInputQueueStatusQueued || entry.Held || !entry.Dispatchable ||
+			entry.OwnerKind != "" {
+			continue
+		}
+		if entry.OriginClass == store.SessionInputOriginClassAgent {
+			return true, nil
+		}
+		if entry.OriginClass == store.SessionInputOriginClassSynthetic {
+			origin, err := decodePromptOrigin(entry.Origin)
+			if err != nil {
+				return false, err
+			}
+			if origin.IsExtension() {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (m *Manager) resumeQueuedInstanceChild(ctx context.Context, meta *store.SessionMeta) error {
 	if err := m.checkPromptAdmissionSuperseded(ctx, meta.ID); err != nil {
+		return err
+	}
+	if queued, err := m.hasQueuedChildMessage(ctx, meta.ID); err != nil || !queued {
 		return err
 	}
 	if err := m.requireSettledRestartTurn(ctx, meta); err != nil {

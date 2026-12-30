@@ -4024,6 +4024,65 @@ func TestGlobalDBSyntheticSessionInputAdmitted(t *testing.T) {
 
 // UT-001, UT-025: paused queue selection retains autonomous input and permits human input.
 func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
+	// A pre-existing queue can restart a stopped child only for a peer or extension message after shutdown.
+	t.Run("Should select only recoverable stopped child messages", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "recovery", "recovery-main")
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const agent = `{"kind":"session","session_id":"peer","hop":1}`
+		const extension = `{"kind":"extension","provenance":"extension:swarm"}`
+		now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+		for _, tc := range []struct {
+			id, reason, origin string
+		}{
+			{"agent", "shutdown", agent},
+			{"extension", "shutdown", extension},
+			{"canceled", "user_canceled", agent},
+			{"failure", "failure", agent},
+			{"failed-extension", "error", extension},
+			{"human", "shutdown", ""},
+			{"unrelated", "shutdown", `{"kind":"component"}`},
+			{"unknown", "", agent},
+		} {
+			if err := db.RegisterSession(ctx, &store.SessionInfo{
+				ID: tc.id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, AgentName: "coder",
+				State: "active", RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now,
+				Lineage: &store.SessionLineage{ParentSessionID: main, RootSessionID: main,
+					SpawnDepth: 1, Kind: store.LineageKindProvenance},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx,
+				"UPDATE sessions SET state='stopped', stop_reason=NULLIF(?, '') WHERE id=?", tc.reason, tc.id); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "held-" + tc.id, SessionID: tc.id, Text: "retained message",
+				Origin: []byte(tc.origin), QueueCap: 3, Now: now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := db.Instances().QueuedSessions(ctx, instance.ID, "")
+		if err != nil || !slices.Equal(got, []string{"agent", "extension"}) {
+			t.Fatalf("shutdown recovery = %v, %v", got, err)
+		}
+		if _, err := db.Instances().Pause(ctx, instance.ID, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := db.Instances().QueuedSessions(ctx, instance.ID, ""); err != nil || len(got) != 0 {
+			t.Fatalf("paused recovery = %v, %v", got, err)
+		}
+	})
+
 	// Invariant: an explicit manual pause replaces a definition pause and fences dispatched child input.
 	for _, reason := range []string{"definition_missing", "definition_not_always_on", "manual", "fatigue", "unattended", "unknown"} {
 		t.Run("Should apply manual pause after "+reason, func(t *testing.T) {

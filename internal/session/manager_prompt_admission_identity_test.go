@@ -1044,10 +1044,18 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 		cause     StopCause
 		reason    store.StopReason
 		extension bool
+		exhausted bool
 	}{
 		{name: "Should report an operator wait for a canceled child", cause: CauseUserRequested, reason: store.StopUserCanceled},
 		{name: "Should report an operator wait for a failed child", cause: CauseFailed, reason: store.StopError},
-		{name: "Should hold an extension notice for a failed child", cause: CauseFailed, reason: store.StopError, extension: true},
+		{
+			name:  "Should hold an extension notice for a failed child",
+			cause: CauseFailed, reason: store.StopError, extension: true,
+		},
+		{
+			name:  "Should check the main budget before restarting a provenance child",
+			cause: CauseShutdown, reason: store.StopShutdown, exhausted: true,
+		},
 		{name: "Should retain a shutdown message without restart authority", cause: CauseShutdown, reason: store.StopShutdown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1058,9 +1066,25 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 			if err := h.manager.StopWithCause(ctx, child.ID, tc.cause, "child stopped"); err != nil {
 				t.Fatal(err)
 			}
+			db := h.manager.inputQueueStore.(*globaldb.GlobalDB)
+			instanceID, err := db.SessionInstanceID(ctx, parent.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.exhausted {
+				if err := db.Instances().SetDailyBudgetLimits(ctx, instanceID,
+					agentinstance.DailyBudgetLimits{Tokens: new(int64(0))}); err != nil {
+					t.Fatal(err)
+				}
+				h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
+					return &InstanceCeiling{ActiveMainID: parent.ID}, nil
+				})
+			}
 			opts := SendPromptOpts{
 				Message: "retained child input", MessageID: "child-message", IdempotencyKey: "child-key",
-				Origin: &acp.PromptOriginMeta{Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1},
+				Origin: &acp.PromptOriginMeta{
+					Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1,
+				},
 			}
 			if tc.extension {
 				opts.Origin = acp.ExtensionPromptOrigin("swarm")
@@ -1083,12 +1107,19 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.exhausted {
+				current, err := db.Instances().Get(ctx, instanceID)
+				if err != nil || current.PauseReason != "daily_budget" {
+					t.Fatalf("main budget pause = %+v, %v", current, err)
+				}
+			}
 			info, err := h.manager.Status(ctx, child.ID)
 			if err != nil || info.State != StateStopped || info.StopReason != tc.reason {
 				t.Fatalf("child after reconciliation = %+v, %v", info, err)
 			}
 			entries, err := h.manager.ListPendingInputs(ctx, child.ID)
-			if err != nil || len(entries) != 1 || entries[0].ID != entryID || entries[0].Status != store.SessionInputQueueStatusQueued {
+			if err != nil || len(entries) != 1 || entries[0].ID != entryID ||
+				entries[0].Status != store.SessionInputQueueStatusQueued {
 				t.Fatalf("retained child input = %+v, %v", entries, err)
 			}
 		})
