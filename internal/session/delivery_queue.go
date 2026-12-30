@@ -117,3 +117,75 @@ func ownsDeliveryCorrection(row store.DeliveryCheck, req *promptRequest) bool {
 	return row.State == receiptQueued && row.CorrectionSessionID == req.target &&
 		row.CorrectionMessageID == req.messageID && req.messageID == row.CorrectionID()
 }
+
+func (c *deliveryChecks) recoverChecking(ctx context.Context, main store.DeliveryMain,
+	id PromptRunIdentity, row store.DeliveryCheck,
+) error {
+	if main.ActChild {
+		ended, err := c.prepareDeliveryChild(ctx, main, false)
+		if err != nil {
+			return err
+		}
+		if ended {
+			return c.blockEndedChild(ctx, main, id, row, nil)
+		}
+	}
+	c.launch(id, false, true)
+	return nil
+}
+
+// Reopen only the original Act child under its captured permissions. A correction
+// must never fall back to the less restricted main session.
+func (c *deliveryChecks) prepareDeliveryChild(ctx context.Context, main store.DeliveryMain, resume bool) (bool, error) {
+	m := c.manager
+	if main.ChildArchived {
+		return true, nil
+	}
+	if _, live := m.Get(main.SessionID); live {
+		return false, nil
+	}
+	info, err := m.Status(ctx, main.SessionID)
+	if err == nil && info.State == StateStopped {
+		if info.StopReason != store.StopShutdown || info.ReplacedBySessionID != "" {
+			return true, nil
+		}
+		if !resume {
+			return false, nil
+		}
+		if filter := m.actRestartFilter.Load(); filter != nil {
+			ctx = filter.WithContext(ctx)
+		}
+		if RestartResumeBlocked(ctx, info.ID) || m.restartAncestorBlocked(ctx, info.Lineage) {
+			return false, ErrActDeferred
+		}
+		err = m.ResumeIdleSessionAfterRestart(ctx, info.ID)
+	}
+	_, ineligible := errors.AsType[*MonitorOwnerIneligibleError](err)
+	_, replaced := errors.AsType[*store.SessionReplacedError](err)
+	if ineligible || replaced || errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrSessionNotFound) ||
+		errors.Is(err, store.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotAttachable) ||
+		errors.Is(err, ErrSessionArchived) || errors.Is(err, ErrRestartContinuationSkipped) {
+		return true, nil
+	}
+	return false, err
+}
+
+func (c *deliveryChecks) blockEndedChild(ctx context.Context, main store.DeliveryMain, id PromptRunIdentity,
+	row store.DeliveryCheck, entry *store.SessionInputQueueEntry,
+) error {
+	if entry != nil && entry.Status == store.SessionInputQueueStatusQueued {
+		if c.manager.inputQueue == nil {
+			return ErrActDeferred
+		}
+		if _, err := c.manager.inputQueue.Cancel(ctx, entry.SessionID, entry.ID); err != nil {
+			return err
+		}
+	}
+	next := row
+	next.State, next.UpdatedAt = deliveryBlocked, c.manager.now().UnixMilli()
+	saved, err := c.repo.TransitionDelivery(ctx, store.DeliveryTransition{Before: row, After: next})
+	if err != nil || !saved {
+		return err
+	}
+	return c.publishVerdict(ctx, main, id, next)
+}

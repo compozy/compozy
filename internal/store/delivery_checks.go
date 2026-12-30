@@ -15,6 +15,7 @@ func (c DeliveryCheck) CorrectionID() string { return "check:" + c.OriginSession
 type DeliveryMain struct {
 	InstanceID, SessionID, ProfileID, WorkspaceID string
 	Active                                        bool
+	ActChild, ChildArchived                       bool
 }
 
 type DeliveryTransition struct {
