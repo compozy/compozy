@@ -1551,13 +1551,17 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     let longRowIndex = 25; // past initial scrollTop=0 overscan window so remount hits the unmounted path
     let totalItems = 60; // enough following rows so naive offset restore overshoots past overscan
     let hostWidth = 1200;
+    let listWidthOverride: number | null = null;
+    let longHeightOverride: number | null = null;
+    let perfNowOffset = 0;
 
     const STICKY_MOMENT_H = 36;
     const CLAMPED_H = 176;
     const uncappedViewports = new WeakSet<HTMLElement>();
     let viewportScrollHeightCap: number | null = null;
+    const listWidth = () => listWidthOverride ?? (hostWidth < 960 ? 390 : 540);
     const shortHeight = () => (hostWidth < 960 ? 140 : 120);
-    const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
+    const longHeight = () => longHeightOverride ?? (hostWidth < 960 ? 2600 : 1600);
     const isLongRowClamped = () => {
       const body = document.querySelector<HTMLElement>(
         `[data-index="${longRowIndex}"] [data-testid="agent-message-body"]`
@@ -1600,7 +1604,13 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         baseScrollTopDesc?.set?.call(this, value);
       },
     });
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
+    const origPerfNow = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => origPerfNow() + perfNowOffset);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? listWidth() : hostWidth;
+    });
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
       this: HTMLElement
     ) {
@@ -1661,12 +1671,13 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       this: HTMLElement
     ) {
       if (this.getAttribute("data-testid") === "agent-message-list") {
+        const w = listWidth();
         return {
           top: 0,
           bottom: VIEWPORT_H,
           left: 0,
-          right: 540,
-          width: 540,
+          right: w,
+          width: w,
           height: VIEWPORT_H,
           x: 0,
           y: 0,
@@ -1679,14 +1690,15 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         const index = Number(rowEl.dataset.index);
         if (Number.isFinite(index)) {
           const h = rowHeight(index);
+          const w = listWidth();
           const rawTop = rowLayoutTop(rowEl) - vp.scrollTop;
           const top = index === 0 ? Math.max(0, rawTop) : rawTop;
           return {
             top,
             bottom: top + h,
             left: 0,
-            right: 540,
-            width: 540,
+            right: w,
+            width: w,
             height: h,
             x: 0,
             y: top,
@@ -1818,11 +1830,27 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(longBubble!.getBoundingClientRect().top).toBe(-1280);
       });
 
+      // Review #188: before the host crosses 960 px and unmounts the inline body, the viewport
+      // narrows, the expanded bubble grows taller, and virtualizer/browser adjustments shift
+      // scrollTop without a reader gesture. Neither layout effects nor gesture-less scrolls at a
+      // different width may overwrite the saved 0.80 height fraction.
+      perfNowOffset += 1_000;
+      listWidthOverride = 272;
+      longHeightOverride = 4000;
+      inlineList1.scrollTop += 140;
+      fireEvent.scroll(inlineList1);
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      expect(screen.getByTestId("agent-message-list")).toBe(inlineList1);
+
       // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): simulate real browser
       // clamping while scrollHeight is still pre-measurement (4200 px -> maxScrollTop 3560 < 5476)
       // for several frames after mount. The bubble must stay expanded, keep restore pending without
       // consuming passes or committing the clamped position, and land at 0.80 (-2080 px) once
       // scrollHeight grows (#179/#180).
+      listWidthOverride = null;
+      longHeightOverride = null;
       uncappedViewports.add(inlineList1);
       viewportScrollHeightCap = 4200;
       hostWidth = 600;
@@ -1871,9 +1899,24 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(Math.abs(restored!.getBoundingClientRect().top - -2080)).toBeLessThanOrEqual(2);
       });
 
+      // Review #188 (reverse direction): before the overlay unmounts on widening, its viewport
+      // widens, the expanded bubble shrinks, and scrollTop shifts without a reader gesture. The
+      // saved 0.80 height fraction must survive untouched.
+      perfNowOffset += 1_000;
+      listWidthOverride = 1335;
+      longHeightOverride = 1100;
+      overlayList.scrollTop = Math.max(0, overlayList.scrollTop - 90);
+      fireEvent.scroll(overlayList);
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      expect(screen.getByTestId("agent-message-list")).toBe(overlayList);
+
       // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): also cap scrollHeight
       // below rowStart(25) for 3 frames so initial mount-to-start is clamped too; stays open and
       // lands at 0.80 (-1280 px) once scrollHeight grows.
+      listWidthOverride = null;
+      longHeightOverride = null;
       uncappedViewports.add(overlayList);
       viewportScrollHeightCap = 2400;
       hostWidth = 1200;

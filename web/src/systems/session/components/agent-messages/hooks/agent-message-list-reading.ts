@@ -1,6 +1,5 @@
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
-  captureFirstVisibleAnchor,
   findBubbleByKey,
   findRangeLayoutChanged,
   findRangeScrollTop,
@@ -182,9 +181,7 @@ export function scrollViewportToEnd(
 export function cancelViewportRestore(ref: { current: PendingViewportRestore | null }): void {
   const active = ref.current;
   if (!active) return;
-  if (active.frameId !== null) {
-    cancelAnimationFrame(active.frameId);
-  }
+  if (active.frameId !== null) cancelAnimationFrame(active.frameId);
   ref.current = null;
 }
 
@@ -430,6 +427,7 @@ export function startFindRangeAlignment(options: {
   itemKey: string;
   needles: readonly string[];
   local: LocalReadingState;
+  captureAnchor: (viewport: HTMLElement, content: HTMLElement) => void;
   readingPositionRef?: { current: AgentMessageListReadingPosition | null };
   lastReportedViewRef: { current: string | null };
   frameRef: { current: number | null };
@@ -443,6 +441,7 @@ export function startFindRangeAlignment(options: {
     itemKey,
     needles,
     local,
+    captureAnchor,
     readingPositionRef,
     lastReportedViewRef,
     frameRef,
@@ -475,9 +474,7 @@ export function startFindRangeAlignment(options: {
           viewport.dispatchEvent(new Event("scroll"));
         });
         local.atEnd = isNearEnd(viewport);
-        if (content) {
-          local.anchor = captureFirstVisibleAnchor(viewport, content);
-        }
+        if (content) captureAnchor(viewport, content);
         commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
       }
       if (moved || !alignment.visible || layoutChanged) {
