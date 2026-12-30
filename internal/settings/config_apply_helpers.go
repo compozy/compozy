@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -167,6 +168,7 @@ func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings 
 func cloneActiveConfig(cfg *compozyconfig.Config) compozyconfig.Config {
 	cloned := *cfg
 	cloned.Tools.Terminal = cfg.Tools.Terminal.Clone()
+	cloned.ProviderProxy.Providers = maps.Clone(cfg.ProviderProxy.Providers)
 	cloned.ProviderUsage = cfg.ProviderUsage.Clone()
 	cloned.Providers = compozyconfig.CloneProviderConfigs(cfg.Providers)
 	// slices.Clone keeps an empty list different from an unset one, so a clone never looks like a change.
