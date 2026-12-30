@@ -15471,6 +15471,7 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 							ID:          "parent",
 							ProfileID:   store.DefaultProfileID,
 							WorkspaceID: "ws",
+							AgentName:   "caller-agent",
 							State:       session.StateActive,
 							Liveness: &store.SessionLivenessMeta{
 								Activity: &store.SessionActivityMeta{TurnID: "active-turn"},
@@ -15491,6 +15492,7 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 				SessionID:   "parent",
 				WorkspaceID: "ws",
 				ProfileID:   store.DefaultProfileID,
+				AgentName:   "caller-agent",
 				RunID:       tc.run,
 				Generation:  tc.generation,
 			}
@@ -15501,13 +15503,9 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 				req.Input = json.RawMessage(`{"subagent_id":"sub"}`)
 			}
 			if tc.approved {
-				registry := &recordingCmdPaletteToolRegistry{}
-				_, err := toolspkg.DispatchApproved(t.Context(), registry, scope, req,
-					func(context.Context, func() error) error { return nil })
-				if err != nil {
-					t.Fatal(err)
-				}
-				req = registry.call
+				req.CorrelationID = "apr_1"
+				requireHeldSubagentCancel(t, adapter.deps, scope, &req, tc.wantTurn)
+				return
 			}
 			caller, err := adapter.subagentCaller(t.Context(), scope, req)
 			if tc.wantTurn != "" {
@@ -15519,6 +15517,35 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 			}
 		})
 	}
+}
+
+func requireHeldSubagentCancel(
+	t *testing.T,
+	deps *daemonNativeToolsDeps,
+	scope toolspkg.Scope,
+	req *toolspkg.CallRequest,
+	wantTurn string,
+) {
+	t.Helper()
+	svc := &nativeSubagentServiceStub{}
+	svc.cancel = func(_ context.Context, actor session.SubagentActor, id, _ string) (session.SubagentCancelOutcome, error) {
+		if actor.Caller == nil || actor.Caller.TurnID != wantTurn || actor.Caller.ToolCallID != req.ToolCallID {
+			t.Fatalf("approved cancel caller = %#v, want held turn %q", actor.Caller, wantTurn)
+		}
+		return session.SubagentCancelOutcome{ID: id, Status: "cancel_requested"}, nil
+	}
+	deps.Subagents = func() session.SubagentService { return svc }
+	registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+		t, deps, toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()), nil,
+		toolspkg.WithApprovalBridge(&terminalApprovalCapture{}),
+	)
+	ctx := withHeldNativeRun(t.Context(), scope, *req)
+	result, err := toolspkg.DispatchApproved(ctx, registry, scope, *req,
+		func(context.Context, func() error) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireNativeStructuredContains(t, result, []byte(`"status":"cancel_requested"`))
 }
 
 // originNativeSessionManager models the session manager's message-origin contract: self-target and the

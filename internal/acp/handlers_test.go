@@ -1226,14 +1226,15 @@ func TestEmitPermissionEvent(t *testing.T) {
 			if err != nil || receipt.Decision != string(decisionAllowOnce) || delivered != tc.provider {
 				t.Fatalf("receipt = %+v, delivered = %v, error = %v", receipt, delivered, err)
 			}
-			if tc.provider {
+			switch {
+			case tc.provider:
 				if receipt.TurnID != active.turnID {
 					t.Fatalf("provider receipt turn = %q", receipt.TurnID)
 				}
-			} else if tc.origin == "" && receipt.RequestIDValue() != "call" {
+			case tc.origin == "" && receipt.RequestIDValue() != "call":
 				t.Fatalf("request ID with unknown origin = %q, want call", receipt.RequestIDValue())
-			} else if receipt.TurnID == "" || receipt.TurnID == active.turnID ||
-				(tc.origin != "" && receipt.TurnID != tc.origin) {
+			case receipt.TurnID == "" || receipt.TurnID == active.turnID ||
+				(tc.origin != "" && receipt.TurnID != tc.origin):
 				t.Fatalf("late receipt turn = %q, original turn = %q", receipt.TurnID, tc.origin)
 			}
 		})

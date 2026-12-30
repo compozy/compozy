@@ -59,7 +59,7 @@ func (n *daemonNativeTools) subagentCaller(
 		}
 		return session.SubagentCaller{}, err
 	}
-	turnID := subagentCallerTurnID(&scope, &req, &active, parent)
+	turnID := subagentCallerTurnID(ctx, &scope, &req, &active, parent)
 	if turnID == "" {
 		return session.SubagentCaller{}, session.ErrSubagentParentNotActive
 	}
@@ -78,6 +78,7 @@ func (n *daemonNativeTools) subagentCaller(
 }
 
 func subagentCallerTurnID(
+	ctx context.Context,
 	scope *toolspkg.Scope,
 	req *toolspkg.CallRequest,
 	active *session.PromptRunIdentity,
@@ -86,7 +87,7 @@ func subagentCallerTurnID(
 	turnID := strings.TrimSpace(req.TurnID)
 	// A hosted call can outlive its run before dispatch. Approved replays retain the held turn.
 	bound := scope.RunID != "" || scope.Generation != 0
-	if turnID != "" && (!bound || req.ApprovedDispatch()) {
+	if turnID != "" && (!bound || heldRunFor(ctx, req) != nil) {
 		return turnID
 	}
 	if scope.RunID == "" || scope.Generation <= 0 ||
