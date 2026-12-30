@@ -83,7 +83,8 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 4. Simulate an unreadable working directory for a live session process. Verify that preview reports a hidden conflict.
 5. Request file restore. Expect `rewind_shared_workspace` and no changes to the session or files.
 6. Let an unrelated process exit during enumeration. Verify that this exit alone does not block file restore.
-7. Delay each scan step past the deadline. Check the daemon log for the step and the context error.
+7. On Linux, simulate a failed `stat` read for a live process. Verify that file restore remains unavailable.
+8. Delay each scan step past the deadline. Check the daemon log for the step and the context error.
 
 ### Check recovery after a writer close fails
 

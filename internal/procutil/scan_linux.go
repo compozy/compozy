@@ -68,8 +68,10 @@ func readLinuxProcesses(
 		}
 		p, err := readLinuxProcessStatByName(proc, name, pid, clock)
 		if err != nil {
-			// A PID can fork and exit before the scan reads its group membership.
-			complete = false
+			// A vanished PID can still hide a fork in a group scan.
+			if pgid > 0 || !errors.Is(err, ErrProcessIdentityGone) {
+				complete = false
+			}
 			continue
 		}
 		if pgid > 0 && p.PGID != pgid {

@@ -64,7 +64,7 @@ func (s *Service) checkoutInputs(
 		observations = s.pending
 	}
 	// An earlier table can still contain the only link to a newly detached child.
-	incomplete = incomplete || s.attributing
+	incomplete = incomplete || !raw.Complete || s.attributing
 	s.mu.RUnlock()
 	return raw, observations, incomplete, nil
 }

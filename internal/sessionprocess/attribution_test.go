@@ -1319,10 +1319,10 @@ func (s *gatedObservationStore) SaveProcessObservations(
 
 type checkoutProbe struct {
 	timedProcessSource
-	row        procutil.ScannedProcess
-	block      string
-	exited     bool
-	incomplete bool
+	row                   procutil.ScannedProcess
+	block                 string
+	tableIncomplete       bool
+	directoriesIncomplete bool
 }
 
 func (p *checkoutProbe) Owners(ctx context.Context) ([]Owner, error) {
@@ -1360,7 +1360,10 @@ func (p *checkoutProbe) scanTable(
 		return procutil.ProcessSnapshot{}, ctx.Err()
 	}
 	return procutil.ProcessSnapshot{
-		Supported: true, Complete: !p.exited, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{p.row},
+		Supported: true,
+		Complete:  !p.tableIncomplete,
+		ScannedAt: time.Now(),
+		Processes: []procutil.ScannedProcess{p.row},
 	}, nil
 }
 
@@ -1371,7 +1374,7 @@ func (p *checkoutProbe) checkoutDirectories(
 	if p.block == "working directories" {
 		<-ctx.Done()
 	}
-	return rows, p.incomplete, ctx.Err()
+	return rows, p.directoriesIncomplete, ctx.Err()
 }
 
 func TestCheckoutSnapshot(t *testing.T) {
@@ -1412,18 +1415,23 @@ func TestCheckoutSnapshot(t *testing.T) {
 		})
 	}
 
-	t.Run("Should distinguish process exit during enumeration from an unverified live directory", func(t *testing.T) {
-		t.Parallel()
-		probe := &checkoutProbe{exited: true}
-		service := &Service{source: probe, probe: probe}
-		for _, incomplete := range []bool{false, true} {
-			probe.incomplete = incomplete
+	for _, tc := range []struct {
+		name               string
+		table, directories bool
+	}{
+		{name: "Should block restore for an incomplete process table", table: true},
+		{name: "Should block restore for an unverified working directory", directories: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			probe := &checkoutProbe{tableIncomplete: tc.table, directoriesIncomplete: tc.directories}
+			service := &Service{source: probe, probe: probe}
 			snapshot, err := service.CheckoutSnapshot(t.Context())
-			if err != nil || !snapshot.Supported || snapshot.Incomplete != incomplete {
-				t.Fatalf("directory uncertainty = %t, checkout = %+v, error = %v", incomplete, snapshot, err)
+			if err != nil || !snapshot.Supported || !snapshot.Incomplete {
+				t.Fatalf("incomplete checkout = %+v, error = %v", snapshot, err)
 			}
-		}
-	})
+		})
+	}
 
 	t.Run("Should refuse a safety decision until the earlier scan resolves ownership", func(t *testing.T) {
 		t.Parallel()
