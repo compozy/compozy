@@ -18,10 +18,19 @@ func pendingWakeFixture(t *testing.T) (*harness, *Session, *globaldb.GlobalDB, s
 		return completedSyntheticPromptEvents(r.TurnID), nil
 	}
 	ctx := t.Context()
-	sendDeliveryRequest(t, h.manager, s.ID, "request:1", "Read the message")
+	result := submitDeliveryRequest(t, h.manager, s.ID, "request:1", "Read the message")
+	if result.Status != store.SessionPromptResultStatusAccepted ||
+		result.Delivery != store.SessionInputDeliveryDirect ||
+		result.NewTurnID == "" ||
+		result.Events == nil {
+		t.Fatalf("initial prompt status=%s delivery=%s turn=%q events=%v",
+			result.Status, result.Delivery, result.NewTurnID, result.Events != nil)
+	}
+	// The buffered reply fits before the drain. The public Done event waits for durable persistence.
 	drainDelivery(t, h.manager)
+	requireDrainedWakePrompt(t, result.Events, result.NewTurnID)
 	events, err := h.manager.Events(ctx, s.ID, store.EventQuery{Type: acp.EventTypeUserMessage, Limit: 1})
-	if err != nil || len(events) != 1 {
+	if err != nil || len(events) != 1 || events[0].TurnID != result.NewTurnID {
 		t.Fatalf("request events=%v err=%v", events, err)
 	}
 	main, err := db.DeliveryMain(ctx, s.ID)
@@ -38,6 +47,30 @@ func pendingWakeFixture(t *testing.T) (*harness, *Session, *globaldb.GlobalDB, s
 		t.Fatal(err)
 	}
 	return h, s, db, main.InstanceID
+}
+
+func requireDrainedWakePrompt(t *testing.T, events <-chan acp.AgentEvent, turnID string) {
+	t.Helper()
+	done := false
+	for {
+		select {
+		case event, ok := <-events:
+			switch {
+			case !ok && !done:
+				t.Fatalf("prompt stream closed without Done for turn %q", turnID)
+			case !ok:
+				return
+			case done:
+				t.Fatalf("unexpected event %q after Done for turn %q", event.Type, turnID)
+			case event.Type == acp.EventTypeDone && event.TurnID != turnID:
+				t.Fatalf("Done turn = %q, want %q", event.TurnID, turnID)
+			case event.Type == acp.EventTypeDone:
+				done = true
+			}
+		default:
+			t.Fatalf("prompt stream for turn %q remained open after the drain", turnID)
+		}
+	}
 }
 
 func recoverWakeFixture(t *testing.T, h *harness) {

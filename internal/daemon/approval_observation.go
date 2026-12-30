@@ -8,12 +8,16 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+func (s *bootState) notifyHeldReminders() {
+	if push := s.runtimeWorkers.push; push != nil {
+		push.NotifyReminders()
+	}
+}
+
 // The coordinator calls the observer only after a new hold or an execution result commits.
 func heldActionObserver(state *bootState) func(context.Context, tools.ApprovalStatus) {
 	return func(ctx context.Context, status tools.ApprovalStatus) {
-		if push := state.runtimeWorkers.push; push != nil {
-			push.NotifyReminders()
-		}
+		state.notifyHeldReminders()
 		if state.hookDispatcher == nil || status.InstanceID == "" || status.SessionID == "" {
 			return
 		}

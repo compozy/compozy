@@ -119,9 +119,69 @@ func TestReminderGroupTransfer(t *testing.T) {
 	t.Parallel()
 	t.Run("Should transfer a delivered notice", func(t *testing.T) { testReminderTransfer(t, true) })
 	t.Run("Should ignore a late relay receipt after resolution", func(t *testing.T) { testReminderTransfer(t, false) })
+	t.Run(
+		"Should retain a newer delivery after a shared first reminder",
+		func(t *testing.T) { testNewerReminder(t, 1, true) },
+	)
+	t.Run("Should retain a newer claim after a mixed group", func(t *testing.T) { testNewerReminder(t, 2, false) })
 }
 
-func testReminderTransfer(t *testing.T, delivered bool) {
+func testNewerReminder(t *testing.T, anchorStep int, delivered bool) {
+	t.Helper()
+	ctx := t.Context()
+	db, now := newReminderPair(t)
+	row := func(id string, step int) store.RequestReminder {
+		return store.RequestReminder{
+			ReminderMember: store.ReminderMember{Kind: "question", ProfileID: store.DefaultProfileID, RequestID: id},
+			Step:           step,
+		}
+	}
+	if err := db.SkipReminders(ctx, []store.RequestReminder{row("first", 0), row("second", 0)}); err != nil {
+		t.Fatal(err)
+	}
+	group := []store.RequestReminder{row("first", anchorStep), row("second", 1)}
+	if ok, err := db.ClaimReminders(ctx, "shared", group); err != nil || !ok {
+		t.Fatalf("shared claim = %v, err = %v", ok, err)
+	}
+	if err := db.ConfirmReminder(ctx, "shared"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.ClaimReminders(ctx, "later", []store.RequestReminder{row("second", 2)}); err != nil || !ok {
+		t.Fatalf("later claim = %v, err = %v", ok, err)
+	}
+	if delivered {
+		if err := db.ConfirmReminder(ctx, "later"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := now.Add(6 * time.Hour)
+	if _, err := db.DB().ExecContext(ctx, `UPDATE session_pending_interactions SET status='resolved',resolved_at=?
+ WHERE interaction_id='first'`, store.FormatTimestamp(at)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ReminderCandidates(
+		ctx,
+		store.ReminderWindow{Now: at, FirstLimit: at.Unix(), SecondLimit: at.Unix()},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retries int
+	for i := range rows {
+		r := &rows[i]
+		if r.RequestID == "second" {
+			if r.Step != 2 || r.EventID != "later" {
+				t.Fatalf("reopened an older reminder: %+v", r)
+			}
+			retries++
+		}
+	}
+	if (delivered && retries != 0) || (!delivered && retries != 1) {
+		t.Fatalf("unexpected reminders after resolution: %+v", rows)
+	}
+}
+
+func newReminderPair(t *testing.T) (*GlobalDB, time.Time) {
 	t.Helper()
 	ctx := t.Context()
 	db := openTestGlobalDB(t)
@@ -138,6 +198,13 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 			t.Fatal(err)
 		}
 	}
+	return db, now
+}
+
+func testReminderTransfer(t *testing.T, delivered bool) {
+	t.Helper()
+	ctx := t.Context()
+	db, now := newReminderPair(t)
 	read := func(at time.Time, want int) []store.RequestReminder {
 		t.Helper()
 		rows, err := db.ReminderCandidates(ctx, store.ReminderWindow{Now: at, FirstLimit: at.Unix()})
@@ -187,7 +254,7 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 	for i := range rows {
 		row := &rows[i]
 		if row.RequestID == "second" && row.Kind == "question" && row.Step == 1 && row.EventID == "" &&
-			row.DeliveryRequestID == "" {
+			row.DeliveryRequestID == "" && row.Silent && row.ClaimedAt.IsZero() {
 			continue
 		}
 		if row.RequestID != "first" || row.Kind != "question_resolved" {
@@ -201,8 +268,15 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 			t.Fatal(err)
 		}
 	}
-	if open := read(due, 1); open[0].RequestID != "second" {
+	open := read(due, 1)
+	if open[0].RequestID != "second" {
 		t.Fatal("lost the open request")
+	}
+	if ok, err := db.ClaimReminders(ctx, "transfer", open); err != nil || !ok {
+		t.Fatalf("transfer claim = %v, err = %v", ok, err)
+	}
+	if retry := read(due, 1)[0]; retry.EventID != "transfer" || !retry.Silent || retry.ClaimedAt.IsZero() {
+		t.Fatalf("transfer retry = %+v", retry)
 	}
 }
 

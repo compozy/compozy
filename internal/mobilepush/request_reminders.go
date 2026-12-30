@@ -79,8 +79,9 @@ func SendReminders(ctx context.Context, db ReminderStore, now time.Time, compute
 }
 
 type reminderSweep struct {
-	watched func(string) bool
-	next    time.Time
+	stampFirst func(*Event, time.Time)
+	watched    func(string) bool
+	next       time.Time
 }
 
 func (pass *reminderSweep) wakeAt(deadline time.Time) {
@@ -114,6 +115,7 @@ func (pass *reminderSweep) send(ctx context.Context, db ReminderStore, now time.
 			return err
 		}
 		event := reminderEvent(batch, computer, now)
+		pass.stampNotice(&batch[0], &event, now)
 		claimed, err := db.ClaimReminders(ctx, event.EventID, batch)
 		if err != nil {
 			failures = append(failures, err)
@@ -144,8 +146,18 @@ func (pass *reminderSweep) send(ctx context.Context, db ReminderStore, now time.
 	return errors.Join(failures...)
 }
 
+// Only a new first notice enters the session alert window. Retries use the
+// decision saved with their event ID, even after the emitter restarts.
+func (pass *reminderSweep) stampNotice(row *store.RequestReminder, event *Event, now time.Time) {
+	if pass.stampFirst != nil && firstSessionNotice(row) {
+		pass.stampFirst(event, now)
+		row.Silent = event.Silent
+	}
+}
+
 type reminderIdentity struct{ kind, id string }
 type reminderGroup struct {
+	silent     bool
 	profile    string
 	credential bool
 }
@@ -157,11 +169,19 @@ func (s reminderSchedule) expiredAlert(row *store.RequestReminder) bool {
 	if row.Step == 0 && !strings.HasSuffix(row.Kind, "_resolved") {
 		return age >= ReplayWindow
 	}
+	// Older claims have no timestamp. Keep their original retry limit.
+	if !row.ClaimedAt.IsZero() {
+		age = s.now.Sub(row.ClaimedAt)
+	}
 	return row.EventID != "" && age > reminderRetryWindow
 }
 
+func firstSessionNotice(row *store.RequestReminder) bool {
+	return row.Step == 0 && row.EventID == "" && (row.Kind == "approval" || row.Kind == "question")
+}
+
 func (pass *reminderSweep) deferWatched(now time.Time, row *store.RequestReminder) bool {
-	if row.Step != 0 || row.EventID != "" || (row.Kind != "approval" && row.Kind != "question") || pass.watched == nil {
+	if !firstSessionNotice(row) || pass.watched == nil {
 		return false
 	}
 	deadline := row.DueAt.Add(watchedDelay)
@@ -244,7 +264,7 @@ func (s reminderSchedule) group(candidates []store.RequestReminder) [][]store.Re
 			retries[row.EventID] = len(batches)
 		} else if row.Step != 0 {
 			// A credential only goes to phones with a credential key.
-			key := reminderGroup{row.ProfileID, row.Kind == reminderCredential}
+			key := reminderGroup{profile: row.ProfileID, credential: row.Kind == reminderCredential, silent: row.Silent}
 			if i, ok := groups[key]; ok &&
 				(!row.DueAt.After(s.now) || row.DueAt.Sub(batches[i][0].DueAt) <= reminderGroupWindow) {
 				batches[i] = append(batches[i], row)
@@ -278,6 +298,7 @@ func reminderEvent(batch []store.RequestReminder, computer remoteproto.ComputerI
 	}
 	event := Event{
 		ComputerID:  computer,
+		Silent:      first.Silent,
 		GroupKey:    GroupKey(computer, first.SessionID),
 		Kind:        KindNeedsYou,
 		ProfileID:   first.ProfileID,

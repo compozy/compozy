@@ -186,11 +186,12 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 		t.Parallel()
 		ctx, db, request := newHeldApprovalTest(t)
 		dispatcher := &heldTestDispatcher{db: db}
-		var wakes, held atomic.Int32
+		var wakes, held, withdrawals atomic.Int32
 		coordinator, err := toolspkg.NewApprovalCoordinator(
 			db,
 			dispatcher,
 			toolspkg.WithApprovalWakeChanged(func() { wakes.Add(1) }),
+			toolspkg.WithHeldApprovalResolved(func() { withdrawals.Add(1) }),
 			toolspkg.WithApprovalObserver(func(_ context.Context, status toolspkg.ApprovalStatus) {
 				if status.ApprovalStatus == toolspkg.ApprovalPending {
 					held.Add(1)
@@ -256,6 +257,9 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			errs[1] == nil && errors.Is(errs[0], toolspkg.ErrApprovalTerminal)
 		if !oneWinner {
 			t.Fatalf("concurrent decisions %v", errs)
+		}
+		if withdrawals.Load() != 1 {
+			t.Fatalf("withdrawal notifications = %d, want one committed refusal", withdrawals.Load())
 		}
 		for _, ticket := range tickets {
 			select {
@@ -375,11 +379,20 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			) {
 				t.Fatalf("duplicate claim: %v", err)
 			}
+			expired := request
+			expired.InvocationID = "timeout"
+			expired.Args = json.RawMessage(`{"value":3}`)
+			expired.ExpiresAt = now.Add(-time.Minute)
+			if _, err := db.CreateApproval(ctx, "apr_expired", expired, now.Add(-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			var withdrawals atomic.Int32
 			dispatcher := &heldTestDispatcher{db: db}
 			done := make(chan struct{}, 1)
 			coordinator, err := toolspkg.NewApprovalCoordinator(
 				db,
 				dispatcher,
+				toolspkg.WithHeldApprovalResolved(func() { withdrawals.Add(1) }),
 				toolspkg.WithApprovalObserver(func(_ context.Context, row toolspkg.ApprovalStatus) {
 					if row.ExecutionStatus == toolspkg.ApprovalCompleted {
 						done <- struct{}{}
@@ -397,6 +410,9 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			start, err := coordinator.PrepareRecovery(ctx)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if withdrawals.Load() != 1 {
+				t.Fatalf("withdrawal signals for expired holds = %d", withdrawals.Load())
 			}
 			claimed, err := db.GetApproval(ctx, "apr_claimed")
 			if err != nil || claimed.ExecutionStatus != toolspkg.ApprovalUncertain || dispatcher.calls.Load() != 0 {

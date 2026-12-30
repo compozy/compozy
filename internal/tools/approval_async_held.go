@@ -59,6 +59,17 @@ func WithApprovalWakeChanged(notify func()) ApprovalCoordinatorOption {
 	return func(c *asyncApprovalCoordinator) { c.wakeChanged = notify }
 }
 
+// WithHeldApprovalResolved signals a committed decision before any hosted execution.
+func WithHeldApprovalResolved(notify func()) ApprovalCoordinatorOption {
+	return func(c *asyncApprovalCoordinator) { c.heldResolved = notify }
+}
+
+func (c *asyncApprovalCoordinator) notifyHeldResolution(origin ApprovalOrigin) {
+	if origin.Held() && c.heldResolved != nil {
+		c.heldResolved()
+	}
+}
+
 func WithApprovalObserver(observer func(context.Context, ApprovalStatus)) ApprovalCoordinatorOption {
 	return func(c *asyncApprovalCoordinator) { c.observer = observer }
 }

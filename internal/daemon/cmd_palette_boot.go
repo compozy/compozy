@@ -110,6 +110,7 @@ func bootComponentApprovalCoordinator(
 		toolspkg.WithApprovalWakeChanged(
 			state.notifyApprovalWake,
 		),
+		toolspkg.WithHeldApprovalResolved(state.notifyHeldReminders),
 		toolspkg.WithApprovalObserver(heldActionObserver(state)),
 	)
 	if err != nil {

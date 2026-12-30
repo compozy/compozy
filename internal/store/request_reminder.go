@@ -8,9 +8,10 @@ type ReminderMember struct {
 }
 
 type RequestReminder struct {
+	Silent bool
 	ReminderMember
 	Step                            int
-	DueAt                           time.Time
+	DueAt, ClaimedAt                time.Time
 	EventID                         string
 	SessionName, AgentName          string
 	RequestTitle, DeliveryRequestID string

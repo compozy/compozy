@@ -92,8 +92,10 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 3. Open the session from the card. Check its transcript and profile name.
 4. Confirm that the menu hides lifecycle actions. Answer the question and check the result on the computer.
 5. Repeat from the notification. Group the session list by profile and find the session.
-6. Repeat in **All projects** in the second profile. Answer a question and approve a permission.
+6. Repeat in **All projects** in the second profile. Answer a question and approve a live permission request.
 7. Confirm that each response reaches only the original session. Check that management actions stay hidden.
+8. Hold an action in the second profile. Confirm that the phone receives no notification or badge entry for it.
+9. Review the action on the computer. Confirm that the phone still lists live questions in both profiles.
 
 ### Grouped and multiple-choice requests
 
@@ -118,7 +120,7 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 
 ### Edit a held action on a phone
 
-Use the physical release devices above. Enable app lock. Use two test inboxes and an always-on agent at Accept edits.
+Use the physical release devices above. Enable app lock. Use two test inboxes and an always-on agent at Accept edits in the default profile.
 The retry in step 10 above applies to live requests. Use a held email for this case.
 
 1. Open the pending email from its notification. Check that the lock hides its content until authentication.

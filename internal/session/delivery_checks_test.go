@@ -67,6 +67,12 @@ func newDeliveryHarness(
 
 func sendDeliveryRequest(t *testing.T, m *Manager, id, messageID, message string) {
 	t.Helper()
+	result := submitDeliveryRequest(t, m, id, messageID, message)
+	drainPromptEvents(t, result.Events)
+}
+
+func submitDeliveryRequest(t *testing.T, m *Manager, id, messageID, message string) SendPromptResult {
+	t.Helper()
 	result, err := m.SendPrompt(t.Context(), id, SendPromptOpts{
 		Caller: PromptCaller{
 			Kind:   "human",
@@ -81,7 +87,7 @@ func sendDeliveryRequest(t *testing.T, m *Manager, id, messageID, message string
 	if err != nil {
 		t.Fatal(err)
 	}
-	drainPromptEvents(t, result.Events)
+	return result
 }
 
 func drainDelivery(t *testing.T, m *Manager) {

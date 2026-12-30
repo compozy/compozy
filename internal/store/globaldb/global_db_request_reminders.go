@@ -34,8 +34,14 @@ func (g *SessionRepo) ReminderCandidates(
 			Kind: r.RequestKind, RequestID: r.RequestID, SessionID: r.SessionID,
 			ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID,
 		}
+		var claimedAt time.Time
+		if r.ClaimedAt.Valid {
+			claimedAt = time.Unix(r.ClaimedAt.Int64, 0)
+		}
 		result = append(result, store.RequestReminder{
+			ClaimedAt:      claimedAt,
 			ReminderMember: member,
+			Silent:         r.Silent != 0,
 			Step:           int(r.Step),
 			DueAt:          time.Unix(r.DueAt, 0),
 			EventID:        r.EventID,
@@ -79,13 +85,15 @@ func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows [
 	}
 	err := g.withImmediateTransaction(ctx, "claim request reminders", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
+		claimedAt := sql.NullInt64{Int64: g.now().Unix(), Valid: true}
 		for _, r := range rows {
 			count, err := q.ClaimReminderStep(ctx, sqlcgen.ClaimReminderStepParams{
+				ClaimedAt:   claimedAt,
 				RequestKind: r.Kind,
 				RequestID:   r.RequestID,
 				Step:        int64(r.Step),
 				ProfileID:   r.ProfileID,
-				EventID:     eventID, DeliveryRequestID: deliveryID,
+				EventID:     eventID, DeliveryRequestID: deliveryID, Silent: boolInt64(r.Silent),
 			})
 			if err != nil {
 				return err
