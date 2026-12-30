@@ -2967,7 +2967,11 @@ describe("session actions", () => {
       // A board can read each page on its own. The card goes from any page to the first one.
       const pageOf = (board_column: SessionPayload["board_column"], cursor?: string) => {
         const { queryKey } = sessionCatalogPageQueryOptions(
-          { workspace_id: WORKSPACE_ID, board_column: [board_column] },
+          {
+            workspace_id: WORKSPACE_ID,
+            board_column: [board_column],
+            skip_total: cursor !== undefined,
+          },
           cursor
         );
         const sessions = board_column === "needs_you" ? [waiting] : [existingSession];
@@ -2992,14 +2996,16 @@ describe("session actions", () => {
     });
 
     it.each([
-      { origin: "delegated", failures: 1, urgent: "running" },
-      { origin: "provider_native", failures: 1, urgent: "failed" },
+      { origin: "delegated", failures: 1, attention: 0, urgent: "running" },
+      { origin: "provider_native", failures: 1, attention: 0, urgent: "failed" },
       // The reads miss one subagent, and the mark explains only one of the two failures.
-      { origin: "delegated", failures: 2, urgent: "failed" },
+      { origin: "delegated", failures: 2, attention: 0, urgent: "failed" },
+      // The provider's own subagent waits, and no mark clears it.
+      { origin: "delegated", failures: 1, attention: 1, urgent: "attention" },
     ])(
-      "Should show $urgent on the parent after the mark of a failed $origin subagent of $failures failures",
-      async ({ origin, failures, urgent }) => {
-        const summary = { total: 3, live: 1, failed: failures, attention: 0, unseen: 1 };
+      "Should show $urgent on the parent after the mark of a failed $origin subagent of $failures failures and $attention requests",
+      async ({ origin, failures, attention, urgent }) => {
+        const summary = { total: 3, live: 1, failed: failures, attention, unseen: 1 };
         const delegating = {
           ...parent,
           subagent_summary: { ...summary, most_urgent: "failed" },
@@ -3085,37 +3091,55 @@ describe("session actions", () => {
 
     it("Should show the answer for each subagent of a batch", async () => {
       const settled = childOf("sess-settled");
-      const resumed = childOf("sess-resumed");
+      const resumed: SessionPayload = { ...childOf("sess-resumed"), state: "stopped" };
+      // Another computer has a session with the same ID, which still needs the user.
+      const computerId = "cmp_devbox";
+      const remoteKey = sessionKeys.forComputer(computerId).list({ workspace_id: WORKSPACE_ID });
       const seen = { attention: undefined, attention_dismissible: false };
-      vi.mocked(markSessionSeen).mockImplementation(async (_workspaceId, id) =>
-        id === resumed.id
-          ? { ...resumed, ...seen, badge: "running", board_column: "working" }
-          : { ...settled, ...seen, badge: "idle", board_column: "done" }
+      vi.mocked(markSessionSeen).mockImplementation(
+        async (_ws, id, _profile, _signal, computer) => {
+          if (computer) return settled;
+          return id === resumed.id
+            ? { ...resumed, ...seen, state: "active", badge: "running", board_column: "working" }
+            : { ...settled, ...seen, badge: "idle", board_column: "done" };
+        }
       );
       const { queryClient } = seenClient([parent, settled, resumed]);
+      queryClient.setQueryData(remoteKey, sessionListCache([settled]));
       const { result } = renderHook(() => useSessionSubagentActions(), {
         wrapper: createWrapper(queryClient),
       });
       const scope = { workspaceId: WORKSPACE_ID, sessionId: parent.id, profile: "default" };
-      const entries = [settled, resumed].map(({ id }) => ({
-        key: id,
+      const entryOf = (id: string, key: string, computer?: string) => ({
+        key,
         subagent: {
           id: `sub-${id}`,
           title: id,
+          origin: "delegated",
+          status: "failed",
           child_session_id: id,
           attention_dismissible: true,
         } as SubagentView,
-        scope,
-      }));
+        scope: { ...scope, computerId: computer },
+      });
+      const entries = [
+        entryOf(settled.id, "settled"),
+        entryOf(resumed.id, "resumed"),
+        entryOf(settled.id, "remote", computerId),
+      ];
 
       act(() => result.current.actOnMany("mark-seen", entries));
       await waitFor(() =>
         expect(rowOf(queryClient, resumed.id)).toMatchObject({
+          state: "active",
           badge: "running",
           board_column: "working",
         })
       );
       expect(rowOf(queryClient, settled.id)).toMatchObject({ badge: "idle", board_column: "done" });
+      expect(cachedRows(queryClient, remoteKey)).toMatchObject([
+        { attention_dismissible: true, board_column: "needs_you" },
+      ]);
       expect(rowOf(queryClient, parent.id)?.children).toMatchObject({
         needs_you: 0,
         working: 1,
@@ -3163,6 +3187,42 @@ describe("session actions", () => {
       });
       // The session outside the family still waits.
       expect(cachedIds(queryClient, needsYouKey)).toEqual([waiting.id]);
+    });
+
+    it("Should show the place of an always-on agent after a family mark", async () => {
+      const main: SessionPayload = {
+        ...waiting,
+        state: "stopped",
+        instance_summary: {
+          state: "active",
+          pending_proposals_count: 0,
+          pending_skill_reviews_count: 0,
+          unread_failures_count: 1,
+          checks_enabled: true,
+          active_schedules_count: 0,
+        } as SessionPayload["instance_summary"],
+      };
+      vi.mocked(markSessionsSeen).mockResolvedValue({
+        dry_run: false,
+        matched: 1,
+        marked: 1,
+        acknowledged: 0,
+        unchanged: 0,
+        skipped: 0,
+        skip_counts: {},
+        failures: [],
+      });
+      const { queryClient, result } = seenClient([main]);
+
+      act(() => result.current.onMarkFamilySeen(main));
+      await waitFor(() =>
+        expect(rowOf(queryClient, main.id)).toMatchObject({
+          badge: "waiting",
+          board_column: "waiting",
+          attention_dismissible: false,
+          instance_summary: { unread_failures_count: 0 },
+        })
+      );
     });
 
     it("Should keep the sessions that the daemon refused", async () => {

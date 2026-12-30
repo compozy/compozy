@@ -48,6 +48,8 @@ interface SeenDelegations {
 /** What the cached reads tell about the subagents of one parent. */
 interface KnownSubagents {
   count: number;
+  /** The delegated ones that wait for the user and that a mark clears. */
+  waiting: number;
   /** One is a failure of the provider's own subagent, which no mark clears. */
   stuck: boolean;
 }
@@ -73,6 +75,7 @@ function seenRow(row: SessionPayload): SessionPayload {
     returned_from_later_at: null,
   };
   if (row.board_column !== "needs_you") return seen;
+  if (row.instance_summary) return seenInstanceRow(seen);
   if (row.state === "stopped") return { ...seen, badge: "stopped", board_column: "done" };
   // A silenced request stays open, so its session still works.
   return open
@@ -84,6 +87,9 @@ function seenRow(row: SessionPayload): SessionPayload {
 function confirmedRow(row: SessionPayload, confirmed: SessionPayload): SessionPayload {
   return {
     ...withoutFailures(row),
+    // The session can start again before the mark reaches the daemon.
+    state: confirmed.state,
+    activity: confirmed.activity,
     badge: confirmed.badge,
     attention: confirmed.attention,
     attention_dismissible: confirmed.attention_dismissible,
@@ -126,9 +132,11 @@ function withSeenDelegations(
 }
 
 function withoutPending(row: SessionPayload, known: KnownSubagents | undefined): SessionPayload {
-  const { unseen = 0, attention = 0 } = row.subagent_summary ?? {};
+  const { unseen = 0, attention = 0, failed = 0 } = row.subagent_summary ?? {};
+  // `unseen` counts failures and open requests. More of them than failures must be requests.
+  const waiting = Math.min(attention, Math.max(unseen - failed, known?.waiting ?? 0));
   return {
-    ...withSeenDelegations(row, { seen: unseen, waiting: Math.min(unseen, attention) }, known),
+    ...withSeenDelegations(row, { seen: unseen, waiting }, known),
     children: row.children && { ...row.children, needs_you: 0 },
     annotated: row.annotated && { ...row.annotated, needs_you: 0 },
   };
@@ -165,8 +173,13 @@ function knownSubagents(subagents: readonly CachedSubagent[]): Map<string, Known
   const known = new Map<string, KnownSubagents>();
   for (const row of subagents) {
     if (!row.parent_session_id) continue;
-    const { count, stuck } = known.get(row.parent_session_id) ?? { count: 0, stuck: false };
-    known.set(row.parent_session_id, { count: count + 1, stuck: stuck || holdsFailure(row) });
+    const former = known.get(row.parent_session_id) ?? { count: 0, waiting: 0, stuck: false };
+    const waits = Boolean(row.child_session_id) && row.status === "waiting" && canMarkSeen(row);
+    known.set(row.parent_session_id, {
+      count: former.count + 1,
+      waiting: former.waiting + (waits ? 1 : 0),
+      stuck: former.stuck || holdsFailure(row),
+    });
   }
   return known;
 }

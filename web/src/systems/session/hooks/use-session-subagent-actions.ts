@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { use, useCallback } from "react";
 
-import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { toast } from "@compozy/ui";
 
 import { deleteSubagent, renameSubagent } from "../adapters/subagent-api";
@@ -349,9 +349,13 @@ export function useSessionSubagentActions(
         return;
       }
       store.trigger.batchStarted();
-      const confirmed: SessionPayload[] = [];
+      const answers: { session: SessionPayload; computerId?: ComputerId }[] = [];
       void runSubagentBatch(
-        { verb, entries: eligible, onSeen: session => confirmed.push(session) },
+        {
+          verb,
+          entries: eligible,
+          onSeen: (session, { scope }) => answers.push({ session, computerId: scope.computerId }),
+        },
         locale
       )
         .then(results => {
@@ -370,7 +374,9 @@ export function useSessionSubagentActions(
                 sessionIds: childSessionIds(here),
                 // More than one session rereads every parent.
                 parentId: here.length === 1 ? here[0]!.scope.sessionId : undefined,
-                confirmed,
+                confirmed: answers.flatMap(answer =>
+                  answer.computerId === computerId ? answer.session : []
+                ),
               });
             }
           } else refreshSubagentParents(queryClient, eligible);

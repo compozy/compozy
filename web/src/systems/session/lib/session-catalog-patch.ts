@@ -100,7 +100,8 @@ class ColumnMoves {
   /** The columns of one board are reads that differ only in the column, or in the page of it. */
   private boardOf(queryKey: QueryKey, filters: SessionListFilters): string {
     const scope = queryKey.slice(0, queryKey.indexOf(filters));
-    return hashKey([...scope, { ...filters, board_column: undefined }]);
+    // Only the first page asks for the total.
+    return hashKey([...scope, { ...filters, board_column: undefined, skip_total: undefined }]);
   }
 
   add(queryKey: QueryKey, filters: SessionListFilters, row: SessionPayload, next: SessionPayload) {

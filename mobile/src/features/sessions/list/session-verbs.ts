@@ -9,7 +9,7 @@ import { sessionTitle } from "../session-status";
 import { sessionNoticeStoreFor } from "./session-notice-store";
 import { sessionChangesStoreFor, type SessionChange } from "./session-changes-store";
 import type { SessionAction } from "./session-menu";
-import { changedTo, FAMILY_SEEN, SEEN, stoppedTo } from "./session-row-changes";
+import { changedTo, familySeen, seen, stoppedTo } from "./session-row-changes";
 import { sessionSearchStoreFor } from "./session-search-store";
 import type { SessionTarget } from "./session-sheet-routes";
 import { sessionsListStoreFor } from "./sessions-list-store";
@@ -121,7 +121,8 @@ async function change(
 }
 
 /** Marks a session and every session below it as seen, and says how many changed. */
-async function markFamilySeen(api: SessionsApi, ref: SessionRef): Promise<void> {
+async function markFamilySeen(api: SessionsApi, { ref, session }: SessionTarget): Promise<void> {
+  const children = sessionsListStoreFor(api).descendantsOf(ref);
   const { marked, acknowledged, skipped, failures } = await api.markFamilySeen(ref);
   const failed = failures.length > 0;
   sessionNoticeStoreFor(api).show({ kind: "seen", marked, acknowledged, skipped, failed });
@@ -129,8 +130,11 @@ async function markFamilySeen(api: SessionsApi, ref: SessionRef): Promise<void> 
     await reloadSessions(api, ref.computerId);
     return;
   }
-  const children = sessionsListStoreFor(api).descendantsOf(ref);
-  await settleSessions(api, [ref, ...children.map(child => refOf(ref, child))], FAMILY_SEEN);
+  await settleSessions(
+    api,
+    [ref, ...children.map(child => refOf(ref, child))],
+    familySeen([session, ...children])
+  );
 }
 
 /** Brings sessions back from the archive. The parent goes first, because a child waits for it. */
@@ -176,9 +180,14 @@ export async function runSessionVerb(
 
   switch (verb) {
     case "mark-seen":
-      return change(api, only, () => api.markSeen(ref, { acknowledgeBlockers: true }), SEEN);
+      return change(
+        api,
+        only,
+        () => api.markSeen(ref, { acknowledgeBlockers: true }),
+        seen(session)
+      );
     case "mark-family-seen":
-      return markFamilySeen(api, ref);
+      return markFamilySeen(api, { ref, session });
     case "stop":
       return settleSessions(api, only, stoppedTo(await api.stop(ref)));
     case "pin":

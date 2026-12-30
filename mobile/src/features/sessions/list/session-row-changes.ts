@@ -18,11 +18,12 @@ function seenRow(row: SessionSummary): SessionSummary {
   const open = row.attention_acknowledgeable === true;
   const badge = row.state === "stopped" ? "stopped" : open ? "running" : "idle";
   const column = badge === "running" ? "working" : "done";
+  // A pull request or a check keeps the row in another column.
+  const board_column = row.board_column === "needs_you" ? column : row.board_column;
   return {
     ...row,
-    badge,
-    // A pull request or a check keeps the row in another column.
-    board_column: row.board_column === "needs_you" ? column : row.board_column,
+    // The checks and the schedules of an always-on agent decide its place, so the next read has it.
+    ...(row.instance_summary ? {} : { badge, board_column }),
     attention: undefined,
     attention_dismissible: false,
     attention_acknowledgeable: false,
@@ -40,14 +41,31 @@ function seenFamilyRow(row: SessionSummary): SessionSummary {
     annotated: annotated && { ...annotated, needs_you: 0 },
     subagent_summary: subagents && {
       ...subagents,
-      attention: Math.max(0, subagents.attention - (subagents.unseen ?? 0)),
+      // `unseen` counts failures and open requests. More of them than failures must be requests.
+      attention: Math.max(
+        0,
+        subagents.attention - Math.max(0, (subagents.unseen ?? 0) - subagents.failed)
+      ),
       unseen: 0,
     },
   };
 }
 
-export const SEEN: SessionChange = { kind: "changed", draw: seenRow };
-export const FAMILY_SEEN: SessionChange = { kind: "changed", draw: seenFamilyRow };
+/** Draws the mark only on the signals that these sessions had. A newer one stays on its row. */
+function seenSince(
+  sessions: readonly SessionSummary[],
+  draw: (row: SessionSummary) => SessionSummary
+): SessionChange {
+  const marked = new Map(sessions.map(row => [row.id, row.attention_changed_at]));
+  // A row without a time has no newer signal: `NaN` is not greater than any time.
+  const isNewer = ({ id, attention_changed_at: at }: SessionSummary) =>
+    marked.has(id) && Date.parse(at ?? "") > (Date.parse(marked.get(id) ?? "") || 0);
+  return { kind: "changed", draw: row => (isNewer(row) ? row : draw(row)) };
+}
+
+export const seen = (session: SessionSummary) => seenSince([session], seenRow);
+export const familySeen = (sessions: readonly SessionSummary[]) =>
+  seenSince(sessions, seenFamilyRow);
 
 /** Shows the state that the computer answered to a stop. */
 export function stoppedTo(state: SessionStopState): SessionChange {

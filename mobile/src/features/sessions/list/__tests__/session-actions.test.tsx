@@ -269,6 +269,59 @@ describe("useSessionActions", () => {
     expect(changes().size).toBe(0);
   });
 
+  it("Should leave the signals that a family mark does not clear", async () => {
+    const { api, run, changes } = await setup({
+      markFamilySeen: jest.fn(async () => ({
+        dry_run: false,
+        matched: 1,
+        marked: 1,
+        acknowledged: 0,
+        unchanged: 0,
+        skipped: 0,
+        skip_counts: {},
+        failures: [],
+      })),
+    });
+    let answerRead: () => void = () => undefined;
+    jest
+      .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
+      .mockReturnValue(
+        new Promise<void>(resolve => {
+          answerRead = resolve;
+        })
+      );
+    // One failed subagent has a session to mark. The one that waits belongs to the provider.
+    const main = session({
+      badge: "needs-attention",
+      board_column: "needs_you",
+      attention_dismissible: true,
+      attention_changed_at: minutesAgo(5),
+      instance_summary: {} as SessionSummary["instance_summary"],
+      subagent_summary: {
+        total: 2,
+        live: 1,
+        failed: 1,
+        attention: 1,
+        unseen: 1,
+        most_urgent: "attention",
+      },
+    });
+    const done = run("mark-family-seen", { ref, session: main });
+    await act(async () => undefined);
+    expect(drawn(changes(), [main])).toEqual([
+      expect.objectContaining({
+        badge: "needs-attention",
+        board_column: "needs_you",
+        attention_dismissible: false,
+        subagent_summary: expect.objectContaining({ attention: 1, unseen: 0 }),
+      }),
+    ]);
+    const newer = { ...main, attention_changed_at: minutesAgo(1) };
+    expect(drawn(changes(), [newer])).toEqual([newer]);
+    answerRead();
+    await done;
+  });
+
   it("Should keep a confirmed stop on the row while another action runs on it", async () => {
     let answerPin: () => void = () => undefined;
     const answers: (() => void)[] = [];
