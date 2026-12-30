@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { CATEGORY_ICONS } from "@/components/marketplace/categories";
 import { MarketplaceBreadcrumb } from "@/components/marketplace/detail-layout";
 import { EntryCard } from "@/components/marketplace/entry-card";
+import { MarketplaceCategoryJsonLd } from "@/components/seo/structured-data";
 import { CONTAINER, HAIRLINE } from "@/components/site/layout";
 import { H1, H2, Lead, TextLink } from "@/components/site/primitives";
 import Link from "@/components/site/site-link";
@@ -14,6 +15,7 @@ import {
   MARKETPLACE_CATEGORY_IDS,
   categoriesWithEntries,
   categoryLabel,
+  firstSentence,
   inCategory,
   isCategoryId,
   marketplaceCategoryPath,
@@ -57,6 +59,8 @@ export default async function MarketplaceCategoryPage({ params }: PageProps) {
   const allCards = marketplaceCardsFor(locale);
   const entries = inCategory(allCards, category);
   const label = categoryLabel(category, locale);
+  const title = categoryPageTitle(category, locale);
+  const description = categoryPageDescription(category, entries.length, locale);
   const CategoryIcon = CATEGORY_ICONS[category];
   const otherCategories = categoriesWithEntries(allCards, locale).filter(
     item => item.id !== category
@@ -64,6 +68,19 @@ export default async function MarketplaceCategoryPage({ params }: PageProps) {
 
   return (
     <div className={cn(CONTAINER, "pt-[120px] pb-28 md:pt-[136px]")}>
+      <MarketplaceCategoryJsonLd
+        locale={locale}
+        categorySlug={category}
+        categoryLabel={label}
+        title={title}
+        description={description}
+        items={entries.map(entry => ({
+          name: entry.name,
+          path: entry.href,
+          description: firstSentence(entry.description),
+        }))}
+        totalCount={entries.length}
+      />
       <MarketplaceBreadcrumb
         locale={locale}
         items={[
