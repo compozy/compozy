@@ -1,6 +1,3 @@
-import { navigationKeyTarget } from "@/components/assistant-ui/hooks/thread-scroll-landing";
-import { navigationKeyDirection } from "@/components/assistant-ui/timeline-scroll-anchoring";
-
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
   captureFirstVisibleAnchor,
@@ -12,102 +9,26 @@ import {
   type PrependAnchor,
 } from "./agent-message-list-dom";
 
-const END_RESTORE_STABLE_FRAMES = 2;
+const RESTORE_STABLE_FRAMES = 2;
 const END_RESTORE_MAX_PASSES = 8;
+const ANCHOR_RESTORE_MAX_PASSES = 6;
+const ANCHOR_RESTORE_MAX_FRAMES = 30;
 const FIND_ALIGN_STABLE_FRAMES = 4;
 const FIND_ALIGN_MAX_FRAMES = 90;
-/** Window in which a wheel, touch, key, or momentum gesture claims an incoming scroll event. */
-const GESTURE_SCROLL_WINDOW_MS = 500;
-/** Interactive controls whose pointer presses are activations, never scroll gestures. */
-const NON_SCROLL_POINTER_SELECTOR =
-  'button, a[href], summary, input, textarea, select, [role="button"], [role="link"]';
 
-export interface DrawerScrollGestureState {
-  /** Timestamp until which an armed wheel, touch, key, or momentum gesture claims scroll events. */
-  armedUntil: number;
-  /** Whether a non-interactive pointer press is currently held on the viewport (scrollbar/drag). */
-  pointerHeld: boolean;
-}
+export type ViewportRestoreSpec =
+  | { kind: "end" }
+  | { kind: "anchor"; anchor: PrependAnchor; passes: number };
 
-export function clearDrawerScrollGesture(state: DrawerScrollGestureState): void {
-  state.armedUntil = 0;
-  state.pointerHeld = false;
-}
-
-/**
- * Claims an incoming non-programmatic `scroll` event as a reader scroll when a viewport gesture
- * is active, extending the window so momentum scrolls and scrollbar drags stay recognized until
- * a jump clears the gesture.
- */
-export function claimReaderScrollGesture(state: DrawerScrollGestureState): boolean {
-  const now = performance.now();
-  if (!state.pointerHeld && now > state.armedUntil) return false;
-  state.armedUntil = now + GESTURE_SCROLL_WINDOW_MS;
-  return true;
-}
-
-/**
- * Attaches viewport-only gesture listeners (`wheel`, `touchstart`, `touchmove`, `pointerdown`,
- * `pointerup`, `pointercancel`, `pointermove`, `keydown`) so browser-driven clamp and measurement
- * scrolls never look like reader input. A gesture counts only when a scroll follows it.
- */
-export function attachDrawerScrollGestures(
-  viewport: HTMLElement,
-  state: DrawerScrollGestureState
-): () => void {
-  const controller = new AbortController();
-  const passiveCapture = { capture: true, passive: true, signal: controller.signal };
-  const arm = () => {
-    state.armedUntil = performance.now() + GESTURE_SCROLL_WINDOW_MS;
-  };
-  const releasePointer = () => {
-    state.pointerHeld = false;
-  };
-  const onPointerDown = (event: PointerEvent) => {
-    if (event.target instanceof Element && event.target.closest(NON_SCROLL_POINTER_SELECTOR)) {
-      return;
-    }
-    state.pointerHeld = true;
-    if (event.target === viewport) arm();
-  };
-  const onPointerMove = (event: PointerEvent) => {
-    if (state.pointerHeld && event.buttons === 0) state.pointerHeld = false;
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented) return;
-    if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      arm();
-      return;
-    }
-    const direction = navigationKeyDirection({
-      key: event.key,
-      shiftKey: event.shiftKey,
-      defaultPrevented: false,
-      target: navigationKeyTarget(event.target),
-    });
-    if (direction !== null) arm();
-  };
-  viewport.addEventListener("wheel", arm, passiveCapture);
-  viewport.addEventListener("touchstart", arm, passiveCapture);
-  viewport.addEventListener("touchmove", arm, passiveCapture);
-  viewport.addEventListener("pointerdown", onPointerDown, passiveCapture);
-  viewport.addEventListener("pointerup", releasePointer, passiveCapture);
-  viewport.addEventListener("pointercancel", releasePointer, passiveCapture);
-  viewport.addEventListener("pointermove", onPointerMove, passiveCapture);
-  viewport.addEventListener("keydown", onKeyDown, { capture: true, signal: controller.signal });
-  return () => controller.abort();
-}
-
-export interface PendingPrependAnchor extends PrependAnchor {
-  passes: number;
-}
-
-export interface PendingEndRestore {
+export interface PendingViewportRestore {
   frameId: number | null;
-  remaining: number;
+  kind: "end" | "anchor";
+  anchor: PrependAnchor | null;
+  passes: number;
+  remainingFrames: number;
   stableFrames: number;
   lastHeight: number;
-  ctx: EndRestoreContext;
+  ctx: ViewportRestoreContext;
 }
 
 /**
@@ -151,16 +72,17 @@ export interface AnchorVirtualizerHandle {
 
 export interface MountReadingRestoreResult {
   reportedViewKey: string | null;
-  pendingAnchor: PendingPrependAnchor | null;
-  startEndRestore: boolean;
+  restore: ViewportRestoreSpec | null;
 }
 
-export interface EndRestoreContext {
+export interface ViewportRestoreContext {
   viewport: HTMLElement;
   getContent: () => HTMLElement | null;
   virtualizer: AnchorVirtualizerHandle;
   getLastIndex: () => number;
+  getAnchorIndex: (itemKey: string) => number;
   local: LocalReadingState;
+  captureAnchor: (viewport: HTMLElement, content: HTMLElement) => void;
   readingPositionRef?: { current: AgentMessageListReadingPosition | null };
   lastReportedViewRef: { current: string | null };
   runProgrammatic: (action: () => void) => void;
@@ -187,30 +109,29 @@ export function commitReadingPosition(
 
 /**
  * Scrolls the virtualizer to `anchorIndex` aligned at `"start"` so the anchor row mounts and
- * measures before applying any saved offset (required for long messages scrolled past their top).
+ * measures before applying any saved offset. Returns whether the browser clamped `scrollTop`.
  */
 export function scrollAnchorIndexToStart(
   viewport: HTMLElement | null,
   virtualizer: AnchorVirtualizerHandle,
   anchorIndex: number,
   runProgrammatic: (action: () => void) => void
-): void {
+): boolean {
   const anchorStart =
-    virtualizer.getOffsetForIndex(anchorIndex, "start")?.[0] ??
-    virtualizer.measurementsCache[anchorIndex]?.start;
+    virtualizer.measurementsCache[anchorIndex]?.start ??
+    virtualizer.getOffsetForIndex(anchorIndex, "start")?.[0];
+  const targetTop = anchorStart !== undefined ? Math.max(0, Math.round(anchorStart)) : null;
   runProgrammatic(() => {
     virtualizer.scrollToIndex(anchorIndex, { align: "start" });
     if (!viewport) return;
-    if (
-      anchorStart !== undefined &&
-      Math.abs(viewport.scrollTop - Math.max(0, anchorStart)) > 0.5
-    ) {
-      viewport.scrollTop = Math.max(0, anchorStart);
+    if (targetTop !== null && Math.abs(viewport.scrollTop - targetTop) > 0.5) {
+      viewport.scrollTop = targetTop;
     }
     if (virtualizer.scrollOffset !== viewport.scrollTop) {
       viewport.dispatchEvent(new Event("scroll"));
     }
   });
+  return viewport !== null && targetTop !== null && viewport.scrollTop < targetTop - 0.5;
 }
 
 /**
@@ -224,13 +145,16 @@ export function restoreAnchorInViewport(
   anchor: PrependAnchor,
   anchorIndex: number,
   runProgrammatic: (action: () => void) => void
-): PendingPrependAnchor | null {
-  const immediate = restoreMountedPrependAnchor(viewport, content, anchor, runProgrammatic);
+): ViewportRestoreSpec | null {
+  const immediate = restoreMountedPrependAnchor(viewport, content, anchor, runProgrammatic, () =>
+    virtualizer.cancelScroll()
+  );
   if (immediate === "settled") return null;
-  if (immediate === "adjusted") return { ...anchor, passes: 1 };
+  if (immediate === "adjusted") return { kind: "anchor", anchor, passes: 1 };
+  if (immediate === "clamped") return { kind: "anchor", anchor, passes: 0 };
 
   scrollAnchorIndexToStart(viewport, virtualizer, anchorIndex, runProgrammatic);
-  return { ...anchor, passes: 0 };
+  return { kind: "anchor", anchor, passes: 0 };
 }
 
 /** Scrolls the virtualized drawer viewport to the bottom edge for live-follow or end restore. */
@@ -254,7 +178,7 @@ export function scrollViewportToEnd(
   });
 }
 
-export function cancelEndRestore(ref: { current: PendingEndRestore | null }): void {
+export function cancelViewportRestore(ref: { current: PendingViewportRestore | null }): void {
   const active = ref.current;
   if (!active) return;
   if (active.frameId !== null) {
@@ -263,60 +187,134 @@ export function cancelEndRestore(ref: { current: PendingEndRestore | null }): vo
   ref.current = null;
 }
 
+function finalizeViewportRestore(
+  ref: { current: PendingViewportRestore | null },
+  ctx: ViewportRestoreContext,
+  atEnd: boolean
+): void {
+  cancelViewportRestore(ref);
+  ctx.local.atEnd = atEnd;
+  const content = ctx.getContent();
+  if (content) ctx.captureAnchor(ctx.viewport, content);
+  commitReadingPosition(ctx.readingPositionRef, ctx.local, ctx.lastReportedViewRef.current);
+}
+
 /**
- * Runs one bounded end-restore check. Decrements `remaining` on every pass regardless of movement
- * so the restore always finishes once layout settles (leaving `local.atEnd` intact for live follow).
+ * Runs one bounded pass for either an end-pin or anchor restore. Clamped writes do not consume
+ * anchor passes and wait for content height growth within the total frame budget without
+ * overwriting the host reading position mid-restore.
  */
-export function stepEndRestore(
-  ref: { current: PendingEndRestore | null },
-  countStableFrame: boolean
+export function stepViewportRestore(
+  ref: { current: PendingViewportRestore | null },
+  fromFrame: boolean
 ): boolean {
   const active = ref.current;
   if (!active) return false;
   const { ctx } = active;
-  active.remaining -= 1;
+  if (fromFrame) active.remainingFrames -= 1;
 
   const totalSize = ctx.virtualizer.getTotalSize();
   const height = Math.max(ctx.viewport.scrollHeight, totalSize);
-  const nearEnd = isNearEnd(ctx.viewport);
 
-  if (!nearEnd) {
-    scrollViewportToEnd(
+  if (active.kind === "end") {
+    active.passes += 1;
+    if (!isNearEnd(ctx.viewport)) {
+      scrollViewportToEnd(
+        ctx.viewport,
+        ctx.virtualizer,
+        ctx.getLastIndex(),
+        totalSize,
+        ctx.runProgrammatic
+      );
+      active.stableFrames = 0;
+    } else if (Math.abs(height - active.lastHeight) > 0.5) {
+      active.stableFrames = 0;
+    } else if (fromFrame) {
+      active.stableFrames += 1;
+    }
+    active.lastHeight = height;
+
+    if (
+      active.stableFrames >= RESTORE_STABLE_FRAMES ||
+      active.passes >= END_RESTORE_MAX_PASSES ||
+      active.remainingFrames <= 0
+    ) {
+      finalizeViewportRestore(ref, ctx, true);
+      return false;
+    }
+    return true;
+  }
+
+  const heightChanged = Math.abs(height - active.lastHeight) > 0.5;
+  active.lastHeight = height;
+  const anchor = active.anchor;
+  if (!anchor) {
+    cancelViewportRestore(ref);
+    return false;
+  }
+
+  const status = restoreMountedPrependAnchor(
+    ctx.viewport,
+    ctx.getContent(),
+    anchor,
+    ctx.runProgrammatic,
+    () => ctx.virtualizer.cancelScroll()
+  );
+  if (status === "settled") {
+    if (heightChanged) {
+      active.stableFrames = 0;
+    } else if (fromFrame) {
+      active.stableFrames += 1;
+    }
+    if (active.stableFrames >= RESTORE_STABLE_FRAMES || active.remainingFrames <= 0) {
+      finalizeViewportRestore(ref, ctx, isNearEnd(ctx.viewport));
+      return false;
+    }
+    return true;
+  }
+
+  active.stableFrames = 0;
+  if (status === "missing") {
+    const anchorIndex = ctx.getAnchorIndex(anchor.itemKey);
+    if (anchorIndex < 0) {
+      cancelViewportRestore(ref);
+      return false;
+    }
+    const clamped = scrollAnchorIndexToStart(
       ctx.viewport,
       ctx.virtualizer,
-      ctx.getLastIndex(),
-      totalSize,
+      anchorIndex,
       ctx.runProgrammatic
     );
-    active.stableFrames = 0;
-  } else if (Math.abs(height - active.lastHeight) > 0.5) {
-    active.stableFrames = 0;
-  } else if (countStableFrame) {
-    active.stableFrames += 1;
+    if (!clamped) active.passes += 1;
+  } else if (status === "adjusted") {
+    active.passes += 1;
   }
-  active.lastHeight = height;
 
-  ctx.local.atEnd = true;
-  const content = ctx.getContent();
-  if (content) ctx.local.anchor = captureFirstVisibleAnchor(ctx.viewport, content);
-  commitReadingPosition(ctx.readingPositionRef, ctx.local, ctx.lastReportedViewRef.current);
-
-  if (active.stableFrames >= END_RESTORE_STABLE_FRAMES || active.remaining <= 0) {
-    cancelEndRestore(ref);
+  if (active.passes >= ANCHOR_RESTORE_MAX_PASSES || active.remainingFrames <= 0) {
+    if (status === "adjusted") {
+      finalizeViewportRestore(ref, ctx, isNearEnd(ctx.viewport));
+    } else {
+      cancelViewportRestore(ref);
+    }
     return false;
   }
   return true;
 }
 
-/** Starts a bounded animation-frame settle window for remount end-restore. */
-export function startEndRestore(
-  ref: { current: PendingEndRestore | null },
-  ctx: EndRestoreContext
+/** Starts one bounded animation-frame settle loop shared by end and anchor restores. */
+export function startViewportRestore(
+  ref: { current: PendingViewportRestore | null },
+  spec: ViewportRestoreSpec,
+  ctx: ViewportRestoreContext
 ): void {
-  cancelEndRestore(ref);
-  const state: PendingEndRestore = {
+  cancelViewportRestore(ref);
+  const state: PendingViewportRestore = {
     frameId: null,
-    remaining: END_RESTORE_MAX_PASSES,
+    kind: spec.kind,
+    anchor: spec.kind === "anchor" ? spec.anchor : null,
+    passes: spec.kind === "anchor" ? spec.passes : 0,
+    remainingFrames: spec.kind === "anchor" ? ANCHOR_RESTORE_MAX_FRAMES : END_RESTORE_MAX_PASSES,
     stableFrames: 0,
     lastHeight: Math.max(ctx.viewport.scrollHeight, ctx.virtualizer.getTotalSize()),
     ctx,
@@ -326,7 +324,7 @@ export function startEndRestore(
   const tick = () => {
     if (ref.current !== state) return;
     state.frameId = null;
-    if (stepEndRestore(ref, true) && ref.current === state) {
+    if (stepViewportRestore(ref, true) && ref.current === state) {
       state.frameId = requestAnimationFrame(tick);
     }
   };
@@ -359,7 +357,7 @@ export function restoreReadingPositionOnMount(options: {
   if (!viewport) {
     local.anchor = saved.anchor;
     local.atEnd = saved.atEnd;
-    return { reportedViewKey: saved.reportedViewKey, pendingAnchor: null, startEndRestore: false };
+    return { reportedViewKey: saved.reportedViewKey, restore: null };
   }
 
   if (saved.atEnd) {
@@ -372,13 +370,13 @@ export function restoreReadingPositionOnMount(options: {
       virtualTotalSize,
       options.runProgrammatic
     );
-    return { reportedViewKey: saved.reportedViewKey, pendingAnchor: null, startEndRestore: true };
+    return { reportedViewKey: saved.reportedViewKey, restore: { kind: "end" } };
   }
 
   if (!saved.anchor) {
     local.anchor = null;
     local.atEnd = false;
-    return { reportedViewKey: saved.reportedViewKey, pendingAnchor: null, startEndRestore: false };
+    return { reportedViewKey: saved.reportedViewKey, restore: null };
   }
 
   const anchorIndex = rows.findIndex(
@@ -392,7 +390,7 @@ export function restoreReadingPositionOnMount(options: {
 
   local.anchor = saved.anchor;
   local.atEnd = false;
-  const pendingAnchor = restoreAnchorInViewport(
+  const restore = restoreAnchorInViewport(
     viewport,
     content,
     virtualizer,
@@ -400,7 +398,7 @@ export function restoreReadingPositionOnMount(options: {
     anchorIndex,
     options.runProgrammatic
   );
-  return { reportedViewKey: saved.reportedViewKey, pendingAnchor, startEndRestore: false };
+  return { reportedViewKey: saved.reportedViewKey, restore };
 }
 
 /**

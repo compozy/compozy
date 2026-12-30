@@ -1490,6 +1490,8 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
     const STICKY_MOMENT_H = 36;
     const CLAMPED_H = 176;
+    const uncappedViewports = new WeakSet<HTMLElement>();
+    let viewportScrollHeightCap: number | null = null;
     const shortHeight = () => (hostWidth < 960 ? 140 : 120);
     const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
     const isLongRowClamped = () => {
@@ -1513,6 +1515,27 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     };
     const totalHeight = () => rowStart(TOTAL_ITEMS + 1);
 
+    const origScrollTopDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTop");
+    const baseScrollTopDesc =
+      origScrollTopDesc ?? Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    const scrollTopStore = new WeakMap<HTMLElement, number>();
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get() {
+        if (this.getAttribute("data-testid") === "agent-message-list") {
+          return scrollTopStore.get(this) ?? 0;
+        }
+        return baseScrollTopDesc?.get?.call(this) ?? 0;
+      },
+      set(value: number) {
+        if (this.getAttribute("data-testid") === "agent-message-list") {
+          const max = Math.max(0, this.scrollHeight - this.clientHeight);
+          scrollTopStore.set(this, Math.min(Math.max(0, Number(value) || 0), max));
+          return;
+        }
+        baseScrollTopDesc?.set?.call(this, value);
+      },
+    });
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
       this: HTMLElement
@@ -1522,7 +1545,12 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
       this: HTMLElement
     ) {
-      if (this.getAttribute("data-testid") === "agent-message-list") return totalHeight();
+      if (this.getAttribute("data-testid") === "agent-message-list") {
+        const full = totalHeight();
+        return viewportScrollHeightCap === null || uncappedViewports.has(this)
+          ? full
+          : Math.min(full, viewportScrollHeightCap);
+      }
       if (this.getAttribute("data-testid") === "agent-message-body") {
         const rowEl = this.closest<HTMLElement>("[data-index]");
         if (rowEl && Number(rowEl.dataset.index) === LONG_ROW_INDEX) return longHeight();
@@ -1705,8 +1733,13 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(longBubble!.getBoundingClientRect().top).toBe(-1280);
       });
 
-      // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): the bubble must stay
-      // expanded (not re-clamped to 176 px) and restore the 0.80 fraction at -2080 px.
+      // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): simulate real browser
+      // clamping while scrollHeight is still pre-measurement (4200 px -> maxScrollTop 3560 < 5476)
+      // for several frames after mount. The bubble must stay expanded, keep restore pending without
+      // consuming passes or committing the clamped position, and land at 0.80 (-2080 px) once
+      // scrollHeight grows (#179/#180).
+      uncappedViewports.add(inlineList1);
+      viewportScrollHeightCap = 4200;
       hostWidth = 600;
       act(() => {
         observers.forEach(notify => notify());
@@ -1718,7 +1751,17 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
 
+      const flushFrames = async (count: number) => {
+        for (let frame = 0; frame < count; frame += 1) {
+          await new Promise<number>(resolve => requestAnimationFrame(resolve));
+        }
+      };
+
       const overlayList = screen.getByTestId("agent-message-list");
+      await flushFrames(4);
+      expect(overlayList.scrollTop).toBe(4200 - VIEWPORT_H);
+
+      viewportScrollHeightCap = null;
       await waitFor(() => {
         const restored = Array.from(
           overlayList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
@@ -1730,7 +1773,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(Math.abs(restored!.getBoundingClientRect().top - -2080)).toBeLessThanOrEqual(2);
       });
 
-      // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): stays open, 0.80 -> -1280.
+      // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): also cap scrollHeight
+      // below rowStart(25) for 3 frames so initial mount-to-start is clamped too; stays open and
+      // lands at 0.80 (-1280 px) once scrollHeight grows.
+      uncappedViewports.add(overlayList);
+      viewportScrollHeightCap = 2400;
       hostWidth = 1200;
       act(() => {
         observers.forEach(notify => notify());
@@ -1743,6 +1790,10 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       });
 
       const inlineList2 = screen.getByTestId("agent-message-list");
+      await flushFrames(3);
+      expect(inlineList2.scrollTop).toBe(2400 - VIEWPORT_H);
+
+      viewportScrollHeightCap = null;
       await waitFor(() => {
         const restored = Array.from(
           inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
@@ -1842,6 +1893,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).toHaveAttribute("data-clamped", "true");
       });
     } finally {
+      if (origScrollTopDesc) {
+        Object.defineProperty(HTMLElement.prototype, "scrollTop", origScrollTopDesc);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollTop");
+      }
       vi.unstubAllGlobals();
     }
   });
