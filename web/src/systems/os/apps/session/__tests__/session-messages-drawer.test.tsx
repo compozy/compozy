@@ -1445,6 +1445,66 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(overlayList2.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
       });
 
+      // Review #204 (1): remount into inline at the end (starting an "end" restore), then prepend
+      // older rows while bottom measurement height grows before the end restore settles. The end
+      // restore must stay active, reach the new end, and save atEnd=true.
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      const inlineListEndPrepend = document.querySelector<HTMLElement>(
+        '[data-slot="resizable-drawer"][data-mode="inline"] [data-testid="agent-message-list"]'
+      )!;
+      expect(inlineListEndPrepend).not.toBeNull();
+      const olderBeforeSettle = Array.from({ length: 5 }, (_, idx) =>
+        incomingSessionMessage(`m-e1-old-${idx}`, `Older before settle ${idx}`, -(5 - idx) * 1_000)
+      );
+      rowCount = 27;
+      lastRowExtraHeight = 700;
+      const messagesWithOlderAndLive = [
+        messages[0]!,
+        ...olderBeforeSettle,
+        ...messages.slice(1),
+        appended,
+      ];
+      rerender(<RealDrawerHarness messages={messagesWithOlderAndLive} store={store} />);
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await flushFrames(8);
+      expect(inlineListEndPrepend.scrollTop).toBeGreaterThanOrEqual(
+        totalHeight() - VIEWPORT_H - 40
+      );
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+      });
+
+      // Confirm saved atEnd stayed true: both a live append and a subsequent remount stay at end.
+      const appended2 = incomingSessionMessage("m-e1-live-2", "Second live arrival", 360_000);
+      rowCount = 28;
+      rerender(
+        <RealDrawerHarness messages={[...messagesWithOlderAndLive, appended2]} store={store} />
+      );
+      await waitFor(() => {
+        expect(inlineListEndPrepend.scrollTop).toBeGreaterThanOrEqual(
+          totalHeight() - VIEWPORT_H - 40
+        );
+      });
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayList3 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(overlayList3.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
+      });
+
       // Review #166 (3): when a live message arrives after a jump while everything still fits
       // (scrollTop stays 0), live follow did not move the list, so narrowing into overflow must
       // replay the jump to A instead of opening at the bottom and losing A.
@@ -2149,9 +2209,10 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       await runInlineWidthExpandFlow("pointer");
       await runInlineWidthExpandFlow("keyboard");
 
-      // Review #199 (2): reader is above the end in a narrower inline drawer; widening while
-      // staying inline makes the full list fit. A newly appended message that creates overflow
-      // must follow to the end, even though the saved atEnd was false before widening.
+      // Review #199 (2) + #204 (2): reader is above the end in a narrower inline drawer; widening
+      // while staying inline makes the full list fit. Adding a message that STILL fits must NOT
+      // overwrite saved atEnd=true (so crossing 960 px restores the earlier anchor), while keeping
+      // nearEndNow=true so a later overflowing message is still followed.
       act(() => {
         store.trigger.messagesHidden();
       });
@@ -2169,6 +2230,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           incomingSessionMessage(`m-widen-${idx}`, `Widen note ${idx}`, (idx + 1) * 1_000)
         ),
       ];
+      const widenAnchorKey = 'in:["","","sess-billing","m-widen-0"]';
       rerender(
         <RealDrawerHarness
           messages={inlineWidenMessages}
@@ -2178,21 +2240,26 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       );
       act(() => {
         store.trigger.messagesShown({
-          itemKey: 'in:["","","sess-billing","m-widen-0"]',
+          itemKey: widenAnchorKey,
           ring: false,
         });
       });
       const inlineWidenList = await screen.findByTestId("agent-message-list");
-      fireEvent.wheel(inlineWidenList, { deltaY: 40 });
-      inlineWidenList.scrollTop = 40;
+      fireEvent.wheel(inlineWidenList, { deltaY: 100 });
+      inlineWidenList.scrollTop = 100;
       fireEvent.scroll(inlineWidenList);
-      await flushFrames(2);
-      expect(inlineWidenList.scrollTop).toBe(40);
+      await waitFor(() => {
+        const bubble = Array.from(
+          inlineWidenList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === widenAnchorKey);
+        expect(bubble).not.toBeUndefined();
+        expect(bubble!.getBoundingClientRect().top).toBe(STICKY_MOMENT_H - 100);
+      });
 
-      // Widen inline so all 4 messages now fit (36 + 4 * 145 = 616 px <= 640 px).
+      // Widen inline so all 4 messages now fit (36 + 4 * 110 = 476 px <= 640 px).
       perfNowOffset += 1_000;
       listWidthOverride = 580;
-      shortHeightOverride = 145;
+      shortHeightOverride = 110;
       inlineWidenList.scrollTop = 0;
       fireEvent.scroll(inlineWidenList);
       act(() => {
@@ -2202,19 +2269,99 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       expect(screen.getByTestId("agent-message-list")).toBe(inlineWidenList);
       expect(inlineWidenList.scrollTop).toBe(0);
 
-      // Append a message that overflows (36 + 5 * 145 = 761 px > 640 px): must follow to end.
-      const widenLive = incomingSessionMessage("m-widen-live", "Creates overflow", 10_000);
+      // Append a message that STILL fits (36 + 5 * 110 = 586 px <= 640 px): list does not move,
+      // so saved atEnd must stay false while nearEndNow stays true.
+      const widenFit = incomingSessionMessage("m-widen-fit", "Still fits", 9_000);
       totalItems = 5;
+      const inlineWidenWithFit = [...inlineWidenMessages, widenFit];
       rerender(
         <RealDrawerHarness
-          messages={[...inlineWidenMessages, widenLive]}
+          messages={inlineWidenWithFit}
           store={store}
           sessionId="sess-inline-widen"
         />
       );
-      expect(totalHeight()).toBe(761);
+      await flushFrames(2);
+      expect(inlineWidenList.scrollTop).toBe(0);
+
+      // Cross 960 px into overlay where rows overflow again (36 + 5 * 220 = 1136 px > 640 px):
+      // must restore the earlier m-widen-0 anchor (~100 px) instead of jumping to the end (496 px).
+      hostWidth = 600;
+      listWidthOverride = null;
+      shortHeightOverride = 220;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
       await waitFor(() => {
-        expect(inlineWidenList.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayWidenList = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const bubble = Array.from(
+          overlayWidenList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === widenAnchorKey);
+        expect(bubble).not.toBeUndefined();
+        expect(Math.abs(overlayWidenList.scrollTop - 100)).toBeLessThanOrEqual(4);
+      });
+
+      // Return to narrow inline (overflowing, atEnd=false), widen inline so all 5 fit, append
+      // another fitting message, then append an overflowing message: must still follow to the end.
+      hostWidth = 1200;
+      listWidthOverride = 360;
+      shortHeightOverride = 220;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+      const inlineWidenList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(Math.abs(inlineWidenList2.scrollTop - 100)).toBeLessThanOrEqual(4);
+      });
+
+      perfNowOffset += 1_000;
+      listWidthOverride = 580;
+      shortHeightOverride = 100; // 36 + 5 * 100 = 536 px <= 640 px
+      inlineWidenList2.scrollTop = 0;
+      fireEvent.scroll(inlineWidenList2);
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await flushFrames(2);
+      expect(inlineWidenList2.scrollTop).toBe(0);
+
+      const widenFit2 = incomingSessionMessage("m-widen-fit-2", "Also fits", 9_500);
+      totalItems = 6; // 36 + 6 * 100 = 636 px <= 640 px
+      const inlineWidenWithFit2 = [...inlineWidenWithFit, widenFit2];
+      rerender(
+        <RealDrawerHarness
+          messages={inlineWidenWithFit2}
+          store={store}
+          sessionId="sess-inline-widen"
+        />
+      );
+      await flushFrames(2);
+      expect(inlineWidenList2.scrollTop).toBe(0);
+
+      const widenLive = incomingSessionMessage("m-widen-live", "Creates overflow", 10_000);
+      totalItems = 7; // 36 + 7 * 100 = 736 px > 640 px
+      rerender(
+        <RealDrawerHarness
+          messages={[...inlineWidenWithFit2, widenLive]}
+          store={store}
+          sessionId="sess-inline-widen"
+        />
+      );
+      expect(totalHeight()).toBe(736);
+      await waitFor(() => {
+        expect(inlineWidenList2.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
       });
 
       // Review #199 (3): while the reader holds the scrollbar pointer and older messages arrive
