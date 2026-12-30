@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let initializeAttempts = 0;
 
@@ -14,8 +14,39 @@ vi.mock("mermaid", () => ({
 
 import { Mermaid } from "../mermaid";
 
+const originalIntersectionObserver = globalThis.IntersectionObserver;
+let observerCallback: IntersectionObserverCallback | null = null;
+
+function installIntersectionObserver() {
+  observerCallback = null;
+  globalThis.IntersectionObserver = class {
+    readonly root = null;
+    readonly rootMargin = "";
+    readonly thresholds = [];
+    constructor(callback: IntersectionObserverCallback) {
+      observerCallback = callback;
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  } as unknown as typeof IntersectionObserver;
+}
+
+function triggerIntersect() {
+  act(() => {
+    observerCallback?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    );
+  });
+}
+
 describe("Mermaid", () => {
   beforeEach(() => {
+    installIntersectionObserver();
     initializeAttempts = 0;
     mermaidMock.initialize.mockReset();
     mermaidMock.initialize.mockImplementation(() => {
@@ -31,8 +62,17 @@ describe("Mermaid", () => {
     }));
   });
 
-  it("retries loading after a transient initialization failure", async () => {
+  afterEach(() => {
+    globalThis.IntersectionObserver = originalIntersectionObserver;
+  });
+
+  it("defers loading until near the viewport and retries after a transient failure", async () => {
     const { rerender } = render(<Mermaid chart="graph TD; A-->B" />);
+
+    expect(mermaidMock.initialize).not.toHaveBeenCalled();
+    expect(mermaidMock.render).not.toHaveBeenCalled();
+
+    triggerIntersect();
 
     await screen.findByText(
       "Mermaid could not render this diagram in the current browser session."

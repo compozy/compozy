@@ -25,6 +25,7 @@ import {
   Workflow,
   WorkflowStep,
 } from "@/components/docs/mdx-blocks";
+import { ApiResourceGrid } from "@/components/docs/api-resource-grid";
 import { GroupIndex, GroupRow } from "@/components/docs/group-index";
 import { Mermaid } from "@/components/docs/mermaid";
 import { PathCard, PathGrid, PathLink } from "@/components/docs/path-grid";
@@ -81,6 +82,7 @@ export function getMDXComponents(openapiPreload?: OpenAPIPagePreload, locale: Lo
     Callout,
     OpenAPIPage,
     APIPage: OpenAPIPage,
+    ApiResourceGrid: () => <ApiResourceGrid locale={locale} />,
     CurrentReleaseTag,
     InstallCommand,
     Mermaid,

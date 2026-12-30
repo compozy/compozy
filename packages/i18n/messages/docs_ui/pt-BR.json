@@ -1,5 +1,5 @@
 {
-    "docs_ui_open": "Abrir",
+    "docs_ui_open": "Abrir {title}",
     "docs_ui_summary": "{pages} páginas · {sections} seções",
     "docs_ui_quick_start": "Início rápido",
     "docs_ui_home": "Documentação",
@@ -33,5 +33,12 @@
     "docs_ui_shipped": "Disponível",
     "docs_ui_permitted": "O contrato da API usado para gerar esta documentação permite as operações a seguir.",
     "docs_ui_op": "Operação permitida",
-    "docs_ui_diagram_source": "Código do diagrama"
+    "docs_ui_diagram_source": "Código do diagrama",
+    "docs_ui_llms_index": "Índice em Markdown (llms.txt)",
+    "docs_ui_native_tools_summary_one": "{title}: 1 ferramenta nativa do CompozyOS com campos de entrada, risco e política de aprovação.",
+    "docs_ui_native_tools_summary": "{title}: {count} ferramentas nativas do CompozyOS com campos de entrada, risco e política de aprovação.",
+    "docs_ui_api_endpoints_summary_one": "1 endpoint HTTP do CompozyOS para {title}: parâmetros, corpos de solicitação e esquemas de resposta.",
+    "docs_ui_api_endpoints_summary": "{count} endpoints HTTP do CompozyOS para {title}: parâmetros, corpos de solicitação e esquemas de resposta.",
+    "docs_ui_cli_compact": "{command}: {summary}.",
+    "docs_ui_api_more": "Mais"
 }
