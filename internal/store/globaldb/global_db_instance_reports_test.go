@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentmemory"
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
@@ -2607,6 +2608,59 @@ func TestInstanceDispositionRetention(t *testing.T) {
 	})
 }
 
+func TestMemoryRemovalRetention(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, owner := catalogMainFixture(t)
+	ledger := db.Instances()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	ledger.now = func() time.Time { return now }
+	memory := agentmemory.NewStore(t.TempDir())
+	memory.BindLedger(ledger)
+	key := agentmemory.Key{ProfileID: owner.ProfileID, Origin: "user", Agent: "coder"}
+	doc, err := memory.Add(key, now, "Global", "Use the release branch", "")
+	if err != nil || len(doc.Entries) != 1 {
+		t.Fatalf("new note = %+v, %v", doc, err)
+	}
+	history, err := memory.History(key)
+	if err != nil || len(history) == 0 {
+		t.Fatalf("history = %v, %v", history, err)
+	}
+	id := doc.Entries[0].EntryDigest
+	if _, err := memory.ForgetEntry(key, id); err != nil {
+		t.Fatal(err)
+	}
+	other := map[string]agentmemory.Source{
+		"expired": {SessionID: "deleted", TurnID: "turn"},
+		"live":    {SessionID: owner.MainSessionID, TurnID: "turn"},
+	}
+	if err := ledger.BeginMemoryRemoval(key, other, ""); err != nil {
+		t.Fatal(err)
+	}
+	for digest := range other {
+		if err := ledger.CommitMemoryOrigin(key, digest, "", agentmemory.Source{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, days := range []int{180, 181} {
+		if err := ledger.PruneMemoryRemovals(ctx, now.AddDate(0, 0, days), memory); err != nil {
+			t.Fatal(err)
+		}
+		removed, err := ledger.RemovedMemoryDigests(key)
+		if err != nil || !slices.Contains(removed, id) || !slices.Contains(removed, "live") ||
+			slices.Contains(removed, "expired") != (days == 180) {
+			t.Fatalf("day %d: removed digests = %v, %v", days, removed, err)
+		}
+	}
+	revision := history[len(history)-1].ID
+	if got, err := memory.AsAgent().Rollback(key, revision); err != nil || len(got.Entries) != 0 {
+		t.Fatalf("agent rollback = %+v, %v", got, err)
+	}
+	if got, err := memory.Rollback(key, revision); err != nil || got.Content != doc.Content {
+		t.Fatalf("operator rollback = %+v, %v", got, err)
+	}
+}
+
 func TestAutonomyHistoryRetention(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -2640,6 +2694,29 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 			old.UnixMicro(),
 		)
 	}
+	approvalCtx := toolspkg.WithApprovalProfile(ctx, owner.ProfileID)
+	for _, id := range []string{"apr_pending", "apr_dispatch"} {
+		req := pendingApprovalTestRequest(owner.WorkspaceID, "inv-"+id, now.Add(time.Hour))
+		req.InstanceID, req.SessionID = owner.ID, owner.MainSessionID
+		req.Args = json.RawMessage(fmt.Sprintf(`{"value":%q}`, id))
+		req.Origin, req.ExecutorKey = toolspkg.ApprovalOriginHostedTool, string(req.Target.ToolID)
+		if _, err := db.CreateApproval(approvalCtx, id, req, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ResolveApproval(approvalCtx, "apr_dispatch", toolspkg.ApprovalApproved, now); err != nil {
+		t.Fatal(err)
+	}
+	exec(
+		`INSERT INTO external_operations(id,session_id,instance_id,tool_id,effect_digest,request_key,state,created_at,approval_id)
+ VALUES ('fresh',?1,?2,'send','fresh','fresh','prepared',?3,NULL),
+ ('pending',?1,?2,'compozy__test','pending','pending','prepared',?4,'apr_pending'),
+ ('dispatch',?1,?2,'compozy__test','dispatch','dispatch','prepared',?4,'apr_dispatch')`,
+		owner.MainSessionID,
+		owner.ID,
+		threshold.UnixMicro(),
+		threshold.Add(-time.Microsecond).UnixMicro(),
+	)
 	exec(`UPDATE external_operations SET receipt_json='{"resolution":{"wake_state":"queued"}}' WHERE id='resolved'`)
 	exec(
 		`INSERT INTO agent_extraction_turns(instance_id,extractor,session_id,turn_id,turn_at,profile_id,origin,agent_name,state)
@@ -2656,7 +2733,7 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 		{`SELECT group_concat(id) FROM (SELECT id FROM agent_follow_ups ORDER BY id)`, "current,open"},
 		{`SELECT report_id FROM agent_proposal_outcomes ORDER BY at LIMIT 1`, "current"},
 		{`SELECT group_concat(request_id) FROM (SELECT request_id FROM turn_checks ORDER BY request_id)`, "current,due,unpublished"},
-		{`SELECT group_concat(id) FROM (SELECT id FROM external_operations ORDER BY id)`, "prepared,resolved,sent,uncertain"},
+		{`SELECT group_concat(id) FROM (SELECT id FROM external_operations ORDER BY id)`, "dispatch,fresh,pending,resolved,sent,uncertain"},
 		{`SELECT group_concat(extractor) FROM (SELECT extractor FROM agent_extraction_turns ORDER BY extractor)`, "follow_up,memory"},
 	} {
 		var got string

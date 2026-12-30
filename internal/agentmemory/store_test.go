@@ -574,6 +574,24 @@ func (l *learningLedger) CommitMemoryOrigin(_ Key, old, next string, source Sour
 	return nil
 }
 
+type interruptedEditLedger struct {
+	*learningLedger
+	published bool
+}
+
+func (l interruptedEditLedger) CommitMemoryOrigin(key Key, old, next string, source Source) error {
+	if source.PendingReplace == nil {
+		return ErrConflict
+	}
+	if err := l.learningLedger.CommitMemoryOrigin(key, old, next, source); err != nil {
+		return err
+	}
+	if !l.published {
+		return ErrConflict
+	}
+	return nil
+}
+
 func TestStoreLearning(t *testing.T) {
 	t.Parallel()
 	key := Key{ProfileID: "p", Origin: "user", Agent: "triage"}
@@ -651,6 +669,69 @@ func TestStoreLearning(t *testing.T) {
 			t.Fatalf("archive = %+v, %v", archive, err)
 		}
 	})
+	t.Run("Should keep distinct origins when an edit matches another note", func(t *testing.T) {
+		t.Parallel()
+		s, ledger := setup(t)
+		learn(t, s, proposal)
+		learn(t, s, Learning{Action: "add", TurnID: "turn2", Quote: "use bun", Text: "use bun"})
+		before := read(t, s, 2)
+		id := before.Entries[0].EntryDigest
+		if _, err := s.EditEntry(key, id, "use pnpm"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.EditEntry(key, id, "use bun"); !errors.Is(err, ErrConflict) {
+			t.Fatalf("duplicate edit = %v", err)
+		}
+		got := read(t, s, 2)
+		if got.Content != before.Content || len(ledger.origins) != 2 ||
+			got.Entries[0].TurnID != proposal.TurnID || got.Entries[1].TurnID != "turn2" {
+			t.Fatalf("origins after duplicate edit = %+v", got.Entries)
+		}
+	})
+	for _, archived := range []bool{false, true} {
+		for _, published := range []bool{false, true} {
+			name := fmt.Sprintf("Should recover a single note edit with archived=%t published=%t", archived, published)
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				s, ledger := setup(t)
+				note := proposal
+				note.Until = "2026-11-02"
+				learn(t, s, note)
+				old := read(t, s, 1).Entries[0]
+				if archived {
+					if err := s.Sweep(t.Context(), now.Add(48*time.Hour)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				s.BindLedger(interruptedEditLedger{learningLedger: ledger, published: published})
+				if _, err := s.EditEntry(key, old.EntryDigest, "use bun"); !errors.Is(err, ErrConflict) {
+					t.Fatalf("interrupted edit = %v", err)
+				}
+				if len(ledger.origins) != 2 {
+					t.Fatalf("staged origins = %v", ledger.origins)
+				}
+				restarted := NewStore(s.home)
+				restarted.BindLedger(ledger)
+				load := restarted.Read
+				if archived {
+					load = restarted.Archive
+				}
+				doc, err := load(key)
+				if err != nil || len(doc.Entries) != 1 {
+					t.Fatalf("recovered document = %+v, %v", doc, err)
+				}
+				got := doc.Entries[0]
+				want := old.Text
+				if published {
+					want = strings.Replace(want, "use pnpm", "use bun", 1)
+				}
+				if got.Text != want || !got.Learned || got.SessionID != "session" || got.TurnID != note.TurnID ||
+					len(ledger.origins) != 1 || ledger.origins[got.EntryDigest].PendingReplace != nil {
+					t.Fatalf("recovered entry = %+v, origins = %v", got, ledger.origins)
+				}
+			})
+		}
+	}
 	for _, published := range []bool{false, true} {
 		t.Run(
 			fmt.Sprintf("Should recover a memory edit after restart with published=%t", published),

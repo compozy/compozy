@@ -30,11 +30,12 @@ var fileSuffixes = []string{"-wal", "-shm", "-journal", ""}
 
 // Store separates the one writer from the readers and from WAL maintenance.
 type Store struct {
-	path       string
-	db         *sql.DB
-	readDB     *sql.DB
-	checkpoint *store.PassiveCheckpointer
-	closed     atomic.Bool
+	requestMemoryScrub func()
+	path               string
+	db                 *sql.DB
+	readDB             *sql.DB
+	checkpoint         *store.PassiveCheckpointer
+	closed             atomic.Bool
 }
 
 // Path returns the location of the search database beside the global database.

@@ -35,9 +35,15 @@ WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?
 UPDATE agent_memory_removed SET state='applied', target_digest=''
 WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ? AND state='intent';
 
+-- name: ListPrunableMemoryRemovals :many
+SELECT DISTINCT profile_id, origin, agent_name, entry_digest FROM agent_memory_removed
+WHERE state = 'applied' AND removed_at < ?
+AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.session_id);
+
 -- name: PruneMemoryRemovals :exec
 DELETE FROM agent_memory_removed
-WHERE state = 'applied' AND removed_at < ?
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?
+AND state = 'applied' AND removed_at < ?
 AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.session_id);
 
 -- name: ListRemovedMemoryDigests :many

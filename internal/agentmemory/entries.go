@@ -255,15 +255,19 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 			}
 			return s.read(key, file)
 		}
-		if file == activeFile {
-			if _, err := s.save(dir, content, updated, ""); err != nil {
+		nextID := digest(replacement)
+		source, learned := origins[id]
+		moveOrigin := learned && id != nextID
+		if moveOrigin {
+			if err := s.stageEntryEdit(key, dir, id, nextID, source); err != nil {
 				return Document{}, err
 			}
-		} else if err := fileutil.AtomicWriteFile(path, []byte(updated), 0o600); err != nil {
+		}
+		if err := s.writeEntryChange(dir, file, content, updated); err != nil {
 			return Document{}, err
 		}
-		if source, ok := origins[id]; ok {
-			if err := s.ledger.CommitMemoryOrigin(key, id, digest(replacement), source); err != nil {
+		if moveOrigin {
+			if err := s.ledger.CommitMemoryOrigin(key, id, nextID, source); err != nil {
 				return Document{}, err
 			}
 		}
@@ -271,6 +275,27 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 		return s.describe(key, updated)
 	}
 	return Document{}, ErrConflict
+}
+
+func (s *Store) writeEntryChange(dir, file, content, updated string) error {
+	if file == activeFile {
+		_, err := s.save(dir, content, updated, "")
+		return err
+	}
+	return fileutil.AtomicWriteFile(filepath.Join(dir, file), []byte(updated), 0o600)
+}
+
+func (s *Store) stageEntryEdit(key Key, dir, oldID, nextID string, source Source) error {
+	// Recovery uses the new digest as proof that the edit reached disk.
+	present, err := hasMemoryDigest(dir, nextID)
+	if err != nil {
+		return err
+	}
+	if present {
+		return ErrConflict
+	}
+	source.PendingReplace = &oldID
+	return s.ledger.CommitMemoryOrigin(key, "", nextID, source)
 }
 
 func editNote(line, text string) string {

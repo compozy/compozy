@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -148,13 +149,59 @@ func (r *InstanceRepo) CommitMemoryOrigin(k agentmemory.Key, old, next string, s
 	)
 }
 
-func (r *InstanceRepo) PruneMemoryRemovals(ctx context.Context, now time.Time) error {
+func (r *InstanceRepo) PruneMemoryRemovals(ctx context.Context, now time.Time, memory *agentmemory.Store) error {
+	if memory == nil {
+		return nil
+	}
+	cutoff := now.Add(-180 * 24 * time.Hour).UnixMilli()
+	rows, err := r.readQueries.ListPrunableMemoryRemovals(ctx, cutoff)
+	if err != nil {
+		return err
+	}
+	byKey := make(map[agentmemory.Key]map[string]bool)
+	for _, row := range rows {
+		key := agentmemory.Key{ProfileID: row.ProfileID, Origin: row.Origin, Agent: row.AgentName}
+		if byKey[key] == nil {
+			byKey[key] = make(map[string]bool)
+		}
+		byKey[key][row.EntryDigest] = true
+	}
+	var failed []error
+	for key, candidates := range byKey {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := memory.PruneOutsideHistory(ctx, key, candidates, func(expired map[string]bool) error {
+			return r.pruneMemoryDigests(ctx, key, expired, cutoff)
+		})
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
+}
+
+func (r *InstanceRepo) pruneMemoryDigests(
+	ctx context.Context, key agentmemory.Key, candidates map[string]bool, cutoff int64,
+) error {
 	return store.ExecuteWriteOperation(
 		ctx,
 		r.db,
 		"prune memory removals",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			return sqlcgen.New(tx).PruneMemoryRemovals(ctx, now.Add(-180*24*time.Hour).UnixMilli())
+			q := sqlcgen.New(tx)
+			for id := range candidates {
+				if err := q.PruneMemoryRemovals(ctx, sqlcgen.PruneMemoryRemovalsParams{
+					ProfileID:   key.ProfileID,
+					Origin:      key.Origin,
+					AgentName:   key.Agent,
+					EntryDigest: id,
+					RemovedAt:   cutoff,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	)
 }
