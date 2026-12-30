@@ -130,13 +130,12 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	if queuedInstance && preparation.request.meta.Synthetic == nil {
-		target.operatorWaitReason, err = m.instanceChildOperatorWait(ctx, &target.meta)
-		if err != nil {
-			return SendPromptResult{}, err
-		}
+	result, err := m.admitTargetPrompt(ctx, &target, preparation, admissionReq, parked, queuedInstance)
+	if err != nil || !queuedInstance || preparation.request.meta.Synthetic != nil ||
+		result.Status != store.SessionPromptResultStatusQueued {
+		return result, err
 	}
-	return m.admitTargetPrompt(ctx, &target, preparation, admissionReq, parked, queuedInstance)
+	return m.instanceQueueReceipt(ctx, &target, result)
 }
 
 func (m *Manager) admitTargetPrompt(
@@ -167,7 +166,8 @@ func (m *Manager) admitTargetPrompt(
 		return SendPromptResult{}, store.ErrSessionPromptIdempotencyConflict
 	}
 	if replayed != nil {
-		return m.replayTargetPrompt(ctx, replayed, target, parked)
+		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
+		return *replayed, nil
 	}
 	if err := m.checkPromptAdmissionGuards(ctx, target, preparation.request.target, sender, found); err != nil {
 		return SendPromptResult{}, err
@@ -177,15 +177,13 @@ func (m *Manager) admitTargetPrompt(
 		return SendPromptResult{}, err
 	}
 	if parked || (queuedInstance && target.session == nil) {
-		result, err := m.enqueueAdmittedOfflinePrompt(
+		return m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
 			admissionReq,
 			parked,
 			preparation.request.supersede,
 		)
-		result.OperatorWaitReason = target.operatorWaitReason
-		return result, err
 	}
 	return m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queuedInstance)
 }

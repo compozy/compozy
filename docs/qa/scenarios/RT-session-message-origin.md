@@ -186,6 +186,7 @@ Busy-target policy regression (#760)
 6. Verify that the child stays stopped and the message stays queued until the condition clears.
 7. Stop the child manually. Send a message and verify `status: queued`, `waiting_for_operator: true` and `stop_reason: user_canceled`.
 8. Repeat after a failure. Verify the recorded stop reason and no automatic restart in either case.
+9. Repeat with the CLI as the sender. Check the wait and reason in JSON, TOON and both human output languages.
 
 Automated backend owners: `TestAgentInstancePeers`, `TestGlobalDBSessionPromptAdmission`,
 `TestInstanceContextExhaustionIntegration`, `TestInstancePausedRuntimeIntegration` and `TestInstancePausedChildRuntimeIntegration`.

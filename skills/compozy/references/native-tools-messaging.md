@@ -37,6 +37,7 @@ reply watch, requires an agent session, and is part of the admission identity.
 For a stopped child of an always-on instance, `queued` confirms that CompozyOS stored the message.
 After a `shutdown` stop, CompozyOS restarts the eligible child and delivers each queued agent or extension message once.
 The main session's pause, budget and authority checks apply to new and existing messages.
+If delivery stalls, check the restart policy and session history. A disabled restart or changed binding can require operator action.
 For any other stop, `prompt.waiting_for_operator: true` means that CompozyOS will not restart the child automatically.
 Read `prompt.stop_reason` and wait for the operator to resume the child. Do not resend the message.
 

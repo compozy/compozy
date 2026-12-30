@@ -1649,6 +1649,9 @@ func testShutdownChildDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := manager.ResumeInterruptedSessions(ctx, session.CheckpointResumeFilter{}); err != nil {
+		t.Fatal(err)
+	}
 	release()
 	if info, err := manager.Status(ctx, child.ID); err != nil || info.State != session.StateStopped {
 		t.Fatalf("paused child = %+v, %v", info, err)
@@ -1656,6 +1659,16 @@ func testShutdownChildDelivery(t *testing.T) {
 	if _, err := db.Instances().Resume(ctx, instance.ID, 10, true); err != nil {
 		t.Fatal(err)
 	}
+	// An unavailable child must not make the committed instance resume fail.
+	unavailable := errors.New("child authority unavailable")
+	manager.SetInstanceCeilingReader(func(context.Context, string, string) (*session.InstanceCeiling, error) {
+		return nil, unavailable
+	})
+	release()
+	if info, err := manager.Status(ctx, child.ID); err != nil || info.State != session.StateStopped {
+		t.Fatalf("child without authority = %+v, %v", info, err)
+	}
+	manager.SetInstanceCeilingReader(instanceCeilingReader(db.Instances()))
 	deliver := func(result session.SendPromptResult, count int) {
 		t.Helper()
 		if result.Outcome().WaitingForOperator {

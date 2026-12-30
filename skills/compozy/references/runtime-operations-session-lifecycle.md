@@ -55,6 +55,8 @@ an eligible stopped session. Explicit `queue`, `steer`, or `interrupt` returns `
 For a stopped child of an always-on instance, inspect the prompt receipt.
 With `stop_reason: shutdown`, CompozyOS restarts the eligible child and delivers queued agent and extension messages once.
 This includes messages in the queue before the update. The same pause, budget and authority checks apply as for the main session.
+Checkout recovery must finish first. A disabled restart, changed binding or expired worker can prevent automatic delivery.
+Check session history and restart settings before you ask the operator to resume the child.
 For any other stop reason, the child stays stopped. The receipt includes `waiting_for_operator: true` and `stop_reason`.
 The message stays in the queue until the operator resumes the child.
 

@@ -115,12 +115,21 @@ func releaseInstanceInputs(
 		}
 		for _, id := range sessions {
 			after = id
-			release := releaser.ReleaseInstanceChildInputs
 			if id == instance.MainSessionID {
-				release = releaser.ReleaseInstanceInputs
+				if err := releaser.ReleaseInstanceInputs(ctx, id); err != nil {
+					failures = append(failures, err)
+				}
+				continue
 			}
-			if err := release(ctx, id); err != nil {
-				failures = append(failures, err)
+			// Maintenance retries the durable row. One broken child must not block main rotation or definition checks.
+			if err := releaser.ReleaseInstanceChildInputs(ctx, id); err != nil {
+				if ctx.Err() != nil {
+					return errors.Join(append(failures, ctx.Err())...)
+				}
+				if state.logger != nil {
+					state.logger.WarnContext(ctx, "daemon: cannot release queued child input",
+						"instance_id", instance.ID, "session_id", id, "error", err)
+				}
 			}
 		}
 		if len(sessions) < 100 {

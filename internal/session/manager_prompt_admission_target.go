@@ -12,11 +12,10 @@ import (
 )
 
 type promptAdmissionTarget struct {
-	operatorWaitReason string
-	session            *Session
-	workspaceID        string
-	runtime            *RuntimeSelection
-	meta               store.SessionMeta
+	session     *Session
+	workspaceID string
+	runtime     *RuntimeSelection
+	meta        store.SessionMeta
 }
 
 func (m *Manager) canonicalizeAdmissionPromptAttachments(
@@ -183,43 +182,50 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	return id != "", err
 }
 
-func (m *Manager) instanceChildOperatorWait(ctx context.Context, meta *store.SessionMeta) (string, error) {
-	if State(meta.State) != StateStopped || sessionMetaStopReason(meta) == store.StopShutdown ||
-		meta.Lineage == nil || meta.Lineage.ParentSessionID == "" {
-		return "", nil
+// Read the stop intent after enqueue. A user stop can start while a live target accepts the message.
+func (m *Manager) instanceQueueReceipt(
+	ctx context.Context, target *promptAdmissionTarget, result SendPromptResult,
+) (SendPromptResult, error) {
+	meta := &target.meta
+	if meta.Lineage == nil || meta.Lineage.ParentSessionID == "" {
+		return result, nil
+	}
+	if active, live := m.Get(meta.ID); live {
+		if state := active.currentState(); state != StateStopping && state != StateStopped {
+			return result, nil
+		}
+		current := active.Meta()
+		meta = &current
+	} else {
+		current, err := m.readMetaWithContext(ctx, meta.ID)
+		if err != nil {
+			return SendPromptResult{}, err
+		}
+		meta = &current
+	}
+	if (State(meta.State) != StateStopped && State(meta.State) != StateStopping) ||
+		sessionMetaStopReason(meta) == store.StopShutdown {
+		return result, nil
 	}
 	// A nested instance main also has a parent, but owns its own restart policy.
 	if m.sessionCatalog != nil {
 		direct, err := m.sessionCatalog.SessionInstanceID(ctx, meta.ID)
 		if err != nil || direct != "" {
-			return "", err
+			return result, err
 		}
 	}
-	return cmp.Or(string(sessionMetaStopReason(meta)), "unknown"), nil
-}
-
-func (m *Manager) replayTargetPrompt(
-	ctx context.Context, result *SendPromptResult, target *promptAdmissionTarget, parked bool,
-) (SendPromptResult, error) {
-	if result.Status != store.SessionPromptResultStatusQueued {
-		return *result, nil
+	if result.Replayed && m.inputQueueStore != nil {
+		// A receipt can outlive its queue entry. Only pending messages need operator action.
+		entry, err := m.inputQueueStore.GetSessionInputQueueEntry(ctx, meta.ID, result.QueueEntryID)
+		if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+			return result, nil
+		}
+		if err != nil || entry.Status != store.SessionInputQueueStatusQueued {
+			return result, err
+		}
 	}
-	result.TargetInLater = parked
-	if target.operatorWaitReason == "" || m.inputQueueStore == nil {
-		return *result, nil
-	}
-	// The receipt outlives its queue entry. Only pending messages need operator action.
-	entry, err := m.inputQueueStore.GetSessionInputQueueEntry(ctx, target.meta.ID, result.QueueEntryID)
-	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
-		return *result, nil
-	}
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	if entry.Status == store.SessionInputQueueStatusQueued {
-		result.OperatorWaitReason = target.operatorWaitReason
-	}
-	return *result, nil
+	result.OperatorWaitReason = cmp.Or(string(sessionMetaStopReason(meta)), "unknown")
+	return result, nil
 }
 
 func (m *Manager) checkPromptAdmissionGuards(

@@ -42,6 +42,37 @@ import (
 func TestResumeInterruptedSession(t *testing.T) {
 	t.Parallel()
 	t.Run("Should recover only the interrupted Act turn after provider startup fails", testInterruptedActResume)
+	t.Run("Should hold child messages until checkout recovery permits the child and its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, _ := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{
+			Message: "retained", MessageID: "retained", IdempotencyKey: "retained",
+			Origin: acp.ExtensionPromptOrigin("swarm"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
+			return nil, errors.New("restart attempted before checkout recovery")
+		})
+		for _, filter := range []*CheckpointResumeFilter{
+			nil, NewCheckpointResumeFilter(child.ID), NewCheckpointResumeFilter(parent.ID),
+		} {
+			h.manager.actRestartFilter.Store(filter)
+			if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := h.manager.ListPendingInputs(ctx, child.ID)
+			if err != nil || len(entries) != 1 || entries[0].ID != result.QueueEntryID {
+				t.Fatalf("pending checkout recovery = %+v, %v", entries, err)
+			}
+		}
+	})
 	// Invariant: an idle instance main reopens once without replay; a refused binding records its
 	// cause, while ordinary idle sessions and explicit stops remain stopped. Owner: restart recovery.
 	for _, tc := range []struct {

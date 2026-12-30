@@ -1039,6 +1039,35 @@ func (r recoveryReportAckFailure) MarkIndeterminateReportNoted(context.Context, 
 
 // IT-002: an idle paused instance holds unattended input but allows operator prompts.
 func TestPausedInstancePromptAdmission(t *testing.T) {
+	t.Run("Should report a user stop that started during admission", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, _ := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		target := promptAdmissionTarget{session: child, meta: child.Meta()}
+		receipts := make(chan SendPromptResult, 1)
+		h.notifier.finalizingHook = func(ctx context.Context, stopping *Session) {
+			if stopping.ID != child.ID {
+				return
+			}
+			receipt, err := h.manager.instanceQueueReceipt(ctx, &target, SendPromptResult{
+				Status: store.SessionPromptResultStatusQueued,
+			})
+			if err != nil {
+				t.Error(err)
+			}
+			receipts <- receipt
+		}
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseUserRequested, "stop during admission"); err != nil {
+			t.Fatal(err)
+		}
+		receipt := <-receipts
+		if outcome := receipt.Outcome(); !outcome.WaitingForOperator ||
+			outcome.StopReason != string(store.StopUserCanceled) {
+			t.Fatalf("receipt during stop = %+v", outcome)
+		}
+	})
+
 	t.Run("Should ignore a stale release after the last child message was canceled", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1060,6 +1089,7 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 		h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
 			return nil, errors.New("canceled input must not start recovery")
 		})
+		h.manager.actRestartFilter.Store(NewCheckpointResumeFilter())
 		if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -1095,6 +1125,7 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 			if err := h.manager.StopWithCause(ctx, child.ID, tc.cause, "child stopped"); err != nil {
 				t.Fatal(err)
 			}
+			h.manager.actRestartFilter.Store(NewCheckpointResumeFilter())
 			db := h.manager.inputQueueStore.(*globaldb.GlobalDB)
 			instanceID, err := db.SessionInstanceID(ctx, parent.ID)
 			if err != nil {

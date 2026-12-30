@@ -56,9 +56,13 @@ func (m *Manager) ReleaseInstanceChildInputs(ctx context.Context, id string) err
 	if State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
 		return nil
 	}
-	if filter := m.actRestartFilter.Load(); filter != nil {
-		ctx = filter.WithContext(ctx)
+	// Boot reconciles instances before checkout recovery publishes its restart filter.
+	// Leave the row for maintenance if the journal is unavailable or recovery is still in progress.
+	filter := m.actRestartFilter.Load()
+	if filter == nil {
+		return nil
 	}
+	ctx = filter.WithContext(ctx)
 	if RestartResumeBlocked(ctx, id) || m.restartAncestorBlocked(ctx, meta.Lineage) {
 		return nil
 	}
@@ -67,6 +71,8 @@ func (m *Manager) ReleaseInstanceChildInputs(ctx context.Context, id string) err
 		errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrRestartContinuationSkipped) ||
 		errors.Is(err, ErrSessionInLater) || errors.Is(err, store.ErrDailyBudgetTurnBlocked) ||
 		errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
+		m.sessionLogger(nil).DebugContext(ctx, "session: child message waits for restart eligibility",
+			"session_id", id, "error", err)
 		return nil
 	}
 	return err
