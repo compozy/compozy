@@ -172,7 +172,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		if probeResp.AuthStatus.Code != contract.CodeProviderProxyNoAccount {
 			t.Fatalf("code = %q, want %q", probeResp.AuthStatus.Code, contract.CodeProviderProxyNoAccount)
 		}
-		if probeResp.AuthStatus.Login.RecommendedAction != string(authproviders.ProviderFailureActionInspect) {
+		if probeResp.AuthStatus.Login.RecommendedAction != contract.ProviderRecommendedActionInspect {
 			t.Fatalf("recommended_action = %q, want inspect", probeResp.AuthStatus.Login.RecommendedAction)
 		}
 		if localRuns != 0 || acpRuns != 0 {
@@ -214,7 +214,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			if probeResp.AuthStatus.Code != contract.CodeProviderProxyClientKeyRefused {
 				t.Fatalf("code = %q, want %q", probeResp.AuthStatus.Code, contract.CodeProviderProxyClientKeyRefused)
 			}
-			if probeResp.AuthStatus.Login.RecommendedAction != string(authproviders.ProviderFailureActionInspect) {
+			if probeResp.AuthStatus.Login.RecommendedAction != contract.ProviderRecommendedActionInspect {
 				t.Fatalf("recommended_action = %q, want inspect", probeResp.AuthStatus.Login.RecommendedAction)
 			}
 			if localRuns != 0 || acpRuns != 0 {
