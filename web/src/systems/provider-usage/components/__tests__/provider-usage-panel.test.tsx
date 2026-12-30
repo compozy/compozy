@@ -96,11 +96,13 @@ function rowOrder(): Array<string | null> {
   );
 }
 
-const setup = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+const setup = () => userEvent.setup();
 
 describe("Provider usage components", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date", "setInterval", "clearInterval"] });
+    // Only the date: jsdom drives its animation frames with an interval, and menus and focus wait
+    // for a frame.
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     providerUsagePreferencesStore.trigger.changed({
       profile: "default",
@@ -468,6 +470,8 @@ describe("Provider usage components", () => {
     });
 
     it("Should update countdowns on the shared ticker without fetching (UT-060)", () => {
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      vi.setSystemTime(NOW);
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       const soon = usageTarget({
         provider_id: "codex",
@@ -483,7 +487,7 @@ describe("Provider usage components", () => {
           }),
         ],
       });
-      renderPanel({ viewModel: viewModelOf([soon]) });
+      const { unmount } = renderPanel({ viewModel: viewModelOf([soon]) });
       expect(trigger("codex")).toHaveAccessibleName("Codex, Session 90% left, resets in 2m");
       act(() => {
         vi.advanceTimersByTime(PROVIDER_USAGE_CLOCK_INTERVAL_MS);
@@ -494,6 +498,9 @@ describe("Provider usage components", () => {
       });
       expect(trigger("codex")).toHaveAccessibleName("Codex, Session 90% left, Resetting…");
       expect(fetchSpy).not.toHaveBeenCalled();
+      // A frame left on the fake interval would stop every later frame of this file.
+      unmount();
+      vi.advanceTimersByTime(MINUTE);
     });
 
     it("Should keep an old reading, say that the last one failed, and offer a refresh", async () => {

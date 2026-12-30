@@ -2,11 +2,11 @@
 // Invariant: The daemon envelope maps to truthful presentation — quota that is left with its tone,
 // the limit of the period per row, groups with their available count, the menu bar reading,
 // native-unit money, client-derived reset text, reset windows on one axis, status reasons with only
-// the actions the host can honor, saved preferences per profile, and the popover-open refresh set.
-// Boundary IN: pure lib and the preferences store, fed `_dx.md`-shaped fixtures.
-// Boundary OUT: rendering (components suite) and request/stream wiring (hooks suite).
+// the actions the host can honor, and the popover-open refresh set.
+// Boundary IN: pure lib, fed `_dx.md`-shaped fixtures.
+// Boundary OUT: rendering (components suite), saved preferences and request/stream wiring (hooks suite).
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   PROVIDER_USAGE_FIXTURE_NOW as NOW,
@@ -22,12 +22,6 @@ import {
   usageTray,
   usageWindow,
 } from "../../mocks/fixtures";
-import {
-  DEFAULT_PROVIDER_USAGE_PREFERENCES,
-  PROVIDER_USAGE_PREFERENCES_STORAGE_KEY,
-  mergeProviderUsagePreferences,
-  providerUsagePreferencesStore,
-} from "../../stores/provider-usage-preferences-store";
 import type { ProviderUsageTarget } from "../../types";
 import {
   formatAmount,
@@ -464,41 +458,6 @@ describe("menu bar reading (UT-026)", () => {
 
   it("Should show no number when no window is known (UT-051)", () => {
     expect(selectTrayReading(viewModelOf([balanceTarget(NOW)]), null)).toBeNull();
-  });
-});
-
-describe("preferences", () => {
-  beforeEach(() => localStorage.removeItem(PROVIDER_USAGE_PREFERENCES_STORAGE_KEY));
-
-  it("Should save each profile's choice on its own", () => {
-    const { trigger } = providerUsagePreferencesStore;
-    trigger.changed({ profile: "suite-work", patch: { pinnedId: "codex", namesHidden: true } });
-    trigger.changed({ profile: "suite-home", patch: { period: "session" } });
-    const { byProfile } = providerUsagePreferencesStore.getSnapshot().context;
-    expect(byProfile["suite-work"]).toEqual({
-      ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
-      pinnedId: "codex",
-      namesHidden: true,
-    });
-    expect(byProfile["suite-home"]).toEqual({
-      ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
-      period: "session",
-    });
-    const saved = JSON.parse(localStorage.getItem(PROVIDER_USAGE_PREFERENCES_STORAGE_KEY) ?? "{}");
-    expect(saved.context.byProfile["suite-work"].pinnedId).toBe("codex");
-  });
-
-  it("Should ignore the parts of a saved choice that it cannot read", () => {
-    const saved: unknown = {
-      byProfile: { work: { period: "year", pinnedId: 4, byNextReset: true }, broken: "x" },
-    };
-    expect(
-      mergeProviderUsagePreferences(saved as Parameters<typeof mergeProviderUsagePreferences>[0], {
-        byProfile: {},
-      })
-    ).toEqual({
-      byProfile: { work: { ...DEFAULT_PROVIDER_USAGE_PREFERENCES, byNextReset: true } },
-    });
   });
 });
 
