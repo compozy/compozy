@@ -498,7 +498,7 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 			select {
 			case line, ok := <-streamLines:
 				if !ok {
-					t.Fatalf("SSE stream ended before %q; saw:\n%s", want, collected.String())
+					t.Fatalf("SSE stream ended before %q (bytes=%d)", want, collected.Len())
 				}
 				collected.WriteString(line)
 				collected.WriteByte('\n')
@@ -506,15 +506,25 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 					return collected.String()
 				}
 			case <-deadline.C:
-				t.Fatalf("timed out waiting for SSE event %q; saw:\n%s", want, collected.String())
+				t.Fatalf("timed out waiting for SSE event %q (bytes=%d)", want, collected.Len())
 			}
 		}
 	}
 
+	forbiddenValues := []struct {
+		field string
+		value string
+	}{
+		{field: "account_email", value: "alice@example.test"},
+		{field: "account_email", value: "bob@example.test"},
+		{field: "client_key", value: upstream.ClientKey},
+		{field: "management_key", value: upstream.ManagementKey},
+	}
+
 	readyPayload := waitForSSEEvent("ready")
-	for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
-		if strings.Contains(readyPayload, secret) {
-			t.Fatalf("SSE ready event leaked %q: %s", secret, readyPayload)
+	for _, secret := range forbiddenValues {
+		if strings.Contains(readyPayload, secret.value) {
+			t.Fatalf("SSE ready event leaked forbidden %s", secret.field)
 		}
 	}
 
@@ -534,21 +544,33 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 		t.Fatalf("refresh provider usage error = %v", err)
 	}
 	changedPayload := waitForSSEEvent("provider_usage_changed")
-	for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
-		if strings.Contains(changedPayload, secret) {
-			t.Fatalf("SSE changed event leaked %q: %s", secret, changedPayload)
+	for _, secret := range forbiddenValues {
+		if strings.Contains(changedPayload, secret.value) {
+			t.Fatalf("SSE provider_usage_changed event leaked forbidden %s", secret.field)
 		}
 	}
 	cancelStream()
 
-	for _, call := range []func(context.Context, string, string, any, any) error{h.HTTPJSON, h.UDSJSON} {
+	for _, transport := range []struct {
+		name string
+		call func(context.Context, string, string, any, any) error
+	}{
+		{name: "http", call: h.HTTPJSON},
+		{name: "uds", call: h.UDSJSON},
+	} {
 		var rawMasked json.RawMessage
-		if err := call(ctx, http.MethodGet, "/api/provider-usage/providers/codex", nil, &rawMasked); err != nil {
-			t.Fatalf("masked usage read error = %v", err)
+		if err := transport.call(
+			ctx,
+			http.MethodGet,
+			"/api/provider-usage/providers/codex",
+			nil,
+			&rawMasked,
+		); err != nil {
+			t.Fatalf("%s masked usage read error = %v", transport.name, err)
 		}
-		for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
-			if bytes.Contains(rawMasked, []byte(secret)) {
-				t.Fatalf("default usage read leaked %q: %s", secret, rawMasked)
+		for _, secret := range forbiddenValues {
+			if bytes.Contains(rawMasked, []byte(secret.value)) {
+				t.Fatalf("%s default usage read leaked forbidden %s", transport.name, secret.field)
 			}
 		}
 		var env compozycontract.ProviderUsageEnvelope
@@ -557,26 +579,41 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 		}
 		if len(env.Targets) != 1 || env.Targets[0].Pool == nil || env.Targets[0].Pool.AccountsTotal != 2 ||
 			len(env.Targets[0].Accounts) != 2 {
-			t.Fatalf("unexpected pooled target: %+v", env)
+			poolTotal := -1
+			accountsLen := 0
+			if len(env.Targets) > 0 {
+				if env.Targets[0].Pool != nil {
+					poolTotal = env.Targets[0].Pool.AccountsTotal
+				}
+				accountsLen = len(env.Targets[0].Accounts)
+			}
+			t.Fatalf(
+				"%s pooled target shape mismatch: targets=%d pool_total=%d accounts=%d",
+				transport.name,
+				len(env.Targets),
+				poolTotal,
+				accountsLen,
+			)
 		}
 		if env.Targets[0].Accounts[0].Label != "al***@***.test" ||
 			env.Targets[0].Accounts[1].Label != "bo***@***.test" {
-			t.Fatalf("unexpected masked labels: %+v", env.Targets[0].Accounts)
+			t.Fatalf("%s default usage accounts failed masked label check", transport.name)
 		}
 
 		var fullEnv compozycontract.ProviderUsageEnvelope
-		if err := call(
+		if err := transport.call(
 			ctx,
 			http.MethodGet,
 			"/api/provider-usage/providers/codex?account_names=full",
 			nil,
 			&fullEnv,
 		); err != nil {
-			t.Fatalf("full operator usage read error = %v", err)
+			t.Fatalf("%s full operator usage read error = %v", transport.name, err)
 		}
-		if fullEnv.Targets[0].Accounts[0].Label != "alice@example.test" ||
+		if len(fullEnv.Targets) != 1 || len(fullEnv.Targets[0].Accounts) != 2 ||
+			fullEnv.Targets[0].Accounts[0].Label != "alice@example.test" ||
 			fullEnv.Targets[0].Accounts[1].Label != "bob@example.test" {
-			t.Fatalf("unexpected full operator labels: %+v", fullEnv.Targets[0].Accounts)
+			t.Fatalf("%s full operator usage accounts failed full label check", transport.name)
 		}
 	}
 
@@ -600,10 +637,10 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 		t.Errorf("agentRes.Body.Close() error = %v", closeErr)
 	}
 	if err != nil || agentRes.StatusCode != http.StatusOK {
-		t.Fatalf("agent usage status = %d, err = %v, body = %s", agentRes.StatusCode, err, agentBody)
+		t.Fatalf("agent usage status = %d, err = %v (body_bytes=%d)", agentRes.StatusCode, err, len(agentBody))
 	}
 	if bytes.Contains(agentBody, []byte("alice@example.test")) || !bytes.Contains(agentBody, []byte("al***@***.test")) {
-		t.Fatalf("agent caller did not receive masked labels: %s", agentBody)
+		t.Fatalf("agent usage response failed masked label boundary check (body_bytes=%d)", len(agentBody))
 	}
 
 	// Native tool always masks labels and never leaks keys.
@@ -621,13 +658,13 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 	); err != nil {
 		t.Fatalf("tool invoke compozy__provider_usage_list error = %v", err)
 	}
-	for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
-		if bytes.Contains(toolRaw, []byte(secret)) {
-			t.Fatalf("tool output leaked %q: %s", secret, toolRaw)
+	for _, secret := range forbiddenValues {
+		if bytes.Contains(toolRaw, []byte(secret.value)) {
+			t.Fatalf("compozy__provider_usage_list output leaked forbidden %s", secret.field)
 		}
 	}
 	if !bytes.Contains(toolRaw, []byte("al***@***.test")) {
-		t.Fatalf("tool output missing masked account label: %s", toolRaw)
+		t.Fatalf("compozy__provider_usage_list output missing masked account label (bytes=%d)", len(toolRaw))
 	}
 
 	// CLI --accounts hides names by default and --show-accounts reveals them for local operator.
@@ -636,13 +673,13 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 		t.Fatalf("cli usage list --accounts error = %v", err)
 	}
 	if !strings.Contains(maskedCLI, "al***@***.test") || strings.Contains(maskedCLI, "alice@example.test") {
-		t.Fatalf("cli masked output = %s", maskedCLI)
+		t.Fatalf("cli usage list --accounts failed masked label check (bytes=%d)", len(maskedCLI))
 	}
 	fullCLI, _, err := h.CLI.Run(ctx, "provider", "usage", "list", "codex", "--accounts", "--show-accounts")
 	if err != nil {
 		t.Fatalf("cli usage list --accounts --show-accounts error = %v", err)
 	}
 	if !strings.Contains(fullCLI, "alice@example.test") {
-		t.Fatalf("cli full output = %s", fullCLI)
+		t.Fatalf("cli usage list --accounts --show-accounts missing full account label (bytes=%d)", len(fullCLI))
 	}
 }
