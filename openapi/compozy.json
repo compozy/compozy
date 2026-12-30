@@ -73755,6 +73755,16 @@
             },
             "description": "Invalid profile selection"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
+          },
           "403": {
             "content": {
               "application/json": {
@@ -73899,6 +73909,16 @@
               }
             },
             "description": "Invalid profile selection"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
           },
           "403": {
             "content": {
@@ -124592,6 +124612,26 @@
             },
             "description": "Invalid request"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The caller cannot access approvals in this profile"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -124646,6 +124686,26 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The caller cannot access approvals in this profile"
           },
           "404": {
             "content": {
@@ -124721,6 +124781,26 @@
               }
             },
             "description": "Canceled"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The caller cannot access approvals in this profile"
           },
           "404": {
             "content": {
@@ -124817,6 +124897,16 @@
               }
             },
             "description": "The request is invalid. The fields map identifies any declared field with an invalid edit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
           },
           "403": {
             "content": {
