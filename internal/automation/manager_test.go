@@ -3111,6 +3111,18 @@ func TestAutomationGrantCeiling(t *testing.T) {
 		if err != nil || renamed.AuthoredBy != "operator" || renamed.AuthorWordsJSON != stored.AuthorWordsJSON {
 			t.Fatalf("rename: %+v %v", renamed, err)
 		}
+		renamed.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1h"}
+		renamed.AuthorWordsJSON = `["forged"]`
+		rescheduled, err := manager.UpdateJob(agent, renamed)
+		if err != nil || rescheduled.AuthoredBy != "agent" || rescheduled.AuthorLevel != "approve-reads" ||
+			rescheduled.AuthorWordsJSON != stored.AuthorWordsJSON {
+			t.Fatalf("agent time change: %+v %v", rescheduled, err)
+		}
+		rescheduled.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "2h"}
+		renamed, err = manager.UpdateJob(operator, rescheduled)
+		if err != nil || renamed.AuthoredBy != jobAuthorOperator || renamed.AuthorWordsJSON != stored.AuthorWordsJSON {
+			t.Fatalf("operator time change: %+v %v", renamed, err)
+		}
 		renamed.Prompt = "Email Bob."
 		edited, err := manager.UpdateJob(agent, renamed)
 		if err != nil {
@@ -3126,6 +3138,16 @@ func TestAutomationGrantCeiling(t *testing.T) {
 		checked, err := manager.UpdateJob(operator, stored)
 		if err != nil || checked.AuthoredBy != "" || checked.AuthorLevel != "" || checked.AuthorWordsJSON != "" {
 			t.Fatalf("Check: %+v %v", checked, err)
+		}
+		migrated := checked
+		migrated.DeliveryMode = DeliveryModeAct
+		if err := manager.updateJobAuthor(
+			operator,
+			checked,
+			&migrated,
+		); err != nil ||
+			migrated.AuthorWordsJSON != "[]" {
+			t.Fatalf("mode change attributed an unverified instruction: %+v %v", migrated, err)
 		}
 		checked.Prompt = "Email Chris."
 		authored, err := manager.UpdateJob(operator, checked)
