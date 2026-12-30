@@ -125,6 +125,36 @@ describe("NeedsYouStore", () => {
     }
   );
 
+  it.each([null, "unreachable", "refused"] as const)(
+    "Should keep an uncertain operation when its answer stops (%s)",
+    async problem => {
+      const entry = heldMailEntry();
+      const source = uncertainMail.held?.operation;
+      if (!source) throw new Error("The fixture needs an operation.");
+      const operation = { ...source, id: "op_mail", approval_id: "apr_mail" };
+      let computer = computerWithHold(entry);
+      const { store, wait } = await loadedStore([], { list: async () => [computer] });
+      computer = { ...needsYouComputer(fixtureStudio), stale: true };
+      store.finishHeld(entry, { operation });
+      await store.refresh();
+      wait(MOVED_CARDS_GUARD_MS);
+      const pending = entryAt(store, 0);
+      expect(store.beginHeld(pending)).toBe(true);
+      store.interruptHeld(pending, problem);
+      expect(entryAt(store, 0).held).toEqual({ operation });
+      computer = needsYouComputer({ ...fixtureStudio, online: false });
+      await store.refresh();
+      expect(store.getSnapshot().count).toBe(1);
+      const lookup = await store.lookUp({
+        computerId: fixtureStudio.id,
+        workspaceId: "",
+        sessionId: "sess_flaky",
+        requestId: "op_mail",
+      });
+      expect(lookup).toMatchObject({ status: "found", entry: { held: { operation } } });
+    }
+  );
+
   it("Should check a complete group once and send a single ordered answer", async () => {
     const answer = jest.fn(refuse(503, "access_unconfirmed"));
     const confirm = jest.fn(pass);

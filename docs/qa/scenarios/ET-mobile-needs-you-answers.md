@@ -138,6 +138,8 @@ The retry in step 10 above applies to live requests. Use a held email for this c
     Check the decision in the phone dock. Check that the decision buttons disappear.
 15. Open a link after a rule change prevents execution. Check that the phone explains the change and removes the notification.
 16. Submit an edit with a test credential. Check that the app keeps the draft and tells you to remove credentials.
+17. Reopen a completed email with edits. Check that the receipt identifies the edits in both languages.
+18. Open two held requests in one session. Check that the screen reader announces the position in each language.
 
 ### Answer an uncertain delivery
 
@@ -150,6 +152,8 @@ Open **Needs you** on both phones before answering.
 4. Repeat with verified non-delivery. Answer that the message was not sent. Confirm zero messages after reconnecting.
 5. Repeat while another device approves first. Check both delivery choices on the phone when delivery remains uncertain.
 6. Refresh both phones again. Confirm that the question stays closed and the badge excludes the operation.
+7. Disconnect the phone. Cancel biometric authentication for a delivery choice. Check that both choices remain available.
+8. Answer on the computer first. Submit the old choice on the phone. Check that both choices disappear.
 
 ### Check reminders across phones
 

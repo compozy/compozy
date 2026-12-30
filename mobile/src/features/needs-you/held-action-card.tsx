@@ -141,6 +141,7 @@ function heldReceipt(
     return m.mobile_needs_you_held_changed({}, l);
   if (expired) return m.mobile_needs_you_held_expired({}, l);
   if (phase === "failed") return m.mobile_needs_you_held_failed({}, l);
+  if (operation?.state === "unavailable") return m.mobile_needs_you_unavailable({}, l);
   if (operation?.state === "uncertain") return null;
   if (phase === "dispatching") return m.mobile_needs_you_held_sending({}, l);
   if (phase === "uncertain") return m.mobile_needs_you_held_unknown_result({}, l);
@@ -152,14 +153,14 @@ function heldReceipt(
     return operation.sent
       ? m.mobile_needs_you_held_sent({}, l)
       : m.mobile_needs_you_held_unsent({}, l);
+  // A link can reopen this phone's own decision. The status has no device ID.
+  if (action === initial && entry.phase.kind === "idle" && approval?.approval_status === "approved")
+    return approval.edited
+      ? m.mobile_needs_you_held_already_edited({}, l)
+      : m.mobile_needs_you_held_already_approved({}, l);
   if (phase === "completed") return m.mobile_needs_you_held_done({}, l);
   switch (approval?.approval_status) {
     case "approved":
-      // A link can reopen this phone's own decision. The status has no device ID.
-      if (action === initial && entry.phase.kind === "idle")
-        return approval.edited
-          ? m.mobile_needs_you_held_already_edited({}, l)
-          : m.mobile_needs_you_held_already_approved({}, l);
       return m.mobile_needs_you_held_approved({}, l);
     case "denied":
       return m.mobile_needs_you_held_denied({}, l);

@@ -60,11 +60,13 @@ export function answerStateOf(
 
 /** The request in the queue, or the one that this phone answered. */
 export function findEntry(snapshot: NeedsYouSnapshot, target: RequestTarget): NeedsYouEntry | null {
-  const matches = ({ item: { computerId, interaction } }: NeedsYouEntry) =>
+  const matches = ({ item: { computerId, interaction }, held }: NeedsYouEntry) =>
     computerId === target.computerId &&
     interaction.session_id === target.sessionId &&
     (interaction.provider_request_id === target.requestId ||
-      interaction.interaction_id === target.requestId);
+      interaction.interaction_id === target.requestId ||
+      held?.operation?.id === target.requestId ||
+      held?.operation?.approval_id === target.requestId);
   const linked = snapshot.entries.find(
     ({ item, held }) =>
       item.computerId === target.computerId &&

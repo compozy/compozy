@@ -16,10 +16,10 @@ import {
 } from "@/data/needs-you-fixtures";
 import { InteractionSlot } from "@/features/sessions/transcript/interaction-slot";
 
-import { NeedsYouStoreProvider, useRequestEnded } from "../needs-you-context";
+import { NeedsYouStoreProvider, useRequest, useRequestEnded } from "../needs-you-context";
 import { MOVED_CARDS_GUARD_MS, NeedsYouStore } from "../needs-you-store";
 import { RequestScreen } from "../request-screen";
-import { RequestCard, type RequestCardProps } from "../request-card";
+import { RequestCard, RequestDock, type RequestCardProps } from "../request-card";
 import { answeredHere, storyEntry } from "../story-entries";
 
 jest.mock("react-native-keyboard-controller", () => ({
@@ -336,6 +336,22 @@ describe("InteractionSlot", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it.each([
+    ["en", "Request 1 of 2"],
+    ["pt-BR", "Solicitação 1 de 2"],
+  ] as const)(
+    "Should announce the position of a held dock request in %s",
+    async (locale, label) => {
+      await render(
+        <LocaleProvider locale={locale}>
+          <RequestDock entry={heldMailEntry({ expires_at: null })} place="platform" count="1/2" />
+        </LocaleProvider>
+      );
+      expect(screen.getByLabelText(label)).toHaveTextContent("1/2");
+      expect(screen.getByText("platform")).toBeOnTheScreen();
+    }
+  );
+
   it("Should show the remote decision once after a successful list omits the docked approval", async () => {
     const read = jest.fn(async () => ({ approval: { approval_status: "approved", edited: true } }));
     const { api, store } = await renderDock([], { list: async () => [], read, resolve: jest.fn() });
@@ -371,6 +387,30 @@ describe("InteractionSlot", () => {
     expect(screen.queryByText("Answered on another device.")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Dismiss result" }));
     expect(screen.queryByText(failure)).toBeNull();
+  });
+
+  it("Should keep delivery choices when the phone cancels the biometric check offline", async () => {
+    const operation = uncertainMail.held?.operation;
+    if (!operation) throw new Error("The fixture needs an operation.");
+    const resolve = jest.fn();
+    const { store, api, confirm } = await renderDock([], {
+      list: async () => [],
+      read: jest.fn(),
+      resolve,
+    });
+    api.list = async () => [needsYouComputer({ ...fixtureStudio, online: false })];
+    await act(async () => {
+      store.finishHeld(heldMailEntry(), { operation });
+      await store.refresh();
+    });
+    confirm.mockResolvedValueOnce(false);
+    time += MOVED_CARDS_GUARD_MS;
+    await fireEvent.press(screen.getByRole("button", { name: "It was sent" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "It was not sent" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(store.getSnapshot().count).toBe(1);
   });
 
   it("Should keep uncertain actions in the queue and show the Portuguese outcome", async () => {
@@ -493,6 +533,16 @@ describe("InteractionSlot", () => {
   });
 });
 
+function OpenMailRequest() {
+  const { lookup } = useRequest({
+    computerId: fixtureStudio.id,
+    workspaceId: "ws_northstar",
+    sessionId: "sess_flaky",
+    requestId: "apr_mail",
+  });
+  return <RequestScreen lookup={lookup} startEditing now={FIXTURE_NOW} />;
+}
+
 describe("Held actions", () => {
   const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
   async function card(
@@ -572,14 +622,21 @@ describe("Held actions", () => {
   });
 
   it.each([
-    ["en", false, "Already approved."],
-    ["en", true, "Already approved with changes."],
-    ["pt-BR", false, "Já aprovada."],
-    ["pt-BR", true, "Já aprovada com mudanças."],
+    ["en", false, "Already approved.", undefined],
+    ["en", true, "Already approved with changes.", undefined],
+    ["pt-BR", false, "Já aprovada.", undefined],
+    ["pt-BR", true, "Já aprovada com mudanças.", undefined],
+    ["en", true, "Already approved with changes.", "completed"],
+    ["pt-BR", true, "Já aprovada com mudanças.", "completed"],
   ] as const)(
-    "Should show a prior approval from a link in %s (edited %s)",
-    async (locale, edited, receipt) => {
-      const entry = heldMailEntry({ approval_status: "approved", decided_by: "human", edited });
+    "Should show a prior approval from a link in %s (edited %s, receipt %s, status %s)",
+    async (locale, edited, receipt, execution_status) => {
+      const entry = heldMailEntry({
+        approval_status: "approved",
+        decided_by: "human",
+        edited,
+        execution_status,
+      });
       const api = createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 });
       api.read = async () => ({
         held: entry.held,
@@ -920,6 +977,70 @@ describe("Held actions", () => {
     );
     expect(screen.getByText("Usar send (Mail)")).toBeOnTheScreen();
     expect(screen.queryByText("mcp__mail__send")).toBeNull();
+  });
+
+  it("Should keep the open draft and error across disconnection and reconnection", async () => {
+    const entry = heldMailEntry();
+    if (!entry.held) throw new Error("The fixture needs a held action.");
+    const online = {
+      ...needsYouComputer(fixtureStudio, { interaction: entry.item.interaction }),
+      held: new Map([[entry.item.key, entry.held]]),
+    };
+    const source = createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 });
+    source.list = async () => [online];
+    const offline = jest.fn(async () => {
+      throw new ComputerApiError({ status: 0 });
+    });
+    source.held = { ...api(offline), read: offline };
+    source.read = offline;
+    let time = 100000;
+    const store = new NeedsYouStore({ api: source, selfDeviceId: "phone", now: () => time });
+    await store.load();
+    await render(
+      <NeedsYouStoreProvider store={store} confirm={async () => true}>
+        <OpenMailRequest />
+      </NeedsYouStoreProvider>
+    );
+    await fireEvent.changeText(
+      screen.getByDisplayValue("The release is ready."),
+      "Keep this draft"
+    );
+    source.list = async () => [needsYouComputer({ ...fixtureStudio, online: false })];
+    await act(async () => store.refresh());
+    expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
+    time += MOVED_CARDS_GUARD_MS;
+    await press("Approve this version");
+    expect(await screen.findByText(/could not confirm your decision/)).toBeOnTheScreen();
+    await act(async () => store.refresh());
+    expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
+    source.list = async () => [online];
+    await act(async () => store.refresh());
+    expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
+    expect(offline).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should close the controls without inferring delivery when another device resolved first", async () => {
+    const resolve = jest.fn(async () => {
+      throw new ComputerApiError({ status: 409, code: "operation_not_uncertain" });
+    });
+    const store = new NeedsYouStore({
+      api: {
+        ...createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 }),
+        held: api(resolve),
+      },
+      selfDeviceId: "phone",
+    });
+    await render(
+      <NeedsYouStoreProvider store={store} confirm={async () => true}>
+        <RequestCard entry={uncertainMail} now={FIXTURE_NOW} />
+      </NeedsYouStoreProvider>
+    );
+    await press("It was sent");
+    expect(await screen.findByText("This request is no longer available.")).toBeOnTheScreen();
+    expect(screen.queryByText("It was sent")).toBeNull();
+    expect(screen.queryByText("It was not sent")).toBeNull();
+    expect(store.getSnapshot().count).toBe(0);
+    expect(resolve).toHaveBeenCalledTimes(1);
   });
 
   it("Should resolve an uncertain send without another approval", async () => {

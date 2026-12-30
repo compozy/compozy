@@ -50,6 +50,10 @@ async function reconcileDecision(
   const error = toComputerApiError(cause);
   if (error.code === "approval_no_longer_valid")
     return { action: changedApproval(action), other: false };
+  if (error.status === 409 && error.code === "operation_not_uncertain" && action.operation) {
+    // The decision is closed. The conflict does not say whether the message arrived.
+    return { action: { operation: { ...action.operation, state: "unavailable" } }, other: true };
+  }
   if (error.code === "cannot_defer_secrets")
     return { issue: { kind: "credentials", field: error.field } };
   if (
@@ -145,7 +149,14 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction, docke
   }, [api, store, running, computerId, sessionId, workspaceId, requestId]);
   async function send(decision: HeldDecision) {
     if (docked && Date.now() - shownAt < MOVED_CARDS_GUARD_MS) return;
-    if (!api || !context || !visible || busy || !context.store.beginHeld(entry)) return;
+    if (
+      !api ||
+      !context ||
+      !visible ||
+      busy ||
+      !context.store.beginHeld({ ...entry, held: action })
+    )
+      return;
     const { store, confirm } = context;
     const target = requestTarget(entry.item);
     if (action.operation) target.requestId = action.operation.id;
@@ -153,7 +164,7 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction, docke
     setIssue(null);
     try {
       if (!(await confirm())) {
-        store.finishHeld(entry);
+        store.interruptHeld(entry);
         return;
       }
       const result = await api.resolve(target, action, decision);
@@ -164,7 +175,7 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction, docke
       const result = await reconcileDecision(cause, action, api, target);
       if ("issue" in result) {
         setIssue(result.issue);
-        store.finishHeld(entry);
+        store.interruptHeld(entry, result.issue.problem ?? problemOf(cause));
       } else {
         setAnswer(result.action);
         setOther(result.other);

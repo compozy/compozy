@@ -223,12 +223,18 @@ export class NeedsYouStore {
     return true;
   }
 
-  finishHeld(entry: NeedsYouEntry, held?: HeldAction, other = false) {
+  interruptHeld(entry: NeedsYouEntry, problem: AnswerProblem | null = null) {
     const { key } = entry.item;
-    if (!held) {
-      this.setPhase(key, IDLE);
-      return;
-    }
+    const held = this.touched.get(key)?.held;
+    const phase =
+      held?.operation?.state === "uncertain"
+        ? heldPhase(held, false)
+        : { kind: "idle" as const, problem };
+    this.setPhase(key, phase);
+  }
+
+  finishHeld(entry: NeedsYouEntry, held: HeldAction, other = false) {
+    const { key } = entry.item;
     this.touched.set(key, { ...entry, held });
     this.setPhase(key, heldPhase(held, other));
     void this.refresh();
