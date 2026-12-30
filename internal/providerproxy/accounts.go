@@ -79,7 +79,16 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 		}
 		seen[idx] = true
 		digest := sha256.Sum256([]byte(server + "\x00" + idx))
-		a := Account{ID: fmt.Sprintf("acc_%x", digest[:8]), Family: id, authIndex: idx, name: c.clean(f.Name, 255), upstreamID: c.clean(f.IDToken.AccountID, 128), Label: c.clean(f.Email, 254), Plan: c.clean(f.Plan, 48), State: "available"}
+		a := Account{
+			ID:         fmt.Sprintf("acc_%x", digest[:8]),
+			Family:     id,
+			authIndex:  idx,
+			name:       c.clean(f.Name, 255),
+			upstreamID: c.clean(f.IDToken.AccountID, 128),
+			Label:      c.clean(f.Email, 254),
+			Plan:       c.clean(f.Plan, 48),
+			State:      "available",
+		}
 		if a.Plan == "" {
 			a.Plan = c.clean(f.IDToken.Plan, 48)
 		}
@@ -98,10 +107,18 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 			for _, b := range f.Blocks {
 				model := c.clean(b.Model, 200)
 				// Never widen a malformed model cooldown to the whole credential.
-				if model != b.Model || (b.Scope != "model" && b.Scope != "credential") || (b.Scope == "model") != (model != "") {
+				if model != b.Model || (b.Scope != "model" && b.Scope != "credential") ||
+					(b.Scope == "model") != (model != "") {
 					return nil, nil, Failure("unreachable", c.origin)
 				}
-				a.Blocks = append(a.Blocks, Block{Model: model, Quota: b.Reason == "quota" || b.Reason == "credential_quota", RetryAt: b.RetryAt})
+				a.Blocks = append(
+					a.Blocks,
+					Block{
+						Model:   model,
+						Quota:   b.Reason == "quota" || b.Reason == "credential_quota",
+						RetryAt: b.RetryAt,
+					},
+				)
 			}
 			if len(a.Blocks) == 0 && (f.QuotaBlocked || f.Unavailable || f.Status == "error") {
 				a.Blocks = append(a.Blocks, Block{"", f.QuotaBlocked, f.NextRetry})

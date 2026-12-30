@@ -148,7 +148,8 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		}
 		writes = nil
 	}
-	if keys.client != "" && strings.Contains(cfg.BaseURL, keys.client) || keys.management != "" && strings.Contains(cfg.BaseURL, keys.management) {
+	if keys.client != "" && strings.Contains(cfg.BaseURL, keys.client) ||
+		keys.management != "" && strings.Contains(cfg.BaseURL, keys.management) {
 		return Status{}, Failure("address_not_allowed", "")
 	}
 	if keys.management != "" {
@@ -281,7 +282,8 @@ func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info Serve
 	if cfg.BaseURL != s.cfg.BaseURL || info.Version != "" && info.Version != s.info.Version {
 		s.verifyMissing = false
 	}
-	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
+		cfg.ClientKeyRef != s.cfg.ClientKeyRef {
 		s.info = ServerInfo{}
 		s.failures = 0
 	}
@@ -310,10 +312,24 @@ func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info Serve
 		s.opt.Logger.Info("provider_proxy.state_changed", "state", after.State, "checked_at", now)
 	}
 	for i, p := range after.Providers {
-		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL && before.State == after.State && reflect.DeepEqual(oldAccounts, s.info.Accounts) {
+		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL &&
+			before.State == after.State &&
+			reflect.DeepEqual(oldAccounts, s.info.Accounts) {
 			continue
 		}
-		s.opt.Logger.Info("provider_proxy.pool_changed", "provider", p.ProviderID, "state", p.Pool.Status, "total", p.Pool.Total, "available", p.Pool.Available, "reopens_at", p.Pool.ReopensAt)
+		s.opt.Logger.Info(
+			"provider_proxy.pool_changed",
+			"provider",
+			p.ProviderID,
+			"state",
+			p.Pool.Status,
+			"total",
+			p.Pool.Total,
+			"available",
+			p.Pool.Available,
+			"reopens_at",
+			p.Pool.ReopensAt,
+		)
 		for _, fn := range subs {
 			fn(p.ProviderID)
 		}
@@ -322,7 +338,19 @@ func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info Serve
 
 func (s *Service) project(now *time.Time, err error) Status {
 	cfg := s.cfg
-	v := Status{Kind: "cliproxyapi", BaseURL: cfg.BaseURL, Enabled: cfg.Enabled, State: "off", Version: s.info.Version, CheckedAt: now, HasClientKey: cfg.ClientKeyRef != "", HasManagementKey: cfg.ManagementKeyRef != "", ResumeSessions: cfg.ResumeSessions, Recheck: RecheckStatus{cfg.RecheckAccounts, s.info.Recheck}, Warnings: []string{}}
+	v := Status{
+		Kind:             "cliproxyapi",
+		BaseURL:          cfg.BaseURL,
+		Enabled:          cfg.Enabled,
+		State:            "off",
+		Version:          s.info.Version,
+		CheckedAt:        now,
+		HasClientKey:     cfg.ClientKeyRef != "",
+		HasManagementKey: cfg.ManagementKeyRef != "",
+		ResumeSessions:   cfg.ResumeSessions,
+		Recheck:          RecheckStatus{cfg.RecheckAccounts, s.info.Recheck},
+		Warnings:         []string{},
+	}
 	if cfg.Enabled {
 		v.State = "connected"
 	}
@@ -335,7 +363,13 @@ func (s *Service) project(now *time.Time, err error) Status {
 	}
 	for _, id := range []string{"claude", "codex", "agy"} {
 		p := s.opt.Providers[id]
-		item := ProviderStatus{ProviderID: id, Route: cfg.Providers[id], ActiveRoute: "direct", CommandOverride: p.Command != "" && !p.CommandIsBuiltin, Pool: s.pool(id, "")}
+		item := ProviderStatus{
+			ProviderID:      id,
+			Route:           cfg.Providers[id],
+			ActiveRoute:     "direct",
+			CommandOverride: p.Command != "" && !p.CommandIsBuiltin,
+			Pool:            s.pool(id, ""),
+		}
 		if item.Route == "" {
 			item.Route = "direct"
 		}
@@ -349,7 +383,10 @@ func (s *Service) project(now *time.Time, err error) Status {
 				item.ActiveRoute = "proxy"
 			}
 		}
-		if slices.ContainsFunc(s.info.Accounts, func(a Account) bool { return a.Family == id && a.State == "needs_sign_in" }) {
+		if slices.ContainsFunc(
+			s.info.Accounts,
+			func(a Account) bool { return a.Family == id && a.State == "needs_sign_in" },
+		) {
 			v.Warnings = append(v.Warnings, id+"_needs_sign_in")
 		}
 		v.Providers = append(v.Providers, item)

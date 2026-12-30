@@ -34,8 +34,12 @@ func value() string                        { b := make([]byte, 20); _, _ = rand.
 func New(t testing.TB) *Server {
 	t.Helper()
 	s := &Server{ClientKey: value(), ManagementKey: value(), hits: map[string]int{}, responses: map[string]Response{
-		"/v1/models":                 {200, `{"data":[{"id":"model","owned_by":"openai"}]}`, ""},
-		"/v8/management/credentials": {200, `{"files":[{"provider":"codex","name":"example","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`, ""},
+		"/v1/models": {200, `{"data":[{"id":"model","owned_by":"openai"}]}`, ""},
+		"/v8/management/credentials": {
+			200,
+			`{"files":[{"provider":"codex","name":"example","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`,
+			"",
+		},
 	}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -68,13 +72,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(path, "/v8/management/") {
 		key = s.ClientKey
 	}
-	if r.Header.Get("Authorization") != "Bearer "+key && (path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
+	if r.Header.Get("Authorization") != "Bearer "+key &&
+		(path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	if path == "/v8/management/requests/api-call" && expected != "" {
 		var input struct{ URL, Method, Data string }
-		if json.NewDecoder(r.Body).Decode(&input) != nil || input.URL != expected || input.Method != "POST" || input.Data != "{}" {
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input.URL != expected || input.Method != "POST" ||
+			input.Data != "{}" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

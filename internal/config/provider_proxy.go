@@ -34,7 +34,11 @@ func DefaultProviderProxyConfig() ProviderProxyConfig {
 
 func (o providerProxyOverlay) config() ProviderProxyConfig {
 	c := DefaultProviderProxyConfig()
-	c.Enabled, c.BaseURL, c.ClientKeyRef, c.ManagementKeyRef, c.Providers = o.Enabled, o.BaseURL, o.ClientKeyRef, o.ManagementKeyRef, o.Providers
+	c.Enabled = o.Enabled
+	c.BaseURL = o.BaseURL
+	c.ClientKeyRef = o.ClientKeyRef
+	c.ManagementKeyRef = o.ManagementKeyRef
+	c.Providers = o.Providers
 	if o.Kind != nil {
 		c.Kind = *o.Kind
 	}
@@ -50,7 +54,10 @@ func (o providerProxyOverlay) config() ProviderProxyConfig {
 // ProviderProxyOrigin permits cleartext only for literal private addresses and loopback.
 func ProviderProxyOrigin(raw string) (private, valid bool) {
 	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 2048 || u.Hostname() == "" || u.User != nil || u.Path != "" || u.ForceQuery || u.RawQuery != "" || strings.ContainsAny(raw, "#%") || raw != u.Scheme+"://"+u.Host {
+	if err != nil || len(raw) > 2048 || u.Hostname() == "" || u.User != nil || u.Path != "" || u.ForceQuery ||
+		u.RawQuery != "" ||
+		strings.ContainsAny(raw, "#%") ||
+		raw != u.Scheme+"://"+u.Host {
 		return false, false
 	}
 	if u.Scheme == "https" {

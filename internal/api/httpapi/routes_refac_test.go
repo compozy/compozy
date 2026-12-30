@@ -44,7 +44,12 @@ func TestHandlerBoundHostReachesCore(t *testing.T) {
 func TestRemoteOperatorRoutes(t *testing.T) {
 	t.Run("Should allow a settings token to read but not change the provider proxy", func(t *testing.T) {
 		t.Parallel()
-		handler := NewRemoteOperatorHandler(false, WithProviderProxyService(providerproxy.New(providerproxy.Options{Config: compozyconfig.DefaultProviderProxyConfig()})))
+		handler := NewRemoteOperatorHandler(
+			false,
+			WithProviderProxyService(
+				providerproxy.New(providerproxy.Options{Config: compozyconfig.DefaultProviderProxyConfig()}),
+			),
+		)
 		settings := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSettings)
 		restricted := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
 		for _, tc := range []struct {
@@ -60,7 +65,10 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			{settings, http.MethodPost, "/check", http.StatusForbidden},
 		} {
 			reply := httptest.NewRecorder()
-			handler.ServeHTTP(reply, httptest.NewRequestWithContext(tc.ctx, tc.method, "/api/provider-proxy"+tc.suffix, http.NoBody))
+			handler.ServeHTTP(
+				reply,
+				httptest.NewRequestWithContext(tc.ctx, tc.method, "/api/provider-proxy"+tc.suffix, http.NoBody),
+			)
 			if reply.Code != tc.want {
 				t.Fatalf("%s%s returned %d, want %d", tc.method, tc.suffix, reply.Code, tc.want)
 			}

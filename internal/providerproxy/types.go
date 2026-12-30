@@ -184,7 +184,7 @@ type ServerInfo struct {
 
 type UpstreamResponse struct {
 	StatusCode int    `json:"status_code"`
-	Body       string `json:"-" yaml:"-" toml:"-"`
+	Body       string `json:"-"           yaml:"-" toml:"-"`
 }
 
 func (u UpstreamResponse) LogValue() slog.Value       { return slog.IntValue(u.StatusCode) }
