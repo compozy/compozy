@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 
 	automationpkg "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/vault"
@@ -339,7 +341,20 @@ func (o automationOverlay) Apply(dst *AutomationConfig) error {
 	return nil
 }
 
+// Remove this warning with automation-delivery-mode-default in v0.10.0.
+var warnedDeliveryDefaults sync.Map
+
 func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.FireLimitConfig) AutomationJob {
+	if j.TargetKind.Normalize() == automationpkg.TargetKindAgentInstance && j.DeliveryMode == "" {
+		key := [3]string{string(j.Scope), j.Workspace, j.Name}
+		if _, warned := warnedDeliveryDefaults.LoadOrStore(key, struct{}{}); !warned {
+			slog.Warn(
+				`The default changes to "act" in v0.10.0. Set delivery_mode = "check" in config.toml to keep "check".`,
+				"job",
+				j.Name,
+			)
+		}
+	}
 	job := AutomationJob{
 		TargetInstanceScope: j.TargetInstanceScope,
 		ExpiresAt:           j.ExpiresAt,
