@@ -159,13 +159,6 @@ function SessionMessagesDrawerBody({
     if (indexAtom.get() !== body.index) indexAtom.set(body.index);
   }, [body.index, indexAtom]);
 
-  useLayoutEffect(
-    () => () => {
-      if (indexAtom.get() !== EMPTY_AGENT_MESSAGE_INDEX) indexAtom.set(EMPTY_AGENT_MESSAGE_INDEX);
-    },
-    [indexAtom]
-  );
-
   if (!body.target) return null;
   return (
     <div
@@ -200,6 +193,12 @@ function SessionMessagesDrawerHost({
   const hostRef = useRef<HTMLDivElement>(null);
   const [indexAtom] = useState(() => createAtom<AgentMessageIndex>(EMPTY_AGENT_MESSAGE_INDEX));
   const drawer = useSessionMessagesDrawerShell({ sessionId, readOnly, store, hostRef });
+
+  // The host releases the index, never a body: after a resize the old sheet body unmounts while
+  // the inline body is already open on the same atom.
+  useLayoutEffect(() => {
+    if (!drawer.open) indexAtom.set(EMPTY_AGENT_MESSAGE_INDEX);
+  }, [drawer.open, indexAtom]);
 
   return (
     <ResizableDrawer

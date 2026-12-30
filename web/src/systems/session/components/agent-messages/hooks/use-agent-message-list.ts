@@ -76,6 +76,19 @@ function firstItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
   return null;
 }
 
+/**
+ * Everything above and including the first bubble. A page of plain conversation adds only a moment
+ * line here, which moves the bubble although the first item key stays the same.
+ */
+function leadingRowsKeyOf(rows: readonly AgentMessageDrawerRow[]): string {
+  const keys: string[] = [];
+  for (const row of rows) {
+    keys.push(row.key);
+    if (row.kind === "item") break;
+  }
+  return keys.join("\n");
+}
+
 function lastItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
@@ -121,6 +134,7 @@ export function useAgentMessageList({
   const lastReportedViewRef = useRef<string | null>(null);
   const lastJumpedSeqRef = useRef<number | null>(null);
   const previousFirstKeyRef = useRef<string | null>(null);
+  const previousLeadingKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
   const visibleAnchorRef = useRef<PrependAnchor | null>(null);
   const pendingPrependAnchorRef = useRef<PendingPrependAnchor | null>(null);
@@ -139,6 +153,7 @@ export function useAgentMessageList({
   };
 
   const firstItemKey = firstItemKeyOf(rows);
+  const leadingRowsKey = leadingRowsKeyOf(rows);
   const lastItemKey = lastItemKeyOf(rows);
   const targetIndex = rows.findIndex(row => row.kind === "item" && row.key === target.itemKey);
   const targetMomentIndex = targetIndex >= 0 ? activeMomentIndexFor(rows, targetIndex) : -1;
@@ -229,15 +244,17 @@ export function useAgentMessageList({
     };
   }, [rows, target, targetIndex, targetStickyHeight, viewportRef, virtualizer]);
 
-  // Detect older-history prepends (from either the drawer button or the transcript) using the
+  // Detect a change above the first bubble (older items, a moment, the button) using the
   // latest visible anchor so an older no-item or failed request can never leave a stale anchor.
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
     const previousFirst = previousFirstKeyRef.current;
+    const previousLeading = previousLeadingKeyRef.current;
     previousFirstKeyRef.current = firstItemKey;
+    previousLeadingKeyRef.current = leadingRowsKey;
 
-    if (!previousFirst || !firstItemKey || firstItemKey === previousFirst) {
+    if (!previousFirst || !firstItemKey || leadingRowsKey === previousLeading) {
       return;
     }
 
@@ -285,7 +302,7 @@ export function useAgentMessageList({
     runProgrammaticScroll(viewport, () => {
       virtualizer.scrollToIndex(anchorIndex, { align: "start" });
     });
-  }, [contentRef, firstItemKey, momentHeight, rows, viewportRef, virtualizer]);
+  }, [contentRef, firstItemKey, leadingRowsKey, momentHeight, rows, viewportRef, virtualizer]);
 
   // Refine the prepend anchor after virtual mount and variable-height row measurements settle.
   useLayoutEffect(() => {

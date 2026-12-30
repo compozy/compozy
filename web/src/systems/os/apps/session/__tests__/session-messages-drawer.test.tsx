@@ -774,4 +774,59 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       });
     }
   });
+
+  // AM-28: a resize past the breakpoint unmounts the old sheet body after the inline body opened.
+  it("Should keep the time range and mark navigation after the window widens past the breakpoint (AM-28)", async () => {
+    let hostWidth = 600;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
+    const observers = new Set<() => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly notify: () => void;
+        constructor(callback: ResizeObserverCallback) {
+          this.notify = () => callback([], this as unknown as ResizeObserver);
+        }
+        observe() {
+          observers.add(this.notify);
+        }
+        unobserve() {}
+        disconnect() {
+          observers.delete(this.notify);
+        }
+      }
+    );
+    const messages = [0, 1, 2].flatMap(mark => [
+      operatorPrompt(`op-w-${mark}`, `Question ${mark}`, mark * 60_000),
+      incomingSessionMessage(`m-w-${mark}`, `Peer note ${mark}`, mark * 60_000 + 1_000),
+    ]);
+    const store = sessionWindowDrawerLogic.createStore();
+
+    try {
+      render(<RealDrawerHarness messages={messages} store={store} />);
+      fireEvent.click(screen.getAllByTestId("agent-message-count")[1]!);
+      await screen.findByTestId("agent-message-list");
+      expect(
+        document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+      ).toBeNull();
+      expect(screen.getByRole("button", { name: "Next mark" })).toBeEnabled();
+
+      hostWidth = 1200;
+      act(() => {
+        for (const notify of [...observers]) notify();
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+
+      expect(screen.getByRole("dialog")).toHaveAccessibleName(/\d{1,2}:\d{2}/);
+      expect(screen.getByRole("button", { name: "Previous mark" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Next mark" })).toBeEnabled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

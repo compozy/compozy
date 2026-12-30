@@ -6932,7 +6932,16 @@ describe("agent messages list", () => {
     const rowHeightForItem = (itemIdx: number) => HEIGHTS[itemIdx % HEIGHTS.length]!;
     const OLDER_BTN_H = 48;
 
-    const makeBatch = (startIdx: number, endIdx: number) => {
+    const MOMENT_H = 36;
+    const momentMessage = makeThreadMessage("m-am12v-moment", "user", [
+      { type: "text", text: "Earlier plain conversation" },
+    ]);
+    const moment = {
+      row: transcriptRowKey(momentMessage.id, null),
+      writer: "operator" as const,
+    };
+
+    const makeBatch = (startIdx: number, endIdx: number, withMoment = false) => {
       const messages = Array.from({ length: endIdx - startIdx }, (_, offset) => {
         const idx = startIdx + offset;
         return makeThreadMessage(`m-am12v-${idx}`, "user", [
@@ -6951,12 +6960,19 @@ describe("agent messages list", () => {
           row: transcriptRowKey(msg.id, null),
         });
       });
-      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+      return {
+        messages: withMoment ? [momentMessage, ...messages] : messages,
+        index: makeDrawerIndex([{ moment: withMoment ? moment : null, items }]),
+      };
     };
 
     let currentStart = 20;
-    const heightForRowIndex = (rowIndex: number) =>
-      rowIndex === 0 ? OLDER_BTN_H : rowHeightForItem(currentStart + rowIndex - 1);
+    let momentRows = 0;
+    const heightForRowIndex = (rowIndex: number) => {
+      if (rowIndex === 0) return OLDER_BTN_H;
+      if (rowIndex <= momentRows) return MOMENT_H;
+      return rowHeightForItem(currentStart + rowIndex - momentRows - 1);
+    };
 
     const origRect = HTMLElement.prototype.getBoundingClientRect;
     const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
@@ -7053,7 +7069,13 @@ describe("agent messages list", () => {
       await user.click(loadOlderBtn);
       expect(onLoad).toHaveBeenCalledTimes(1);
 
-      // Step 2: Older page returns only regular conversation (loading true -> false, firstItemKey unchanged).
+      // Step 2: Older page returns only regular conversation. It adds a moment above the first
+      // bubble without a new item, so the bubble must keep its place on screen.
+      const firstBubbleTop = () =>
+        viewportEl!
+          .querySelector<HTMLElement>('[data-item-key="am12v-20"]')!
+          .getBoundingClientRect().top;
+      const firstTopBefore = firstBubbleTop();
       rerender(
         <AgentMessageList
           index={initial.index}
@@ -7067,10 +7089,12 @@ describe("agent messages list", () => {
           onView={vi.fn()}
         />
       );
+      momentRows = 1;
+      const withText = makeBatch(20, 34, true);
       rerender(
         <AgentMessageList
-          index={initial.index}
-          messages={initial.messages}
+          index={withText.index}
+          messages={withText.messages}
           replyIndex={replyIndex0}
           steerProvenance={steer0}
           agentName="general"
@@ -7081,6 +7105,10 @@ describe("agent messages list", () => {
         />
       );
 
+      expect(screen.getByText("Earlier plain conversation")).toBeInTheDocument();
+      expect(viewportEl.scrollTop).toBe(MOMENT_H);
+      expect(firstBubbleTop()).toBe(firstTopBefore);
+
       // Step 3: Reader scrolls down to am12v-26 (row 7) and reads it at an exact pixel offset.
       viewportEl.scrollTop = 980;
       fireEvent.scroll(viewportEl);
@@ -7090,7 +7118,7 @@ describe("agent messages list", () => {
 
       // Step 4: Transcript prepends 20 variable-height older agent messages (> overscan=6).
       currentStart = 0;
-      const prepended = makeBatch(0, 34);
+      const prepended = makeBatch(0, 34, true);
       const replyIndex1 = sessionMessageReplyIndex(prepended.messages);
       const steer1 = steerProvenanceForMessages(prepended.messages, "en");
       Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 6500 });
