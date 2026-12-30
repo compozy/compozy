@@ -1627,5 +1627,6 @@
     "Instance ID. Phones can use @all with state=uncertain for the default profile.": "ID da instância. No perfil padrão, celulares podem usar @all com state=uncertain.",
     "Show only actions that ran without an operator decision": "Mostrar apenas as ações executadas sem uma decisão do operador",
     "Only the operator can reload settings.": "Somente o operador pode recarregar as configurações.",
-    "The caller cannot access approvals in this profile": "O solicitante não pode acessar as aprovações deste perfil"
+    "The caller cannot access approvals in this profile": "O solicitante não pode acessar as aprovações deste perfil",
+    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)"
 }

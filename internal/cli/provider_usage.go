@@ -25,89 +25,100 @@ func newProviderUsageCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+type providerUsageActionFlags struct {
+	refresh      bool
+	maxAge       time.Duration
+	wait         time.Duration
+	accounts     bool
+	showAccounts bool
+}
+
 func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 	action := agentListKey
 	if refresh {
 		action = cliRefreshAction
 	}
-	var maxAge time.Duration
-	wait := 15 * time.Second
-	var accounts bool
-	var showAccounts bool
+	flags := providerUsageActionFlags{refresh: refresh, wait: 15 * time.Second}
 	cmd := &cobra.Command{
 		Use:   action + " [provider]",
 		Short: strings.ToUpper(action[:1]) + action[1:] + " provider usage (experimental)",
 		Args:  optionalProviderArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if wait < 0 || wait > 30*time.Second {
-				return &providerUsageCommandError{
-					payload: contract.ErrorPayload{Error: "--wait must be between 0s and 30s", Code: "invalid_request"},
-				}
-			}
-			if maxAge < 0 {
-				return &providerUsageCommandError{
-					payload: contract.ErrorPayload{Error: "--max-age must be ≥ 0s", Code: "invalid_request"},
-				}
-			}
-			client, err := clientFromDeps(deps)
-			if err != nil {
-				return err
-			}
-			usage, ok := client.(ProviderUsageClient)
-			if !ok {
-				return cliErrorf("provider usage client is unavailable")
-			}
-			var envelope contract.ProviderUsageEnvelope
-			if refresh {
-				waitMS := wait.Milliseconds()
-				input := contract.ProviderUsageRefreshRequest{
-					Intent:        "explicit",
-					WaitMS:        &waitMS,
-					MaxAgeSeconds: int64(maxAge / time.Second),
-				}
-				if provider := providerArgValue(args); provider != "" {
-					input.ProviderIDs = []string{provider}
-				}
-				envelope, err = usage.RefreshProviderUsage(cmd.Context(), input)
-			} else {
-				envelope, err = usage.ListProviderUsage(
-					cmd.Context(),
-					providerArgValue(args),
-					ProviderUsageListOptions{ShowAccounts: showAccounts},
-				)
-			}
-			if err != nil {
-				return providerUsageCLIError(err)
-			}
-			if refresh && providerArgValue(args) != "" {
-				provider := providerArgValue(args)
-				envelope.Targets = slices.DeleteFunc(envelope.Targets, func(target contract.ProviderUsageTarget) bool {
-					return target.ProviderID != provider
-				})
-				envelope.Tray = nil
-			}
-			return writeCommandOutput(
-				cmd,
-				outputBundle{
-					jsonValue: envelope,
-					human: func() (string, error) {
-						if !refresh && accounts {
-							return renderProviderUsageAccounts(envelope, time.Now(), showAccounts), nil
-						}
-						return renderProviderUsage(envelope, time.Now()), nil
-					},
-				},
-			)
+			return runProviderUsageAction(cmd, deps, args, flags)
 		},
 	}
 	if refresh {
-		cmd.Flags().DurationVar(&maxAge, "max-age", 0, "Minimum age since a successful collection")
-		cmd.Flags().DurationVar(&wait, "wait", 15*time.Second, "Wait for results (0s–30s)")
+		cmd.Flags().DurationVar(&flags.maxAge, "max-age", 0, "Minimum age since a successful collection")
+		cmd.Flags().DurationVar(&flags.wait, "wait", 15*time.Second, "Wait for results (0s–30s)")
 	} else {
-		cmd.Flags().BoolVar(&accounts, "accounts", false, "Show per-account limits for pooled providers")
-		cmd.Flags().BoolVar(&showAccounts, "show-accounts", false, "Show full account names for local operators")
+		cmd.Flags().BoolVar(&flags.accounts, "accounts", false, "Show per-account limits for pooled providers")
+		cmd.Flags().BoolVar(&flags.showAccounts, "show-accounts", false, "Show full account names for local operators")
 	}
 	return cmd
+}
+
+func runProviderUsageAction(
+	cmd *cobra.Command, deps commandDeps, args []string, flags providerUsageActionFlags,
+) error {
+	if flags.wait < 0 || flags.wait > 30*time.Second {
+		return &providerUsageCommandError{
+			payload: contract.ErrorPayload{Error: "--wait must be between 0s and 30s", Code: "invalid_request"},
+		}
+	}
+	if flags.maxAge < 0 {
+		return &providerUsageCommandError{
+			payload: contract.ErrorPayload{Error: "--max-age must be ≥ 0s", Code: "invalid_request"},
+		}
+	}
+	client, err := clientFromDeps(deps)
+	if err != nil {
+		return err
+	}
+	usage, ok := client.(ProviderUsageClient)
+	if !ok {
+		return cliErrorf("provider usage client is unavailable")
+	}
+	provider := providerArgValue(args)
+	var envelope contract.ProviderUsageEnvelope
+	if flags.refresh {
+		waitMS := flags.wait.Milliseconds()
+		input := contract.ProviderUsageRefreshRequest{
+			Intent:        "explicit",
+			WaitMS:        &waitMS,
+			MaxAgeSeconds: int64(flags.maxAge / time.Second),
+		}
+		if provider != "" {
+			input.ProviderIDs = []string{provider}
+		}
+		envelope, err = usage.RefreshProviderUsage(cmd.Context(), input)
+	} else {
+		envelope, err = usage.ListProviderUsage(
+			cmd.Context(),
+			provider,
+			ProviderUsageListOptions{ShowAccounts: flags.showAccounts},
+		)
+	}
+	if err != nil {
+		return providerUsageCLIError(err)
+	}
+	if flags.refresh && provider != "" {
+		envelope.Targets = slices.DeleteFunc(envelope.Targets, func(target contract.ProviderUsageTarget) bool {
+			return target.ProviderID != provider
+		})
+		envelope.Tray = nil
+	}
+	return writeCommandOutput(
+		cmd,
+		outputBundle{
+			jsonValue: envelope,
+			human: func() (string, error) {
+				if !flags.refresh && flags.accounts {
+					return renderProviderUsageAccounts(envelope, time.Now(), flags.showAccounts), nil
+				}
+				return renderProviderUsage(envelope, time.Now()), nil
+			},
+		},
+	)
 }
 
 func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time) string {

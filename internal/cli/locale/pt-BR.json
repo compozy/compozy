@@ -550,7 +550,7 @@
     "Inspect provider usage (experimental)": "Inspecionar o uso do provider (experimental)",
     "List provider usage (experimental)": "Listar o uso dos providers (experimental)",
     "Refresh provider usage (experimental)": "Atualizar o uso do provider (experimental)",
-    "Show per-account limits for pooled providers": "Mostrar os limites por conta dos providers em pool",
+    "Show per-account limits for pooled providers": "Mostrar os limites por conta dos provedores em pool",
     "Show full account names for local operators": "Mostrar os nomes completos das contas para operadores locais",
     "Inspect and update the managed ACP adapter of a provider": "Inspecionar e atualizar o adaptador ACP gerenciado de um provider",
     "Show the installed and available adapter versions": "Mostrar as versões instalada e disponível do adaptador",
