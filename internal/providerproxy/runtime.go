@@ -18,7 +18,10 @@ func (s *Service) pool(id, model string) Pool {
 }
 
 func (s *Service) routed(id string) bool {
-	return slices.ContainsFunc(s.status.Providers, func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == "proxy" })
+	return slices.ContainsFunc(
+		s.status.Providers,
+		func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == "proxy" },
+	)
 }
 
 func (s *Service) Pool(id, model string) (Pool, bool) {
@@ -152,7 +155,11 @@ func (s *Service) Active() func() {
 func (s *Service) Interval() time.Duration {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.activity > 0 || slices.ContainsFunc(s.info.Accounts, func(a Account) bool { return a.State == "waiting" || len(a.Blocks) > 0 }) {
+	if s.activity > 0 ||
+		slices.ContainsFunc(
+			s.info.Accounts,
+			func(a Account) bool { return a.State == "waiting" || len(a.Blocks) > 0 },
+		) {
 		return 30 * time.Second
 	}
 	return 5 * time.Minute

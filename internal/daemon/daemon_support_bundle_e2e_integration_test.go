@@ -192,7 +192,11 @@ func TestProviderProxyTransportAndPrivacy(t *testing.T) {
 	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{HomePaths: e2etest.NewHomePaths(t)})
 	upstream := proxytest.New(t)
 	const path = "/api/provider-proxy"
-	input := providerproxy.ConnectRequest{BaseURL: upstream.URL, ClientKey: upstream.ClientKey, ManagementKey: upstream.ManagementKey}
+	input := providerproxy.ConnectRequest{
+		BaseURL:       upstream.URL,
+		ClientKey:     upstream.ClientKey,
+		ManagementKey: upstream.ManagementKey,
+	}
 	private := []string{upstream.ClientKey, upstream.ManagementKey, "fixture-private", "fixture-index"}
 	safe := func(data []byte) {
 		t.Helper()
@@ -307,7 +311,13 @@ func TestProviderProxyTransportAndPrivacy(t *testing.T) {
 			t.Fatal("connection remains")
 		}
 	}
-	if err := h.UDSJSON(ctx, http.MethodPut, path, providerproxy.ConnectRequest{BaseURL: upstream.URL, KeysFromVault: true}, nil); err == nil {
+	if err := h.UDSJSON(
+		ctx,
+		http.MethodPut,
+		path,
+		providerproxy.ConnectRequest{BaseURL: upstream.URL, KeysFromVault: true},
+		nil,
+	); err == nil {
 		t.Fatal("disconnect retained Vault keys")
 	}
 	events, err := querySQLiteText(h.HomePaths.DatabaseFile+".telemetry.db",

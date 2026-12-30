@@ -22,13 +22,23 @@ func fixture(t *testing.T) (*Service, *proxytest.Server, *bytes.Buffer) {
 	srv := proxytest.New(t)
 	var logs bytes.Buffer
 	refs := map[string]string{}
-	s := New(Options{Config: config.DefaultProviderProxyConfig(), Logger: slog.New(slog.NewJSONHandler(&logs, nil)), Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil }, Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
-		for k, x := range v {
-			refs[k] = x
-		}
-		return nil
-	}})
-	v, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey})
+	s := New(
+		Options{
+			Config:  config.DefaultProviderProxyConfig(),
+			Logger:  slog.New(slog.NewJSONHandler(&logs, nil)),
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				for k, x := range v {
+					refs[k] = x
+				}
+				return nil
+			},
+		},
+	)
+	v, err := s.Connect(
+		t.Context(),
+		ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
+	)
 	if err != nil || v.State != "connected" || v.Version != "8.1.36" {
 		t.Fatal("connection failed")
 	}
@@ -73,7 +83,10 @@ func TestConnection(t *testing.T) {
 			t.Fatal("explicit check did not retry")
 		}
 		other := proxytest.New(t)
-		if _, err := s.Connect(t.Context(), ConnectRequest{BaseURL: other.URL, ClientKey: other.ClientKey, ManagementKey: other.ManagementKey}); err != nil {
+		if _, err := s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: other.URL, ClientKey: other.ClientKey, ManagementKey: other.ManagementKey},
+		); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -106,7 +119,13 @@ func TestConnection(t *testing.T) {
 				t.Fatalf("poll %d: %v", i, p.Status)
 			}
 		}
-		srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[{"provider":"codex","auth_index":"one","quota_blocked":true}]}`})
+		srv.Set(
+			credentialsPath,
+			proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"codex","auth_index":"one","quota_blocked":true}]}`,
+			},
+		)
 		if _, err := s.Poll(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +159,13 @@ func TestConnection(t *testing.T) {
 func TestRouteDiscovery(t *testing.T) {
 	t.Parallel()
 	s, srv, _ := fixture(t)
-	srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[{"provider":"claude","auth_index":"a"},{"provider":"antigravity","auth_index":"b"}]}`})
+	srv.Set(
+		credentialsPath,
+		proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"claude","auth_index":"a"},{"provider":"antigravity","auth_index":"b"}]}`,
+		},
+	)
 	if _, err := s.Poll(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -150,16 +175,23 @@ func TestRouteDiscovery(t *testing.T) {
 	if _, routed := s.Pool("claude", ""); routed {
 		t.Fatal("adopted a new provider without consent")
 	}
-	cfg := config.Config{Providers: map[string]config.ProviderConfig{"claude": {Command: "custom"}, "agy": {Command: "custom"}}}
+	cfg := config.Config{
+		Providers: map[string]config.ProviderConfig{"claude": {Command: "custom"}, "agy": {Command: "custom"}},
+	}
 	s.Apply(t.Context(), &cfg, false)
-	v, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey})
-	if err != nil || v.Providers[0].ActiveRoute != "proxy" || !v.Providers[0].CommandOverride || v.Providers[2].ActiveRoute != "custom_command" {
+	v, err := s.Connect(
+		t.Context(),
+		ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
+	)
+	if err != nil || v.Providers[0].ActiveRoute != "proxy" || !v.Providers[0].CommandOverride ||
+		v.Providers[2].ActiveRoute != "custom_command" {
 		t.Fatal("lost command facts")
 	}
 	before := srv.Hits(credentialsPath)
 	srv.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[{"id":"chat","owned_by":"openai"}]}`})
 	v, err = s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
-	if err != nil || v.HasManagementKey || v.Recheck.Available || v.Providers[1].ActiveRoute != "proxy" || srv.Hits(credentialsPath) != before {
+	if err != nil || v.HasManagementKey || v.Recheck.Available || v.Providers[1].ActiveRoute != "proxy" ||
+		srv.Hits(credentialsPath) != before {
 		t.Fatal("model discovery failed")
 	}
 }
@@ -190,7 +222,8 @@ func TestComputePool(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := ComputePool(tc.accounts, "codex", tc.model, now)
-			if p.Status != tc.want || (p.ReopensAt == nil) != (tc.retry == nil) || tc.retry != nil && !tc.retry.Equal(*p.ReopensAt) {
+			if p.Status != tc.want || (p.ReopensAt == nil) != (tc.retry == nil) ||
+				tc.retry != nil && !tc.retry.Equal(*p.ReopensAt) {
 				t.Fatalf("pool=%+v", p)
 			}
 		})
