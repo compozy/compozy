@@ -148,7 +148,7 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 					t.Fatalf("Prompt(%q, %q) error = %v", sessionID, text, promptErr)
 				}
 				for ev := range events {
-					if ev.Type == acp.EventError {
+					if ev.Type == acp.EventTypeError {
 						t.Fatalf("Prompt(%q, %q) emitted error event: %v", sessionID, text, ev.Error)
 					}
 				}
