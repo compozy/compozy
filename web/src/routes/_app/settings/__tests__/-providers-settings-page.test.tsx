@@ -518,6 +518,12 @@ describe("ProvidersSettingsPage provider proxy (UT-027)", () => {
       text: "The provider proxy at http://127.0.0.1:8317 does not answer. CompozyOS did not save the change.",
     },
     {
+      code: "provider_proxy_private_http_acknowledgement_required",
+      error: "Confirm that this address is not encrypted.",
+      field: "Address",
+      text: "Confirm that this address is not encrypted.",
+    },
+    {
       code: "provider_proxy_client_key_refused",
       error: "The provider proxy refused the client key.",
       field: "Client key",

@@ -29,6 +29,7 @@ export function providerProxyFormError(
         ),
       };
     case "provider_proxy_address_not_allowed":
+    case "provider_proxy_private_http_acknowledgement_required":
       return { field: "address", message: error.message };
     case "provider_proxy_client_key_refused":
       return { field: "client_key", message: error.message };
