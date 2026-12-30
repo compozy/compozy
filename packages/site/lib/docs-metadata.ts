@@ -104,9 +104,7 @@ export function searchSummary(page: DocsPage, locale: Locale): string | undefine
       : siteMeta.site_meta_cli_command({ summary, command: title }, { locale });
   if (full.length <= LONGEST_DESCRIPTION) return full;
 
-  return searchDescription(
-    docsUi.docs_ui_cli_compact({ command: title, summary }, { locale })
-  );
+  return searchDescription(docsUi.docs_ui_cli_compact({ command: title, summary }, { locale }));
 }
 
 /**

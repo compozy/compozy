@@ -11,6 +11,7 @@ export function searchDescription(text: string): string {
   const end = sentences.findLast(index => index <= LONGEST_DESCRIPTION) ?? 0;
   if (end >= SHORTEST_DESCRIPTION) return line.slice(0, end);
   const words = line.slice(0, LONGEST_DESCRIPTION).replace(/[\s,;:(–—-]+\S*$/, "");
-  const trimmed = words.length >= LONGEST_DESCRIPTION ? words.slice(0, LONGEST_DESCRIPTION - 1) : words;
+  const trimmed =
+    words.length >= LONGEST_DESCRIPTION ? words.slice(0, LONGEST_DESCRIPTION - 1) : words;
   return `${trimmed}…`;
 }
