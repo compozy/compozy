@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -17,15 +18,15 @@ type caseTurnKey struct {
 func (l *caseAttemptLoader) readMessages(ctx context.Context, id string) error {
 	admissions, err := l.q.ListCaseLiveAdmissions(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("list case admissions: %w", err)
 	}
 	senders, err := l.q.ListCaseMessageSenders(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("list case message senders: %w", err)
 	}
 	receipts, err := l.q.ListCaseTurnReceipts(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("read case turn receipts: %w", err)
 	}
 	l.admissions = make(map[string]sqlcgen.SessionPromptAdmission, len(admissions))
 	for _, admission := range admissions {

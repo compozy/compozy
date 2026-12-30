@@ -1040,7 +1040,7 @@ SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_i
  ) OR EXISTS (
  SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = ?2 AND p.turn_id <> ''
  )
-)
+) ORDER BY a.rowid
 `
 
 type ListCaseCallerAttemptsParams struct {
@@ -1246,7 +1246,7 @@ SELECT s.id AS session_id, CAST(COALESCE((
  AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
  AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
  THEN t.turn_id ELSE '' END
- FROM case_attempt_turns t WHERE t.session_id = s.id ORDER BY t.started_at DESC, t.turn_id DESC LIMIT 1
+ FROM case_attempt_turns t WHERE t.session_id = s.id ORDER BY t.started_at DESC, t.turn_id DESC, t.attempt_id LIMIT 1
 ), '') AS TEXT) AS turn_id
 FROM sessions s
 WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?) AND s.state = 'active'

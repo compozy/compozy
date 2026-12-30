@@ -51,7 +51,7 @@ SELECT CAST(COALESCE((
  AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
  AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
  THEN t.turn_id ELSE '' END
- FROM case_attempt_turns t WHERE t.session_id = sqlc.arg(session_id) ORDER BY t.started_at DESC, t.turn_id DESC LIMIT 1
+ FROM case_attempt_turns t WHERE t.session_id = sqlc.arg(session_id) ORDER BY t.started_at DESC, t.turn_id DESC, t.attempt_id LIMIT 1
 ), '') AS TEXT);
 
 -- name: CaseActivityPending :one
@@ -89,34 +89,81 @@ WHERE sub.wake_message_id = ?;
 -- name: GetLatestCaseStall :one
 SELECT * FROM case_facts WHERE attempt_id = ? AND kind IN ('stall_detected','stall_cleared') ORDER BY at DESC, rowid DESC LIMIT 1;
 
+-- name: ListCaseRecentAdmissionTargets :many
+-- Read the fallback turn for each recipient once. The application interprets the session activity.
+SELECT s.id AS session_id, s.state, s.activity_json, CAST(COALESCE((
+ SELECT CASE WHEN t.ended_at = ''
+ AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
+ THEN t.turn_id ELSE '' END
+ FROM case_attempt_turns t WHERE t.session_id = s.id ORDER BY t.started_at DESC, t.turn_id DESC, t.attempt_id LIMIT 1
+), '') AS TEXT) AS open_turn
+FROM sessions s WHERE s.id IN (
+ SELECT p.session_id FROM session_prompt_admissions p
+ WHERE p.created_at >= sqlc.arg(created_at) AND p.id > sqlc.arg(after_id)
+ AND p.state <> 'reserved' AND (p.origin_json IS NOT NULL OR p.human_ingress = 1)
+);
+
 -- name: ListCaseRecentAdmissions :many
--- A recorded attempt settles its own case only. Other cases can acquire a caller during recovery.
--- Collapse session membership once, before checking admissions, so large cases do not multiply the scan.
+-- Use the same explicit and whole-session turn ownership as ListCaseCallerAttempts.
+-- Resolve eligibility once for relevant sessions, before joining admissions to cases.
 WITH recent AS (
  SELECT p.id, p.session_id, p.idempotency_key, p.state,
- CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') AS TEXT) AS sender_id
+ CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') AS TEXT) AS sender_id,
+ CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.sender_turn_id'), '') AS TEXT) AS sender_turn
  FROM session_prompt_admissions p
  WHERE p.created_at >= sqlc.arg(created_at) AND p.id > sqlc.arg(after_id)
  AND p.state <> 'reserved' AND (p.origin_json IS NOT NULL OR p.human_ingress = 1)
  AND (p.origin_json IS NULL OR json_valid(p.origin_json))
  AND (p.human_ingress = 1 OR json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.kind') IN ('session', 'operator'))
  AND COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') <> p.session_id
-), membership AS (
- SELECT DISTINCT a.session_id, a.case_id FROM case_attempts a
- WHERE a.session_id <> '' AND a.session_id IN (
-  SELECT session_id FROM recent UNION SELECT sender_id FROM recent
- )
-), candidates AS (
- SELECT p.id, p.session_id, p.idempotency_key, m.case_id
- FROM recent p JOIN membership m ON m.session_id = p.session_id
+), message_turns AS (
+ SELECT p.id, p.sender_id AS session_id, p.sender_turn AS turn_id, 0 AS recipient FROM recent p WHERE p.sender_id <> ''
  UNION
- SELECT p.id, p.session_id, p.idempotency_key, m.case_id
- FROM recent p JOIN membership m ON m.session_id = p.sender_id
+ SELECT p.id, p.session_id, CAST(target.value AS TEXT), 1
+ FROM json_each(sqlc.arg(target_turns)) target CROSS JOIN recent p ON target.key = p.session_id
+), attempts AS (
+ SELECT DISTINCT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, a.kind, a.started_at, a.admission_id
+ FROM case_attempts a WHERE a.session_id IN (SELECT DISTINCT session_id FROM message_turns)
+), explicit_turns AS (
+ SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, t.turn_id
+ FROM attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id
+ UNION
+ SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
+ FROM attempts a JOIN session_input_queue q ON q.id = a.admission_id WHERE q.turn_id <> ''
+ UNION
+ SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
+ FROM attempts a JOIN session_input_queue q ON q.prompt_admission_id = a.admission_id WHERE q.turn_id <> ''
+ UNION
+ SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, p.turn_id
+ FROM attempts a JOIN session_prompt_admissions p ON p.id = a.admission_id WHERE p.turn_id <> ''
+), ranked AS (
+ SELECT a.id, a.case_id, a.session_id, a.whole_session,
+ ROW_NUMBER() OVER (
+  PARTITION BY a.case_id, a.session_id
+  ORDER BY CASE WHEN a.kind IN ('pick', 'prompted')
+   THEN COALESCE((SELECT MIN(t.started_at) FROM case_attempt_turns t WHERE t.attempt_id = a.id), a.started_at)
+   ELSE a.started_at END DESC, a.started_at DESC, a.id DESC
+ ) AS work_rank
+ FROM attempts a
+ WHERE (a.session_id, a.case_id) IN (SELECT DISTINCT session_id, case_id FROM attempts WHERE whole_session = 1)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue q
+  WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.status <> 'sent')
+), cases_for_message AS (
+ SELECT m.id, e.case_id FROM message_turns m
+ CROSS JOIN explicit_turns e ON e.session_id = m.session_id AND e.turn_id = m.turn_id
+ WHERE m.recipient = 0 OR e.whole_session = 1 OR e.ended_at = ''
+ UNION
+ SELECT m.id, a.case_id FROM message_turns m JOIN ranked a ON a.session_id = m.session_id
+ WHERE a.work_rank = 1 AND a.whole_session = 1 AND NOT EXISTS (
+  SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id
+  WHERE own.session_id = m.session_id AND own.turn_id = m.turn_id AND owner.case_id = a.case_id AND owner.id <> a.id
+ )
 )
-SELECT p.id FROM candidates p
-WHERE NOT EXISTS (SELECT 1 FROM case_attempts a WHERE a.id = 'prompted_' || p.id || '_' || p.case_id)
+SELECT p.id FROM recent p JOIN cases_for_message c ON c.id = p.id
+WHERE NOT EXISTS (SELECT 1 FROM case_attempts a WHERE a.id = 'prompted_' || p.id || '_' || c.case_id)
 AND NOT EXISTS (
- SELECT 1 FROM case_attempts a WHERE a.case_id = p.case_id AND a.session_id = p.session_id
+ SELECT 1 FROM case_attempts a WHERE a.case_id = c.case_id AND a.session_id = p.session_id
  AND a.kind = 'delegated' AND a.subagent_id <> '' AND a.subagent_id = p.idempotency_key
 )
 UNION
@@ -149,7 +196,7 @@ SELECT EXISTS (SELECT 1 FROM case_attempts WHERE case_id = ? AND session_id = ? 
  AND subagent_id <> '' AND subagent_id = sqlc.arg(idempotency_key));
 
 -- name: ListCaseStalledSessionAttempts :many
-SELECT id FROM case_attempts WHERE case_id = ? AND session_id = ? AND id <> sqlc.arg(started_id)
+SELECT id FROM case_attempts WHERE case_id = ? AND session_id = ? AND session_id <> '' AND id <> sqlc.arg(started_id)
  AND ended_at = '' AND last_status = 'stalled' ORDER BY started_at, id;
 
 -- name: ListCaseMessageSignals :many

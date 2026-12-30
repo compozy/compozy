@@ -157,6 +157,19 @@ func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, c
 	return endUndeliveredCaseMessage(ctx, q, m.row, &inserted)
 }
 
+// replayCaseMessage also recovers a failed delivery when its original turn no longer owns the case.
+func replayCaseMessage(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	row *sqlcgen.SessionPromptAdmission,
+	now time.Time,
+) {
+	if row.State == store.SessionPromptAdmissionIndeterminate {
+		recordCaseAdmissionUndelivered(ctx, exec, row, now)
+	}
+	recordCaseMessage(ctx, exec, row)
+}
+
 // recordCaseMessageUndelivered ends the attempts of a message whose dispatch failed after its admission.
 func recordCaseMessageUndelivered(
 	ctx context.Context,
@@ -170,7 +183,17 @@ func recordCaseMessageUndelivered(
 		warnCaseRead(ctx, "case message admission failed", "error", err)
 		return
 	}
-	attempts, err := q.ListCaseAdmissionAttempts(ctx, admissionID)
+	recordCaseAdmissionUndelivered(ctx, exec, &row, now)
+}
+
+func recordCaseAdmissionUndelivered(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	row *sqlcgen.SessionPromptAdmission,
+	now time.Time,
+) {
+	q := sqlcgen.New(exec)
+	attempts, err := q.ListCaseAdmissionAttempts(ctx, row.ID)
 	if err != nil {
 		warnCaseRead(ctx, "case admission lookup failed", "error", err)
 		return
@@ -178,7 +201,7 @@ func recordCaseMessageUndelivered(
 	for index := range attempts {
 		a := &attempts[index]
 		caseSavepoint(ctx, exec, loopRunEventPayloadKeyMessage, &a.CaseID, row.ID, now, func() error {
-			return endUndeliveredCaseMessage(ctx, q, &row, a)
+			return endUndeliveredCaseMessage(ctx, q, row, a)
 		})
 	}
 }

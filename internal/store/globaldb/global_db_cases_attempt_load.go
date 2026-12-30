@@ -3,6 +3,7 @@ package globaldb
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -127,7 +128,7 @@ func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
 	}
 	open, err := l.q.ListCaseLiveOpenTurns(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("list case open turns: %w", err)
 	}
 	l.sessions = map[string]*sqlcgen.Session{}
 	l.current = map[string]string{}
@@ -137,7 +138,8 @@ func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
 	for index := range sessions {
 		session := &sessions[index]
 		l.sessions[session.ID] = session
-		if turn := caseActivity(session.ActivityJson).TurnID; turn != "" || session.State != globalDBSessionStateActive {
+		turn := caseActivity(session.ActivityJson).TurnID
+		if turn != "" || session.State != globalDBSessionStateActive {
 			l.current[session.ID] = turn
 		}
 	}

@@ -230,14 +230,35 @@ func (b *caseBackfill) replaySubagent(ctx context.Context, tx *store.WriteTx, id
 	return nil
 }
 
-func (b *caseBackfill) messages(ctx context.Context) error {
-	ids, err := b.repo.readQueries.ListCaseRecentAdmissions(ctx, sqlcgen.ListCaseRecentAdmissionsParams{
-		CreatedAt: store.FormatTimestamp(
-			b.now.Add(-48 * time.Hour),
-		),
-		AfterID:    b.position.After,
-		BatchLimit: int64(b.limit),
+func (r *CaseRepo) listCaseRecoveryAdmissions(ctx context.Context, cutoff, after string, limit int) ([]string, error) {
+	q := r.readQueries
+	targets, err := q.ListCaseRecentAdmissionTargets(ctx, sqlcgen.ListCaseRecentAdmissionTargetsParams{
+		CreatedAt: cutoff, AfterID: after,
 	})
+	if err != nil {
+		return nil, err
+	}
+	turns := make(map[string]string, len(targets))
+	for _, target := range targets {
+		turn := caseActivity(target.ActivityJson).TurnID
+		if turn == "" && target.State == globalDBSessionStateActive {
+			turn = target.OpenTurn
+		}
+		turns[target.SessionID] = turn
+	}
+	encoded, err := json.Marshal(turns)
+	if err != nil {
+		return nil, err
+	}
+	return q.ListCaseRecentAdmissions(ctx, sqlcgen.ListCaseRecentAdmissionsParams{
+		CreatedAt: cutoff, AfterID: after, BatchLimit: int64(limit), TargetTurns: string(encoded),
+	})
+}
+
+func (b *caseBackfill) messages(ctx context.Context) error {
+	ids, err := b.repo.listCaseRecoveryAdmissions(
+		ctx, store.FormatTimestamp(b.now.Add(-48*time.Hour)), b.position.After, b.limit,
+	)
 	if err != nil {
 		return fmt.Errorf("list admissions for case backfill: %w", err)
 	}
@@ -255,7 +276,7 @@ func (b *caseBackfill) messages(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			recordCaseMessage(ctx, tx, &row)
+			replayCaseMessage(ctx, tx, &row, b.now)
 			return nil
 		},
 	)
