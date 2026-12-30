@@ -143,7 +143,7 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		HostedMCPListThreshold:  state.cfg.Tools.HostedMCP.ToolListThreshold,
 		RuntimeMCPInventory:     state.runtimeMCPInventory,
 		ProviderSecrets:         sessionProviderVaultDependency(state.providerVault),
-		ProviderProxy:           daemonSessionProviderProxy(state.providerProxy),
+		ProviderProxy:           daemonSessionProviderProxy(state.providerProxy, state.agyBridge),
 		ProfileNames:            state.profiles,
 		ModelCatalog:            state.modelCatalog,
 		SoulStore:               soulSnapshotStoreDependency(state.registry),

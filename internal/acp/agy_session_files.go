@@ -22,7 +22,7 @@ type agyProbeFiles struct {
 }
 
 func newAgyProbeFiles(opts StartOpts) *agyProbeFiles {
-	if !opts.Inspection || opts.CompozySessionID != "" || opts.ResumeSessionID != "" {
+	if !opts.Inspection || opts.CompozySessionID != "" || opts.ResumeSessionID != "" || opts.ProviderRoute != nil {
 		return nil
 	}
 	// Remote and custom launchers do not prove ownership of local native files.

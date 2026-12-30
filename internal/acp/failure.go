@@ -237,14 +237,16 @@ func requestErrorIndicatesProviderMismatch(err error) bool {
 		strings.Contains(text, "this chat uses ") && strings.Contains(text, "but your current provider is ")
 }
 
-// missingThreadPhrases are the texts with which codex-acp and the Claude CLI report a stored thread
-// that no longer exists. codex-acp sends them in the details of a generic internal error.
+// missingThreadPhrases are the texts with which codex-acp, the Claude CLI, and native Antigravity
+// report a stored thread that no longer exists. codex-acp sends them in the details of a generic
+// internal error.
 var missingThreadPhrases = []string{
 	"no rollout found for thread id",
 	"no rollout found for conversation id",
 	"thread not loaded:",
 	"thread not found:",
 	"no conversation found with session id",
+	"session not found:",
 }
 
 func requestErrorIndicatesMissingThread(reqErr *acpsdk.RequestError) bool {

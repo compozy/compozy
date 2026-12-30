@@ -10,7 +10,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/compozy/compozy/internal/config"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -87,11 +87,19 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 				if err != nil {
 					return providerUsageCLIError(err)
 				}
+				var permissionMode compozyconfig.PermissionMode
+				if action == providerProxyConnectAction && deps.loadConfig != nil {
+					if cfg, cfgErr := deps.loadConfig(); cfgErr == nil {
+						permissionMode = cfg.Permissions.Mode
+					}
+				}
 				return writeCommandOutput(
 					cmd,
 					outputBundle{
 						jsonValue: result,
-						human:     func() (string, error) { return renderProxy(action, result), nil },
+						human: func() (string, error) {
+							return renderProxyForPermissions(action, result, permissionMode), nil
+						},
 					},
 				)
 			},
@@ -120,7 +128,7 @@ func providerProxyRequestBody(
 ) (any, error) {
 	switch action {
 	case providerProxyConnectAction:
-		if private, valid := config.ProviderProxyOrigin(args[0]); valid && private {
+		if private, valid := compozyconfig.ProviderProxyOrigin(args[0]); valid && private {
 			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), humanLabel(privateHTTPWarning)); err != nil {
 				return nil, fmt.Errorf("write private network warning: %w", err)
 			}
@@ -192,6 +200,14 @@ func readProxyPrompt(
 }
 
 func renderProxy(action string, v providerproxy.Status) string {
+	return renderProxyForPermissions(action, v, "")
+}
+
+func renderProxyForPermissions(
+	action string,
+	v providerproxy.Status,
+	permissionMode compozyconfig.PermissionMode,
+) string {
 	if action == providerProxyDisconnectAction {
 		return humanLabel("Disconnected. The address and both keys are deleted.") + "\n"
 	}
@@ -205,7 +221,7 @@ func renderProxy(action string, v providerproxy.Status) string {
 	writeProxyHeader(w, action, v)
 	writeProxyProviders(w, action, v.Providers, names)
 	_ = w.Flush()
-	writeProxyNotes(&b, v, names)
+	writeProxyNotes(&b, action, v, names, permissionMode)
 	return b.String()
 }
 
@@ -287,12 +303,24 @@ func writeProxyProviders(
 	}
 }
 
-func writeProxyNotes(b *strings.Builder, v providerproxy.Status, names map[string]string) {
+func writeProxyNotes(
+	b *strings.Builder,
+	action string,
+	v providerproxy.Status,
+	names map[string]string,
+	permissionMode compozyconfig.PermissionMode,
+) {
+	if shouldShowAgyPermissionLimitNote(action, v.Providers, permissionMode) {
+		fmt.Fprintln(
+			b,
+			humanLabel("Google Antigravity works only with approve-all permissions. This limit stays the same."),
+		)
+	}
 	for _, p := range v.Providers {
 		if p.CommandOverride {
 			note := "%s has a custom command that is not necessary:"
 			if p.ActiveRoute == providerproxy.ActiveRouteCustomCommand {
-				note = "%s uses a custom command:"
+				note = "%s uses the proxy after you remove its custom command:"
 			}
 			fmt.Fprintf(
 				b,
@@ -306,8 +334,11 @@ func writeProxyNotes(b *strings.Builder, v providerproxy.Status, names map[strin
 		switch warning {
 		case "private_http":
 			fmt.Fprintln(b, humanLabel(privateHTTPWarning))
-		case "agy_route_unavailable":
-			fmt.Fprintln(b, humanLabel("Google Antigravity cannot use the proxy yet."))
+		case providerproxy.WarningAgyNoModels:
+			fmt.Fprintln(
+				b,
+				humanLabel("Google Antigravity keeps direct sign-in because the proxy has no Antigravity models."),
+			)
 		default:
 			if id, ok := strings.CutSuffix(warning, "_needs_sign_in"); ok {
 				fmt.Fprintf(b, humanLabel("Sign in to %s again in CLIProxyAPI.")+"\n", names[id])
@@ -317,4 +348,24 @@ func writeProxyNotes(b *strings.Builder, v providerproxy.Status, names map[strin
 	if v.Error != nil {
 		fmt.Fprintln(b, humanLabel(v.Error.Action))
 	}
+}
+
+func shouldShowAgyPermissionLimitNote(
+	action string,
+	providers []providerproxy.ProviderStatus,
+	permissionMode compozyconfig.PermissionMode,
+) bool {
+	if action != providerProxyConnectAction ||
+		permissionMode == "" ||
+		permissionMode == compozyconfig.PermissionModeApproveAll {
+		return false
+	}
+	for _, p := range providers {
+		if p.ProviderID == providerproxy.ProviderAgy &&
+			(p.ActiveRoute == providerproxy.ActiveRouteProxy ||
+				p.ActiveRoute == providerproxy.ActiveRouteCustomCommand) {
+			return true
+		}
+	}
+	return false
 }

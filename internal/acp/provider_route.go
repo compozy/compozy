@@ -28,6 +28,22 @@ type ProviderRoute interface {
 	SetRequest() acpsdk.UnstableSetProviderRequest
 }
 
+// LaunchRoutePreparation holds launch-time subprocess arguments, environment, secrets, and cleanup
+// returned by a LaunchProviderRoute before starting a subprocess.
+type LaunchRoutePreparation struct {
+	Args    []string
+	Env     []string
+	Secrets []string
+	Release func()
+}
+
+// LaunchProviderRoute is an optional ProviderRoute implemented by providers routed through a
+// launch-time bridge (such as native Antigravity) instead of the ACP providers/set request.
+type LaunchProviderRoute interface {
+	ProviderRoute
+	PrepareLaunch(ctx context.Context, command string, args []string, env []string) (LaunchRoutePreparation, error)
+}
+
 // ProviderRouteSource resolves active provider proxy routes and upstream model ownership metadata.
 type ProviderRouteSource interface {
 	Route(ctx context.Context, providerID string) (ProviderRoute, error)
@@ -116,6 +132,10 @@ func (d *Driver) applyProviderRoute(
 	normalized StartOpts,
 ) error {
 	if normalized.ProviderRoute == nil {
+		return nil
+	}
+	if _, ok := normalized.ProviderRoute.(LaunchProviderRoute); ok {
+		process.setProviderRouteIdentity(normalized.ProviderRoute.Identity())
 		return nil
 	}
 	providerName := providerRouteName(normalized)

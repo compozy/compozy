@@ -224,6 +224,13 @@ func (s *Service) discoverRoutes(info ServerInfo, managementKey string, requeste
 		has := slices.ContainsFunc(info.Accounts, func(a Account) bool { return a.Family == id })
 		if managementKey == "" {
 			for _, owner := range info.Owners {
+				if id == ProviderAgy {
+					if IsAgyModelOwner(owner) {
+						has = true
+						break
+					}
+					continue
+				}
 				if family(owner) == id {
 					has = true
 					break
@@ -473,7 +480,13 @@ func (s *Service) project(now *time.Time, err error) Status {
 		}
 		if cfg.Enabled && item.Route == RouteAutomatic && !s.bound(id) {
 			if id == ProviderAgy {
-				v.Warnings = append(v.Warnings, "agy_route_unavailable")
+				if !item.CommandOverride {
+					if s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 {
+						v.Warnings = append(v.Warnings, WarningAgyNoModels)
+					} else {
+						item.ActiveRoute = ActiveRouteProxy
+					}
+				}
 			} else {
 				item.ActiveRoute = ActiveRouteProxy
 			}

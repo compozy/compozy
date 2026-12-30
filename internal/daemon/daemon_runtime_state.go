@@ -13,6 +13,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/providerproxy/agybridge"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/sessionsearch"
@@ -76,6 +77,7 @@ type daemonRuntimeState struct {
 	mcpRemoteSessions *mcppkg.RemoteSessionPool
 	providerUsage     *providerUsageRuntime
 	providerAdapters  *providerAdapterService
+	agyBridge         *agybridge.Bridge
 	marketplace       *marketplaceRuntime
 	voiceModels       *localmodel.Store
 	skillsCancel      context.CancelFunc

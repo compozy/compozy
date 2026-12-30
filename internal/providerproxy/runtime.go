@@ -230,6 +230,11 @@ func (s *Service) ModelOwners() map[string]string {
 	return maps.Clone(s.info.Owners)
 }
 
+// AgyModels returns the sorted Antigravity model IDs currently advertised by the proxy.
+func (s *Service) AgyModels() []string {
+	return AgyModels(s.ModelOwners())
+}
+
 func (s *Service) ActiveRouteID(id string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -314,11 +319,17 @@ func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
 func buildRoute(id, baseURL, clientKey string) *Route {
 	sum := sha256.Sum256([]byte(baseURL + "\x00" + id + "\x00" + clientKey))
 	r := &Route{ID: fmt.Sprintf("%x", sum), BaseURL: baseURL}
-	if id == ProviderClaude {
+	switch id {
+	case ProviderClaude:
 		r.ACPProviderID = "main"
 		r.APIType = apiTypeAnthropic
 		r.headers = map[string]string{"X-Api-Key": clientKey}
-	} else {
+	case ProviderAgy:
+		r.ACPProviderID = ProviderAgy
+		r.APIType = apiTypeAgyBridge
+		r.Bridge = true
+		r.headers = map[string]string{"Authorization": "Bearer " + clientKey}
+	default:
 		r.ACPProviderID = apiTypeOpenAI
 		r.APIType = apiTypeOpenAI
 		r.BaseURL += "/v1"

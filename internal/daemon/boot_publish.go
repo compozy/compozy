@@ -71,6 +71,7 @@ func (d *Daemon) publishBootStateLocked(state *bootState) {
 		mcpRemoteSessions:     state.mcpRemoteSessions,
 		providerUsage:         state.providerUsage,
 		providerAdapters:      state.providerAdapters,
+		agyBridge:             state.agyBridge,
 		marketplace:           state.marketplace,
 		voiceModels:           state.voiceModels,
 		skillsCancel:          state.skillsCancel,

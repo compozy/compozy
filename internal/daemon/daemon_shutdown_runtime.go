@@ -150,6 +150,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.providerAdapters != nil {
 		workers.run("daemon: shutdown provider adapters", targets.providerAdapters.Shutdown)
 	}
+	if targets.agyBridge != nil {
+		workers.run("daemon: close antigravity proxy bridge", targets.agyBridge.Close)
+	}
 	if targets.modelCatalog != nil {
 		workers.run("daemon: shutdown model catalog", targets.modelCatalog.Shutdown)
 	}

@@ -88,7 +88,7 @@ func (d *Daemon) modelCatalogLiveSources(
 ) ([]modelcatalog.Source, error) {
 	var proxyRoute acp.ProviderRouteSource
 	if state != nil {
-		proxyRoute = daemonProviderRouteSource(state.providerProxy)
+		proxyRoute = daemonProviderRouteSource(state.providerProxy, state.agyBridge)
 	}
 	return modelcatalog.NewLiveProviderSources(&modelcatalog.LiveProviderSourcesConfig{
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),

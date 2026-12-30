@@ -1,0 +1,707 @@
+package agybridge
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+)
+
+// Invariant: the local Antigravity loopback bridge starts lazily, authenticates per-process
+// ephemeral tokens, enforces the GenAI allowlist and body cap, maps thinking levels dynamically
+// without guessing, streams passthrough responses preserving headers, refuses redirects, and never
+// logs bodies or credentials.
+// Owner: internal/providerproxy/agybridge (UT-032).
+func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should start lazily issue revocable tokens and enforce auth and allowlist [UT-032]", func(t *testing.T) {
+		t.Parallel()
+		const clientKey = "sk-upstream-client-key-ut032"
+		var upstreamHits atomic.Int32
+		var seenAuth, seenPath, seenQuery string
+		var mu sync.Mutex
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstreamHits.Add(1)
+			mu.Lock()
+			seenAuth = r.Header.Get("Authorization")
+			seenPath = r.URL.Path
+			seenQuery = r.URL.RawQuery
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-Id", "req-ut032")
+			_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		var logs bytes.Buffer
+		bridge := New(Options{
+			HomeDir: t.TempDir(),
+			Logger:  slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			Upstream: func(context.Context) (Upstream, error) {
+				return Upstream{
+					BaseURL:   upstream.URL,
+					ClientKey: clientKey,
+					Models: []string{
+						"gemini-3.1-pro-high",
+						"gemini-3.1-pro-low",
+						"gemini-3-flash",
+						"claude-opus-4-6-thinking",
+					},
+				}, nil
+			},
+		})
+		t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+
+		if bridge.Running() || bridge.URL() != "" {
+			t.Fatalf("bridge started eagerly: running=%v url=%q", bridge.Running(), bridge.URL())
+		}
+
+		launch1, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+		if err != nil {
+			t.Fatalf("PrepareLaunch(1) error = %v", err)
+		}
+		if !bridge.Running() || !strings.HasPrefix(bridge.URL(), "http://127.0.0.1:") {
+			t.Fatalf("bridge not listening on loopback: running=%v url=%q", bridge.Running(), bridge.URL())
+		}
+		launch2, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+		if err != nil {
+			t.Fatalf("PrepareLaunch(2) error = %v", err)
+		}
+		if launch1.Token == "" || launch2.Token == "" || launch1.Token == launch2.Token {
+			t.Fatalf("expected distinct non-empty per-process tokens")
+		}
+
+		client := &http.Client{Timeout: 5 * time.Second}
+
+		// Missing and invalid tokens are rejected with 401.
+		for _, tc := range []struct {
+			name   string
+			header string
+			value  string
+		}{
+			{"missing token", "", ""},
+			{"wrong bearer", "Authorization", "Bearer wrong-token"},
+			{"client key rejected on bridge", "Authorization", "Bearer " + clientKey},
+			{"wrong goog header", "x-goog-api-key", "wrong-token"},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.header != "" {
+				req.Header.Set(tc.header, tc.value)
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatalf("%s: Do() error = %v", tc.name, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("%s: status = %d, want 401", tc.name, resp.StatusCode)
+			}
+		}
+
+		// GET /v1beta/models accepts x-goog-api-key and lists dynamic base models.
+		modelsReq, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			bridge.URL()+"/v1beta/models?pageSize=1000",
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		modelsReq.Header.Set("x-goog-api-key", launch1.Token)
+		modelsResp, err := client.Do(modelsReq)
+		if err != nil {
+			t.Fatalf("GET /v1beta/models error = %v", err)
+		}
+		defer func() { _ = modelsResp.Body.Close() }()
+		if modelsResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /v1beta/models status = %d, want 200", modelsResp.StatusCode)
+		}
+		var payload struct {
+			Models []struct {
+				Name string `json:"name"`
+			} `json:"models"`
+		}
+		if err := json.NewDecoder(modelsResp.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode models payload: %v", err)
+		}
+		var names []string
+		for _, m := range payload.Models {
+			names = append(names, m.Name)
+		}
+		wantNames := []string{
+			"models/claude-opus-4-6-thinking",
+			"models/gemini-3-flash",
+			"models/gemini-3.1-pro",
+		}
+		if !slices.Equal(names, wantNames) {
+			t.Fatalf("advertised models = %v, want %v", names, wantNames)
+		}
+
+		// Non-allowlisted paths and methods return 404 without touching upstream.
+		for _, tc := range []struct {
+			method string
+			path   string
+		}{
+			{http.MethodPost, "/v1beta/models"},
+			{http.MethodGet, "/v1/models"},
+			{http.MethodPost, "/v1/messages"},
+			{http.MethodGet, "/v8/management/credentials"},
+			{http.MethodPost, "/v1beta/models/gemini-3-flash:unknownAction"},
+			{http.MethodGet, "/v1beta/models/gemini-3-flash:generateContent"},
+			{http.MethodPost, "/v1beta/models/..:generateContent"},
+			{http.MethodPost, "/v1beta/models/a/b:generateContent"},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, bridge.URL()+tc.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+launch1.Token)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s: Do() error = %v", tc.method, tc.path, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusNotFound {
+				t.Fatalf("%s %s: status = %d, want 404", tc.method, tc.path, resp.StatusCode)
+			}
+		}
+		if upstreamHits.Load() != 0 {
+			t.Fatalf("disallowed routes hit upstream %d times, want 0", upstreamHits.Load())
+		}
+
+		// Allowlisted countTokens forwards using clientKey (never bridge token) and preserves X-Request-Id.
+		countReq, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			bridge.URL()+"/v1beta/models/gemini-3-flash:countTokens",
+			strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		countReq.Header.Set("Authorization", "Bearer "+launch1.Token)
+		countReq.Header.Set("Content-Type", "application/json")
+		countResp, err := client.Do(countReq)
+		if err != nil {
+			t.Fatalf("countTokens error = %v", err)
+		}
+		_ = countResp.Body.Close()
+		if countResp.StatusCode != http.StatusOK || countResp.Header.Get("X-Request-Id") != "req-ut032" {
+			t.Fatalf("countTokens status=%d req-id=%q", countResp.StatusCode, countResp.Header.Get("X-Request-Id"))
+		}
+		mu.Lock()
+		gotAuth, gotPath, gotQuery := seenAuth, seenPath, seenQuery
+		mu.Unlock()
+		if gotAuth != "Bearer "+clientKey {
+			t.Fatalf("upstream Authorization = %q, want Bearer <clientKey>", gotAuth)
+		}
+		if gotPath != "/v1beta/models/gemini-3-flash:countTokens" || gotQuery != "" {
+			t.Fatalf("upstream path=%q query=%q", gotPath, gotQuery)
+		}
+
+		// Revoking token 1 rejects token 1 while token 2 stays valid.
+		launch1.Release()
+		revokedReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		revokedReq.Header.Set("Authorization", "Bearer "+launch1.Token)
+		revokedResp, err := client.Do(revokedReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = revokedResp.Body.Close()
+		if revokedResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("revoked token status = %d, want 401", revokedResp.StatusCode)
+		}
+
+		liveReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		liveReq.Header.Set("Authorization", "Bearer "+launch2.Token)
+		liveResp, err := client.Do(liveReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = liveResp.Body.Close()
+		if liveResp.StatusCode != http.StatusOK {
+			t.Fatalf("sibling token status = %d, want 200", liveResp.StatusCode)
+		}
+
+		if err := bridge.Close(t.Context()); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		if bridge.Running() {
+			t.Fatal("bridge still reported running after Close()")
+		}
+	})
+
+	t.Run(
+		"Should map thinking levels dynamically and refuse absent models without guessing [UT-032]",
+		func(t *testing.T) {
+			t.Parallel()
+			models := []string{
+				"gemini-3.1-pro-high",
+				"gemini-3.1-pro-low",
+				"gemini-3-flash",
+				"claude-opus-4-6-thinking",
+				"claude-sonnet-4-6",
+			}
+			for _, tc := range []struct {
+				name      string
+				requested string
+				thinking  string
+				want      string
+				wantErr   bool
+			}{
+				{"high thinking suffix", "gemini-3.1-pro", "HIGH", "gemini-3.1-pro-high", false},
+				{"low thinking suffix", "gemini-3.1-pro", "low", "gemini-3.1-pro-low", false},
+				{"missing medium variant refuses", "gemini-3.1-pro", "medium", "", true},
+				{"collapsed base model without thinking selects deterministic default", "gemini-3.1-pro", "", "gemini-3.1-pro-high", false},
+				{"exact base model without thinking", "gemini-3-flash", "", "gemini-3-flash", false},
+				{"exact thinking model with thinking level passes through", "claude-opus-4-6-thinking", "HIGH", "claude-opus-4-6-thinking", false},
+				{"exact model without split suffixes passes through with thinking level", "claude-sonnet-4-6", "high", "claude-sonnet-4-6", false},
+				{"unknown model refuses without guessing", "nonexistent-model", "", "", true},
+				{"unknown model with thinking refuses without guessing", "nonexistent-model", "high", "", true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					got, err := ResolveModel(tc.requested, tc.thinking, models)
+					if tc.wantErr {
+						if !errors.Is(err, ErrModelNotFound) {
+							t.Fatalf(
+								"ResolveModel(%q, %q) = (%q, %v), want ErrModelNotFound",
+								tc.requested,
+								tc.thinking,
+								got,
+								err,
+							)
+						}
+						return
+					}
+					if err != nil || got != tc.want {
+						t.Fatalf(
+							"ResolveModel(%q, %q) = (%q, %v), want (%q, nil)",
+							tc.requested,
+							tc.thinking,
+							got,
+							err,
+							tc.want,
+						)
+					}
+				})
+			}
+
+			// Verify HTTP path rewrites thinking level to target proxy model and returns 404 when absent.
+			var seenPaths []string
+			var mu sync.Mutex
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seenPaths = append(seenPaths, r.URL.RequestURI())
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge := New(Options{
+				HomeDir: t.TempDir(),
+				Upstream: func(context.Context) (Upstream, error) {
+					return Upstream{
+						BaseURL:   upstream.URL,
+						ClientKey: "sk-key-map",
+						Models:    models,
+					}, nil
+				},
+			})
+			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+
+			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer launch.Release()
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			req, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3.1-pro:generateContent",
+				strings.NewReader(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}},"contents":[]}`),
+			)
+			req.Header.Set("Authorization", "Bearer "+launch.Token)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("mapped generateContent status = %d, want 200", resp.StatusCode)
+			}
+
+			missingReq, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3.1-pro:generateContent",
+				strings.NewReader(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"MEDIUM"}},"contents":[]}`),
+			)
+			missingReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			missingResp, err := client.Do(missingReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = missingResp.Body.Close()
+			if missingResp.StatusCode != http.StatusNotFound {
+				t.Fatalf("unmapped thinking variant status = %d, want 404", missingResp.StatusCode)
+			}
+
+			mu.Lock()
+			gotPaths := slices.Clone(seenPaths)
+			mu.Unlock()
+			if !slices.Equal(gotPaths, []string{"/v1beta/models/gemini-3.1-pro-high:generateContent"}) {
+				t.Fatalf("upstream paths = %v, want [/v1beta/models/gemini-3.1-pro-high:generateContent]", gotPaths)
+			}
+		},
+	)
+
+	t.Run(
+		"Should stream passthrough preserve Retry-After enforce body cap refuse redirects and redact logs [UT-032]",
+		func(t *testing.T) {
+			t.Parallel()
+			if MaxRequestBodyBytes != 128<<20 {
+				t.Fatalf("MaxRequestBodyBytes = %d, want %d", MaxRequestBodyBytes, 128<<20)
+			}
+			const (
+				clientKey    = "sk-secret-client-canary-stream"
+				promptSecret = "prompt-body-canary-must-not-log"
+				replySecret  = "reply-body-canary-must-not-log"
+			)
+
+			releaseSecondChunk := make(chan struct{})
+			var mode atomic.Int32 // 0=stream, 1=429, 2=redirect
+			var redirectTargetHits atomic.Int32
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/redirected" {
+					redirectTargetHits.Add(1)
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				switch mode.Load() {
+				case 0:
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					flusher, _ := w.(http.Flusher)
+					_, _ = io.WriteString(w, "data: {\"chunk\":1,\"text\":\""+replySecret+"\"}\n\n")
+					if flusher != nil {
+						flusher.Flush()
+					}
+					select {
+					case <-releaseSecondChunk:
+					case <-r.Context().Done():
+						return
+					}
+					_, _ = io.WriteString(w, "data: {\"chunk\":2}\n\n")
+					if flusher != nil {
+						flusher.Flush()
+					}
+				case 1:
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Retry-After", "120")
+					w.WriteHeader(http.StatusTooManyRequests)
+					_, _ = io.WriteString(w, `{"error":{"code":429,"message":"quota exhausted"}}`)
+				case 2:
+					w.Header().Set("Location", "/redirected")
+					w.WriteHeader(http.StatusFound)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			var logs bytes.Buffer
+			upVal := Upstream{
+				BaseURL:   upstream.URL,
+				ClientKey: clientKey,
+				Models:    []string{"gemini-3-flash"},
+			}
+			bridge := New(Options{
+				HomeDir:      t.TempDir(),
+				Logger:       slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+				MaxBodyBytes: 256,
+				Upstream: func(context.Context) (Upstream, error) {
+					return upVal, nil
+				},
+			})
+			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+
+			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer launch.Release()
+
+			client := &http.Client{Timeout: 5 * time.Second}
+
+			// 1. Streaming passthrough: first SSE line must arrive BEFORE second chunk is released.
+			streamReq, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:streamGenerateContent?alt=sse",
+				strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"`+promptSecret+`"}]}]}`),
+			)
+			streamReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			streamResp, err := client.Do(streamReq)
+			if err != nil {
+				t.Fatalf("streamGenerateContent error = %v", err)
+			}
+			if streamResp.StatusCode != http.StatusOK ||
+				!strings.HasPrefix(streamResp.Header.Get("Content-Type"), "text/event-stream") {
+				t.Fatalf(
+					"stream status=%d content-type=%q",
+					streamResp.StatusCode,
+					streamResp.Header.Get("Content-Type"),
+				)
+			}
+			reader := bufio.NewReader(streamResp.Body)
+			firstLine, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read first SSE chunk: %v", err)
+			}
+			if !strings.Contains(firstLine, `"chunk":1`) {
+				t.Fatalf("first SSE line = %q, want chunk 1 before EOF", firstLine)
+			}
+			close(releaseSecondChunk)
+			rest, err := io.ReadAll(reader)
+			_ = streamResp.Body.Close()
+			if err != nil {
+				t.Fatalf("read remainder of stream: %v", err)
+			}
+			if !strings.Contains(string(rest), `"chunk":2`) {
+				t.Fatalf("stream remainder = %q, want chunk 2", string(rest))
+			}
+
+			// 2. Preserve 429 status and Retry-After header.
+			mode.Store(1)
+			rlReq, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			rlReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			rlResp, err := client.Do(rlReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rlBody, _ := io.ReadAll(rlResp.Body)
+			_ = rlResp.Body.Close()
+			if rlResp.StatusCode != http.StatusTooManyRequests ||
+				rlResp.Header.Get("Retry-After") != "120" ||
+				!strings.Contains(string(rlBody), "quota exhausted") {
+				t.Fatalf("429 passthrough: status=%d retry-after=%q body=%q",
+					rlResp.StatusCode, rlResp.Header.Get("Retry-After"), string(rlBody))
+			}
+
+			// 3. Refuse redirects (302 -> 502 without following Location).
+			mode.Store(2)
+			redirReq, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			redirReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			redirResp, err := client.Do(redirReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = redirResp.Body.Close()
+			if redirResp.StatusCode != http.StatusBadGateway || redirectTargetHits.Load() != 0 {
+				t.Fatalf("redirect handling: status=%d target_hits=%d", redirResp.StatusCode, redirectTargetHits.Load())
+			}
+
+			// 4. Oversized body returns 413.
+			oversized := strings.Repeat("a", 300)
+			bigReq, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
+				strings.NewReader(oversized),
+			)
+			bigReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			bigResp, err := client.Do(bigReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = bigResp.Body.Close()
+			if bigResp.StatusCode != http.StatusRequestEntityTooLarge {
+				t.Fatalf("oversized body status = %d, want 413", bigResp.StatusCode)
+			}
+
+			// 5. Neither logs nor Upstream formatting expose keys, tokens, or message bodies.
+			formatted := fmt.Sprintf("%s %v %+v", logs.String(), upVal, upVal)
+			for _, needle := range []string{clientKey, launch.Token, promptSecret, replySecret} {
+				if strings.Contains(formatted, needle) {
+					t.Fatalf("sensitive material %q leaked into bridge logs/formatting", needle)
+				}
+			}
+		},
+	)
+}
+
+// Invariant: routed native Antigravity launches isolate settings under CompozyOS's own
+// --gemini-dir, strip ambient Google/Gemini/gateway credentials, never pass the proxy client key
+// into the subprocess environment, and preserve native agy command detection.
+// Owner: internal/providerproxy/agybridge (UT-033).
+func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should create isolated managed gemini-dir without touching user home [UT-033]", func(t *testing.T) {
+		t.Parallel()
+		compozyHome := t.TempDir()
+		userHome := t.TempDir()
+		userGeminiDir := filepath.Join(userHome, ".gemini")
+
+		geminiDir, err := EnsureManagedGeminiDir(compozyHome)
+		if err != nil {
+			t.Fatalf("EnsureManagedGeminiDir() error = %v", err)
+		}
+		wantDir := filepath.Join(compozyHome, "provider-proxy", "agy")
+		if geminiDir != wantDir {
+			t.Fatalf("geminiDir = %q, want %q", geminiDir, wantDir)
+		}
+		settingsPath := filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+		raw, err := os.ReadFile(settingsPath)
+		if err != nil {
+			t.Fatalf("ReadFile(settings.json) error = %v", err)
+		}
+		if string(raw) != "{\"auth\":{\"type\":\"gateway\"}}\n" {
+			t.Fatalf("settings.json = %q", string(raw))
+		}
+		info, err := os.Stat(settingsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("settings.json mode = %o, want 600", perm)
+		}
+		if _, err := os.Stat(userGeminiDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("user ~/.gemini was touched: err = %v", err)
+		}
+	})
+
+	t.Run(
+		"Should inject --gemini-dir before acp and preserve native agy command classification [UT-033]",
+		func(t *testing.T) {
+			t.Parallel()
+			geminiDir := filepath.Join(t.TempDir(), "provider-proxy", "agy")
+			got := InjectGeminiDirArg(
+				[]string{"--gemini-dir", "/old/dir", "--gemini_dir=/other", "acp", "--verbose"},
+				geminiDir,
+			)
+			want := []string{"--gemini-dir", geminiDir, "acp", "--verbose"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("InjectGeminiDirArg() = %v, want %v", got, want)
+			}
+			if !config.IsNativeAgyACPLaunch("/usr/local/bin/agy", got) {
+				t.Fatalf("IsNativeAgyACPLaunch returned false for args %v", got)
+			}
+		},
+	)
+
+	t.Run("Should strip ambient Google/Gemini/gateway env and exclude proxy client key [UT-033]", func(t *testing.T) {
+		t.Parallel()
+		const (
+			bridgeURL = "http://127.0.0.1:41234"
+			token     = "ephemeral-bridge-token-ut033"
+			clientKey = "sk-proxy-client-key-must-never-appear"
+		)
+		baseEnv := []string{
+			"PATH=/usr/bin:/bin",
+			"HOME=/tmp/user-home",
+			"GEMINI_API_KEY=ambient-gemini",
+			"GOOGLE_API_KEY=ambient-google",
+			"GOOGLE_GENERATIVE_AI_API_KEY=ambient-genai",
+			"GOOGLE_APPLICATION_CREDENTIALS=/tmp/adc.json",
+			"GOOGLE_CLOUD_API_KEY=ambient-cloud",
+			"GOOGLE_GEMINI_BASE_URL=https://evil.example",
+			"GEMINI_BASE_URL=https://evil2.example",
+			"AGY_LLM_GATEWAY_URL=https://stale.example",
+			"AGY_LLM_GATEWAY_API_KEY=stale-token",
+			"AGY_LLM_GATEWAY_EXTRA=stale-extra",
+		}
+		got := BuildLaunchEnv(baseEnv, bridgeURL, token, []string{"gemini-3.1-pro", "claude-opus-4-6"})
+
+		envMap := make(map[string]string, len(got))
+		for _, entry := range got {
+			k, v, ok := strings.Cut(entry, "=")
+			if ok {
+				envMap[k] = v
+			}
+			if strings.Contains(entry, clientKey) {
+				t.Fatalf("proxy client key leaked into env entry %q", entry)
+			}
+		}
+
+		for _, forbidden := range []string{
+			"GEMINI_API_KEY",
+			"GOOGLE_API_KEY",
+			"GOOGLE_GENERATIVE_AI_API_KEY",
+			"GOOGLE_APPLICATION_CREDENTIALS",
+			"GOOGLE_CLOUD_API_KEY",
+			"GOOGLE_GEMINI_BASE_URL",
+			"GEMINI_BASE_URL",
+			"AGY_LLM_GATEWAY_EXTRA",
+		} {
+			if _, present := envMap[forbidden]; present {
+				t.Fatalf("forbidden env key %q was not stripped", forbidden)
+			}
+		}
+		if envMap["PATH"] != "/usr/bin:/bin" || envMap["HOME"] != "/tmp/user-home" {
+			t.Fatalf("unrelated env keys not preserved: %v", envMap)
+		}
+		if envMap["AGY_LLM_GATEWAY_URL"] != bridgeURL ||
+			envMap["AGY_LLM_GATEWAY_API_KEY"] != token ||
+			envMap["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] != "genai" ||
+			envMap["AGY_LLM_GATEWAY_MODELS"] != "gemini-3.1-pro,claude-opus-4-6" {
+			t.Fatalf("unexpected gateway env: %v", envMap)
+		}
+	})
+
+	t.Run("Should refuse PrepareLaunch cleanly when proxy has no Antigravity models [UT-033]", func(t *testing.T) {
+		t.Parallel()
+		bridge := New(Options{
+			HomeDir: t.TempDir(),
+			Upstream: func(context.Context) (Upstream, error) {
+				return Upstream{
+					BaseURL:   "http://127.0.0.1:8317",
+					ClientKey: "sk-key",
+					Models:    nil,
+				}, nil
+			},
+		})
+		t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+
+		if _, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil); !errors.Is(err, ErrNoModels) {
+			t.Fatalf("PrepareLaunch(no models) error = %v, want ErrNoModels", err)
+		}
+		if bridge.Running() {
+			t.Fatal("bridge started despite ErrNoModels")
+		}
+	})
+}
