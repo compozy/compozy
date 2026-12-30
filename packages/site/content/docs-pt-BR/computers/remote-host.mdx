@@ -105,8 +105,8 @@ pedido leva uma prova da chave de hardware do celular.
 Um celular é um dispositivo do tipo `mobile`. Ele só tem `sessions:operate` e nunca é um dispositivo
 administrador. Este computador só aceita um celular no conjunto de operações móveis: listas e
 leituras de sessões, transcrições e fluxos, prompts, interrupção, novas sessões, anexos de imagem,
-respostas a pedidos de permissão e perguntas e gerenciamento de sessões. O celular também pode revisar ações pendentes,
-confirmar resultados incertos e alterar os lembretes. Qualquer outra rota remota
+respostas a pedidos de permissão e perguntas e gerenciamento de sessões. O celular também pode alterar os lembretes.
+Somente no perfil padrão o celular permite revisar ações retidas para aprovação e confirmar resultados incertos. Qualquer outra rota remota
 retorna `403 operation_not_allowed_for_device_kind`, inclusive `POST /api/tools/{id}/invoke`. Um campo
 da solicitação fora da lista permitida retorna `403 field_not_allowed_for_device_kind` com o nome do
 campo. Por exemplo, um celular não pode definir `runtime` em um prompt nem uma pasta em uma nova
@@ -227,8 +227,8 @@ dele.
 Este computador envia uma notificação aos celulares da conta quando um pedido de permissão ou uma
 pergunta do agente fica pendente e quando alguém responde. Quando uma janela visível do CompozyOS
 mostra a sessão, o computador espera 30 segundos, e uma resposta nesse tempo não envia nada. Um
-celular também pode receber uma notificação ao fim de um turno em uma sessão do perfil padrão. Os
-pedidos e as perguntas geram notificação em todos os perfis. O computador criptografa o texto para
+celular também pode receber uma notificação ao fim de um turno em uma sessão do perfil padrão. Pedidos de permissão ao vivo e perguntas geram notificações em todos os perfis.
+Somente as ações retidas no perfil padrão geram notificações no celular. O computador criptografa o texto para
 cada celular com uma chave push assinada pela chave do dispositivo do celular. O Compozy Cloud
 repassa a mensagem criptografada à Apple ou ao Google. Nenhum deles consegue ler o texto. Eles veem
 o tipo do evento, o nome do computador, o token push, o horário e os IDs do evento, da sessão, do
