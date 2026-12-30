@@ -15,7 +15,7 @@
     "site_landing_examples_manage": "Gerencie a mesma tarefa pela web, pela CLI ou via HTTP.",
     "site_landing_examples_automation_alt": "O resumo de lançamento mostra os horários, as instruções para Product Lead e as execuções recentes.",
     "site_landing_examples_extensible": "Feito para receber extensões",
-    "site_landing_examples_place": "Instale uma vez. O daemon já sabe onde usar.",
+    "site_landing_examples_place": "Instale uma vez. O CompozyOS já sabe onde usar.",
     "site_landing_examples_extensions_body": "O Marketplace reúne extensões, plugins e servidores MCP por categoria. Adicione cada item com um clique. As extensões integram skills, agentes, ferramentas, hooks e fontes de verificação aos registros que seus agentes já usam.",
     "site_landing_examples_write": "Crie extensões em Go ou TypeScript e telas em React. Use os comandos init, build, validate, dev e publish.",
     "site_landing_examples_market_alt": "Categorias do Marketplace com um botão Adicionar para cada extensão.",
@@ -43,7 +43,7 @@
     "site_landing_examples_developers": "Desenvolvedores já usam o CompozyOS há meses.",
     "site_landing_examples_beta": "Do programa beta · dez. de 2025 a fev. de 2026",
     "site_landing_examples_supervise": "Supervisão",
-    "site_landing_examples_details": "Detalhes que importam.",
+    "site_landing_examples_details": "Veja de relance qual sessão precisa de você.",
     "site_landing_examples_status": "Cada sessão aparece em Precisa de você, Trabalhando, Aguardando, Em revisão ou Concluída. Só Precisa de você recebe uma cor forte para indicar onde intervir.",
     "site_landing_examples_worktrees": "Com as worktrees, cada agente em paralelo tem sua própria cópia do mesmo repositório.",
     "site_landing_examples_branch": "A sessão mostra a branch, o pull request e as verificações.",
@@ -78,7 +78,7 @@
     "site_landing_examples_proposals": "Propostas",
     "site_landing_examples_proposals_body": "Escolha uma ação sugerida ou permita que o agente a execute sozinho até o limite diário que você definir.",
     "site_landing_examples_proposals_alt": "Issue Triager mostra duas issues sem responsável, com opções para escolher, adiar ou dispensar cada uma.",
-    "site_landing_examples_single_board": "Um único quadro de sessões",
+    "site_landing_examples_single_board": "Quadro de sessões do CompozyOS mostrando sessões ativas do Claude Code, Codex e Cursor agrupadas por status",
     "site_landing_examples_problem": "O problema",
     "site_landing_examples_bottleneck": "Hoje, a parte mais difícil é gerenciar as sessões.",
     "site_landing_examples_many": "Ao usar Claude Code, Codex e Cursor em paralelo, você acumula cinco terminais e envia um prompt ao terminal errado. Fica difícil saber qual agente espera por você. Para manter tudo em execução, você precisa integrar loops, cron, webhooks e aprovações manualmente.",
@@ -91,5 +91,9 @@
     "site_landing_examples_create_agent": "Criar um agente sempre ativo",
     "site_landing_examples_requirements": "As verificações exigem Claude, Codex ou OpenCode.",
     "site_landing_examples_before": "Antes",
-    "site_landing_examples_after": "Depois"
+    "site_landing_examples_after": "Depois",
+    "site_landing_examples_explore_use_cases": "Explorar casos de uso",
+    "site_landing_examples_sessions_docs": "Ler a documentação de sessões",
+    "site_landing_examples_worktrees_docs": "Ler a documentação de worktrees",
+    "site_landing_examples_automations_docs": "Ler a documentação de automações"
 }

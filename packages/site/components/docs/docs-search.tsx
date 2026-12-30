@@ -36,7 +36,7 @@ import type { DocsFrameSection } from "@/components/docs/docs-frame";
 import { useDocsSearch } from "@/components/docs/hooks/use-docs-search";
 
 const CHIP = cn(
-  "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border px-3 text-[13px] transition-colors",
+  "inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border px-3 text-[13px] transition-colors sm:h-9",
   FOCUS
 );
 const CHIP_ON = "border-site-light-350 bg-site-light-100 text-fg";

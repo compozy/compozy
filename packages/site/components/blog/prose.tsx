@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/site_blog";
+import { canonicalPath } from "@/lib/site-config";
 import { sitePath } from "@/lib/site-locale";
 import type { Locale } from "@compozy/i18n";
 /** The reading column: MDX elements set as long-form type, ported from the blog draft. */
@@ -41,6 +42,16 @@ export function ProseH3({ id, children, className, ...props }: ComponentProps<"h
   );
 }
 
+const INTERNAL_HREF_PARTS = /^([^?#]*)(.*)$/;
+
+function canonicalInternalHref(href: string, locale: Locale): string {
+  if (!href.startsWith("/") || href.startsWith("//")) return href;
+  const match = INTERNAL_HREF_PARTS.exec(href);
+  const path = match?.[1] ?? href;
+  const suffix = match?.[2] ?? "";
+  return `${sitePath(canonicalPath(path), locale)}${suffix}`;
+}
+
 export function ProseLink({
   className,
   href,
@@ -50,7 +61,7 @@ export function ProseLink({
   return (
     <a
       {...props}
-      href={href ? sitePath(href, locale) : undefined}
+      href={href ? canonicalInternalHref(href, locale) : undefined}
       className={cn(
         "text-fg-2 underline decoration-fg-2 decoration-1 underline-offset-[3px] hover:decoration-2",
         className

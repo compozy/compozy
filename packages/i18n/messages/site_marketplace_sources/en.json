@@ -26,5 +26,6 @@
     "site_marketplace_sources_nothing": "Nothing to install. Updating CompozyOS updates these.",
     "site_marketplace_sources_publish": "Publish yours",
     "site_marketplace_sources_validate": "Package it, validate it, and open a pull request against the catalog.",
-    "site_marketplace_sources_guide": "Read the contribution guide"
+    "site_marketplace_sources_guide": "Read the contribution guide",
+    "site_marketplace_sources_experimental": "Experimental"
 }

@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_changelog";
 import type { ChangelogHeading, ChangelogChannel } from "./types";
 
 interface ParsedSemver {
@@ -9,6 +11,8 @@ interface ParsedSemver {
 
 const SEMVER_PATTERN = /^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 const HEADING_PATTERN = /^(#{2,6})\s+(.+?)\s*$/;
+const NOTE_HEADLINE_PATTERN = /^#####\s+(.+?)\s*#*\s*$/;
+const TERMINAL_PUNCTUATION_PATTERN = /[.!?]$/;
 const PULL_REQUEST_PATTERN = /#(\d{1,7})\b/g;
 
 function parseSemver(tag: string): ParsedSemver | null {
@@ -96,7 +100,10 @@ function truncateAtWord(input: string, limit = 220): string {
   return `${candidate.slice(0, boundary > 0 ? boundary : limit).trim()}…`;
 }
 
-function firstParagraph(lines: string[], startIndex: number): string | null {
+function firstParagraph(
+  lines: string[],
+  startIndex: number
+): { text: string; lineIndex: number } | null {
   for (let index = startIndex; index < lines.length; index += 1) {
     const line = lines[index]?.trim() ?? "";
     if (!line || HEADING_PATTERN.test(line) || /^[-*+]\s+/.test(line)) continue;
@@ -107,23 +114,75 @@ function firstParagraph(lines: string[], startIndex: number): string | null {
       if (!nextLine || HEADING_PATTERN.test(nextLine) || /^[-*+]\s+/.test(nextLine)) break;
       paragraph.push(nextLine);
     }
-    return plainMarkdownText(paragraph.join(" "));
+    return { text: plainMarkdownText(paragraph.join(" ")), lineIndex: index };
   }
   return null;
 }
 
-export function releaseSummary(body: string, fallbackName: string | null, version: string): string {
+function enclosingNoteHeadline(
+  lines: string[],
+  startIndex: number,
+  paragraphLineIndex: number
+): string | null {
+  for (let index = paragraphLineIndex - 1; index >= startIndex; index -= 1) {
+    const line = lines[index]?.trim() ?? "";
+    if (!line) continue;
+    const noteMatch = NOTE_HEADLINE_PATTERN.exec(line);
+    if (noteMatch?.[1]) return plainMarkdownText(noteMatch[1]);
+    const headingMatch = HEADING_PATTERN.exec(line);
+    if (headingMatch && (headingMatch[1]?.length ?? 0) < 5) return null;
+  }
+  return null;
+}
+
+function withVersionContext(summary: string, version: string, locale: Locale): string {
+  const normalized = summary.trim();
+  if (!normalized) return m.site_changelog_release_fallback({ version }, { locale });
+  if (
+    normalized.toLowerCase().includes(version.toLowerCase()) ||
+    normalized.includes("CompozyOS")
+  ) {
+    return truncateAtWord(normalized, 160);
+  }
+  return truncateAtWord(
+    m.site_changelog_release_summary_with_version({ version, summary: normalized }, { locale }),
+    160
+  );
+}
+
+export function releaseSummary(
+  body: string,
+  fallbackName: string | null,
+  version: string,
+  locale: Locale = "en"
+): string {
   const lines = stripLeadingReleaseHeading(body).split("\n");
   const releaseNotesIndex = lines.findIndex(line => /^###\s+Release Notes\s*$/i.test(line.trim()));
-  const detailedParagraph = firstParagraph(lines, Math.max(0, releaseNotesIndex + 1));
-  if (detailedParagraph) return truncateAtWord(detailedParagraph);
+  const startIndex = Math.max(0, releaseNotesIndex + 1);
+  const detailed = firstParagraph(lines, startIndex);
+  if (detailed) {
+    const headline =
+      releaseNotesIndex >= 0 ? enclosingNoteHeadline(lines, startIndex, detailed.lineIndex) : null;
+    const combined =
+      headline && !detailed.text.toLowerCase().startsWith(headline.toLowerCase())
+        ? `${headline}${TERMINAL_PUNCTUATION_PATTERN.test(headline) ? "" : "."} ${detailed.text}`
+        : detailed.text;
+    return withVersionContext(combined, version, locale);
+  }
 
   const firstListItem = lines.find(line => /^[-*+]\s+/.test(line.trim()));
-  if (firstListItem)
-    return truncateAtWord(plainMarkdownText(firstListItem.replace(/^\s*[-*+]\s+/, "")));
+  if (firstListItem) {
+    return withVersionContext(
+      plainMarkdownText(firstListItem.replace(/^\s*[-*+]\s+/, "")),
+      version,
+      locale
+    );
+  }
 
-  if (fallbackName && fallbackName !== version) return truncateAtWord(fallbackName);
-  return `Published release notes for ${version}.`;
+  if (fallbackName && fallbackName !== version) {
+    return withVersionContext(plainMarkdownText(fallbackName), version, locale);
+  }
+  return m.site_changelog_release_fallback({ version }, { locale });
 }
 
 export function stripLeadingReleaseHeading(body: string): string {

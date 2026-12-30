@@ -1,18 +1,18 @@
 ---
 title: "Documentação do CompozyOS"
-description: "O plano de controle autônomo para seus agentes. Veja o que o sistema já inclui e por onde começar."
+description: "O centro de controle autônomo dos seus agentes. Veja o que o CompozyOS já inclui e escolha por onde começar."
 icon: BookOpen
 ---
 
-Manter agentes de IA em atividade contínua ainda exige um projeto de engenharia. É preciso integrar loops, gatilhos, cron, permissões, aprovações, observabilidade e scripts. O CompozyOS reúne tudo isso em um só produto. Você pode criar, automatizar e supervisionar o trabalho dos agentes sem scripts, combinações de plugins ou frameworks de orquestração.
+Manter agentes de IA em atividade contínua ainda exige um projeto de engenharia. É preciso integrar Loops, gatilhos, cron, permissões, aprovações, observabilidade e scripts. O CompozyOS reúne tudo isso em um só produto. Você pode criar, automatizar e supervisionar o trabalho dos agentes sem scripts, combinações de plugins ou frameworks de orquestração.
 
-Esta documentação apresenta o runtime que você instala e as interfaces que usa para controlá-lo. O CompozyOS executa as CLIs que você já usa, como Claude Code, Codex e Cursor, em sessões gerenciadas pelo daemon. O sistema já inclui loops, gatilhos, permissões, automação e supervisão.
+Esta documentação apresenta o runtime que você instala e as interfaces que usa para controlá-lo. O CompozyOS executa as CLIs que você já usa, como Claude Code, Codex e Cursor, em sessões gerenciadas pelo daemon. O sistema já inclui Loops, gatilhos, permissões, automação e supervisão.
 
 _Tudo funciona em conjunto_ porque há um único runtime e um único modelo de estado. Loops e aprovações fazem parte do núcleo. Um prompt continua em execução quando um cliente se desconecta. Você ainda pode consultar os eventos e a política do workspace continua em vigor. Pessoas e agentes operam sobre o mesmo estado em interfaces estruturadas.
 
 ## Escolha seu caminho
 
-A documentação atende a três objetivos. Comece pelo seu. Todos os caminhos levam ao mesmo sistema e oferecem links para as páginas mais detalhadas.
+A documentação atende a três objetivos. Comece pelo seu, ou consulte [como usar esta documentação](/docs/how-to-use-these-docs/) para ver roteiros por perfil. Todos os caminhos levam ao mesmo sistema.
 
 <PathGrid>
   <PathCard
@@ -120,6 +120,9 @@ A barra lateral reúne guias, conceitos e referências. Escolha um ponto de part
   </GroupRow>
 </GroupIndex>
 
+Procurando instaladores, planos, extensões ou notas de versão? Acesse [Download](/download/),
+[Preços](/pricing/), [Marketplace](/marketplace/) ou o [Histórico de versões](/changelog/).
+
 ## O problema que o CompozyOS resolve
 
 A maioria das CLIs de agentes funciona bem durante uma sessão. As dificuldades aparecem ao redor dela.
@@ -130,7 +133,7 @@ A maioria das CLIs de agentes funciona bem durante uma sessão. As dificuldades 
 - Coordenar vários agentes especializados exige código de integração específico.
 - Os operadores precisam conectar scripts, logs e painéis dispersos, sem chegar a um produto integrado.
 
-O CompozyOS já inclui essa camada de operação. Você tem loops, gatilhos, permissões, aprovações e supervisão. As CLIs dos seus agentes continuam funcionando como antes.
+O CompozyOS já inclui essa camada de operação. Você tem Loops, gatilhos, permissões, aprovações e supervisão. As CLIs dos seus agentes continuam funcionando como antes.
 
 ## O que o runtime do CompozyOS acrescenta
 
@@ -154,7 +157,7 @@ Isso permite que os operadores mantenham o comportamento dos agentes consistente
 
 ### Use interfaces de controle compartilhadas
 
-A CLI, HTTP/SSE, UDS e a interface web oferecem acesso ao mesmo estado gerenciado pelo daemon. Os agentes gerenciados usam ferramentas nativas filtradas pela política. Clientes MCP externos de confiança podem receber uma projeção da Host API limitada ao workspace por meio de `compozy mcp serve`. Sessões, Loops, automação e observabilidade compartilham o mesmo plano de controle.
+A CLI, HTTP/SSE, UDS e a interface web oferecem acesso ao mesmo estado gerenciado pelo daemon. Os agentes gerenciados usam ferramentas nativas filtradas pela política. Clientes MCP externos de confiança podem receber uma projeção da Host API limitada ao workspace por meio de `compozy mcp serve`. Sessões, Loops, automação e observabilidade compartilham o mesmo centro de controle.
 
 ## Como o CompozyOS se compara a outros modelos
 
@@ -168,7 +171,7 @@ O CompozyOS combina execução local de agentes, estado persistente, políticas 
 | Gateway hospedado ou multilocatário      | Você precisa de um plano de controle centralizado e hospedado com infraestrutura compartilhada.                        | Os agentes rodam nos seus computadores. O Compozy Cloud cuida apenas do login, dos planos e das conexões entre computadores. Ele nunca acessa suas sessões. |
 | Framework de agentes                     | Você quer criar grafos de raciocínio ou orquestração no código da aplicação.                                           | O CompozyOS gerencia CLIs existentes, Loops determinísticos e o estado do runtime.                                                                          |
 | Protocolo de ferramentas                 | Seu agente precisa chamar ferramentas e ler recursos.                                                                  | O MCP se integra ao CompozyOS. Além do acesso às ferramentas, o sistema controla a execução, o estado e a governança.                                       |
-| Sistema operacional para agentes         | Você quer loops, gatilhos, permissões, automação e supervisão integrados, sem precisar montar e manter esses recursos. | Essa é a função principal do CompozyOS.                                                                                                                     |
+| Sistema operacional para agentes         | Você quer Loops, gatilhos, permissões, automação e supervisão integrados, sem precisar montar e manter esses recursos. | Essa é a função principal do CompozyOS.                                                                                                                     |
 
 A maioria das alternativas se concentra em uma área. Pode ser uma interface de assistente, um gateway hospedado, um framework de orquestração ou um protocolo de acesso a ferramentas. O CompozyOS reúne essas funções em um único modelo de estado gerenciado pelo daemon.
 

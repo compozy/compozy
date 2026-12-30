@@ -1,5 +1,5 @@
 ---
-title: Tokens da conta para CI e ambientes sem interface gráfica
+title: Tokens da conta para CI e automação headless
 description: Use COMPOZY_ACCOUNT_TOKEN para acessar o daemon local do CompozyOS em runners de CI e automações sem interface gráfica.
 icon: Key
 ---
@@ -47,3 +47,9 @@ compozy account token revoke atk_8d2k1m
 ```
 
 Após a revogação, as instalações que usam o token passam para `reauth_required` (`token_revoked`) na próxima troca. Os turnos de agentes em execução terminam antes que a instalação exija outro token ou login interativo.
+
+## Veja também
+
+- [Entrar na conta](/docs/account/sign-in/) para autenticação interativa no app desktop e na CLI.
+- [Segurança da conta](/docs/account/security/) para revisão de dispositivos e revogação de acesso.
+- [Variáveis de ambiente](/docs/configuration/env-vars/) para `COMPOZY_ACCOUNT_TOKEN` e outras substituições do runtime.

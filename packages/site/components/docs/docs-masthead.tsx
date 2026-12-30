@@ -5,7 +5,7 @@ import { Pill, cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight } from "@compozy/ui/icons";
 import { ClaudeLogo, GithubLogo, OpenAILogo } from "@compozy/ui/logos";
 import Link from "@/components/site/site-link";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { FOCUS, LINE } from "@/components/docs/docs-classes";
 import { LLMCopyButton, type DocPageActionsContext } from "@/components/docs/page-actions";
@@ -31,27 +31,26 @@ function Breadcrumb({ place, locale }: { place: DocsPlace; locale: Locale }) {
     crumbs.push({ key: navKey(node), label: node.name, href: node.url ?? null });
   }
   return (
-    <nav
-      aria-label={m.docs_ui_crumb({}, { locale })}
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]"
-    >
-      {crumbs.map(crumb => (
-        <Fragment key={crumb.key}>
-          {crumb.href === null ? (
-            <span className="text-muted-foreground">{crumb.label}</span>
-          ) : (
-            <Link href={crumb.href} className={CRUMB}>
-              {crumb.label}
-            </Link>
-          )}
-          <span aria-hidden className="text-subtle">
-            /
-          </span>
-        </Fragment>
-      ))}
-      <span aria-current="page" className="text-fg">
-        {place.node.children ? m.docs_ui_overview({}, { locale }) : place.title}
-      </span>
+    <nav aria-label={m.docs_ui_crumb({}, { locale })}>
+      <ol className="m-0 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[13.5px]">
+        {crumbs.map(crumb => (
+          <li key={crumb.key} className="inline-flex items-center gap-2">
+            {crumb.href === null ? (
+              <span className="text-muted-foreground">{crumb.label}</span>
+            ) : (
+              <Link href={crumb.href} className={CRUMB}>
+                {crumb.label}
+              </Link>
+            )}
+            <span aria-hidden className="text-subtle">
+              /
+            </span>
+          </li>
+        ))}
+        <li aria-current="page" className="text-fg">
+          {place.node.children ? m.docs_ui_overview({}, { locale }) : place.title}
+        </li>
+      </ol>
     </nav>
   );
 }
@@ -152,6 +151,7 @@ function PagerLink({ place, next, locale }: { place: DocsPlace; next: boolean; l
   return (
     <Link
       href={place.url}
+      rel={next ? "next" : "prev"}
       className={cn(
         "group flex flex-col gap-2 rounded-[16px] border border-site-light-090 bg-transparent p-5 transition-colors hover:border-site-light-200 hover:bg-site-light-025",
         next ? "items-end text-right sm:col-start-2" : "items-start text-left",

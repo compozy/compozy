@@ -6,7 +6,7 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 import { CopyIconButton, cn } from "@compozy/ui";
 import { m, type MotionStyle } from "motion/react";
 import Image from "next/image";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
 import { SHOT_SIZES, WHOLE, focusToTransform, type Focus } from "@/components/site/layout";
@@ -37,17 +37,21 @@ export function InstallCommand({ command, className }: { command: string; classN
 
 /**
  * How a capture loads: `lazy` (the default) waits until it nears the viewport, `eager` loads with
- * the page, `priority` also asks for it first. Only the first viewport's art should not be lazy.
+ * the page, `priority` emits `<link rel="preload" as="image">` with high fetch priority for the
+ * single LCP visual in the first viewport.
  */
 export type ImageLoad = "lazy" | "eager" | "priority";
 
-function loadProps(load: ImageLoad) {
-  return load === "lazy"
-    ? { loading: "lazy" as const }
-    : {
-        loading: "eager" as const,
-        fetchPriority: load === "priority" ? ("high" as const) : undefined,
-      };
+type ImageLoadProps = Pick<ComponentProps<typeof Image>, "preload" | "loading" | "fetchPriority">;
+
+const LOAD_PROPS: Record<ImageLoad, ImageLoadProps> = {
+  lazy: { loading: "lazy" },
+  eager: { loading: "eager" },
+  priority: { preload: true, fetchPriority: "high" },
+};
+
+function loadProps(load: ImageLoad): ImageLoadProps {
+  return LOAD_PROPS[load];
 }
 
 /** A real capture filmed through a camera: it moves to the part of the screen that matters. */
@@ -113,24 +117,28 @@ export function ProductWindow({
   glow?: boolean;
   aspect?: string;
 }) {
-  return (
-    <m.div
-      style={style}
+  const outerClassName = cn(
+    "relative rounded-[20px] p-[5px]",
+    glow &&
+      "bg-site-light-050 shadow-[0_0_0_1px_rgba(255,255,255,0.09),0_50px_140px_-30px_rgba(0,0,0,0.95),0_0_120px_-30px_rgba(31,135,252,0.45)] backdrop-blur-xl",
+    className
+  );
+  const frame = (
+    <div
       className={cn(
-        "relative rounded-[20px] p-[5px]",
-        glow &&
-          "bg-site-light-050 shadow-[0_0_0_1px_rgba(255,255,255,0.09),0_50px_140px_-30px_rgba(0,0,0,0.95),0_0_120px_-30px_rgba(31,135,252,0.45)] backdrop-blur-xl",
-        className
+        "relative overflow-hidden rounded-[16px] border border-site-light-100 bg-[#131313]",
+        aspect
       )}
     >
-      <div
-        className={cn(
-          "relative overflow-hidden rounded-[16px] border border-site-light-100 bg-[#131313]",
-          aspect
-        )}
-      >
-        {children}
-      </div>
+      {children}
+    </div>
+  );
+  if (style === undefined) {
+    return <div className={outerClassName}>{frame}</div>;
+  }
+  return (
+    <m.div style={style} className={outerClassName}>
+      {frame}
     </m.div>
   );
 }
@@ -182,21 +190,28 @@ export function Plate({
   sizes?: string;
   load?: ImageLoad;
 }) {
+  const plateClassName = cn("pointer-events-none absolute select-none mix-blend-screen", className);
+  const image = (
+    <Image
+      src={src}
+      alt=""
+      fill
+      sizes={sizes}
+      draggable={false}
+      className={cn("object-cover", imageClassName)}
+      {...loadProps(load)}
+    />
+  );
+  if (style === undefined) {
+    return (
+      <div aria-hidden className={plateClassName}>
+        {image}
+      </div>
+    );
+  }
   return (
-    <m.div
-      aria-hidden
-      style={style}
-      className={cn("pointer-events-none absolute select-none mix-blend-screen", className)}
-    >
-      <Image
-        src={src}
-        alt=""
-        fill
-        sizes={sizes}
-        draggable={false}
-        className={cn("object-cover", imageClassName)}
-        {...loadProps(load)}
-      />
+    <m.div aria-hidden style={style} className={plateClassName}>
+      {image}
     </m.div>
   );
 }

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const siteDir = resolve(appDir, "..");
 const globalCSS = readFileSync(resolve(appDir, "global.css"), "utf8");
+const docsLayout = readFileSync(resolve(appDir, "[locale]/docs/layout.tsx"), "utf8");
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -18,6 +19,14 @@ function sourceFiles(dir: string): string[] {
 describe("site global styles", () => {
   it("does not globally suppress box-shadow-based focus rings", () => {
     expect(globalCSS).not.toContain("box-shadow: none !important;");
+  });
+
+  it("scopes docs-only CSS to the docs layout and keeps shared rail scrollbar rules", () => {
+    expect(globalCSS).not.toContain("./styles/docs.css");
+    expect(globalCSS).not.toContain("./styles/docs-api.css");
+    expect(globalCSS).toContain(".docs-rail");
+    expect(docsLayout).toContain("@/app/styles/docs.css");
+    expect(docsLayout).toContain("@/app/styles/docs-api.css");
   });
 
   it("keeps the retired docs-shell tokens and masthead rules deleted", () => {

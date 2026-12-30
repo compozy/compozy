@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LocaleProvider } from "@compozy/i18n/react";
 import ErrorPage from "@/app/[locale]/error";
+import AbusePage from "@/app/[locale]/(home)/abuse/page";
+import DownloadPageRoute from "@/app/[locale]/(home)/download/page";
 import HomePage from "@/app/[locale]/(home)/page";
 import PricingPage from "@/app/[locale]/(home)/pricing/page";
 import NotFound from "@/app/[locale]/not-found";
@@ -14,10 +17,15 @@ import ChangelogPage from "@/app/[locale]/changelog/page";
 import PrivacyPage from "@/app/[locale]/legal/privacy/page";
 import RefundsPage from "@/app/[locale]/legal/refunds/page";
 import TermsPage from "@/app/[locale]/legal/terms/page";
+import MarketplacePage from "@/app/[locale]/marketplace/page";
 import MarketplaceEntryPage from "@/app/[locale]/marketplace/[entryId]/page";
+import BundledExtensionPage from "@/app/[locale]/marketplace/bundled/[name]/page";
+import MarketplaceCategoryPage from "@/app/[locale]/marketplace/categories/[category]/page";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
 import { contentRoot } from "@/lib/content-test-utils";
+import { bundledExtensions } from "@/lib/marketplace-bundled";
 import { findEntry } from "@/lib/marketplace-catalog";
+import { localizedBundle } from "@/lib/marketplace-locales";
 import { marketplacePlugins, pluginDisplayName } from "@/lib/marketplace-plugins";
 
 vi.mock("next/link", () => ({
@@ -55,6 +63,17 @@ vi.mock("@/lib/changelog/github-client", () => ({
 vi.mock("@/lib/release/release-count", () => ({
   countPublishedReleases: async () => 78,
 }));
+
+vi.mock("@/components/marketplace/assets/app-marketplace.jpg", () => ({
+  default: { src: "/images/app-marketplace.jpg", width: 1600, height: 1000 },
+}));
+
+vi.mock("@/lib/source", () => {
+  const source = {
+    getPage: (slugs: string[]) => ({ url: `/docs/${slugs.join("/")}` }),
+  };
+  return { docsSource: source, portugueseSource: source };
+});
 
 afterEach(() => cleanup());
 
@@ -129,7 +148,7 @@ describe("public heading hierarchy", () => {
   });
 
   it("keeps pricing and legal pages to one primary heading without skipped levels", async () => {
-    render(<PricingPage />);
+    render(await PricingPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Free on your computer. Pro across all of them.");
     expectNoSkippedHeadingLevels();
     cleanup();
@@ -148,6 +167,64 @@ describe("public heading hierarchy", () => {
     expectSingleH1("Refund Policy");
     expectNoSkippedHeadingLevels();
   });
+
+  it.each(["en", "pt-BR"] as const)(
+    "keeps download, abuse, and marketplace pages to one primary heading without skipped levels in %s",
+    async locale => {
+      render(
+        <LocaleProvider locale={locale}>
+          {await DownloadPageRoute({ params: Promise.resolve({ locale }) })}
+        </LocaleProvider>
+      );
+      expectSingleH1(locale === "en" ? "Download CompozyOS" : "Baixar o CompozyOS");
+      expectNoSkippedHeadingLevels();
+      cleanup();
+
+      render(
+        <LocaleProvider locale={locale}>
+          {await AbusePage({ params: Promise.resolve({ locale }) })}
+        </LocaleProvider>
+      );
+      expectSingleH1(
+        locale === "en" ? "Report hosted-route abuse" : "Denunciar abuso em rota hospedada"
+      );
+      expectNoSkippedHeadingLevels();
+      cleanup();
+
+      render(
+        <LocaleProvider locale={locale}>
+          {await MarketplacePage({ params: Promise.resolve({ locale }) })}
+        </LocaleProvider>
+      );
+      expectSingleH1(
+        locale === "en" ? "Install what your agents need" : "Instale o que seus agentes precisam"
+      );
+      expectNoSkippedHeadingLevels();
+      cleanup();
+
+      render(
+        <LocaleProvider locale={locale}>
+          {await MarketplaceCategoryPage({
+            params: Promise.resolve({ locale, category: "development" }),
+          })}
+        </LocaleProvider>
+      );
+      expectSingleH1(locale === "en" ? "Development" : "Desenvolvimento");
+      expectNoSkippedHeadingLevels();
+      cleanup();
+
+      const bundled = bundledExtensions[0];
+      if (!bundled) throw new Error("the catalog has no built-in extension to render");
+      render(
+        <LocaleProvider locale={locale}>
+          {await BundledExtensionPage({ params: Promise.resolve({ locale, name: bundled.name }) })}
+        </LocaleProvider>
+      );
+      expectSingleH1(localizedBundle(bundled, locale).displayName);
+      expectNoSkippedHeadingLevels();
+      cleanup();
+    }
+  );
 
   it("keeps marketplace detail pages to one primary heading without skipped levels", async () => {
     const extension = findEntry("github");

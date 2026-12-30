@@ -1,6 +1,6 @@
 ---
 title: Casos de uso
-description: Fluxos do CompozyOS para revisar código, avaliar uma versão antes do lançamento e transferir trabalho entre agentes.
+description: Fluxos do CompozyOS para revisar código, rodar agentes em paralelo em worktrees, configurar agentes sempre ativos, computadores remotos e entregas.
 ---
 
 Cada caso de uso parte de um objetivo do operador e mostra quais recursos do runtime permitem repetir o processo. Essas páginas trazem menos detalhes que as referências e exemplos mais concretos que as páginas de conceitos.
@@ -25,6 +25,21 @@ Cada caso de uso parte de um objetivo do operador e mostra quais recursos do run
     title="Transferir trabalho entre agentes"
     href="/docs/use-cases/handoff-between-agents"
     description="Use sessões gerenciadas e evidências da revisão para transferir trabalho entre agentes."
+  />
+  <GuideCard
+    title="Executar agentes em paralelo com worktrees"
+    href="/docs/use-cases/run-parallel-agents-with-worktrees"
+    description="Execute Claude Code, Codex e Cursor em worktrees Git paralelas com subagentes isolados e pull requests vinculados."
+  />
+  <GuideCard
+    title="Executar agentes sempre ativos com check-ins"
+    href="/docs/use-cases/run-always-on-agents"
+    description="Configure um agente sempre ativo com fontes no HEARTBEAT.md, limites diários de gasto, testes simulados e aprovações."
+  />
+  <GuideCard
+    title="Executar agentes em computadores remotos"
+    href="/docs/use-cases/multi-machine-remote-agents"
+    description="Conecte um servidor Linux ou desktop via SSH, inicie sessões remotas e mova o trabalho ativo entre computadores."
   />
 </GuideGrid>
 

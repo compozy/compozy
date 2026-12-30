@@ -62,11 +62,11 @@ export function featuredPost(locale: Locale = "en"): Post | undefined {
 }
 
 export function blogPostCover(
-  post: Pick<Post, "cover" | "title"> & { locale?: Locale }
+  post: Pick<Post, "cover" | "title"> & { coverAlt?: string; locale?: Locale }
 ): BlogCover {
   return {
     src: post.cover.src,
-    alt: m.site_meta_cover({ title: post.title }, { locale: post.locale ?? "en" }),
+    alt: post.coverAlt ?? m.site_meta_cover({ title: post.title }, { locale: post.locale ?? "en" }),
     width: post.cover.width,
     height: post.cover.height,
   };
@@ -83,21 +83,24 @@ export function readingMinutes(post: Pick<Post, "metadata">): number {
 }
 
 export function blogEntry(post: Post): BlogEntry {
+  const cover = blogPostCover(post);
   return {
     slug: post.slug.replace(/^posts\//, ""),
     permalink: post.permalink,
     title: post.title,
     description: post.description,
     date: post.date,
+    ...(post.updated ? { updated: post.updated } : {}),
     category: post.category,
     tags: post.tags,
     featured: post.featured,
     minutes: readingMinutes(post),
     number: postNumber(post),
     cover: {
-      src: post.cover.src,
-      width: post.cover.width,
-      height: post.cover.height,
+      src: cover.src,
+      alt: cover.alt,
+      width: cover.width,
+      height: cover.height,
       blurDataURL: post.cover.blurDataURL,
     },
   };
@@ -134,7 +137,9 @@ export function authorByHandle(handle: string, locale: Locale = "en"): Author | 
 export interface PostAuthor {
   name: string;
   role?: string;
+  bio?: string;
   url?: string;
+  sameAs?: readonly string[];
   avatar?: string;
 }
 
@@ -142,10 +147,15 @@ export interface PostAuthor {
 export function postAuthor(post: Pick<Post, "author"> & { locale?: Locale }): PostAuthor {
   const author = authorByHandle(post.author, post.locale);
   if (!author) return { name: post.author };
+  const sameAs = [author.github, author.x, author.website].filter((value): value is string =>
+    Boolean(value)
+  );
   return {
     name: author.name,
     role: author.role,
-    url: author.github,
+    bio: author.bio,
+    url: author.github ?? author.website ?? author.x,
+    sameAs: sameAs.length > 0 ? sameAs : undefined,
     avatar: author.github ? `${author.github}.png?size=96` : undefined,
   };
 }

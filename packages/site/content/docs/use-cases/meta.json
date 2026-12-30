@@ -6,6 +6,9 @@
         "prepare-a-project-workspace",
         "review-a-change",
         "release-readiness-sweep",
-        "handoff-between-agents"
+        "handoff-between-agents",
+        "run-parallel-agents-with-worktrees",
+        "run-always-on-agents",
+        "multi-machine-remote-agents"
     ]
 }

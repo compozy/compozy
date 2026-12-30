@@ -115,7 +115,6 @@ export function HeroScene({ children }: { children: ReactNode }) {
       <Plate
         src={ASSET.plateHero}
         style={{ y: plateY }}
-        load="eager"
         className="inset-x-0 top-0 h-[1120px] w-full [mask-image:linear-gradient(180deg,black_62%,transparent)]"
       />
       {desktop && !reduced ? (

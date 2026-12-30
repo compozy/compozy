@@ -29,3 +29,9 @@ Arquivar um perfil fecha seus terminais ativos, invalida os tickets de conexão 
 Excluir um workspace remove o runtime do terminal e o diário, as gravações e os artefatos do workspace. Os dados do terminal nunca exigem consultas entre workspaces. Um ID de terminal de outro workspace não amplia o escopo de leitura de quem fez a chamada.
 
 O resumo de pendências, exclusivo do operador, mostra a contagem de aprovações de terminal em entradas opcionais `terminal_approvals` com `workspace_id`, `profile_id` e `count`. A ausência do array indica que não há aprovações pendentes. A contagem inclui permissões de sessões filhas. O shell seleciona o workspace e o perfil atuais antes de combinar as aprovações com as solicitações de entrada do terminal. Assim, o shell atualiza as pendências sem outra leitura do catálogo.
+
+## Veja também
+
+- [Terminal](/docs/terminal/) para recursos de terminal e fluxos de conexão.
+- [Perfis](/docs/profiles/) para configuração e estado isolados por perfil.
+- [Permissões de sessão](/docs/sessions/permissions/) para limites de aprovação na entrada do terminal.

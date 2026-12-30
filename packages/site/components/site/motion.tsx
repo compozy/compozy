@@ -16,14 +16,14 @@ import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion
 import { useScrollTransform } from "@/components/site/hooks/use-scroll-transform";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
-const SETTLED = { opacity: 1, y: 0, filter: "blur(0px)" };
+const SETTLED = { opacity: 1, y: 0 };
 const INSTANT = { duration: 0 };
 
 export function Reveal({
   children,
   className,
   delay = 0,
-  y = 28,
+  y = 24,
 }: {
   children: ReactNode;
   className?: string;
@@ -36,11 +36,11 @@ export function Reveal({
       // The no-JavaScript fallback in `SiteShell` shows what this hides until it scrolls into view.
       data-site-reveal=""
       className={className}
-      initial={{ opacity: 0, y, filter: "blur(8px)" }}
+      initial={{ opacity: 0, y }}
       animate={reduced ? SETTLED : undefined}
       whileInView={SETTLED}
       viewport={{ once: true, margin: "-12% 0px" }}
-      transition={reduced ? INSTANT : { duration: 0.9, delay, ease: EASE }}
+      transition={reduced ? INSTANT : { duration: 0.75, delay, ease: EASE }}
     >
       {children}
     </m.div>
@@ -52,41 +52,40 @@ type EnterStyle = CSSProperties & Record<`--site-enter-${string}`, string>;
 function enterStyle({
   delay,
   y,
-  blur,
   duration,
   scale = 1,
 }: {
   delay: number;
   y: number;
-  blur: number;
   duration: number;
   scale?: number;
 }): EnterStyle {
   return {
     "--site-enter-delay": `${delay}s`,
     "--site-enter-y": `${y}px`,
-    "--site-enter-blur": `${blur}px`,
     "--site-enter-duration": `${duration}s`,
     "--site-enter-scale": `${scale}`,
   };
 }
 
 /**
- * `Reveal` for content above the fold: the same rise and focus, played by CSS from the first paint
- * instead of on scroll, so the served HTML is visible without JavaScript and before hydration.
+ * `Reveal` for content above the fold: compositor-only rise and settle played by CSS from frame 0
+ * with non-zero starting opacity, so LCP text and cards paint immediately without waiting on
+ * JavaScript or blocking behind `opacity: 0`.
  */
 export function Entrance({
   children,
   className,
   delay = 0,
-  y = 28,
-  blur = 8,
+  y = 12,
+  blur: _blur,
   scale = 1,
 }: {
   children: ReactNode;
   className?: string;
   delay?: number;
   y?: number;
+  /** Kept for call-site compatibility; blur is omitted so LCP never waits on raster repaints. */
   blur?: number;
   /** The size it grows from, as a fraction of its own. */
   scale?: number;
@@ -94,23 +93,25 @@ export function Entrance({
   return (
     <div
       className={cn("site-enter", className)}
-      style={enterStyle({ delay, y, blur, duration: 0.9, scale })}
+      style={enterStyle({ delay, y, duration: 0.55, scale })}
     >
       {children}
     </div>
   );
 }
 
-/** A headline whose words arrive one by one, out of focus and into place, from the first paint. */
+/** A headline whose words settle crisply into place from first paint without blocking LCP. */
 export function WordsIn({
   text,
   delay = 0,
-  step = 0.06,
+  step = 0.03,
 }: {
   text: string;
   delay?: number;
   step?: number;
 }) {
+  const initialDelay = Math.min(delay, 0.05);
+  const wordStep = Math.min(step, 0.03);
   return (
     <>
       <span className="sr-only">{text}</span>
@@ -120,7 +121,7 @@ export function WordsIn({
             {index === 0 ? null : " "}
             <span
               className="site-enter inline-block"
-              style={enterStyle({ delay: delay + index * step, y: 26, blur: 14, duration: 1 })}
+              style={enterStyle({ delay: initialDelay + index * wordStep, y: 12, duration: 0.5 })}
             >
               {word}
             </span>

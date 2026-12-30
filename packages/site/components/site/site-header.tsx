@@ -28,7 +28,8 @@ function StarButton() {
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        "ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[11px] border border-site-light-150 bg-site-light-050 px-3.5 text-[13.5px] text-fg transition-colors hover:bg-site-light-100 lg:ml-0",
+        "inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-[11px] border border-site-light-150 bg-site-light-050 px-3 text-[13.5px] text-fg transition-colors hover:bg-site-light-100 sm:min-w-[108px] sm:px-3.5 lg:h-9",
+        locale === "pt-BR" ? "lg:min-w-[256px]" : "lg:min-w-[216px]",
         FOCUS
       )}
     >
@@ -100,9 +101,9 @@ export function SiteHeader() {
   const solid = compact || open;
   return (
     <header className="fixed inset-x-0 top-0 z-50 flex flex-col items-center px-4 pt-3">
-      <m.div
+      <div
         className={cn(
-          "relative flex h-14 w-full items-center justify-between gap-1 sm:gap-3 overflow-hidden rounded-[18px] border pr-2.5 pl-2.5 sm:pl-5 transition-[max-width,background-color,border-color,backdrop-filter] duration-500",
+          "relative flex h-14 w-full items-center justify-between gap-2 sm:gap-3 overflow-hidden rounded-[18px] border pr-2.5 pl-2.5 sm:pl-5 transition-[max-width,background-color,border-color,backdrop-filter] duration-500",
           solid
             ? "max-w-[1060px] border-site-light-120 bg-[#101010]/75 backdrop-blur-2xl"
             : "max-w-[1280px] border-transparent bg-transparent"
@@ -130,26 +131,28 @@ export function SiteHeader() {
             />
           ))}
         </nav>
-        <SiteLanguageSwitch />
-        <StarButton />
-        <button
-          ref={buttonRef}
-          type="button"
-          aria-label={
-            open
-              ? messages.site_close_menu({}, { locale })
-              : messages.site_open_menu({}, { locale })
-          }
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={toggle}
-          className={cn(
-            "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-site-light-120 bg-transparent text-fg/80 transition-colors hover:text-fg lg:hidden",
-            FOCUS
-          )}
-        >
-          {open ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <SiteLanguageSwitch />
+          <StarButton />
+          <button
+            ref={buttonRef}
+            type="button"
+            aria-label={
+              open
+                ? messages.site_close_menu({}, { locale })
+                : messages.site_open_menu({}, { locale })
+            }
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={toggle}
+            className={cn(
+              "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-site-light-120 bg-transparent text-fg/80 transition-colors hover:text-fg lg:hidden",
+              FOCUS
+            )}
+          >
+            {open ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
+          </button>
+        </div>
         <m.span
           aria-hidden
           style={{ scaleX: progress }}
@@ -158,7 +161,7 @@ export function SiteHeader() {
             compact ? "opacity-100" : "opacity-0"
           )}
         />
-      </m.div>
+      </div>
       <nav
         id={panelId}
         aria-label={messages.site_menu({}, { locale })}

@@ -116,6 +116,7 @@ export function SessionLabels() {
     >
       <Plate
         src={ASSET.ucSpec}
+        sizes="(min-width: 960px) 70vw, 100vw"
         className="right-0 bottom-0 -z-10 h-[55%] w-full opacity-70 [mask-image:linear-gradient(180deg,transparent,black_30%,black_75%,transparent)] min-[960px]:h-full min-[960px]:w-[70%] min-[960px]:[mask-image:radial-gradient(ellipse_at_70%_50%,black_25%,transparent_66%)]"
       />
       <Tabs

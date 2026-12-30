@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_marketplace_detail";
 import type { Locale } from "@compozy/i18n";
-/** The detail page frame shared by catalog entries and bundled extensions: identity, an install aside, neighbours. */
+/** The detail page frame shared by catalog entries and built-in extensions: breadcrumbs, identity, an install aside, neighbors. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Download, ShieldCheck } from "@compozy/ui/icons";
 import Link from "@/components/site/site-link";
@@ -9,7 +9,52 @@ import type { ReactNode } from "react";
 import { EntryCard } from "@/components/marketplace/entry-card";
 import { CONTAINER, HAIRLINE } from "@/components/site/layout";
 import { H1, H2, InstallCommand, PrimaryCta, Small } from "@/components/site/primitives";
-import { hostnameOf, type MarketplaceCard } from "@/lib/marketplace-cards";
+import {
+  hostnameOf,
+  type MarketplaceBreadcrumbItem,
+  type MarketplaceCard,
+} from "@/lib/marketplace-cards";
+
+export function MarketplaceBreadcrumb({
+  items,
+  locale = "en",
+}: {
+  items: readonly MarketplaceBreadcrumbItem[];
+  locale?: Locale;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <nav
+      aria-label={m.site_marketplace_detail_crumb({}, { locale })}
+      className="text-[14px] text-muted-foreground"
+    >
+      <ol className="m-0 flex list-none flex-wrap items-center gap-2 p-0">
+        {items.map((item, index) => (
+          <li key={item.href ?? item.label} className="inline-flex items-center gap-2">
+            {index > 0 ? (
+              <span aria-hidden className="text-subtle">
+                /
+              </span>
+            ) : null}
+            {item.href ? (
+              <Link
+                href={item.href}
+                className="inline-flex cursor-pointer items-center gap-2 bg-transparent p-0 text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:text-fg"
+              >
+                {index === 0 ? <ArrowLeft aria-hidden className="size-4" /> : null}
+                {item.label}
+              </Link>
+            ) : (
+              <span aria-current="page" className="text-fg">
+                {item.label}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
 
 export function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -81,32 +126,37 @@ export function DetailCommand({ command }: { command: string }) {
 }
 
 export function DetailFrame({
+  locale = "en",
+  breadcrumbs,
   logo,
   name,
   byline,
   description,
+  descriptionLang,
   aside,
   children,
   relatedTitle,
   related,
 }: {
+  locale?: Locale;
+  breadcrumbs?: readonly MarketplaceBreadcrumbItem[];
   logo: ReactNode;
   name: string;
   byline: ReactNode;
   description: string;
+  descriptionLang?: string;
   aside: ReactNode;
   children?: ReactNode;
   relatedTitle: string;
   related: readonly MarketplaceCard[];
 }) {
+  const trail = breadcrumbs ?? [
+    { label: m.site_marketplace_detail_marketplace_label({}, { locale }), href: "/marketplace" },
+    { label: name },
+  ];
   return (
     <div className={cn(CONTAINER, "pt-[120px] pb-28 md:pt-[136px]")}>
-      <Link
-        href="/marketplace"
-        className="inline-flex cursor-pointer items-center gap-2 bg-transparent p-0 text-[14px] text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:text-fg"
-      >
-        <ArrowLeft aria-hidden className="size-4" /> Marketplace
-      </Link>
+      <MarketplaceBreadcrumb items={trail} locale={locale} />
       <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-16">
         <div className="min-w-0">
           {logo}
@@ -116,7 +166,10 @@ export function DetailFrame({
           <p className="mt-4 mb-0 flex flex-wrap items-center gap-3 text-[15px] text-muted-foreground">
             {byline}
           </p>
-          <p className="mt-9 mb-0 max-w-[68ch] text-[18px]/[1.65] text-pretty text-fg/85">
+          <p
+            lang={descriptionLang}
+            className="mt-9 mb-0 max-w-[68ch] text-[18px]/[1.65] text-pretty text-fg/85"
+          >
             {description}
           </p>
           {children}

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import "@/app/styles/docs.css";
+import "@/app/styles/docs-api.css";
 import { DocsChromeProvider } from "@/components/docs/docs-chrome";
 import { DocsFrame } from "@/components/docs/docs-frame";
 import { DocsHeader } from "@/components/docs/docs-header";

@@ -47,6 +47,13 @@ export const HREF = {
   loops: "/docs/loops",
   marketplace: "/marketplace",
   buildExtension: "/docs/extensions/develop",
+  scenarios: "/docs/use-cases",
+  changelog: "/changelog",
+  sessions: "/docs/sessions",
+  worktrees: "/docs/worktrees",
+  automation: "/docs/automation",
+  compare: "/compare",
+  privacy: "/legal/privacy",
 } as const;
 
 export const QUOTES = [

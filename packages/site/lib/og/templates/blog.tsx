@@ -5,7 +5,19 @@ import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
 import { LogoLockup } from "../logo";
-import { BEAM, COLORS, FONTS, formatBlogDate, SIZE, truncate, GLOW } from "../tokens";
+import {
+  BEAM,
+  BLOG_TITLE_SIZES,
+  COLORS,
+  FONTS,
+  formatBlogDate,
+  GLOW,
+  OG_RESPONSE_HEADERS,
+  SIZE,
+  titleFontSize,
+  truncate,
+  truncatePath,
+} from "../tokens";
 
 export interface RenderBlogOGInput {
   locale?: Locale;
@@ -40,6 +52,15 @@ const metaStyle: CSSProperties = {
   fontWeight: 500,
 };
 
+const titleStyle: CSSProperties = {
+  fontFamily: FONTS.display,
+  lineHeight: 1.02,
+  letterSpacing: "-0.03em",
+  color: COLORS.textPrimary,
+  fontWeight: 400,
+  maxWidth: "960px",
+};
+
 export async function renderBlogOG({
   locale = "en",
   title,
@@ -53,6 +74,8 @@ export async function renderBlogOG({
   const safeDescription = truncate(description, 160);
   const formattedDate = formatBlogDate(date, locale);
   const trimmedSlug = slug.replace(/^posts\//, "");
+  const headingFontSize = titleFontSize(safeTitle, BLOG_TITLE_SIZES);
+  const footerUrl = truncatePath("compozy.com" + sitePath("/blog/" + trimmedSlug, locale), 64);
 
   return new ImageResponse(
     <div style={canvasStyle}>
@@ -88,19 +111,7 @@ export async function renderBlogOG({
           maxWidth: "1056px",
         }}
       >
-        <div
-          style={{
-            fontFamily: FONTS.display,
-            fontSize: "76px",
-            lineHeight: 1.0,
-            letterSpacing: "-0.03em",
-            color: COLORS.textPrimary,
-            fontWeight: 400,
-            maxWidth: "940px",
-          }}
-        >
-          {safeTitle}
-        </div>
+        <div style={{ ...titleStyle, fontSize: headingFontSize }}>{safeTitle}</div>
         {safeDescription ? (
           <div
             style={{
@@ -137,7 +148,7 @@ export async function renderBlogOG({
             letterSpacing: "0.04em",
           }}
         >
-          {"compozy.com" + sitePath("/blog/" + trimmedSlug, locale)}
+          {footerUrl}
         </div>
         {author ? (
           <div
@@ -158,6 +169,7 @@ export async function renderBlogOG({
     </div>,
     {
       ...SIZE,
+      headers: OG_RESPONSE_HEADERS,
       fonts: fonts.map(font => ({
         name: font.name,
         data: font.data,

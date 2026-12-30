@@ -112,6 +112,9 @@ export function Comparison({ locale = "en" }: { locale?: Locale }) {
         <p className="m-0 mt-10 max-w-[760px] text-[16px]/[1.5] text-site-dark-700">
           {m.site_landing_why({}, { locale })}
         </p>
+        <TextLink href={HREF.compare} className="mt-4 text-[#0a0a0a]">
+          {m.site_landing_compare_more({}, { locale })}
+        </TextLink>
         <p className="m-0 mt-3 text-[13px] text-site-dark-600">
           {m.site_landing_checked({}, { locale })}{" "}
           {Object.entries(COMPARE_SOURCES).map(([name, href], index, all) => (
@@ -169,7 +172,8 @@ export function Install({ locale = "en" }: { locale?: Locale }) {
               </div>
               <TabsContent
                 value="Desktop"
-                className="flex min-h-[132px] flex-wrap items-center gap-6 p-7"
+                keepMounted
+                className="flex min-h-[132px] flex-wrap items-center gap-6 p-7 data-[hidden]:hidden"
               >
                 <PrimaryCta icon={Download} href={HREF.download}>
                   {m.site_landing_download({}, { locale })}
@@ -179,7 +183,12 @@ export function Install({ locale = "en" }: { locale?: Locale }) {
                 </TextLink>
               </TabsContent>
               {OFFICIAL_INSTALL_METHODS.map(method => (
-                <TabsContent key={method.id} value={method.id} className="min-h-[132px] p-7">
+                <TabsContent
+                  key={method.id}
+                  value={method.id}
+                  keepMounted
+                  className="min-h-[132px] p-7 data-[hidden]:hidden"
+                >
                   <InstallCommand command={method.command} className="w-full justify-between" />
                 </TabsContent>
               ))}

@@ -35,6 +35,7 @@ export default defineConfig({
           tags: s.array(s.string()).default([]),
           author: s.string(),
           cover: s.image(),
+          coverAlt: s.string().max(160).optional(),
           featured: s.boolean().default(false),
           excerpt: s.excerpt({ length: 240 }),
           metadata: s.metadata(),
@@ -60,6 +61,8 @@ export default defineConfig({
           role: s.string().optional(),
           avatar: s.string(),
           github: s.string().url().optional(),
+          x: s.string().url().optional(),
+          website: s.string().url().optional(),
         })
         .transform(author => ({
           ...author,

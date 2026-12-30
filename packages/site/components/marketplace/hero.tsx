@@ -6,6 +6,7 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 import { cn } from "@compozy/ui";
 import { Search } from "@compozy/ui/icons";
 import { m as motion, useScroll } from "motion/react";
+import type { CSSProperties } from "react";
 
 import { ASSET } from "@/components/landing/assets";
 import { EntryLogo } from "@/components/marketplace/entry-card";
@@ -20,6 +21,15 @@ import type { MarketplaceCard } from "@/lib/marketplace-cards";
 /** Half of the centered column, plus air: the logos live only in the gutters beside it. */
 const COLUMN_HALF = "calc(50% + 380px)";
 
+type FloatStyle = CSSProperties & Record<`--site-float-${string}`, string>;
+
+function floatStyle(index: number): FloatStyle {
+  return {
+    "--site-float-duration": `${6 + (index % 4)}s`,
+    "--site-float-delay": `${index * 0.2}s`,
+  };
+}
+
 function FloatingLogo({ tile, index }: { tile: Tile; index: number }) {
   const [left, top, depth, size] = tile.slot;
   const reduced = useReducedMotionSafe();
@@ -30,25 +40,13 @@ function FloatingLogo({ tile, index }: { tile: Tile; index: number }) {
       <motion.div style={{ y, opacity: 0.45 + depth * 0.55 }}>
         {/* The entrance is CSS, so the served HTML shows the logos before hydration. */}
         <Entrance delay={0.15 + index * 0.05} y={24} blur={0} scale={0.7}>
-          <motion.div
-            animate={{ y: reduced ? 0 : [0, -9, 0] }}
-            transition={
-              reduced
-                ? { duration: 0 }
-                : {
-                    duration: 6 + (index % 4),
-                    delay: index * 0.2,
-                    repeat: Infinity,
-                    ease: "easeInOut",
-                  }
-            }
-          >
+          <div className="site-float motion-reduce:animate-none" style={floatStyle(index)}>
             <EntryLogo
               entry={tile.entry}
               size={size}
               className="shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12),0_24px_50px_-14px_rgba(0,0,0,0.9)]"
             />
-          </motion.div>
+          </div>
         </Entrance>
       </motion.div>
     </div>
@@ -72,7 +70,6 @@ export function MarketplaceHero({
     <section className="relative overflow-hidden pt-[150px] pb-20 md:min-h-[720px] md:pt-[190px]">
       <Plate
         src={ASSET.plateWatch}
-        load="eager"
         className="inset-x-0 top-[420px] bottom-0 h-[calc(100%-420px)] w-full opacity-75 [mask-image:linear-gradient(180deg,transparent,black_26%,black_56%,transparent_100%)]"
         imageClassName="object-[50%_40%]"
       />

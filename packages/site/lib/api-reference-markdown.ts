@@ -5,6 +5,7 @@
  */
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/docs_reference";
+import * as siteMeta from "@compozy/i18n/messages/site_meta";
 import pt from "@/lib/api-reference-data.pt-BR.json";
 import data from "@/lib/api-reference-data.json";
 import {
@@ -14,6 +15,28 @@ import {
 } from "@/lib/api-reference-build";
 import type { AdvancedIndex } from "fumadocs-core/search/server";
 import { apiOperations, operationAnchor } from "@/lib/api-reference";
+import { canonicalPath } from "@/lib/site-config";
+import { sitePath } from "@/lib/site-locale";
+
+export interface ApiResourceCard {
+  slug: string;
+  url: string;
+  title: string;
+  endpoints: number;
+}
+
+export interface ApiResourceGroup {
+  id: string;
+  heading: string;
+  items: ApiResourceCard[];
+}
+
+export function formatApiEndpointCount(endpoints: number, locale: Locale): string {
+  const count = endpoints.toLocaleString(locale);
+  return endpoints === 1
+    ? siteMeta.site_meta_endpoints_one({}, { locale })
+    : siteMeta.site_meta_endpoints({ count }, { locale });
+}
 
 const OPERATIONS: Record<Locale, Record<string, ApiOperationFacts>> = {
   en: data as Record<string, ApiOperationFacts>,
@@ -99,4 +122,31 @@ export function expandApiOperations(
   return [processed.replace(GENERATED_COMMENT, "").trim(), ...sections]
     .filter(Boolean)
     .join("\n\n");
+}
+
+const API_RESOURCE_GRID_TAG = /<ApiResourceGrid(?:\s+[^/>]*)?\s*\/>/g;
+
+/**
+ * Replaces `<ApiResourceGrid />` on the API overview page with the same categorized resource list
+ * rendered in HTML, linking each generated resource page with its endpoint count.
+ */
+export function expandApiResourceGrid(
+  processed: string,
+  groups: () => readonly ApiResourceGroup[],
+  locale: Locale = "en"
+): string {
+  if (!processed.includes("<ApiResourceGrid")) return processed;
+  return processed.replace(API_RESOURCE_GRID_TAG, () => {
+    const resolved = groups();
+    if (resolved.length === 0) return "";
+    return resolved
+      .map(group => {
+        const items = group.items.map(item => {
+          const href = sitePath(canonicalPath(item.url), locale);
+          return `- [${item.title}](${href}): ${formatApiEndpointCount(item.endpoints, locale)}`;
+        });
+        return [`### ${group.heading}`, "", ...items].join("\n");
+      })
+      .join("\n\n");
+  });
 }

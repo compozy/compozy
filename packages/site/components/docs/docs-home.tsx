@@ -11,6 +11,7 @@ import { DocsHomeSearch } from "@/components/docs/docs-search-trigger";
 import { InstallCommand } from "@/components/site/primitives";
 import type { DocsShell } from "@/lib/docs-shell";
 import { FIRST_RUN_COMMANDS, VERIFIED_INSTALLER_COMMAND } from "@/lib/release/install-commands";
+import { sitePath } from "@/lib/site-locale";
 
 const SHORTCUTS = [
   "/docs/getting-started/installation",
@@ -33,7 +34,7 @@ function FirstRun({ title, locale }: { title: string; locale: Locale }) {
             FOCUS
           )}
         >
-          {m.docs_ui_open({}, { locale })}
+          {m.docs_ui_open({ title }, { locale })}
           <ArrowRight
             className="size-3.5 transition-transform group-hover:translate-x-0.5"
             aria-hidden
@@ -104,6 +105,21 @@ function HomeHero({ shell, locale }: { shell: DocsShell; locale: Locale }) {
                 </Link>
               </li>
             ))}
+            <li>
+              <a
+                href={sitePath("/llms.txt", locale)}
+                className={cn(
+                  "group inline-flex items-center gap-1.5 rounded-[6px] font-mono text-[13.5px] text-subtle transition-colors hover:text-fg",
+                  FOCUS
+                )}
+              >
+                {m.docs_ui_llms_index({}, { locale })}
+                <ArrowRight
+                  className="size-3.5 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden
+                />
+              </a>
+            </li>
           </ul>
         </div>
         <FirstRun

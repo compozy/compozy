@@ -94,9 +94,17 @@ describe("PricingPageContent", () => {
 
     const comparison = document.getElementById("comparison");
     expect(comparison).not.toBeNull();
+    const table = within(comparison as HTMLElement).getByRole("table");
+    expect(within(table).getByRole("columnheader", { name: "Free" })).toBeDefined();
+    expect(within(table).getByRole("columnheader", { name: "Pro" })).toBeDefined();
     expect(
-      within(comparison as HTMLElement).getByText("Hosted route from any network")
-    ).toBeDefined();
+      within(table)
+        .getByRole("link", { name: "Hosted route from any network" })
+        .getAttribute("href")
+    ).toBe("/docs/computers");
+    expect(
+      within(table).getByRole("link", { name: "Billing and refunds" }).getAttribute("href")
+    ).toBe("/docs/account/billing");
 
     fireEvent.click(screen.getByText("Why does CompozyOS ask me to sign in?"));
     expect(
@@ -109,20 +117,25 @@ describe("PricingPageContent", () => {
     );
   });
 
-  it.each(["en", "pt-BR"] as const)("serves every %s FAQ answer and link in the HTML", locale => {
-    const page = document.createElement("div");
-    page.innerHTML = renderToString(
-      <LocaleProvider locale={locale}>
-        <PricingPageContent />
-      </LocaleProvider>
-    );
-    for (const item of pricingFaq(locale)) {
-      const entry = page.querySelector<HTMLElement>(`#faq-${item.id}`);
-      if (!entry) throw new Error(`The page has no #faq-${item.id}`);
-      for (const text of [item.question, ...item.answer]) expect(entry.textContent).toContain(text);
-      if (item.link) {
-        expect(within(entry).getByText(item.link.label).closest("a")).not.toBeNull();
+  it.each(["en", "pt-BR"] as const)(
+    "serves every %s FAQ answer, link, and monthly price in the HTML",
+    locale => {
+      const page = document.createElement("div");
+      page.innerHTML = renderToString(
+        <LocaleProvider locale={locale}>
+          <PricingPageContent />
+        </LocaleProvider>
+      );
+      expect(page.textContent).toContain(locale === "en" ? "USD 9.99/month" : "US$ 9,99/mês");
+      for (const item of pricingFaq(locale)) {
+        const entry = page.querySelector<HTMLElement>(`#faq-${item.id}`);
+        if (!entry) throw new Error(`The page has no #faq-${item.id}`);
+        for (const text of [item.question, ...item.answer])
+          expect(entry.textContent).toContain(text);
+        if (item.link) {
+          expect(within(entry).getByText(item.link.label).closest("a")).not.toBeNull();
+        }
       }
     }
-  });
+  );
 });
