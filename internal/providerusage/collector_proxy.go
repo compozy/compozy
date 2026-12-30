@@ -52,6 +52,8 @@ type ProxyCollector struct {
 	mu              sync.Mutex
 	refreshInterval time.Duration
 	connectionKey   string
+	globalGen       uint64
+	providerGen     map[string]uint64
 	nextAttemptSeq  uint64
 	cache           map[proxyAccountCacheKey]*proxyAccountCache
 	inFlight        map[proxyAccountCacheKey]*proxyAccountFlight
@@ -78,6 +80,7 @@ func NewProxyCollector(options ProxyCollectorOptions) *ProxyCollector {
 		now:             now,
 		sem:             make(chan struct{}, proxyUsageConcurrency),
 		refreshInterval: interval,
+		providerGen:     make(map[string]uint64),
 		cache:           make(map[proxyAccountCacheKey]*proxyAccountCache),
 		inFlight:        make(map[proxyAccountCacheKey]*proxyAccountFlight),
 	}
@@ -97,6 +100,8 @@ func (c *ProxyCollector) SetRefreshInterval(interval time.Duration) {
 func (c *ProxyCollector) ClearCredentials(_ string) {
 	c.mu.Lock()
 	clear(c.cache)
+	clear(c.inFlight)
+	c.globalGen++
 	c.mu.Unlock()
 }
 
@@ -107,6 +112,12 @@ func (c *ProxyCollector) ForgetTarget(t Target) {
 			delete(c.cache, key)
 		}
 	}
+	for key := range c.inFlight {
+		if key.providerID == t.ProviderID {
+			delete(c.inFlight, key)
+		}
+	}
+	c.providerGen[t.ProviderID]++
 	c.mu.Unlock()
 }
 
@@ -162,6 +173,8 @@ func (c *ProxyCollector) syncConnectionLocked(connKey string) {
 	defer c.mu.Unlock()
 	if c.connectionKey != "" && c.connectionKey != connKey {
 		clear(c.cache)
+		clear(c.inFlight)
+		c.globalGen++
 	}
 	c.connectionKey = connKey
 }
@@ -198,27 +211,27 @@ func (c *ProxyCollector) planFetches(
 		}
 		key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: a.ID}
 		entry := c.cache[key]
-		if entry == nil {
-			entry = &proxyAccountCache{}
-			c.cache[key] = entry
+		var priorSeq uint64
+		if entry != nil {
+			priorSeq = entry.attemptSeq
 		}
 		if _, active := c.inFlight[key]; active {
-			toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: entry.attemptSeq})
+			toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: priorSeq})
 			continue
 		}
-		if !entry.cooldownUntil.IsZero() && now.Before(entry.cooldownUntil) {
+		if entry != nil && !entry.cooldownUntil.IsZero() && now.Before(entry.cooldownUntil) {
 			if intent == IntentExplicit && !entry.cooldownBypassed {
 				entry.cooldownBypassed = true
-				toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: entry.attemptSeq})
+				toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: priorSeq})
 			} else {
 				entry.lastErr = RateLimited(t.ProviderName, entry.cooldownUntil)
 			}
 			continue
 		}
-		if intent == IntentBackground && entry.hasRead && now.Sub(entry.lastAttempt) < interval {
+		if intent == IntentBackground && entry != nil && entry.hasRead && now.Sub(entry.lastAttempt) < interval {
 			continue
 		}
-		toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: entry.attemptSeq})
+		toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: priorSeq})
 	}
 	return toFetch
 }
@@ -261,11 +274,13 @@ func (c *ProxyCollector) fetchOrJoin(
 			c.mu.Unlock()
 			return
 		}
+		startGlobalGen := c.globalGen
+		startProviderGen := c.providerGen[t.ProviderID]
 		flight := &proxyAccountFlight{done: make(chan struct{})}
 		c.inFlight[key] = flight
 		c.mu.Unlock()
 
-		completed := c.runBoundedFetch(ctx, connKey, t, item.account)
+		completed := c.runBoundedFetch(ctx, connKey, t, item.account, startGlobalGen, startProviderGen)
 
 		c.mu.Lock()
 		flight.completed = completed
@@ -279,7 +294,7 @@ func (c *ProxyCollector) fetchOrJoin(
 }
 
 func (c *ProxyCollector) runBoundedFetch(
-	ctx context.Context, connKey string, t Target, account ProxyAccount,
+	ctx context.Context, connKey string, t Target, account ProxyAccount, startGlobalGen, startProviderGen uint64,
 ) bool {
 	select {
 	case c.sem <- struct{}{}:
@@ -287,11 +302,11 @@ func (c *ProxyCollector) runBoundedFetch(
 	case <-ctx.Done():
 		return false
 	}
-	return c.fetchOne(ctx, connKey, t, account)
+	return c.fetchOne(ctx, connKey, t, account, startGlobalGen, startProviderGen)
 }
 
 func (c *ProxyCollector) fetchOne(
-	ctx context.Context, connKey string, t Target, account ProxyAccount,
+	ctx context.Context, connKey string, t Target, account ProxyAccount, startGlobalGen, startProviderGen uint64,
 ) bool {
 	snap, usageErr, rateLimited := c.readAccountUsage(ctx, t, account)
 	if ctx.Err() != nil {
@@ -302,7 +317,9 @@ func (c *ProxyCollector) fetchOne(
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.connectionKey != connKey {
+	if c.connectionKey != connKey ||
+		c.globalGen != startGlobalGen ||
+		c.providerGen[t.ProviderID] != startProviderGen {
 		return false
 	}
 	entry := c.cache[key]
