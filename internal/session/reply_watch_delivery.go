@@ -63,6 +63,8 @@ func (s *replyWatchService) deliver(ctx context.Context, id string) error {
 		ChildWorkspaceID: w.TargetWorkspaceID,
 		ChildAgentName:   agent,
 		ReplyTruncated:   w.ReplyTruncated,
+		ReplyInterim:     w.InterimWait != "",
+		ReplyWatchIDs:    replyWatchIDs(w.ID, peers),
 	})
 	if err != nil {
 		return err
@@ -105,6 +107,13 @@ func (s *replyWatchService) dispatchReplyWake(senderID string) {
 			s.manager.schedulePromoteLongTurnQueuedInputs(session)
 		}
 	})
+}
+
+func replyWatchIDs(primary string, peers []string) []string {
+	if len(peers) == 0 {
+		return nil
+	}
+	return append([]string{primary}, peers...)
 }
 
 func groupedReplyWake(group []store.ReplyWatch) (store.ReplyWatch, []string) {
