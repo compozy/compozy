@@ -3513,7 +3513,22 @@ func TestTriageEconomyIntegration(t *testing.T) {
 				close(events)
 				return events, nil
 			}
+			var reserved string
+			binds := 0
 			out, err := dispatcher.Dispatch(ctx, &target, heartbeat.CheckDigest{}, func(id string) error {
+				bound, err := repo.BindTriage(ctx, instance.ID, occurrence, id)
+				if err != nil || !bound {
+					return fmt.Errorf("bind triage %t, %v", bound, err)
+				}
+				binds++
+				if binds == 1 {
+					// The first bind reserves the ID before the session has a budget owner.
+					reserved = id
+					return nil
+				}
+				if id != reserved {
+					return fmt.Errorf("confirmed triage session %q, want %q", id, reserved)
+				}
 				owner, err := db.DailyBudgetSessionOwner(ctx, id)
 				if err != nil || owner.Unresolved || owner.InstanceID != instance.ID {
 					return fmt.Errorf(
@@ -3524,12 +3539,11 @@ func TestTriageEconomyIntegration(t *testing.T) {
 						err,
 					)
 				}
-				bound, err := repo.BindTriage(ctx, instance.ID, occurrence, id)
-				if err != nil || !bound {
-					return fmt.Errorf("bind triage %t, %v", bound, err)
-				}
 				return nil
 			})
+			if binds != 2 {
+				t.Fatalf("%s triage binds = %d, want reservation and confirmation, error %v", occurrence, binds, err)
+			}
 			want := int32(1)
 			if index == 0 {
 				want = 2
