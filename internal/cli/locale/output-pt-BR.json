@@ -1460,6 +1460,8 @@
     "Use `sudo apt update && sudo apt upgrade compozy` or the package name used to install CompozyOS.": "Use `sudo apt update && sudo apt upgrade compozy` ou o nome do pacote usado na instalação do CompozyOS.",
     "Use `sudo dnf remove compozy` or the package name used to install CompozyOS.": "Use `sudo dnf remove compozy` ou o nome do pacote usado na instalação do CompozyOS.",
     "Use `sudo dnf upgrade compozy` or the package name used to install CompozyOS.": "Use `sudo dnf upgrade compozy` ou o nome do pacote usado na instalação do CompozyOS.",
+    "Use `sudo pacman -R compozy` or the package name used to install CompozyOS.": "Use `sudo pacman -R compozy` ou o nome do pacote usado na instalação do CompozyOS.",
+    "Download the latest CompozyOS package from https://github.com/compozy/compozy/releases/latest and install it with `sudo pacman -U`.": "Baixe em https://github.com/compozy/compozy/releases/latest o pacote mais recente do CompozyOS e instale-o com `sudo pacman -U`.",
     "\nSession moves: ": "\nTransferência de sessões: ",
     "update required": "atualização necessária",
     "unknown (computer unreachable)": "desconhecida (computador inacessível)",

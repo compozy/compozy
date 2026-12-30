@@ -27028,6 +27028,7 @@ export interface components {
         | "apt"
         | "dnf"
         | "rpm"
+        | "pacman"
         | "scoop"
         | "go-install"
         | "desktop-app"

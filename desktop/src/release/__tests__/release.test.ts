@@ -328,7 +328,7 @@ describe("desktop release policy", () => {
         executableName: "compozyos",
         maintainer: "Compozy",
         syncDesktopName: true,
-        target: ["AppImage", "deb"],
+        target: ["AppImage", "deb", "pacman"],
       },
     });
     for (const input of [

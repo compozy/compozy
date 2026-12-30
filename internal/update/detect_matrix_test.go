@@ -128,6 +128,47 @@ func TestDetectInstallMethods(t *testing.T) {
 				},
 				want: string(InstallMethodRPM),
 			},
+			{
+				name: "Should detect pacman installs from pacman ownership",
+				cfg: Config{
+					RuntimeOS: runtimeOSLinux,
+					ExecutablePath: func() (string, error) {
+						return "/usr/bin/compozy", nil
+					},
+					LookPath: func(name string) (string, error) {
+						if name == "pacman" {
+							return "/usr/bin/pacman", nil
+						}
+						return "", errors.New("not found")
+					},
+					RunCommand: func(_ context.Context, name string, args ...string) (string, error) {
+						if name == "pacman" && len(args) == 2 && args[0] == "-Qqo" && args[1] == "/usr/bin/compozy" {
+							return "compozy", nil
+						}
+						return "", errors.New("unexpected command")
+					},
+				},
+				want: string(InstallMethodPacman),
+			},
+			{
+				name: "Should keep a binary that pacman does not own as a direct binary",
+				cfg: Config{
+					RuntimeOS: runtimeOSLinux,
+					ExecutablePath: func() (string, error) {
+						return "/usr/local/bin/compozy", nil
+					},
+					LookPath: func(name string) (string, error) {
+						if name == "pacman" {
+							return "/usr/bin/pacman", nil
+						}
+						return "", errors.New("not found")
+					},
+					RunCommand: func(context.Context, string, ...string) (string, error) {
+						return "", errors.New("error: No package owns /usr/local/bin/compozy")
+					},
+				},
+				want: string(InstallMethodDirectBinary),
+			},
 		}
 
 		for _, tc := range tests {

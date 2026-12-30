@@ -143,9 +143,12 @@ nfpms:
         dst: /usr/share/zsh/site-functions/_compozy
       - src: .artifacts/completions/compozy.fish
         dst: /usr/share/fish/vendor_completions.d/compozy.fish
+    archlinux:
+      packager: "CompozyOS Team"
     formats:
       - deb
       - rpm
+      - archlinux
 
 npms:
   - name: "@compozy/cli"
@@ -171,6 +174,7 @@ checksum:
     - glob: ./.artifacts/desktop/CompozyOS-*-mac-x64.zip
     - glob: ./.artifacts/desktop/CompozyOS-*-linux-x64.AppImage
     - glob: ./.artifacts/desktop/CompozyOS-*-linux-x64.deb
+    - glob: ./.artifacts/desktop/CompozyOS-*-linux-x64.pacman
     - glob: ./.artifacts/desktop/CompozyOS-*-win-x64.exe
     - glob: ./.artifacts/desktop/CompozyOS-*-win-x64.exe.blockmap
     - glob: ./.artifacts/desktop/compat.json
@@ -277,6 +281,7 @@ release:
     - glob: ./.artifacts/desktop/CompozyOS-*-mac-x64.zip
     - glob: ./.artifacts/desktop/CompozyOS-*-linux-x64.AppImage
     - glob: ./.artifacts/desktop/CompozyOS-*-linux-x64.deb
+    - glob: ./.artifacts/desktop/CompozyOS-*-linux-x64.pacman
     - glob: ./.artifacts/desktop/CompozyOS-*-win-x64.exe
     - glob: ./.artifacts/desktop/CompozyOS-*-win-x64.exe.blockmap
     - glob: ./.artifacts/desktop/compat.json

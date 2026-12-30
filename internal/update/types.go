@@ -84,6 +84,7 @@ const (
 	InstallMethodAPT          InstallMethod = "apt"
 	InstallMethodDNF          InstallMethod = "dnf"
 	InstallMethodRPM          InstallMethod = "rpm"
+	InstallMethodPacman       InstallMethod = "pacman"
 	InstallMethodScoop        InstallMethod = "scoop"
 	InstallMethodGoInstall    InstallMethod = "go-install"
 	InstallMethodDesktopApp   InstallMethod = "desktop-app"

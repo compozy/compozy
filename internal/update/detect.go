@@ -215,6 +215,16 @@ func detectLinuxPackageInstall(
 		}
 	}
 
+	if _, err := lookPath("pacman"); err == nil {
+		output, cmdErr := runCommand(ctx, "pacman", "-Qqo", normalizedPath)
+		if cmdErr == nil && strings.TrimSpace(output) != "" {
+			return string(InstallMethodPacman), nil
+		}
+		if err := installDetectionContextError(ctx, cmdErr); err != nil {
+			return "", err
+		}
+	}
+
 	return "", nil
 }
 
@@ -243,6 +253,8 @@ func normalizeInstallMethod(raw string) string {
 		return string(InstallMethodDNF)
 	case string(InstallMethodRPM):
 		return string(InstallMethodRPM)
+	case "pacman", "arch", "archlinux":
+		return string(InstallMethodPacman)
 	case "scoop":
 		return string(InstallMethodScoop)
 	case "go", "go-install", "goinstall":

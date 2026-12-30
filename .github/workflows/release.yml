@@ -448,6 +448,7 @@ jobs:
             "CompozyOS-${RELEASE_VERSION}-mac-x64.zip"
             "CompozyOS-${RELEASE_VERSION}-linux-x64.AppImage"
             "CompozyOS-${RELEASE_VERSION}-linux-x64.deb"
+            "CompozyOS-${RELEASE_VERSION}-linux-x64.pacman"
           )
           inventory_flags=()
           if [[ "${WINDOWS_DESKTOP_RELEASE}" == "true" ]]; then
@@ -533,6 +534,7 @@ jobs:
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get update
           sudo apt-get install -y \
+            libarchive-tools \
             libasound2 \
             libgtk-3-0 \
             libnss3 \
@@ -598,6 +600,7 @@ jobs:
             desktop/.artifacts/builder/*.zip
             desktop/.artifacts/builder/*.AppImage
             desktop/.artifacts/builder/*.deb
+            desktop/.artifacts/builder/*.pacman
             desktop/.artifacts/builder/*.exe
             desktop/.artifacts/builder/*.blockmap
             desktop/.artifacts/builder/latest*.yml
@@ -1633,6 +1636,7 @@ jobs:
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get update
           sudo apt-get install -y \
+            libarchive-tools \
             libasound2 \
             libgtk-3-0 \
             libnss3 \
@@ -1838,6 +1842,7 @@ jobs:
           else
             test -s "${ARTIFACT_DIR}/CompozyOS-${RELEASE_VERSION}-linux-x64.AppImage"
             test -s "${ARTIFACT_DIR}/CompozyOS-${RELEASE_VERSION}-linux-x64.deb"
+            test -s "${ARTIFACT_DIR}/CompozyOS-${RELEASE_VERSION}-linux-x64.pacman"
             test -s "${ARTIFACT_DIR}/latest-linux.yml"
           fi
 

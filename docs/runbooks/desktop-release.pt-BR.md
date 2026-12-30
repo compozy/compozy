@@ -21,6 +21,7 @@ O diretório de referência deve conter estes arquivos com os nomes e versões i
 - `CompozyOS-<version>-mac-x64.zip`
 - `CompozyOS-<version>-linux-x64.AppImage`
 - `CompozyOS-<version>-linux-x64.deb`
+- `CompozyOS-<version>-linux-x64.pacman`
 
 Se a versão incluir o Windows, adicione os arquivos a seguir.
 

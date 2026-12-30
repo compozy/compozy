@@ -100,6 +100,7 @@ func TestDesktopArtifactInventory(t *testing.T) {
 	want := []string{
 		"CompozyOS-0.4.0-beta.2-linux-x64.AppImage",
 		"CompozyOS-0.4.0-beta.2-linux-x64.deb",
+		"CompozyOS-0.4.0-beta.2-linux-x64.pacman",
 		"CompozyOS-0.4.0-beta.2-mac-arm64.dmg",
 		"CompozyOS-0.4.0-beta.2-mac-arm64.zip",
 		"CompozyOS-0.4.0-beta.2-mac-x64.dmg",

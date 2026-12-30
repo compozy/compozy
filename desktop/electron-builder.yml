@@ -58,6 +58,19 @@ linux:
   target:
     - AppImage
     - deb
+    - pacman
+pacman:
+  # Arch names of the libraries in the default deb Depends of electron-builder.
+  depends:
+    - gtk3
+    - libnotify
+    - nss
+    - libxss
+    - libxtst
+    - xdg-utils
+    - at-spi2-core
+    - util-linux-libs
+    - libsecret
 win:
   icon: build/icon.png
   executableName: CompozyOS

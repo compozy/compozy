@@ -20,6 +20,7 @@ func DesktopArtifactNames(version string, withoutWindows bool) []string {
 		"CompozyOS-" + version + "-mac-x64.zip",
 		"CompozyOS-" + version + "-linux-x64.AppImage",
 		"CompozyOS-" + version + "-linux-x64.deb",
+		"CompozyOS-" + version + "-linux-x64.pacman",
 	}
 	if !withoutWindows {
 		names = append(names, "CompozyOS-"+version+"-win-x64.exe", "CompozyOS-"+version+"-win-x64.exe.blockmap")
