@@ -113,3 +113,14 @@ Select `stdio` for hosted tools. Direct HTTP uses one daemon bind for all client
 Each proxy from the same Codex process can list and call tools until its own connection ends.
 The first confirmed proxy supplies readiness, the initial digest and the served receipt until it exits.
 A sibling's `tools/list` updates only its own receipt. After the owner exits, the oldest remaining confirmed proxy supplies all three.
+
+### First Codex prompt with a late hosted bind (#2666)
+
+1. Create a Codex session with permission to manage session labels.
+2. Let the provider return from `session/new` before the hosted proxy binds.
+3. Send the first prompt without a tool change.
+4. Verify one `acp.start`, no `session/load` and no `session.mcp_reload` for this session.
+5. Repeat with a delegated Codex subagent. Count only the starts for that subagent.
+6. Repeat with a confined session. Verify that its catalog omits `compozy__session_label_manage`.
+7. In a new eligible session, claim a Goal before the first prompt.
+8. Verify one `native_fingerprint` reload and access to `compozy__goal_report`. Verify that Codex never loads the unused thread.
