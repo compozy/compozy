@@ -302,19 +302,19 @@ const config = {
     const canonicalRedirects = [
       {
         source: "/",
-        has: [{ type: "host", value: "www.compozy.com" }],
+        has: [{ type: "host", value: "www\\.compozy\\.com" }],
         destination: "https://compozy.com/",
         permanent: true,
       },
       {
         source: "/:path+/",
-        has: [{ type: "host", value: "www.compozy.com" }],
+        has: [{ type: "host", value: "www\\.compozy\\.com" }],
         destination: "https://compozy.com/:path+/",
         permanent: true,
       },
       {
         source: "/:path+",
-        has: [{ type: "host", value: "www.compozy.com" }],
+        has: [{ type: "host", value: "www\\.compozy\\.com" }],
         destination: "https://compozy.com/:path+",
         permanent: true,
       },

@@ -45,16 +45,22 @@ export function pageAlternates(
   path: string,
   locale: Locale,
   options?: { locales?: readonly Locale[] }
-) {
+): { canonical: string; languages?: Partial<Record<Locale | "x-default", string>> } {
   const canonical = canonicalPath(basePath(path));
   const activeLocales = options?.locales;
-  if (activeLocales && activeLocales.length > 0) {
+  if (activeLocales !== undefined) {
+    if (!activeLocales.includes(locale)) {
+      return { canonical: sitePath(canonical, locale) };
+    }
     const languages: Partial<Record<Locale | "x-default", string>> = {};
     for (const candidate of activeLocales) {
       languages[candidate] = sitePath(canonical, candidate);
     }
+    const [fallback] = activeLocales;
     if (activeLocales.includes("en")) {
       languages["x-default"] = canonical;
+    } else if (fallback) {
+      languages["x-default"] = sitePath(canonical, fallback);
     }
     return {
       canonical: sitePath(canonical, locale),
@@ -120,7 +126,7 @@ export function createPageMetadata({
   robots?: Metadata["robots"];
   locales?: readonly Locale[];
 }) {
-  const alternates = pageAlternates(path, locale, locales ? { locales } : undefined);
+  const alternates = pageAlternates(path, locale, locales !== undefined ? { locales } : undefined);
   const resolvedDescription = searchDescription(description ?? m.site_description({}, { locale }));
   const pageImage = pageImagePath(basePath(path));
   const imageUrl = image?.url ?? sitePath(pageImage ?? SITE_IMAGE_PATH, locale);
@@ -133,9 +139,10 @@ export function createPageMetadata({
       image?.alt ??
       (image || pageImage ? `${title} | ${siteConfig.name}` : m.site_og({}, { locale })),
   };
-  const otherLocales = (locales && locales.length > 0 ? locales : siteLocales).filter(
-    candidate => candidate !== locale
-  );
+  const cluster = locales ?? siteLocales;
+  const otherLocales = cluster.includes(locale)
+    ? cluster.filter(candidate => candidate !== locale)
+    : [];
   const [singleAlternate] = otherLocales;
   const alternateLocale =
     otherLocales.length === 0

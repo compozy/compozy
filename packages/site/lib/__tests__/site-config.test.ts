@@ -80,7 +80,7 @@ describe("site config metadata helpers", () => {
       locale: "pt-BR",
     });
     expect(metadata.alternates.canonical).toBe("/pt-BR/docs/sessions/");
-    expect(metadata.alternates.languages.en).toBe("/docs/sessions/");
+    expect(metadata.alternates.languages?.en).toBe("/docs/sessions/");
     expect(metadata.openGraph.type).toBe("website");
     expect(metadata.openGraph.locale).toBe("pt_BR");
     expect(metadata.openGraph.alternateLocale).toBe("en_US");
@@ -149,6 +149,25 @@ describe("site config metadata helpers", () => {
         "x-default": "/marketplace/example-plugin/",
       },
     });
+
+    const excluded = createPageMetadata({
+      title: "Plugin",
+      path: "/marketplace/example-plugin",
+      locale: "pt-BR",
+      locales: ["en"],
+    });
+    expect(excluded.alternates).toEqual({ canonical: "/pt-BR/marketplace/example-plugin/" });
+    expect(excluded.alternates.languages).toBeUndefined();
+    expect(excluded.openGraph.alternateLocale).toBeUndefined();
+
+    const empty = createPageMetadata({
+      title: "Empty",
+      path: "/blog/categories/runtime",
+      locales: [],
+    });
+    expect(empty.alternates).toEqual({ canonical: "/blog/categories/runtime/" });
+    expect(empty.alternates.languages).toBeUndefined();
+    expect(empty.openGraph.alternateLocale).toBeUndefined();
   });
 
   it("shortens a long description at a sentence or a word", () => {
@@ -412,11 +431,12 @@ describe("public routes", () => {
     ] as const)(
       "resolves legacy %s in a single hop without chaining",
       async (published, current) => {
-      for (const prefix of ["", "/pt-BR"]) {
-        const address = absoluteUrl(prefix + published);
-        expect(await redirectOf(address), address).toBe(absoluteUrl(prefix + current));
+        for (const prefix of ["", "/pt-BR"]) {
+          const address = absoluteUrl(prefix + published);
+          expect(await redirectOf(address), address).toBe(absoluteUrl(prefix + current));
+        }
       }
-    });
+    );
   });
 
   it("redirects to pages and headings that exist, and hides no current page", async () => {
