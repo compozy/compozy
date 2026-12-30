@@ -846,6 +846,7 @@ func (discardObservations) SaveProcessObservations(context.Context, []Observatio
 // Owning layer/canonical suite: sessionprocess attribution and capture.
 func TestProcessCaptureCancellation(t *testing.T) {
 	t.Run("Should cancel a queued scan without waiting for its predecessor", func(t *testing.T) {
+		t.Parallel()
 		service := &Service{source: attributionSource{}}
 		if err := service.lockPublication(t.Context()); err != nil {
 			t.Fatal(err)
@@ -890,11 +891,7 @@ func TestSharedRefresh(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		synctest.Test(t, func(t *testing.T) {
-			store := &gatedObservationStore{admit: make(chan struct{})}
-			probe := &checkoutProbe{row: procutil.ScannedProcess{
-				PID: os.Getpid() + 1, PGID: 101, StartedAt: time.Now(), SessionID: "waiting", CWD: root,
-			}}
-			service := &Service{source: probe, probe: probe, store: store}
+			service, probe, store := newGatedRefresh(root)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			results := make(chan error, 2)
@@ -929,6 +926,36 @@ func TestSharedRefresh(t *testing.T) {
 			if !slices.Equal(store.committed, []int{101, 102}) || service.observations[identity(probe.row)].PGID != 102 ||
 				len(service.snapshot.Processes) != 1 || service.snapshot.Processes[0].PGID != 102 {
 				t.Fatalf("commits = %v, snapshot = %+v", store.committed, service.snapshot)
+			}
+		})
+	})
+
+	t.Run("Should discard pending attribution after a canceled write and retry the observation", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synctest.Test(t, func(t *testing.T) {
+			service, probe, store := newGatedRefresh(root)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go refresh(ctx, service, result)
+			synctest.Wait()
+			cancel()
+			if err := <-result; !errors.Is(err, context.Canceled) || service.Summary("waiting").Supported {
+				t.Fatalf("refresh after cancellation = %v", err)
+			}
+			probe.row.SessionID = ""
+			snapshot, err := service.CheckoutSnapshot(t.Context())
+			if err != nil || len(snapshot.Processes) != 1 || snapshot.Processes[0].Owner.SessionID != "" {
+				t.Fatalf("checkout after cancellation = %+v, error = %v", snapshot, err)
+			}
+			probe.row.SessionID = "waiting"
+			close(store.admit)
+			if _, err := service.Refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(store.attempts, []int{101, 101}) || !slices.Equal(store.committed, []int{101}) {
+				t.Fatalf("attempts = %v, commits = %v", store.attempts, store.committed)
 			}
 		})
 	})
@@ -1254,6 +1281,14 @@ func (s *processDemandSource) Owners(context.Context) ([]Owner, error) {
 	return nil, errors.New("stop before OS scan")
 }
 
+func newGatedRefresh(root string) (*Service, *checkoutProbe, *gatedObservationStore) {
+	store := &gatedObservationStore{admit: make(chan struct{})}
+	probe := &checkoutProbe{row: procutil.ScannedProcess{
+		PID: os.Getpid() + 1, PGID: 101, StartedAt: time.Now(), SessionID: "waiting", CWD: root,
+	}}
+	return &Service{source: probe, probe: probe, store: store}, probe, store
+}
+
 type gatedObservationStore struct {
 	discardObservations
 	admit               chan struct{}
@@ -1277,17 +1312,99 @@ func (s *gatedObservationStore) SaveProcessObservations(ctx context.Context, upd
 
 type checkoutProbe struct {
 	timedProcessSource
-	row procutil.ScannedProcess
+	row        procutil.ScannedProcess
+	block      string
+	incomplete bool
 }
 
-func (p *checkoutProbe) scanTable(context.Context, []Owner, []Terminal, bool) (procutil.ProcessSnapshot, error) {
+func (p *checkoutProbe) Owners(ctx context.Context) ([]Owner, error) {
+	if p.block == "owners" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return p.timedProcessSource.Owners(ctx)
+}
+
+func (p *checkoutProbe) Owner(ctx context.Context, id string) (Owner, bool, error) {
+	if p.block == "attribution" {
+		<-ctx.Done()
+		return Owner{}, false, ctx.Err()
+	}
+	return p.attributionSource.Owner(ctx, id)
+}
+
+func (p *checkoutProbe) Terminals(ctx context.Context) ([]Terminal, error) {
+	if p.block == "terminal owners" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return nil, nil
+}
+
+func (p *checkoutProbe) scanTable(ctx context.Context, _ []Owner, _ []Terminal, _ bool) (procutil.ProcessSnapshot, error) {
+	if p.block == "process table" {
+		<-ctx.Done()
+		return procutil.ProcessSnapshot{}, ctx.Err()
+	}
 	return procutil.ProcessSnapshot{
-		Supported: true, Complete: true, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{p.row},
+		Supported: true, Complete: !p.incomplete, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{p.row},
 	}, nil
+}
+
+func (p *checkoutProbe) checkoutDirectories(ctx context.Context, rows []procutil.ScannedProcess) ([]procutil.ScannedProcess, bool, error) {
+	if p.block == "working directories" {
+		<-ctx.Done()
+	}
+	return rows, false, ctx.Err()
 }
 
 func TestCheckoutSnapshot(t *testing.T) {
 	t.Parallel()
+
+	for _, step := range []string{"owners", "lockScan", "process table", "working directories", "terminal owners", "attribution"} {
+		t.Run("Should identify the deadline and cancellation during "+step, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				probe := &checkoutProbe{block: step, row: procutil.ScannedProcess{
+					PID: os.Getpid() + 1, StartedAt: time.Now(), SessionID: "unknown",
+				}}
+				service := &Service{source: probe, probe: probe}
+				if step == "lockScan" {
+					if err := service.lockScan(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					defer service.scanGate.Release(1)
+				}
+				for _, cause := range []error{context.DeadlineExceeded, context.Canceled} {
+					ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+					done := make(chan error, 1)
+					go func() {
+						_, err := service.CheckoutSnapshot(ctx)
+						done <- err
+					}()
+					if errors.Is(cause, context.Canceled) {
+						synctest.Wait()
+						cancel()
+					}
+					err := <-done
+					cancel()
+					if !errors.Is(err, cause) || !strings.Contains(err.Error(), step) {
+						t.Fatalf("checkout error = %v, want %s and %v", err, step, cause)
+					}
+				}
+			})
+		})
+	}
+
+	t.Run("Should retain an incomplete process table after directory inspection succeeds", func(t *testing.T) {
+		t.Parallel()
+		probe := &checkoutProbe{incomplete: true}
+		service := &Service{source: probe, probe: probe}
+		snapshot, err := service.CheckoutSnapshot(t.Context())
+		if err != nil || !snapshot.Supported || !snapshot.Incomplete {
+			t.Fatalf("partial process table = %+v, error = %v", snapshot, err)
+		}
+	})
 
 	t.Run("Should include only the working directory of an external process in checkout scans", func(t *testing.T) {
 		t.Parallel()

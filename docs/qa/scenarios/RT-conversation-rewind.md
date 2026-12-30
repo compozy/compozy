@@ -75,6 +75,15 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 7. Stop that process. In a disposable checkout, edit a restored file while the daemon restores the remaining files.
 8. Expect `rewind_recovery_incomplete`, the external edit, the original conversation and the safety snapshot. Inspect the checkout before recovery.
 
+### Check process scans during a database write
+
+1. In a test fixture, hold SQLite write admission during a process observation update.
+2. Request a checkout scan. Verify that it finishes before you release the write.
+3. Release the write. Verify that the next refresh preserves the order of the observations.
+4. Repeat with an incomplete scan. Verify that preview reports a hidden conflict.
+5. Request file restore. Expect `rewind_shared_workspace` and no changes to the session or files.
+6. Delay each scan step past the deadline. Check the daemon log for the step and the context error.
+
 ### Check recovery after a writer close fails
 
 1. In a test fixture, fail the database call that closes a completed turn's writer record.
