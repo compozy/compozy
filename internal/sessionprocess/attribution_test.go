@@ -441,13 +441,12 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		owner := Owner{SessionID: "sess-retained", ProfileID: "default", Live: true, ToolBusy: true}
 		id := identity(p)
 		service := &Service{
-			source: attributionSource{}, store: discardObservations{},
+			source: &resumedProcessSource{owner: owner}, store: discardObservations{},
 			observations: map[Identity]Observation{
 				id: {Identity: id, KernelToken: p.KernelToken, Owner: owner, PGID: p.PGID, Attribution: "lineage"},
 			},
 		}
-		owners := []Owner{owner}
-		snap, err := service.refresh(t.Context(), owners, false)
+		snap, err := service.refresh(t.Context(), false)
 		if err != nil || len(snap.Processes) != 1 || identity(snap.Processes[0].ScannedProcess) != id ||
 			snap.Processes[0].Kind != kindBackground {
 			t.Fatalf("detached process not retained: snapshot=%+v err=%v", snap, err)
@@ -458,7 +457,7 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		if err := child.Wait(); err != nil {
 			t.Fatal(err)
 		}
-		snap, err = service.refresh(t.Context(), owners, false)
+		snap, err = service.refresh(t.Context(), false)
 		if err != nil || len(snap.Processes) != 0 || len(service.observations) != 0 {
 			t.Fatalf("exited process retained: snapshot=%+v observations=%+v err=%v", snap, service.observations, err)
 		}
@@ -847,11 +846,12 @@ func (discardObservations) SaveProcessObservations(context.Context, []Observatio
 // Owning layer/canonical suite: sessionprocess attribution and capture.
 func TestProcessCaptureCancellation(t *testing.T) {
 	t.Run("Should cancel a queued scan without waiting for its predecessor", func(t *testing.T) {
+		t.Parallel()
 		service := &Service{source: attributionSource{}}
-		if err := service.lockScan(t.Context()); err != nil {
+		if err := service.lockPublication(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		defer service.scanGate.Release(1)
+		defer service.publicationGate.Release(1)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		if _, err := service.Refresh(ctx); !errors.Is(err, context.Canceled) {
@@ -887,6 +887,82 @@ func TestSharedRefresh(t *testing.T) {
 		_, err := service.Refresh(ctx)
 		result <- err
 	}
+	t.Run("Should scan a checkout while an observation waits and commit refreshes in order", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synctest.Test(t, func(t *testing.T) {
+			service, probe, store := newGatedRefresh(root)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			results := make(chan error, 2)
+			go func() {
+				_, err := service.refresh(ctx, false)
+				results <- err
+			}()
+			synctest.Wait()
+			if !slices.Equal(store.attempts, []int{101}) {
+				t.Fatalf("initial writes = %v", store.attempts)
+			}
+			probe.row.SessionID = ""
+			probe.row.PGID = 102
+			go refresh(ctx, service, results)
+			synctest.Wait()
+			checkoutCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+			defer stop()
+			snapshot, err := service.CheckoutSnapshot(checkoutCtx)
+			if err != nil || !snapshot.Supported || snapshot.Incomplete || len(snapshot.Processes) != 1 ||
+				snapshot.Processes[0].Owner.SessionID != "waiting" || snapshot.Processes[0].CWD != root {
+				t.Fatalf("checkout during write admission = %+v, error = %v", snapshot, err)
+			}
+			if !slices.Equal(store.attempts, []int{101}) || len(store.committed) != 0 ||
+				service.Summary("waiting").Supported {
+				t.Fatalf("premature write or publication: attempts = %v, commits = %v", store.attempts, store.committed)
+			}
+			close(store.admit)
+			for range 2 {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Equal(store.committed, []int{101, 102}) ||
+				service.observations[identity(probe.row)].PGID != 102 ||
+				len(service.snapshot.Processes) != 1 ||
+				service.snapshot.Processes[0].PGID != 102 {
+				t.Fatalf("commits = %v, snapshot = %+v", store.committed, service.snapshot)
+			}
+		})
+	})
+
+	t.Run("Should discard pending attribution after a canceled write and retry the observation", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synctest.Test(t, func(t *testing.T) {
+			service, probe, store := newGatedRefresh(root)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go refresh(ctx, service, result)
+			synctest.Wait()
+			cancel()
+			if err := <-result; !errors.Is(err, context.Canceled) || service.Summary("waiting").Supported {
+				t.Fatalf("refresh after cancellation = %v", err)
+			}
+			probe.row.SessionID = ""
+			snapshot, err := service.CheckoutSnapshot(t.Context())
+			if err != nil || len(snapshot.Processes) != 1 || snapshot.Processes[0].Owner.SessionID != "" {
+				t.Fatalf("checkout after cancellation = %+v, error = %v", snapshot, err)
+			}
+			probe.row.SessionID = "waiting"
+			close(store.admit)
+			if _, err := service.Refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(store.attempts, []int{101, 101}) || !slices.Equal(store.committed, []int{101}) {
+				t.Fatalf("attempts = %v, commits = %v", store.attempts, store.committed)
+			}
+		})
+	})
+
 	t.Run("Should give the callers that arrive during a scan one later scan", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -920,7 +996,7 @@ func TestSharedRefresh(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			source := &gatedOwnersSource{release: make(chan struct{})}
 			service := &Service{source: source}
-			if err := service.lockScan(t.Context()); err != nil {
+			if err := service.lockPublication(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			first, second := make(chan error, 1), make(chan error, 1)
@@ -934,7 +1010,7 @@ func TestSharedRefresh(t *testing.T) {
 			if err := <-first; !errors.Is(err, context.Canceled) {
 				t.Fatalf("first refresh error = %v, want canceled", err)
 			}
-			service.scanGate.Release(1)
+			service.publicationGate.Release(1)
 			source.release <- struct{}{}
 			if err := <-second; !errors.Is(err, errOwnersRead) {
 				t.Fatalf("second refresh error = %v, want its own scan result", err)
@@ -1208,8 +1284,215 @@ func (s *processDemandSource) Owners(context.Context) ([]Owner, error) {
 	return nil, errors.New("stop before OS scan")
 }
 
+func newGatedRefresh(root string) (*Service, *checkoutProbe, *gatedObservationStore) {
+	store := &gatedObservationStore{admit: make(chan struct{})}
+	probe := &checkoutProbe{row: procutil.ScannedProcess{
+		PID: os.Getpid() + 1, PGID: 101, StartedAt: time.Now(), SessionID: "waiting", CWD: root,
+	}}
+	return &Service{source: probe, probe: probe, store: store}, probe, store
+}
+
+type gatedObservationStore struct {
+	discardObservations
+	admit               chan struct{}
+	attempts, committed []int
+}
+
+func (s *gatedObservationStore) SaveProcessObservations(
+	ctx context.Context,
+	updates []Observation,
+	deletes []Identity,
+) error {
+	if len(updates) != 1 || len(deletes) != 0 {
+		return errors.New("expected one observation update")
+	}
+	group := updates[0].PGID
+	s.attempts = append(s.attempts, group)
+	select {
+	case <-s.admit:
+		s.committed = append(s.committed, group)
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type checkoutProbe struct {
+	timedProcessSource
+	row                   procutil.ScannedProcess
+	block                 string
+	tableIncomplete       bool
+	directoriesIncomplete bool
+}
+
+func (p *checkoutProbe) Owners(ctx context.Context) ([]Owner, error) {
+	if p.block == "owners" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return p.timedProcessSource.Owners(ctx)
+}
+
+func (p *checkoutProbe) Owner(ctx context.Context, id string) (Owner, bool, error) {
+	if p.block == "attribution" {
+		<-ctx.Done()
+		return Owner{}, false, ctx.Err()
+	}
+	return p.attributionSource.Owner(ctx, id)
+}
+
+func (p *checkoutProbe) Terminals(ctx context.Context) ([]Terminal, error) {
+	if p.block == "terminal owners" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return nil, nil
+}
+
+func (p *checkoutProbe) scanTable(
+	ctx context.Context,
+	_ []Owner,
+	_ []Terminal,
+	_ bool,
+) (procutil.ProcessSnapshot, error) {
+	if p.block == "process table" {
+		<-ctx.Done()
+		return procutil.ProcessSnapshot{}, ctx.Err()
+	}
+	return procutil.ProcessSnapshot{
+		Supported: true,
+		Complete:  !p.tableIncomplete,
+		ScannedAt: time.Now(),
+		Processes: []procutil.ScannedProcess{p.row},
+	}, nil
+}
+
+func (p *checkoutProbe) checkoutDirectories(
+	ctx context.Context,
+	rows []procutil.ScannedProcess,
+) ([]procutil.ScannedProcess, bool, error) {
+	if p.block == "working directories" {
+		<-ctx.Done()
+	}
+	return rows, p.directoriesIncomplete, ctx.Err()
+}
+
 func TestCheckoutSnapshot(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should retain a verified detached writer omitted by a pending refresh", func(t *testing.T) {
+		t.Parallel()
+		service, probe, _ := newGatedRefresh(t.TempDir())
+		probe.row.SessionID, probe.row.KernelToken = "", "original"
+		id := identity(probe.row)
+		committed := Observation{Identity: id, KernelToken: "original", Owner: Owner{SessionID: "waiting"}}
+		service.observations = map[Identity]Observation{id: committed}
+		other := Identity{PID: id.PID + 1, StartedAt: id.StartedAt}
+		service.pending = map[Identity]Observation{other: {Identity: other, Owner: Owner{SessionID: "other"}}}
+
+		checkOwner := func(want string) {
+			t.Helper()
+			snapshot, err := service.CheckoutSnapshot(t.Context())
+			if err != nil || snapshot.Incomplete || len(snapshot.Processes) != 1 ||
+				snapshot.Processes[0].Owner.SessionID != want {
+				t.Fatalf("checkout = %+v, error = %v, want session %q", snapshot, err, want)
+			}
+		}
+		checkOwner("waiting")
+		probe.row.KernelToken = "reused"
+		checkOwner("")
+		probe.row.KernelToken = "original"
+		service.pending[id] = Observation{Identity: id, KernelToken: "original", Owner: Owner{SessionID: "new"}}
+		checkOwner("new")
+		if len(service.observations) != 1 || service.observations[id] != committed {
+			t.Fatal("checkout modified the committed observations")
+		}
+	})
+
+	for _, step := range []string{"owners", "lockScan", "process table", "working directories", "terminal owners", "attribution"} {
+		t.Run("Should identify the deadline and cancellation during "+step, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				probe := &checkoutProbe{block: step, row: procutil.ScannedProcess{
+					PID: os.Getpid() + 1, StartedAt: time.Now(), SessionID: "unknown",
+				}}
+				service := &Service{source: probe, probe: probe}
+				if step == "lockScan" {
+					if err := service.lockScan(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					defer service.scanGate.Release(1)
+				}
+				for _, cause := range []error{context.DeadlineExceeded, context.Canceled} {
+					ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+					done := make(chan error, 1)
+					go func() {
+						_, err := service.CheckoutSnapshot(ctx)
+						done <- err
+					}()
+					if errors.Is(cause, context.Canceled) {
+						synctest.Wait()
+						cancel()
+					}
+					err := <-done
+					cancel()
+					if !errors.Is(err, cause) || !strings.Contains(err.Error(), step) {
+						t.Fatalf("checkout error = %v, want %s and %v", err, step, cause)
+					}
+				}
+			})
+		})
+	}
+
+	for _, tc := range []struct {
+		name               string
+		table, directories bool
+	}{
+		{name: "Should block restore for an incomplete process table", table: true},
+		{name: "Should block restore for an unverified working directory", directories: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			probe := &checkoutProbe{tableIncomplete: tc.table, directoriesIncomplete: tc.directories}
+			service := &Service{source: probe, probe: probe}
+			snapshot, err := service.CheckoutSnapshot(t.Context())
+			if err != nil || !snapshot.Supported || !snapshot.Incomplete {
+				t.Fatalf("incomplete checkout = %+v, error = %v", snapshot, err)
+			}
+		})
+	}
+
+	t.Run("Should refuse a safety decision until the earlier scan resolves ownership", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synctest.Test(t, func(t *testing.T) {
+			service, probe, _ := newGatedRefresh(root)
+			probe.block, probe.row.SessionID = "attribution", "unknown"
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, err := service.Refresh(ctx)
+				done <- err
+			}()
+			synctest.Wait()
+			probe.row.SessionID = ""
+			checkoutCtx, stop := context.WithTimeout(t.Context(), time.Second)
+			defer stop()
+			snapshot, err := service.CheckoutSnapshot(checkoutCtx)
+			if err != nil || !snapshot.Supported || !snapshot.Incomplete {
+				t.Fatalf("unresolved attribution = %+v, error = %v", snapshot, err)
+			}
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("refresh error = %v", err)
+			}
+			snapshot, err = service.CheckoutSnapshot(t.Context())
+			if err != nil || !snapshot.Supported || snapshot.Incomplete {
+				t.Fatalf("scan after cancellation = %+v, error = %v", snapshot, err)
+			}
+		})
+	})
 
 	t.Run("Should include only the working directory of an external process in checkout scans", func(t *testing.T) {
 		t.Parallel()
@@ -1276,7 +1559,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 			{PID: pid + 2, PGID: pid, PPID: 1, StartedAt: start, CWD: root, Zombie: true},
 		}}
 		service := &Service{source: attributionSource{}}
-		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1303,7 +1586,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 			PID: pid, PGID: pid, StartedAt: start, SessionID: owner.SessionID, KernelToken: "reused", CWD: t.TempDir(),
 		}}}
 		service := &Service{source: attributionSource{}}
-		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1358,7 +1641,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 				{name: "session descendant", owners: []Owner{owner}, blocked: true},
 				{name: "terminal group member", terminals: []Terminal{terminal}, blocked: true},
 			} {
-				scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true)
+				scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1486,11 +1769,12 @@ func (s *timedProcessSource) Owners(context.Context) ([]Owner, error) {
 	return []Owner{{SessionID: "waiting", Live: true}}, nil
 }
 
-func (s *timedProcessSource) scanInputs(
+func (s *timedProcessSource) scanTable(
 	_ context.Context,
 	_ []Owner,
+	_ []Terminal,
 	full bool,
-) (procutil.ProcessSnapshot, []Terminal, error) {
+) (procutil.ProcessSnapshot, error) {
 	elapsed := time.Since(s.started)
 	if full {
 		s.full = append(s.full, elapsed)
@@ -1499,7 +1783,14 @@ func (s *timedProcessSource) scanInputs(
 	}
 	return procutil.ProcessSnapshot{Supported: true, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{{
 		PID: os.Getpid() + 1, PGID: 100, StartedAt: s.started, SessionID: "waiting",
-	}}}, nil, nil
+	}}}, nil
+}
+
+func (*timedProcessSource) checkoutDirectories(
+	_ context.Context,
+	rows []procutil.ScannedProcess,
+) ([]procutil.ScannedProcess, bool, error) {
+	return rows, false, nil
 }
 
 func (s *timedProcessSource) enrich(_ context.Context, rows []Process, full bool, _ map[Identity]*Process) {
