@@ -44,6 +44,7 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "agents.spec.ts": 80,
   "os-shell-desktops-peers.spec.ts": 78,
   "os-shell-splits.spec.ts": 78,
+  "agent-messages.spec.ts": 75, // Estimate until CI records the marks and drawer journeys.
   "session-messages.spec.ts": 74,
   "session-panels.spec.ts": 68,
   "dashboard.spec.ts": 64,
