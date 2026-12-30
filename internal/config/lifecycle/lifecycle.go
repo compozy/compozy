@@ -79,6 +79,8 @@ var Matrix = []Rule{
 	{Pattern: "remote.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "attention.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_adapters.*", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "provider_proxy.*", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "provider_proxy.providers.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_usage.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "provider_usage.providers.*.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "shell.*.*", Lifecycle: Live, DiffClass: DiffClassLive},
