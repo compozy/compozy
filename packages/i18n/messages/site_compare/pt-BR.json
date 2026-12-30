@@ -6,7 +6,7 @@
     "site_compare_breadcrumb_page": "Comparar",
     "site_compare_eyebrow": "Avaliação e comparação",
     "site_compare_title": "CompozyOS vs a stack de agentes montada à mão.",
-    "site_compare_lead": "Rodar Claude Code, Codex e Cursor de forma contínua vira um projeto de engenharia quando loops, worktrees, gatilhos, permissões, aprovações e supervisão são colados à mão. O CompozyOS entrega essas peças em um único runtime local-first.",
+    "site_compare_lead": "Rodar Claude Code, Codex e Cursor de forma contínua vira um projeto de engenharia quando Loops, worktrees, gatilhos, permissões, aprovações e supervisão são colados à mão. O CompozyOS entrega essas peças em um único runtime local-first.",
     "site_compare_diy_heading": "O que a stack montada à mão obriga você a manter",
     "site_compare_diy_lead": "Cada camada abaixo pode ser improvisada com scripts shell, painéis do tmux e serviços isolados. Manter o estado compartilhado entre elas é onde a confiabilidade quebra.",
     "site_compare_col_layer": "Camada operacional",

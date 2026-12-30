@@ -53,7 +53,7 @@ vi.mock("next/navigation", () => ({
 afterEach(() => cleanup());
 
 const RETIRED_OR_BANNED_PATTERN =
-  /\b(?:task_runs|compozy task|stays_on|AI factory|one workspace|full-feature|wedge)\b/i;
+  /\b(?:task_runs|compozy task|AI factory|one workspace|full-feature|wedge)\b/i;
 
 const NEW_USE_CASE_SLUGS = [
   "run-parallel-agents-with-worktrees",

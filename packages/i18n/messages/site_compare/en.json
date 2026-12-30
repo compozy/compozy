@@ -6,7 +6,7 @@
     "site_compare_breadcrumb_page": "Compare",
     "site_compare_eyebrow": "Evaluation and comparison",
     "site_compare_title": "CompozyOS vs the DIY agent stack.",
-    "site_compare_lead": "Running Claude Code, Codex, and Cursor continuously turns into an engineering project when loops, worktrees, triggers, permissions, approvals, and supervision are stitched together by hand. CompozyOS ships those pieces as one local-first runtime.",
+    "site_compare_lead": "Running Claude Code, Codex, and Cursor continuously turns into an engineering project when Loops, worktrees, triggers, permissions, approvals, and supervision are stitched together by hand. CompozyOS ships those pieces as one local-first runtime.",
     "site_compare_diy_heading": "What the DIY agent stack makes you assemble",
     "site_compare_diy_lead": "Each piece below can be hacked together with shell scripts, tmux panes, and separate services. Maintaining how they share state is where reliability breaks.",
     "site_compare_col_layer": "Operational layer",
