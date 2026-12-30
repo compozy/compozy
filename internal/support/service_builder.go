@@ -159,12 +159,7 @@ func (b *Builder) addSnapshotArtifacts(
 	specs := []snapshotArtifactSpec{
 		{path: statusArtifactPath, enabled: req.IncludeStatus, snapshot: b.Sources.Status, maxBytes: artifactMax},
 		{path: "doctor.json", enabled: req.IncludeStatus, snapshot: b.Sources.Doctor, maxBytes: artifactMax},
-		{
-			path:     "provider-proxy.json",
-			enabled:  req.IncludeStatus && b.Sources.ProviderProxy != nil,
-			snapshot: b.Sources.ProviderProxy,
-			maxBytes: artifactMax,
-		},
+		{path: "provider-proxy.json", enabled: req.IncludeStatus && b.Sources.ProviderProxy != nil, snapshot: b.Sources.ProviderProxy, maxBytes: artifactMax},
 		{path: "providers.json", enabled: req.IncludeStatus, snapshot: b.Sources.Providers, maxBytes: artifactMax},
 		{
 			path:     "config-apply-records.json",

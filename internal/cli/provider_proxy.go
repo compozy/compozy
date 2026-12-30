@@ -55,11 +55,7 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 			var body any
 			switch action {
 			case "connect":
-				r := providerproxy.ConnectRequest{
-					BaseURL:       args[0],
-					KeysFromVault: vault,
-					Providers:     map[string]string{},
-				}
+				r := providerproxy.ConnectRequest{BaseURL: args[0], KeysFromVault: vault, Providers: map[string]string{}}
 				for _, id := range except {
 					r.Providers[id] = "direct"
 				}
@@ -86,13 +82,7 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return providerUsageCLIError(err)
 			}
-			return writeCommandOutput(
-				cmd,
-				outputBundle{
-					jsonValue: result,
-					human:     func() (string, error) { return renderProxy(action, result), nil },
-				},
-			)
+			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) { return renderProxy(action, result), nil }})
 		}}
 		if action == "connect" {
 			cmd.Use += " <address>"
@@ -115,12 +105,7 @@ func proxyPrompt(cmd *cobra.Command, label string) (string, error) {
 	}
 	out := cmd.ErrOrStderr()
 	fmt.Fprintf(out, "%s: ", humanLabel(label))
-	value, err := readHiddenPrompt(
-		cmd.Context(),
-		f,
-		out,
-		func() ([]byte, error) { return term.ReadPassword(int(f.Fd())) },
-	)
+	value, err := readHiddenPrompt(cmd.Context(), f, out, func() ([]byte, error) { return term.ReadPassword(int(f.Fd())) })
 	fmt.Fprintln(out)
 	return string(value), err
 }
@@ -144,20 +129,7 @@ func renderProxy(action string, v providerproxy.Status) string {
 		if v.Recheck.Enabled && v.Recheck.Available {
 			recheck = "on"
 		}
-		fmt.Fprintf(
-			w,
-			"%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s\n",
-			humanLabel("Address"),
-			v.BaseURL,
-			humanLabel("State"),
-			humanLabel(v.State),
-			humanLabel("Version"),
-			v.Version,
-			humanLabel("Checked"),
-			checked,
-			humanLabel("Recheck"),
-			humanLabel(recheck),
-		)
+		fmt.Fprintf(w, "%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s\n", humanLabel("Address"), v.BaseURL, humanLabel("State"), humanLabel(v.State), humanLabel("Version"), v.Version, humanLabel("Checked"), checked, humanLabel("Recheck"), humanLabel(recheck))
 	}
 	fmt.Fprintln(w)
 	if action == "connect" {
@@ -172,26 +144,14 @@ func renderProxy(action string, v providerproxy.Status) string {
 			next = providerUsageDuration(time.Until(*p.Pool.ReopensAt))
 		}
 		if p.Pool.Status != providerproxy.Unknown {
-			count = fmt.Sprintf(
-				humanLabel("%s of %s available"),
-				humanNumber(int64(p.Pool.Available)),
-				humanNumber(int64(p.Pool.Total)),
-			)
+			count = fmt.Sprintf(humanLabel("%s of %s available"), humanNumber(int64(p.Pool.Available)), humanNumber(int64(p.Pool.Total)))
 		}
 		route := map[string]string{"proxy": "through proxy", "direct": "direct", "custom_command": "custom command"}[p.ActiveRoute]
 		if action == "connect" {
 			fmt.Fprintf(w, "%s\t%s\t%s\n", names[p.ProviderID], humanLabel(route), count)
 			continue
 		}
-		fmt.Fprintf(
-			w,
-			"%s\t%s\t%s\t%s\t%s\n",
-			names[p.ProviderID],
-			humanLabel(route),
-			humanLabel(string(p.Pool.Status)),
-			count,
-			next,
-		)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", names[p.ProviderID], humanLabel(route), humanLabel(string(p.Pool.Status)), count, next)
 	}
 	_ = w.Flush()
 	for _, p := range v.Providers {
@@ -200,12 +160,7 @@ func renderProxy(action string, v providerproxy.Status) string {
 			if p.ActiveRoute == "custom_command" {
 				note = "%s uses a custom command:"
 			}
-			fmt.Fprintf(
-				&b,
-				humanLabel(note)+"\n  compozy config unset providers.%s.command\n",
-				names[p.ProviderID],
-				p.ProviderID,
-			)
+			fmt.Fprintf(&b, humanLabel(note)+"\n  compozy config unset providers.%s.command\n", names[p.ProviderID], p.ProviderID)
 		}
 	}
 	for _, warning := range v.Warnings {

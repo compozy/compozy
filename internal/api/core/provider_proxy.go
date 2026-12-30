@@ -27,10 +27,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		return
 	}
 	if h.ProviderProxy == nil {
-		c.JSON(
-			http.StatusServiceUnavailable,
-			contract.ErrorPayload{Error: "The provider proxy service is unavailable."},
-		)
+		c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{Error: "The provider proxy service is unavailable."})
 		return
 	}
 	ctx := c.Request.Context()
@@ -40,10 +37,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
 		d.DisallowUnknownFields()
 		if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
-			c.JSON(
-				http.StatusBadRequest,
-				contract.ErrorPayload{Code: "invalid_request", Error: "Invalid provider proxy request."},
-			)
+			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: "invalid_request", Error: "Invalid provider proxy request."})
 			return false
 		}
 		return true

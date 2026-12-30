@@ -4,20 +4,9 @@ import toolspkg "github.com/compozy/compozy/internal/tools"
 
 func providerUsageDescriptors() []toolspkg.Descriptor {
 	return []toolspkg.Descriptor{
-		nativeDescriptor(
-			toolspkg.ToolIDProviderProxyStatus,
-			"provider_proxy_status",
-			"Provider Proxy Status",
+		nativeDescriptor(toolspkg.ToolIDProviderProxyStatus, "provider_proxy_status", "Provider Proxy Status",
 			"Read the provider proxy state, routes and account counts (experimental).",
-			`{"type":"object","properties":{},"additionalProperties":false}`,
-			toolspkg.RiskRead,
-			true,
-			false,
-			false,
-			[]toolspkg.ToolsetID{toolspkg.ToolsetIDProviderUsage},
-			[]string{providerModelsProvidersKey, "proxy"},
-			[]string{"provider proxy", "pool"},
-		),
+			`{"type":"object","properties":{},"additionalProperties":false}`, toolspkg.RiskRead, true, false, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDProviderUsage}, []string{providerModelsProvidersKey, "proxy"}, []string{"provider proxy", "pool"}),
 		nativeDescriptor(toolspkg.ToolIDProviderUsageList, "provider_usage_list", "Provider Usage List",
 			"Read cached provider usage for the caller's profile (experimental). Never contacts providers.",
 			`{"type":"object","properties":{"provider_id":{"type":"string"}},"additionalProperties":false}`,

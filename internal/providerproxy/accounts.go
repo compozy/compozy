@@ -80,16 +80,7 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 		}
 		seen[idx] = true
 		digest := sha256.Sum256([]byte(server + "\x00" + idx))
-		a := Account{
-			ID:         fmt.Sprintf("acc_%x", digest[:8]),
-			Family:     id,
-			authIndex:  idx,
-			name:       c.clean(f.Name, 255),
-			upstreamID: c.clean(f.IDToken.AccountID, 128),
-			Label:      c.clean(f.Email, 254),
-			Plan:       c.clean(f.Plan, 48),
-			State:      "available",
-		}
+		a := Account{ID: fmt.Sprintf("acc_%x", digest[:8]), Family: id, authIndex: idx, name: c.clean(f.Name, 255), upstreamID: c.clean(f.IDToken.AccountID, 128), Label: c.clean(f.Email, 254), Plan: c.clean(f.Plan, 48), State: "available"}
 		if a.Plan == "" {
 			a.Plan = c.clean(f.IDToken.Plan, 48)
 		}
@@ -114,10 +105,7 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 				if retry == nil {
 					retry = b.ResetAt
 				}
-				a.Blocks = append(
-					a.Blocks,
-					Block{model, b.Quota || b.Reason == "quota" || b.Reason == "credential_quota", retry},
-				)
+				a.Blocks = append(a.Blocks, Block{model, b.Quota || b.Reason == "quota" || b.Reason == "credential_quota", retry})
 			}
 			if len(a.Blocks) == 0 && (f.QuotaBlocked || f.Unavailable || f.Status == "error") {
 				a.Blocks = append(a.Blocks, Block{"", f.QuotaBlocked, f.NextRetry})
