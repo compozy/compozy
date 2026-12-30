@@ -167,9 +167,15 @@ func exhaustedModelReset(windows []Window, now time.Time) (*time.Time, bool) {
 	return earliest, count > 0
 }
 
+type proxyReadResult struct {
+	snapshot     Snapshot
+	usageErr     *UsageError
+	rateLimitErr *UsageError
+}
+
 func (c *ProxyCollector) readAgyAccountUsage(
 	ctx context.Context, t Target, account ProxyAccount,
-) (Snapshot, *UsageError, bool) {
+) proxyReadResult {
 	var (
 		summaryBody []byte
 		summaryErr  *UsageError
@@ -179,11 +185,12 @@ func (c *ProxyCollector) readAgyAccountUsage(
 	case err != nil:
 		usageErr := AsUsageError(err, t.ProviderName)
 		if usageErr.Code == ErrorCodeProviderRateLimited {
-			return Snapshot{}, usageErr, true
+			return proxyReadResult{usageErr: usageErr, rateLimitErr: usageErr}
 		}
 		summaryErr = usageErr
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return Snapshot{}, classifyProxyStatusCode(resp.StatusCode, t.ProviderName), true
+		rateErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		return proxyReadResult{usageErr: rateErr, rateLimitErr: rateErr}
 	case resp.StatusCode != http.StatusOK:
 		summaryErr = classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
 	default:
@@ -191,9 +198,9 @@ func (c *ProxyCollector) readAgyAccountUsage(
 	}
 
 	var (
-		modelsBody        []byte
-		fallbackErr       *UsageError
-		modelsRateLimited bool
+		modelsBody         []byte
+		fallbackErr        *UsageError
+		modelsRateLimitErr *UsageError
 	)
 	if modelsSrc, ok := c.source.(ProxyAgyModelsSource); ok {
 		modelsCtx, cancel := optionalAgyLookupContext(ctx, len(summaryBody) > 0)
@@ -204,25 +211,32 @@ func (c *ProxyCollector) readAgyAccountUsage(
 			modelsBody = modelsResp.Body
 		case modelsErr != nil:
 			fallbackErr = AsUsageError(modelsErr, t.ProviderName)
-			modelsRateLimited = len(summaryBody) == 0 && fallbackErr.Code == ErrorCodeProviderRateLimited
+			if fallbackErr.Code == ErrorCodeProviderRateLimited {
+				modelsRateLimitErr = fallbackErr
+			}
 		case modelsResp.StatusCode != http.StatusOK:
 			fallbackErr = classifyProxyStatusCode(modelsResp.StatusCode, t.ProviderName)
-			modelsRateLimited = len(summaryBody) == 0 && modelsResp.StatusCode == http.StatusTooManyRequests
+			if modelsResp.StatusCode == http.StatusTooManyRequests {
+				modelsRateLimitErr = fallbackErr
+			}
 		}
 	}
 
 	if len(summaryBody) > 0 || len(modelsBody) > 0 {
 		snap, decodeErr := decodeProxyAgyUsage(summaryBody, modelsBody)
 		if decodeErr == nil {
-			return snap, nil, false
+			return proxyReadResult{snapshot: snap, rateLimitErr: modelsRateLimitErr}
 		}
-		return Snapshot{}, cmp.Or(summaryErr, AsUsageError(decodeErr, t.ProviderName)), false
+		if modelsRateLimitErr != nil {
+			return proxyReadResult{usageErr: modelsRateLimitErr, rateLimitErr: modelsRateLimitErr}
+		}
+		return proxyReadResult{usageErr: cmp.Or(summaryErr, AsUsageError(decodeErr, t.ProviderName))}
 	}
-	if modelsRateLimited && summaryErr == nil {
-		return Snapshot{}, fallbackErr, true
+	if modelsRateLimitErr != nil {
+		return proxyReadResult{usageErr: modelsRateLimitErr, rateLimitErr: modelsRateLimitErr}
 	}
 	finalErr := cmp.Or(summaryErr, fallbackErr, NewUsageError(ErrorCodeProviderUnavailable, t.ProviderName))
-	return Snapshot{}, finalErr, finalErr.Code == ErrorCodeProviderRateLimited
+	return proxyReadResult{usageErr: finalErr}
 }
 
 func earliestWaitingAvailable(accounts []PoolAccount, now time.Time) *time.Time {

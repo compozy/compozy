@@ -2135,6 +2135,142 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 		},
 	)
 
+	t.Run(
+		"Should enforce account cooldown when Antigravity model lookup returns 429",
+		func(t *testing.T) {
+			t.Parallel()
+			validSummary := []byte(
+				`{"buckets":[{"bucketId":"claude_5h","displayName":"Claude","window":"5h","remainingFraction":0.6}]}`,
+			)
+			for _, tc := range []struct {
+				name               string
+				summaryResp        ProxyUpstreamResponse
+				wantInitialWindows int
+				wantInitialErr     bool
+			}{
+				{
+					name:               "Should enforce cooldown after summary 500 then models 429",
+					summaryResp:        ProxyUpstreamResponse{StatusCode: http.StatusInternalServerError},
+					wantInitialWindows: 0,
+					wantInitialErr:     true,
+				},
+				{
+					name: "Should enforce cooldown after malformed summary then models 429",
+					summaryResp: ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body:       []byte(`{"buckets":invalid}`),
+					},
+					wantInitialWindows: 0,
+					wantInitialErr:     true,
+				},
+				{
+					name: "Should keep valid summary windows and enforce cooldown when models returns 429",
+					summaryResp: ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body:       validSummary,
+					},
+					wantInitialWindows: 1,
+					wantInitialErr:     false,
+				},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					var (
+						mu           sync.Mutex
+						current      = now
+						summaryCalls int
+						modelCalls   int
+					)
+					src := &fakeProxySource{
+						status: ProxyStatus{
+							Enabled:          true,
+							BaseURL:          "http://127.0.0.1:8317",
+							State:            "connected",
+							HasManagementKey: true,
+						},
+						pools:  map[string]ProxyPool{"agy": {State: PoolStateOpen, Total: 1, Available: 1}},
+						routed: map[string]bool{"agy": true},
+						accounts: map[string][]ProxyAccount{
+							"agy": {
+								{ID: "agy-1", Family: "agy", Label: "agy@example.test", State: PoolAccountAvailable},
+							},
+						},
+						readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+							mu.Lock()
+							summaryCalls++
+							mu.Unlock()
+							return tc.summaryResp, nil
+						},
+						readAgyModels: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+							mu.Lock()
+							modelCalls++
+							mu.Unlock()
+							return ProxyUpstreamResponse{StatusCode: http.StatusTooManyRequests}, nil
+						},
+					}
+					collector := NewProxyCollector(ProxyCollectorOptions{
+						Source:          src,
+						Now:             func() time.Time { mu.Lock(); defer mu.Unlock(); return current },
+						RefreshInterval: time.Minute,
+					})
+					target := Target{
+						ProviderID:   "agy",
+						CollectorID:  ProviderProxyCollectorID,
+						ProviderName: "Google Antigravity",
+					}
+					cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+					requireNoError(t, err)
+
+					first, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+					requireNoError(t, err)
+					requireEqual(t, 1, len(first.Accounts))
+					requireEqual(t, tc.wantInitialWindows, len(first.Accounts[0].Windows))
+					if tc.wantInitialWindows > 0 {
+						requireEqual(t, 40.0, *first.Accounts[0].Windows[0].UsedPercent)
+					}
+					if tc.wantInitialErr {
+						requireEqual(t, true, first.Accounts[0].Error != nil)
+						requireEqual(t, ErrorCodeProviderRateLimited, first.Accounts[0].Error.Code)
+					} else {
+						requireEqual(t, true, first.Accounts[0].Error == nil)
+					}
+
+					// Advance past RefreshInterval (1m) while still inside rateLimitFloor (5m) cooldown.
+					mu.Lock()
+					current = current.Add(2 * time.Minute)
+					mu.Unlock()
+					second, err := collector.Collect(t.Context(), target, IntentBackground, cred)
+					requireNoError(t, err)
+					mu.Lock()
+					gotSummaryCalls := summaryCalls
+					gotModelCalls := modelCalls
+					mu.Unlock()
+					requireEqual(t, 1, gotSummaryCalls)
+					requireEqual(t, 1, gotModelCalls)
+					requireEqual(t, tc.wantInitialWindows, len(second.Accounts[0].Windows))
+					if tc.wantInitialWindows > 0 {
+						requireEqual(t, 40.0, *second.Accounts[0].Windows[0].UsedPercent)
+					}
+					requireEqual(t, true, second.Accounts[0].Error != nil)
+					requireEqual(t, ErrorCodeProviderRateLimited, second.Accounts[0].Error.Code)
+
+					// Once cooldown expires, background collection reads upstream again.
+					mu.Lock()
+					current = current.Add(rateLimitFloor)
+					mu.Unlock()
+					_, err = collector.Collect(t.Context(), target, IntentBackground, cred)
+					requireNoError(t, err)
+					mu.Lock()
+					gotSummaryCalls = summaryCalls
+					gotModelCalls = modelCalls
+					mu.Unlock()
+					requireEqual(t, 2, gotSummaryCalls)
+					requireEqual(t, 2, gotModelCalls)
+				})
+			}
+		},
+	)
+
 	t.Run("Should republish pool changes that arrive during an active collection", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
