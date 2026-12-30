@@ -1,3 +1,4 @@
+import type { ThreadMessage } from "@assistant-ui/react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -35,6 +36,15 @@ import {
   sessionReplyTargetMessageId,
 } from "@/systems/session/lib/session-message-replies";
 
+import { AgentMessageList } from "../../agent-messages/agent-message-list";
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessagePeer,
+  type AgentMessageSection,
+} from "@/systems/session/lib/agent-message-types";
+import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
 import type { SessionMessageParty } from "../session-message-party";
@@ -1556,6 +1566,705 @@ describe("SessionReplyCard", () => {
       expect(screen.getByTestId("session-message-body")).toHaveTextContent(body);
     }
   );
+});
+
+describe("agent messages list", () => {
+  const peerBilling: AgentMessagePeer = {
+    sessionId: SENDER_ID,
+    workspaceId: WS,
+    agentName: "claude",
+    titleAtSend: "Refactor billing",
+  };
+  const peerReviewer: AgentMessagePeer = {
+    sessionId: target.sessionId,
+    workspaceId: WS,
+    agentName: "codex",
+    titleAtSend: "Billing reviewer",
+  };
+  const peerDocs: AgentMessagePeer = {
+    sessionId: "sess-91d0aa3c55e7b201",
+    workspaceId: WS,
+    agentName: "gemini",
+    titleAtSend: "Docs sweep",
+  };
+
+  function makeThreadMessage(
+    id: string,
+    role: "user" | "assistant" | "system",
+    content: unknown[],
+    custom?: Record<string, unknown>
+  ): ThreadMessage {
+    return {
+      id,
+      role,
+      content,
+      createdAt: new Date(AT),
+      metadata: { custom: custom ?? {} },
+    } as unknown as ThreadMessage;
+  }
+
+  function makeDrawerIndex(sections: readonly AgentMessageSection[]): AgentMessageIndex {
+    const itemByKey = new Map<string, AgentMessageItem>();
+    for (const section of sections) {
+      for (const item of section.items) {
+        itemByKey.set(item.key, item);
+      }
+    }
+    return {
+      marks: [],
+      sections,
+      markByAnchor: new Map(),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey,
+    };
+  }
+
+  function makeDrawerItem(
+    overrides: Partial<AgentMessageItem> & Pick<AgentMessageItem, "key" | "row">
+  ): AgentMessageItem {
+    return {
+      source: "received",
+      direction: "in",
+      verb: "tells",
+      peers: [peerBilling],
+      timestampMs: AT,
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: null,
+      ...overrides,
+    };
+  }
+
+  const idleOlder = { available: false, loading: false, error: null, onLoad: vi.fn() };
+  const renderContextValue = {
+    durableMessageIds: new Set<string>(),
+    expiredInteractions: new Map<string, never>(),
+    resolvedInteractions: new Map<string, never>(),
+    sessionId: "sess-lead",
+    workspaceId: WS,
+  };
+
+  beforeEach(() => {
+    alwaysOn.instances = [];
+    stubDetailReads({
+      [peerBilling.sessionId]: sessionDetail(peerBilling.sessionId, "Refactor billing", "claude"),
+      [peerReviewer.sessionId]: sessionDetail(peerReviewer.sessionId, "Billing reviewer", "codex"),
+      [peerDocs.sessionId]: sessionDetail(peerDocs.sessionId, "Docs sweep", "gemini"),
+    });
+  });
+
+  afterEach(() => {
+    alwaysOn.instances = [];
+  });
+
+  it("UT-022: places outgoing messages on the right, omits a repeated header within 4 minutes, and names both sessions on a shared answer", async () => {
+    const openSession = vi.fn();
+    const firstOut = makeThreadMessage("m-out-1", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-1",
+        toolName: "compozy__session_prompt",
+        args: { message: "Check retry.go first." },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-1",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          state: "done",
+        },
+      },
+    ]);
+    const secondOut = makeThreadMessage("m-out-2", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-2",
+        toolName: "compozy__session_prompt",
+        args: { message: "Keep the shared counter per job." },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-2",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          state: "done",
+        },
+      },
+    ]);
+    const sharedAnswer = makeThreadMessage("m-ans-both", "assistant", [
+      { type: "text", id: "txt-both", text: "Per job; both PRs can proceed." },
+    ]);
+
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "out-1",
+            source: "sent",
+            direction: "out",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT,
+            row: transcriptRowKey(firstOut.id, "session-message:call-1"),
+            send: "sent",
+          }),
+          makeDrawerItem({
+            key: "out-2",
+            source: "sent",
+            direction: "out",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT + 2 * 60_000,
+            row: transcriptRowKey(secondOut.id, "session-message:call-2"),
+            send: "sent",
+          }),
+          makeDrawerItem({
+            key: "ans-both",
+            source: "answer",
+            direction: "out",
+            verb: "answers",
+            peers: [peerBilling, peerDocs],
+            timestampMs: AT + 6 * 60_000,
+            row: transcriptRowKey(sharedAnswer.id, "txt-both"),
+          }),
+        ],
+      },
+    ]);
+
+    render(
+      <SubagentNavigationContext.Provider value={{ openSession }}>
+        <SessionRuntimeRenderContext.Provider value={renderContextValue}>
+          <AgentMessageList
+            index={index}
+            messages={[firstOut, secondOut, sharedAnswer]}
+            agentName="general"
+            target={{ itemKey: "out-1", ring: false }}
+            older={idleOlder}
+            onTarget={vi.fn()}
+            onView={vi.fn()}
+          />
+        </SessionRuntimeRenderContext.Provider>
+      </SubagentNavigationContext.Provider>,
+      { wrapper }
+    );
+
+    const bubbles = screen.getAllByTestId("agent-message-bubble");
+    expect(bubbles).toHaveLength(3);
+    expect(bubbles[0]).toHaveAttribute("data-direction", "out");
+    expect(bubbles[0]).toHaveClass("flex-row-reverse");
+    expect(within(bubbles[0]!).getByTestId("agent-message-header")).toBeInTheDocument();
+
+    // Second message within 4 minutes has no header.
+    expect(bubbles[1]).toHaveAttribute("data-direction", "out");
+    expect(within(bubbles[1]!).queryByTestId("agent-message-header")).toBeNull();
+
+    // One answer to two sessions names both with clickable links.
+    const sharedHeader = within(bubbles[2]!).getByTestId("agent-message-header");
+    expect(within(sharedHeader).getByRole("button", { name: "Refactor billing" })).toBeVisible();
+    expect(within(sharedHeader).getByRole("button", { name: "Docs sweep" })).toBeVisible();
+  });
+
+  it("UT-023: gives question boxes and context lines different roles and names, and rings the question on press", async () => {
+    const user = userEvent.setup();
+    const onTarget = vi.fn();
+
+    const questionMsg = makeThreadMessage("m-q1", "user", [
+      { type: "text", text: "Is retry_budget per request or per job?" },
+    ]);
+    const docsMsg = makeThreadMessage("m-docs1", "user", [
+      { type: "text", text: "Docs currently list 5 retries per job." },
+    ]);
+    const answerMsg = makeThreadMessage("m-a1", "assistant", [
+      { type: "text", id: "txt-a1", text: "Per job across all requests." },
+    ]);
+    const contextFollowMsg = makeThreadMessage("m-t1", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-docs",
+        toolName: "compozy__session_prompt",
+        args: { message: "Keep that table until PR 2 merges." },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-docs",
+          target_session_id: peerDocs.sessionId,
+          target_workspace_id: WS,
+          state: "done",
+        },
+      },
+    ]);
+
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "q-1",
+            source: "received",
+            direction: "in",
+            verb: "asks",
+            peers: [peerBilling],
+            timestampMs: AT,
+            row: transcriptRowKey(questionMsg.id, null),
+          }),
+          makeDrawerItem({
+            key: "c-1",
+            source: "received",
+            direction: "in",
+            verb: "tells",
+            peers: [peerDocs],
+            timestampMs: AT + 60_000,
+            row: transcriptRowKey(docsMsg.id, null),
+          }),
+          makeDrawerItem({
+            key: "a-1",
+            source: "answer",
+            direction: "out",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 2 * 60_000,
+            row: transcriptRowKey(answerMsg.id, "txt-a1"),
+            answers: ["q-1"],
+          }),
+          makeDrawerItem({
+            key: "t-1",
+            source: "sent",
+            direction: "out",
+            verb: "tells",
+            peers: [peerDocs],
+            timestampMs: AT + 3 * 60_000,
+            row: transcriptRowKey(contextFollowMsg.id, "session-message:call-docs"),
+            send: "sent",
+          }),
+        ],
+      },
+    ]);
+
+    const messages = [questionMsg, docsMsg, answerMsg, contextFollowMsg];
+    const { rerender } = render(
+      <AgentMessageList
+        index={index}
+        messages={messages}
+        agentName="general"
+        target={{ itemKey: "a-1", ring: false }}
+        older={idleOlder}
+        onTarget={onTarget}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    const questionBox = screen.getByTestId("agent-message-question");
+    const contextLine = screen.getByTestId("agent-message-context");
+
+    expect(questionBox.tagName).toBe("BLOCKQUOTE");
+    expect(contextLine).toHaveAttribute("role", "note");
+
+    const questionButton = within(questionBox).getByRole("button", {
+      name: "Answers Refactor billing: go to the question",
+    });
+    const contextButton = within(contextLine).getByRole("button", {
+      name: "Go to what Docs sweep said",
+    });
+    expect(questionButton.getAttribute("aria-label")).not.toBe(
+      contextButton.getAttribute("aria-label")
+    );
+
+    await user.click(questionButton);
+    expect(onTarget).toHaveBeenCalledWith({ itemKey: "q-1", ring: true });
+
+    rerender(
+      <AgentMessageList
+        index={index}
+        messages={messages}
+        agentName="general"
+        target={{ itemKey: "q-1", ring: true }}
+        older={idleOlder}
+        onTarget={onTarget}
+        onView={vi.fn()}
+      />
+    );
+
+    const questionBubble = screen
+      .getAllByTestId("agent-message-bubble")
+      .find(el => el.getAttribute("data-item-key") === "q-1");
+    expect(questionBubble).toHaveAttribute("data-ring", "true");
+  });
+
+  it("UT-026: follows a new item when at the end and stays still when 200 px above the end", () => {
+    const buildState = (count: number) => {
+      const messages = Array.from({ length: count }, (_, idx) =>
+        makeThreadMessage(`m-seq-${idx}`, "user", [{ type: "text", text: `Message ${idx}` }])
+      );
+      const items = messages.map((msg, idx) =>
+        makeDrawerItem({
+          key: `item-${idx}`,
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [peerBilling],
+          timestampMs: AT + idx * 5 * 60_000,
+          row: transcriptRowKey(msg.id, null),
+        })
+      );
+      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+    };
+
+    const initial = buildState(4);
+    const stableTarget: MessagesDrawerTarget = { itemKey: "item-3", ring: false };
+    const { rerender } = render(
+      <AgentMessageList
+        index={initial.index}
+        messages={initial.messages}
+        agentName="general"
+        target={stableTarget}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    const viewport = screen.getByTestId("agent-message-list");
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 500 });
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1200 });
+
+    // At the end (0 px from bottom): appending moves the list down.
+    viewport.scrollTop = 700;
+    fireEvent.scroll(viewport);
+
+    const afterFirstAppend = buildState(5);
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1320 });
+    rerender(
+      <AgentMessageList
+        index={afterFirstAppend.index}
+        messages={afterFirstAppend.messages}
+        agentName="general"
+        target={stableTarget}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />
+    );
+    expect(viewport.scrollTop).toBeGreaterThan(700);
+
+    // 200 px above the end: appending does not move the list.
+    viewport.scrollTop = 620;
+    fireEvent.scroll(viewport);
+
+    const afterSecondAppend = buildState(6);
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1440 });
+    rerender(
+      <AgentMessageList
+        index={afterSecondAppend.index}
+        messages={afterSecondAppend.messages}
+        agentName="general"
+        target={stableTarget}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />
+    );
+    expect(viewport.scrollTop).toBe(620);
+  });
+
+  it("UT-018: renders words and actions for waiting, held, sending, failed send, interim and cut replies", async () => {
+    const user = userEvent.setup();
+    const openSession = vi.fn();
+    alwaysOn.instances = [
+      agentInstanceFixture({
+        id: "ainst-paused",
+        agent_name: INSTANCE_AGENT,
+        label: "Triage Lead",
+        main_session_id: peerReviewer.sessionId,
+        state: "paused",
+      }),
+    ];
+
+    const waitingMsg = makeThreadMessage("m-wait", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-wait",
+        toolName: "compozy__session_prompt",
+        args: { message: "Hold until triage resumes." },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-wait",
+          target_session_id: peerReviewer.sessionId,
+          target_workspace_id: WS,
+          delivery: "held",
+          state: "done",
+        },
+      },
+    ]);
+    const sendingMsg = makeThreadMessage("m-sending", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-sending",
+        toolName: "compozy__session_prompt",
+        args: { message: "Sending now." },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-sending",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          state: "running",
+        },
+      },
+    ]);
+    const failedSendMsg = makeThreadMessage("m-failed-send", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-failed-send",
+        toolName: "compozy__session_prompt",
+        args: { message: "Should not go through." },
+        isError: true,
+        result: { error: { message: "Target session is closed." } },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-failed-send",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          state: "error",
+        },
+      },
+    ]);
+    const makeReply = (id: string, reason: string, summary: string, truncated = false) =>
+      makeThreadMessage(id, "system", [], {
+        synthetic: {
+          kind: "session_reply",
+          wake_event_id: `rw-${id}`,
+          child_session_id: peerBilling.sessionId,
+          child_workspace_id: WS,
+          child_agent_name: peerBilling.agentName,
+          child_title: peerBilling.titleAtSend,
+          reason,
+          summary,
+          reply_truncated: truncated,
+        },
+      });
+
+    const interimReply = makeReply("m-interim", "completed", "Working on it.");
+    const cutReply = makeReply("m-cut", "completed", "First half of the answer.", true);
+
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "wait-held",
+            source: "sent",
+            direction: "out",
+            verb: "asks",
+            peers: [peerReviewer],
+            timestampMs: AT,
+            row: transcriptRowKey(waitingMsg.id, "session-message:call-wait"),
+            wait: "open",
+            held: true,
+            send: "sent",
+          }),
+          makeDrawerItem({
+            key: "sending",
+            source: "sent",
+            direction: "out",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT + 5 * 60_000,
+            row: transcriptRowKey(sendingMsg.id, "session-message:call-sending"),
+            send: "sending",
+          }),
+          makeDrawerItem({
+            key: "failed-send",
+            source: "sent",
+            direction: "out",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT + 10 * 60_000,
+            row: transcriptRowKey(failedSendMsg.id, "session-message:call-failed-send"),
+            send: "failed",
+          }),
+          makeDrawerItem({
+            key: "interim",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 15 * 60_000,
+            row: transcriptRowKey(interimReply.id, null),
+            interim: true,
+          }),
+          makeDrawerItem({
+            key: "cut",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 20 * 60_000,
+            row: transcriptRowKey(cutReply.id, null),
+          }),
+        ],
+      },
+    ]);
+
+    render(
+      <SubagentNavigationContext.Provider value={{ openSession }}>
+        <SessionRuntimeRenderContext.Provider value={renderContextValue}>
+          <AgentMessageList
+            index={index}
+            messages={[waitingMsg, sendingMsg, failedSendMsg, interimReply, cutReply]}
+            agentName="general"
+            target={{ itemKey: "wait-held", ring: false }}
+            older={idleOlder}
+            onTarget={vi.fn()}
+            onView={vi.fn()}
+          />
+        </SessionRuntimeRenderContext.Provider>
+      </SubagentNavigationContext.Provider>,
+      { wrapper }
+    );
+
+    await waitFor(() => expect(screen.getByText("Held until it resumes")).toBeVisible());
+    expect(screen.getByTestId("agent-message-waiting")).toHaveTextContent(
+      "Triage Lead has not answered yet"
+    );
+    expect(screen.getByText("Sending…")).toBeVisible();
+    expect(screen.getByText("Could not send")).toBeVisible();
+    expect(screen.getByText("Target session is closed.")).toBeVisible();
+    expect(screen.getByText("Interim reply")).toBeVisible();
+
+    expect(screen.getByText("Reply truncated")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Read the full turn" }));
+    expect(openSession).toHaveBeenCalledWith(
+      { sessionId: peerBilling.sessionId, agentName: "claude", workspaceId: WS },
+      { newWindow: false }
+    );
+  });
+
+  it("UT-018: renders words and fixed sentences for failed, canceled, dropped, expired and unknown reply outcomes", () => {
+    const makeReply = (id: string, reason: string, summary: string) =>
+      makeThreadMessage(id, "system", [], {
+        synthetic: {
+          kind: "session_reply",
+          wake_event_id: `rw-${id}`,
+          child_session_id: peerBilling.sessionId,
+          child_workspace_id: WS,
+          child_agent_name: peerBilling.agentName,
+          child_title: peerBilling.titleAtSend,
+          reason,
+          summary,
+        },
+      });
+
+    const failedReply = makeReply(
+      "m-r-fail",
+      "failed",
+      "Provider error: rate limit exceeded (429)."
+    );
+    const canceledReply = makeReply("m-r-cancel", "canceled", "Stopped early.");
+    const droppedReply = makeReply("m-r-drop", "dropped", "");
+    const expiredReply = makeReply("m-r-exp", "expired", "");
+    const unknownReply = makeReply("m-r-unk", "unknown", "");
+
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "r-fail",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT,
+            row: transcriptRowKey(failedReply.id, null),
+            wait: "failed",
+          }),
+          makeDrawerItem({
+            key: "r-cancel",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 5 * 60_000,
+            row: transcriptRowKey(canceledReply.id, null),
+            wait: "canceled",
+          }),
+          makeDrawerItem({
+            key: "r-drop",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 10 * 60_000,
+            row: transcriptRowKey(droppedReply.id, null),
+            wait: "dropped",
+          }),
+          makeDrawerItem({
+            key: "r-exp",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 15 * 60_000,
+            row: transcriptRowKey(expiredReply.id, null),
+            wait: "expired",
+          }),
+          makeDrawerItem({
+            key: "r-unk",
+            source: "reply",
+            direction: "in",
+            verb: "answers",
+            peers: [peerBilling],
+            timestampMs: AT + 20 * 60_000,
+            row: transcriptRowKey(unknownReply.id, null),
+            wait: "unknown",
+          }),
+        ],
+      },
+    ]);
+
+    render(
+      <AgentMessageList
+        index={index}
+        messages={[failedReply, canceledReply, droppedReply, expiredReply, unknownReply]}
+        agentName="general"
+        target={{ itemKey: "r-fail", ring: false }}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    expect(screen.getByText("Failed")).toBeVisible();
+    expect(screen.getByText("Provider error: rate limit exceeded (429).")).toBeVisible();
+    expect(screen.getByText("Canceled")).toBeVisible();
+    expect(screen.getByText("Dropped")).toBeVisible();
+    expect(screen.getByText("The message was removed from the queue before it ran.")).toBeVisible();
+    expect(screen.getByText("No reply")).toBeVisible();
+    expect(
+      screen.getByText(
+        "No reply arrived in time. The message may still be pending; check the target session."
+      )
+    ).toBeVisible();
+    expect(screen.getByText("Unknown")).toBeVisible();
+    expect(
+      screen.getByText("The message may not have been delivered; check the target session.")
+    ).toBeVisible();
+  });
 });
 
 describe("SessionSentCard", () => {

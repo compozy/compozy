@@ -67,5 +67,7 @@
     "transcript_messages_agent_not_answered_yet": "{name} ainda não respondeu",
     "transcript_messages_agent_go_to_question": "Responde a {name}: ir para a pergunta",
     "transcript_messages_agent_go_to_context": "Ir para o que {name} disse",
-    "transcript_messages_agent_see_the_talk": "Ver a conversa"
+    "transcript_messages_agent_see_the_talk": "Ver a conversa",
+    "transcript_messages_agent_could_not_send": "Não foi possível enviar",
+    "transcript_messages_agent_could_not_load_older": "Não foi possível carregar mensagens anteriores"
 }

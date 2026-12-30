@@ -67,5 +67,7 @@
     "transcript_messages_agent_not_answered_yet": "{name} has not answered yet",
     "transcript_messages_agent_go_to_question": "Answers {name}: go to the question",
     "transcript_messages_agent_go_to_context": "Go to what {name} said",
-    "transcript_messages_agent_see_the_talk": "See the talk"
+    "transcript_messages_agent_see_the_talk": "See the talk",
+    "transcript_messages_agent_could_not_send": "Could not send",
+    "transcript_messages_agent_could_not_load_older": "Couldn't load older messages"
 }
