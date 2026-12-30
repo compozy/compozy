@@ -59,7 +59,10 @@ export const NotConnected: Story = { parameters: daemon(disconnectedProxyStatus)
 /** An open pool, a waiting pool with a custom command, and a provider that keeps its command. */
 export const Connected: Story = { parameters: daemon(() => connectedProxyStatus()) };
 
-/** Codex got accounts after the connection, and Claude has none, so both use their sign-in. */
+/**
+ * Codex got accounts after the connection, Claude has none, and the proxy has no Antigravity model,
+ * so each one uses its sign-in.
+ */
 export const DirectProviders: Story = {
   parameters: daemon(() =>
     connectedProxyStatus({
@@ -70,7 +73,9 @@ export const DirectProviders: Story = {
           pool: { state: "no_account", accounts_total: 0, accounts_available: 0, reopens_at: null },
         }),
         proxyProvider("codex", { route: "direct", active_route: "direct" }),
+        proxyProvider("agy", { active_route: "direct" }),
       ],
+      warnings: ["agy_no_models"],
     })
   ),
 };
