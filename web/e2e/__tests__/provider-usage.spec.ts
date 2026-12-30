@@ -5,14 +5,15 @@
 // sign-in, refreshes it, opens the Usage window, allows credential access, tries a failed reading
 // again, turns one provider off, and turns Usage off.
 // Boundary IN: a real daemon and browser. Codex usage comes from the fake `codex` app-server on
-// PATH (internal/providerusage/testdata/codex: Session 23% used, Weekly 72% used, 120 credits).
+// PATH (internal/providerusage/testdata/codex: Session 23% used, Weekly 72% used, 120 credits),
+// with reset times that are still to come.
 // The proxy is a local HTTP server with invented accounts (fixtures/provider-proxy-server.ts).
 // Antigravity needs only a fake `agy` on PATH and a system keyring that refuses the connection.
 // Nothing in the browser is mocked.
 // Boundary OUT: CLI parity, owned by internal/cli/client_provider_models_test.go and
 // internal/api/testutil/model_catalog_parity_test.go.
 import { execFile } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -35,6 +36,22 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const FAKE_CODEX = path.join(REPO_ROOT, "internal/providerusage/testdata/codex");
 
+const HOUR = 3_600_000;
+
+/** The fake `codex` with its two fixed reset times moved to 3 hours and 3 days from now. */
+function codexWithLiveResets(now: number): string {
+  let source = readFileSync(FAKE_CODEX, "utf8");
+  for (const [minutes, offset] of [
+    [300, 3 * HOUR],
+    [10_080, 72 * HOUR],
+  ] as const) {
+    const fixed = new RegExp(`('windowDurationMins': ${minutes}, 'resetsAt': )\\d+`);
+    if (!fixed.test(source)) throw new Error(`the fake codex has no ${minutes}-minute window`);
+    source = source.replace(fixed, `$1${Math.floor((now + offset) / 1000)}`);
+  }
+  return source;
+}
+
 /** A PATH entry holding the fake `codex`, and a file-store Codex home it reads. */
 function codexFixture(): { binDir: string; codexHome: string } {
   const root = mkdtempSync(path.join(os.tmpdir(), "compozy-e2e-provider-usage-"));
@@ -42,8 +59,7 @@ function codexFixture(): { binDir: string; codexHome: string } {
   const codexHome = path.join(root, "codex-home");
   mkdirSync(binDir, { recursive: true });
   mkdirSync(codexHome, { recursive: true });
-  copyFileSync(FAKE_CODEX, path.join(binDir, "codex"));
-  chmodSync(path.join(binDir, "codex"), 0o755);
+  writeFileSync(path.join(binDir, "codex"), codexWithLiveResets(Date.now()), { mode: 0o755 });
   writeFileSync(
     path.join(codexHome, "auth.json"),
     JSON.stringify({ tokens: { access_token: "e2e-codex-fixture", account_id: "acct_e2e" } })
@@ -105,18 +121,50 @@ async function setTheme(page: Page, theme: "dark" | "light") {
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 }
 
+/** Hides or shows the account names as another tab does, so what is open stays open. */
+async function setNamesHidden(page: Page, namesHidden: boolean) {
+  await page.evaluate(async hidden => {
+    const response = await fetch("/api/provider-usage?profile=default");
+    const { profile_id: profile } = (await response.json()) as { profile_id: string };
+    const key = "compozy:provider-usage:preferences:v1";
+    const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") ?? { version: 0 };
+    const byProfile = saved.context?.byProfile ?? {};
+    const newValue = JSON.stringify({
+      ...saved,
+      context: {
+        byProfile: { ...byProfile, [profile]: { ...byProfile[profile], namesHidden: hidden } },
+      },
+    });
+    window.localStorage.setItem(key, newValue);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key, newValue, storageArea: window.localStorage })
+    );
+  }, namesHidden);
+}
+
+function notices(page: Page) {
+  return page.locator("[data-sonner-toast]");
+}
+
+/** The addresses of the fixtures. No screenshot shows one. */
+const FIXTURE_ADDRESS = /@(?:example\.test|studio\.example)/;
+
 /**
- * Screenshots of a surface in both themes, narrow and wide. CI uploads every
- * `provider-usage-*.png` of this suite. The account and its numbers are fixtures.
+ * Screenshots of a surface in both themes, narrow and wide, without account addresses or passing
+ * notices. CI uploads every `provider-usage-*.png` of this suite. The numbers are fixtures.
  */
 async function captureSurface(page: Page, surface: Locator, name: string) {
   const initial = page.viewportSize() ?? { width: 1280, height: 720 };
+  await setNamesHidden(page, true);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ["light", "dark"] as const) {
       await setTheme(page, theme);
       await expect(surface).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator("body")).not.toContainText(FIXTURE_ADDRESS);
+      // A notice leaves after 10 seconds.
+      await expect(notices(page)).toHaveCount(0, { timeout: 15_000 });
       await page.screenshot({
         animations: "disabled",
         path: test.info().outputPath(`provider-usage-${name}-${width}-${theme}.png`),
@@ -124,6 +172,7 @@ async function captureSurface(page: Page, surface: Locator, name: string) {
     }
   }
   await page.setViewportSize(initial);
+  await setNamesHidden(page, false);
 }
 
 async function openShell(page: Page, runtime: BrowserRuntime) {
@@ -146,8 +195,6 @@ async function runCLI(runtime: BrowserRuntime, args: string[]) {
     },
   });
 }
-
-const HOUR = 3_600_000;
 
 /** Two of these three accounts that can work do so now; the last one lost its sign-in. */
 function proxyAccounts(now: number): ProviderProxyTestAccount[] {
@@ -370,12 +417,19 @@ test("reads the menu bar, opens and refreshes a sign-in, and opens the Usage win
     await refresh.click();
     await expect(refresh).toBeEnabled();
     await expect(detail.getByRole("progressbar", { name: "Weekly" })).toBeVisible();
+    // The other providers have no sign-in here, and an explicit refresh says so.
+    const notice = notices(appPage).filter({ hasText: /still needs? attention/ });
+    await expect(notice).toBeVisible({ timeout: 30_000 });
 
     // Leave the Refresh button, so Esc closes the popover and not its tooltip.
     await trigger.hover();
     await appPage.keyboard.press("Escape");
     await expect(popover).toBeHidden();
     await expect(control).toBeFocused();
+
+    // Only now: a press outside the popover closes it.
+    await notice.getByRole("button", { name: "Close toast" }).click();
+    await expect(notices(appPage)).toHaveCount(0);
   });
 
   await test.step("opens the Usage window with Codex closed until it is opened", async () => {
