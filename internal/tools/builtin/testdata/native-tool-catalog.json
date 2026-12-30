@@ -4284,7 +4284,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "a9748aa3f884b0d55188d492c3ed8b6a11d6201f2cbf3b9fb77a0cfde2ba74fb",
+    "input_schema_digest": "c03797f42ee633184df0385abd5ac8f243374a8aa66047a985769c0560e1271a",
     "output_schema_digest": "d4b8c1f13fc3c7431b8e4c226dad2ad999fead0616830b8f4c66fe7f1ae51540",
     "result_contract": "single",
     "single_result_reason": "minimal"

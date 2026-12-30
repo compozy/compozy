@@ -610,6 +610,24 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertSessionInputSchemas(t, descriptors)
 	})
 
+	t.Run("AM-22 Should tell agents when to omit in_reply_to", func(t *testing.T) {
+		t.Parallel()
+		d := descriptors[toolspkg.ToolIDSessionPrompt]
+		input := decodeRawNativeObjectSchema(t, "prompt input", d.InputSchema)
+		var reply struct {
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal(input.Properties["in_reply_to"], &reply); err != nil {
+			t.Fatal(err)
+		}
+		const instruction = "If the header has no message ID, omit in_reply_to."
+		for _, description := range []string{d.Description, reply.Description} {
+			if !strings.Contains(description, instruction) {
+				t.Errorf("missing %q in %q", instruction, description)
+			}
+		}
+	})
+
 	t.Run("Should validate the serialized origins in input and event results", func(t *testing.T) {
 		t.Parallel()
 		assertPromptOriginOutputSchemas(t, descriptors)
