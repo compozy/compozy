@@ -284,7 +284,8 @@ export function ReleaseDetail({
                 src={capture.src}
                 alt={capture.alt}
                 fill
-                priority
+                preload
+                fetchPriority="high"
                 sizes="(min-width: 1280px) 896px, (min-width: 1024px) calc(100vw - 320px), 100vw"
                 draggable={false}
                 className="block size-full object-cover object-top"

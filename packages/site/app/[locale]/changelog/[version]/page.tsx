@@ -1,16 +1,18 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale } from "@/lib/site-route";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { ReleaseDetail, type ReleaseRecord } from "@/components/changelog/release-detail";
+import { ChangelogReleaseJsonLd } from "@/components/seo/structured-data";
+import { releaseCapture } from "@/lib/changelog/captures";
 import {
   loadChangelogReleaseByTag,
   loadChangelogReleases,
   loadReleasePullRequests,
 } from "@/lib/changelog/github-client";
-import { compareReleaseTags } from "@/lib/changelog/release-markdown";
-import { listHref, toReleaseView } from "@/lib/changelog/timeline";
+import { compareReleaseTags, releaseSummary } from "@/lib/changelog/release-markdown";
+import { listHref, title as releaseTitle, toReleaseView } from "@/lib/changelog/timeline";
 import {
   COMPOZY_REPOSITORY,
   type ChangelogRelease,
@@ -18,8 +20,13 @@ import {
   type ChangelogReleasesResult,
 } from "@/lib/changelog/types";
 import { createPageMetadata } from "@/lib/site-config";
+import { sitePath } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
 
 export const revalidate = 300;
+
+/** Leave room for the root ` | CompozyOS` title suffix (+12 chars) within 60 chars. */
+const MAX_RELEASE_TITLE_LENGTH = 48;
 
 /** Without this function, Next.js renders the page for each request and stores no copy. */
 export function generateStaticParams(): Array<{ version: string }> {
@@ -57,6 +64,19 @@ function throwUnavailable(error: { message: string }): never {
   throw new Error(`GitHub changelog is unavailable: ${error.message}`);
 }
 
+function releaseMetaTitle(version: string, headline: string | null, locale: Locale): string {
+  const trimmed = headline?.trim();
+  if (!trimmed) return m.site_meta_release({ version }, { locale });
+  const combined = `${version}: ${trimmed}`;
+  if (combined.length <= MAX_RELEASE_TITLE_LENGTH) return combined;
+  const budget = MAX_RELEASE_TITLE_LENGTH - version.length - 3;
+  if (budget < 12) return m.site_meta_release({ version }, { locale });
+  const candidate = trimmed.slice(0, budget + 1);
+  const boundary = candidate.lastIndexOf(" ");
+  const clipped = (boundary > 8 ? candidate.slice(0, boundary) : trimmed.slice(0, budget)).trim();
+  return `${version}: ${clipped}…`;
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const [{ version, locale: segment }, result] = await Promise.all([
     params,
@@ -64,25 +84,45 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   ]);
   const lookup = await resolveRelease(result, version);
   if (lookup.status === "unavailable") throwUnavailable(lookup.error);
-  const release = lookup.status === "found" ? lookup.release : undefined;
   const locale = siteLocale(segment);
-  return createPageMetadata({
+  if (lookup.status === "missing") {
+    return {
+      title: m.site_meta_release_missing({}, { locale }),
+      description: m.site_meta_release_summary({}, { locale }),
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const release = lookup.release;
+  const view = toReleaseView(release);
+  const metadata = createPageMetadata({
     locale,
-    title: release
-      ? m.site_meta_release({ version: release.version }, { locale })
-      : m.site_meta_release_missing({}, { locale }),
-    description: release?.summary ?? m.site_meta_release_summary({}, { locale }),
-    path: `/changelog/${encodeURIComponent(version)}`,
+    title: releaseMetaTitle(release.version, view.headline, locale),
+    description: releaseSummary(release.body, release.name, release.version, locale),
+    path: `/changelog/${encodeURIComponent(release.version)}`,
+    type: "article",
   });
+  return {
+    ...metadata,
+    alternates: {
+      ...metadata.alternates,
+      types: { "application/rss+xml": sitePath("/changelog/feed.xml", locale) },
+    },
+  };
 }
 
 export default async function ChangelogReleasePage({ params }: PageProps) {
-  const [{ version, locale }, result] = await Promise.all([params, loadChangelogReleases()]);
+  const [{ version, locale: segment }, result] = await Promise.all([
+    params,
+    loadChangelogReleases(),
+  ]);
   const lookup = await resolveRelease(result, version);
   if (lookup.status === "unavailable") throwUnavailable(lookup.error);
   if (lookup.status === "missing") notFound();
+  const locale = siteLocale(segment);
   const release = lookup.release;
   const view = toReleaseView(release);
+  const capture = releaseCapture(release.version, locale);
   const predecessor = findPredecessor(lookup.releases, release.version);
   const evidence = await loadReleasePullRequests(release.pullRequestNumbers);
   const named = new Set(
@@ -114,12 +154,30 @@ export default async function ChangelogReleasePage({ params }: PageProps) {
   );
 
   return (
-    <ReleaseDetail
-      locale={siteLocale(locale)}
-      release={view}
-      line={line}
-      record={record}
-      back={back}
-    />
+    <>
+      <ChangelogReleaseJsonLd
+        locale={locale}
+        version={release.version}
+        title={releaseTitle(view, locale)}
+        description={releaseSummary(release.body, release.name, release.version, locale)}
+        datePublished={release.publishedAt}
+        releaseUrl={release.url}
+        image={
+          capture
+            ? {
+                url: capture.src,
+                width: capture.width,
+                height: capture.height,
+                alt: capture.alt,
+              }
+            : undefined
+        }
+        contributors={record.contributors.map(person => ({
+          name: person.login,
+          url: person.url,
+        }))}
+      />
+      <ReleaseDetail locale={locale} release={view} line={line} record={record} back={back} />
+    </>
   );
 }

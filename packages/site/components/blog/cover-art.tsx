@@ -24,7 +24,8 @@ export function CoverArt({
         alt={alt}
         fill
         sizes={sizes}
-        priority={priority}
+        preload={priority}
+        fetchPriority={priority ? "high" : undefined}
         draggable={false}
         placeholder={cover.blurDataURL ? "blur" : "empty"}
         blurDataURL={cover.blurDataURL}
