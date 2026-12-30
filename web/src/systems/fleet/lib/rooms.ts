@@ -120,6 +120,7 @@ export function leadsTeam(snapshot: FleetSnapshot, room: MapRoom | null, id: str
   const session = sessionById(snapshot, id);
   if (!session || childrenOf(snapshot, id).length === 0) return false;
   if (room?.kind !== "team") return isRoot(snapshot, session);
+  if (id === room.sessionId) return false;
   if (session.parentId === room.sessionId) return true;
   // On another computer the room draws the first leader open, and the teams below it closed.
   const parent = sessionById(snapshot, session.parentId ?? "");

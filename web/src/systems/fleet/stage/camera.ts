@@ -77,7 +77,7 @@ export class Camera {
     this.layer = layer;
     this.write();
     return () => {
-      this.stop();
+      this.land();
       window.clearTimeout(this.settleTimer);
       this.stage = null;
       this.layer = null;
@@ -255,6 +255,13 @@ export class Camera {
       this.stop();
       this.set(target);
     }, LAND_MS);
+  }
+
+  /** Ends a flight where it goes. A map that goes away then keeps the view that it promised. */
+  land(): void {
+    const { target } = this;
+    this.stop();
+    if (target) this.set(target);
   }
 
   stop(): void {

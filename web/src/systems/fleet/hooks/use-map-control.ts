@@ -38,11 +38,14 @@ export function useMapControl({
     style,
     size
   );
+  const placeOf = (computerId: string | null) =>
+    scene.places.findIndex(({ plan }) => plan.computerId === computerId);
   const visits = useMapVisits({
     camera,
     scene,
     snapshot,
     phone,
+    startPage: Math.max(0, placeOf(focusedComputerId)),
     selectedId: selectedSessionId,
     onSelect: onOpenSession,
   });
@@ -57,8 +60,6 @@ export function useMapControl({
     selectedId: selectedSessionId,
   });
 
-  const placeOf = (computerId: string | null) =>
-    scene.places.findIndex(({ plan }) => plan.computerId === computerId);
   // Another style is another world. The camera shows the same computer in it.
   const showFocused = useEffectEvent(() => {
     if (!camera.enterPlace(focusedComputerId, worldKey)) return;

@@ -34,6 +34,7 @@ describe("map control", () => {
   it("Should keep the view of the owner when the map opens again on the same computer", () => {
     const camera = new Camera();
     const map = openMap(camera, STUDIO.id);
+    const { page } = map.result.current.visits;
     camera.pan(-60, -40);
     const { pose } = camera;
     // A room takes the map away and gives it back.
@@ -41,9 +42,18 @@ describe("map control", () => {
 
     const again = openMap(camera, STUDIO.id);
     expect(camera.aim()).toEqual(pose);
+    expect(again.result.current.visits.page).toBe(page);
     again.unmount();
 
     openMap(camera, MACBOOK.id);
     expect(camera.aim()).not.toEqual(pose);
+  });
+
+  it("Should show a computer in full when the map goes away during the flight", () => {
+    const camera = new Camera();
+    const map = openMap(camera, STUDIO.id);
+    const goal = camera.aim();
+    map.unmount();
+    expect(camera.pose).toEqual(goal);
   });
 });

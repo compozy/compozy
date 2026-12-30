@@ -23,6 +23,8 @@ export interface MapVisitsInput {
   scene: Scene;
   snapshot: FleetSnapshot;
   phone: boolean;
+  /** The computer that a phone shows first. */
+  startPage?: number;
   selectedId: string | null;
   onSelect: (sessionId: string | null) => void;
 }
@@ -45,10 +47,11 @@ export function useMapVisits({
   scene,
   snapshot,
   phone,
+  startPage = 0,
   selectedId,
   onSelect,
 }: MapVisitsInput): MapVisits {
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(startPage);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [visited, setVisited] = useState<Visit | null>(null);
   const asks = needsYou(snapshot);

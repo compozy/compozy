@@ -27,7 +27,7 @@ import type { Point } from "../layout/curve";
 import { checkWords } from "./always-on";
 import type { Rect } from "./camera";
 import { groupCount, groupName, teamLeaderOf } from "./describe";
-import { teamOf } from "../lib/rooms";
+import { crewsOn, teamOf } from "../lib/rooms";
 import { mergeRoutes } from "./link-routes";
 import { routeLinks } from "./route-links";
 import type { Scene, SceneSeat } from "./scene";
@@ -74,6 +74,7 @@ export function buildScene(
     const online = computerById(snapshot, plan.computerId)?.link === "online";
     const rest = restMark(plan, snapshot, style.metrics);
     const joined = new Set(rest?.seatIds);
+    const crews = crewsOn(snapshot, plan.computerId);
     const seats = plan.seats.flatMap(seat => {
       const session = sessionById(snapshot, seat.sessionIds[0] ?? "");
       if (!session) return [];
@@ -90,7 +91,7 @@ export function buildScene(
       const isCrew = isTeam && seat.parentSeatId === null;
       const leader = isCrew ? teamLeaderOf(snapshot, seat, session) : null;
       const members = isCrew
-        ? seat.sessionIds.flatMap(id => sessionById(snapshot, id) ?? [])
+        ? (crews.get(session.parentId ?? "") ?? [])
         : seat.team
           ? teamOf(snapshot, session.id)
           : null;

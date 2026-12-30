@@ -616,6 +616,7 @@ describe("fleet snapshot", () => {
         row("two", { started_by: { kind: "session", session_id: "one" } }),
         onStudio("far-one", far),
         onStudio("far-two", far),
+        onStudio("far-broken", { ...far, badge: "failed" }),
       ]);
       const world = planWorld(snapshot, plainStyle.metrics, 1.6);
       const { seatOf } = buildScene(world, snapshot, plainStyle, "en");
@@ -623,6 +624,10 @@ describe("fleet snapshot", () => {
       const team = /^Show the team of Ship refunds: 2 sessions on /;
       expect(labelOf("two")).toMatch(team);
       expect(labelOf(`${STUDIO_ID}/far-two`)).toMatch(team);
+      // The one that failed stands beside the others, and it is still in their team.
+      const crowd = seatOf.get(`${STUDIO_ID}/far-two`);
+      expect(crowd?.seat.sessionIds).toHaveLength(2);
+      expect(crowd?.counts).toMatchObject({ working: 2, failed: 1 });
     });
 
     it("Should count the team at its leader when every child has its own seat", () => {
