@@ -139,15 +139,32 @@ func (m *Manager) ResumeQueuedAct(ctx context.Context, sessionID, runID string) 
 	if err != nil {
 		return err
 	}
-	if info.State == StateStopped {
+	if info.ReplacedBySessionID != "" {
+		return &store.SessionReplacedError{SuccessorID: info.ReplacedBySessionID}
+	}
+	switch info.State {
+	case StateStopped:
 		if info.StopReason != store.StopShutdown {
 			return ErrSessionNotActive
 		}
+		if filter := m.actRestartFilter.Load(); filter != nil {
+			ctx = filter.WithContext(ctx)
+		}
+		if RestartResumeBlocked(ctx, sessionID) || m.restartAncestorBlocked(ctx, info.Lineage) {
+			return ErrActDeferred
+		}
 		_, err = m.Resume(ctx, sessionID)
 		return err
+	case StateActive:
+		if _, held := m.restartInputsHeld.Load(sessionID); held {
+			return ErrActDeferred
+		}
+		m.startNextQueuedInputPromptWithContext(ctx, sessionID)
+		return nil
+	default:
+		// Selection cannot dispatch while a session starts or stops.
+		return ErrActDeferred
 	}
-	m.startNextQueuedInputPromptWithContext(ctx, sessionID)
-	return nil
 }
 
 func (m *Manager) CheckingActDelivery(sessionID string) bool {

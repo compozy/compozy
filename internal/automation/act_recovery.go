@@ -82,11 +82,7 @@ func (m *Manager) recoverActReceipt(ctx context.Context, run Run) (bool, error) 
 		if runtime, ok := m.dispatcher.act.(interface {
 			ResumeQueuedAct(context.Context, string, string) error
 		}); ok {
-			err := runtime.ResumeQueuedAct(ctx, run.SessionID, run.ID)
-			if errors.Is(err, session.ErrSessionNotActive) {
-				return false, m.finishAct(ctx, run, RunCancelled, err.Error(), nil)
-			}
-			return false, err
+			return false, runtime.ResumeQueuedAct(ctx, run.SessionID, run.ID)
 		}
 		return false, nil
 	case "done":
@@ -109,7 +105,13 @@ func (m *Manager) recoverAct(ctx context.Context, run Run) error {
 	}
 	if run.SessionID != "" {
 		due, err := m.recoverActReceipt(ctx, run)
-		if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		_, replaced := errors.AsType[*store.SessionReplacedError](err)
+		switch {
+		case replaced, errors.Is(err, session.ErrSessionArchived), errors.Is(err, store.ErrSessionArchived),
+			errors.Is(err, session.ErrSessionNotActive):
+			return m.finishAct(ctx, run, RunCancelled, err.Error(), nil)
+		case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound),
+			errors.Is(err, store.ErrSessionNotAttachable):
 			return m.finishAct(ctx, run, RunFailed, err.Error(), nil)
 		}
 		if !due {

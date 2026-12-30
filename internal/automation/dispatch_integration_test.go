@@ -285,6 +285,7 @@ type actTestRuntime struct {
 	stops      int
 	admission  error
 	selection  error
+	resumeErr  error
 }
 
 var _ ActRuntime = (*actTestRuntime)(nil)
@@ -317,7 +318,11 @@ func (r *actTestRuntime) TurnResult(context.Context, string, string) (session.Tu
 func (r *actTestRuntime) EndAct(context.Context, Run) error { r.stops++; return nil }
 
 func (r *actTestRuntime) ResumeInterruptedAct(context.Context, string, string) error {
-	return session.ErrActDeferred
+	return r.resumeErr
+}
+
+func (r *actTestRuntime) ResumeQueuedAct(context.Context, string, string) error {
+	return r.resumeErr
 }
 
 func TestDispatcherIntegrationActRecovery(t *testing.T) {
@@ -355,11 +360,17 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name   string
-		cancel bool
+		name     string
+		cancel   bool
+		terminal error
+		want     RunStatus
 	}{
-		{"Should retry a failed resume and release a superseded occurrence", false},
-		{"Should let the operator cancel a superseded occurrence", true},
+		{name: "Should retry a failed resume and release a superseded occurrence", want: RunCancelled},
+		{name: "Should let the operator cancel a superseded occurrence", cancel: true, want: RunCancelled},
+		{name: "Should cancel a queued occurrence after archive", terminal: session.ErrSessionArchived, want: RunCancelled},
+		{name: "Should cancel a queued occurrence after replacement", terminal: &store.SessionReplacedError{SuccessorID: "other"}, want: RunCancelled},
+		{name: "Should fail a queued occurrence with a dead runtime", terminal: store.ErrSessionNotAttachable, want: RunFailed},
+		{name: "Should fail a queued occurrence after session removal", terminal: session.ErrSessionNotFound, want: RunFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -381,7 +392,10 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			runtime.state = "interrupted"
+			runtime.resumeErr = session.ErrActDeferred
+			if tc.terminal == nil {
+				runtime.state = "interrupted"
+			}
 			if err := manager.reconcileRuns(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -391,8 +405,13 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 			if _, err := manager.CancelRun(ctx, run.ID); !errors.Is(err, ErrRunActive) {
 				t.Fatalf("pending checkpoint: %v", err)
 			}
-			runtime.state = "skipped"
 			reason := "restart_skipped"
+			if tc.terminal != nil {
+				runtime.resumeErr = tc.terminal
+				reason = tc.terminal.Error()
+			} else {
+				runtime.state = "skipped"
+			}
 			if tc.cancel {
 				reason = "operator_canceled"
 				if _, err := manager.CancelRun(ctx, run.ID); err != nil {
@@ -403,7 +422,7 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			old, err := manager.GetRun(ctx, run.ID)
-			if err != nil || old.Status != RunCancelled || old.Error != reason || runtime.deliveries != 1 {
+			if err != nil || old.Status != tc.want || old.Error != reason || runtime.deliveries != 1 {
 				t.Fatalf("old run=%+v deliveries=%d err=%v", old, runtime.deliveries, err)
 			}
 			next, err := dispatcher.Dispatch(ctx, req)

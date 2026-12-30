@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -45,7 +46,8 @@ func (m *Manager) admitAutomationAct(ctx context.Context, req *promptRequest) er
 		return errors.New("session: Act receipt store is unavailable")
 	}
 	owner, err := repo.AutomationActInput(ctx, meta.WakeEventID)
-	if err != nil {
+	// The run can settle while an archived destination still has a queued input.
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return errors.Join(ErrActDeferred, err)
 	}
 	if owner.ID != req.queueEntryID || owner.TurnID != req.turnID || owner.SessionID != req.target ||
