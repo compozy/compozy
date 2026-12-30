@@ -131,8 +131,8 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 				t.Fatalf("encode record: %v", err)
 			}
 			err = validateAppStateJSON(raw)
-			var validation *jsonschema.ValidationError
-			if !errors.As(err, &validation) || !hasPackageTypeEnumError(validation) {
+			validation, ok := errors.AsType[*jsonschema.ValidationError](err)
+			if !ok || !hasPackageTypeEnumError(validation) {
 				t.Fatalf("validateAppStateJSON(package_type snap) error = %v, want package_type enum rejection", err)
 			}
 		})
