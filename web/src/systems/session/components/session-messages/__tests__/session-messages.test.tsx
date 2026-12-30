@@ -105,6 +105,7 @@ import { agentMessageWriterInk } from "../../agent-messages/agent-message-ink";
 import { AgentMessageList } from "../../agent-messages/agent-message-list";
 import { AgentMessageMark, AgentMessageMarkView } from "../../agent-messages/agent-message-mark";
 import { buildAgentMessageDrawerRows } from "../../agent-messages/agent-message-rows";
+import { findRangeScrollTop } from "../../agent-messages/hooks/agent-message-list-dom";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
 import type { SessionMessageParty } from "../session-message-party";
@@ -7690,6 +7691,216 @@ describe("agent messages list", () => {
         />
       );
       expect(queuedFrames.size).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("#114: waits past unready sheet frames and settled row measurements before ending find alignment", () => {
+    const longBody =
+      "Review the initial records.\n" +
+      "Each row has one field.\n".repeat(35) +
+      "Please verify the quasarbudget threshold before release.";
+    const messages: ThreadMessage[] = [
+      makeThreadMessage("m-long-0", "user", [{ type: "text", text: "Earlier note" }]),
+      makeThreadMessage("m-long-target", "user", [{ type: "text", text: longBody }]),
+    ];
+    const items: AgentMessageItem[] = [
+      makeDrawerItem({
+        key: "narrow-0",
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerBilling],
+        row: transcriptRowKey("m-long-0", null),
+        timestampMs: AT,
+      }),
+      makeDrawerItem({
+        key: "narrow-target",
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerBilling],
+        row: transcriptRowKey("m-long-target", null),
+        timestampMs: AT + 60_000,
+      }),
+    ];
+    const index = makeDrawerIndex([{ moment: null, items }]);
+
+    // Manual RAF queue so we control each frame of sheet opening and row measurement.
+    let nextFrameId = 1;
+    const queuedFrames = new Map<number, FrameRequestCallback>();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+      const id = nextFrameId;
+      nextFrameId += 1;
+      queuedFrames.set(id, callback);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(id => {
+      queuedFrames.delete(id);
+    });
+    const flushOneFrame = () => {
+      const batch = [...queuedFrames.entries()];
+      queuedFrames.clear();
+      for (const [, cb] of batch) cb(performance.now());
+    };
+
+    // Simulate a narrow sheet opening: 0-height viewport -> empty range rect -> sliding sheet with
+    // growing scrollHeight as rows measure -> settled layout.
+    let viewportHeight = 0;
+    let viewportLeft = 40;
+    let rangeHeight = 0;
+    let matchAbsTop = 920;
+    let scrollHeight = 1600;
+    let viewportEl: HTMLElement | null = null;
+
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      if (viewportEl && this === viewportEl) {
+        return {
+          x: viewportLeft,
+          y: 164,
+          top: 164,
+          left: viewportLeft,
+          right: viewportLeft + 390,
+          bottom: 164 + viewportHeight,
+          width: 390,
+          height: viewportHeight,
+          toJSON: () => ({}),
+        };
+      }
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 390,
+        bottom: 40,
+        width: 390,
+        height: 40,
+        toJSON: () => ({}),
+      };
+    });
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() => {
+      if (rangeHeight <= 0) {
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          toJSON: () => ({}),
+        };
+      }
+      const scrollTop = viewportEl?.scrollTop ?? 0;
+      const top = 164 + matchAbsTop - scrollTop;
+      return {
+        x: viewportLeft + 24,
+        y: top,
+        top,
+        left: viewportLeft + 24,
+        right: viewportLeft + 200,
+        bottom: top + rangeHeight,
+        width: 176,
+        height: rangeHeight,
+        toJSON: () => ({}),
+      };
+    });
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (
+      this: Element,
+      optionsOrX?: ScrollToOptions | number,
+      y?: number
+    ) {
+      const nextTop =
+        typeof optionsOrX === "number" ? (y ?? 0) : (optionsOrX?.top ?? this.scrollTop);
+      this.scrollTop = Math.max(0, nextTop);
+    });
+
+    try {
+      render(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          {...listIndexes(messages)}
+          agentName="general"
+          target={{
+            itemKey: "narrow-target",
+            ring: true,
+            needles: ["quasarbudget"],
+            seq: 1,
+          }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />,
+        { wrapper }
+      );
+
+      viewportEl = screen.getByTestId("agent-message-list");
+      const contentEl = viewportEl.firstElementChild as HTMLElement;
+      Object.defineProperty(viewportEl, "clientHeight", {
+        configurable: true,
+        get: () => viewportHeight,
+      });
+      Object.defineProperty(viewportEl, "scrollHeight", {
+        configurable: true,
+        get: () => scrollHeight,
+      });
+
+      // Unit checks on `findRangeScrollTop`: unready states must return null, never scrollTop.
+      expect(
+        findRangeScrollTop(viewportEl, contentEl, "narrow-target", ["quasarbudget"])
+      ).toBeNull();
+      viewportHeight = 623;
+      expect(
+        findRangeScrollTop(viewportEl, contentEl, "narrow-target", ["quasarbudget"])
+      ).toBeNull();
+      rangeHeight = 16;
+      expect(
+        findRangeScrollTop(viewportEl, contentEl, "narrow-target", ["missing-needle"])
+      ).toBeNull();
+
+      // Reset to unready (0-height viewport + 0-height range) and run 6 consecutive frames:
+      // none of those unready frames may count as stable and terminate the loop early.
+      viewportHeight = 0;
+      rangeHeight = 0;
+      for (let i = 0; i < 6; i += 1) {
+        expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+        flushOneFrame();
+      }
+      expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+
+      // Sheet finishes opening with real height (623 px) while still sliding horizontally and
+      // rows above measure (pushing matchAbsTop deeper and growing scrollHeight).
+      viewportHeight = 623;
+      rangeHeight = 16;
+      viewportLeft = 24;
+      flushOneFrame();
+      expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+
+      // Rows above finish measuring, pushing the match below the sheet again while sliding ends.
+      viewportLeft = 0;
+      scrollHeight = 2400;
+      matchAbsTop = 1480;
+      flushOneFrame();
+
+      const alignedTop = 164 + matchAbsTop - viewportEl.scrollTop;
+      expect(alignedTop).toBeGreaterThanOrEqual(164);
+      expect(alignedTop + rangeHeight).toBeLessThanOrEqual(164 + viewportHeight);
+
+      // Once layout stops changing, 4 settled frames finish alignment cleanly so a subsequent
+      // layout shift no longer pulls the viewport.
+      for (let i = 0; i < 6; i += 1) {
+        flushOneFrame();
+      }
+      const settledScrollTop = viewportEl.scrollTop;
+      matchAbsTop = 2100;
+      flushOneFrame();
+      expect(viewportEl.scrollTop).toBe(settledScrollTop);
     } finally {
       vi.restoreAllMocks();
     }

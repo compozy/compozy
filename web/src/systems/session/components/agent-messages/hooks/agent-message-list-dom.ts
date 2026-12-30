@@ -111,31 +111,101 @@ export function restoreMountedPrependAnchor(
   return "adjusted";
 }
 
+export interface FindRangeAlignment {
+  /** Scroll offset that brings the match into view, or current `scrollTop` when already visible. */
+  top: number;
+  /** Whether the match currently sits inside the visible viewport band below any sticky moment. */
+  visible: boolean;
+  /** Layout geometry tracked across frames so alignment waits until opening/measurement settles. */
+  scrollHeight: number;
+  viewportTop: number;
+  viewportLeft: number;
+  viewportHeight: number;
+  rangeTop: number;
+}
+
 /**
- * The scroll offset that shows the first match of `needles` in a bubble: the current offset when
- * the match is on screen, or `null` while the bubble is not mounted.
+ * Measures the first match of `needles` in `itemKey` against `viewport`.
+ * Returns `null` while the bubble is unmounted, the range does not exist yet, the viewport has
+ * no height, or the range has an empty rect — none of those "not ready" frames count as stable.
  */
 export function findRangeScrollTop(
   viewport: HTMLElement,
   content: HTMLElement,
   itemKey: string,
   needles: readonly string[]
-): number | null {
+): FindRangeAlignment | null {
   const bubble = findBubbleByKey(content, itemKey);
   if (!bubble) return null;
   const body = bubble.querySelector<HTMLElement>('[data-testid="agent-message-body"]') ?? bubble;
   const range = firstFindRange(body, needles) ?? firstFindRange(bubble, needles);
+  if (!range) return null;
   const viewportRect = viewport.getBoundingClientRect();
-  if (!range || viewportRect.height <= 0) return viewport.scrollTop;
+  if (viewportRect.height <= 0) return null;
   const rangeRect = range.getBoundingClientRect();
-  if (rangeRect.height <= 0 && rangeRect.top === 0 && rangeRect.bottom === 0) {
-    return viewport.scrollTop;
-  }
+  if (rangeRect.height <= 0) return null;
   const visibleTop = viewportRect.top + activeStickyInset(viewport, content);
-  if (rangeRect.top >= visibleTop && rangeRect.bottom <= viewportRect.bottom) {
-    return viewport.scrollTop;
-  }
+  const visible = rangeRect.top >= visibleTop && rangeRect.bottom <= viewportRect.bottom;
   const visibleHeight = Math.max(0, viewportRect.bottom - visibleTop);
   const desiredTop = visibleTop + Math.max(0, (visibleHeight - rangeRect.height) / 2);
-  return Math.max(0, viewport.scrollTop + rangeRect.top - desiredTop);
+  const top = visible
+    ? viewport.scrollTop
+    : Math.max(0, viewport.scrollTop + rangeRect.top - desiredTop);
+  return {
+    top,
+    visible,
+    scrollHeight: viewport.scrollHeight,
+    viewportTop: viewportRect.top,
+    viewportLeft: viewportRect.left,
+    viewportHeight: viewportRect.height,
+    rangeTop: rangeRect.top,
+  };
+}
+
+/** Whether layout or sheet geometry moved since the previous Find alignment frame. */
+export function findRangeLayoutChanged(
+  previous: FindRangeAlignment | null,
+  current: FindRangeAlignment
+): boolean {
+  if (previous === null) return true;
+  return (
+    Math.abs(current.scrollHeight - previous.scrollHeight) > 0.5 ||
+    Math.abs(current.viewportTop - previous.viewportTop) > 0.5 ||
+    Math.abs(current.viewportLeft - previous.viewportLeft) > 0.5 ||
+    Math.abs(current.viewportHeight - previous.viewportHeight) > 0.5 ||
+    Math.abs(current.rangeTop - previous.rangeTop) > 0.5
+  );
+}
+
+/**
+ * Whether `viewport.scrollTop` still reflects our last programmatic scroll write (either at the
+ * exact written offset or clamped to the bottom edge after a layout height shrink).
+ */
+export function reportVisibleBubble(
+  viewport: HTMLElement | null,
+  content: HTMLElement | null,
+  fallbackKey: string,
+  lastReportedRef: { current: string | null },
+  onView: (itemKey: string) => void
+): void {
+  if (!viewport || !content) return;
+  const visibleKey = findMiddleBubbleKey(viewport, content) ?? fallbackKey;
+  if (visibleKey && visibleKey !== lastReportedRef.current) {
+    lastReportedRef.current = visibleKey;
+    onView(visibleKey);
+  }
+}
+
+export function isProgrammaticScrollMatch(
+  viewport: HTMLElement,
+  expectedTop: number | null
+): boolean {
+  if (expectedTop === null) return false;
+  if (Math.abs(viewport.scrollTop - expectedTop) <= 1) return true;
+  const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+  return (
+    viewport.scrollTop < expectedTop &&
+    expectedTop > maxScrollTop + 0.5 &&
+    distanceFromEnd(viewport) <= 1
+  );
 }
