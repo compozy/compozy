@@ -45,7 +45,7 @@ import type {
   RemoteScope,
 } from "../lib/remote-computers-types";
 import { useComputerUpdate } from "./use-computer-update";
-import { useComputerProviders, type UseComputerProvidersOptions } from "./use-computer-providers";
+import type { UseComputerProvidersOptions } from "./use-computer-providers";
 import { useComputerRename } from "./use-computer-rename";
 import { useComputerScopeChanges } from "./use-computer-scope-changes";
 import { useComputers } from "./use-computers";
@@ -53,6 +53,7 @@ import { useLiveAddComputer } from "./use-live-add-computer";
 import { useLocalComputerRename } from "./use-local-computer-rename";
 import { useLocalComputerSettings } from "./use-local-computer-settings";
 import { useLocalRemoteControls } from "./use-local-remote-controls";
+import { useSelectedComputer } from "./use-selected-computer";
 
 const FALLBACK_ACCOUNT = (locale: Locale): AccountStateFixture => ({
   signedIn: false,
@@ -128,7 +129,6 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   });
 
   const [addDialogOpen, setAddDialogOpen] = useState(false);
-  const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null);
   const [detailsTab, setDetailsTab] = useState<ComputerDetailsTabId>("status");
   const [removeTarget, setRemoveTarget] = useState<ComputerFixture | null>(null);
   const [uninstallWarning, setUninstallWarning] = useState<string | null>(null);
@@ -195,12 +195,8 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     return items;
   }, [availableQuery.data?.computers]);
 
-  const selectedComputerBase = computers.find(item => item.id === selectedComputerId) ?? null;
-  const selectedProviders = useComputerProviders(selectedComputerBase, options);
-  const selectedComputer: ComputerFixture | null = selectedComputerBase && {
-    ...selectedComputerBase,
-    providers: selectedProviders.providers,
-  };
+  const { selectedComputerId, setSelectedComputerId, selectedComputer, selectedProviders } =
+    useSelectedComputer(computers, options);
 
   const openDetails = useCallback(
     (computer: ComputerFixture, tab: ComputerDetailsTabId = "status") => {
@@ -208,7 +204,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       setDetailsTab(tab);
       clearUpdate();
     },
-    [clearUpdate]
+    [clearUpdate, setSelectedComputerId]
   );
 
   const addComputer = useLiveAddComputer({
