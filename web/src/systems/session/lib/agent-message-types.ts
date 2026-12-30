@@ -107,6 +107,12 @@ export interface AgentMessageMoment {
   writer: "operator" | "agent";
 }
 
+/** Derived text and timestamp for one assistant text row (answer item or agent moment). */
+export interface AgentMessageDerivedText {
+  text: string;
+  timestampMs: number | null;
+}
+
 /** What the transcript draws. */
 export interface AgentMessageMark {
   anchor: TranscriptRowKey;
@@ -131,6 +137,8 @@ export interface AgentMessageIndex {
   /** Absent for the opening message and for answers, because no mark hides them. */
   markOfItem: ReadonlyMap<string, AgentMessageMark>;
   itemByKey: ReadonlyMap<string, AgentMessageItem>;
+  /** Derived text for each answer item and agent moment, keyed by transcript row. */
+  textByRow?: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText>;
 }
 
 export interface AgentMessageIndexOptions {

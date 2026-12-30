@@ -74,7 +74,7 @@ export interface AgentMessageBubbleProps {
   rung: boolean;
   /** Temporarily lifts the body clamp so an active Find match below 176 px stays visible. */
   revealForFind?: boolean;
-  onTarget: (target: MessagesDrawerTarget) => void;
+  onTarget: (target: Omit<MessagesDrawerTarget, "seq">) => void;
   onOpen?: SessionMessageOpen;
 }
 

@@ -11,10 +11,12 @@ import {
 } from "@/systems/session/components/session-messages/stories/session-message-story-fixtures";
 import {
   transcriptRowKey,
+  type AgentMessageDerivedText,
   type AgentMessageIndex,
   type AgentMessageItem,
   type AgentMessagePeer,
   type AgentMessageSection,
+  type TranscriptRowKey,
 } from "@/systems/session/lib/agent-message-types";
 import { sessionDetailOptions } from "@/systems/session/lib/query-options";
 import { SESSION_MESSAGE_PART_NAME } from "@/systems/session/lib/session-message-payload";
@@ -100,7 +102,10 @@ export function makeMessage(
   } as unknown as ThreadMessage;
 }
 
-export function makeIndex(sections: readonly AgentMessageSection[]): AgentMessageIndex {
+export function makeIndex(
+  sections: readonly AgentMessageSection[],
+  textByRow: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText> = new Map()
+): AgentMessageIndex {
   const itemByKey = new Map<string, AgentMessageItem>();
   for (const section of sections) {
     for (const item of section.items) {
@@ -114,6 +119,7 @@ export function makeIndex(sections: readonly AgentMessageSection[]): AgentMessag
     hidden: new Set(),
     markOfItem: new Map(),
     itemByKey,
+    textByRow,
   };
 }
 
@@ -284,89 +290,98 @@ export const CORE_MESSAGES: readonly ThreadMessage[] = [
   FILES_MSG,
 ];
 
-export const CORE_INDEX = makeIndex([
-  {
-    moment: null,
-    items: [
-      makeItem({
-        key: "opening",
-        source: "received",
-        direction: "in",
-        verb: "asks",
-        peers: [PEER_BILLING],
-        timestampMs: at(0),
-        row: transcriptRowKey(OPENING_MSG.id, null),
-      }),
+export const CORE_INDEX = makeIndex(
+  [
+    {
+      moment: null,
+      items: [
+        makeItem({
+          key: "opening",
+          source: "received",
+          direction: "in",
+          verb: "asks",
+          peers: [PEER_BILLING],
+          timestampMs: at(0),
+          row: transcriptRowKey(OPENING_MSG.id, null),
+        }),
+      ],
+    },
+    {
+      moment: { row: transcriptRowKey(OP_MOMENT_MSG.id, null), writer: "operator" },
+      items: [
+        makeItem({
+          key: "docs-note",
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [PEER_DOCS],
+          timestampMs: at(1),
+          row: transcriptRowKey(DOCS_MSG.id, null),
+        }),
+      ],
+    },
+    {
+      moment: { row: transcriptRowKey(AGENT_MOMENT_MSG.id, "text:txt-agent-1"), writer: "agent" },
+      items: [
+        makeItem({
+          key: "ans-quoted",
+          source: "answer",
+          direction: "out",
+          verb: "answers",
+          peers: [PEER_BILLING, PEER_DOCS],
+          timestampMs: at(3),
+          row: transcriptRowKey(ANSWER_QUOTED_MSG.id, "text:txt-ans"),
+          answers: ["opening"],
+        }),
+        makeItem({
+          key: "sent-ctx",
+          source: "sent",
+          direction: "out",
+          verb: "tells",
+          peers: [PEER_DOCS],
+          timestampMs: at(4),
+          row: transcriptRowKey(SENT_CONTEXT_MSG.id, "session-message:call-ctx"),
+          send: "sent",
+        }),
+        makeItem({
+          key: "sent-cont",
+          source: "sent",
+          direction: "out",
+          verb: "tells",
+          peers: [PEER_DOCS],
+          timestampMs: at(5),
+          row: transcriptRowKey(SENT_FOLLOWUP_MSG.id, "session-message:call-2"),
+          send: "sent",
+        }),
+        makeItem({
+          key: "long-body",
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [PEER_BILLING],
+          timestampMs: at(12),
+          row: transcriptRowKey(LONG_MSG.id, null),
+        }),
+        makeItem({
+          key: "files-msg",
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [PEER_BILLING],
+          timestampMs: at(14),
+          row: transcriptRowKey(FILES_MSG.id, null),
+        }),
+      ],
+    },
+  ],
+  new Map([
+    [
+      transcriptRowKey(AGENT_MOMENT_MSG.id, "text:txt-agent-1"),
+      { text: "Checking with Billing reviewer and Docs sweep now.", timestampMs: at(2) },
     ],
-  },
-  {
-    moment: { row: transcriptRowKey(OP_MOMENT_MSG.id, null), writer: "operator" },
-    items: [
-      makeItem({
-        key: "docs-note",
-        source: "received",
-        direction: "in",
-        verb: "tells",
-        peers: [PEER_DOCS],
-        timestampMs: at(1),
-        row: transcriptRowKey(DOCS_MSG.id, null),
-      }),
-    ],
-  },
-  {
-    moment: { row: transcriptRowKey(AGENT_MOMENT_MSG.id, "text:txt-agent-1"), writer: "agent" },
-    items: [
-      makeItem({
-        key: "ans-quoted",
-        source: "answer",
-        direction: "out",
-        verb: "answers",
-        peers: [PEER_BILLING, PEER_DOCS],
-        timestampMs: at(3),
-        row: transcriptRowKey(ANSWER_QUOTED_MSG.id, "text:txt-ans"),
-        answers: ["opening"],
-      }),
-      makeItem({
-        key: "sent-ctx",
-        source: "sent",
-        direction: "out",
-        verb: "tells",
-        peers: [PEER_DOCS],
-        timestampMs: at(4),
-        row: transcriptRowKey(SENT_CONTEXT_MSG.id, "session-message:call-ctx"),
-        send: "sent",
-      }),
-      makeItem({
-        key: "sent-cont",
-        source: "sent",
-        direction: "out",
-        verb: "tells",
-        peers: [PEER_DOCS],
-        timestampMs: at(5),
-        row: transcriptRowKey(SENT_FOLLOWUP_MSG.id, "session-message:call-2"),
-        send: "sent",
-      }),
-      makeItem({
-        key: "long-body",
-        source: "received",
-        direction: "in",
-        verb: "tells",
-        peers: [PEER_BILLING],
-        timestampMs: at(12),
-        row: transcriptRowKey(LONG_MSG.id, null),
-      }),
-      makeItem({
-        key: "files-msg",
-        source: "received",
-        direction: "in",
-        verb: "tells",
-        peers: [PEER_BILLING],
-        timestampMs: at(14),
-        row: transcriptRowKey(FILES_MSG.id, null),
-      }),
-    ],
-  },
-]);
+    [transcriptRowKey(ANSWER_QUOTED_MSG.id, "text:txt-ans"), { text: ANSWER, timestampMs: at(3) }],
+  ])
+);
 
 export const OUTCOMES_MESSAGES: readonly ThreadMessage[] = [
   WAITING_MSG,

@@ -64,6 +64,8 @@ export interface MessagesDrawerTarget {
   ring: boolean;
   /** The words of a find result, highlighted in the message. */
   needles?: readonly string[];
+  /** Incremented by the drawer store for each intentional jump; unchanged on highlight-only edits. */
+  seq?: number;
 }
 
 export interface MessagesDrawerOpenEvent extends MessagesDrawerTarget {
