@@ -7,10 +7,11 @@ import {
   agentAskRulesOptions,
   setAgentAskRule,
 } from "@/systems/agent";
+import { sessionWorkspacePath } from "../adapters/session-workspace-path";
 import type { CompanionScope } from "../components/always-on/companion/always-on-companion-types";
 import {
   requestDeliveries,
-  requestQuotes,
+  withRequestQuotes,
   reviewInProgress,
   type CompanionActivity,
 } from "../lib/companion-activity";
@@ -19,23 +20,30 @@ import { sessionTranscriptOptions } from "../lib/query-options";
 
 const empty = { id: "", profile_name: "" };
 
-function useReviewProgress({ session, computerId }: CompanionScope) {
+const noDeliveries: ReturnType<typeof requestDeliveries> = [];
+
+function useReviewProgress({ session, computerId }: CompanionScope, deliveries = noDeliveries) {
   const locale = useLocale();
   const turn = session?.activity?.turn_id ?? "";
   const progress = useInfiniteQuery({
-    ...sessionTranscriptOptions(session?.workspace_id ?? "", session?.id ?? "", computerId, locale),
+    ...sessionTranscriptOptions(
+      sessionWorkspacePath(session?.workspace_id?.trim() ?? ""),
+      session?.id ?? "",
+      computerId,
+      locale
+    ),
     enabled: false,
     select: useCallback(
       (data: SessionTranscriptData) => ({
         reviewing: reviewInProgress(data, turn),
-        quotes: requestQuotes(data),
+        deliveries: withRequestQuotes(data, deliveries, session?.id),
       }),
-      [turn]
+      [deliveries, session?.id, turn]
     ),
   });
   return {
     reviewing: progress.data?.reviewing ?? session?.activity?.last_activity_kind === "reviewing",
-    quotes: progress.data?.quotes,
+    deliveries: progress.data?.deliveries ?? deliveries,
   };
 }
 
@@ -76,13 +84,13 @@ export function useCompanionActivity(scope: CompanionScope): CompanionActivity {
   const active = !!instance && !archived;
   const fullAccess = session?.effective_permissions === "approve-all";
   const [visible, onDecisionFilter] = useState(false);
-  const { reviewing, quotes } = useReviewProgress(scope);
   const rules = useAskRules(scope, fullAccess, visible);
   const reports = useQuery({
     ...agentInstanceProjectedReportsOptions(instance ?? empty, computerId),
     enabled: active,
-    select: data => requestDeliveries(data, session?.id, quotes),
+    select: requestDeliveries,
   });
+  const { reviewing, deliveries } = useReviewProgress(scope, reports.data);
   const list = useInfiniteQuery({
     ...automaticDecisionOptions(instance ?? empty, computerId),
     enabled: active && visible,
@@ -91,7 +99,7 @@ export function useCompanionActivity(scope: CompanionScope): CompanionActivity {
     reviewing,
     onDecisionFilter,
     fullAccess,
-    deliveries: reports.data ?? [],
+    deliveries,
     decisions: list.data?.pages.flatMap(page => page.decisions) ?? [],
     loading: active && list.isPending,
     failed: list.isError,

@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 
-import { Activity } from "react";
+import { Activity, useState } from "react";
 import { X } from "@compozy/ui/icons";
 import { Button, Dock } from "@compozy/ui";
 
@@ -25,11 +25,24 @@ export interface SessionDecisionDockProps {
  */
 export function SessionDecisionDock(props: SessionDecisionDockProps) {
   const live = useLiveDecision(props.sessionId, props.workspaceId, props.enabled ?? true);
+  const [editingScope, setEditingScope] = useState<string | null>(null);
+  const scope = JSON.stringify([props.workspaceId, props.sessionId]);
   return (
     <>
-      {live ? <LiveDecision {...props} decision={live} /> : null}
+      {live ? (
+        <LiveDecision
+          key={scope}
+          {...props}
+          decision={live}
+          interruptedEdit={editingScope === scope}
+        />
+      ) : null}
       <Activity mode={live ? "hidden" : "visible"}>
-        <SessionHeldActions {...props} enabled={props.enabled ?? true}>
+        <SessionHeldActions
+          {...props}
+          enabled={props.enabled ?? true}
+          onEditingChange={editing => setEditingScope(editing ? scope : null)}
+        >
           <RelayedApprovalDock sessionId={props.sessionId} workspaceId={props.workspaceId} />
         </SessionHeldActions>
       </Activity>
@@ -42,12 +55,20 @@ function LiveDecision({
   sessionId,
   workspaceId,
   decision,
-}: SessionDecisionDockProps & { decision: NonNullable<ReturnType<typeof useLiveDecision>> }) {
+  interruptedEdit,
+}: SessionDecisionDockProps & {
+  interruptedEdit: boolean;
+  decision: NonNullable<ReturnType<typeof useLiveDecision>>;
+}) {
   const locale = useLocale();
+  // Hiding the editor can send its next keystroke to the document. Keep the
+  // interruption until the user interacts with the permission, even after blur.
+  const [guarded, setGuarded] = useState(() => interruptedEdit);
   if (decision.kind === "permission") {
     return (
       <PermissionDock
-        enabled={enabled}
+        enabled={enabled && !guarded}
+        onActivate={() => setGuarded(false)}
         key={decision.occurrence}
         permission={decision.permission}
         sessionId={sessionId}

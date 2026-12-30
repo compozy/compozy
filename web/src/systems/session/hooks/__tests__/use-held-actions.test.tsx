@@ -72,9 +72,15 @@ afterEach(() => {
 const ref = { id: "ainst-test", profile_name: scope.profile, computerId: scope.computerId };
 const agent = agentInstanceFixture({ id: ref.id, profile_name: ref.profile_name });
 
-function CompanionRequests() {
+function CompanionRequests({ workspaceId = scope.workspaceId }: { workspaceId?: string }) {
   const needs = useCompanionNeeds(
-    { instance: agent, computerId: scope.computerId, readOnly: false, archived: false },
+    {
+      session: { id: scope.sessionId, workspace_id: workspaceId, effective_permissions: "auto" },
+      instance: agent,
+      computerId: scope.computerId,
+      readOnly: false,
+      archived: false,
+    },
     []
   );
   return (
@@ -127,25 +133,86 @@ describe("held actions in the decision dock", () => {
     expect(screen.queryByText(row.title)).toBeNull();
   });
 
-  it("Should share a local decision across both observers and invalidate the companion list", async () => {
-    const { client, wrapper } = setup();
-    const key = companionNeedsOptions(ref).held.queryKey;
-    const row = { ...pending, instance_id: ref.id };
-    client.setQueryData(key, [row]);
-    vi.mocked(fetch).mockImplementation(async () => Response.json(decided));
-    const next = vi.fn();
-    const { result } = renderHook(
-      () => ({
-        dock: useHeldActionDecision(scope, "apr_1", row, next, true),
-        companion: useHeldActionDecision(scope, "apr_1", row, vi.fn()),
-      }),
-      { wrapper }
-    );
-    act(() => result.current.companion.decide(edit));
-    await waitFor(() => expect(next).toHaveBeenCalledTimes(1));
-    expect(result.current.dock.decidedElsewhere).toBe(false);
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
-  });
+  it.each([
+    { workspaceId: "", expected: "@user", target: undefined },
+    { workspaceId: scope.workspaceId, expected: scope.workspaceId, target: "another-project" },
+  ])(
+    "Should use the session workspace $expected for the companion receipt",
+    async ({ workspaceId, expected, target }) => {
+      const { client, wrapper } = setup();
+      const row = {
+        ...heldMail,
+        instance_id: ref.id,
+        workspace_id: target,
+        session_id: scope.sessionId,
+      };
+      vi.mocked(fetch).mockImplementation(async input => {
+        const url = new URL(new Request(input).url);
+        if (url.pathname.endsWith("/approvals")) return Response.json({ approvals: [row] });
+        return Response.json({ items: [], kinds: [] });
+      });
+      render(
+        <UIProvider reducedMotion="never" skipAnimations>
+          <CompanionRequests workspaceId={workspaceId} />
+        </UIProvider>,
+        { wrapper }
+      );
+      expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
+      const key = heldReceiptOptions({ ...scope, workspaceId: expected }, row.approval_id).queryKey;
+      act(() => {
+        client.setQueryData(key, {
+          ...row,
+          approval_status: "approved",
+          execution_status: "failed",
+        });
+      });
+      expect(await screen.findByRole("button", { name: "Close" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    }
+  );
+
+  it.each([scope.workspaceId, "@user"])(
+    "Should share a local decision across both observers and invalidate the companion list for %s",
+    async workspaceId => {
+      const { client, wrapper } = setup();
+      const key = companionNeedsOptions(ref).held.queryKey;
+      const row = { ...pending, instance_id: ref.id };
+      client.setQueryData(key, [row]);
+      vi.mocked(fetch).mockImplementation(async () => Response.json(decided));
+      const queue = sessionHeldActionsOptions(scope).queryKey;
+      const other = { ...scope, profile: "other" };
+      const unrelated = heldReceiptOptions(other, "apr_1").queryKey;
+      const otherQueue = sessionHeldActionsOptions(other).queryKey;
+      client.setQueryData(queue, { approvals: [row] });
+      client.setQueryData(otherQueue, { approvals: [row] });
+      client.setQueryData(unrelated, row);
+      const next = vi.fn();
+      const { result } = renderHook(
+        () => ({
+          dock: useHeldActionDecision(scope, "apr_1", row, next, true),
+          companion: useHeldActionDecision({ ...scope, workspaceId }, "apr_1", row, vi.fn()),
+        }),
+        { wrapper }
+      );
+      act(() => {
+        result.current.companion.decide(edit);
+        result.current.dock.decide({ decision: "denied" });
+      });
+      await waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+      expect(result.current.dock.decidedElsewhere).toBe(false);
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.filter(
+            ([input, init]) => (input instanceof Request ? input.method : init?.method) === "POST"
+          )
+      ).toHaveLength(1);
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(queue)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(otherQueue)?.isInvalidated).toBe(false);
+      expect(client.getQueryData(unrelated)).toEqual(row);
+    }
+  );
 
   it("Should recognize a local decision after a lost POST response", async () => {
     const { client, wrapper } = setup();

@@ -37,6 +37,7 @@ import { getToolIcon, resolveRegisteredToolName, toolAskPhrase } from "../lib/to
 import type { PermissionDecision } from "../adapters/session-api";
 
 export interface PermissionDockViewProps {
+  onActivate?: () => void;
   agentName: string;
   catalogTitle?: string;
   /** "1/N" when more decisions wait behind this one. */
@@ -57,6 +58,7 @@ export interface PermissionDockViewProps {
 
 /** The dock's anatomy from resolved props; `PermissionDock` binds the session and the decision. */
 export function PermissionDockView({
+  onActivate,
   agentName,
   asker,
   catalogTitle,
@@ -76,6 +78,8 @@ export function PermissionDockView({
   return (
     <Dock
       data-testid="permission-dock"
+      onFocusCapture={onActivate}
+      onClickCapture={onActivate}
       data-permission-action={permission.action || undefined}
       role="region"
       aria-label={m.transcript_cards_permission_required({}, { locale })}

@@ -26,7 +26,7 @@ export function useAlwaysOnSettings(panel: AlwaysOnPanel) {
   const options = settingsAlwaysOnOptions();
   const query = useWindowQuery(options);
   const section = query.data;
-  const baseline = section ? alwaysOnDraft(section.config) : null;
+  const baseline = section ? alwaysOnDraft(section.config, locale) : null;
   const form = useSettingsDraftStore("always-on-" + panel, baseline, section?.revision);
   const mutation = useMutation({
     mutationFn: updateAlwaysOnSettings,

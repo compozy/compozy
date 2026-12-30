@@ -1,3 +1,4 @@
+import { isEditableTarget } from "../lib/editable-target";
 import { requestSessionComposerFocus } from "../lib/session-composer-focus";
 import { type FocusEvent, useLayoutEffect, useRef } from "react";
 
@@ -8,6 +9,7 @@ export function useHeldActionFocus(mode: "view" | "edit" | "deny") {
   const denyButton = useRef<HTMLButtonElement>(null);
   const previous = useRef(mode);
   useLayoutEffect(() => {
+    if (previous.current === mode) return;
     if (mode !== "view") form.current?.querySelector<HTMLElement>("input, textarea")?.focus();
     else if (previous.current === "edit") editButton.current?.focus();
     else if (previous.current === "deny") denyButton.current?.focus();
@@ -17,7 +19,11 @@ export function useHeldActionFocus(mode: "view" | "edit" | "deny") {
 }
 
 // A decision can remove a focused button before its receipt closes.
-export function useHeldQueueFocus(sessionId: string, id: string) {
+export function useHeldQueueFocus(
+  sessionId: string,
+  id: string,
+  onEditingChange?: (editing: boolean) => void
+) {
   const current = useRef<HTMLDivElement>(null);
   const owned = useRef(false);
   const previous = useRef(id);
@@ -33,10 +39,12 @@ export function useHeldQueueFocus(sessionId: string, id: string) {
   }, [sessionId, id]);
   return {
     ref: current,
-    onFocusCapture: () => {
+    onFocusCapture: (event: FocusEvent<HTMLDivElement>) => {
+      onEditingChange?.(isEditableTarget(event.target));
       owned.current = true;
     },
     onBlurCapture: (event: FocusEvent<HTMLDivElement>) => {
+      onEditingChange?.(false);
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
         owned.current = false;
     },
