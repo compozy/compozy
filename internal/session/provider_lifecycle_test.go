@@ -1387,6 +1387,36 @@ func (l *activationHostedLauncher) setCatalog(servers ...string) {
 	l.toolDigest = l.catalog.Digest
 }
 
+// The proxy has no bind receipt when the manager commits this launch.
+type lateBindLauncher struct {
+	*recordingHostedMCPLauncher
+	manager     *Manager
+	goalClaimed atomic.Bool
+}
+
+func (l *lateBindLauncher) BoundActivationCatalog(string) (tools.AdvertisedCatalog, bool) {
+	return tools.AdvertisedCatalog{}, false
+}
+
+func (l *lateBindLauncher) ActivationCatalog(ctx context.Context, id string) (tools.AdvertisedCatalog, string, error) {
+	info, err := l.manager.StoredStatus(ctx, id)
+	if err != nil {
+		return tools.AdvertisedCatalog{}, "", err
+	}
+	var views []tools.ToolView
+	if info.EffectivePermissions == string(compozyconfig.PermissionModeApproveAll) {
+		views = append(views, tools.ToolView{Descriptor: tools.Descriptor{
+			ID: tools.ToolIDSessionLabelManage, Source: tools.SourceRef{Kind: tools.SourceBuiltin},
+		}})
+	}
+	if l.goalClaimed.Load() {
+		views = append(views, tools.ToolView{Descriptor: tools.Descriptor{
+			ID: tools.ToolIDGoalReport, Source: tools.SourceRef{Kind: tools.SourceBuiltin},
+		}})
+	}
+	return tools.NewAdvertisedCatalog(views), "", nil
+}
+
 func newActivationHarness(t *testing.T) (*harness, *activationHostedLauncher) {
 	t.Helper()
 	admissions := openManagerInputQueueStore(t)
@@ -2018,6 +2048,62 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 			}
 		}
 	})
+
+	// A late bind must preserve the launch permissions and detect a subsequent Goal claim.
+	for _, tc := range []struct {
+		name       string
+		mode       compozyconfig.PermissionMode
+		claim      bool
+		wantStarts int
+	}{
+		{"Should start Codex once with unchanged tools", compozyconfig.PermissionModeApproveAll, false, 1},
+		{"Should keep denied tools absent from the first Codex catalog", compozyconfig.PermissionModeDenyAll, false, 1},
+		{"Should reload Codex for a Goal claim before the first prompt", compozyconfig.PermissionModeApproveAll, true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, launcher := newActivationHarness(t)
+			late := &lateBindLauncher{
+				recordingHostedMCPLauncher: launcher.recordingHostedMCPLauncher,
+				manager:                    h.manager,
+			}
+			h.manager.hostedMCP = late
+			active, err := h.manager.Create(t.Context(), &CreateOpts{
+				AgentName: "coder", Provider: "codex", Workspace: h.workspaceID, Permissions: tc.mode,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+			initial := active.runtimeBindingSnapshot().activation
+			ids, _, _ := tools.NativeToolChanges(nil, initial.boundNativeTools)
+			wantLabels := tc.mode == compozyconfig.PermissionModeApproveAll
+			if initial.boundDigest == "" || slices.Contains(ids, tools.ToolIDSessionLabelManage.String()) != wantLabels {
+				t.Fatalf("initial native tools = %v for mode %s", ids, tc.mode)
+			}
+			active.processHandle().native = threadUseProbe(true)
+			late.goalClaimed.Store(tc.claim)
+			events, err := h.manager.Prompt(t.Context(), active.ID, "first prompt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, events)
+			h.driver.mu.Lock()
+			starts := slices.Clone(h.driver.startCalls)
+			h.driver.mu.Unlock()
+			if len(starts) != tc.wantStarts || starts[len(starts)-1].ResumeSessionID != "" {
+				t.Fatalf("got %d starts, want %d with no thread load", len(starts), tc.wantStarts)
+			}
+			if got := len(managerPromptCalls(h)); got != 1 {
+				t.Fatalf("prompt count = %d, want 1", got)
+			}
+			current := active.runtimeBindingSnapshot().activation
+			added, _, _ := tools.NativeToolChanges(initial.boundNativeTools, current.boundNativeTools)
+			if slices.Contains(added, tools.ToolIDGoalReport.String()) != tc.claim {
+				t.Fatalf("native additions = %v, Goal claimed = %v", added, tc.claim)
+			}
+		})
+	}
 
 	// Invariant: a reload loads only a provider thread that can exist outside its first process.
 	for _, tc := range []struct {
