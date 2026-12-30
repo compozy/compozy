@@ -108,11 +108,17 @@ export function talkOfTurn(
 
   let fallbackInbound: AgentMessageItem | null = null;
   if (assistantIndex > 0) {
+    const crossesAssistant = normalizedTurnId.startsWith("clarify:");
+    let seenPrompt = false;
     for (let cursor = assistantIndex - 1; cursor >= 0; cursor -= 1) {
       const candidate = messages[cursor]!;
       const facts = allFacts[cursor]!;
-      if (candidate.role === "assistant") break;
-      if (facts.turnId && facts.turnId !== normalizedTurnId) break;
+      if (candidate.role === "assistant") {
+        if (seenPrompt || !crossesAssistant) break;
+        continue;
+      }
+      seenPrompt = true;
+      if (!crossesAssistant && facts.turnId && facts.turnId !== normalizedTurnId) break;
       if (facts.operator) return null;
       const item = itemOfRow(index, transcriptRowKey(candidate.id, null));
       if (item && item.direction === "in") fallbackInbound = item;
