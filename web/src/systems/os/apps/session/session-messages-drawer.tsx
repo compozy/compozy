@@ -17,6 +17,7 @@ import {
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import { useAgentIdentityView } from "@/systems/agent";
 import { AgentMessageList } from "@/systems/session/components/agent-messages/agent-message-list";
+import type { AgentMessageListReadingPosition } from "@/systems/session/components/agent-messages/hooks/agent-message-list-reading";
 import {
   AgentMessageIndexContext,
   AgentMessagesDrawerContext,
@@ -148,11 +149,13 @@ function SessionMessagesDrawerBody({
   store,
   indexAtom,
   openSession,
+  readingPositionRef,
 }: {
   agentName: string;
   store: SessionWindowDrawerStore;
   indexAtom: Atom<AgentMessageIndex>;
   openSession: SubagentNavigation["openSession"];
+  readingPositionRef: RefObject<AgentMessageListReadingPosition | null>;
 }) {
   const body = useSessionMessagesDrawerBody({ store, openSession });
 
@@ -179,6 +182,7 @@ function SessionMessagesDrawerBody({
           older={body.older}
           onTarget={body.onTarget}
           onView={body.onView}
+          readingPositionRef={readingPositionRef}
         />
       </SubagentNavigationContext>
     </div>
@@ -233,6 +237,7 @@ function SessionMessagesDrawerHost({
             store={store}
             indexAtom={indexAtom}
             openSession={openSession}
+            readingPositionRef={drawer.readingPositionRef}
           />
         ) : null
       }
