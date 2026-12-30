@@ -503,6 +503,51 @@ func TestIndexerBuild(t *testing.T) {
 		}
 	})
 
+	t.Run("Should schedule WAL cleanup for removed memory text", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := searchPath(t)
+		x := newTestIndexer(path, newLibrary())
+		defer x.shutdown(ctx)
+		x.step(ctx)
+		index := x.MemoryIndex()
+		if index == nil {
+			t.Fatal("memory index unavailable")
+		}
+		scope := searchdb.MemoryScope{ProfileID: "profile", Origin: "user", Agent: "triage"}
+		syncNotes := func(ids ...string) {
+			t.Helper()
+			var notes []searchdb.MemoryNote
+			for _, id := range ids {
+				notes = append(notes, searchdb.MemoryNote{Digest: id, Text: "memory " + id})
+			}
+			if _, err := index.SyncMemory(ctx, scope, notes); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scrub := func(id string) {
+			t.Helper()
+			if x.scrubAt.IsZero() {
+				t.Fatal("no WAL cleanup request after memory deletion")
+			}
+			x.step(ctx)
+			assertNoText(t, path, "memory "+id)
+		}
+		syncNotes("one")
+		syncNotes("one", "two")
+		if !x.scrubAt.IsZero() {
+			t.Fatal("append scheduled a WAL cleanup")
+		}
+		syncNotes("one", "three")
+		scrub("two")
+		syncNotes("one")
+		scrub("three")
+		if err := index.DeleteProfileMemoryNotes(ctx, scope.ProfileID); err != nil {
+			t.Fatal(err)
+		}
+		scrub("one")
+	})
+
 	t.Run("Should reconcile memory after open and transient failures", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

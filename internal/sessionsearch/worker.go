@@ -142,7 +142,7 @@ func (x *Indexer) openStore(ctx context.Context) (*searchdb.Store, error) {
 			return nil, err
 		}
 	}
-	store, err := searchdb.Open(ctx, x.path)
+	store, err := searchdb.OpenWithMemoryScrub(ctx, x.path, x.requestScrub)
 	if err != nil {
 		return nil, databaseError(codeOpenFailed, err)
 	}

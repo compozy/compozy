@@ -23,11 +23,25 @@ type MemoryNote struct {
 	Score          float64
 }
 
+// OpenWithMemoryScrub schedules WAL cleanup on the index worker after a memory deletion.
+func OpenWithMemoryScrub(ctx context.Context, path string, request func()) (*Store, error) {
+	s, err := Open(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	s.requestMemoryScrub = request
+	return s, nil
+}
+
 // DeleteProfileMemoryNotes removes the profile from the content and full-text tables.
 func (s *Store) DeleteProfileMemoryNotes(ctx context.Context, profileID string) error {
-	return s.write(ctx, "remove profile memory index", func(ctx context.Context, q *sqlcgen.Queries) error {
+	err := s.write(ctx, "remove profile memory index", func(ctx context.Context, q *sqlcgen.Queries) error {
 		return q.DeleteProfileMemoryNotes(ctx, profileID)
 	})
+	if err == nil && s.requestMemoryScrub != nil {
+		s.requestMemoryScrub()
+	}
+	return err
 }
 
 func (s *Store) IndexedMemoryProfiles(ctx context.Context) ([]string, error) {
@@ -63,24 +77,54 @@ func (s *Store) replaceMemory(ctx context.Context, k MemoryScope, notes []Memory
 
 // SyncMemory compares the index with the ordered Markdown entries. A repaired index serves recall on the next turn.
 func (s *Store) SyncMemory(ctx context.Context, k MemoryScope, notes []MemoryNote) (bool, error) {
-	ready, err := s.MemoryReady(ctx, k, notes)
-	if err != nil || ready {
-		return ready, err
+	rows, err := s.memoryDigests(ctx, k)
+	if err != nil {
+		return false, err
 	}
-	return false, s.replaceMemory(ctx, k, notes)
+	if memoryMatches(rows, notes) {
+		return true, nil
+	}
+	if err := s.replaceMemory(ctx, k, notes); err != nil {
+		return false, err
+	}
+	if s.requestMemoryScrub != nil && removedNote(rows, notes) {
+		s.requestMemoryScrub()
+	}
+	return false, nil
+}
+
+func removedNote(rows []sqlcgen.ListMemoryDigestsRow, notes []MemoryNote) bool {
+	if len(rows) > len(notes) {
+		return true
+	}
+	if memoryMatches(rows, notes[:len(rows)]) {
+		return false
+	}
+	current := make(map[string]bool, len(notes))
+	for _, note := range notes {
+		current[note.Digest] = true
+	}
+	return slices.ContainsFunc(rows, func(row sqlcgen.ListMemoryDigestsRow) bool {
+		return !current[row.EntryDigest]
+	})
 }
 
 // MemoryReady compares both files without changing the index.
 func (s *Store) MemoryReady(ctx context.Context, k MemoryScope, notes []MemoryNote) (bool, error) {
-	rows, err := sqlcgen.New(s.readDB).ListMemoryDigests(ctx, sqlcgen.ListMemoryDigestsParams{
+	rows, err := s.memoryDigests(ctx, k)
+	return err == nil && memoryMatches(rows, notes), err
+}
+
+func (s *Store) memoryDigests(ctx context.Context, k MemoryScope) ([]sqlcgen.ListMemoryDigestsRow, error) {
+	return sqlcgen.New(s.readDB).ListMemoryDigests(ctx, sqlcgen.ListMemoryDigestsParams{
 		ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
 	})
-	if err != nil {
-		return false, err
-	}
+}
+
+func memoryMatches(rows []sqlcgen.ListMemoryDigestsRow, notes []MemoryNote) bool {
 	return slices.EqualFunc(rows, notes, func(row sqlcgen.ListMemoryDigestsRow, note MemoryNote) bool {
 		return row.EntryDigest == note.Digest && (row.Archived != 0) == note.Archived
-	}), nil
+	})
 }
 
 const findMemoryNotes = `SELECT n.entry_digest
