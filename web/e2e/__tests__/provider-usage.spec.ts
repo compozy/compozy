@@ -125,7 +125,9 @@ async function setTheme(page: Page, theme: "dark" | "light") {
 async function setNamesHidden(page: Page, namesHidden: boolean) {
   await page.evaluate(async hidden => {
     const response = await fetch("/api/provider-usage?profile=default");
-    const { profile_id: profile } = (await response.json()) as { profile_id: string };
+    if (!response.ok) throw new Error(`the usage read failed with ${response.status}`);
+    const { profile_id: profile } = (await response.json()) as { profile_id?: string };
+    if (!profile) throw new Error("the usage read has no profile ID");
     const key = "compozy:provider-usage:preferences:v1";
     const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") ?? { version: 0 };
     const byProfile = saved.context?.byProfile ?? {};
@@ -146,8 +148,10 @@ function notices(page: Page) {
   return page.locator("[data-sonner-toast]");
 }
 
-/** The addresses of the fixtures. No screenshot shows one. */
-const FIXTURE_ADDRESS = /@(?:example\.test|studio\.example)/;
+/** Whether the page has an address of the fixtures. A failure reports this answer, not the text. */
+async function showsFixtureAddress(page: Page): Promise<boolean> {
+  return (await page.getByText(/@(?:example\.test|studio\.example)/).count()) > 0;
+}
 
 /**
  * Screenshots of a surface in both themes, narrow and wide, without account addresses or passing
@@ -162,7 +166,9 @@ async function captureSurface(page: Page, surface: Locator, name: string) {
       await setTheme(page, theme);
       await expect(surface).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      await expect(page.locator("body")).not.toContainText(FIXTURE_ADDRESS);
+      await expect
+        .poll(() => showsFixtureAddress(page), { message: "an account address is on the page" })
+        .toBe(false);
       // A notice leaves after 10 seconds.
       await expect(notices(page)).toHaveCount(0, { timeout: 15_000 });
       await page.screenshot({
