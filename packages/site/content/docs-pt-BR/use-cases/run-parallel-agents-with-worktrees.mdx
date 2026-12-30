@@ -1,0 +1,92 @@
+---
+title: Executar agentes em paralelo com worktrees
+description: Execute Claude Code, Codex e Cursor em worktrees Git paralelas com subagentes isolados, pull requests vinculados e recuperação limpa.
+---
+
+Este fluxo atende desenvolvedores que rodam vários agentes de código ao mesmo tempo no mesmo
+repositório. Em vez de deixar duas sessões editarem o mesmo checkout ou manter scripts manuais, o
+CompozyOS combina worktrees Git gerenciadas com sessões persistentes, subagentes isolados e pull
+requests vinculados.
+
+## Preparação
+
+Confirme que o daemon está em execução e registre a raiz do repositório uma única vez:
+
+```bash
+compozy status
+compozy workspace add /Users/you/project --name project
+```
+
+Faça commit da base a partir da qual os agentes paralelos vão criar branches. Cada nova worktree
+começa a partir de um commit do Git, sem copiar alterações sem commit do checkout principal.
+
+## Fluxo
+
+<Workflow>
+  <WorkflowStep title="Criar worktrees isoladas a partir de uma referência base">
+    Crie uma worktree gerenciada por frente de trabalho para que cada agente tenha sua própria
+    branch e pasta, compartilhando a configuração e as permissões do workspace pai.
+  </WorkflowStep>
+  <WorkflowStep title="Iniciar sessões separadas em cada worktree">
+    Inicie sessões vinculadas a worktrees e provedores diferentes (por exemplo, Claude Code em uma
+    frente e Codex em outra) sem conflitos de terminal.
+  </WorkflowStep>
+  <WorkflowStep title="Delegar subagentes isolados ou um Swarm quando o escopo se dividir">
+    Dentro de uma sessão, deixe o agente acionar subagentes isolados ou iniciar um Swarm quando um
+    objetivo se dividir em branches paralelas.
+  </WorkflowStep>
+  <WorkflowStep title="Revisar diffs e acompanhar pull requests vinculados">
+    Inspecione o diff da branch de cada sessão e associe pull requests sem alterar onde a sessão
+    executa.
+  </WorkflowStep>
+</Workflow>
+
+Crie duas worktrees gerenciadas e verifique se estão prontas:
+
+```bash
+compozy worktree create feature-auth --workspace project --base main -o json
+compozy worktree create review-billing --workspace project --base main -o json
+compozy worktree list --workspace project --refresh -o json
+```
+
+Vincule sessões separadas a cada worktree pronta:
+
+```bash
+compozy session new --workspace project --worktree feature-auth --agent general --name auth-slice -o json
+compozy session new --workspace project --worktree review-billing --agent general --name billing-slice -o json
+compozy session prompt sess_1234 "Implement the token refresh handler and run the unit suite."
+```
+
+Quando uma sessão ativa delega branches filhas por meio de [subagentes isolados](/docs/sessions/isolated-subagents)
+ou coordena agentes nomeados com [Swarm](/docs/extensions/swarm), inspecione execuções filhas,
+diffs e pull requests vinculados pela CLI:
+
+```bash
+compozy session subagents sess_1234 -o json
+compozy session changes sess_1234 --base main -o json
+compozy session link sess_1234 --pr-number 412
+```
+
+## Evidências a guardar
+
+| Evidências               | Comando                                                       | Por que importa                                                                 |
+| ------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Worktrees registradas    | `compozy worktree list --workspace project --refresh -o json` | Confirma o caminho do checkout, a branch e o estado pronto de cada worktree.    |
+| Execuções filhas         | `compozy session subagents sess_1234 -o json`                 | Mostra status, nomes das branches e resultados concluídos dos subagentes.       |
+| Diff por frente          | `compozy session changes sess_1234 --base main -o json`       | Verifica os arquivos alterados antes de abrir ou atualizar um pull request.     |
+| Pull request vinculado   | `compozy session link sess_1234 -o json`                      | Mantém o rastreamento do PR associado à sessão sem mudar o checkout em uso.     |
+
+## Diagnóstico de falhas
+
+| Sintoma                                     | Primeira verificação                                          | Próxima página                                                       |
+| ------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Falha no setup ao criar a worktree          | `compozy worktree list --workspace project --refresh -o json` | [Criar ou adotar uma worktree](/docs/worktrees/create-and-adopt)     |
+| Edições paralelas caem no mesmo checkout    | `compozy session status sess_1234 -o json`                    | [Worktrees](/docs/worktrees)                                         |
+| Worktree remanescente bloqueia a limpeza    | `compozy worktree list --workspace project --include-removed` | [Remoção e recuperação](/docs/worktrees/removal-and-recovery)        |
+
+## Próximos passos
+
+- Leia [Trabalho vinculado](/docs/sessions/linked-work) para acompanhar pull requests e branches em
+  sessões pai e filhas.
+- Leia [Arquivos e alterações](/docs/files) para inspecionar diffs da branch lado a lado no painel
+  de revisão.

@@ -1,0 +1,90 @@
+---
+title: Executar agentes em computadores remotos
+description: Adicione um servidor Linux ou desktop via SSH, inicie sessões remotas, mova o trabalho ativo entre computadores e verifique a saúde da rota.
+---
+
+Este fluxo atende desenvolvedores que rodam compilações pesadas em um servidor Linux ou workstation
+enquanto supervisionam sessões de um notebook ou navegador. Prompts, arquivos e transcrições
+permanecem no computador que executa o agente; o CompozyOS conecta as máquinas por rede local, SSH
+ou rotas hospedadas do Compozy Pro.
+
+## Preparação
+
+Confirme que a instalação local está conectada à sua conta do CompozyOS e verifique o acesso SSH à
+máquina de destino:
+
+```bash
+compozy status
+compozy computer add ssh devbox.internal --name devbox
+compozy computer list
+```
+
+O Plano Free inclui todos os recursos locais e um computador remoto por rede local ou SSH. O
+Compozy Pro adiciona computadores remotos ilimitados, rotas hospedadas de qualquer rede e a opção de
+continuar uma sessão ativa em outro computador.
+
+## Fluxo
+
+<Workflow>
+  <WorkflowStep title="Inspecionar rotas e saúde TLS">
+    Verifique se o controlador alcança o computador vinculado via rede local direta, túnel SSH ou
+    rota hospedada antes de iniciar o trabalho.
+  </WorkflowStep>
+  <WorkflowStep title="Iniciar uma sessão diretamente no computador remoto">
+    Aponte para o computador vinculado com `--computer` (ou Executar em no aplicativo) para rodar o
+    agente ao lado do checkout e das ferramentas remotas.
+  </WorkflowStep>
+  <WorkflowStep title="Listar e acompanhar sessões remotas pelo controlador">
+    Leia status e histórico de sessões remotas com as mesmas opções da CLI e visões do desktop
+    usadas em projetos locais.
+  </WorkflowStep>
+  <WorkflowStep title="Continuar uma sessão ativa em outro computador">
+    Mova uma sessão ativa com conversa, branch e alterações sem commit para outro computador
+    vinculado sem precisar dar push em commits parciais.
+  </WorkflowStep>
+</Workflow>
+
+Verifique a prioridade das rotas e inicie uma sessão em `devbox`:
+
+```bash
+compozy computer status devbox -o json
+compozy computer routes devbox
+compozy session new --computer devbox --workspace project --agent general --name remote-build -o json
+compozy session list --computer devbox -o json
+```
+
+No Compozy Pro, continue uma sessão local em `devbox` quando quiser usar uma máquina mais potente
+para finalizar a branch:
+
+```bash
+compozy session move-to-computer sess_1234 --to devbox
+```
+
+A cópia mantida no computador de origem vira uma sessão movida arquivada, somente leitura, apontando
+para o novo destino.
+
+## Evidências a guardar
+
+| Evidências                    | Comando                                          | Por que importa                                                                 |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Saúde do computador vinculado | `compozy computer status devbox -o json`         | Informa o transporte ativo (`direct`, SSH ou rota hospedada) e diagnósticos.    |
+| Tabela de rotas aprendidas    | `compozy computer routes devbox`                 | Lista todos os endereços testados pelo controlador em ordem de prioridade.      |
+| Catálogo de sessões remotas   | `compozy session list --computer devbox -o json` | Confirma que a sessão está rodando na máquina e no workspace esperados.         |
+| Prontidão do host remoto      | `compozy remote status -o json`                  | Execute no host de destino para checar rota hospedada e aprovações de acesso.   |
+
+## Diagnóstico de falhas
+
+| Sintoma                                  | Primeira verificação                      | Próxima página                                                       |
+| ---------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| Falha no setup SSH ou serviço parado     | `compozy computer status devbox -o json`  | [Adicionar um computador via SSH](/docs/computers/ssh-setup)         |
+| Controlador relata `computer_offline`    | `compozy computer routes devbox`          | [Usar um computador vinculado](/docs/computers/controller)           |
+| Falha de handshake na rota hospedada     | `compozy remote status -o json`           | [Acesso remoto a este computador](/docs/computers/remote-host)       |
+
+## Próximos passos
+
+- Leia [Computadores remotos](/docs/computers) para regras de comandos irreversíveis, limites dos
+  planos e acesso pelo celular.
+- Leia [Por que o CompozyOS pede login](/docs/account/sign-in) para conferir o que o Compozy Cloud
+  armazena e o que permanece nos seus computadores.
+- Leia [Depurar uma sessão com falha](/docs/guides/debug-a-failed-session) se uma sessão remota
+  parar inesperadamente.

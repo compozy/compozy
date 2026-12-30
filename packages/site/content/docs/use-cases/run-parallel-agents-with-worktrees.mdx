@@ -1,0 +1,91 @@
+---
+title: Run parallel agents with worktrees
+description: Run Claude Code, Codex, and Cursor in parallel Git worktrees with isolated subagents, linked pull requests, and clean recovery.
+---
+
+This flow is for developers running multiple coding agents against one repository at the same time.
+Instead of letting two sessions edit the same checkout or maintaining manual worktree scripts,
+CompozyOS pairs managed Git worktrees with durable sessions, isolated subagents, and linked pull
+requests.
+
+## Setup
+
+Confirm the daemon is running and register the repository root once:
+
+```bash
+compozy status
+compozy workspace add /Users/you/project --name project
+```
+
+Commit the baseline you want parallel agents to branch from. Each new worktree starts from a Git
+commit rather than copying uncommitted edits from your main checkout.
+
+## Flow
+
+<Workflow>
+  <WorkflowStep title="Create isolated worktrees from one base ref">
+    Create one managed worktree per work slice so each agent owns an independent branch and working
+    directory while sharing the parent workspace configuration and permissions.
+  </WorkflowStep>
+  <WorkflowStep title="Launch separate sessions on each worktree">
+    Start sessions bound to different worktrees and providers (for example Claude Code on one slice
+    and Codex on another) without terminal conflicts.
+  </WorkflowStep>
+  <WorkflowStep title="Delegate isolated subagents or a Swarm when a slice splits">
+    Inside a session, let an agent call isolated subagents or start a Swarm when one objective splits
+    into parallel branches.
+  </WorkflowStep>
+  <WorkflowStep title="Review diffs and track linked pull requests">
+    Inspect each session's branch diff and associate pull requests without moving where the session
+    runs.
+  </WorkflowStep>
+</Workflow>
+
+Create two managed worktrees and inspect their readiness:
+
+```bash
+compozy worktree create feature-auth --workspace project --base main -o json
+compozy worktree create review-billing --workspace project --base main -o json
+compozy worktree list --workspace project --refresh -o json
+```
+
+Bind separate sessions to each ready worktree:
+
+```bash
+compozy session new --workspace project --worktree feature-auth --agent general --name auth-slice -o json
+compozy session new --workspace project --worktree review-billing --agent general --name billing-slice -o json
+compozy session prompt sess_1234 "Implement the token refresh handler and run the unit suite."
+```
+
+When a running session delegates child branches through [isolated subagents](/docs/sessions/isolated-subagents)
+or coordinates multiple named agents through [Swarm](/docs/extensions/swarm), inspect child runs,
+diffs, and linked pull requests from the CLI:
+
+```bash
+compozy session subagents sess_1234 -o json
+compozy session changes sess_1234 --base main -o json
+compozy session link sess_1234 --pr-number 412
+```
+
+## Evidence to keep
+
+| Evidence                | Command                                                    | Why it matters                                                           |
+| ----------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Registered worktrees    | `compozy worktree list --workspace project --refresh -o json` | Confirms each checkout path, branch, and ready state.                    |
+| Delegated child runs    | `compozy session subagents sess_1234 -o json`              | Shows subagent status, branch names, and settled results.                |
+| Per-slice branch diff   | `compozy session changes sess_1234 --base main -o json`    | Verifies exact changed files before opening or updating a pull request.  |
+| Linked pull request     | `compozy session link sess_1234 -o json`                   | Keeps PR tracking attached to the session without changing its checkout. |
+
+## Failure path
+
+| Symptom                             | First check                                                 | Next page                                                                |
+| ----------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Worktree creation fails on setup    | `compozy worktree list --workspace project --refresh -o json` | [Create or Adopt a Worktree](/docs/worktrees/create-and-adopt)           |
+| Parallel edits land in one checkout | `compozy session status sess_1234 -o json`                  | [Worktrees](/docs/worktrees)                                             |
+| Leftover worktree blocks cleanup    | `compozy worktree list --workspace project --include-removed` | [Removal and Recovery](/docs/worktrees/removal-and-recovery)             |
+
+## Next steps
+
+- Read [Linked Work](/docs/sessions/linked-work) to track pull requests and branches across parent
+  and child sessions.
+- Read [Files and Changes](/docs/files) to inspect branch diffs side by side in the review panel.
