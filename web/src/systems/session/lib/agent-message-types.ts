@@ -15,7 +15,8 @@ export interface AgentMessageSourceMessage {
   role?: string;
   content?: unknown;
   status?: unknown;
-  metadata?: unknown;
+  /** The thread shape keeps the daemon's message metadata under `custom`. */
+  metadata?: { custom?: unknown } | undefined;
 }
 
 /** One row of the transcript: thread message ID and row ID. Row IDs alone can repeat in a session. */
