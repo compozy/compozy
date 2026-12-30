@@ -145,7 +145,7 @@ export function UseCases({ locale = "en" }: { locale?: Locale }) {
           ))}
         </div>
         <div className="mt-10 flex justify-center">
-          <TextLink href={HREF.useCases}>
+          <TextLink href={HREF.scenarios}>
             {m.site_landing_examples_explore_use_cases({}, { locale })}
           </TextLink>
         </div>

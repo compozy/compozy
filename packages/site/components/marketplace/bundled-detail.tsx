@@ -65,6 +65,131 @@ function Names({ names }: { names: readonly string[] }) {
   );
 }
 
+function BundledProvidesSection({
+  provides,
+  displayName,
+  dedicatedDocs,
+  locale,
+}: {
+  provides: readonly string[];
+  displayName: string;
+  dedicatedDocs?: string;
+  locale: Locale;
+}) {
+  if (provides.length === 0) return null;
+  return (
+    <ContentsBlock title={m.site_marketplace_detail_provides({}, { locale })}>
+      <Muted className="mb-4">{m.site_marketplace_detail_provides_note({}, { locale })}</Muted>
+      <Names names={provides} />
+      <div
+        className={cn("mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-[14px]", HAIRLINE)}
+      >
+        {dedicatedDocs ? (
+          <Link href={dedicatedDocs} className="text-fg underline-offset-4 hover:underline">
+            {m.site_marketplace_detail_docs_extension({ name: displayName }, { locale })}
+          </Link>
+        ) : null}
+        <Link href="/docs/extensions" className="text-fg underline-offset-4 hover:underline">
+          {m.site_marketplace_detail_docs_overview({}, { locale })}
+        </Link>
+      </div>
+    </ContentsBlock>
+  );
+}
+
+function BundledLoopsSection({
+  loops,
+  walkthroughs,
+  locale,
+}: {
+  loops: BundledExtension["loops"];
+  walkthroughs: ReadonlyMap<string, string>;
+  locale: Locale;
+}) {
+  if (loops.length === 0) return null;
+  const title = (
+    loops.length === 1 ? m.site_marketplace_detail_loop : m.site_marketplace_detail_loops
+  )({ count: loops.length.toLocaleString(locale) }, { locale });
+  return (
+    <ContentsBlock title={title}>
+      <ul className="m-0 list-none p-0">
+        {loops.map(loop => {
+          const walkthrough = walkthroughs.get(loop.name);
+          return (
+            <li key={loop.name} className={cn("border-t py-4", HAIRLINE)}>
+              <p className="m-0 flex flex-wrap items-center gap-2 font-mono text-[14.5px] text-fg">
+                {loop.name}
+                {loop.category ? (
+                  <Pill size="xs" form="hollow" mono>
+                    {loop.category}
+                  </Pill>
+                ) : null}
+              </p>
+              <Muted className="mt-1">{loop.description}</Muted>
+              {loop.useWhen ? (
+                <p className="m-0 mt-1.5 text-[14px]/[1.55] text-subtle">
+                  <span className="text-muted-foreground">
+                    {m.site_marketplace_detail_when({}, { locale })}
+                  </span>{" "}
+                  {loop.useWhen}
+                </p>
+              ) : null}
+              {walkthrough ? (
+                <Link
+                  href={walkthrough}
+                  className="mt-2 inline-flex text-[14px] text-fg underline-offset-4 hover:underline"
+                >
+                  {m.site_marketplace_detail_walk({ name: loop.name }, { locale })}
+                </Link>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </ContentsBlock>
+  );
+}
+
+function BundledToolsSection({
+  tools,
+  locale,
+}: {
+  tools: BundledExtension["tools"];
+  locale: Locale;
+}) {
+  if (tools.length === 0) return null;
+  const title = (
+    tools.length === 1 ? m.site_marketplace_detail_tool : m.site_marketplace_detail_tools
+  )({ count: tools.length.toLocaleString(locale) }, { locale });
+  return (
+    <ContentsBlock title={title}>
+      <ul className="m-0 list-none p-0">
+        {tools.map(tool => (
+          <li key={tool.name} className={cn("border-t py-4", HAIRLINE)}>
+            <p className="m-0 font-mono text-[14.5px] break-all text-fg">{tool.name}</p>
+            <Muted className="mt-1">{tool.description}</Muted>
+            <span className="mt-2 flex flex-wrap gap-1.5">
+              <Pill size="xs" form="hollow" tone={tool.readOnly ? "neutral" : "warning"}>
+                {tool.readOnly
+                  ? m.site_marketplace_detail_readonly({}, { locale })
+                  : risk[tool.risk]({}, { locale })}
+              </Pill>
+              <Pill size="xs" form="hollow">
+                {visibility[tool.visibility]({}, { locale })}
+              </Pill>
+              {tool.concurrencySafe ? (
+                <Pill size="xs" form="hollow">
+                  {m.site_marketplace_detail_concurrent({}, { locale })}
+                </Pill>
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </ContentsBlock>
+  );
+}
+
 export function BundledDetail({
   extension,
   locale = "en",
@@ -143,75 +268,13 @@ export function BundledDetail({
       relatedTitle={m.site_marketplace_detail_more({}, { locale })}
       related={related}
     >
-      {provides.length > 0 ? (
-        <ContentsBlock title={m.site_marketplace_detail_provides({}, { locale })}>
-          <Muted className="mb-4">{m.site_marketplace_detail_provides_note({}, { locale })}</Muted>
-          <Names names={provides} />
-          <div
-            className={cn(
-              "mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-[14px]",
-              HAIRLINE
-            )}
-          >
-            {dedicatedDocs ? (
-              <Link href={dedicatedDocs} className="text-fg underline-offset-4 hover:underline">
-                {m.site_marketplace_detail_docs_extension(
-                  { name: extension.displayName },
-                  { locale }
-                )}
-              </Link>
-            ) : null}
-            <Link href="/docs/extensions" className="text-fg underline-offset-4 hover:underline">
-              {m.site_marketplace_detail_docs_overview({}, { locale })}
-            </Link>
-          </div>
-        </ContentsBlock>
-      ) : null}
-      {loops.length > 0 ? (
-        <ContentsBlock
-          title={(loops.length === 1
-            ? m.site_marketplace_detail_loop
-            : m.site_marketplace_detail_loops)(
-            { count: loops.length.toLocaleString(locale) },
-            { locale }
-          )}
-        >
-          <ul className="m-0 list-none p-0">
-            {loops.map(loop => {
-              const walkthrough = walkthroughs.get(loop.name);
-              return (
-                <li key={loop.name} className={cn("border-t py-4", HAIRLINE)}>
-                  <p className="m-0 flex flex-wrap items-center gap-2 font-mono text-[14.5px] text-fg">
-                    {loop.name}
-                    {loop.category ? (
-                      <Pill size="xs" form="hollow" mono>
-                        {loop.category}
-                      </Pill>
-                    ) : null}
-                  </p>
-                  <Muted className="mt-1">{loop.description}</Muted>
-                  {loop.useWhen ? (
-                    <p className="m-0 mt-1.5 text-[14px]/[1.55] text-subtle">
-                      <span className="text-muted-foreground">
-                        {m.site_marketplace_detail_when({}, { locale })}
-                      </span>{" "}
-                      {loop.useWhen}
-                    </p>
-                  ) : null}
-                  {walkthrough ? (
-                    <Link
-                      href={walkthrough}
-                      className="mt-2 inline-flex text-[14px] text-fg underline-offset-4 hover:underline"
-                    >
-                      {m.site_marketplace_detail_walk({ name: loop.name }, { locale })}
-                    </Link>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </ContentsBlock>
-      ) : null}
+      <BundledProvidesSection
+        provides={provides}
+        displayName={extension.displayName}
+        dedicatedDocs={dedicatedDocs}
+        locale={locale}
+      />
+      <BundledLoopsSection loops={loops} walkthroughs={walkthroughs} locale={locale} />
       {skills.length > 0 ? (
         <ContentsBlock
           title={(skills.length === 1
@@ -236,40 +299,7 @@ export function BundledDetail({
           <Names names={agents} />
         </ContentsBlock>
       ) : null}
-      {tools.length > 0 ? (
-        <ContentsBlock
-          title={(tools.length === 1
-            ? m.site_marketplace_detail_tool
-            : m.site_marketplace_detail_tools)(
-            { count: tools.length.toLocaleString(locale) },
-            { locale }
-          )}
-        >
-          <ul className="m-0 list-none p-0">
-            {tools.map(tool => (
-              <li key={tool.name} className={cn("border-t py-4", HAIRLINE)}>
-                <p className="m-0 font-mono text-[14.5px] break-all text-fg">{tool.name}</p>
-                <Muted className="mt-1">{tool.description}</Muted>
-                <span className="mt-2 flex flex-wrap gap-1.5">
-                  <Pill size="xs" form="hollow" tone={tool.readOnly ? "neutral" : "warning"}>
-                    {tool.readOnly
-                      ? m.site_marketplace_detail_readonly({}, { locale })
-                      : risk[tool.risk]({}, { locale })}
-                  </Pill>
-                  <Pill size="xs" form="hollow">
-                    {visibility[tool.visibility]({}, { locale })}
-                  </Pill>
-                  {tool.concurrencySafe ? (
-                    <Pill size="xs" form="hollow">
-                      {m.site_marketplace_detail_concurrent({}, { locale })}
-                    </Pill>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </ContentsBlock>
-      ) : null}
+      <BundledToolsSection tools={tools} locale={locale} />
     </DetailFrame>
   );
 }

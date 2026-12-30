@@ -127,6 +127,84 @@ function Inputs({ inputs, locale }: { inputs: readonly EntryInput[]; locale: Loc
   );
 }
 
+function McpServersSection({
+  mcpServers,
+  hasInputs,
+  locale,
+}: {
+  mcpServers: ExtensionManifestMeta["mcpServers"];
+  hasInputs: boolean;
+  locale: Locale;
+}) {
+  if (mcpServers.length === 0) return null;
+  return (
+    <dl className="m-0">
+      {mcpServers.map(server => (
+        <div key={server.name}>
+          <Row term={m.site_marketplace_detail_mcp_server({}, { locale })}>
+            <code className="font-mono text-[13.5px] text-fg">{server.name}</code>
+          </Row>
+          <Row term={m.site_marketplace_detail_transport({}, { locale })}>
+            {transportLabel(server.transport, locale)}
+          </Row>
+          {server.authMethod === "oauth" || hasInputs ? (
+            <Row term={m.site_marketplace_detail_auth({}, { locale })}>
+              {server.authMethod === "oauth"
+                ? m.site_marketplace_detail_auth_oauth({}, { locale })
+                : m.site_marketplace_detail_auth_inputs({}, { locale })}
+            </Row>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ExtensionKitSection({
+  agents,
+  skills,
+  locale,
+}: {
+  agents: readonly string[];
+  skills: readonly string[];
+  locale: Locale;
+}) {
+  if (agents.length === 0 && skills.length === 0) return null;
+  return (
+    <div className={cn("border-t py-4", HAIRLINE)}>
+      <p className="m-0 mb-3 text-[15px] font-medium text-fg">
+        {m.site_marketplace_detail_kit({}, { locale })}
+      </p>
+      {agents.length > 0 ? (
+        <div className="mb-3">
+          <p className="m-0 mb-2 text-[14px] text-subtle">
+            {(agents.length === 1
+              ? m.site_marketplace_detail_agent
+              : m.site_marketplace_detail_agents)(
+              { count: agents.length.toLocaleString(locale) },
+              { locale }
+            )}
+          </p>
+          <PillList items={agents} />
+        </div>
+      ) : null}
+      {skills.length > 0 ? (
+        <div>
+          <p className="m-0 mb-2 text-[14px] text-subtle">
+            {(skills.length === 1
+              ? m.site_marketplace_detail_skill
+              : m.site_marketplace_detail_skills)(
+              { count: skills.length.toLocaleString(locale) },
+              { locale }
+            )}
+          </p>
+          <PillList items={skills} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Verified manifest details from `extension.toml`: MCP transport/auth, Provides, hooks, and Extension Kit resources. */
 function IntegrationDetails({
   manifest,
@@ -142,31 +220,10 @@ function IntegrationDetails({
   const hookEvents = manifest?.hookEvents ?? [];
   const agents = manifest?.agents ?? [];
   const skills = manifest?.skills ?? [];
-  const hasKit = agents.length > 0 || skills.length > 0;
 
   return (
     <ContentsBlock title={m.site_marketplace_detail_integration({}, { locale })}>
-      {mcpServers.length > 0 ? (
-        <dl className="m-0">
-          {mcpServers.map(server => (
-            <div key={server.name}>
-              <Row term={m.site_marketplace_detail_mcp_server({}, { locale })}>
-                <code className="font-mono text-[13.5px] text-fg">{server.name}</code>
-              </Row>
-              <Row term={m.site_marketplace_detail_transport({}, { locale })}>
-                {transportLabel(server.transport, locale)}
-              </Row>
-              {server.authMethod === "oauth" || hasInputs ? (
-                <Row term={m.site_marketplace_detail_auth({}, { locale })}>
-                  {server.authMethod === "oauth"
-                    ? m.site_marketplace_detail_auth_oauth({}, { locale })
-                    : m.site_marketplace_detail_auth_inputs({}, { locale })}
-                </Row>
-              ) : null}
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <McpServersSection mcpServers={mcpServers} hasInputs={hasInputs} locale={locale} />
       {provides.length > 0 ? (
         <div className={cn("border-t py-4", HAIRLINE)}>
           <p className="m-0 text-[15px] font-medium text-fg">
@@ -191,39 +248,7 @@ function IntegrationDetails({
           <PillList items={hookEvents} />
         </div>
       ) : null}
-      {hasKit ? (
-        <div className={cn("border-t py-4", HAIRLINE)}>
-          <p className="m-0 mb-3 text-[15px] font-medium text-fg">
-            {m.site_marketplace_detail_kit({}, { locale })}
-          </p>
-          {agents.length > 0 ? (
-            <div className="mb-3">
-              <p className="m-0 mb-2 text-[14px] text-subtle">
-                {(agents.length === 1
-                  ? m.site_marketplace_detail_agent
-                  : m.site_marketplace_detail_agents)(
-                  { count: agents.length.toLocaleString(locale) },
-                  { locale }
-                )}
-              </p>
-              <PillList items={agents} />
-            </div>
-          ) : null}
-          {skills.length > 0 ? (
-            <div>
-              <p className="m-0 mb-2 text-[14px] text-subtle">
-                {(skills.length === 1
-                  ? m.site_marketplace_detail_skill
-                  : m.site_marketplace_detail_skills)(
-                  { count: skills.length.toLocaleString(locale) },
-                  { locale }
-                )}
-              </p>
-              <PillList items={skills} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <ExtensionKitSection agents={agents} skills={skills} locale={locale} />
       <div className={cn("flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-[14px]", HAIRLINE)}>
         <Link
           href="/docs/extensions/install"

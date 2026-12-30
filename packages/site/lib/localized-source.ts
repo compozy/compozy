@@ -17,7 +17,9 @@ export function docsFor(locale: Locale) {
 
 /** Logical `/docs/...` paths registered for `locale` (without locale prefix or trailing slash). */
 export function docPathsFor(locale: Locale): string[] {
-  return docsFor(locale).getPages().map(page => normalizeDocsUrl(page.url));
+  return docsFor(locale)
+    .getPages()
+    .map(page => normalizeDocsUrl(page.url));
 }
 
 /** Checks whether a logical or locale-prefixed `/docs/...` path exists in `locale`. */

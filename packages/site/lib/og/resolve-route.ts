@@ -47,7 +47,7 @@ import swarmManifest from "../../../../extensions/swarm/extension.json";
 
 import type { RenderBlogOGInput } from "./templates/blog";
 import type { RenderDocsOGInput } from "./templates/docs";
-import type { RenderPageOGInput } from "./templates/page";
+import type { RenderPageOGInput } from "./templates/section";
 import { formatBlogDate } from "./tokens";
 
 export type ResolvedOGRoute =

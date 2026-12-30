@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { collectStaticOGSlugs, resolveOGRoute } from "@/lib/og/resolve-route";
 import { renderBlogOG } from "@/lib/og/templates/blog";
 import { renderDocsOG } from "@/lib/og/templates/docs";
-import { renderPageOG } from "@/lib/og/templates/page";
+import { renderPageOG } from "@/lib/og/templates/section";
 import { siteLocale } from "@/lib/site-route";
 
 export const dynamic = "force-static";

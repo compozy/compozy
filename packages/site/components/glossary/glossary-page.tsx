@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site_glossary";
 import { cn } from "@compozy/ui";
-import { BookOpen, Download } from "@compozy/ui/icons";
+import { Download, LibraryBig } from "@compozy/ui/icons";
 
 import { CONTAINER, FOCUS, HAIRLINE } from "@/components/site/layout";
 import {
@@ -46,7 +46,7 @@ export function GlossaryPageContent({ locale = "en" }: { locale?: Locale }) {
           </nav>
 
           <div className="max-w-[820px]">
-            <LandingEyebrow icon={BookOpen}>
+            <LandingEyebrow icon={LibraryBig}>
               {m.site_glossary_eyebrow({}, { locale })}
             </LandingEyebrow>
             <div className="[&_h1]:md:text-[68px] [&_h1]:md:leading-[1.02]">

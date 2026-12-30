@@ -410,7 +410,7 @@ describe("Blog OpenGraph template", () => {
 
 describe("Page OpenGraph template", () => {
   it("renders a branded 1200x630 PNG card with cache headers, metadata, and chips", async () => {
-    const { renderPageOG } = await import("@/lib/og/templates/page");
+    const { renderPageOG } = await import("@/lib/og/templates/section");
     const response = asMockImageResponse(
       await renderPageOG({
         locale: "en",
@@ -453,7 +453,7 @@ describe("Page OpenGraph template", () => {
   });
 
   it("localizes pt-BR footer URLs and scales down long section titles", async () => {
-    const { renderPageOG } = await import("@/lib/og/templates/page");
+    const { renderPageOG } = await import("@/lib/og/templates/section");
     const response = asMockImageResponse(
       await renderPageOG({
         locale: "pt-BR",
