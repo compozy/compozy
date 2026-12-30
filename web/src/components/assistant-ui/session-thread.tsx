@@ -10,6 +10,10 @@ import { SessionBrowserAnnotationRail } from "@/systems/session/components/sessi
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionCredentialDock } from "@/systems/session/components/session-credential-dock";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
+import {
+  SessionSpeechScope,
+  SessionSpeechControls,
+} from "@/systems/session/components/session-speech";
 
 import { SessionComposer, type SessionComposerProps } from "./session-composer";
 import { SessionComposerSync } from "./session-composer-sync";
@@ -241,7 +245,13 @@ export function SessionThread({
     stopPhase,
     workspaceId,
   });
-  const activeTurnId = resolveActiveTurnId(liveDataEnabled, sessionState, statusSession);
+  // A retained read-only view still knows the active turn from its authorized
+  // session detail, even when its transcript stream is intentionally paused.
+  const activeTurnId = resolveActiveTurnId(
+    liveDataEnabled || readOnly,
+    sessionState,
+    statusSession
+  );
   const emptyState = renderEmptyState
     ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
     : undefined;
@@ -294,6 +304,7 @@ export function SessionThread({
                     inset={contentInset}
                     className="flex flex-col gap-transcript-inline-gap"
                   >
+                    <SessionSpeechControls />
                     <SessionGoalCommandErrorNotice sessionId={sessionId} />
                     {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
                     <SessionTransportHistoryResetNotice />
@@ -413,7 +424,13 @@ export function SessionThread({
             readOnly={readOnly}
             sessionId={sessionId}
           >
-            {content}
+            <SessionSpeechScope
+              sessionId={sessionId}
+              workspaceId={workspaceId ?? ""}
+              readOnly={readOnly}
+            >
+              {content}
+            </SessionSpeechScope>
           </SessionThreadDropPane>
         </SessionSubagentsProvider>
       </SubagentOriginContext>

@@ -28,6 +28,7 @@ import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choi
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
 import { HeldActionTurnReceipt } from "@/systems/session/components/session-held-actions";
 import { AssistantMessage } from "./session-assistant-message";
+import { useStopInheritedSpeech } from "@/systems/session/hooks/use-inherited-speech";
 import { deriveSessionRows } from "./session-timeline.logic";
 import { ThreadStatePane } from "./session-thread-states";
 import { UserMessage } from "./session-user-message";
@@ -387,9 +388,13 @@ export function ThreadMessages({
   // that row scrolls out of the window and back.
   const [inheritedChoice, chooseInherited] = useDisclosureChoice("inherited");
   const inheritedExpanded = inheritedChoice === true;
+  const stopInheritedSpeech = useStopInheritedSpeech();
   const inherited: InheritedDisclosure = {
     expanded: inheritedExpanded,
-    toggle: () => chooseInherited(!inheritedExpanded),
+    toggle: () => {
+      if (inheritedExpanded) stopInheritedSpeech();
+      chooseInherited(!inheritedExpanded);
+    },
   };
   const syncFailure =
     transport.phase === "failed" && transport.failure !== null

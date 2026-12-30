@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive } from "@assistant-ui/react";
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, useId, useMemo } from "react";
 
 import { Button, Spinner, TranscriptDisclosure } from "@compozy/ui";
 import {
@@ -13,6 +13,12 @@ import {
 import { SessionFilePathLinksProvider } from "@/systems/session/components/session-file-path-links-provider";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
+import {
+  SpeechContext,
+  SessionSpeechSourceContext,
+} from "@/systems/session/lib/session-speech-context";
+import { useGuardInheritedSpeech } from "@/systems/session/hooks/use-inherited-speech";
+import type { InheritedPredecessorMode } from "@/systems/session/hooks/use-session-inherited-transcript";
 
 type MessageComponents = ComponentProps<typeof ThreadPrimitive.Unstable_MessageById>["components"];
 
@@ -99,7 +105,25 @@ type InheritedRangeProps = Pick<
 > & {
   followPredecessors: boolean;
   seen: readonly string[];
+  /** Keep already-read ranges visible without network or speech after an outer denial. */
+  retainedOnly?: boolean;
 };
+
+function predecessorReadMode(
+  transcript: SessionInheritedTranscriptState,
+  {
+    followPredecessors,
+    seen,
+    sourceSessionId,
+    retainedOnly,
+  }: Pick<InheritedRangeProps, "followPredecessors" | "seen" | "sourceSessionId" | "retainedOnly">
+): InheritedPredecessorMode {
+  if (!followPredecessors || !transcript.rangeExhausted || seen.includes(sourceSessionId)) {
+    return "idle";
+  }
+  if (retainedOnly || transcript.olderStatus === "unavailable") return "cached";
+  return transcript.olderStatus === "exhausted" ? "discover" : "idle";
+}
 
 // Each link reads its original range through its own epoch, generation and cut.
 function InheritedRange({
@@ -108,19 +132,22 @@ function InheritedRange({
   messageComponents,
   seen,
   sourceSessionId,
+  retainedOnly = false,
 }: InheritedRangeProps) {
   const { workspaceId } = inherited;
-  const transcript = useSessionInheritedTranscript(inherited, true);
+  const transcript = useSessionInheritedTranscript(inherited, !retainedOnly);
   const testSuffix = seen.length > 1 ? `-${sourceSessionId}` : "";
-  const inspectSource =
-    followPredecessors &&
-    transcript.status === "ready" &&
-    !transcript.hasOlder &&
-    !seen.includes(sourceSessionId);
+  const predecessorMode = predecessorReadMode(transcript, {
+    followPredecessors,
+    seen,
+    sourceSessionId,
+    retainedOnly,
+  });
+  if (retainedOnly && transcript.status !== "ready") return null;
   return (
     <>
       <InheritedPredecessor
-        enabled={inspectSource}
+        mode={predecessorMode}
         messageComponents={messageComponents}
         seen={seen}
         sourceSessionId={sourceSessionId}
@@ -129,6 +156,8 @@ function InheritedRange({
       />
       <InheritedBody
         allowEmpty={inherited.replacement === true}
+        retainedOnly={retainedOnly}
+        inheritedPath={seen}
         messageComponents={messageComponents}
         sourceSessionId={sourceSessionId}
         transcript={transcript}
@@ -140,20 +169,20 @@ function InheritedRange({
 }
 
 function InheritedPredecessor({
-  enabled,
+  mode,
   messageComponents,
   seen,
   sourceSessionId,
   testSuffix,
   workspaceId,
-}: Omit<InheritedRangeProps, "followPredecessors" | "inherited"> & {
-  enabled: boolean;
+}: Omit<InheritedRangeProps, "followPredecessors" | "inherited" | "retainedOnly"> & {
+  mode: InheritedPredecessorMode;
   testSuffix: string;
   workspaceId: string;
 }) {
   const locale = useLocale();
 
-  const predecessor = useSessionInheritedPredecessor(workspaceId, sourceSessionId, enabled);
+  const predecessor = useSessionInheritedPredecessor(workspaceId, sourceSessionId, mode);
   switch (predecessor.status) {
     case "idle":
       return null;
@@ -170,9 +199,11 @@ function InheritedPredecessor({
     case "skip":
       return (
         <InheritedPredecessor
-          enabled={
+          mode={
             !seen.includes(predecessor.predecessorId) &&
             predecessor.predecessorId !== sourceSessionId
+              ? mode
+              : "idle"
           }
           messageComponents={messageComponents}
           seen={[...seen, sourceSessionId]}
@@ -185,6 +216,7 @@ function InheritedPredecessor({
       return (
         <InheritedRange
           followPredecessors
+          retainedOnly={mode === "cached"}
           inherited={predecessor.inherited}
           messageComponents={messageComponents}
           seen={[...seen, predecessor.inherited.sessionId]}
@@ -194,8 +226,19 @@ function InheritedPredecessor({
   }
 }
 
+function inheritedSpeechAvailable(
+  transcript: SessionInheritedTranscriptState,
+  retainedOnly: boolean
+) {
+  return (
+    !retainedOnly && transcript.status !== "unavailable" && transcript.olderStatus !== "unavailable"
+  );
+}
+
 function InheritedBody({
   allowEmpty,
+  retainedOnly,
+  inheritedPath,
   transcript,
   testSuffix,
   sourceSessionId,
@@ -203,6 +246,8 @@ function InheritedBody({
   messageComponents,
 }: {
   allowEmpty: boolean;
+  retainedOnly: boolean;
+  inheritedPath: readonly string[];
   testSuffix: string;
   transcript: SessionInheritedTranscriptState;
   sourceSessionId: string;
@@ -210,6 +255,17 @@ function InheritedBody({
   messageComponents: MessageComponents;
 }) {
   const locale = useLocale();
+
+  const speechSource = useMemo(
+    () => ({ sourceSessionId, inheritedPath, inheritedWorkspaceId: workspaceId }),
+    [sourceSessionId, inheritedPath, workspaceId]
+  );
+  const speechContext = useGuardInheritedSpeech(
+    sourceSessionId,
+    inheritedSpeechAvailable(transcript, retainedOnly),
+    transcript.status === "ready" ? transcript.messages : undefined,
+    transcript.rangeExhausted
+  );
 
   if (transcript.status === "error") {
     return <InheritedRetry retry={transcript.retry} />;
@@ -230,7 +286,11 @@ function InheritedBody({
   }
   return (
     <>
-      <InheritedOlderControl testSuffix={testSuffix} transcript={transcript} />
+      <InheritedOlderControl
+        retainedOnly={retainedOnly}
+        testSuffix={testSuffix}
+        transcript={transcript}
+      />
       <SessionRuntimeRenderProvider
         rewindBlocked
         sessionId={sourceSessionId}
@@ -239,17 +299,21 @@ function InheritedBody({
         {/* A path written in the source session opens against that session's root. */}
         <SessionFilePathLinksProvider>
           <SessionThreadReadOnlyProvider readOnly>
-            <ReadonlyThreadProvider messages={transcript.messages}>
-              <div data-testid={`session-inherited-messages${testSuffix}`}>
-                {transcript.messages.map(message => (
-                  <ThreadPrimitive.Unstable_MessageById
-                    components={messageComponents}
-                    key={message.id}
-                    messageId={message.id}
-                  />
-                ))}
-              </div>
-            </ReadonlyThreadProvider>
+            <SpeechContext value={speechContext}>
+              <SessionSpeechSourceContext value={speechSource}>
+                <ReadonlyThreadProvider messages={transcript.messages}>
+                  <div data-testid={`session-inherited-messages${testSuffix}`}>
+                    {transcript.messages.map(message => (
+                      <ThreadPrimitive.Unstable_MessageById
+                        components={messageComponents}
+                        key={message.id}
+                        messageId={message.id}
+                      />
+                    ))}
+                  </div>
+                </ReadonlyThreadProvider>
+              </SessionSpeechSourceContext>
+            </SpeechContext>
           </SessionThreadReadOnlyProvider>
         </SessionFilePathLinksProvider>
       </SessionRuntimeRenderProvider>
@@ -289,33 +353,37 @@ function InheritedUnavailable({ testSuffix }: { testSuffix: string }) {
 function InheritedOlderControl({
   transcript,
   testSuffix,
+  retainedOnly,
 }: {
   transcript: SessionInheritedTranscriptState;
   testSuffix: string;
+  retainedOnly: boolean;
 }) {
   const locale = useLocale();
 
   // The source went away after the tail loaded: the rows already read stay, paging stops.
-  if (transcript.olderUnavailable) return <InheritedUnavailable testSuffix={testSuffix} />;
-  if (!transcript.hasOlder) return null;
+  if (retainedOnly) return null;
+  if (transcript.olderStatus === "unavailable")
+    return <InheritedUnavailable testSuffix={testSuffix} />;
+  if (transcript.olderStatus === "exhausted") return null;
   return (
     <div className="flex items-center gap-2">
-      {transcript.olderFailed ? (
+      {transcript.olderStatus === "error" ? (
         <span className={META_CLASS} role="alert">
           {m.web_chat_couldnt_load_earlier_messages({}, { locale })}
         </span>
       ) : null}
       <Button
-        aria-busy={transcript.isFetchingOlder}
+        aria-busy={transcript.olderStatus === "loading"}
         data-testid={`session-inherited-load-older${testSuffix}`}
-        disabled={transcript.isFetchingOlder}
+        disabled={transcript.olderStatus === "loading"}
         onClick={transcript.loadOlder}
         size="xs"
         type="button"
         variant="ghost"
       >
-        {transcript.isFetchingOlder ? <Spinner aria-hidden="true" /> : null}
-        {transcript.olderFailed
+        {transcript.olderStatus === "loading" ? <Spinner aria-hidden="true" /> : null}
+        {transcript.olderStatus === "error"
           ? m.web_chat_try_again({}, { locale })
           : m.web_chat_show_earlier_messages({}, { locale })}
       </Button>

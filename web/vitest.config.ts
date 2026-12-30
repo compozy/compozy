@@ -14,6 +14,7 @@ const sharedExclude = ["**/node_modules/**", "**/dist/**", "tests/visual/*.spec.
 const webDomTsTests = [
   "e2e/fixtures/__tests__/browser-artifact-session.test.ts",
   "src/components/assistant-ui/__tests__/session-mention-model.test.ts",
+  "src/components/assistant-ui/__tests__/session-speech-markdown.test.ts",
   "src/components/assistant-ui/__tests__/session-timeline.logic.test.ts",
   "src/components/assistant-ui/__tests__/timeline-scroll-anchoring.test.ts",
   "src/hooks/__tests__/debounced-input-store.test.ts",

@@ -8,7 +8,12 @@ import {
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  type InfiniteData,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 
 import { fetchSessionInheritedTranscript } from "../adapters/session-api";
 import { SessionApiError } from "../adapters/session-api-errors";
@@ -174,6 +179,29 @@ export function isInheritedTranscriptUnavailable(error: unknown): boolean {
   return error instanceof SessionApiError && (error.status === 404 || error.status === 403);
 }
 
+/** The denial belongs to the cached range, not only the last request's error. */
+export function isCachedInheritedTranscriptUnavailable(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "sourceUnavailable" in data &&
+    data.sourceUnavailable === true
+  );
+}
+
+function retainInheritedTranscriptDenial(client: QueryClient, queryKey: QueryKey): void {
+  const state = client.getQueryState<InfiniteData<unknown>>(queryKey);
+  const data = state?.data;
+  if (!state || !data?.pages.length || isCachedInheritedTranscriptUnavailable(data)) return;
+  // Keep the same data timestamp, rows and page params. A successful infinite-query
+  // refetch replaces this object and clears the marker; a subsequent error does not.
+  client.setQueryData(
+    queryKey,
+    { ...data, sourceUnavailable: true },
+    { updatedAt: state.dataUpdatedAt }
+  );
+}
+
 /**
  * The inherited range as an infinite query: the head page is the newest
  * entries before the cut, older pages continue by `before_sequence`. The range
@@ -196,7 +224,12 @@ export function sessionInheritedTranscriptOptions(
         { ...transcriptPageRequest(pageParam), limit: INHERITED_TRANSCRIPT_PAGE_LIMIT },
         signal,
         computerId
-      );
+      ).catch(error => {
+        if (!signal.aborted && isInheritedTranscriptUnavailable(error)) {
+          retainInheritedTranscriptDenial(client, queryKey);
+        }
+        throw error;
+      });
       if (!transcriptPageMatchesFence(response, pageParam)) {
         throw new Error(
           m.transcript_status_the_source_conversation_changed_while_loading_earlier_messages(

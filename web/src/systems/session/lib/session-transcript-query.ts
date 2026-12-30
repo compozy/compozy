@@ -8,6 +8,8 @@ import {
 import type { InfiniteData } from "@tanstack/react-query";
 
 import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error";
+import { isSpeechFailureEvent } from "./session-speech-failure";
+import { partTurnId } from "./timeline-message-parts";
 
 import type {
   NormalizedSessionTranscriptEntry,
@@ -39,6 +41,9 @@ function eventTurnID(part: unknown, event: ReturnType<typeof compozyEventFromPar
   if (isRecord(part) && typeof part.turnId === "string" && part.turnId.trim() !== "") {
     return part.turnId;
   }
+  if (isRecord(part) && typeof part.turn_id === "string" && part.turn_id.trim() !== "") {
+    return part.turn_id;
+  }
   return event.turn_id?.trim() || null;
 }
 
@@ -46,6 +51,7 @@ interface ProviderFailurePart {
   index: number;
   turnID: string;
   kind: "marker" | "diagnostic" | "error";
+  speechFailure: boolean;
 }
 
 const noFailureParts: readonly ProviderFailurePart[] = [];
@@ -64,7 +70,8 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
     const part = parts[index];
     const event = compozyEventFromPart(part);
     if (!event) continue;
-    const marker = isProviderFailureMarker(event);
+    const speechFailure = isSpeechFailureEvent(event);
+    const marker = isProviderFailureMarker(event) || (event.type !== "error" && speechFailure);
     if (!marker && event.type !== "error") continue;
     const turnID = eventTurnID(part, event);
     if (!turnID) continue;
@@ -73,6 +80,7 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
       index,
       turnID,
       kind: marker ? "marker" : isProviderErrorEvent(event) ? "diagnostic" : "error",
+      speechFailure,
     });
   }
   const result = failures ?? noFailureParts;
@@ -152,13 +160,15 @@ function addressToolParts(
  * diagnostic (auth lapse, rate limit) wins instead because it names the
  * provider, the next step, and the occurrence context the marker lacks.
  */
-export function flattenTranscriptMessages(
-  data: SessionTranscriptData | undefined
-): SessionMessage[] {
+export function projectTranscriptMessages(data: SessionTranscriptData | undefined): {
+  messages: SessionMessage[];
+  failedMessageIds: ReadonlySet<string>;
+} {
   const entries = flattenTranscriptEntries(data);
   const messages: SessionMessage[] = [];
   let markerTurnIDs: Set<string> | undefined;
   let diagnosticTurnIDs: Set<string> | undefined;
+  const failedTurnIDs = new Set<string>();
   const head = data?.pages[0];
   for (const entry of entries) {
     // Most history is one text part. Skip both caches when it needs no projection.
@@ -173,9 +183,13 @@ export function flattenTranscriptMessages(
     for (const failure of providerFailureParts(message)) {
       if (failure.kind === "marker") (markerTurnIDs ??= new Set()).add(failure.turnID);
       else if (failure.kind === "diagnostic") (diagnosticTurnIDs ??= new Set()).add(failure.turnID);
+      if (failure.speechFailure) failedTurnIDs.add(failure.turnID);
     }
   }
-  if (!markerTurnIDs) return messages;
+  // Resolve membership on the original messages: deduplication can remove
+  // the very event that identified a partial response's failed turn.
+  const failedMessageIds = failedSpeechMessages(messages, failedTurnIDs);
+  if (!markerTurnIDs) return { messages, failedMessageIds };
 
   const projected: SessionMessage[] = [];
   for (const message of messages) {
@@ -200,5 +214,47 @@ export function flattenTranscriptMessages(
     if (visibleParts.length === 0) continue;
     projected.push({ ...message, parts: visibleParts } as SessionMessage);
   }
-  return projected;
+  return { messages: projected, failedMessageIds };
+}
+
+const turnIDsByMessage = new WeakMap<SessionMessage, readonly string[]>();
+
+function messageTurnIDs(message: SessionMessage): readonly string[] {
+  const cached = turnIDsByMessage.get(message);
+  if (cached) return cached;
+  const ids = new Set<string>([message.id]);
+  const add = (value: unknown) => {
+    if (typeof value === "string" && value.trim()) ids.add(value.trim());
+  };
+  if (isRecord(message.metadata)) {
+    add(message.metadata.turn_id);
+    add(message.metadata.turnId);
+  }
+  for (const part of message.parts ?? []) {
+    if (!isRecord(part)) continue;
+    add(partTurnId(part, undefined));
+  }
+  const result = [...ids];
+  turnIDsByMessage.set(message, result);
+  return result;
+}
+
+function failedSpeechMessages(
+  messages: readonly SessionMessage[],
+  failedTurnIDs: ReadonlySet<string>
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (failedTurnIDs.size === 0) return ids;
+  for (const message of messages) {
+    if (message.role === "assistant" && messageTurnIDs(message).some(id => failedTurnIDs.has(id))) {
+      ids.add(message.id);
+    }
+  }
+  return ids;
+}
+
+export function flattenTranscriptMessages(
+  data: SessionTranscriptData | undefined
+): SessionMessage[] {
+  return projectTranscriptMessages(data).messages;
 }
