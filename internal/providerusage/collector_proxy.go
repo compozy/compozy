@@ -12,64 +12,6 @@ import (
 
 const proxyUsageConcurrency = 2
 
-// ProxySource supplies provider-proxy state and account usage reads without coupling
-// providerusage to the providerproxy package.
-type ProxySource interface {
-	Status() ProxyStatus
-	Pool(providerID, model string) (ProxyPool, bool)
-	Accounts(providerID string) []ProxyAccount
-	ReadUsage(ctx context.Context, account ProxyAccount) (ProxyUpstreamResponse, error)
-}
-
-// ProxyAgyModelsSource is an optional extension for fetching Antigravity per-model quota windows.
-type ProxyAgyModelsSource interface {
-	ReadAgyModels(ctx context.Context, account ProxyAccount) (ProxyUpstreamResponse, error)
-}
-
-type ProxyStatus struct {
-	Enabled          bool
-	BaseURL          string
-	State            string
-	HasManagementKey bool
-	ErrorCode        string
-	ErrorMessage     string
-	ErrorAction      string
-}
-
-type ProxyPool struct {
-	State     PoolState
-	Total     int
-	Available int
-	ReopensAt *time.Time
-}
-
-type ProxyAccount struct {
-	ID          string
-	Family      string
-	Label       string
-	Plan        string
-	State       PoolAccountState
-	Blocks      []ProxyAccountBlock
-	AvailableAt *time.Time
-}
-
-type ProxyAccountBlock struct {
-	Model   string
-	Quota   bool
-	RetryAt *time.Time
-}
-
-type ProxyUpstreamResponse struct {
-	StatusCode int
-	Body       []byte
-}
-
-type ProxyCollectorOptions struct {
-	Source          ProxySource
-	Now             func() time.Time
-	RefreshInterval time.Duration
-}
-
 type proxyAccountCacheKey struct {
 	connection string
 	providerID string
@@ -83,6 +25,7 @@ type proxyAccountCache struct {
 	spendCaps        []SpendCap
 	measuredAt       *time.Time
 	lastAttempt      time.Time
+	attemptSeq       uint64
 	hasRead          bool
 	strikes          int
 	cooldownUntil    time.Time
@@ -90,15 +33,28 @@ type proxyAccountCache struct {
 	lastErr          *UsageError
 }
 
+type proxyAccountFlight struct {
+	done      chan struct{}
+	completed bool
+}
+
+type proxyFetchItem struct {
+	account  ProxyAccount
+	priorSeq uint64
+}
+
 // ProxyCollector collects per-account usage through the configured provider proxy
 // using the same family decoders as direct collectors.
 type ProxyCollector struct {
 	source          ProxySource
 	now             func() time.Time
+	sem             chan struct{}
 	mu              sync.Mutex
 	refreshInterval time.Duration
 	connectionKey   string
+	nextAttemptSeq  uint64
 	cache           map[proxyAccountCacheKey]*proxyAccountCache
+	inFlight        map[proxyAccountCacheKey]*proxyAccountFlight
 }
 
 var (
@@ -120,8 +76,10 @@ func NewProxyCollector(options ProxyCollectorOptions) *ProxyCollector {
 	return &ProxyCollector{
 		source:          options.Source,
 		now:             now,
+		sem:             make(chan struct{}, proxyUsageConcurrency),
 		refreshInterval: interval,
 		cache:           make(map[proxyAccountCacheKey]*proxyAccountCache),
+		inFlight:        make(map[proxyAccountCacheKey]*proxyAccountFlight),
 	}
 }
 
@@ -226,14 +184,14 @@ func (c *ProxyCollector) pruneAccounts(connKey, providerID string, accounts []Pr
 
 func (c *ProxyCollector) planFetches(
 	connKey string, t Target, accounts []ProxyAccount, intent Intent, now time.Time,
-) []ProxyAccount {
+) []proxyFetchItem {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	interval := c.refreshInterval
 	if interval <= 0 {
 		interval = 5 * time.Minute
 	}
-	var toFetch []ProxyAccount
+	var toFetch []proxyFetchItem
 	for _, a := range accounts {
 		if a.State != PoolAccountAvailable && a.State != PoolAccountWaiting {
 			continue
@@ -244,10 +202,14 @@ func (c *ProxyCollector) planFetches(
 			entry = &proxyAccountCache{}
 			c.cache[key] = entry
 		}
+		if _, active := c.inFlight[key]; active {
+			toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: entry.attemptSeq})
+			continue
+		}
 		if !entry.cooldownUntil.IsZero() && now.Before(entry.cooldownUntil) {
 			if intent == IntentExplicit && !entry.cooldownBypassed {
 				entry.cooldownBypassed = true
-				toFetch = append(toFetch, a)
+				toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: entry.attemptSeq})
 			} else {
 				entry.lastErr = RateLimited(t.ProviderName, entry.cooldownUntil)
 			}
@@ -256,36 +218,84 @@ func (c *ProxyCollector) planFetches(
 		if intent == IntentBackground && entry.hasRead && now.Sub(entry.lastAttempt) < interval {
 			continue
 		}
-		toFetch = append(toFetch, a)
+		toFetch = append(toFetch, proxyFetchItem{account: a, priorSeq: entry.attemptSeq})
 	}
 	return toFetch
 }
 
 func (c *ProxyCollector) fetchAccounts(
-	ctx context.Context, connKey string, t Target, accounts []ProxyAccount,
+	ctx context.Context, connKey string, t Target, items []proxyFetchItem,
 ) {
-	sem := make(chan struct{}, proxyUsageConcurrency)
 	var wg sync.WaitGroup
-	for _, account := range accounts {
+	for _, item := range items {
 		wg.Go(func() {
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			c.fetchOne(ctx, connKey, t, account)
+			c.fetchOrJoin(ctx, connKey, t, item)
 		})
 	}
 	wg.Wait()
 }
 
+func (c *ProxyCollector) fetchOrJoin(
+	ctx context.Context, connKey string, t Target, item proxyFetchItem,
+) {
+	key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: item.account.ID}
+	for {
+		c.mu.Lock()
+		if c.connectionKey != connKey {
+			c.mu.Unlock()
+			return
+		}
+		if flight, active := c.inFlight[key]; active {
+			c.mu.Unlock()
+			select {
+			case <-flight.done:
+				if flight.completed {
+					return
+				}
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		if entry := c.cache[key]; entry != nil && entry.attemptSeq > item.priorSeq {
+			c.mu.Unlock()
+			return
+		}
+		flight := &proxyAccountFlight{done: make(chan struct{})}
+		c.inFlight[key] = flight
+		c.mu.Unlock()
+
+		completed := c.runBoundedFetch(ctx, connKey, t, item.account)
+
+		c.mu.Lock()
+		flight.completed = completed
+		if c.inFlight[key] == flight {
+			delete(c.inFlight, key)
+		}
+		close(flight.done)
+		c.mu.Unlock()
+		return
+	}
+}
+
+func (c *ProxyCollector) runBoundedFetch(
+	ctx context.Context, connKey string, t Target, account ProxyAccount,
+) bool {
+	select {
+	case c.sem <- struct{}{}:
+		defer func() { <-c.sem }()
+	case <-ctx.Done():
+		return false
+	}
+	return c.fetchOne(ctx, connKey, t, account)
+}
+
 func (c *ProxyCollector) fetchOne(
 	ctx context.Context, connKey string, t Target, account ProxyAccount,
-) {
+) bool {
 	snap, usageErr, rateLimited := c.readAccountUsage(ctx, t, account)
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	now := c.now().UTC()
 	key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: account.ID}
@@ -293,13 +303,15 @@ func (c *ProxyCollector) fetchOne(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.connectionKey != connKey {
-		return
+		return false
 	}
 	entry := c.cache[key]
 	if entry == nil {
 		entry = &proxyAccountCache{}
 		c.cache[key] = entry
 	}
+	c.nextAttemptSeq++
+	entry.attemptSeq = c.nextAttemptSeq
 	entry.lastAttempt = now
 	entry.hasRead = true
 	if usageErr == nil {
@@ -314,16 +326,17 @@ func (c *ProxyCollector) fetchOne(
 		entry.cooldownUntil = time.Time{}
 		entry.cooldownBypassed = false
 		entry.lastErr = nil
-		return
+		return true
 	}
 	if rateLimited {
 		entry.strikes++
 		until := rateLimitUntil(now, usageErr.RetryAfter, entry.strikes)
 		entry.cooldownUntil = until
 		entry.lastErr = RateLimited(t.ProviderName, until)
-		return
+		return true
 	}
 	entry.lastErr = cloneUsageError(usageErr)
+	return true
 }
 
 func (c *ProxyCollector) readAccountUsage(

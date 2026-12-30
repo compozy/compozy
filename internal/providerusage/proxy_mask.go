@@ -2,12 +2,71 @@ package providerusage
 
 import (
 	"cmp"
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 )
+
+// ProxySource supplies provider-proxy state and account usage reads without coupling
+// providerusage to the providerproxy package.
+type ProxySource interface {
+	Status() ProxyStatus
+	Pool(providerID, model string) (ProxyPool, bool)
+	Accounts(providerID string) []ProxyAccount
+	ReadUsage(ctx context.Context, account ProxyAccount) (ProxyUpstreamResponse, error)
+}
+
+// ProxyAgyModelsSource is an optional extension for fetching Antigravity per-model quota windows.
+type ProxyAgyModelsSource interface {
+	ReadAgyModels(ctx context.Context, account ProxyAccount) (ProxyUpstreamResponse, error)
+}
+
+type ProxyStatus struct {
+	Enabled          bool
+	BaseURL          string
+	State            string
+	HasManagementKey bool
+	ErrorCode        string
+	ErrorMessage     string
+	ErrorAction      string
+}
+
+type ProxyPool struct {
+	State     PoolState
+	Total     int
+	Available int
+	ReopensAt *time.Time
+}
+
+type ProxyAccount struct {
+	ID          string
+	Family      string
+	Label       string
+	Plan        string
+	State       PoolAccountState
+	Blocks      []ProxyAccountBlock
+	AvailableAt *time.Time
+}
+
+type ProxyAccountBlock struct {
+	Model   string
+	Quota   bool
+	RetryAt *time.Time
+}
+
+type ProxyUpstreamResponse struct {
+	StatusCode int
+	Body       []byte
+}
+
+type ProxyCollectorOptions struct {
+	Source          ProxySource
+	Now             func() time.Time
+	RefreshInterval time.Duration
+}
 
 const maskedAccountPlaceholder = "***"
 
