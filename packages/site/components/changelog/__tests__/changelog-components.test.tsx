@@ -304,6 +304,74 @@ describe("changelog release page", () => {
     ).rejects.toThrow("GitHub changelog is unavailable: GitHub returned 500");
   });
 
+  it("publishes version-headline metadata with RSS alternates and noindexes missing releases", async () => {
+    const current = release("v0.5.0", {
+      body: PUBLISHED_BODY,
+      prerelease: false,
+      channel: "stable",
+    });
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "ready",
+      releases: [current],
+    });
+
+    const found = await generateMetadata({
+      params: Promise.resolve({ version: "v0.5.0", locale: "en" }),
+    });
+    expect(String(found.title)).toContain("v0.5.0:");
+    expect(String(found.title).length).toBeLessThanOrEqual(48);
+    expect(found.description).toContain("CompozyOS v0.5.0");
+    expect(found.alternates?.canonical).toBe("/changelog/v0.5.0");
+    expect(found.alternates?.types).toEqual({ "application/rss+xml": "/changelog/feed.xml" });
+
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({ status: "ready", releases: [] });
+    changelogClient.loadChangelogReleaseByTag.mockResolvedValueOnce({ status: "missing" });
+    const missing = await generateMetadata({
+      params: Promise.resolve({ version: "v0.3.0-beta.99", locale: "pt-BR" }),
+    });
+    expect(missing.robots).toEqual({ index: false, follow: false });
+    expect(missing.alternates).toBeUndefined();
+  });
+
+  it("emits ChangelogReleaseJsonLd with TechArticle, SoftwareSourceCode, contributors, and breadcrumbs", async () => {
+    const current = release("v0.5.0", {
+      body: PUBLISHED_BODY,
+      prerelease: false,
+      channel: "stable",
+      pullRequestNumbers: [1158],
+    });
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "ready",
+      releases: [current],
+    });
+    changelogClient.loadReleasePullRequests.mockResolvedValueOnce({
+      status: "ready",
+      pullRequests: [],
+      contributors: [
+        {
+          login: "octocat",
+          url: "https://github.com/octocat",
+          avatarUrl: "https://avatars.githubusercontent.com/u/1",
+          pullRequestNumbers: [1158],
+        },
+      ],
+      missingNumbers: [],
+    });
+
+    const { container } = render(
+      await ChangelogReleasePage({ params: Promise.resolve({ version: "v0.5.0", locale: "en" }) })
+    );
+    const script = container.querySelector('script[type="application/ld+json"]');
+    expect(script?.textContent).toBeTruthy();
+    const doc = JSON.parse(script!.textContent!) as {
+      "@graph": Array<Record<string, unknown>>;
+    };
+    const sourceCode = doc["@graph"].find(node => node["@type"] === "SoftwareSourceCode");
+    const breadcrumbs = doc["@graph"].find(node => node["@type"] === "BreadcrumbList");
+    expect(sourceCode).toMatchObject({ version: "v0.5.0" });
+    expect(breadcrumbs?.itemListElement).toHaveLength(3);
+  });
+
   it("compares a release with its semantic predecessor when a backport was published later", async () => {
     changelogClient.loadChangelogReleases.mockResolvedValueOnce({
       status: "ready",
@@ -479,7 +547,18 @@ describe("changelog index", () => {
       ],
     });
 
-    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
+    const { container } = render(
+      await ChangelogPage({ params: Promise.resolve({ locale: "en" }) })
+    );
+
+    const indexScript = container.querySelector('script[type="application/ld+json"]');
+    expect(indexScript?.textContent).toBeTruthy();
+    const indexDoc = JSON.parse(indexScript!.textContent!) as {
+      "@graph": Array<Record<string, unknown>>;
+    };
+    expect(indexDoc["@graph"].some(node => node["@type"] === "CollectionPage")).toBe(true);
+    expect(indexDoc["@graph"].some(node => node["@type"] === "ItemList")).toBe(true);
+    expect(indexDoc["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
 
     const runs = screen.getAllByRole("region", { name: "Beta releases" });
     expect(runs.map(run => run.querySelector("p.font-medium")?.textContent)).toEqual([
