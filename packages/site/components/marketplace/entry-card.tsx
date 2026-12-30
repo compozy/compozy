@@ -27,10 +27,12 @@ type LogoSize = keyof typeof SIZE;
 export function EntryLogo({
   entry,
   size = "md",
+  priority = false,
   className,
 }: {
   entry: Pick<MarketplaceCard, "name" | "icon"> & Partial<Pick<MarketplaceCard, "bleed" | "light">>;
   size?: LogoSize;
+  priority?: boolean;
   className?: string;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
@@ -68,7 +70,8 @@ export function EntryLogo({
         width={entry.bleed ? TILE_PX[size] : ICON_PX[size]}
         height={entry.bleed ? TILE_PX[size] : ICON_PX[size]}
         draggable={false}
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
         referrerPolicy="no-referrer"
         onError={() => setFailed(entry.icon)}
         className={cn(
@@ -83,11 +86,14 @@ export function EntryLogo({
 export function EntryCard({
   entry,
   showCategory = false,
+  headingLevel = "h3",
 }: {
   entry: MarketplaceCard;
   showCategory?: boolean;
+  headingLevel?: "h3" | "h4";
 }) {
   const locale = useSiteLocale();
+  const Heading = headingLevel;
   const byline = showCategory
     ? categoryLabel(entry.category, locale)
     : entry.author
@@ -101,14 +107,14 @@ export function EntryCard({
       <div className="flex items-center gap-3.5">
         <EntryLogo entry={entry} />
         <div className="min-w-0">
-          <h3 className="m-0 truncate text-[16px]/[1.3] font-medium text-fg">
+          <Heading className="m-0 truncate text-[16px]/[1.3] font-medium text-fg">
             <Link
               href={entry.href}
               className="cursor-pointer truncate bg-transparent p-0 text-left font-medium text-fg outline-none after:absolute after:inset-0 after:rounded-[16px] focus-visible:after:ring-2 focus-visible:after:ring-brand"
             >
               {entry.name}
             </Link>
-          </h3>
+          </Heading>
           {byline ? <p className="m-0 truncate text-[13px]/[1.4] text-subtle">{byline}</p> : null}
         </div>
         <ArrowUpRight

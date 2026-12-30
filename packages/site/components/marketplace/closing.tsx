@@ -10,7 +10,6 @@ import { CONTAINER, HAIRLINE } from "@/components/site/layout";
 import { Reveal } from "@/components/site/motion";
 import {
   H2,
-  H3,
   InstallCommand,
   Lead,
   Muted,
@@ -105,6 +104,7 @@ function included(locale: Locale): SourceRow[] {
     {
       name: m.site_marketplace_sources_skill({}, { locale }),
       body: m.site_marketplace_sources_operate({}, { locale }),
+      href: "/docs/extensions",
     },
   ];
 }
@@ -137,14 +137,16 @@ export function SourcesAndIncluded({ locale = "en" }: { locale?: Locale }) {
     <section className={cn("border-t", HAIRLINE)}>
       <div className={cn(CONTAINER, "grid gap-16 py-28 lg:grid-cols-2 lg:gap-20")}>
         <Reveal>
-          <H3>{m.site_marketplace_sources_sources({}, { locale })}</H3>
+          <H2 className="text-[24px]/[1.15] md:text-[30px]/[1.12]">
+            {m.site_marketplace_sources_sources({}, { locale })}
+          </H2>
           <Rows rows={sources(locale)} />
           <div className="mt-8">
             <p className="m-0 flex items-center gap-2.5 text-[16px] font-medium text-fg">
               <FolderGit2 aria-hidden className="size-4 text-subtle" />{" "}
               {m.site_marketplace_sources_own({}, { locale })}
               <Pill size="xs" form="hollow">
-                Experimental
+                {m.site_marketplace_sources_experimental({}, { locale })}
               </Pill>
             </p>
             <Muted className="mt-1.5 mb-4">{m.site_marketplace_sources_repo({}, { locale })}</Muted>
@@ -154,11 +156,15 @@ export function SourcesAndIncluded({ locale = "en" }: { locale?: Locale }) {
             />
           </div>
         </Reveal>
-        <Reveal delay={0.1}>
-          <H3>{m.site_marketplace_sources_included({}, { locale })}</H3>
-          <Rows rows={included(locale)} />
-          <Muted className="mt-6">{m.site_marketplace_sources_nothing({}, { locale })}</Muted>
-        </Reveal>
+        <div id="included" className="scroll-mt-24">
+          <Reveal delay={0.1}>
+            <H2 className="text-[24px]/[1.15] md:text-[30px]/[1.12]">
+              {m.site_marketplace_sources_included({}, { locale })}
+            </H2>
+            <Rows rows={included(locale)} />
+            <Muted className="mt-6">{m.site_marketplace_sources_nothing({}, { locale })}</Muted>
+          </Reveal>
+        </div>
       </div>
     </section>
   );
