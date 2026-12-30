@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -91,6 +92,36 @@ func TestReviewerDefaultModel(t *testing.T) {
 			t.Fatalf("doctor misclassified %v", failure)
 		}
 	}
+}
+
+func TestReviewerTimeoutModel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		runner := backgroundmodel.New(
+			func(context.Context, backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+				return backgroundmodel.Invocation{
+					Choice: backgroundmodel.Choice{Provider: "codex", Model: "review-id"},
+					Execute: func(ctx context.Context, _ string) ([]byte, acp.AgentEvent, error) {
+						<-release
+						return nil, acp.AgentEvent{}, ctx.Err()
+					},
+					Charge: func(context.Context, acp.AgentEvent) error { return nil },
+				}, nil
+			},
+		)
+		reviewer := newActionReviewer(&bootState{backgroundModel: runner})
+		result, err := reviewer.model.Review(t.Context(), actiongate.ReviewRequest{
+			SessionID: "s", InputDigest: "digest", Class: actiongate.ClassChange,
+			Action: actiongate.ActionView{Tool: "edit", Arguments: []byte(`{"file":"report"}`)},
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || result.Model != "review-id" ||
+			result.Decision != actiongate.ReviewAsk ||
+			result.InputDigest != "digest" {
+			t.Fatalf("review timeout = %+v, %v", result, err)
+		}
+	})
 }
 
 func TestReviewerWorkspaceReadiness(t *testing.T) {

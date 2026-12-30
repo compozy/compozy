@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -44,6 +45,7 @@ type ReviewRequest struct {
 	Class                         Class
 	InputDigest                   string
 	OperatorTurn                  bool
+	ModelSelected                 func(string) `json:"-"`
 }
 
 type ReviewResult struct {
@@ -112,6 +114,9 @@ func (r *ModelReviewer) Review(ctx context.Context, req ReviewRequest) (ReviewRe
 		model string
 		err   error
 	}
+	// A provider can outlive the review deadline. Publish its route before it runs.
+	var selected atomic.Pointer[string]
+	req.ModelSelected = func(model string) { selected.Store(&model) }
 	complete := make(chan answer, 1)
 	go func() {
 		raw, model, err := r.call(ctx, req, prompt, json.RawMessage(reviewSchema))
@@ -120,6 +125,9 @@ func (r *ModelReviewer) Review(ctx context.Context, req ReviewRequest) (ReviewRe
 	var reply answer
 	select {
 	case <-ctx.Done():
+		if model := selected.Load(); model != nil {
+			ask.Model = *model
+		}
 		ask.Reason = "The review did not finish in time."
 		return ask, ctx.Err()
 	case reply = <-complete:

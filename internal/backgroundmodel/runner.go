@@ -28,6 +28,7 @@ type Request struct {
 	InstanceID   string
 	SessionID    string
 	Started      func(time.Duration)
+	Selected     func(Choice)
 	Prompt       string
 	Schema       json.RawMessage
 	Timeout      time.Duration
@@ -92,6 +93,9 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	call, err := r.prepare(ctx, req)
 	if err != nil {
 		return Response{}, err
+	}
+	if req.Selected != nil {
+		req.Selected(call.Choice)
 	}
 	selected := Response{Choice: call.Choice}
 	if call.Execute == nil || call.Charge == nil {

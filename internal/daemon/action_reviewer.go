@@ -56,13 +56,21 @@ func (r *actionReviewer) run(
 	response, err := r.state.backgroundModel.Run(ctx, backgroundmodel.Request{
 		Role: backgroundmodel.RoleActionReview, InstanceID: req.InstanceID, SessionID: req.SessionID,
 		Prompt: prompt, Schema: schema, Timeout: actiongate.ReviewTimeout, OperatorTurn: req.OperatorTurn,
+		Selected: func(choice backgroundmodel.Choice) {
+			if req.ModelSelected != nil {
+				req.ModelSelected(reviewModelLabel(choice))
+			}
+		},
 	})
-	model := response.Choice.Model
-	if err == nil && model == "" && response.Choice.Provider != "" {
-		// This label is receipt provenance only. Never send it to a provider or price it.
-		model = response.Choice.Provider + ":default"
+	return response.JSON, reviewModelLabel(response.Choice), err
+}
+
+// This label is receipt provenance only. Never send it to a provider or price it.
+func reviewModelLabel(choice backgroundmodel.Choice) string {
+	if choice.Model == "" && choice.Provider != "" {
+		return choice.Provider + ":default"
 	}
-	return response.JSON, model, err
+	return choice.Model
 }
 
 func (r *actionReviewer) Review(ctx context.Context, req actiongate.ReviewRequest) (actiongate.ReviewResult, error) {
