@@ -1,12 +1,17 @@
-import { type RefObject } from "react";
+import { type RefObject, use, useEffect, useEffectEvent } from "react";
 import { useSelector } from "@xstate/store-react";
 
+import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
+import { sessionWindowDrawerLogic } from "@/systems/session/contexts/session-window-drawer-store";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { useSessionTranscriptThreadState, useTranscriptPageWindow } from "@/systems/session";
 
+import { NAVIGATION_LANDING_OFFSET_PX } from "../session-navigation-jump";
 import { useSessionFindHighlights } from "./use-session-find-highlights";
 import { useSessionNavigationHost } from "./use-session-navigation-host";
 import { useThreadScrollController } from "./use-thread-scroll-controller";
+
+const emptyDrawerStore = sessionWindowDrawerLogic.createStore();
 
 /**
  * Everything the transcript scroller composes behind its markup: the thread's
@@ -59,6 +64,17 @@ export function useThreadViewport({
     scroll.store,
     snapshot => snapshot.context.historyAnchor !== null
   );
+  const drawerStore = use(AgentMessagesDrawerContext);
+  const transcriptReveal = useSelector(
+    drawerStore ?? emptyDrawerStore,
+    snapshot => snapshot.context.messages.transcriptReveal
+  );
+  const revealTranscriptMessage = useEffectEvent((messageId: string) => {
+    void scroll.scrollToMessage(messageId, NAVIGATION_LANDING_OFFSET_PX);
+  });
+  useEffect(() => {
+    if (transcriptReveal) revealTranscriptMessage(transcriptReveal.messageId);
+  }, [transcriptReveal]);
   useTranscriptPageWindow({
     workspaceId,
     sessionId,
