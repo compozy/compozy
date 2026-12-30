@@ -110,7 +110,7 @@ function measureRenderedRow(
   return measureVirtualRow(element, entry, virtualizer);
 }
 
-function observeViewportRect(
+export function observeViewportRect(
   virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>,
   publish: (rect: { width: number; height: number }) => void
 ): (() => void) | undefined {
