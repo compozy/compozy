@@ -162,7 +162,7 @@ func (api *AgentInstanceAPI) failedFollowUpSources(ctx context.Context, owner ag
 	count := 0
 	for _, row := range rows {
 		if row.InstanceID == owner.ID && (row.State == openState || row.State == "snoozed") &&
-			row.LastCheckError != "" {
+			row.SourceFailed() {
 			count++
 		}
 	}

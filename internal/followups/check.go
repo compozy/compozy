@@ -38,6 +38,11 @@ type Proof struct {
 
 const UnverifiedRead = "unverified_read"
 
+// SourceFailed excludes reads that cannot prove completion but still allow a nudge.
+func (i Item) SourceFailed() bool {
+	return i.LastCheckError != "" && i.LastCheckError != UnverifiedRead && i.LastCheckError != "expected_args_mismatch"
+}
+
 type Check struct {
 	Item     Item
 	Error    string
@@ -78,7 +83,7 @@ func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
 	}
 	snoozed := i.State == stateSnoozed
 	i.LastCheckAt, i.LastCheckError = &now, c.Error
-	if c.Error != "" && c.Error != UnverifiedRead && c.Error != "expected_args_mismatch" {
+	if i.SourceFailed() {
 		return i, false
 	}
 	i.State, i.SnoozedUntil = stateOpen, nil

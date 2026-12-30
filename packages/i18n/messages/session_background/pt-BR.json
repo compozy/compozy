@@ -13,6 +13,7 @@
     "session_background_follow_load_error": "Não consegui carregar os acompanhamentos.",
     "session_background_follow_save_error": "Não consegui salvar a alteração. Tente novamente.",
     "session_background_follow_unbound": "Não consigo verificar este item",
+    "session_background_follow_unverified": "Não consegui verificar este item automaticamente.",
     "session_background_follow_failed": "Não consegui ler {source}.",
     "session_background_follow_retry_at": "Não consegui ler {source}. Vou tentar de novo às {time}.",
     "session_background_follow_quote": "Trecho de {title}",
