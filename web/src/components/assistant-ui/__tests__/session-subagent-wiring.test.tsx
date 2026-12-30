@@ -2076,6 +2076,11 @@ describe("agent messages drawer", () => {
       await new Promise(resolve => window.setTimeout(resolve, 30));
     });
     expect(wideInput).toHaveFocus();
+    // Live needle sync/clear while open must keep the original opener for Escape focus return.
+    act(() => {
+      wideStore.trigger.messagesShown({ itemKey: item1.key, ring: false });
+    });
+    expect(wideStore.getSnapshot().context.messages.returnFocus?.element).toBe(wideInput);
     unmount();
 
     // Narrow window (< 960 px): overlay Sheet takes focus and Escape returns it to Find rather

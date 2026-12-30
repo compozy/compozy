@@ -175,19 +175,23 @@ export const sessionWindowDrawerLogic = createStoreLogic({
     messagesShown: (context, event: MessagesDrawerOpenEvent) => {
       const alreadyOpen = context.messages.target !== null;
       const capturedTrigger = captureDrawerTrigger(event.trigger);
-      const nextKeepFocus = event.keepFocus ?? Boolean(event.needles && event.needles.length > 0);
-      const nextReturnFocus: MessagesReturnFocus =
-        alreadyOpen && event.trigger === undefined && capturedTrigger === null
-          ? (context.messages.returnFocus ?? {
-              element: null,
-              itemKey: event.itemKey,
-              preferFace: event.ring,
-            })
-          : {
-              element: capturedTrigger,
-              itemKey: event.itemKey,
-              preferFace: event.ring,
-            };
+      const isFindTrigger = Boolean(capturedTrigger?.closest('[data-testid="session-find-input"]'));
+      const isMarkButtonTrigger = Boolean(capturedTrigger?.closest("button[data-item-key]"));
+      const nextKeepFocus =
+        event.keepFocus ?? (Boolean(event.needles && event.needles.length > 0) || isFindTrigger);
+      const preserveReturnFocus =
+        alreadyOpen && event.trigger === undefined && !isMarkButtonTrigger;
+      const nextReturnFocus: MessagesReturnFocus = preserveReturnFocus
+        ? (context.messages.returnFocus ?? {
+            element: null,
+            itemKey: event.itemKey,
+            preferFace: event.ring,
+          })
+        : {
+            element: capturedTrigger,
+            itemKey: event.itemKey,
+            preferFace: event.ring,
+          };
       return {
         ...context,
         selected: null,
