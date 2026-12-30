@@ -65,6 +65,10 @@ export type SessionReplyOutcome =
 export interface SessionReplyMeta {
   /** The reply watch id; matches the sent card's `reply_watch_id`. */
   watchId: string;
+  /** True when a follow-up will come for `watchId`. Absent means final. */
+  interim?: boolean;
+  /** Every watch that this wake answers, when there is more than one. */
+  watchIds?: readonly string[];
   targetSessionId: string;
   targetWorkspaceId: string;
   targetAgentName: string | null;
@@ -250,7 +254,21 @@ interface SessionReplySyntheticPayload {
   /** The reply text, bounded to 12,000 runes by the daemon. */
   summary?: string;
   reply_truncated?: boolean;
+  reply_interim?: boolean;
+  reply_watch_ids?: string[];
   hop?: number;
+}
+
+function stringListField(record: Record<string, unknown>, key: string): string[] | undefined {
+  const value = record[key];
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (trimmed) seen.add(trimmed);
+  }
+  return seen.size > 0 ? [...seen] : undefined;
 }
 
 function replySyntheticPayload(value: unknown): SessionReplySyntheticPayload | null {
@@ -267,6 +285,8 @@ function replySyntheticPayload(value: unknown): SessionReplySyntheticPayload | n
     reason: stringField(value, "reason"),
     summary: stringField(value, "summary"),
     reply_truncated: value.reply_truncated === true,
+    reply_interim: value.reply_interim === true,
+    reply_watch_ids: stringListField(value, "reply_watch_ids"),
     hop: typeof value.hop === "number" ? value.hop : undefined,
   };
 }
@@ -281,6 +301,8 @@ export function sessionReplyMeta(metadata: unknown): SessionReplyMeta | null {
   const reason = synthetic.reason?.trim() ?? "";
   return {
     watchId,
+    ...(synthetic.reply_interim ? { interim: true } : {}),
+    ...(synthetic.reply_watch_ids ? { watchIds: synthetic.reply_watch_ids } : {}),
     targetSessionId,
     targetWorkspaceId: synthetic.child_workspace_id?.trim() ?? "",
     targetAgentName: trimmedOrNull(synthetic.child_agent_name),

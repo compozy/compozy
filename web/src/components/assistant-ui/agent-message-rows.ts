@@ -1,0 +1,195 @@
+// Adapter from the transcript's own row derivation (`deriveSessionRows`) to the four row classes
+// that `agentMessageIndex` consumes. One row derivation: `lib` never derives rows a second time,
+// and a row class never depends on whether a turn is live or settled.
+
+import {
+  isAgentEventPayload,
+  isClarifyEventData,
+  isCompactionItemData,
+  isSessionReportData,
+} from "@compozy/client-core";
+import { getLocale, type Locale } from "@compozy/i18n";
+
+import type {
+  AgentMessageRow,
+  AgentMessageSourceMessage,
+} from "@/systems/session/lib/agent-message-types";
+import {
+  isFileMutationUnverifiedEvent,
+  isSessionErrorEvent,
+} from "@/systems/session/lib/runtime-activity-notice";
+import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
+import {
+  isOperatorPrompt,
+  sessionMessageOrigin,
+  sessionSendKey,
+  sessionSentMessagePart,
+} from "@/systems/session/lib/session-message-payload";
+import {
+  sessionMessageReplyIndex,
+  type SessionMessageReplyIndex,
+} from "@/systems/session/lib/session-message-replies";
+import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
+import {
+  emptySteerProvenance,
+  type SteerProvenanceIndex,
+} from "@/systems/session/lib/steer-provenance";
+import { isRecord, toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+
+import type { ExpiredInteractionsMap } from "./session-assistant-message.logic";
+import { isCompozyPermissionData } from "./session-timeline-permissions";
+import { deriveSessionRows, type SessionDataRow, type SessionRow } from "./session-timeline.logic";
+
+export interface AgentMessageRowsContext {
+  locale?: Locale;
+  provenance?: SteerProvenanceIndex;
+  expiredInteractions?: ExpiredInteractionsMap;
+}
+
+const WHOLE_MESSAGE_ROW: readonly AgentMessageRow[] = [{ rowId: null, class: "message" }];
+const WHOLE_ENDS_MARK_ROW: readonly AgentMessageRow[] = [{ rowId: null, class: "ends-mark" }];
+const NO_ROWS: readonly AgentMessageRow[] = [];
+const MESSAGE_ERROR_ROW: AgentMessageRow = { rowId: "message-error", class: "ends-mark" };
+
+// Settled assistant messages keep their object identity across stream deltas, so their derived
+// `SessionRow[]` list is computed once per message and locale.
+const derivedRowsByMessage = new WeakMap<object, { locale: Locale; rows: readonly SessionRow[] }>();
+
+function derivedAssistantRows(
+  message: AgentMessageSourceMessage,
+  locale: Locale
+): readonly SessionRow[] {
+  const cached = derivedRowsByMessage.get(message);
+  if (cached && cached.locale === locale) return cached.rows;
+  // Never pass live/settled fold options: a row class never changes when a turn settles.
+  const rows = deriveSessionRows(toTimelineParts(message), {}, locale);
+  derivedRowsByMessage.set(message, { locale, rows });
+  return rows;
+}
+
+function messageFailed(message: AgentMessageSourceMessage): boolean {
+  const status = message.status;
+  return isRecord(status) && status.type === "incomplete" && status.reason === "error";
+}
+
+function classifyDataRow(
+  row: SessionDataRow,
+  provenance: SteerProvenanceIndex
+): AgentMessageRow["class"] {
+  if (row.part.name === "data-compozy-permission" && isCompozyPermissionData(row.part.data)) {
+    return "ends-mark";
+  }
+  if (row.part.name === "data-compozy-report" && isSessionReportData(row.part.data)) {
+    return "ends-mark";
+  }
+  if (row.part.name === "data-compozy-compaction" && isCompactionItemData(row.part.data)) {
+    return "ends-mark";
+  }
+  if (row.part.name !== "data-compozy-event") return "neutral";
+  if (isClarifyEventData(row.part.data)) return "ends-mark";
+
+  if (isAgentEventPayload(row.part.data)) {
+    const steerRender = provenance.renderFor(row.part.data);
+    if (steerRender !== null) {
+      const receipts = provenance.receiptsForCluster(row.part.data, row.count);
+      if (receipts.length === 0) return "neutral";
+      const allSessionSenders = receipts.every(
+        receipt => receipt.sender !== undefined && !("source" in receipt.sender)
+      );
+      return allSessionSenders ? "message" : "ends-mark";
+    }
+    const endsMark = row.parts.some(part => {
+      const data = part.data;
+      if (!isAgentEventPayload(data)) return false;
+      return (
+        isClarifyEventData(data) ||
+        isSessionErrorEvent(data) ||
+        data.type === MCP_RELOADED_EVENT_TYPE ||
+        isFileMutationUnverifiedEvent(data)
+      );
+    });
+    if (endsMark) return "ends-mark";
+  }
+
+  return "neutral";
+}
+
+function classifySessionRow(
+  message: AgentMessageSourceMessage,
+  row: SessionRow,
+  replyIndex: SessionMessageReplyIndex,
+  provenance: SteerProvenanceIndex
+): AgentMessageRow {
+  switch (row.kind) {
+    case "text":
+      return {
+        rowId: row.id,
+        class: row.part.text.trim().length > 0 ? "own-text" : "neutral",
+      };
+    case "session-message": {
+      const sent = sessionSentMessagePart(row.part.name, row.part.data);
+      if (!sent) return { rowId: row.id, class: "neutral" };
+      if (sent.toolCallId !== "") {
+        const owner = replyIndex.owners.get(
+          sessionSendKey(row.turnId ?? message.id, sent.toolCallId)
+        );
+        if (owner !== undefined && owner.messageId !== message.id) {
+          return { rowId: row.id, class: "neutral" };
+        }
+      }
+      return { rowId: row.id, class: "message" };
+    }
+    case "component":
+      return { rowId: row.id, class: "ends-mark" };
+    case "work":
+      return {
+        rowId: row.id,
+        class: row.components && row.components.size > 0 ? "ends-mark" : "neutral",
+      };
+    case "data":
+      return { rowId: row.id, class: classifyDataRow(row, provenance) };
+    case "reasoning":
+    case "live-tool":
+    case "turn-fold":
+    case "subagents":
+    case "working":
+    case "changed-files":
+      return { rowId: row.id, class: "neutral" };
+  }
+}
+
+/**
+ * Builds the `rowsOf` adapter for `agentMessageIndex` over a loaded thread.
+ * Accepts `expiredInteractions` alongside `provenance` so row derivation matches the transcript's
+ * interaction boundaries without splitting or joining marks when a turn settles or expires.
+ */
+export function createAgentMessageRows(
+  messages: readonly AgentMessageSourceMessage[],
+  context: AgentMessageRowsContext = {}
+): (message: AgentMessageSourceMessage) => readonly AgentMessageRow[] {
+  const locale = context.locale ?? getLocale();
+  const provenance = context.provenance ?? emptySteerProvenance();
+  const replyIndex = sessionMessageReplyIndex(messages);
+  // Pending questions and permissions end a mark from the moment they are recorded, whether
+  // dock-only or expired, so `expiredInteractions` never changes a row's class.
+  void context.expiredInteractions;
+
+  return (message: AgentMessageSourceMessage): readonly AgentMessageRow[] => {
+    const wake = sessionMessageWake(message.metadata, locale);
+    if (wake !== null) {
+      return wake.kind === "reply" ? WHOLE_MESSAGE_ROW : WHOLE_ENDS_MARK_ROW;
+    }
+    if (message.role === "user") {
+      if (isOperatorPrompt(message.metadata)) return WHOLE_ENDS_MARK_ROW;
+      return sessionMessageOrigin(message.metadata) ? WHOLE_MESSAGE_ROW : WHOLE_ENDS_MARK_ROW;
+    }
+    if (message.role !== "assistant") return NO_ROWS;
+
+    const derived = derivedAssistantRows(message, locale);
+    const failed = messageFailed(message);
+    if (derived.length === 0) return failed ? [MESSAGE_ERROR_ROW] : NO_ROWS;
+    const rows = derived.map(row => classifySessionRow(message, row, replyIndex, provenance));
+    if (failed) rows.push(MESSAGE_ERROR_ROW);
+    return rows;
+  };
+}
