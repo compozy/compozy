@@ -1101,11 +1101,15 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 		if err := h.manager.StopWithCause(ctx, child.ID, CauseUserRequested, "stop after dispatch"); err != nil {
 			t.Fatal(err)
 		}
-		for _, replay := range []bool{false, true} {
-			result.Replayed = replay
-			got := h.manager.instanceQueueReceipt(ctx, &target, result)
-			if got.Outcome().WaitingForOperator || got.QueueEntryID != result.QueueEntryID {
-				t.Fatalf("receipt after dispatch = %+v", got)
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		for _, lookup := range []context.Context{ctx, canceled} {
+			for _, replay := range []bool{false, true} {
+				result.Replayed = replay
+				got := h.manager.instanceQueueReceipt(lookup, &target, result)
+				if got.Outcome().WaitingForOperator || got.QueueEntryID != result.QueueEntryID {
+					t.Fatalf("receipt after dispatch = %+v", got)
+				}
 			}
 		}
 	})

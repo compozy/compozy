@@ -175,11 +175,15 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 			"Outside an instance lineage, a stopped session restarts only when mode is omitted; "+
 			"explicit queue, steer, or interrupt returns session_not_promptable. "+
 			"Check its stop reason before deliberately restarting it. "+
-			"Instance messages can remain queued or held. After shutdown, CompozyOS restarts eligible always-on children "+
-			"and delivers each queued agent or extension message once. "+
+			"After shutdown, CompozyOS restarts eligible always-on children to dispatch queued agent "+
+			"and extension messages. "+
+			"Each successful dispatch delivers the message once. A queued receipt confirms storage only. "+
+			"Provider setup can fail before dispatch. Check session_inputs_list for pending messages. "+
+			"In session_events, check transcript_marker.prompt_dropped for the same queue_entry_id "+
+			"and queue_status=failed. "+
 			"Recovery requires session.restart.auto_continue and must pass pause, budget, authority, "+
 			"binding and restart attempt checks. "+
-			"Other stop reasons require operator action. "+
+			"A skipped interruption or a stop other than shutdown requires operator action. "+
 			"When waiting_for_operator=true, check stop_reason. The message stays queued without automatic restart. "+
 			"During daemon boot, daemon_starting with retryable=true means retry after readiness. "+
 			"A message to a session parked in Later is queued with disposition later and does not resume it.",

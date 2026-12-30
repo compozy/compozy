@@ -206,22 +206,30 @@ func (m *Manager) instanceQueueReceipt(
 	if sessionMetaStopReason(meta) == store.StopShutdown && !m.childShutdownRequiresOperator(ctx, meta) {
 		return result
 	}
-	// The selector can send the entry before even the first receipt reaches the caller.
-	if m.inputQueueStore != nil {
-		entry, err := m.inputQueueStore.GetSessionInputQueueEntry(ctx, meta.ID, result.QueueEntryID)
-		switch {
-		case errors.Is(err, store.ErrSessionInputQueueEntryNotFound):
-			return result
-		case err != nil:
-			// Keep the committed queue state and known stop reason if the current state is unavailable.
-			m.sessionLogger(nil).WarnContext(ctx, "session: read queued input for prompt receipt",
-				"session_id", meta.ID, "entry_id", result.QueueEntryID, "error", err)
-		case entry.Status != store.SessionInputQueueStatusQueued:
-			return result
+	if m.receiptEntryQueued(ctx, meta.ID, result.QueueEntryID) {
+		result.OperatorWaitReason = cmp.Or(string(sessionMetaStopReason(meta)), "unknown")
+	}
+	return result
+}
+
+// Dispatch can win the race with the first receipt. Confirm the row even if the sender disconnected.
+func (m *Manager) receiptEntryQueued(ctx context.Context, id, entryID string) bool {
+	if m.inputQueueStore == nil {
+		return false
+	}
+	entry, err := m.inputQueueStore.GetSessionInputQueueEntry(ctx, id, entryID)
+	if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+		m.sessionLogger(nil).WarnContext(ctx, "session: retry queued input lookup for prompt receipt",
+			"session_id", id, "entry_id", entryID, "error", err)
+		retryCtx, cancel := m.lifecycleCleanupContext()
+		defer cancel()
+		entry, err = m.inputQueueStore.GetSessionInputQueueEntry(retryCtx, id, entryID)
+		if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+			m.sessionLogger(nil).WarnContext(retryCtx, "session: cannot confirm queued input for prompt receipt",
+				"session_id", id, "entry_id", entryID, "error", err)
 		}
 	}
-	result.OperatorWaitReason = cmp.Or(string(sessionMetaStopReason(meta)), "unknown")
-	return result
+	return err == nil && entry.Status == store.SessionInputQueueStatusQueued
 }
 
 // A user stop can start while a live target accepts the message. Prefer the latest stop intent.

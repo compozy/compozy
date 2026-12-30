@@ -189,6 +189,8 @@ Busy-target policy regression (#760)
 9. Repeat with the CLI as the sender. Check the wait and reason in JSON, TOON and both human output languages.
 10. Spawn a worker without an initial prompt. Repeat the shutdown and verify one delivery of its first message.
 11. Repeat with automatic restart disabled, then with an expired worker. Verify the operator wait and one refusal per stop.
+12. Interrupt a child with a pending interaction during shutdown. Verify the operator wait after boot skips that turn.
+13. Simulate provider setup failure before dispatch. Match the dropped prompt's `queue_entry_id` and `queue_status: failed` in session events.
 
 Automated backend owners: `TestAgentInstancePeers`, `TestGlobalDBSessionPromptAdmission`,
 `TestResumeInterruptedSession`, `TestInstanceContextExhaustionIntegration`, `TestInstancePausedRuntimeIntegration` and `TestInstancePausedChildRuntimeIntegration`.

@@ -53,10 +53,13 @@ restart.
 Outside an instance lineage, `compozy__session_prompt` with an omitted `mode` deliberately reopens
 an eligible stopped session. Explicit `queue`, `steer`, or `interrupt` returns `session_not_promptable`.
 For a stopped child of an always-on instance, inspect the prompt receipt.
-With `stop_reason: shutdown`, CompozyOS restarts the eligible child and delivers queued agent and extension messages once.
+With `stop_reason: shutdown`, CompozyOS restarts the eligible child to dispatch queued agent and extension messages.
 This includes messages in the queue before the update. The same pause, budget and authority checks apply as for the main session.
+Each successful dispatch delivers the message once. A queued receipt confirms storage only.
+If provider setup fails, check `compozy__session_events` for `transcript_marker.prompt_dropped` with the same `queue_entry_id` and `queue_status: failed`.
 Checkout recovery must finish first. The restart attempt limit can delay delivery.
 If restart is disabled or the worker expired, the shutdown receipt includes `waiting_for_operator: true`.
+The receipt also reports an operator wait if boot recovery skipped the current interrupted turn.
 Check session history for a restart refusal, such as a changed binding.
 For any other stop reason, the child stays stopped. The receipt includes `waiting_for_operator: true` and `stop_reason`.
 The message stays in the queue until the operator resumes the child.

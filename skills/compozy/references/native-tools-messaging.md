@@ -35,10 +35,14 @@ follow-up also receives provider-only delivery guidance. `notify_on_complete: tr
 reply watch, requires an agent session, and is part of the admission identity.
 
 For a stopped child of an always-on instance, `queued` confirms that CompozyOS stored the message.
-After a `shutdown` stop, CompozyOS restarts the eligible child and delivers each queued agent or extension message once.
+After a `shutdown` stop, CompozyOS restarts the eligible child to dispatch queued agent and extension messages.
+Each successful dispatch delivers the message once. Provider setup can fail before dispatch.
+Check `compozy__session_inputs_list` for pending input. For failures, check `compozy__session_events` for `transcript_marker.prompt_dropped`.
+Match the receipt's `queue_entry_id` and check for `queue_status: failed` in the marker evidence.
 The main session's pause, budget and authority checks apply to new and existing messages.
 If delivery stalls, check `session.restart.auto_continue`, the restart attempt limit and session history.
 If restart is disabled or the worker expired, the receipt also shows `prompt.waiting_for_operator: true` after shutdown.
+The same flag applies if boot recovery skipped the interrupted turn. A pending recovery alone does not set the flag.
 For any other stop, `prompt.waiting_for_operator: true` means that CompozyOS will not restart the child automatically.
 Read `prompt.stop_reason` and wait for the operator to resume the child. Do not resend the message.
 

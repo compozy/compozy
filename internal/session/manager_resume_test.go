@@ -68,6 +68,53 @@ func TestResumeInterruptedSession(t *testing.T) {
 			testQueuedWorkerPrompt(t, tc.refusal, tc.prior)
 		})
 	}
+	t.Run("Should report an operator wait only after boot skips the interrupted child turn", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, _ := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		stream, err := h.manager.Prompt(ctx, child.ID, "record the child binding")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		meta := readMeta(t, child.MetaPath())
+		if meta.RestartBoundary == nil {
+			t.Fatal("missing child restart binding")
+		}
+		checkpoint := *meta.RestartBoundary
+		checkpoint.Reason = "pending_interaction"
+		if err := h.manager.appendRestartEvent(
+			ctx,
+			&meta,
+			restartInterruptedEvent,
+			checkpoint,
+			"interrupted",
+		); err != nil {
+			t.Fatal(err)
+		}
+		opts := SendPromptOpts{
+			Message: "retained", MessageID: "retained", IdempotencyKey: "retained",
+			Origin: acp.ExtensionPromptOrigin("swarm"),
+		}
+		pending, err := h.manager.SendPrompt(ctx, child.ID, opts)
+		if err != nil || pending.Status != store.SessionPromptResultStatusQueued ||
+			pending.Outcome().WaitingForOperator {
+			t.Fatalf("receipt before recovery = %+v, %v", pending, err)
+		}
+		_, err = h.manager.resumeRestartCheckpoint(ctx, child.ID, &meta, checkpoint)
+		if !errors.Is(err, ErrRestartContinuationSkipped) {
+			t.Fatalf("expected skipped continuation, got %v", err)
+		}
+		replayed, err := h.manager.SendPrompt(ctx, child.ID, opts)
+		if err != nil || !replayed.Replayed || replayed.QueueEntryID != pending.QueueEntryID ||
+			!replayed.Outcome().WaitingForOperator || replayed.Outcome().StopReason != string(store.StopShutdown) {
+			t.Fatalf("receipt after skipped recovery = %+v, %v", replayed, err)
+		}
+	})
 	t.Run("Should hold child messages until checkout recovery permits the child and its parent", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

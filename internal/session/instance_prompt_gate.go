@@ -182,11 +182,29 @@ func (m *Manager) childShutdownRequiresOperator(ctx context.Context, meta *store
 	if kind == SessionTypeSpawned && (m.restartWorkerExpired(meta.Lineage) || meta.AcceptedRoute == nil) {
 		return true
 	}
-	if boundary := meta.RestartBoundary; boundary != nil && !sameRestartBinding(*boundary, meta) {
-		return true
+	if boundary := meta.RestartBoundary; boundary != nil {
+		if !sameRestartBinding(*boundary, meta) || m.childInterruptionSkipped(ctx, meta.ID, boundary.TurnID) {
+			return true
+		}
 	}
 	config, err := m.resolveStoredSessionConfig(ctx, meta)
 	return err == nil && !config.Config.Session.Restart.AutoContinue
+}
+
+// Boot can still recover an interruption until it records a refusal for that same turn.
+func (m *Manager) childInterruptionSkipped(ctx context.Context, id, turnID string) bool {
+	for _, kind := range []string{restartSkippedEvent, restartInterruptedEvent} {
+		found, err := m.restartEventExists(ctx, id, turnID, kind)
+		if err != nil {
+			m.sessionLogger(nil).WarnContext(ctx, "session: read restart status for prompt receipt",
+				"session_id", id, "turn_id", turnID, "error", err)
+			return false
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) error {
