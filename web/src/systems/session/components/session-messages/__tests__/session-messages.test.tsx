@@ -3946,6 +3946,7 @@ describe("agent message marks", () => {
       itemKey: "item-1",
       ring: false,
       needles: undefined,
+      seq: expect.any(Number),
     });
     expect(countButton).toHaveAttribute("aria-expanded", "true");
     eightView.unmount();

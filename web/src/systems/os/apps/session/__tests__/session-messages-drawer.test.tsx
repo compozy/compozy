@@ -7,10 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
-import {
-  AgentIdentityCatalogContext,
-  type AgentIdentityCatalog,
-} from "@/systems/agent/lib/agent-identity-context";
+import type { AgentIdentitySource } from "@/systems/agent/lib/agent-identity";
+import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
 import { AgentMessageMark } from "@/systems/session/components/agent-messages/agent-message-mark";
 import { AgentMessageIndexContext } from "@/systems/session/contexts/agent-messages-context-value";
 import {
@@ -23,6 +21,12 @@ import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-t
 
 import { useSessionMessagesDrawerBody } from "../hooks/use-session-messages-drawer";
 import { SessionMessagesDrawer } from "../session-messages-drawer";
+
+const EMPTY_RUNTIME_FACTS = {
+  durableMessageIds: new Set<string>(),
+  expiredInteractions: new Map(),
+  resolvedInteractions: new Map(),
+};
 
 const renderCounts = vi.hoisted(() => ({
   header: 0,
@@ -293,7 +297,7 @@ function RealDrawerHarness({
   messages: readonly ThreadMessage[];
   store: SessionWindowDrawerStore;
   agentName?: string;
-  agents?: AgentIdentityCatalog;
+  agents?: readonly AgentIdentitySource[];
   sessionRunning?: boolean;
   children?: ReactNode;
 }) {
@@ -304,6 +308,7 @@ function RealDrawerHarness({
       })
   );
   const [runtimeContext] = useState(() => ({
+    ...EMPTY_RUNTIME_FACTS,
     workspaceId: WS,
     sessionId: SESSION_ID,
     sessionRunning,
@@ -501,7 +506,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
     // Reader scrolls away from A to a later bubble B.
     const bubbles = screen.getAllByTestId("agent-message-bubble");
-    const itemB = bubbles.at(-1)?.getAttribute("data-item-key")!;
+    const itemB = bubbles.at(-1)!.getAttribute("data-item-key")!;
     expect(itemB).not.toBe(itemA);
     listViewport.scrollTop = 480;
     act(() => {
@@ -567,6 +572,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           })
       );
       const [runtimeContext] = useState(() => ({
+        ...EMPTY_RUNTIME_FACTS,
         workspaceId: WS,
         sessionId: SESSION_ID,
         sessionRunning: true,
@@ -719,12 +725,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     const previousLocale = getLocalePreference();
     const opMsg = operatorPrompt("op-v4", "Review billing", 0);
     const peerMsg = incomingSessionMessage("m-v4-1", "Ledger ready", 1_000);
-    const catalog: AgentIdentityCatalog = [
+    const catalog: readonly AgentIdentitySource[] = [
       {
         name: "harbor-lead",
-        display_name: "Harbor Lead",
-        description: "",
-        source: "project",
+        label: "Billing Captain",
+        resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
       },
     ];
 
@@ -740,7 +745,9 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         />
       );
       fireEvent.click(screen.getByTestId("agent-message-count"));
-      expect(await screen.findByRole("dialog", { name: /Harbor Lead and agents/ })).toBeVisible();
+      expect(
+        await screen.findByRole("dialog", { name: /Billing Captain and agents/ })
+      ).toBeVisible();
       expect(screen.queryByText(/harbor-lead and agents/)).not.toBeInTheDocument();
       unmount();
 
@@ -757,7 +764,9 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         />
       );
       fireEvent.click(screen.getByTestId("agent-message-count"));
-      expect(await screen.findByRole("dialog", { name: /Harbor Lead e agentes/ })).toBeVisible();
+      expect(
+        await screen.findByRole("dialog", { name: /Billing Captain e agentes/ })
+      ).toBeVisible();
       expect(screen.queryByText(/harbor-lead e agentes/)).not.toBeInTheDocument();
     } finally {
       act(() => {
