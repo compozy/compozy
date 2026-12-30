@@ -16,6 +16,7 @@ import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-wi
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
   captureFirstVisibleAnchor,
+  findBubbleByKey,
   findMiddleBubbleKey,
   isNearEnd,
   restoreMountedPrependAnchor,
@@ -99,6 +100,21 @@ function lastItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
   return null;
 }
 
+function reportVisibleBubble(
+  viewport: HTMLElement | null,
+  content: HTMLElement | null,
+  fallbackKey: string,
+  lastReportedRef: RefObject<string | null>,
+  onView: (itemKey: string) => void
+): void {
+  if (!viewport || !content) return;
+  const visibleKey = findMiddleBubbleKey(viewport, content) ?? fallbackKey;
+  if (visibleKey && visibleKey !== lastReportedRef.current) {
+    lastReportedRef.current = visibleKey;
+    onView(visibleKey);
+  }
+}
+
 export interface UseAgentMessageListOptions {
   rows: readonly AgentMessageDrawerRow[];
   target: MessagesDrawerTarget;
@@ -139,6 +155,7 @@ export function useAgentMessageList({
   const previousLeadingKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
   const findAlignFrameRef = useRef<number | null>(null);
+  const pendingFollowViewRef = useRef(false);
   const visibleAnchorRef = useRef<PrependAnchor | null>(null);
   const pendingPrependAnchorRef = useRef<PendingPrependAnchor | null>(null);
   const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
@@ -204,10 +221,17 @@ export function useAgentMessageList({
   // Land on the target item ONLY on an intentional jump (`seq` changes; highlight-only
   // updates preserve `seq` and leave reader scroll untouched).
   useEffect(() => {
-    if (targetIndex < 0) return undefined;
-    if (lastJumpedSeqRef.current === target.seq) return undefined;
+    if (targetIndex < 0) {
+      if (lastJumpedSeqRef.current !== target.seq) cancelFindAlign();
+      return undefined;
+    }
+    if (lastJumpedSeqRef.current === target.seq) {
+      if (!target.needles || target.needles.length === 0) cancelFindAlign();
+      return undefined;
+    }
     lastJumpedSeqRef.current = target.seq;
     cancelFindAlign();
+    pendingFollowViewRef.current = false;
     lastReportedViewRef.current = target.itemKey;
     pendingPrependAnchorRef.current = null;
 
@@ -327,6 +351,10 @@ export function useAgentMessageList({
     if (!pending) {
       if (viewport && content) {
         visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+        if (pendingFollowViewRef.current && lastItemKey && findBubbleByKey(content, lastItemKey)) {
+          pendingFollowViewRef.current = false;
+          reportVisibleBubble(viewport, content, lastItemKey, lastReportedViewRef, onView);
+        }
       }
       return;
     }
@@ -350,12 +378,13 @@ export function useAgentMessageList({
         visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
       }
     }
-  }, [contentRef, viewportRef, virtualItems, virtualTotalSize]);
+  }, [contentRef, lastItemKey, onView, viewportRef, virtualItems, virtualTotalSize]);
 
   // Follow newly appended items when the reader is already at the end (<= 40 px), including the
   // first overflow from a short list before any scroll event; never move when reading above.
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
+    const content = contentRef.current;
     const previousLast = previousLastKeyRef.current;
     previousLastKeyRef.current = lastItemKey;
 
@@ -363,7 +392,10 @@ export function useAgentMessageList({
       if (viewport) atEndRef.current = isNearEnd(viewport);
       return;
     }
-    if (!viewport || !atEndRef.current) return;
+    const hasPendingJump = targetIndex >= 0 && lastJumpedSeqRef.current !== target.seq;
+    if (!viewport || !atEndRef.current || hasPendingJump || findAlignFrameRef.current !== null) {
+      return;
+    }
 
     const lastIndex = rows.length - 1;
     const targetTop = Math.max(
@@ -375,9 +407,26 @@ export function useAgentMessageList({
         virtualizer.scrollToIndex(lastIndex, { align: "end" });
       }
       viewport.scrollTop = targetTop;
+      viewport.dispatchEvent(new Event("scroll"));
     });
     atEndRef.current = true;
-  }, [lastItemKey, rows.length, viewportRef, virtualTotalSize, virtualizer]);
+    if (content && findBubbleByKey(content, lastItemKey)) {
+      pendingFollowViewRef.current = false;
+      reportVisibleBubble(viewport, content, lastItemKey, lastReportedViewRef, onView);
+    } else {
+      pendingFollowViewRef.current = true;
+    }
+  }, [
+    contentRef,
+    lastItemKey,
+    onView,
+    rows.length,
+    target.seq,
+    targetIndex,
+    viewportRef,
+    virtualTotalSize,
+    virtualizer,
+  ]);
 
   const handleScroll = () => {
     const viewport = viewportRef.current;
@@ -397,6 +446,7 @@ export function useAgentMessageList({
 
     programmaticScrollTopRef.current = null;
     cancelFindAlign();
+    pendingFollowViewRef.current = false;
     pendingPrependAnchorRef.current = null;
     atEndRef.current = isNearEnd(viewport);
     visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);

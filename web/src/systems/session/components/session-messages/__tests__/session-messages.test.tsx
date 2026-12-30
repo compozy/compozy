@@ -1,6 +1,14 @@
 import type { ThreadMessage } from "@assistant-ui/react";
 import { memo, type ReactNode } from "react";
 import { CLARIFY_EVENT_TYPE } from "@compozy/client-core";
+import {
+  AA_TEXT_CONTRAST,
+  IDENTITY_SURFACE_VALUES,
+  contrastRatio,
+  formatHexColor,
+  mixColors,
+  parseHexColor,
+} from "@compozy/client-core/identity";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -7165,11 +7173,11 @@ describe("agent messages list", () => {
       seed: "harbor-lead",
       generation: 1,
     });
-    expect(ledgerInk).toMatch(/^color-mix\(in oklab, #[0-9a-f]{6} 66%, var\(--color-fg\)\)$/i);
-    expect(harborInk).toMatch(/^color-mix\(in oklab, #[0-9a-f]{6} 66%, var\(--color-fg\)\)$/i);
+    expect(ledgerInk).toMatch(/^color-mix\(in srgb, #[0-9a-f]{6} 66%, var\(--color-fg\)\)$/i);
+    expect(harborInk).toMatch(/^color-mix\(in srgb, #[0-9a-f]{6} 66%, var\(--color-fg\)\)$/i);
     expect(ledgerInk).not.toBe(harborInk);
     expect(agentMessageWriterInk({ avatar: "character", character: "robots/bolt" })).toBe(
-      "color-mix(in oklab, #4f8fe0 66%, var(--color-fg))"
+      "color-mix(in srgb, #4f8fe0 66%, var(--color-fg))"
     );
     expect(
       agentMessageWriterInk({
@@ -7314,6 +7322,377 @@ describe("agent messages list", () => {
     const outReaderWrap = outHeader.querySelector("[data-slot='session-message-party']")
       ?.parentElement as HTMLElement;
     expect(outReaderWrap.className).toContain("text-fg-2");
+  });
+
+  it("5099856077: keeps writer ink at or above 4.5:1 contrast in both themes and falls back when tint cannot clear it", () => {
+    const darkCanvas = parseHexColor("#131313")!;
+    const darkSurface = parseHexColor(IDENTITY_SURFACE_VALUES.dark)!;
+    const darkFg = parseHexColor("#ececec")!;
+    const lightSurface = parseHexColor(IDENTITY_SURFACE_VALUES.light)!;
+    const lightFg = parseHexColor("#1a1a1a")!;
+
+    const expectAccessibleInk = (ink: string) => {
+      if (ink === "var(--color-fg)") return;
+      const match = ink.match(/^color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, var\(--color-fg\)\)$/i);
+      expect(match).not.toBeNull();
+      const rgb = parseHexColor(match![1]!)!;
+      const fgWeight = 1 - Number(match![2]!) / 100;
+      const darkMixed = parseHexColor(formatHexColor(mixColors(rgb, darkFg, fgWeight)))!;
+      const lightMixed = parseHexColor(formatHexColor(mixColors(rgb, lightFg, fgWeight)))!;
+      expect(contrastRatio(darkMixed, darkCanvas)).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+      expect(contrastRatio(darkMixed, darkSurface)).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+      expect(contrastRatio(lightMixed, lightSurface)).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+    };
+
+    const yellow = agentMessageWriterInk({ avatar: "icon", icon: "sparkles", color: "#ffff00" });
+    expect(yellow).toMatch(/^color-mix\(in srgb, #ffff00 \d+%, var\(--color-fg\)\)$/);
+    expectAccessibleInk(yellow);
+
+    const navy = agentMessageWriterInk({ avatar: "icon", icon: "sparkles", color: "#000080" });
+    expect(navy).toMatch(/^color-mix\(in srgb, #000080 \d+%, var\(--color-fg\)\)$/);
+    expectAccessibleInk(navy);
+
+    for (const appearance of [
+      { avatar: "icon", icon: "sparkles", color: "#00ff00" } as const,
+      { avatar: "icon", icon: "sparkles", color: "#00ffff" } as const,
+      { avatar: "character", character: "robots/bolt" } as const,
+      { avatar: "character", character: "gadgets/bulb" } as const,
+      { avatar: "generated", seed: "ledger-queue", generation: 1 } as const,
+    ]) {
+      const ink = agentMessageWriterInk(appearance);
+      expect(ink).toMatch(/^color-mix\(in srgb, #[0-9a-f]{6} \d+%, var\(--color-fg\)\)$/);
+      expectAccessibleInk(ink);
+    }
+
+    expect(agentMessageWriterInk({ avatar: "icon", icon: "sparkles", color: "#fefefe" })).toBe(
+      "var(--color-fg)"
+    );
+    expect(agentMessageWriterInk({ avatar: "icon", icon: "sparkles", color: "#010101" })).toBe(
+      "var(--color-fg)"
+    );
+    expect(agentMessageWriterInk({ avatar: "icon", icon: "sparkles", color: "invalid" })).toBe(
+      "var(--color-fg)"
+    );
+  });
+
+  it("5099856102: reports newly visible item via onView after automatic end-follow while keeping intentional jumps intact", () => {
+    const buildState = (count: number) => {
+      const messages = Array.from({ length: count }, (_, idx) =>
+        makeThreadMessage(`m-f5102-${idx}`, "user", [{ type: "text", text: `Follow ${idx}` }])
+      );
+      const items = messages.map((msg, idx) =>
+        makeDrawerItem({
+          key: `f5102-${idx}`,
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [peerBilling],
+          timestampMs: AT + idx * 5 * 60_000,
+          row: transcriptRowKey(msg.id, null),
+        })
+      );
+      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+    };
+
+    const ROW_HEIGHT = 112;
+    let viewportEl: HTMLElement | null = null;
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this === viewportEl) {
+        return {
+          top: 0,
+          bottom: 500,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: 500,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      if (this.dataset?.testid === "agent-message-bubble") {
+        const key = this.dataset.itemKey ?? "";
+        const idx = Number.parseInt(key.replace("f5102-", ""), 10);
+        const scrollTop = viewportEl?.scrollTop ?? 0;
+        const top = idx * ROW_HEIGHT - scrollTop;
+        return {
+          top,
+          bottom: top + ROW_HEIGHT,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: ROW_HEIGHT,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return origGetRect.call(this);
+    });
+
+    try {
+      const initial = buildState(4);
+      const onView = vi.fn();
+      const target1: MessagesDrawerTarget = { itemKey: "f5102-0", ring: false, seq: 1 };
+      const { rerender } = render(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          {...listIndexes(initial.messages)}
+          agentName="general"
+          target={target1}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />,
+        { wrapper }
+      );
+
+      viewportEl = screen.getByTestId("agent-message-list");
+      Object.defineProperty(viewportEl, "clientHeight", { configurable: true, value: 500 });
+      Object.defineProperty(viewportEl, "scrollHeight", {
+        configurable: true,
+        value: 4 * ROW_HEIGHT,
+      });
+
+      // Append a batch while at the end (no manual scroll): automatic follow moves to the bottom
+      // and must report the newly visible item through onView.
+      const afterAppend = buildState(12);
+      Object.defineProperty(viewportEl, "scrollHeight", {
+        configurable: true,
+        value: 12 * ROW_HEIGHT,
+      });
+      rerender(
+        <AgentMessageList
+          index={afterAppend.index}
+          messages={afterAppend.messages}
+          {...listIndexes(afterAppend.messages)}
+          agentName="general"
+          target={target1}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+
+      expect(viewportEl.scrollTop).toBeGreaterThan(0);
+      expect(onView).toHaveBeenCalled();
+      const reportedKey = onView.mock.calls.at(-1)?.[0] as string;
+      expect(Number.parseInt(reportedKey.replace("f5102-", ""), 10)).toBeGreaterThanOrEqual(8);
+
+      // Intentional jump (new seq) keeps its target and does not report via automatic follow.
+      onView.mockClear();
+      const afterJumpAppend = buildState(13);
+      Object.defineProperty(viewportEl, "scrollHeight", {
+        configurable: true,
+        value: 13 * ROW_HEIGHT,
+      });
+      rerender(
+        <AgentMessageList
+          index={afterJumpAppend.index}
+          messages={afterJumpAppend.messages}
+          {...listIndexes(afterJumpAppend.messages)}
+          agentName="general"
+          target={{ itemKey: "f5102-1", ring: true, seq: 2 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+      expect(onView).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("5099856085: keeps find alignment retry alive when a message arrives before the unmounted target mounts", () => {
+    const buildState = (count: number) => {
+      const messages = Array.from({ length: count }, (_, idx) =>
+        makeThreadMessage(`m-f5085-${idx}`, "user", [
+          {
+            type: "text",
+            text:
+              idx === 24
+                ? `${"Long line.\n".repeat(36)}quasar-deep-needle sits at the bottom.`
+                : `Routine message ${idx}`,
+          },
+        ])
+      );
+      const items = messages.map((msg, idx) =>
+        makeDrawerItem({
+          key: `f5085-${idx}`,
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [peerBilling],
+          timestampMs: AT + idx * 5 * 60_000,
+          row: transcriptRowKey(msg.id, null),
+        })
+      );
+      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+    };
+
+    const queuedFrames = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(cb => {
+      const id = nextFrameId++;
+      queuedFrames.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(id => {
+      queuedFrames.delete(id);
+    });
+
+    const flushOneFrame = () => {
+      const entries = [...queuedFrames.entries()];
+      queuedFrames.clear();
+      for (const [, cb] of entries) cb(performance.now());
+    };
+
+    let viewportEl: HTMLElement | null = null;
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (
+      this: Element,
+      arg?: ScrollToOptions | number,
+      y?: number
+    ) {
+      const top = typeof arg === "number" ? (y ?? 0) : (arg?.top ?? 0);
+      (this as HTMLElement).scrollTop = top;
+    });
+
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this === viewportEl) {
+        return {
+          top: 0,
+          bottom: 500,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: 500,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return origGetRect.call(this);
+    });
+
+    const MATCH_ABS_TOP = 3400;
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() => {
+      const top = MATCH_ABS_TOP - (viewportEl?.scrollTop ?? 0);
+      return {
+        top,
+        bottom: top + 20,
+        left: 0,
+        right: 120,
+        width: 120,
+        height: 20,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
+    });
+
+    try {
+      const initial = buildState(28);
+      const { rerender } = render(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          {...listIndexes(initial.messages)}
+          agentName="general"
+          target={{ itemKey: "f5085-0", ring: false, seq: 1 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />,
+        { wrapper }
+      );
+
+      viewportEl = screen.getByTestId("agent-message-list");
+      Object.defineProperty(viewportEl, "clientHeight", { configurable: true, value: 500 });
+      Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 4000 });
+
+      // Target f5085-24 is far below the initial overscan and not yet mounted.
+      expect(viewportEl.querySelector('[data-item-key="f5085-24"]')).toBeNull();
+      queuedFrames.clear();
+
+      // Jump Find to unmounted f5085-24: initial alignRange returns null and queues a retry frame.
+      const findTarget: MessagesDrawerTarget = {
+        itemKey: "f5085-24",
+        ring: true,
+        needles: ["quasar-deep-needle"],
+        seq: 2,
+      };
+      rerender(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          {...listIndexes(initial.messages)}
+          agentName="general"
+          target={findTarget}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+      const initialRetryIds = [...queuedFrames.keys()];
+
+      // A new message arrives BEFORE the retry frame runs (rebuilding `rows` with same target.seq).
+      const withAppended = buildState(29);
+      rerender(
+        <AgentMessageList
+          index={withAppended.index}
+          messages={withAppended.messages}
+          {...listIndexes(withAppended.messages)}
+          agentName="general"
+          target={findTarget}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+
+      // The pending retry frame must stay queued across the rows change.
+      expect(initialRetryIds.some(id => queuedFrames.has(id))).toBe(true);
+
+      // Fire the programmatic scroll event matching the virtualizer's scrollTo landing so the
+      // virtualizer mounts f5085-24 while the deep match is still below the 500 px viewport.
+      fireEvent.scroll(viewportEl);
+      expect(viewportEl.querySelector('[data-item-key="f5085-24"]')).not.toBeNull();
+      expect(MATCH_ABS_TOP - viewportEl.scrollTop).toBeGreaterThan(500);
+
+      // Flushing the surviving retry frame aligns the deep match into view.
+      flushOneFrame();
+
+      const alignedTop = MATCH_ABS_TOP - viewportEl.scrollTop;
+      expect(alignedTop).toBeGreaterThanOrEqual(0);
+      expect(alignedTop + 20).toBeLessThanOrEqual(500);
+
+      // Clearing needles with the same seq cancels any remaining retry frames.
+      expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+      rerender(
+        <AgentMessageList
+          index={withAppended.index}
+          messages={withAppended.messages}
+          {...listIndexes(withAppended.messages)}
+          agentName="general"
+          target={{ ...findTarget, needles: [] }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      expect(queuedFrames.size).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
 
