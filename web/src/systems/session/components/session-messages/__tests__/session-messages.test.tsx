@@ -4,17 +4,34 @@ import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { UIProvider } from "@compozy/ui";
+import { TooltipProvider, UIProvider } from "@compozy/ui";
 
+import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { computersListOptions } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
+import { sessionWindowDrawerLogic } from "@/systems/session/contexts/session-window-drawer-store";
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessageMark as AgentMessageMarkModel,
+  type AgentMessagePeer,
+} from "@/systems/session/lib/agent-message-types";
 import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-computer";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
 import { sessionDetailOptions, sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
+import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
+import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import { sentReplyRecipients } from "@/systems/session/lib/session-sent-replies";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import type { SessionMessage } from "@/systems/session/types";
 import {
   extensionMessageSource,
   isOperatorPrompt,
@@ -35,6 +52,7 @@ import {
   sessionReplyTargetMessageId,
 } from "@/systems/session/lib/session-message-replies";
 
+import { AgentMessageMark } from "../../agent-messages/agent-message-mark";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
 import type { SessionMessageParty } from "../session-message-party";
@@ -928,6 +946,297 @@ describe("long party titles (#1097)", () => {
     );
     expect(screen.getByText(LONG)).toHaveAttribute("title", LONG);
     expect(screen.queryByRole("button", { name: LONG })).not.toBeInTheDocument();
+  });
+});
+
+describe("agent message marks", () => {
+  function markItem(
+    key: string,
+    peer: AgentMessagePeer,
+    overrides: Partial<AgentMessageItem> = {}
+  ): AgentMessageItem {
+    return {
+      key,
+      source: "received",
+      direction: "in",
+      verb: "tells",
+      peers: [peer],
+      timestampMs: AT,
+      row: transcriptRowKey(key, null),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: null,
+      ...overrides,
+    };
+  }
+
+  function markIndex(items: readonly AgentMessageItem[], anchorKey?: string): AgentMessageIndex {
+    const anchor = anchorKey
+      ? transcriptRowKey(anchorKey, null)
+      : (items[0]?.row ?? transcriptRowKey("anchor", null));
+    const mark: AgentMessageMarkModel = {
+      anchor,
+      itemKeys: items.map(item => item.key),
+    };
+    const hidden = new Set(items.slice(1).map(item => item.row));
+    return {
+      marks: [mark],
+      sections: [{ moment: null, items }],
+      markByAnchor: new Map([[anchor, mark]]),
+      hidden,
+      markOfItem: new Map(items.map(item => [item.key, mark])),
+      itemByKey: new Map(items.map(item => [item.key, item])),
+    };
+  }
+
+  function renderMark(index: AgentMessageIndex, drawer = sessionWindowDrawerLogic.createStore()) {
+    const mark = index.marks[0]!;
+    const view = render(
+      <TooltipProvider>
+        <SessionRuntimeRenderContext
+          value={{
+            durableMessageIds: new Set(),
+            expiredInteractions: new Map(),
+            resolvedInteractions: new Map(),
+            sessionId: primarySessionFixture.id,
+            workspaceId: WS,
+          }}
+        >
+          <AgentMessagesDrawerContext value={drawer}>
+            <AgentMessageIndexContext value={index}>
+              <AgentMessageMark mark={mark} />
+            </AgentMessageIndexContext>
+          </AgentMessagesDrawerContext>
+        </SessionRuntimeRenderContext>
+      </TooltipProvider>,
+      { wrapper }
+    );
+    return { ...view, drawer, mark };
+  }
+
+  it("UT-012 renders cards and no mark in a nested transcript inside a window with marks", async () => {
+    stubDetailReads({
+      [SENDER_ID]: sessionDetail(SENDER_ID, "Refactor billing", "claude"),
+      [target.sessionId]: sessionDetail(target.sessionId, "Billing reviewer", "codex"),
+    });
+    const peerMessage = (
+      id: string,
+      peerSessionId: string,
+      title: string,
+      agent: string,
+      text: string
+    ): SessionMessage =>
+      ({
+        id,
+        role: "user",
+        metadata: {
+          origin: {
+            kind: "session",
+            session_id: peerSessionId,
+            workspace_id: WS,
+            agent_name: agent,
+            title_at_send: title,
+            hop: 1,
+            notify_on_complete: false,
+          },
+        },
+        parts: [{ type: "text", text, state: "done" }],
+      }) as SessionMessage;
+
+    const messages = toReadonlyThreadMessages([
+      peerMessage("nested-1", SENDER_ID, "Refactor billing", "claude", "First nested message"),
+      peerMessage(
+        "nested-2",
+        target.sessionId,
+        "Billing reviewer",
+        "codex",
+        "Second nested message"
+      ),
+    ]);
+    const outerDrawer = sessionWindowDrawerLogic.createStore();
+    const outerIndex = markIndex(
+      [
+        markItem("nested-1", {
+          sessionId: SENDER_ID,
+          workspaceId: WS,
+          agentName: "claude",
+          titleAtSend: "Refactor billing",
+        }),
+        markItem("nested-2", {
+          sessionId: target.sessionId,
+          workspaceId: WS,
+          agentName: "codex",
+          titleAtSend: "Billing reviewer",
+        }),
+      ],
+      "nested-1"
+    );
+
+    render(
+      <TooltipProvider>
+        <AgentMessagesDrawerContext value={outerDrawer}>
+          <AgentMessageIndexContext value={outerIndex}>
+            <SessionChatRuntimeProvider
+              sessionId={primarySessionFixture.id}
+              workspaceId={WS}
+              liveTailEnabled={false}
+              readOnly
+            >
+              <SessionTranscriptThreadProvider
+                messages={messages}
+                status="success"
+                error={null}
+                retry={vi.fn()}
+              >
+                <SessionThread
+                  sessionId={primarySessionFixture.id}
+                  agentName="claude"
+                  canPrompt={false}
+                  readOnly
+                  liveDataEnabled={false}
+                />
+              </SessionTranscriptThreadProvider>
+            </SessionChatRuntimeProvider>
+          </AgentMessageIndexContext>
+        </AgentMessagesDrawerContext>
+      </TooltipProvider>,
+      { wrapper }
+    );
+
+    expect(
+      await screen.findByRole("article", { name: "Message from Refactor billing" })
+    ).toHaveTextContent("First nested message");
+    expect(
+      await screen.findByRole("article", { name: "Message from Billing reviewer" })
+    ).toHaveTextContent("Second nested message");
+    expect(screen.queryByTestId("agent-message-mark")).not.toBeInTheDocument();
+  });
+
+  it("UT-013 caps faces at six with overflow, separates sessions of one agent, singularizes one message, flags failed sends, and drives drawer actions", async () => {
+    const sessions = Array.from({ length: 8 }, (_, index) => ({
+      id: `sess-mark-${index + 1}`,
+      name: `Session ${index + 1}`,
+      agent: index % 2 === 0 ? "claude" : "codex",
+    }));
+    stubDetailReads(
+      Object.fromEntries(
+        sessions.map(session => [
+          session.id,
+          sessionDetail(session.id, session.name, session.agent),
+        ])
+      )
+    );
+
+    const eightItems = sessions.map((session, index) =>
+      markItem(`item-${index + 1}`, {
+        sessionId: session.id,
+        workspaceId: WS,
+        agentName: session.agent,
+        titleAtSend: session.name,
+      })
+    );
+    const eightView = renderMark(markIndex(eightItems));
+    const faces = screen.getAllByTestId("agent-message-face");
+    expect(faces).toHaveLength(6);
+    expect(screen.getByTestId("agent-message-mark")).toHaveAttribute(
+      "data-anchor",
+      eightView.mark.anchor
+    );
+    const countButton = screen.getByTestId("agent-message-count");
+    expect(countButton).toHaveTextContent("+2 · 8 messages");
+    expect(countButton).toHaveAttribute("data-item-key", "item-1");
+    expect(countButton).toHaveAttribute("aria-expanded", "false");
+    expect(faces[1]).toHaveAttribute("data-item-key", "item-2");
+
+    await userEvent.click(faces[1]!);
+    expect(eightView.drawer.getSnapshot().context.messages.target).toEqual({
+      itemKey: "item-2",
+      ring: true,
+      needles: undefined,
+    });
+    expect(countButton).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(countButton);
+    expect(eightView.drawer.getSnapshot().context.messages.target).toBeNull();
+    expect(countButton).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(countButton);
+    expect(eightView.drawer.getSnapshot().context.messages.target).toEqual({
+      itemKey: "item-1",
+      ring: false,
+      needles: undefined,
+    });
+    expect(countButton).toHaveAttribute("aria-expanded", "true");
+    eightView.unmount();
+
+    // Two distinct sessions of the same agent render two separate faces.
+    const sameAgent = renderMark(
+      markIndex([
+        markItem("same-1", {
+          sessionId: "sess-mark-1",
+          workspaceId: WS,
+          agentName: "claude",
+          titleAtSend: "Session 1",
+        }),
+        markItem("same-2", {
+          sessionId: "sess-mark-3",
+          workspaceId: WS,
+          agentName: "claude",
+          titleAtSend: "Session 3",
+        }),
+      ])
+    );
+    expect(screen.getAllByTestId("agent-message-face")).toHaveLength(2);
+    expect(screen.getByTestId("agent-message-count")).toHaveTextContent("2 messages");
+    sameAgent.unmount();
+
+    // One message uses singular wording with no failed-send badge.
+    const single = renderMark(
+      markIndex([
+        markItem("single-1", {
+          sessionId: "sess-mark-1",
+          workspaceId: WS,
+          agentName: "claude",
+          titleAtSend: "Session 1",
+        }),
+      ])
+    );
+    expect(screen.getByTestId("agent-message-count")).toHaveTextContent("1 message");
+    expect(screen.queryByTestId("agent-message-not-sent")).not.toBeInTheDocument();
+    single.unmount();
+
+    // One failed send adds "1 not sent" alongside the total count, and a deleted sender keeps its label.
+    const failedAndDeleted = renderMark(
+      markIndex([
+        markItem(
+          "fail-1",
+          {
+            sessionId: "sess-mark-1",
+            workspaceId: WS,
+            agentName: "claude",
+            titleAtSend: "Session 1",
+          },
+          { source: "sent", direction: "out", send: "failed" }
+        ),
+        markItem("deleted-1", {
+          sessionId: "sess-deleted-gone",
+          workspaceId: WS,
+          agentName: "codex",
+          titleAtSend: null,
+        }),
+      ])
+    );
+    expect(screen.getByTestId("agent-message-count")).toHaveTextContent("2 messages");
+    expect(screen.getByTestId("agent-message-not-sent")).toHaveTextContent("1 not sent");
+    expect(screen.getByTestId("agent-message-not-sent")).toHaveClass("text-destructive");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "a deleted session, 1 message" })
+      ).toBeInTheDocument()
+    );
+    failedAndDeleted.unmount();
   });
 });
 
