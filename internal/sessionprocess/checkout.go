@@ -62,8 +62,17 @@ func checkoutScanError(ctx context.Context, step string, err error) error {
 	return nil
 }
 
-func (*Service) checkoutDirectories(ctx context.Context, rows []procutil.ScannedProcess) ([]procutil.ScannedProcess, bool, error) {
-	return collectCheckoutDirectories(ctx, rows, procutil.WorkingDirectory, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser)
+func (*Service) checkoutDirectories(
+	ctx context.Context,
+	rows []procutil.ScannedProcess,
+) ([]procutil.ScannedProcess, bool, error) {
+	return collectCheckoutDirectories(
+		ctx,
+		rows,
+		procutil.WorkingDirectory,
+		procutil.InspectProcess,
+		procutil.ProcessOwnedByOtherUser,
+	)
 }
 
 func (scan *attributionScan) checkoutSnapshot(terminals map[int]Terminal, at time.Time, incomplete bool) Snapshot {

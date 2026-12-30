@@ -914,7 +914,8 @@ func TestSharedRefresh(t *testing.T) {
 				snapshot.Processes[0].Owner.SessionID != "waiting" || snapshot.Processes[0].CWD != root {
 				t.Fatalf("checkout during write admission = %+v, error = %v", snapshot, err)
 			}
-			if !slices.Equal(store.attempts, []int{101}) || len(store.committed) != 0 || service.Summary("waiting").Supported {
+			if !slices.Equal(store.attempts, []int{101}) || len(store.committed) != 0 ||
+				service.Summary("waiting").Supported {
 				t.Fatalf("premature write or publication: attempts = %v, commits = %v", store.attempts, store.committed)
 			}
 			close(store.admit)
@@ -924,7 +925,8 @@ func TestSharedRefresh(t *testing.T) {
 				}
 			}
 			if !slices.Equal(store.committed, []int{101, 102}) || service.observations[identity(probe.row)].PGID != 102 ||
-				len(service.snapshot.Processes) != 1 || service.snapshot.Processes[0].PGID != 102 {
+				len(service.snapshot.Processes) != 1 ||
+				service.snapshot.Processes[0].PGID != 102 {
 				t.Fatalf("commits = %v, snapshot = %+v", store.committed, service.snapshot)
 			}
 		})
@@ -1295,7 +1297,11 @@ type gatedObservationStore struct {
 	attempts, committed []int
 }
 
-func (s *gatedObservationStore) SaveProcessObservations(ctx context.Context, updates []Observation, deletes []Identity) error {
+func (s *gatedObservationStore) SaveProcessObservations(
+	ctx context.Context,
+	updates []Observation,
+	deletes []Identity,
+) error {
 	if len(updates) != 1 || len(deletes) != 0 {
 		return errors.New("expected one observation update")
 	}
@@ -1341,7 +1347,12 @@ func (p *checkoutProbe) Terminals(ctx context.Context) ([]Terminal, error) {
 	return nil, nil
 }
 
-func (p *checkoutProbe) scanTable(ctx context.Context, _ []Owner, _ []Terminal, _ bool) (procutil.ProcessSnapshot, error) {
+func (p *checkoutProbe) scanTable(
+	ctx context.Context,
+	_ []Owner,
+	_ []Terminal,
+	_ bool,
+) (procutil.ProcessSnapshot, error) {
 	if p.block == "process table" {
 		<-ctx.Done()
 		return procutil.ProcessSnapshot{}, ctx.Err()
@@ -1351,7 +1362,10 @@ func (p *checkoutProbe) scanTable(ctx context.Context, _ []Owner, _ []Terminal, 
 	}, nil
 }
 
-func (p *checkoutProbe) checkoutDirectories(ctx context.Context, rows []procutil.ScannedProcess) ([]procutil.ScannedProcess, bool, error) {
+func (p *checkoutProbe) checkoutDirectories(
+	ctx context.Context,
+	rows []procutil.ScannedProcess,
+) ([]procutil.ScannedProcess, bool, error) {
 	if p.block == "working directories" {
 		<-ctx.Done()
 	}
@@ -1698,7 +1712,10 @@ func (s *timedProcessSource) scanTable(
 	}}}, nil
 }
 
-func (*timedProcessSource) checkoutDirectories(_ context.Context, rows []procutil.ScannedProcess) ([]procutil.ScannedProcess, bool, error) {
+func (*timedProcessSource) checkoutDirectories(
+	_ context.Context,
+	rows []procutil.ScannedProcess,
+) ([]procutil.ScannedProcess, bool, error) {
 	return rows, false, nil
 }
 
