@@ -2,8 +2,9 @@ import "../global.css";
 import * as m from "@compozy/i18n/messages/site";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { baseLocale, isLocale } from "@compozy/i18n";
+import { SiteIdentityJsonLd } from "@/components/seo/structured-data";
+import { ogAlternateLocalesFor, ogLocaleFor } from "@/lib/seo-alternates";
 import { siteLocales, sitePath } from "@/lib/site-locale";
-import { pageAlternates } from "@/lib/site-config";
 
 import { Figtree, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
@@ -13,7 +14,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { RootProvider } from "fumadocs-ui/provider/next";
 import { Toaster, UIProvider } from "@compozy/ui";
-import { SITE_IMAGE_PATH, siteConfig } from "@/lib/site-config";
+import { SITE_IMAGE_PATH, absoluteUrl, siteConfig } from "@/lib/site-config";
 
 const SITE_TOASTER_STYLE = {
   "--normal-bg": "var(--color-canvas-soft)",
@@ -32,6 +33,8 @@ const instrumentSans = localFont({
   variable: "--font-instrument-sans",
   display: "swap",
   weight: "400 700",
+  adjustFontFallback: "Arial",
+  fallback: ["system-ui", "sans-serif"],
 });
 
 const geistMono = Geist_Mono({
@@ -56,6 +59,7 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
   const locale = pageLanguage((await params).locale);
   const description = m.site_description({}, { locale });
   const siteImage = sitePath(SITE_IMAGE_PATH, locale);
+  const ogAlt = m.site_og({}, { locale });
   return {
     metadataBase: new URL(siteConfig.url),
     applicationName: siteConfig.name,
@@ -64,11 +68,14 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
       template: "%s | CompozyOS",
     },
     description,
-    alternates: pageAlternates("/", locale),
+    other: {
+      "content-language": locale,
+    },
     openGraph: {
       type: "website",
-      locale: locale === "en" ? "en_US" : "pt_BR",
-      url: locale === "en" ? siteConfig.url : siteConfig.url + "/pt-BR/",
+      locale: ogLocaleFor(locale),
+      alternateLocale: ogAlternateLocalesFor(locale),
+      url: absoluteUrl(sitePath("/", locale)),
       siteName: siteConfig.name,
       title: siteConfig.name,
       description,
@@ -77,7 +84,8 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
           url: siteImage,
           width: 1200,
           height: 630,
-          alt: m.site_og({}, { locale }),
+          type: "image/png",
+          alt: ogAlt,
         },
       ],
     },
@@ -85,7 +93,7 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
       card: "summary_large_image",
       title: siteConfig.name,
       description,
-      images: [siteImage],
+      images: [{ url: siteImage, alt: ogAlt }],
     },
     robots: {
       index: true,
@@ -95,6 +103,7 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
       icon: [
         { url: "/favicon.svg", type: "image/svg+xml" },
         { url: "/favicon.ico", sizes: "any" },
+        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       ],
       apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
     },
@@ -104,6 +113,9 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
 
 export const viewport: Viewport = {
   themeColor: "#0a0a0a",
+  colorScheme: "dark",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default async function RootLayout({
@@ -117,6 +129,7 @@ export default async function RootLayout({
       className={`dark ${figtree.variable} ${instrumentSans.variable} ${geistMono.variable}`}
     >
       <body className="flex min-h-dvh flex-col bg-fd-background font-sans text-fd-foreground antialiased">
+        <SiteIdentityJsonLd locale={locale} />
         {/* Above the fixed site header (z-50), which paints later in the document. */}
         <a
           href="#main-content"
