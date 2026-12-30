@@ -42,6 +42,9 @@ UPDATE agent_instance_wake_state SET next_wake_at=CASE
 WHEN EXISTS (
   SELECT 1 FROM agent_instance_events e
   WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
+) OR EXISTS (
+  SELECT 1 FROM suspicious_content c
+  WHERE c.instance_id=agent_instance_wake_state.instance_id AND c.state='released' AND c.cleared_at IS NULL
 )
 THEN CAST(sqlc.arg(event_wake_at) AS TEXT) ELSE CAST(sqlc.arg(next_wake_at) AS TEXT) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=sqlc.arg(expected_due)
