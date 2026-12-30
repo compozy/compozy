@@ -1228,11 +1228,16 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		earlier := store.FormatTimestamp(entry.EnqueuedAt.Add(-time.Second))
 		if _, err := db.DB().
-			ExecContext(ctx, "UPDATE session_input_queue SET enqueued_at=1 WHERE id=?", entry.ID); err != nil {
+			ExecContext(ctx, "UPDATE session_input_queue SET enqueued_at=? WHERE id=?", earlier, entry.ID); err != nil {
 			t.Fatal(err)
 		}
 		recoverWakeFixture(t, h)
+		first, found, err := h.manager.inputQueue.PeekNext(ctx, sess.ID)
+		if err != nil || !found || first.ID != entry.ID {
+			t.Fatalf("expected Act before the approval result: first=%q found=%t err=%v", first.ID, found, err)
+		}
 		h.manager.restartInputsHeld.Delete(sess.ID)
 		h.manager.startNextQueuedInputPrompt(sess.ID)
 		drainDelivery(t, h.manager)
