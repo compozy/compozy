@@ -1,8 +1,10 @@
+import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
 import { itemOfRow } from "@/systems/session/lib/agent-message-index";
 import {
   type AgentMessageIndex,
   type AgentMessageItem,
   type AgentMessageMark,
+  parseTranscriptRowKey,
   transcriptRowKey,
   type TranscriptRowKey,
 } from "@/systems/session/lib/agent-message-types";
@@ -25,16 +27,60 @@ export interface HiddenAgentMessageTarget {
   anchorMessageId: string | null;
 }
 
-function anchorMessageIdOf(anchor: TranscriptRowKey): string | null {
-  try {
-    const parsed: unknown = JSON.parse(anchor);
-    if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0].length > 0) {
-      return parsed[0];
-    }
-  } catch {
-    // Malformed anchor keys skip anchor scrolling.
+const AGENT_MESSAGE_MARK_SELECTOR = '[data-testid="agent-message-mark"][data-anchor]';
+
+function sameNeedles(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined
+): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Locates the specific agent message mark inside a host transcript row so a tall assistant
+ * message with several marks scrolls to the mark carrying the matched item rather than the top
+ * of the whole row. Uses `selectNodeContents` so `range.commonAncestorContainer` is the mark.
+ */
+export function locateAgentMessageMark(row: HTMLElement, anchor: TranscriptRowKey): Range | null {
+  for (const mark of row.querySelectorAll<HTMLElement>(AGENT_MESSAGE_MARK_SELECTOR)) {
+    if (mark.dataset.anchor !== anchor) continue;
+    const range = row.ownerDocument.createRange();
+    range.selectNodeContents(mark);
+    return range;
   }
   return null;
+}
+
+/** Clears Find search highlights from the open messages drawer without closing or re-ringing it. */
+export function clearDrawerFindNeedles(drawerStore: SessionWindowDrawerStore | null): void {
+  if (!drawerStore) return;
+  const target = drawerStore.getSnapshot().context.messages.target;
+  if (!target?.needles?.length) return;
+  drawerStore.trigger.messagesShown({ itemKey: target.itemKey, ring: false });
+}
+
+/** Updates Find search highlights on the open drawer target when Find is still parked on it. */
+export function syncDrawerFindNeedles(
+  drawerStore: SessionWindowDrawerStore | null,
+  itemKey: string,
+  needles: readonly string[]
+): void {
+  if (!drawerStore) return;
+  const target = drawerStore.getSnapshot().context.messages.target;
+  if (!target || target.itemKey !== itemKey) return;
+  const nextNeedles = needles.length > 0 ? needles : undefined;
+  if (sameNeedles(target.needles, nextNeedles)) return;
+  drawerStore.trigger.messagesShown({
+    itemKey: target.itemKey,
+    ring: false,
+    ...(nextNeedles ? { needles: nextNeedles } : {}),
+  });
 }
 
 function markedItemTarget(
@@ -44,7 +90,9 @@ function markedItemTarget(
   if (!item) return null;
   const mark = index.markOfItem.get(item.key);
   if (!mark) return null;
-  return { item, mark, anchorMessageId: anchorMessageIdOf(mark.anchor) };
+  const parsed = parseTranscriptRowKey(mark.anchor);
+  const anchorMessageId = parsed && parsed.messageId.length > 0 ? parsed.messageId : null;
+  return { item, mark, anchorMessageId };
 }
 
 function markedRowTarget(

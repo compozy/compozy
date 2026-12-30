@@ -71,6 +71,7 @@ import {
 
 import { AgentMessageList } from "../../agent-messages/agent-message-list";
 import { AgentMessageMark } from "../../agent-messages/agent-message-mark";
+import { buildAgentMessageDrawerRows } from "../../agent-messages/agent-message-rows";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
 import type { SessionMessageParty } from "../session-message-party";
@@ -1854,6 +1855,212 @@ describe("agent message index", () => {
     expect(talkOfTurn(index, messages, "turn-op")).toBeNull();
     expect(talkOfTurn(index, messages, "clarify:req-op")).toBeNull();
     expect(talkOfTurn(index, messages, "turn-unloaded")).toBeNull();
+  });
+
+  it("AM-14: Should veto synthetic clarify fallback for an operator turn with an intervening steer or an unloaded start", () => {
+    const operatorSteered: AgentMessageSourceMessage[] = [
+      operatorMsg("op-start", "Run the migration", 0, "turn-op-steered"),
+      {
+        id: "asst-op-1",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-op-steered" } },
+        content: [{ type: "text", id: "t-1", text: "Working...", turnId: "turn-op-steered" }],
+      },
+      receivedMsg("steer-mid", { offsetMs: 100 }),
+      {
+        id: "asst-op-2",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-op-steered" } },
+        content: [{ type: "text", id: "t-2", text: "Need a choice.", turnId: "turn-op-steered" }],
+      },
+      {
+        id: "clarify:req-steered",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-steered" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-steered",
+            turnId: "clarify:req-steered",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-steered", status: "pending" },
+          },
+        ],
+      },
+    ];
+    const steeredIndex = buildIndex(operatorSteered, { startLoaded: true });
+    expect(talkOfTurn(steeredIndex, operatorSteered, "turn-op-steered")).toBeNull();
+    expect(talkOfTurn(steeredIndex, operatorSteered, "clarify:req-steered")).toBeNull();
+
+    // Unloaded start: loaded window begins at an assistant message before a steer and clarify.
+    const unloadedStart: AgentMessageSourceMessage[] = [
+      {
+        id: "asst-unloaded-1",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-unloaded-start" } },
+        content: [
+          { type: "text", id: "t-u1", text: "Continuing...", turnId: "turn-unloaded-start" },
+        ],
+      },
+      receivedMsg("steer-unloaded", { offsetMs: 100 }),
+      {
+        id: "asst-unloaded-2",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-unloaded-start" } },
+        content: [{ type: "text", id: "t-u2", text: "Checking...", turnId: "turn-unloaded-start" }],
+      },
+      {
+        id: "clarify:req-unloaded",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-unloaded" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-unloaded",
+            turnId: "clarify:req-unloaded",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-unloaded", status: "pending" },
+          },
+        ],
+      },
+    ];
+    const unloadedIndex = buildIndex(unloadedStart, { startLoaded: false });
+    expect(talkOfTurn(unloadedIndex, unloadedStart, "turn-unloaded-start")).toBeNull();
+    expect(talkOfTurn(unloadedIndex, unloadedStart, "clarify:req-unloaded")).toBeNull();
+  });
+
+  it("AM-16: Should compute inferred context in one chronological pass with multi-peer transcript order", () => {
+    // Part 1: linear scaling on alternating one-way timestamped items from distinct peers.
+    let peerSessionIdReads = 0;
+    const countPeer = (sessionId: string): AgentMessagePeer => ({
+      get sessionId() {
+        peerSessionIdReads += 1;
+        return sessionId;
+      },
+      workspaceId: "ws_1",
+      agentName: "claude",
+      titleAtSend: sessionId,
+    });
+
+    const totalItems = 120;
+    const items: AgentMessageItem[] = [];
+    const itemByKey = new Map<string, AgentMessageItem>();
+    for (let i = 0; i < totalItems; i += 1) {
+      const direction = i % 2 === 0 ? "in" : "out";
+      const key = `item-${i}`;
+      const item: AgentMessageItem = {
+        key,
+        source: direction === "in" ? "received" : "sent",
+        direction,
+        verb: "tells",
+        peers: [countPeer(`${direction}-peer-${i}`)],
+        timestampMs: AT + i * 1_000,
+        row: transcriptRowKey(`m-${i}`, null),
+        answers: [],
+        wait: null,
+        interim: false,
+        held: false,
+        send: direction === "out" ? "sent" : null,
+      };
+      items.push(item);
+      itemByKey.set(key, item);
+    }
+    const oneWayIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [{ moment: null, items }],
+      markByAnchor: new Map(),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey,
+    };
+
+    const rows = buildAgentMessageDrawerRows(oneWayIndex, false);
+    expect(rows).toHaveLength(totalItems);
+    for (const row of rows) {
+      expect(row.kind === "item" ? row.quote : null).toBeNull();
+    }
+    // Linear one-pass reads each peer at most twice (lookup + record) plus samePeers continuation
+    // checks; quadratic scans would perform thousands of peer reads.
+    expect(peerSessionIdReads).toBeLessThanOrEqual(totalItems * 5);
+
+    // Part 2: multi-peer context picks the last opposite-direction candidate in transcript order,
+    // and respects a null timestamp on that latest candidate.
+    const peerA: AgentMessagePeer = {
+      sessionId: "sess-a",
+      workspaceId: "ws_1",
+      agentName: "claude",
+      titleAtSend: "Alpha",
+    };
+    const peerB: AgentMessagePeer = {
+      sessionId: "sess-b",
+      workspaceId: "ws_1",
+      agentName: "claude",
+      titleAtSend: "Beta",
+    };
+    const fromA: AgentMessageItem = {
+      key: "in-a",
+      source: "received",
+      direction: "in",
+      verb: "tells",
+      peers: [peerA],
+      timestampMs: AT,
+      row: transcriptRowKey("m-a", null),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: null,
+    };
+    const fromB: AgentMessageItem = {
+      key: "in-b",
+      source: "received",
+      direction: "in",
+      verb: "tells",
+      peers: [peerB],
+      timestampMs: AT + 1_000,
+      row: transcriptRowKey("m-b", null),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: null,
+    };
+    const outBoth: AgentMessageItem = {
+      key: "out-both",
+      source: "sent",
+      direction: "out",
+      verb: "tells",
+      peers: [peerA, peerB],
+      timestampMs: AT + 2_000,
+      row: transcriptRowKey("m-out", "session-message:c1"),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: "sent",
+    };
+    const fromBNoTime: AgentMessageItem = {
+      ...fromB,
+      key: "in-b-null",
+      timestampMs: null,
+      row: transcriptRowKey("m-b-null", null),
+    };
+    const outAfterNull: AgentMessageItem = {
+      ...outBoth,
+      key: "out-after-null",
+      timestampMs: AT + 3_000,
+      row: transcriptRowKey("m-out-2", "session-message:c2"),
+    };
+    const multiItems = [fromA, fromB, outBoth, fromBNoTime, outAfterNull];
+    const multiIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [{ moment: null, items: multiItems }],
+      markByAnchor: new Map(),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey: new Map(multiItems.map(item => [item.key, item])),
+    };
+
+    expect(contextOf(multiIndex, outBoth.key)).toBe(fromB);
+    expect(contextOf(multiIndex, outAfterNull.key)).toBeNull();
   });
 });
 

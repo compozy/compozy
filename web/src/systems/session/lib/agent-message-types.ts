@@ -25,6 +25,26 @@ export function transcriptRowKey(threadMessageId: string, rowId: string | null):
   return JSON.stringify([threadMessageId, rowId]) as TranscriptRowKey;
 }
 
+export interface ParsedTranscriptRowKey {
+  messageId: string;
+  rowId: string | null;
+}
+
+/** Parses the JSON tuple produced by `transcriptRowKey`. Returns `null` on malformed keys. */
+export function parseTranscriptRowKey(row: TranscriptRowKey): ParsedTranscriptRowKey | null {
+  try {
+    const parsed: unknown = JSON.parse(row);
+    if (!Array.isArray(parsed) || parsed.length !== 2) return null;
+    const [messageId, rowId] = parsed;
+    if (typeof messageId !== "string" || (typeof rowId !== "string" && rowId !== null)) {
+      return null;
+    }
+    return { messageId, rowId };
+  } catch {
+    return null;
+  }
+}
+
 /** What the index needs to know about a row. The table in "Row classes" gives the class of each row. */
 export type AgentMessageRow =
   | { rowId: string | null; class: "message" }

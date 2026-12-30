@@ -17,7 +17,11 @@ import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
 import type { SessionNavigationHostOptions } from "./hooks/use-session-navigation-host";
 import { locateFindTarget } from "./session-find-ranges";
-import { findHiddenAgentMessage } from "./session-navigation-agent-messages";
+import {
+  clearDrawerFindNeedles,
+  findHiddenAgentMessage,
+  locateAgentMessageMark,
+} from "./session-navigation-agent-messages";
 
 /*
  * One jump of the navigation host, from a start sequence to a row under the reader's eyes: load
@@ -62,6 +66,7 @@ interface TrailJump {
 interface NavigationLanding {
   isCurrent: () => boolean;
   loadDetails: (sequence: number, partIndex: number, callId: string) => Promise<void>;
+  onAgentMessageLanded?: (itemKey: string | null) => void;
   readIndex: () => SessionSequenceIndex;
   latest: RefObject<NavigationLiveState>;
   setJumpActive: Dispatch<SetStateAction<boolean>>;
@@ -110,6 +115,7 @@ export async function landNavigationSequence(
   {
     readIndex,
     latest,
+    onAgentMessageLanded,
     setJumpActive,
     setReveal,
     setReleased,
@@ -166,21 +172,25 @@ export async function landNavigationSequence(
         : null);
     if (agentTarget && drawerStore) {
       if (!initialAgentTarget) setReveal(null);
+      onAgentMessageLanded?.(agentTarget.item.key);
       drawerStore.trigger.messagesShown({
         itemKey: agentTarget.item.key,
         ring: true,
         ...(needles.length > 0 ? { needles } : {}),
       });
-      // Bring the lit mark into view when its anchor row can scroll, without stealing focus or
-      // failing the jump if the virtualizer has not measured the anchor yet.
+      // Bring the lit mark into view when its anchor row can scroll, locating the exact mark
+      // inside a tall host message without stealing focus or failing if unmeasured.
       if (agentTarget.anchorMessageId) {
         await latest.current.scrollToMessage(
           agentTarget.anchorMessageId,
-          NAVIGATION_LANDING_OFFSET_PX
+          NAVIGATION_LANDING_OFFSET_PX,
+          row => locateAgentMessageMark(row, agentTarget.mark.anchor)
         );
       }
       return;
     }
+    onAgentMessageLanded?.(null);
+    clearDrawerFindNeedles(drawerStore);
     const landed = await latest.current.scrollToMessage(
       landing,
       partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,
