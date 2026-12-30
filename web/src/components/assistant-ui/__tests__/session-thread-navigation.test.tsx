@@ -1116,7 +1116,8 @@ describe("SessionThread navigation host", () => {
         }
         if (
           url.pathname.startsWith(`/api/workspaces/${WORKSPACE_ID}/sessions/`) &&
-          url.pathname !== SESSION_PATH
+          url.pathname !== SESSION_PATH &&
+          !url.pathname.startsWith(`${SESSION_PATH}/`)
         ) {
           const peerId = url.pathname.split("/").at(-1) ?? "sess-peer";
           return jsonResponse({
