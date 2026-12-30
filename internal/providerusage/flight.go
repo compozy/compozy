@@ -75,17 +75,25 @@ func (s *Manager) runFlight(ctx context.Context, profile, id string, state *targ
 			continue
 		}
 		s.mu.Lock()
-		// A retried flight may now collect through another family after a target change.
-		follow := intent == IntentBackground && f.explicit && explicitRecovery(state.target.Collector(), outcome)
-		if follow {
+		rerun := false
+		if f.sourceChanged {
+			f.sourceChanged = false
+			state.lastSuccess = time.Time{}
+			if a := s.accounts[state.accountKey]; a != nil {
+				a.success = nil
+			}
+			rerun = true
+		} else if intent == IntentBackground && f.explicit && explicitRecovery(state.target.Collector(), outcome) {
+			// A retried flight may now collect through another family after a target change.
 			intent = IntentExplicit
 			f.intent = IntentExplicit
+			rerun = true
 		}
-		if !follow {
+		if !rerun {
 			s.finishFlightLocked(profile, state, f)
 		}
 		s.mu.Unlock()
-		if !follow {
+		if !rerun {
 			return
 		}
 	}

@@ -37,11 +37,6 @@ func (r *providerUsageRuntime) startProfileWorker(logger *slog.Logger) {
 		if unsubProxy != nil {
 			defer unsubProxy()
 		}
-		if r.proxy != nil {
-			done := make(chan struct{})
-			go func() { defer close(done); r.proxy.Run(ctx) }()
-			defer func() { <-done }()
-		}
 		for {
 			select {
 			case <-ctx.Done():

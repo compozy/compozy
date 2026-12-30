@@ -316,6 +316,9 @@ func (s *Manager) NotifyCollectorSourceChanged(ctx context.Context, collectorID 
 			if a := s.accounts[state.accountKey]; a != nil {
 				a.success = nil
 			}
+			if state.flight != nil {
+				state.flight.sourceChanged = true
+			}
 			ids = append(ids, id)
 		}
 		if len(ids) > 0 {

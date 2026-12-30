@@ -1088,6 +1088,16 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantCode, rec.Body.String())
 			}
 			if tc.wantCode != http.StatusOK {
+				var errPayload contract.ErrorPayload
+				if err := json.Unmarshal(rec.Body.Bytes(), &errPayload); err != nil {
+					t.Fatalf("decode error payload: %v (body=%s)", err, rec.Body.String())
+				}
+				if errPayload.Code != string(providerusage.ErrorCodeInvalidRequest) {
+					t.Fatalf("error code = %q, want %q", errPayload.Code, providerusage.ErrorCodeInvalidRequest)
+				}
+				if !strings.Contains(errPayload.Error, "account_names must be masked or full") {
+					t.Fatalf("error message = %q, want account_names validation message", errPayload.Error)
+				}
 				return
 			}
 			var decoded contract.ProviderUsageEnvelope
