@@ -2951,32 +2951,48 @@ describe("session actions", () => {
       });
     });
 
-    it("Should clear the failed subagents that the summary of the parent counts", async () => {
-      const summary = { total: 2, live: 1, failed: 1, attention: 0, unseen: 1 };
-      const delegating = {
-        ...parent,
-        subagent_summary: { ...summary, most_urgent: "failed" },
-      };
-      vi.mocked(markSessionsSeen).mockResolvedValue({
-        dry_run: false,
-        matched: 1,
-        marked: 1,
-        acknowledged: 0,
-        unchanged: 0,
-        skipped: 0,
-        skip_counts: {},
-        failures: [],
-      });
-      const { queryClient, result } = seenClient([delegating]);
+    it.each([
+      { origin: "delegated", urgent: "running" },
+      { origin: "provider_native", urgent: "failed" },
+    ])(
+      "Should show $urgent on the parent after the mark of a failed $origin subagent",
+      async ({ origin, urgent }) => {
+        const summary = { total: 2, live: 1, failed: 1, attention: 0, unseen: 1 };
+        const delegating = {
+          ...parent,
+          subagent_summary: { ...summary, most_urgent: "failed" },
+        };
+        vi.mocked(markSessionsSeen).mockResolvedValue({
+          dry_run: false,
+          matched: 1,
+          marked: 1,
+          acknowledged: 0,
+          unchanged: 0,
+          skipped: 0,
+          skip_counts: {},
+          failures: [],
+        });
+        const { queryClient, result } = seenClient([delegating]);
+        const failed = {
+          subagent_id: "sub-1",
+          parent_session_id: parent.id,
+          origin,
+          status: "failed",
+        };
+        queryClient.setQueryData(sessionKeys.subagents(WORKSPACE_ID, parent.id), {
+          pages: [{ subagents: [failed] }],
+          pageParams: [""],
+        });
 
-      act(() => result.current.onMarkFamilySeen(delegating));
-      await waitFor(() =>
-        expect(rowOf(queryClient, parent.id)?.subagent_summary).toMatchObject({
-          unseen: 0,
-          most_urgent: "running",
-        })
-      );
-    });
+        act(() => result.current.onMarkFamilySeen(delegating));
+        await waitFor(() =>
+          expect(rowOf(queryClient, parent.id)?.subagent_summary).toMatchObject({
+            unseen: 0,
+            most_urgent: urgent,
+          })
+        );
+      }
+    );
 
     it("Should clear a whole family and keep an open request as work", async () => {
       const failed = childOf("sess-failed");

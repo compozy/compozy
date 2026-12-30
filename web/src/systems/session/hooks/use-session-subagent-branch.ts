@@ -113,10 +113,9 @@ export function useSessionSubagentBranch(
     enabled: readPages,
   });
   const { hasNextPage, isFetching, isFetchingNextPage, fetchNextPage, isError } = query;
-  const liveRows = live?.rows.filter(row => parentArchived || !row.archived_at);
-  const loaded = sortSubagentsByUrgency(
-    liveRows ?? pagedSubagentRows(scoped ? query.data?.pages : undefined)
-  );
+  // A cached page also keeps a row that was archived after its read.
+  const held = live?.rows ?? pagedSubagentRows(scoped ? query.data?.pages : undefined);
+  const loaded = sortSubagentsByUrgency(held.filter(row => parentArchived || !row.archived_at));
   const { complete, current } = branchRosterRead(usesLiveRoster, query);
   const { rows, shown, remaining, allLoadedActive } = visibleSubagentRows(
     loaded,

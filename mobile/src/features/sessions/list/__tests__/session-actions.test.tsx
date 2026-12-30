@@ -229,13 +229,13 @@ describe("useSessionActions", () => {
     const parked = session({ later: { parked_at: minutesAgo(1), pending_messages: 0 } });
     const archived = session({ archived_at: minutesAgo(1) });
     const verbs = [
-      { verb: "stop", row: waiting, shown: { state: "stopped", badge: "stopped" } },
+      { verb: "stop", row: waiting, shown: { state: "stopping", turn_running: true } },
       { verb: "mark-seen", row: waiting, shown: { badge: "idle", attention_dismissible: false } },
       { verb: "resume", row: parked, shown: { later: undefined } },
       { verb: "unarchive", row: archived, shown: { archived_at: null } },
     ] as const;
     const { api, run, changes } = await setup({
-      stop: jest.fn(async () => undefined),
+      stop: jest.fn(async () => "stopping" as const),
       markSeen: jest.fn(async () => undefined),
       resumeFromLater: jest.fn(async () => session()),
     });
@@ -263,7 +263,7 @@ describe("useSessionActions", () => {
     let answerPin: () => void = () => undefined;
     const answers: (() => void)[] = [];
     const { api, run, changes } = await setup({
-      stop: jest.fn(async () => undefined),
+      stop: jest.fn(async () => "stopped" as const),
       setPinned: () =>
         new Promise<SessionSummary>(resolve => {
           answerPin = () => resolve(session());
@@ -277,7 +277,7 @@ describe("useSessionActions", () => {
     await act(async () => undefined);
     const pinned = run("pin", { ref, session: working });
     await act(async () => undefined);
-    const both = { state: "stopped", pinned_at: expect.any(String) };
+    const both = { state: "stopped", badge: "stopped", pinned_at: expect.any(String) };
     expect(drawn(changes(), [working])).toEqual([expect.objectContaining(both)]);
 
     await act(async () => answerPin());

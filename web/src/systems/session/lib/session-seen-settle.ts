@@ -42,6 +42,8 @@ type SubagentSummary = NonNullable<SessionPayload["subagent_summary"]>;
 interface SeenDelegations {
   seen: number;
   waiting: number;
+  /** A cached read holds a failure of the provider's own subagent, which no mark clears. */
+  stuck?: boolean;
 }
 
 /** Both marks of an always-on agent also clear its failures. */
@@ -88,16 +90,17 @@ function confirmedRow(row: SessionPayload, confirmed: SessionPayload): SessionPa
 
 /**
  * `attention` and `failed` also count the provider's own subagents, which no mark can clear. The
- * counts do not tell them apart, so this is an estimate that the reread corrects.
+ * counts do not tell them apart. Without a cached subagent read this is an estimate, and the
+ * reread corrects it.
  */
 function seenSummary(
   summary: SubagentSummary,
-  { seen, waiting }: SeenDelegations
+  { seen, waiting, stuck }: SeenDelegations
 ): SubagentSummary {
   const attention = Math.max(0, summary.attention - waiting);
   const unseen = Math.max(0, (summary.unseen ?? 0) - seen);
   let urgent = summary.live > 0 ? "running" : "";
-  if (unseen > 0) urgent = "failed";
+  if (unseen > 0 || stuck) urgent = "failed";
   if (attention > 0) urgent = "attention";
   return { ...summary, attention, unseen, most_urgent: urgent };
 }
@@ -107,10 +110,10 @@ function withSeenDelegations(row: SessionPayload, seen: SeenDelegations | undefi
   return { ...row, subagent_summary: seenSummary(row.subagent_summary, seen) };
 }
 
-function withoutPending(row: SessionPayload): SessionPayload {
+function withoutPending(row: SessionPayload, stuck: boolean): SessionPayload {
   const unseen = row.subagent_summary?.unseen ?? 0;
   return {
-    ...withSeenDelegations(row, { seen: unseen, waiting: unseen }),
+    ...withSeenDelegations(row, { seen: unseen, waiting: unseen, stuck }),
     children: row.children && { ...row.children, needs_you: 0 },
     annotated: row.annotated && { ...row.annotated, needs_you: 0 },
   };
@@ -127,6 +130,10 @@ function withMovedChildren(row: SessionPayload, columns: readonly BoardColumn[])
   }
   return { ...row, children };
 }
+
+/** A failure that the parent keeps, because the provider's own subagent has no session to mark. */
+const holdsFailure = ({ origin, status, failure_seen: seen }: CachedSubagent) =>
+  origin === "provider_native" && status === "failed" && !seen;
 
 function seenSubagent(row: CachedSubagent, ids: ReadonlySet<string>): CachedSubagent {
   if (!row.child_session_id || !ids.has(row.child_session_id) || !canMarkSeen(row)) return row;
@@ -183,14 +190,23 @@ async function settleSeen(
   for (const id of failedIds ?? []) ids.delete(id);
 
   const delegations = new Map<string, SeenDelegations>();
+  const cached = cachedSubagents(client, computerId);
+  const stuck = new Set<string>();
+  for (const row of cached) {
+    if (row.parent_session_id && holdsFailure(row)) stuck.add(row.parent_session_id);
+  }
   const countDelegation = (parent: string, waits: boolean) => {
     const { seen: count, waiting } = delegations.get(parent) ?? { seen: 0, waiting: 0 };
-    delegations.set(parent, { seen: count + 1, waiting: waiting + (waits ? 1 : 0) });
+    delegations.set(parent, {
+      seen: count + 1,
+      waiting: waiting + (waits ? 1 : 0),
+      stuck: stuck.has(parent),
+    });
   };
   if (parentId && confirmed && isSubagentSession(confirmed)) {
     countDelegation(parentId, confirmed.attention_acknowledged === true);
   } else {
-    for (const row of cachedSubagents(client, computerId)) {
+    for (const row of cached) {
       if (row.parent_session_id && seenSubagent(row, ids) !== row)
         countDelegation(row.parent_session_id, row.status === "waiting");
     }
@@ -210,7 +226,7 @@ async function settleSeen(
     // Every descendant of a seen family is seen, also the ones that no cached catalog has. The
     // reread gives the columns of those.
     return familyOf !== undefined && seenHere && !failedIds?.size
-      ? withoutPending(next)
+      ? withoutPending(next, stuck.has(row.id))
       : withSeenDelegations(next, delegations.get(row.id));
   };
   patchCatalogRows(client, computerId, change);

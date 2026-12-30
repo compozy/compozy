@@ -11,6 +11,7 @@ export interface CachedSubagent {
   title?: string;
   parent_session_id?: string;
   child_session_id?: string | null;
+  origin?: string;
   status?: string;
   archived_at?: string | null;
   failure_seen?: boolean;

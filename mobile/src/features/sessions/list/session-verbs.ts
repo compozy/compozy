@@ -9,7 +9,7 @@ import { sessionTitle } from "../session-status";
 import { sessionNoticeStoreFor } from "./session-notice-store";
 import { sessionChangesStoreFor, type SessionChange } from "./session-changes-store";
 import type { SessionAction } from "./session-menu";
-import { changedTo, FAMILY_SEEN, SEEN, STOPPED } from "./session-row-changes";
+import { changedTo, FAMILY_SEEN, SEEN, stoppedTo } from "./session-row-changes";
 import { sessionSearchStoreFor } from "./session-search-store";
 import type { SessionTarget } from "./session-sheet-routes";
 import { sessionsListStoreFor } from "./sessions-list-store";
@@ -176,8 +176,7 @@ export async function runSessionVerb(
     case "mark-family-seen":
       return markFamilySeen(api, ref);
     case "stop":
-      await api.stop(ref);
-      return settleSessions(api, only, STOPPED);
+      return settleSessions(api, only, stoppedTo(await api.stop(ref)));
     case "pin":
       return change(api, only, () => api.setPinned(ref, true), { kind: "pinned", at });
     case "unpin":

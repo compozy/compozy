@@ -369,11 +369,14 @@ describe("terminal creation scope", () => {
   );
 
   // Invariant: a slow read of the terminal list does not hold back the terminal of the window.
-  it("Should list the new terminal and end while the list is read again", async () => {
+  it.each([
+    { name: "a list", listed: [] },
+    { name: "no list, because its first read failed", listed: undefined },
+  ])("Should list the new terminal while $name is read again", async ({ listed }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const scope = terminalScope("ws-atlas", "work");
     const catalogKey = terminalKeys.catalog(scope.key);
-    client.setQueryData(catalogKey, []);
+    if (listed) client.setQueryData(catalogKey, listed);
     const observer = new QueryObserver(client, {
       queryKey: catalogKey,
       queryFn: () => new Promise<never>(() => undefined),

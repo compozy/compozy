@@ -109,9 +109,10 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
       const catalogKey = keys.catalog(input.catalogScope.key);
-      // The window looks for its terminal in this list, so the list names it before the reread.
-      queryClient.setQueryData<TerminalInfo[]>(catalogKey, current =>
-        current && !current.some(item => item.id === terminal.id) ? [...current, terminal] : current
+      // The window looks for its terminal in this list, so the list names it before the reread,
+      // also when the first read of the list failed.
+      queryClient.setQueryData<TerminalInfo[]>(catalogKey, (current = []) =>
+        current.some(item => item.id === terminal.id) ? current : [...current, terminal]
       );
       // A slow read must not keep the new terminal from its window.
       void queryClient.invalidateQueries({ queryKey: catalogKey, exact: true });

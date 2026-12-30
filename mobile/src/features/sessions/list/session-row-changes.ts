@@ -1,10 +1,12 @@
-import type { SessionSummary } from "@/data/sessions";
+import type { SessionStopState, SessionSummary } from "@/data/sessions";
 
 import type { SessionChange } from "./session-changes-store";
 
-/** The computer answers a stop without a summary. The next read corrects a stop that it cannot verify. */
-function stoppedRow(row: SessionSummary): SessionSummary {
-  return { ...row, state: "stopped", badge: "stopped", turn_running: false };
+/** A session that still stops can still work, so its row keeps the badge until a read. */
+function stoppedRow(row: SessionSummary, state: SessionStopState): SessionSummary {
+  return state === "stopped"
+    ? { ...row, state, badge: "stopped", turn_running: false }
+    : { ...row, state };
 }
 
 const canMarkSeen = (row: SessionSummary) =>
@@ -41,9 +43,13 @@ function seenFamilyRow(row: SessionSummary): SessionSummary {
   };
 }
 
-export const STOPPED: SessionChange = { kind: "changed", draw: stoppedRow };
 export const SEEN: SessionChange = { kind: "changed", draw: seenRow };
 export const FAMILY_SEEN: SessionChange = { kind: "changed", draw: seenFamilyRow };
+
+/** Shows the state that the computer answered to a stop. */
+export function stoppedTo(state: SessionStopState): SessionChange {
+  return { kind: "changed", draw: row => stoppedRow(row, state) };
+}
 
 /** Shows some values of the summary that the computer answered. */
 export function changedTo(values: Partial<SessionSummary>): SessionChange {
