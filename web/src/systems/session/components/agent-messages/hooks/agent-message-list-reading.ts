@@ -1,10 +1,14 @@
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
+  activeMomentIndexFor,
   findBubbleByKey,
   findRangeLayoutChanged,
   findRangeScrollTop,
   isNearEnd,
   restoreMountedPrependAnchor,
+  scrollAnchorIndexToStart,
+  scrollViewportToEnd,
+  type AnchorVirtualizerHandle,
   type FindRangeAlignment,
   type PrependAnchor,
 } from "./agent-message-list-dom";
@@ -15,6 +19,7 @@ const ANCHOR_RESTORE_MAX_PASSES = 6;
 const ANCHOR_RESTORE_MAX_FRAMES = 30;
 const FIND_ALIGN_STABLE_FRAMES = 4;
 const FIND_ALIGN_MAX_FRAMES = 90;
+const RESTORE_ECHO_TOLERANCE_PX = 1;
 
 export type ViewportRestoreSpec =
   | { kind: "end" }
@@ -28,6 +33,7 @@ export interface PendingViewportRestore {
   remainingFrames: number;
   stableFrames: number;
   lastHeight: number;
+  lastWrittenScrollTop: number | null;
   ctx: ViewportRestoreContext;
 }
 
@@ -56,18 +62,8 @@ export interface LocalReadingState {
   movedAfterJump: boolean;
   anchor: PrependAnchor | null;
   atEnd: boolean;
-}
-
-export interface AnchorVirtualizerHandle {
-  measurementsCache: readonly { start: number; size?: number }[];
-  scrollOffset: number | null;
-  cancelScroll: () => void;
-  getTotalSize: () => number;
-  getOffsetForIndex: (
-    index: number,
-    align?: "auto" | "start" | "center" | "end"
-  ) => readonly [number, string] | undefined;
-  scrollToIndex: (index: number, options?: { align?: "auto" | "start" | "center" | "end" }) => void;
+  /** Whether the viewport is within the end band at its current width; never committed to host. */
+  nearEndNow: boolean;
 }
 
 export interface MountReadingRestoreResult {
@@ -108,33 +104,6 @@ export function commitReadingPosition(
 }
 
 /**
- * Scrolls the virtualizer to `anchorIndex` aligned at `"start"` so the anchor row mounts and
- * measures before applying any saved offset. Returns whether the browser clamped `scrollTop`.
- */
-export function scrollAnchorIndexToStart(
-  viewport: HTMLElement | null,
-  virtualizer: AnchorVirtualizerHandle,
-  anchorIndex: number,
-  runProgrammatic: (action: () => void) => void
-): boolean {
-  const anchorStart =
-    virtualizer.measurementsCache[anchorIndex]?.start ??
-    virtualizer.getOffsetForIndex(anchorIndex, "start")?.[0];
-  const targetTop = anchorStart !== undefined ? Math.max(0, Math.round(anchorStart)) : null;
-  runProgrammatic(() => {
-    virtualizer.scrollToIndex(anchorIndex, { align: "start" });
-    if (!viewport) return;
-    if (targetTop !== null && Math.abs(viewport.scrollTop - targetTop) > 0.5) {
-      viewport.scrollTop = targetTop;
-    }
-    if (virtualizer.scrollOffset !== viewport.scrollTop) {
-      viewport.dispatchEvent(new Event("scroll"));
-    }
-  });
-  return viewport !== null && targetTop !== null && viewport.scrollTop < targetTop - 0.5;
-}
-
-/**
  * Restores `anchor` inside `viewport`, either adjusting immediately when its bubble is mounted or
  * mounting the anchor row first at `"start"` so follow-up settle passes apply its measured offset.
  */
@@ -157,25 +126,38 @@ export function restoreAnchorInViewport(
   return { kind: "anchor", anchor, passes: 0 };
 }
 
-/** Scrolls the virtualized drawer viewport to the bottom edge for live-follow or end restore. */
-export function scrollViewportToEnd(
-  viewport: HTMLElement,
-  virtualizer: AnchorVirtualizerHandle,
-  lastIndex: number,
-  virtualTotalSize: number,
-  runProgrammatic: (action: () => void) => void
-): void {
-  const targetTop = Math.max(
-    0,
-    Math.max(viewport.scrollHeight, virtualTotalSize) - viewport.clientHeight
+/**
+ * Resolves the anchor to hold across a prepend above the first bubble, keeping any pending
+ * restore's anchor (including its height fraction) intact when older history arrives mid-restore.
+ */
+export function resolvePrependAnchor(
+  rows: readonly AgentMessageDrawerRow[],
+  pendingRestore: PendingViewportRestore | null,
+  localAnchor: PrependAnchor | null,
+  previousFirst: string,
+  momentHeight: number
+): { anchor: PrependAnchor; index: number } | null {
+  const pendingAnchor = pendingRestore?.kind === "anchor" ? pendingRestore.anchor : null;
+  const anchor = pendingAnchor ?? localAnchor;
+  const anchorKey = anchor?.itemKey ?? previousFirst;
+  const index = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
+  if (index < 0) return null;
+  if (pendingAnchor) return { anchor: pendingAnchor, index };
+  if (anchor) return { anchor: { itemKey: anchor.itemKey, offsetTop: anchor.offsetTop }, index };
+  const hasMoment = activeMomentIndexFor(rows, index) >= 0;
+  return { anchor: { itemKey: anchorKey, offsetTop: hasMoment ? momentHeight : 0 }, index };
+}
+
+/** Whether a browser scroll event matches the last `scrollTop` written by a pending restore. */
+export function isRestoreEchoScroll(
+  active: PendingViewportRestore | null,
+  scrollTop: number
+): boolean {
+  return (
+    active !== null &&
+    active.lastWrittenScrollTop !== null &&
+    Math.abs(scrollTop - active.lastWrittenScrollTop) <= RESTORE_ECHO_TOLERANCE_PX
   );
-  runProgrammatic(() => {
-    if (lastIndex >= 0) {
-      virtualizer.scrollToIndex(lastIndex, { align: "end" });
-    }
-    viewport.scrollTop = targetTop;
-    viewport.dispatchEvent(new Event("scroll"));
-  });
 }
 
 export function cancelViewportRestore(ref: { current: PendingViewportRestore | null }): void {
@@ -192,6 +174,7 @@ function finalizeViewportRestore(
 ): void {
   cancelViewportRestore(ref);
   ctx.local.atEnd = atEnd;
+  ctx.local.nearEndNow = atEnd;
   const content = ctx.getContent();
   if (content) ctx.captureAnchor(ctx.viewport, content);
   commitReadingPosition(ctx.readingPositionRef, ctx.local, ctx.lastReportedViewRef.current);
@@ -242,6 +225,7 @@ export function stepViewportRestore(
         totalSize,
         ctx.runProgrammatic
       );
+      active.lastWrittenScrollTop = ctx.viewport.scrollTop;
       active.stableFrames = 0;
     } else if (Math.abs(height - active.lastHeight) > 0.5) {
       active.stableFrames = 0;
@@ -279,6 +263,9 @@ export function stepViewportRestore(
     ctx.runProgrammatic,
     () => ctx.virtualizer.cancelScroll()
   );
+  if (status === "adjusted" || status === "clamped") {
+    active.lastWrittenScrollTop = ctx.viewport.scrollTop;
+  }
   if (status === "settled") {
     if (heightChanged) {
       active.stableFrames = 0;
@@ -305,6 +292,7 @@ export function stepViewportRestore(
       anchorIndex,
       ctx.runProgrammatic
     );
+    active.lastWrittenScrollTop = ctx.viewport.scrollTop;
     if (!clamped) active.passes += 1;
   } else if (status === "adjusted") {
     active.passes += 1;
@@ -332,6 +320,7 @@ export function startViewportRestore(
     remainingFrames: spec.kind === "anchor" ? ANCHOR_RESTORE_MAX_FRAMES : END_RESTORE_MAX_PASSES,
     stableFrames: 0,
     lastHeight: Math.max(ctx.viewport.scrollHeight, ctx.virtualizer.getTotalSize()),
+    lastWrittenScrollTop: ctx.viewport.scrollTop,
     ctx,
   };
   ref.current = state;
@@ -372,12 +361,14 @@ export function restoreReadingPositionOnMount(options: {
   if (!viewport) {
     local.anchor = saved.anchor;
     local.atEnd = saved.atEnd;
+    local.nearEndNow = saved.atEnd;
     return { reportedViewKey: saved.reportedViewKey, restore: null };
   }
 
   if (saved.atEnd) {
     local.anchor = saved.anchor;
     local.atEnd = true;
+    local.nearEndNow = true;
     scrollViewportToEnd(
       viewport,
       virtualizer,
@@ -391,6 +382,7 @@ export function restoreReadingPositionOnMount(options: {
   if (!saved.anchor) {
     local.anchor = null;
     local.atEnd = false;
+    local.nearEndNow = false;
     return { reportedViewKey: saved.reportedViewKey, restore: null };
   }
 
@@ -405,6 +397,7 @@ export function restoreReadingPositionOnMount(options: {
 
   local.anchor = saved.anchor;
   local.atEnd = false;
+  local.nearEndNow = false;
   const restore = restoreAnchorInViewport(
     viewport,
     content,
@@ -473,7 +466,9 @@ export function startFindRangeAlignment(options: {
           if (moved) viewport.scrollTop = alignment.top;
           viewport.dispatchEvent(new Event("scroll"));
         });
-        local.atEnd = isNearEnd(viewport);
+        const atEndNow = isNearEnd(viewport);
+        local.atEnd = atEndNow;
+        local.nearEndNow = atEndNow;
         if (content) captureAnchor(viewport, content);
         commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
       }

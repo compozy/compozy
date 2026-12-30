@@ -27,6 +27,18 @@ export interface PrependAnchor {
 
 export type PrependRestoreState = "missing" | "clamped" | "adjusted" | "settled";
 
+export interface AnchorVirtualizerHandle {
+  measurementsCache: readonly { start: number; size?: number }[];
+  scrollOffset: number | null;
+  cancelScroll: () => void;
+  getTotalSize: () => number;
+  getOffsetForIndex: (
+    index: number,
+    align?: "auto" | "start" | "center" | "end"
+  ) => readonly [number, string] | undefined;
+  scrollToIndex: (index: number, options?: { align?: "auto" | "start" | "center" | "end" }) => void;
+}
+
 export function estimateDrawerRow(row: AgentMessageDrawerRow | undefined): number {
   if (!row) return ESTIMATE_BUBBLE_PX;
   if (row.kind === "older") return ESTIMATE_OLDER_PX;
@@ -204,6 +216,54 @@ export function restoreMountedPrependAnchor(
   return viewport.scrollTop < targetTop - 0.5 ? "clamped" : "adjusted";
 }
 
+/**
+ * Scrolls the virtualizer to `anchorIndex` aligned at `"start"` so the anchor row mounts and
+ * measures before applying any saved offset. Returns whether the browser clamped `scrollTop`.
+ */
+export function scrollAnchorIndexToStart(
+  viewport: HTMLElement | null,
+  virtualizer: AnchorVirtualizerHandle,
+  anchorIndex: number,
+  runProgrammatic: (action: () => void) => void
+): boolean {
+  const anchorStart =
+    virtualizer.measurementsCache[anchorIndex]?.start ??
+    virtualizer.getOffsetForIndex(anchorIndex, "start")?.[0];
+  const targetTop = anchorStart !== undefined ? Math.max(0, Math.round(anchorStart)) : null;
+  runProgrammatic(() => {
+    virtualizer.scrollToIndex(anchorIndex, { align: "start" });
+    if (!viewport) return;
+    if (targetTop !== null && Math.abs(viewport.scrollTop - targetTop) > 0.5) {
+      viewport.scrollTop = targetTop;
+    }
+    if (virtualizer.scrollOffset !== viewport.scrollTop) {
+      viewport.dispatchEvent(new Event("scroll"));
+    }
+  });
+  return viewport !== null && targetTop !== null && viewport.scrollTop < targetTop - 0.5;
+}
+
+/** Scrolls the virtualized drawer viewport to the bottom edge for live-follow or end restore. */
+export function scrollViewportToEnd(
+  viewport: HTMLElement,
+  virtualizer: AnchorVirtualizerHandle,
+  lastIndex: number,
+  virtualTotalSize: number,
+  runProgrammatic: (action: () => void) => void
+): void {
+  const targetTop = Math.max(
+    0,
+    Math.max(viewport.scrollHeight, virtualTotalSize) - viewport.clientHeight
+  );
+  runProgrammatic(() => {
+    if (lastIndex >= 0) {
+      virtualizer.scrollToIndex(lastIndex, { align: "end" });
+    }
+    viewport.scrollTop = targetTop;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+}
+
 export interface FindRangeAlignment {
   /** Scroll offset that brings the match into view, or current `scrollTop` when already visible. */
   top: number;
@@ -320,9 +380,9 @@ export function claimReaderScrollGesture(state: DrawerScrollGestureState): boole
 }
 
 /**
- * Attaches viewport-only gesture listeners (`wheel`, `touchstart`, `touchmove`, `pointerdown`,
- * `pointerup`, `pointercancel`, `pointermove`, `keydown`) so browser-driven clamp and measurement
- * scrolls never look like reader input. A gesture counts only when a scroll follows it.
+ * Attaches viewport gesture listeners (`wheel`, `touchstart`, `touchmove`, `pointerdown`,
+ * `keydown`) and document-level pointer release listeners (`pointerup`, `pointercancel`) so
+ * browser-driven clamp and measurement scrolls never look like reader input.
  */
 export function attachDrawerScrollGestures(
   viewport: HTMLElement,
@@ -331,6 +391,7 @@ export function attachDrawerScrollGestures(
 ): () => void {
   const controller = new AbortController();
   const passiveCapture = { capture: true, passive: true, signal: controller.signal };
+  const doc = viewport.ownerDocument;
   const arm = () => {
     state.armedUntil = performance.now() + GESTURE_SCROLL_WINDOW_MS;
   };
@@ -344,9 +405,6 @@ export function attachDrawerScrollGestures(
     }
     state.pointerHeld = true;
     if (event.target === viewport) arm();
-  };
-  const onPointerMove = (event: PointerEvent) => {
-    if (state.pointerHeld && event.buttons === 0) state.pointerHeld = false;
   };
   const onKeyDown = (event: KeyboardEvent) => {
     onReaderAction?.();
@@ -367,9 +425,8 @@ export function attachDrawerScrollGestures(
   viewport.addEventListener("touchstart", arm, passiveCapture);
   viewport.addEventListener("touchmove", arm, passiveCapture);
   viewport.addEventListener("pointerdown", onPointerDown, passiveCapture);
-  viewport.addEventListener("pointerup", releasePointer, passiveCapture);
-  viewport.addEventListener("pointercancel", releasePointer, passiveCapture);
-  viewport.addEventListener("pointermove", onPointerMove, passiveCapture);
+  doc.addEventListener("pointerup", releasePointer, passiveCapture);
+  doc.addEventListener("pointercancel", releasePointer, passiveCapture);
   viewport.addEventListener("keydown", onKeyDown, { capture: true, signal: controller.signal });
   return () => controller.abort();
 }
