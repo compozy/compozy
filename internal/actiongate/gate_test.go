@@ -333,6 +333,13 @@ func TestGeneratedOutput(t *testing.T) {
 			}
 		}
 		classify("dist", false, ClassChange)
+		classify("coverage", false, ClassChange)
+		classify("dist coverage && npm run build", false, ClassChange)
+		classify("coverage missing-notes", false, ClassPersonOnly)
+		if err := os.Symlink(t.TempDir(), filepath.Join(root, "external")); err != nil {
+			t.Fatal(err)
+		}
+		classify("external/coverage", false, ClassPersonOnly)
 		for command, want := range map[string]Class{
 			"npm ci && rm -rf dist":         ClassChange,
 			"rm -r dist":                    ClassChange,

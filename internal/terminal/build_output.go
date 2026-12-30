@@ -50,7 +50,7 @@ func GeneratedRemoval(argv []string, cwd string, roots []string, owned bool) boo
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(cwd, target)
 		}
-		if !generatedDirectory(ctx, target, roots) || !ignoredAndUntracked(ctx, git, cwd, target) {
+		if !generatedOutput(ctx, target, roots, git, cwd) {
 			return false
 		}
 	}
@@ -69,6 +69,15 @@ func validRemovalArguments(args []string) bool {
 		}
 	}
 	return true
+}
+
+// inspectionPath already checked the resolved prefix against the workspace roots.
+func generatedOutput(ctx context.Context, target string, roots []string, git, cwd string) bool {
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		resolved, err := fileutil.CanonicalPathWithExistingPrefix(target)
+		return err == nil && resolved == target && !fileutil.Sensitive(resolved)
+	}
+	return generatedDirectory(ctx, target, roots) && ignoredAndUntracked(ctx, git, cwd, target)
 }
 
 func generatedDirectory(ctx context.Context, path string, roots []string) bool {
