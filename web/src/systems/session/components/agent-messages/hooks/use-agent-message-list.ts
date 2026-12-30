@@ -153,6 +153,25 @@ function captureFirstVisibleAnchor(
   return null;
 }
 
+function restoreMountedPrependAnchor(
+  viewport: HTMLElement | null,
+  content: HTMLElement | null,
+  anchor: PrependAnchor | null
+): boolean {
+  if (!viewport || !content || !anchor) return false;
+  const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
+  for (const bubble of bubbles) {
+    if (bubble.dataset.itemKey !== anchor.itemKey) continue;
+    const currentOffset = bubble.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    const delta = currentOffset - anchor.offsetTop;
+    if (delta !== 0) {
+      viewport.scrollTop += delta;
+    }
+    return true;
+  }
+  return false;
+}
+
 function firstItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
   for (const row of rows) {
     if (row.kind === "item") return row.key;
@@ -215,7 +234,7 @@ export function useAgentMessageList({
   const targetHasMoment = targetMomentIndex >= 0;
   const targetStickyHeight = targetHasMoment ? momentHeight : 0;
 
-  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual owns imperative callbacks; this hook is an explicit React Compiler boundary.
+  // react-doctor-disable-next-line react-hooks-js/incompatible-library -- `use no memo` isolates TanStack Virtual's mutable measurement state in this hook.
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
@@ -276,26 +295,8 @@ export function useAgentMessageList({
     const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
     if (anchorIndex < 0) return;
 
-    const viewport = viewportRef.current;
-    const content = contentRef.current;
-    if (viewport && content && anchor) {
-      const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
-      let element: HTMLElement | null = null;
-      for (const bubble of bubbles) {
-        if (bubble.dataset.itemKey === anchorKey) {
-          element = bubble;
-          break;
-        }
-      }
-      if (element) {
-        const currentOffset =
-          element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-        const delta = currentOffset - anchor.offsetTop;
-        if (delta !== 0) {
-          viewport.scrollTop += delta;
-        }
-        return;
-      }
+    if (restoreMountedPrependAnchor(viewportRef.current, contentRef.current, anchor)) {
+      return;
     }
 
     const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
