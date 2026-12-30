@@ -2193,6 +2193,39 @@ func TestCheckInAuthorityPolicy(t *testing.T) {
 }
 
 func TestCheckInActions(t *testing.T) {
+	t.Run("Should claim a release only when the session starts and the occurrence remains active", func(t *testing.T) {
+		t.Parallel()
+		probe := &releaseCheckProbe{}
+		service := CheckService{
+			ctx: t.Context(), config: CheckConfig{Timeout: time.Minute}, now: time.Now,
+			store: probe, dispatcher: probe,
+		}
+		target := CheckTarget{Instance: agentinstance.Instance{ID: "instance"}}
+		for _, attempt := range []struct {
+			occurrence string
+			wantResult WakeResult
+			claims     int
+		}{
+			{"startup-failed", WakeResultFailed, 0},
+			{"canceled", WakeResultFailed, 0},
+			{"ready", WakeResultQuiet, 1},
+		} {
+			probe.finished = nil
+			probe.reserved = ""
+			service.dispatch(t.Context(), &target, CheckDigest{releaseID: "release"}, attempt.occurrence, "timer")
+			if probe.reserved != attempt.occurrence || probe.claims != attempt.claims ||
+				probe.finished == nil || probe.finished.Result != string(attempt.wantResult) ||
+				probe.finished.NoSession != (attempt.occurrence == "startup-failed") {
+				t.Fatalf(
+					"attempt=%s reserved=%s claims=%d finish=%+v",
+					attempt.occurrence,
+					probe.reserved,
+					probe.claims,
+					probe.finished,
+				)
+			}
+		}
+	})
 	t.Run("Should pass the scheduled mode to the auto-pick decision", func(t *testing.T) {
 		t.Parallel()
 		for _, mode := range []string{CheckModeScheduled, CheckModeReportAlways} {
@@ -2323,6 +2356,45 @@ func (finishedCheckStore) Finish(context.Context, *FinishRequest) (FinishResult,
 		Picks:  []agentinstance.Pick{{InstanceID: "instance"}},
 		Paused: &agentinstance.Instance{ID: "instance"},
 	}, nil
+}
+
+type releaseCheckProbe struct {
+	scheduledCheckProbe
+	contentStore
+	reserved string
+	claims   int
+}
+
+func (p *releaseCheckProbe) BindTriage(_ context.Context, _, occurrence, _ string) (bool, error) {
+	p.reserved = occurrence
+	return true, nil
+}
+
+func (p *releaseCheckProbe) BindContentTriage(
+	_ context.Context,
+	id, occurrence, sessionID, releaseID string,
+) (bool, error) {
+	if occurrence == "canceled" || occurrence != p.reserved || id != "instance" || sessionID != "child" ||
+		releaseID != "release" {
+		return false, nil
+	}
+	p.claims++
+	return true, nil
+}
+
+func (p *releaseCheckProbe) Dispatch(
+	_ context.Context, _ *CheckTarget, _ CheckDigest, bind func(string) error,
+) (TriageOutcome, error) {
+	if err := bind("child"); err != nil {
+		return TriageOutcome{NoSession: true}, err
+	}
+	if p.reserved == "startup-failed" {
+		return TriageOutcome{NoSession: true}, errors.New("session startup failed")
+	}
+	if err := bind("child"); err != nil {
+		return TriageOutcome{}, err
+	}
+	return TriageOutcome{Result: string(WakeResultQuiet)}, nil
 }
 
 type scheduledCheckProbe struct {

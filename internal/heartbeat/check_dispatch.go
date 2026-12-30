@@ -20,8 +20,15 @@ func (s *CheckService) dispatch(
 	started := s.now()
 	target.FollowUpReads = newFollowUpReads(digest.FollowUps)
 	target.FollowUpReads.bind(ctx, s.config.FollowUpTools, &target.Instance)
+	// Reserve the session for tool policy first. Only the confirmation after startup
+	// can claim the release, in the same transaction that checks cancellation.
+	var releaseID string
 	outcome, err := s.dispatcher.Dispatch(ctx, target, digest, func(sessionID string) error {
-		return s.bindCheckSession(ctx, target, digest.releaseID, occurrence, sessionID)
+		if err := s.bindCheckSession(ctx, target, releaseID, occurrence, sessionID); err != nil {
+			return err
+		}
+		releaseID = digest.releaseID
+		return nil
 	})
 	if err != nil || ctx.Err() != nil {
 		outcome = dispatchFailure(ctx, err, outcome)

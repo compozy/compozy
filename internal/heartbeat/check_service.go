@@ -51,6 +51,8 @@ type TriageOutcome struct {
 var ErrTriageSessionNotFound = errors.New("heartbeat: triage session not found")
 
 type TriageDispatcher interface {
+	// Dispatch calls bind twice for the same ID. Reserve before session creation.
+	// Confirm after startup and before the first prompt. Stop on either error.
 	Dispatch(context.Context, *CheckTarget, CheckDigest, func(string) error) (TriageOutcome, error)
 	// Stop returns ErrTriageSessionNotFound when the ID has no session.
 	Stop(context.Context, string) error
