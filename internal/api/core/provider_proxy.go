@@ -8,6 +8,8 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,7 +23,12 @@ type ProviderProxyService interface {
 }
 
 func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
-	if !projectOperator(c) {
+	principal, remote := remotehost.PrincipalFromContext(c.Request.Context())
+	allowed := projectOperator(c)
+	if remote {
+		allowed = c.Request.Method == http.MethodGet && remotehost.CheckScope(principal, remoteproto.ScopeSettings) == nil
+	}
+	if !allowed {
 		p := providerproxy.Failure("operator_only", "")
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: p.Code, Error: p.Message})
 		return

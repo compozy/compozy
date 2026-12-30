@@ -221,3 +221,15 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 	}
 	return UpstreamResponse{StatusCode: result.StatusCode, Body: result.Body}, nil
 }
+
+// ReadAgyModels gets the model windows separately from the account quota summary.
+func (s *Service) ReadAgyModels(ctx context.Context, a Account) (UpstreamResponse, error) {
+	cl, current, err := s.account(a.ID)
+	if err != nil {
+		return UpstreamResponse{}, err
+	}
+	if current.Family != "agy" {
+		return UpstreamResponse{}, Failure("provider_unsupported", "")
+	}
+	return cl.usage(ctx, current, true)
+}
