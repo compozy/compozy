@@ -7,10 +7,11 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
  * the loaded pages live in the URL (`?betas=1`, `?page=2`) and the search is mirrored to `?q=`, so
  * coming back from a release page restores the view it left.
  */
-import { Button, Empty, SearchInput, cn } from "@compozy/ui";
+import { Empty, SearchInput, buttonVariants, cn } from "@compozy/ui";
 import { SearchX } from "@compozy/ui/icons";
+import Link from "@/components/site/site-link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { useFragmentScroll } from "@/components/changelog/hooks/use-fragment-scroll";
 import { useReleaseSearchTexts } from "@/components/changelog/hooks/use-release-search-texts";
@@ -38,6 +39,19 @@ function writeState(state: ListState) {
   set("q", state.query);
   set("page", state.pages > 1 ? String(state.pages) : null);
   window.history.replaceState(null, "", url);
+}
+
+function stateHref(state: ListState): string {
+  const params = new URLSearchParams();
+  if (state.betas) params.set("betas", "1");
+  if (state.query) params.set("q", state.query);
+  if (state.pages > 1) params.set("page", String(state.pages));
+  const search = params.toString();
+  return search ? `/changelog/?${search}` : "/changelog/";
+}
+
+function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
 }
 
 function findReleases(
@@ -99,7 +113,10 @@ export function ChangelogList({
           <ReleasePulse releases={releases} showBetas={showBetas} />
         </div>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
-          <ChannelSwitch betas={showBetas} onChange={setShowBetas} />
+          <ChannelSwitch
+            state={{ betas: showBetas, pages, query }}
+            onChange={setShowBetas}
+          />
           <SearchInput
             value={query}
             onChange={value => {
@@ -132,9 +149,18 @@ export function ChangelogList({
         </div>
         {found.length > shown ? (
           <div className="mt-6 flex justify-center">
-            <Button variant="outline" onClick={() => update({ pages: pages + 1 })}>
+            <Link
+              href={stateHref({ betas: showBetas, query, pages: pages + 1 })}
+              scroll={false}
+              onClick={event => {
+                if (!isPlainLeftClick(event)) return;
+                event.preventDefault();
+                update({ pages: pages + 1 });
+              }}
+              className={cn(buttonVariants({ variant: "outline" }), "h-10")}
+            >
               {m.site_changelog_older({}, { locale })}
-            </Button>
+            </Link>
           </div>
         ) : null}
       </div>
@@ -143,34 +169,40 @@ export function ChangelogList({
 }
 
 function ChannelSwitch({
-  betas,
+  state,
   onChange,
 }: {
-  betas: boolean;
+  state: ListState;
   onChange: (betas: boolean) => void;
 }) {
   const locale = useSiteLocale();
   return (
-    <div
-      role="group"
+    <nav
       aria-label={m.site_changelog_channel({}, { locale })}
       className="inline-flex gap-1 rounded-[12px] border border-site-light-100 p-1"
     >
       {([false, true] as const).map(value => (
-        <button
+        <Link
           key={String(value)}
-          type="button"
-          aria-pressed={betas === value}
-          onClick={() => onChange(value)}
+          href={stateHref({ ...state, betas: value })}
+          scroll={false}
+          aria-current={state.betas === value ? "page" : undefined}
+          onClick={event => {
+            if (!isPlainLeftClick(event)) return;
+            event.preventDefault();
+            onChange(value);
+          }}
           className={cn(
-            "h-8 cursor-pointer rounded-[9px] bg-transparent px-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
-            betas === value ? "bg-site-light-100 text-fg" : "text-muted-foreground hover:text-fg"
+            "inline-flex h-9 cursor-pointer items-center rounded-[9px] bg-transparent px-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+            state.betas === value
+              ? "bg-site-light-100 text-fg"
+              : "text-muted-foreground hover:text-fg"
           )}
         >
           {value ? m.site_changelog_betas({}, { locale }) : m.site_changelog_stable({}, { locale })}
-        </button>
+        </Link>
       ))}
-    </div>
+    </nav>
   );
 }
 

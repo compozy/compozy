@@ -59,7 +59,8 @@ export function PosterCard({
         </span>
         <span className="mt-5 flex items-center justify-between text-[13.5px] text-subtle">
           <span>
-            {formatPostDate(entry.date, locale)} · {entry.minutes.toLocaleString(locale)} min
+            <time dateTime={entry.date}>{formatPostDate(entry.date, locale)}</time> ·{" "}
+            {entry.minutes.toLocaleString(locale)} min
           </span>
           <ArrowRight
             aria-hidden
@@ -109,12 +110,12 @@ export function LeadStory({
         </span>
         <span className="flex flex-wrap items-center justify-between gap-4">
           <span className="flex items-center gap-3">
-            <AuthorAvatar author={author} className="size-9 text-[14px]" />
+            <AuthorAvatar author={author} size={36} className="size-9 text-[14px]" />
             <span>
               <span className="block text-[14.5px] text-fg">{author.name}</span>
               <span className="block text-[13px] text-subtle">
-                {formatPostDate(entry.date, locale)} · {entry.minutes.toLocaleString(locale)}{" "}
-                {m.site_blog_read_min({}, { locale })}
+                <time dateTime={entry.date}>{formatPostDate(entry.date, locale)}</time> ·{" "}
+                {entry.minutes.toLocaleString(locale)} {m.site_blog_read_min({}, { locale })}
               </span>
             </span>
           </span>
@@ -148,7 +149,8 @@ export function IndexRow({ entry, locale = "en" }: { entry: BlogEntry; locale?: 
             {entry.description}
           </span>
           <span className="mt-2 block text-[13.5px] text-subtle lg:hidden">
-            {categoryLabel(entry.category, locale)} · {formatPostDate(entry.date, locale)} ·{" "}
+            {categoryLabel(entry.category, locale)} ·{" "}
+            <time dateTime={entry.date}>{formatPostDate(entry.date, locale)}</time> ·{" "}
             {entry.minutes.toLocaleString(locale)} min
           </span>
         </span>

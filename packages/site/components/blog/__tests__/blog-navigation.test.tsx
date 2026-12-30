@@ -80,6 +80,8 @@ describe("blog navigation", () => {
     expect(screen.getByText("Feed RSS").closest("a")?.getAttribute("href")).toBe(
       "/pt-BR/blog/feed.xml"
     );
+    expect(within(results).getByText(/\b1 artigo\b/)).toBeDefined();
+    expect(within(results).queryByText(/\bposts?\b/i)).toBeNull();
   });
   it("links posters and index rows to the public permalink with the post number", () => {
     const [entry] = blogEntries();
@@ -194,6 +196,29 @@ describe("blog navigation", () => {
       topicLabel(tag)
     );
     expect((screen.getByLabelText("Search posts") as HTMLInputElement).value).toBe("agent");
+  });
+
+  it("shows a pressed topic chip even when the URL selects a tag outside the top eight", () => {
+    const lead = featuredPost()!;
+    const entries = blogEntries();
+    const top = new Set(topTopics(entries).map(item => item.tag));
+    const tailTag = entries.flatMap(entry => entry.tags).find(tag => !top.has(tag));
+    if (!tailTag) throw new Error("Expected a tag outside the top eight topics");
+    render(
+      <BlogIndex
+        entries={entries}
+        categories={BLOG_CATEGORIES}
+        category={null}
+        lead={blogEntry(lead)}
+        author={postAuthor(lead)}
+        initialTopic={tailTag}
+      />
+    );
+
+    const topics = screen.getByRole("group", { name: "Topic" });
+    expect(within(topics).getByRole("button", { pressed: true }).textContent).toContain(
+      topicLabel(tailTag)
+    );
   });
 
   it("leaves the rail out when a post has no sections", () => {

@@ -1,5 +1,5 @@
 ---
-title: "Frameworks de agentes e como localizar a origem da falha"
+title: "Frameworks de agentes: onde a falha ocorre"
 description: "Descubra qual parte da arquitetura do agente precisa mudar. Simule falhas de aprovação, novas tentativas e entregas duplicadas e registre a decisão no modelo."
 date: 2026-09-11
 updated: 2026-09-11
@@ -11,6 +11,7 @@ tags:
   - engineering-decisions
 author: pedronauck
 cover: ../covers/agent-framework-architecture.webp
+coverAlt: "Arte de capa geométrica em fundo escuro para o guia de arquitetura e simulação de falhas em frameworks de agentes"
 ---
 
 O agente redigiu a resposta certa. Uma pessoa aprovou o texto. O worker enviou a resposta ao sistema de chamados, perdeu a conexão e repetiu o envio. Agora o cliente recebeu duas respostas.
@@ -92,7 +93,7 @@ Essas escolhas podem coexistir. Um workflow de negócio pode chamar um grafo de 
 
 Uma aplicação de suporte chama seu código para realizar uma tarefa de negócio. Operar um coding agent existente começa com outra necessidade. Você quer manter o agente trabalhando em um repositório, examinar as sessões e controlar o acesso a ferramentas e arquivos.
 
-Esse é o ponto de partida do CompozyOS, projeto que publica este artigo. O daemon gerencia sessões por meio de integrações com o Agent Client Protocol. O provider executa o turno do agente. O sistema ao redor mantém os registros das sessões e os controles do operador. O [guia de recuperação de sessões](/blog/defining-agent-sessions-compozyos/) explica o que essa divisão preserva e o que você ainda pode perder.
+Esse é o ponto de partida do CompozyOS, projeto que publica este artigo. O daemon gerencia sessões por meio de integrações com o Agent Client Protocol. O provider executa o turno do agente. O sistema ao redor mantém os registros das sessões e os controles do operador. O [guia de recuperação de sessões](/blog/defining-agent-sessions-compozyos/) explica o que essa divisão preserva e o que você ainda pode perder. Consulte a [documentação de sessões](/docs/sessions/) ou [baixe o CompozyOS](/download/) quando o limite a governar for a operação de coding agents em um repositório.
 
 Os dois sistemas usam a palavra “agente”. Essa coincidência seria uma justificativa fraca para trocar o grafo Python da aplicação de suporte pelo CompozyOS. Não há um importador automático para o grafo, seus checkpoints ou as ferramentas da aplicação. Primeiro, você precisaria de um motivo claro para mudar a unidade de trabalho e de um plano para os registros existentes.
 

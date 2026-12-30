@@ -31,7 +31,7 @@ import { IndexRow, LeadStory, PosterCard } from "./cards";
 import { categoryLabel } from "./format";
 
 const CHIP =
-  "inline-flex h-8 items-center gap-2 rounded-[9px] bg-transparent px-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand";
+  "inline-flex h-9 items-center gap-2 rounded-[9px] bg-transparent px-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand";
 
 function filterQuery(topic: string | null, query: string) {
   const params = new URLSearchParams();
@@ -53,6 +53,13 @@ function writeFilters(topic: string | null, query: string) {
   if (query) url.searchParams.set("q", query);
   else url.searchParams.delete("q");
   window.history.replaceState(null, "", url);
+}
+
+function visibleTopics(entries: readonly BlogEntry[], activeTopic: string | null) {
+  const chips = topTopics(entries);
+  if (!activeTopic || chips.some(chip => chip.tag === activeTopic)) return chips;
+  const count = entries.filter(entry => entry.tags.includes(activeTopic)).length;
+  return count > 0 ? [...chips, { tag: activeTopic, count }] : chips;
 }
 
 function Toolbar({
@@ -111,14 +118,14 @@ function Toolbar({
         aria-label={m.site_blog_topic({}, { locale })}
         className="mt-4 flex flex-wrap gap-2"
       >
-        {topTopics(entries).map(({ tag, count }) => (
+        {visibleTopics(entries, filters.topic).map(({ tag, count }) => (
           <button
             key={tag}
             type="button"
             aria-pressed={filters.topic === tag}
             onClick={() => onTopic(filters.topic === tag ? null : tag)}
             className={cn(
-              "inline-flex h-8 cursor-pointer items-center gap-2 rounded-pill border px-3.5 text-[13.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+              "inline-flex h-9 cursor-pointer items-center gap-2 rounded-pill border px-3.5 text-[13.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
               filters.topic === tag
                 ? "border-site-light-350 bg-site-light-100 text-fg"
                 : "border-site-light-100 bg-transparent text-muted-foreground hover:text-fg"
@@ -187,9 +194,9 @@ export function BlogIndex({
       </div>
       {filtering ? null : (
         <>
-          <Entrance className="mt-12">
+          <div className="mt-12">
             <LeadStory locale={locale} entry={lead} author={author} />
-          </Entrance>
+          </div>
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {latest.map((entry, order) => (
               <Entrance key={entry.slug} delay={order * 0.07}>
@@ -246,7 +253,10 @@ export function BlogIndex({
                     {month.label}
                   </p>
                   <p className="m-0 mt-2 text-[13.5px] text-subtle">
-                    {month.entries.length} {month.entries.length === 1 ? "post" : "posts"}
+                    {(month.entries.length === 1 ? m.site_blog_month_post : m.site_blog_month_posts)(
+                      { count: month.entries.length.toLocaleString(locale) },
+                      { locale }
+                    )}
                   </p>
                 </div>
                 <ol className="m-0 list-none p-0">
@@ -267,8 +277,9 @@ export function BlogIndex({
 export function BlogIndexFromUrl(props: Omit<BlogIndexProps, "initialTopic" | "initialQuery">) {
   const params = useSearchParams();
   const requested = params.get("topic");
-  // Only a topic the toolbar offers, so an active filter always has a pressed chip to clear it.
-  const known = topTopics(props.entries).some(({ tag }) => tag === requested);
+  // Only a topic present on at least one post, so an active filter always has a pressed chip to clear it.
+  const known =
+    requested !== null && props.entries.some(entry => entry.tags.includes(requested));
   return (
     <BlogIndex
       {...props}

@@ -11,10 +11,16 @@ import { Fragment, useState } from "react";
 import { formatDate, pulseSlots, type TimelineRelease } from "@/lib/changelog/timeline";
 
 /** Half the widest hit area a bar takes, in px; neighbours closer than this share the gap. */
-const HIT_HALF = 6;
+const HIT_HALF = 8;
 
 function heightOf(release: TimelineRelease) {
   return Math.min(100, 14 + Math.sqrt(release.total) * 10);
+}
+
+function monthLabelAlignment(percent: number): string {
+  if (percent > 85) return "-translate-x-full";
+  if (percent > 10) return "-translate-x-1/2";
+  return "";
 }
 
 function sinceLabel(iso: string, locale: Locale) {
@@ -64,30 +70,36 @@ export function ReleasePulse({
           )}
         </span>
         <span className="whitespace-nowrap text-fg">
-          {focus.version} <span className="text-subtle">· {formatDate(focus.date, locale)}</span>
+          {focus.version}{" "}
+          <span className="text-subtle">
+            · <time dateTime={focus.date}>{formatDate(focus.date, locale)}</time>
+          </span>
         </span>
       </div>
-      <div className="relative mt-5 h-[104px]" onMouseLeave={() => setHovered(null)}>
+      <div className="relative mt-5 h-[104px] overflow-x-clip" onMouseLeave={() => setHovered(null)}>
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-site-light-100" />
         {releases.map((release, index) => {
           const muted = release.pre && !showBetas;
           const slot = slots[index];
           if (!slot) return null;
-          const left = `calc(${slot.at}% - ${HIT_HALF}px)`;
-          const right = `calc(${100 - slot.at}% - ${HIT_HALF}px)`;
+          const left = `max(0px, calc(${slot.at}% - ${HIT_HALF}px))`;
+          const right = `max(0px, calc(${100 - slot.at}% - ${HIT_HALF}px))`;
           return (
             <Fragment key={release.version}>
               <Link
                 href={`/changelog/${encodeURIComponent(release.version)}`}
-                aria-label={`${release.version}, ${formatDate(release.date, locale)}`}
                 onMouseEnter={() => setHovered(release)}
                 onFocus={() => setHovered(release)}
-                className="peer/bar absolute inset-y-0 cursor-pointer bg-transparent p-0 outline-none"
+                className="peer/bar absolute inset-y-0 cursor-pointer bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 style={{
                   left: slot.from === null ? left : `max(${left}, ${slot.from}%)`,
                   right: slot.to === null ? right : `max(${right}, ${100 - slot.to}%)`,
                 }}
-              />
+              >
+                <span className="sr-only">
+                  {release.version}, {formatDate(release.date, locale)}
+                </span>
+              </Link>
               <span
                 aria-hidden
                 className={cn(
@@ -101,16 +113,19 @@ export function ReleasePulse({
           );
         })}
       </div>
-      <div aria-hidden className="relative mt-2 h-5 font-mono text-[12px] text-subtle">
-        {months.map(item => (
-          <span
-            key={item.month}
-            className="absolute"
-            style={{ left: `${Math.max(0, position(item.at))}%` }}
-          >
-            {new Date(item.at).toLocaleDateString(locale, { month: "short", timeZone: "UTC" })}
-          </span>
-        ))}
+      <div aria-hidden className="relative mt-2 h-5 overflow-x-clip font-mono text-[12px] text-subtle">
+        {months.map(item => {
+          const percent = Math.max(0, Math.min(100, position(item.at)));
+          return (
+            <span
+              key={item.month}
+              className={cn("absolute whitespace-nowrap", monthLabelAlignment(percent))}
+              style={{ left: `${percent}%` }}
+            >
+              {new Date(item.at).toLocaleDateString(locale, { month: "short", timeZone: "UTC" })}
+            </span>
+          );
+        })}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 ---
-title: "Como recuperar uma sessão de agente e saber o que foi preservado"
+title: "Recuperação de sessão de agente após parada"
 description: "Recupere uma sessão interrompida no CompozyOS. Inspecione o processo, preserve as edições e use uma árvore de diagnóstico para decidir como continuar."
 date: 2026-09-11
 updated: 2026-09-11
@@ -11,6 +11,7 @@ tags:
   - runtime
 author: pedronauck
 cover: ../covers/defining-agent-sessions-compozyos.webp
+coverAlt: "Arte de capa abstrata em fundo escuro ilustrando recuperação de sessões duráveis de agentes de IA"
 ---
 
 Seu agente estava no meio de uma alteração quando a janela desapareceu. O repositório contém uma nova implementação e dois testes modificados. Não há mensagem final. Antes de dizer “continue”, você precisa saber se o agente original ainda está trabalhando, quais verificações terminaram e se o próximo prompt chegará ao mesmo processo.
@@ -70,7 +71,7 @@ Configured model service
 
 Esse diagrama apresenta as responsabilidades de cada componente. A topologia do deploy pode variar. O daemon local gerencia a sessão. O provider selecionado determina como o agente executa e acessa o modelo. Um runtime local pode usar inferência remota.
 
-Um arquivo `AGENT.md` fornece instruções e configurações reutilizáveis. O arquivo opcional `SOUL.md` define a persona. Esses arquivos existem separadamente do processo em execução e do histórico da conversa. O CompozyOS salva uma cópia da persona ao criar a sessão. Editar o arquivo depois mantém a persona das sessões existentes. Ao mudar esses dados, consulte os contratos da [definição do agente](/docs/configuration/agent-md) e da [persona](/docs/agents/soul).
+Um arquivo `AGENT.md` fornece instruções e configurações reutilizáveis. O arquivo opcional `SOUL.md` define a persona. Esses arquivos existem separadamente do processo em execução e do histórico da conversa. O CompozyOS salva uma cópia da persona ao criar a sessão. Editar o arquivo depois mantém a persona das sessões existentes. Ao mudar esses dados, consulte os contratos da [definição do agente](/docs/configuration/agent-md/) e da [persona](/docs/agents/soul/).
 
 Essa separação dá utilidade prática à ideia de um sistema operacional para agentes de IA. A interface pode abrir e fechar enquanto um único runtime mantém o registro e as operações sobre ele. Esse também é o ponto de partida da recuperação. Você pode perguntar ao daemon o que aconteceu mesmo quando o processo do provider já terminou.
 
@@ -87,7 +88,7 @@ O comando **`session resume` conecta o cliente à sessão**. Ele obtém uma conc
 
 Você pode verificar essa distinção no [cliente da CLI](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/cli/client_sessions.go#L152). A função `ResumeSession` envia uma solicitação ao endpoint `/attach` da sessão. O [gerenciador](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/session/manager_attach.go#L11) obtém o lock de conexão e atualiza o retrato da sessão ativa.
 
-Se outro cliente tiver uma concessão válida, a conexão pode ser recusada. Examine o trabalho existente e quem detém o controle antes de criar outro worker. Se o registro ainda indicar atividade, descubra o que está em execução antes de enviar mais instruções. A [referência de conexão](/docs/sessions/resume) explica a duração das concessões e os conflitos.
+Se outro cliente tiver uma concessão válida, a conexão pode ser recusada. Examine o trabalho existente e quem detém o controle antes de criar outro worker. Se o registro ainda indicar atividade, descubra o que está em execução antes de enviar mais instruções. A [referência de conexão](/docs/sessions/resume/) explica a duração das concessões e os conflitos.
 
 ## Se a sessão parou normalmente, envie um prompt para continuar
 
@@ -123,7 +124,7 @@ compozy session new --cwd "$PWD" --agent general \
   --parent sess_1234 --name pagination-continuation
 ```
 
-Execute o comando no repositório original e selecione o agente que pretende usar. O vínculo com a sessão pai registra a origem da nova tentativa. Ele não copia todo o contexto do provider, transfere a decisão de aceitação nem aplica os limites de duração e permissão do [safe spawn](/docs/sessions/safe-spawn). Forneça à nova sessão instruções explícitas para a continuação.
+Execute o comando no repositório original e selecione o agente que pretende usar. O vínculo com a sessão pai registra a origem da nova tentativa. Ele não copia todo o contexto do provider, transfere a decisão de aceitação nem aplica os limites de duração e permissão do [safe spawn](/docs/sessions/safe-spawn/). Forneça à nova sessão instruções explícitas para a continuação.
 
 Se a conversa terminar com uma chamada de ferramenta sem resposta, você pode consultar antes os reparos previstos para a transcrição.
 
@@ -135,11 +136,11 @@ O reparo pode acrescentar resultados de interrupção e um erro final aos turnos
 
 ## Mantenha o histórico e a cópia de trabalho separados
 
-O CompozyOS mantém os eventos das sessões ativas no armazenamento de eventos. O sistema usa esse registro para reconstruir a conversa. Consulte-o com `compozy session events` e `compozy session history`. A [documentação de armazenamento das sessões](/docs/sessions) detalha essas responsabilidades.
+O CompozyOS mantém os eventos das sessões ativas no armazenamento de eventos. O sistema usa esse registro para reconstruir a conversa. Consulte-o com `compozy session events` e `compozy session history`. A [documentação de armazenamento das sessões](/docs/sessions/) detalha essas responsabilidades.
 
 Na tarefa de paginação, cada fonte responde a uma pergunta. O histórico pode registrar que o agente mudou o link de paginação. O diff atual mostra se a mudança continua presente. O repositório e suas instruções contêm as convenções do projeto, como a regra de manter os filtros no estado da URL. Nenhum desses fatos comprova que o cenário no navegador passou com o patch atual. Um resumo do trabalho anterior também não decide se uma tarefa antiga deve continuar ou se um patch sem verificação foi aceito.
 
-A mesma distinção vale para a autorização. Uma aprovação registrada na transcrição comprova uma decisão naquele momento. A sessão seguinte pode precisar de nova autorização. Interações pendentes podem sobreviver ao turno do provider. Resolver uma interação órfã não reativa o turno. Consulte o [contrato de permissões](/docs/sessions/permissions) antes de depender de uma aprovação anterior ou retomada.
+A mesma distinção vale para a autorização. Uma aprovação registrada na transcrição comprova uma decisão naquele momento. A sessão seguinte pode precisar de nova autorização. Interações pendentes podem sobreviver ao turno do provider. Resolver uma interação órfã não reativa o turno. Consulte o [contrato de permissões](/docs/sessions/permissions/) antes de depender de uma aprovação anterior ou retomada.
 
 ## Deixe instruções concretas para a próxima tentativa
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { releaseSummary } from "../changelog/release-markdown";
 import { parseReleaseNotes } from "../changelog/release-notes";
 import {
   groupEras,
@@ -253,6 +254,24 @@ describe("parseReleaseNotes", () => {
       ],
     });
     expect(parsed.extras).toEqual([{ heading: "Verification", body: "Checksums are signed." }]);
+  });
+});
+
+describe("releaseSummary", () => {
+  it("prefixes version context and uses a localized fallback when release notes are empty", () => {
+    const noted = releaseSummary(
+      "### Release Notes\n\n#### Highlights\n\n##### Always-on agents\nAgents keep watch.",
+      null,
+      "v0.5.0",
+      "en"
+    );
+    expect(noted).toContain("CompozyOS v0.5.0");
+    expect(noted).toContain("Always-on agents");
+    expect(noted.length).toBeLessThanOrEqual(161);
+
+    const ptFallback = releaseSummary("", null, "v0.5.0", "pt-BR");
+    expect(ptFallback).toContain("v0.5.0");
+    expect(ptFallback).not.toContain("Published release notes");
   });
 });
 

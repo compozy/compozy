@@ -7,6 +7,7 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 import { Button, cn } from "@compozy/ui";
 import { GitBranch } from "@compozy/ui/icons";
 import { m as motion, useInView, useScroll } from "motion/react";
+import Image from "next/image";
 import Link from "@/components/site/site-link";
 import { useRef, type RefObject } from "react";
 
@@ -118,7 +119,7 @@ function VersionLabel({ release, prominent }: { release: TimelineRelease; promin
       <p
         className={cn("m-0 text-subtle", prominent ? "mt-2 text-[13.5px]" : "mt-0.5 text-[12.5px]")}
       >
-        {formatDate(release.date, locale)}
+        <time dateTime={release.date}>{formatDate(release.date, locale)}</time>
       </p>
     </div>
   );
@@ -129,7 +130,9 @@ function MobileMeta({ release }: { release: TimelineRelease }) {
   return (
     <p className="m-0 mb-2 flex flex-wrap items-center gap-x-3 text-[14px] lg:hidden">
       <span className="font-mono text-fg">{release.version}</span>
-      <span className="text-subtle">{formatDate(release.date, locale)}</span>
+      <time dateTime={release.date} className="text-subtle">
+        {formatDate(release.date, locale)}
+      </time>
     </p>
   );
 }
@@ -155,13 +158,14 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
           <h2 className="m-0 min-w-0 flex-1 text-[15.5px] font-normal text-muted-foreground">
             {release.title}
           </h2>
-          <span className="text-[13px] text-subtle lg:hidden">
+          <time dateTime={release.date} className="text-[13px] text-subtle lg:hidden">
             {formatDate(release.date, locale)}
-          </span>
+          </time>
         </Link>
       </li>
     );
   }
+  const upstreamLang = locale === "en" ? undefined : "en";
   return (
     <li id={release.version} className="group/entry relative scroll-mt-6 py-4">
       <Node release={release} className={cn("top-[46px]", branch ? NODE_BRANCH : NODE_MAIN)} />
@@ -186,22 +190,26 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
         </h2>
         {capture ? (
           <ProductWindow glow={false} className="mt-6 bg-site-light-050">
-            <img
+            <Image
               src={capture.src}
               alt={capture.alt}
+              fill
+              sizes="(min-width: 1280px) 860px, (min-width: 1024px) calc(100vw - 320px), 100vw"
               draggable={false}
-              loading="lazy"
               className="block size-full object-cover object-top"
             />
           </ProductWindow>
         ) : null}
         {release.lead ? (
-          <p className="m-0 mt-5 line-clamp-3 max-w-[68ch] text-[16.5px]/[1.6] text-pretty text-fg/80">
+          <p
+            lang={upstreamLang}
+            className="m-0 mt-5 line-clamp-3 max-w-[68ch] text-[16.5px]/[1.6] text-pretty text-fg/80"
+          >
             {release.lead}
           </p>
         ) : null}
         {release.also.length > 0 ? (
-          <ul className="m-0 mt-5 flex max-w-[68ch] list-none flex-col gap-2 p-0">
+          <ul lang={upstreamLang} className="m-0 mt-5 flex max-w-[68ch] list-none flex-col gap-2 p-0">
             {release.also.map(item => (
               <li key={item} className="flex gap-3 text-[15px]/[1.5] text-muted-foreground">
                 <span

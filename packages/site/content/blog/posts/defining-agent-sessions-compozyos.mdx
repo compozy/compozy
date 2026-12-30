@@ -1,5 +1,5 @@
 ---
-title: "Agent Session Recovery: What Survives a Stop?"
+title: "Agent session recovery: what survives a stop?"
 description: "Recover an interrupted AI agent session in CompozyOS. Inspect process state, preserve edits, and choose a continuation path with a diagnosis tree and handoff."
 date: 2026-09-11
 updated: 2026-09-11
@@ -11,6 +11,7 @@ tags:
   - runtime
 author: pedronauck
 cover: ../covers/defining-agent-sessions-compozyos.webp
+coverAlt: "Dark abstract cover art illustrating durable AI agent session recovery and process state"
 ---
 
 Your agent was halfway through a change when the window disappeared. The repository contains a
@@ -99,7 +100,7 @@ runtime does not imply local model inference.
 An `AGENT.md` file supplies reusable instructions and configuration. An optional `SOUL.md` supplies
 persona. Neither is the running process or the conversation archive. CompozyOS snapshots the soul
 at session creation, so editing that file is not a way to rewrite the persona of an existing
-session. See the [agent definition](/docs/configuration/agent-md) and [soul](/docs/agents/soul)
+session. See the [agent definition](/docs/configuration/agent-md/) and [soul](/docs/agents/soul/)
 contracts when changing those inputs.
 
 This separation is the useful part of the “operating system for AI agents” idea: the interface can
@@ -129,7 +130,7 @@ acquires the attach lock and updates the live session snapshot.
 
 If another holder has a live lease, attach can be refused. That is a reason to inspect the existing
 work and holder, not to create a duplicate worker. If the record is still busy, determine what it
-is doing before issuing more instructions. The [attach reference](/docs/sessions/resume) covers
+is doing before issuing more instructions. The [attach reference](/docs/sessions/resume/) covers
 lease duration and conflicts.
 
 ## If the session stopped normally, continuation uses a prompt
@@ -189,7 +190,7 @@ compozy session new --cwd "$PWD" --agent general \
 Run this from the original repository and select the agent you intend to use. The parent link
 records provenance: this attempt follows that attempt. It does not copy every piece of provider
 context, transfer an acceptance decision, or apply the lifetime and permission restrictions of
-[safe spawn](/docs/sessions/safe-spawn). Give the new session a continuation brief explicitly.
+[safe spawn](/docs/sessions/safe-spawn/). Give the new session a continuation brief explicitly.
 
 If the conversation ends with a dangling tool call, you can first inspect planned transcript
 repairs:
@@ -207,7 +208,7 @@ Inspect that result directly before deciding whether to repeat the operation.
 
 CompozyOS retains live session events in its event store, and that store is the source used to
 reconstruct the conversation. Read it back with `compozy session events` and
-`compozy session history`. [Session storage](/docs/sessions) documents those boundaries.
+`compozy session history`. [Session storage](/docs/sessions/) documents those boundaries.
 
 For the pagination task, those records answer different questions. History may say the agent
 changed the pagination link. The current diff shows whether the change is still present. The
@@ -219,7 +220,7 @@ an unverified patch is accepted.
 The same distinction applies to authority. A prior approval in a transcript is evidence of a
 decision at that time, not a universal grant for the next session. Pending interactions can survive
 while their provider turn disappears; resolving an orphaned interaction does not revive that
-turn. Check the [permission contract](/docs/sessions/permissions) before relying on a remembered
+turn. Check the [permission contract](/docs/sessions/permissions/) before relying on a remembered
 or resumed approval.
 
 ## Leave the next attempt a concrete handoff

@@ -1,5 +1,5 @@
 ---
-title: "How CompozyOS's Graph/Loop Editor and Local Gateway Triggers Beat Cloud-Only Agent Orchestration"
+title: "Visual Loop editor and local webhook triggers"
 description: "CompozyOS gives the graph editor and the Loop files one canonical definition, and its local gateway lets signed webhooks start agent work on your machine."
 date: 2026-08-19
 category: runtime
@@ -13,13 +13,14 @@ tags:
 author: pedronauck
 featured: false
 cover: ../covers/graph-loop-editor-local-gateway.webp
+coverAlt: "Dark geometric cover art depicting a visual Loop graph editor and local webhook triggers"
 ---
 
 > **Historical post (August 2026):** The local gateway in this post no longer exists. v0.8.0 replaced
-> it with [Remote Computers](/docs/computers), and the `compozy gateway` commands below do not work in
+> it with [Remote Computers](/docs/computers/), and the `compozy gateway` commands below do not work in
 > current releases. Tasks, the original memory feature, and the bundled `review-and-fix` Loop were also
-> removed. To start work from a webhook today, see [Webhooks](/docs/automation/webhooks). The
-> [migration guide](/docs/migration) lists each replacement.
+> removed. To start work from a webhook today, see [Webhooks](/docs/automation/webhooks/). The
+> [migration guide](/docs/migration/) lists each replacement.
 
 Most agent orchestration tools put you in an uncomfortable spot. Either you write every loop, branch,
 and retry condition in code with no visual representation of what's actually happening, or you hand
@@ -382,7 +383,7 @@ rejected while it's still inside that window.
 
 Publishing the URL is its own confirmation step, too. A trigger read exposes an `ingress` object once
 the public surface has a verified address, and you confirm the binding explicitly. For the current endpoint and setup, see the
-[Remote Computers migration](/docs/migration#remote-computers-0-8-0). If the public address changes, the endpoint generation changes
+[Remote Computers migration](/docs/migration/#remote-computers-0-8-0). If the public address changes, the endpoint generation changes
 and the trigger reports `reconfirmation_required` until you confirm again. A URL existing is never
 proof that delivery is on.
 
@@ -402,9 +403,9 @@ you're in the phase where you're building, iterating, and testing locally — an
 definition that validates identically whether you edit it visually or in a file, plus a gateway that
 makes every inch of exposure an explicit decision — the combination is worth a look.
 
-Start with the [Loops DSL reference](/docs/loops/dsl-reference), the
-[visual editor](/docs/loops/visual-editor), and the
-[webhook ingress guide](/docs/computers/remote-host#webhook-ingress).
+Start with the [Loops DSL reference](/docs/loops/dsl-reference/), the
+[visual editor](/docs/loops/visual-editor/), and the
+[webhook ingress guide](/docs/computers/remote-host/#webhook-ingress).
 
 ## Frequently asked questions
 
