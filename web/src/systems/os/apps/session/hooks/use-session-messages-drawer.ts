@@ -60,28 +60,6 @@ export function questionsOverlayWithMessagesDrawer(
   return windowWidth - inlineDrawerWidth < SESSION_PANEL_DRAWER_BREAKPOINT;
 }
 
-/**
- * Closes the Questions panel when "See the talk" opens the messages drawer and Questions is,
- * or becomes, an overlay. When both fit inline, both stay open.
- */
-export function closeQuestionsOverlayOnSeeTheTalk(
-  event: { target: EventTarget | null; currentTarget: HTMLElement },
-  sessionId: string,
-  store: SessionWindowDrawerStore
-): void {
-  if (!(event.target instanceof Element)) return;
-  if (!event.target.closest('[data-testid="clarification-see-the-talk"]')) return;
-  const { target, width: drawerWidth } = store.getSnapshot().context.messages;
-  if (target === null) return;
-  if (sessionRightRegionStore.getSnapshot().context.bySession[sessionId]?.kind !== "questions") {
-    return;
-  }
-  const windowWidth = measureElementWidth(event.currentTarget);
-  if (questionsOverlayWithMessagesDrawer(windowWidth, drawerWidth)) {
-    sessionRightRegionStore.trigger.closed({ sessionId, kind: "questions" });
-  }
-}
-
 const stableSourcesByIndex = new WeakMap<
   AgentMessageIndex,
   ReadonlyMap<string, AgentMessageSourceMessage>
@@ -302,6 +280,25 @@ export function useSessionMessagesDrawerShell({
   useEffect(() => {
     if (storeReturnFocus) lastFocusRef.current = storeReturnFocus;
   }, [storeReturnFocus]);
+
+  // Close the right-region Questions panel when "See the talk" opens the messages drawer and
+  // Questions is, or becomes, an overlay; keep both open when both fit inline.
+  useEffect(() => {
+    if (readOnly) return;
+    const subscription = store.on("messagesOpened", ({ from, width: drawerWidth }) => {
+      if (from !== "questions") return;
+      if (
+        sessionRightRegionStore.getSnapshot().context.bySession[sessionId]?.kind !== "questions"
+      ) {
+        return;
+      }
+      const container = hostRef.current?.parentElement?.parentElement ?? null;
+      if (questionsOverlayWithMessagesDrawer(measureElementWidth(container), drawerWidth)) {
+        sessionRightRegionStore.trigger.closed({ sessionId, kind: "questions" });
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [hostRef, readOnly, sessionId, store]);
 
   const onOpenChange: ResizableDrawerProps["onOpenChange"] = nextOpen => {
     if (nextOpen) return;

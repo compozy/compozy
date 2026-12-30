@@ -1,5 +1,6 @@
 import type { ComputerId } from "@/lib/computer-scope";
 import { createStoreLogic } from "@xstate/store";
+import { z } from "zod";
 
 import type { SessionSideItem } from "../adapters/session-side-api";
 import type { SubagentView } from "../components/subagents/types";
@@ -72,11 +73,15 @@ export interface MessagesDrawerTarget extends MessagesDrawerTargetRequest {
   seq: number;
 }
 
+export type MessagesDrawerOpenOrigin = "questions";
+
 export interface MessagesDrawerOpenEvent extends MessagesDrawerTargetRequest {
   /** The control that opened the drawer; defaults to the focused element outside the drawer. */
   trigger?: HTMLElement | null;
   /** Keep focus in the opener when the drawer opens inline (e.g. Find). */
   keepFocus?: boolean;
+  /** Explicit origin when another surface coordinates with the drawer opening (e.g. Questions). */
+  from?: MessagesDrawerOpenOrigin;
 }
 
 /** A transcript scroll request issued by Previous/Next mark for virtualized rows far away. */
@@ -164,6 +169,14 @@ const withSide = (context: Context, side: SessionSidePanelState): Context =>
  * panel instead (`sideDrillIn`, S5), so the side panel stays open.
  */
 export const sessionWindowDrawerLogic = createStoreLogic({
+  schemas: {
+    emitted: {
+      messagesOpened: z.object({
+        from: z.literal("questions").optional(),
+        width: z.number(),
+      }),
+    },
+  },
   context: {
     selected: null,
     messages: {
@@ -200,7 +213,7 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       ...context,
       width: Math.max(360, Math.min(800, event.width)),
     }),
-    messagesShown: (context, event: MessagesDrawerOpenEvent) => {
+    messagesShown: (context, event: MessagesDrawerOpenEvent, enqueue) => {
       const alreadyOpen = context.messages.target !== null;
       const capturedTrigger = captureDrawerTrigger(event.trigger);
       const isFindTrigger = Boolean(capturedTrigger?.closest('[data-testid="session-find-input"]'));
@@ -222,6 +235,10 @@ export const sessionWindowDrawerLogic = createStoreLogic({
           };
       const nextNeedles = normalizeNeedles(event.needles);
       const nextSeq = context.messages.targetSeq + 1;
+      enqueue.emit.messagesOpened({
+        ...(event.from ? { from: event.from } : {}),
+        width: context.messages.width,
+      });
       return {
         ...context,
         selected: null,
