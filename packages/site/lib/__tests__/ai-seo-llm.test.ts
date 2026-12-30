@@ -440,6 +440,25 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
     expect(localized).toContain("`[não mudar](/docs/sessions/)`");
     expect(localized).toContain("![logo](/images/logo.png)");
     expect(localized).toContain("```markdown\n[exemplo](/docs/sessions/)\n```");
+
+    const edgeCases = [
+      "```markdown",
+      "> ```",
+      "[example](/docs/cli)",
+      "```",
+      "",
+      "[real](/docs/cli)",
+      "",
+      "# Literal `",
+      "## [Guide](/docs/cli) and `compozy`",
+      "",
+      "[ref]: /docs/sessions",
+    ].join("\n");
+    const localizedEdges = localizeMarkdownLinks(edgeCases, "pt-BR");
+    expect(localizedEdges).toContain("> ```\n[example](/docs/cli)\n```");
+    expect(localizedEdges).toContain("[real](/pt-BR/docs/cli/)");
+    expect(localizedEdges).toContain("## [Guide](/pt-BR/docs/cli/) and `compozy`");
+    expect(localizedEdges).toContain("[ref]: /pt-BR/docs/sessions/");
   });
 
   it("expands ApiResourceGrid into categorized Markdown resource links in en and pt-BR", async () => {
