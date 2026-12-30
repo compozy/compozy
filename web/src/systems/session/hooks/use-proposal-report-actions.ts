@@ -1,13 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import type { ComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   markAgentInstanceSeen,
   proposalKindsOptions,
+  useProposalDispositions,
+  useProposalPick,
   type AgentInstancePayload,
 } from "@/systems/agent";
 
-export function useRecordProposalImpression(computerId: ComputerId, reportId: string) {
+export function useProposalReportActions(reportId: string) {
+  const computerId = useCurrentComputerId();
+  const pick = useProposalPick();
+  const dispositions = useProposalDispositions();
   const client = useQueryClient();
   const seen = useMutation({
     mutationFn: ({ owner, index }: { owner: AgentInstancePayload; index: number }) =>
@@ -18,5 +23,5 @@ export function useRecordProposalImpression(computerId: ComputerId, reportId: st
         queryKey: proposalKindsOptions(owner, computerId).queryKey,
       }),
   });
-  return seen.mutate;
+  return { computerId, pick, dispositions, recordImpression: seen.mutate };
 }

@@ -20,13 +20,11 @@ import {
   proposalDispositionFailure,
   proposalPickFailure,
   useHeartbeatSourceCatalog,
-  useProposalDispositions,
-  useProposalPick,
   type AgentInstancePayload,
   type AgentInstanceProposalDisposition,
 } from "@/systems/agent";
 
-import { useRecordProposalImpression } from "../../../hooks/use-record-proposal-impression";
+import { useProposalReportActions } from "../../../hooks/use-proposal-report-actions";
 import { countWord, reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import {
@@ -148,8 +146,9 @@ function ProposalFailure({ failure }: { failure: ReturnType<typeof proposalPickF
   );
 }
 
-type ProposalPick = ReturnType<typeof useProposalPick>;
-type ProposalDispositions = ReturnType<typeof useProposalDispositions>;
+type ProposalReportActions = ReturnType<typeof useProposalReportActions>;
+type ProposalPick = ProposalReportActions["pick"];
+type ProposalDispositions = ProposalReportActions["dispositions"];
 
 /** This report's own pick on this computer: its pending index, its success title, or its failure. */
 function reportPickState(
@@ -210,7 +209,7 @@ function buildProposalActionCallbacks({
   instance: AgentInstancePayload | undefined;
   computerId: ComputerId;
   reportId: string;
-  pick: ReturnType<typeof useProposalPick>;
+  pick: ProposalPick;
   dispositions: ProposalDispositions;
 }) {
   if (!live || !instance) {
@@ -257,9 +256,7 @@ export function ProposalReport({
   const inferred = useAuiState(state =>
     picksTracked ? undefined : pickedProposal(state.thread.messages, proposals, data.created_at)
   );
-  const computerId = useCurrentComputerId();
-  const pick = useProposalPick();
-  const dispositions = useProposalDispositions();
+  const { computerId, pick, dispositions, recordImpression } = useProposalReportActions(data.report_id);
   const {
     picking,
     justPicked,
@@ -275,7 +272,6 @@ export function ProposalReport({
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
   const now = useRelativeTick(data.report_id);
-  const recordImpression = useRecordProposalImpression(computerId, data.report_id);
   const choices = proposals.flatMap<ProposalChoice>((proposal, index) => {
     if (proposal.heldUntil && Date.parse(proposal.heldUntil) > now) return [];
     const choice = proposalChoice(proposal, index, picks, payload.dispositions, locale);

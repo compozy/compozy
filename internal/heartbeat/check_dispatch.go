@@ -10,6 +10,27 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+type TriageOutcome struct {
+	agentinstance.ReadAudit
+	ToolsStatus            string
+	Result, Reason, Detail string
+	DeniedCalls            int64
+	Report                 *agentinstance.ReportInput
+	// NoSession reports that the bound session ID has no session.
+	NoSession bool
+}
+
+// ErrTriageSessionNotFound reports that a bound session ID has no session.
+var ErrTriageSessionNotFound = errors.New("heartbeat: triage session not found")
+
+type TriageDispatcher interface {
+	// Dispatch calls bind twice for the same ID. Reserve before session creation.
+	// Confirm after startup and before the first prompt. Stop on either error.
+	Dispatch(context.Context, *CheckTarget, CheckDigest, func(string) error) (TriageOutcome, error)
+	// Stop returns ErrTriageSessionNotFound when the ID has no session.
+	Stop(context.Context, string) error
+}
+
 func (s *CheckService) dispatch(
 	ctx context.Context,
 	target *CheckTarget,

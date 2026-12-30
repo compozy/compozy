@@ -37,26 +37,7 @@ type CheckEnvironment interface {
 	BeforeCheck(context.Context, *CheckTarget, string) (string, error)
 	Collect(context.Context, string, CollectorScope, []string, string, string) (CheckDigest, error)
 }
-type TriageOutcome struct {
-	agentinstance.ReadAudit
-	ToolsStatus            string
-	Result, Reason, Detail string
-	DeniedCalls            int64
-	Report                 *agentinstance.ReportInput
-	// NoSession reports that the bound session ID has no session.
-	NoSession bool
-}
 
-// ErrTriageSessionNotFound reports that a bound session ID has no session.
-var ErrTriageSessionNotFound = errors.New("heartbeat: triage session not found")
-
-type TriageDispatcher interface {
-	// Dispatch calls bind twice for the same ID. Reserve before session creation.
-	// Confirm after startup and before the first prompt. Stop on either error.
-	Dispatch(context.Context, *CheckTarget, CheckDigest, func(string) error) (TriageOutcome, error)
-	// Stop returns ErrTriageSessionNotFound when the ID has no session.
-	Stop(context.Context, string) error
-}
 type CheckConfig struct {
 	FollowUpTools                                          FollowUpToolCatalog
 	ContentHeld                                            func(context.Context, contentscan.Item)
