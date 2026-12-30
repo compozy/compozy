@@ -119,7 +119,8 @@ O pedido de edição deve identificar os arquivos dentro do workspace. O acesso 
 ### Regras de merge
 
 Um `git merge` local no branch da tarefa segue as regras normais de alteração.
-Abaixo de **Acesso total**, você decide cada `git merge` no branch padrão.
+Um agente sempre ativo abaixo de **Acesso total** precisa da sua aprovação para executar `git merge` no branch padrão.
+Uma aprovação salva para essa ação continua válida.
 Para `gh pr merge`, o agente precisa da sua decisão ou de uma regra aplicável.
 
 Esta regra na definição do agente permite pedidos `execute` do provider sem restringir o caminho.
@@ -131,7 +132,8 @@ permission_rules:
     decision: allow
 ```
 
-Para `acp__execute`, a regra permite que o CompozyOS avalie `gh pr merge` como uma ação externa.
+Com essa regra, o CompozyOS avalia `gh pr merge` via `acp__execute` como uma ação externa para o agente sempre ativo.
+A regra por si só não aprova o merge.
 As demais restrições continuam válidas. Uma regra `deny` prevalece.
 A regra não se aplica a `compozy__terminal_exec`.
 

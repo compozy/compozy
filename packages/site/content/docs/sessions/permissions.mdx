@@ -184,7 +184,8 @@ An edit request must identify files inside the workspace. Access to other projec
 ### Merge rules
 
 A local `git merge` into the task branch follows the normal change rules.
-Below **Full access**, you decide each `git merge` into the default branch.
+For an always-on agent below **Full access**, `git merge` into the default branch requires your approval.
+A saved approval for that action still applies.
 For `gh pr merge`, the agent needs your decision or an applicable rule.
 
 This rule in the agent definition allows provider `execute` requests without a path restriction.
@@ -196,7 +197,8 @@ permission_rules:
     decision: allow
 ```
 
-For `acp__execute`, the rule lets CompozyOS assess `gh pr merge` as an external action.
+For an always-on agent, CompozyOS assesses `gh pr merge` through `acp__execute` as an external action under this rule.
+The rule alone does not approve the merge.
 Other limits still apply. A matching `deny` rule takes precedence.
 This rule does not apply to `compozy__terminal_exec`.
 

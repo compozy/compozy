@@ -55,6 +55,63 @@ func (r *integrationActionReviewer) Review(
 	}, r.err
 }
 
+func TestExecuteRuleAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, instance, command, branch, path string
+		decision                              acp.PermissionDecision
+		reviewed                              bool
+	}{
+		{"default branch", "agent", "git merge topic", "main", "", acp.PermissionDecisionPending, false},
+		{"irreversible removal", "agent", "rm -rf src", "main", "", acp.PermissionDecisionPending, false},
+		{"authorized merge", "agent", "gh pr merge 42", "main", "", acp.PermissionDecisionAllowOnce, true},
+		{"ordinary build", "agent", "make test", "main", "", acp.PermissionDecisionAllowOnce, false},
+		{"task branch", "agent", "git merge main", "task", "", acp.PermissionDecisionAllowOnce, false},
+		{"path rule", "agent", "rm -rf scoped", "main", "scoped", acp.PermissionDecisionAllowOnce, false},
+		{"ordinary session", "", "git merge topic", "main", "", acp.PermissionDecisionAllowOnce, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reviewer := &integrationActionReviewer{decision: actiongate.ReviewAllow}
+			info := &session.Info{
+				ID:              "main",
+				InstanceID:      tc.instance,
+				PermissionRules: []store.SessionPermissionRule{{Kind: "execute", Decision: "allow", Path: tc.path}},
+			}
+			gate := &daemonActionGate{
+				reviewer: reviewer,
+				status:   func(context.Context, string) (*session.Info, error) { return info, nil },
+				ask:      func(context.Context, string, string) (bool, error) { return false, nil },
+				collect: func(_ context.Context, source *session.Info, c *actiongate.Call) {
+					c.TaskBranch, c.DefaultBranch = tc.branch, "main"
+					c.MergeAllowed = actionMergeRule(source.PermissionRules)
+				},
+				record: func(context.Context, agentinstance.ActionDecision) error { return nil },
+			}
+			input := acp.ProviderAction{SessionID: info.ID, Kind: "execute", Level: config.PermissionModeAuto,
+				Permitted: true, Input: []byte(`{"command":"` + tc.command + `"}`)}
+			if tc.path != "" {
+				input.Locations = []acpsdk.ToolCallLocation{{Path: tc.path}}
+			}
+			out, err := gate.provider(t.Context(), input)
+			if err != nil || out.Decision != tc.decision || (len(reviewer.calls) > 0) != tc.reviewed {
+				t.Fatalf("result=%+v reviews=%d err=%v", out, len(reviewer.calls), err)
+			}
+			if tc.decision == acp.PermissionDecisionPending {
+				if !out.OnceOnly || out.Reason != "person_only" {
+					t.Fatalf("person-only decision=%+v", out)
+				}
+				exact := boundProviderAction(input)
+				exact.facts.Remembered = actiongate.DecisionAllow
+				result, err := gate.decide(t.Context(), exact)
+				if err != nil || result.record.Reason != "remembered_allow" {
+					t.Fatalf("remembered=%+v err=%v", result.record, err)
+				}
+			}
+		})
+	}
+}
+
 func TestActionGateIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should distinguish an unknown edit location from a sensitive one", func(t *testing.T) {
@@ -121,6 +178,36 @@ func TestActionGateIntegration(t *testing.T) {
 		action.facts.Class = actiongate.Classify(action.call).Class
 		if verdict, _ := actiongate.Decide(action.facts); verdict != actiongate.Run || action.call.Inspection {
 			t.Fatalf("local tab = %v, inspection = %v", verdict, action.call.Inspection)
+		}
+	})
+	t.Run("Should offer one answer for a suspicious URL that the agent built", func(t *testing.T) {
+		t.Parallel()
+		for _, failure := range []error{nil, context.DeadlineExceeded} {
+			reviewer := &integrationActionReviewer{decision: actiongate.ReviewAsk, err: failure}
+			gate := daemonActionGate{
+				reviewer: reviewer,
+				status:   func(context.Context, string) (*session.Info, error) { return &session.Info{ID: "agent"}, nil },
+				content: func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (bool, bool, error) {
+					return true, false, nil
+				},
+				record: func(context.Context, agentinstance.ActionDecision) error { return nil },
+			}
+			result, err := gate.decide(t.Context(), boundAction{
+				sessionID: "agent",
+				facts: actiongate.Facts{
+					Origin:     actiongate.OriginHostedTool,
+					Level:      config.PermissionModeAuto,
+					Remembered: actiongate.DecisionAllow,
+				},
+				call: actiongate.Call{
+					Tool:       "compozy__browser_open",
+					Inspection: true,
+					Input:      []byte(`{"url":"https://example.org/query"}`),
+				},
+			})
+			if err != nil || len(reviewer.calls) != 1 || result.record.Verdict != "ask" || !result.onceOnly {
+				t.Fatalf("result=%+v reviews=%d err=%v", result, len(reviewer.calls), err)
+			}
 		}
 	})
 	t.Run("Should retain the model when the review fails", func(t *testing.T) {
