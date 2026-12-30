@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -813,9 +814,13 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 		if !route.Bridge || route.APIType != "genai" || route.BaseURL != srv.URL || route.ClientKey() != srv.ClientKey {
 			t.Fatalf("unexpected agy route: %+v", route)
 		}
+		wantModels := []string{"claude-opus-4-6-thinking", "gemini-3.1-pro-high"}
+		if !slices.Equal(route.Models(), wantModels) {
+			t.Fatalf("route.Models() = %v, want %v", route.Models(), wantModels)
+		}
 		models := s.AgyModels()
-		if len(models) != 2 || models[0] != "claude-opus-4-6-thinking" || models[1] != "gemini-3.1-pro-high" {
-			t.Fatalf("AgyModels() = %v", models)
+		if !slices.Equal(models, wantModels) {
+			t.Fatalf("AgyModels() = %v, want %v", models, wantModels)
 		}
 		data, err := json.Marshal(route)
 		if err != nil {
@@ -898,6 +903,146 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 			t.Fatalf("Route(agy custom command) = %v, %v; want nil, nil", route, err)
 		}
 	})
+
+	t.Run(
+		"Should capture agy models with launch route and reject stale route ID after replacement",
+		func(t *testing.T) {
+			t.Parallel()
+			srv1 := proxytest.New(t)
+			srv1.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body: `{"data":[
+					{"id":"gemini-3.1-pro-high","owned_by":"antigravity"},
+					{"id":"claude-opus-4-6-thinking","owned_by":"antigravity"}
+				]}`,
+			})
+			srv1.Set(credentialsPath, proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+			})
+
+			srv2 := proxytest.New(t)
+			srv2.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gemini-3-flash","owned_by":"antigravity"}]}`,
+			})
+			srv2.Set(credentialsPath, proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-2"}]}`,
+			})
+
+			refs := map[string]string{}
+			s := New(Options{
+				Config: config.DefaultProviderProxyConfig(),
+				Providers: map[string]config.ProviderConfig{
+					ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+				},
+				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+					maps.Copy(refs, v)
+					return nil
+				},
+			})
+
+			if _, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv1.URL, ClientKey: srv1.ClientKey, ManagementKey: srv1.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(srv1) error = %v", err)
+			}
+			route1, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route1 == nil {
+				t.Fatalf("Route(srv1) = %v, %v", route1, err)
+			}
+			wantInitial := []string{"claude-opus-4-6-thinking", "gemini-3.1-pro-high"}
+			gotRoute1Models := route1.Models()
+			if !slices.Equal(gotRoute1Models, wantInitial) {
+				t.Fatalf("route1.Models() = %v, want %v", gotRoute1Models, wantInitial)
+			}
+			gotRoute1Models[0] = "mutated"
+			if !slices.Equal(route1.Models(), wantInitial) {
+				t.Fatalf("mutating route1.Models() copy leaked into Route: %v", route1.Models())
+			}
+			if models, ok := s.AgyModelsForRoute(route1.ID); !ok || !slices.Equal(models, wantInitial) {
+				t.Fatalf("AgyModelsForRoute(route1) = (%v, %v), want (%v, true)", models, ok, wantInitial)
+			}
+
+			// Refreshing models on the same route updates AgyModelsForRoute while preserving route1.Models().
+			srv1.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body: `{"data":[
+					{"id":"gemini-3.1-pro-high","owned_by":"antigravity"},
+					{"id":"gemini-3-flash","owned_by":"antigravity"},
+					{"id":"claude-opus-4-6-thinking","owned_by":"antigravity"}
+				]}`,
+			})
+			if _, err := s.Check(t.Context()); err != nil {
+				t.Fatalf("Check(srv1) error = %v", err)
+			}
+			wantExpanded := []string{"claude-opus-4-6-thinking", "gemini-3-flash", "gemini-3.1-pro-high"}
+			if models, ok := s.AgyModelsForRoute(route1.ID); !ok || !slices.Equal(models, wantExpanded) {
+				t.Fatalf("AgyModelsForRoute(route1 expanded) = (%v, %v), want (%v, true)", models, ok, wantExpanded)
+			}
+			if !slices.Equal(route1.Models(), wantInitial) {
+				t.Fatalf("route1 launch snapshot changed after Check: %v", route1.Models())
+			}
+
+			// Replacing the proxy with srv2 invalidates route1.ID and binds route2 to srv2's models.
+			if _, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv2.URL, ClientKey: srv2.ClientKey, ManagementKey: srv2.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(srv2) error = %v", err)
+			}
+			route2, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route2 == nil {
+				t.Fatalf("Route(srv2) = %v, %v", route2, err)
+			}
+			if route2.ID == route1.ID {
+				t.Fatal("expected distinct route ID after replacing upstream server")
+			}
+			wantSrv2 := []string{"gemini-3-flash"}
+			if !slices.Equal(route2.Models(), wantSrv2) {
+				t.Fatalf("route2.Models() = %v, want %v", route2.Models(), wantSrv2)
+			}
+			if models, ok := s.AgyModelsForRoute(route1.ID); ok || len(models) != 0 {
+				t.Fatalf("stale route1 ID accepted after server replacement: (%v, %v)", models, ok)
+			}
+			if models, ok := s.AgyModelsForRoute(route2.ID); !ok || !slices.Equal(models, wantSrv2) {
+				t.Fatalf("AgyModelsForRoute(route2) = (%v, %v), want (%v, true)", models, ok, wantSrv2)
+			}
+
+			// Same-origin key rotation invalidates route2.ID as well.
+			srv2.ClientKey = "rotated-agy-client-key-s10"
+			if _, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv2.URL, ClientKey: srv2.ClientKey, ManagementKey: srv2.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(srv2 rotated) error = %v", err)
+			}
+			route3, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route3 == nil {
+				t.Fatalf("Route(srv2 rotated) = %v, %v", route3, err)
+			}
+			if route3.ID == route2.ID {
+				t.Fatal("expected distinct route ID after same-origin key rotation")
+			}
+			if models, ok := s.AgyModelsForRoute(route2.ID); ok || len(models) != 0 {
+				t.Fatalf("stale route2 ID accepted after key rotation: (%v, %v)", models, ok)
+			}
+			if models, ok := s.AgyModelsForRoute(route3.ID); !ok || !slices.Equal(models, wantSrv2) {
+				t.Fatalf("AgyModelsForRoute(route3) = (%v, %v), want (%v, true)", models, ok, wantSrv2)
+			}
+
+			// Disconnecting invalidates route3.ID and rejects empty route IDs.
+			if _, err := s.Disconnect(t.Context()); err != nil {
+				t.Fatalf("Disconnect() error = %v", err)
+			}
+			if models, ok := s.AgyModelsForRoute(route3.ID); ok || len(models) != 0 {
+				t.Fatalf("stale route3 ID accepted after disconnect: (%v, %v)", models, ok)
+			}
+			if models, ok := s.AgyModelsForRoute(""); ok || len(models) != 0 {
+				t.Fatalf("empty route ID accepted: (%v, %v)", models, ok)
+			}
+		},
+	)
 }
 
 func containsString(items []string, want string) bool {

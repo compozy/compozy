@@ -81,7 +81,7 @@ func (a *daemonProviderProxyAdapter) Route(ctx context.Context, providerID strin
 				RouteID:   route.ID,
 				BaseURL:   route.BaseURL,
 				ClientKey: route.ClientKey(),
-				Models:    a.svc.AgyModels(),
+				Models:    route.Models(),
 			},
 		}, nil
 	}
@@ -269,21 +269,14 @@ func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {
 				RouteID:   route.ID,
 				BaseURL:   route.BaseURL,
 				ClientKey: route.ClientKey(),
-				Models:    state.providerProxy.AgyModels(),
+				Models:    route.Models(),
 			}, nil
 		},
 		Models: func(_ context.Context, routeID string) ([]string, bool) {
 			if state == nil || state.providerProxy == nil || routeID == "" {
 				return nil, false
 			}
-			if state.providerProxy.ActiveRouteID(providerproxy.ProviderAgy) != routeID {
-				return nil, false
-			}
-			models := state.providerProxy.AgyModels()
-			if len(models) == 0 {
-				return nil, false
-			}
-			return models, true
+			return state.providerProxy.AgyModelsForRoute(routeID)
 		},
 	})
 }

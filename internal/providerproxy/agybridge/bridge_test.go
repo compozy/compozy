@@ -23,6 +23,15 @@ import (
 	"github.com/compozy/compozy/internal/config"
 )
 
+func cleanupBridge(t *testing.T, bridge *Bridge) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := bridge.Close(context.Background()); err != nil {
+			t.Errorf("bridge.Close() error = %v", err)
+		}
+	})
+}
+
 // Invariant: the local Antigravity loopback bridge starts lazily, authenticates per-process
 // ephemeral tokens, enforces the GenAI allowlist and body cap, maps thinking levels dynamically
 // without guessing, streams passthrough responses preserving headers, refuses redirects, and never
@@ -68,7 +77,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 				}, nil
 			},
 		})
-		t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+		cleanupBridge(t, bridge)
 
 		if bridge.Running() || bridge.URL() != "" {
 			t.Fatalf("bridge started eagerly: running=%v url=%q", bridge.Running(), bridge.URL())
@@ -223,7 +232,10 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 
 		// Revoking token 1 rejects token 1 while token 2 stays valid.
 		launch1.Release()
-		revokedReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		revokedReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		revokedReq.Header.Set("Authorization", "Bearer "+launch1.Token)
 		revokedResp, err := client.Do(revokedReq)
 		if err != nil {
@@ -234,7 +246,10 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			t.Fatalf("revoked token status = %d, want 401", revokedResp.StatusCode)
 		}
 
-		liveReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		liveReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		liveReq.Header.Set("Authorization", "Bearer "+launch2.Token)
 		liveResp, err := client.Do(liveReq)
 		if err != nil {
@@ -330,7 +345,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 					}, nil
 				},
 			})
-			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+			cleanupBridge(t, bridge)
 
 			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
 			if err != nil {
@@ -339,12 +354,15 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			defer launch.Release()
 
 			client := &http.Client{Timeout: 5 * time.Second}
-			req, _ := http.NewRequestWithContext(
+			req, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3.1-pro:generateContent",
 				strings.NewReader(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}},"contents":[]}`),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			req.Header.Set("Authorization", "Bearer "+launch.Token)
 			resp, err := client.Do(req)
 			if err != nil {
@@ -355,12 +373,15 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 				t.Fatalf("mapped generateContent status = %d, want 200", resp.StatusCode)
 			}
 
-			missingReq, _ := http.NewRequestWithContext(
+			missingReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3.1-pro:generateContent",
 				strings.NewReader(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"MEDIUM"}},"contents":[]}`),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			missingReq.Header.Set("Authorization", "Bearer "+launch.Token)
 			missingResp, err := client.Do(missingReq)
 			if err != nil {
@@ -447,7 +468,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 					return upVal, nil
 				},
 			})
-			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+			cleanupBridge(t, bridge)
 
 			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
 			if err != nil {
@@ -458,12 +479,15 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			client := &http.Client{Timeout: 5 * time.Second}
 
 			// 1. Streaming passthrough: first SSE line must arrive BEFORE second chunk is released.
-			streamReq, _ := http.NewRequestWithContext(
+			streamReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3-flash:streamGenerateContent?alt=sse",
 				strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"`+promptSecret+`"}]}]}`),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			streamReq.Header.Set("Authorization", "Bearer "+launch.Token)
 			streamResp, err := client.Do(streamReq)
 			if err != nil {
@@ -497,19 +521,25 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 
 			// 2. Preserve 429 status and Retry-After header.
 			mode.Store(1)
-			rlReq, _ := http.NewRequestWithContext(
+			rlReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
 				strings.NewReader(`{"contents":[]}`),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			rlReq.Header.Set("Authorization", "Bearer "+launch.Token)
 			rlResp, err := client.Do(rlReq)
 			if err != nil {
 				t.Fatal(err)
 			}
-			rlBody, _ := io.ReadAll(rlResp.Body)
+			rlBody, err := io.ReadAll(rlResp.Body)
 			_ = rlResp.Body.Close()
+			if err != nil {
+				t.Fatalf("read 429 body: %v", err)
+			}
 			if rlResp.StatusCode != http.StatusTooManyRequests ||
 				rlResp.Header.Get("Retry-After") != "120" ||
 				!strings.Contains(string(rlBody), "quota exhausted") {
@@ -519,12 +549,15 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 
 			// 3. Refuse redirects (302 -> 502 without following Location).
 			mode.Store(2)
-			redirReq, _ := http.NewRequestWithContext(
+			redirReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
 				strings.NewReader(`{"contents":[]}`),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			redirReq.Header.Set("Authorization", "Bearer "+launch.Token)
 			redirResp, err := client.Do(redirReq)
 			if err != nil {
@@ -537,12 +570,15 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 
 			// 4. Oversized body returns 413.
 			oversized := strings.Repeat("a", 300)
-			bigReq, _ := http.NewRequestWithContext(
+			bigReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
 				strings.NewReader(oversized),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			bigReq.Header.Set("Authorization", "Bearer "+launch.Token)
 			bigResp, err := client.Do(bigReq)
 			if err != nil {
@@ -651,7 +687,7 @@ func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
 					return slices.Clone(current.Models), true
 				},
 			})
-			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+			cleanupBridge(t, bridge)
 
 			client := &http.Client{Timeout: 5 * time.Second}
 			postGen := func(token, model string) (int, string) {
@@ -670,8 +706,11 @@ func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
 				if err != nil {
 					t.Fatalf("POST generateContent(%s) error = %v", model, err)
 				}
-				body, _ := io.ReadAll(resp.Body)
+				body, err := io.ReadAll(resp.Body)
 				_ = resp.Body.Close()
+				if err != nil {
+					t.Fatalf("read generateContent(%s) body: %v", model, err)
+				}
 				return resp.StatusCode, string(body)
 			}
 
@@ -835,7 +874,7 @@ func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
 					}, nil
 				},
 			})
-			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+			cleanupBridge(t, bridge)
 
 			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
 			if err != nil {
@@ -844,19 +883,25 @@ func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
 			defer launch.Release()
 
 			client := &http.Client{Timeout: 5 * time.Second}
-			req, _ := http.NewRequestWithContext(
+			req, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
 				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
 				strings.NewReader(`{"contents":[]}`),
 			)
+			if err != nil {
+				t.Fatal(err)
+			}
 			req.Header.Set("Authorization", "Bearer "+launch.Token)
 			resp, err := client.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
-			body, _ := io.ReadAll(resp.Body)
+			body, err := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
+			if err != nil {
+				t.Fatalf("read error response body: %v", err)
+			}
 
 			if resp.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", resp.StatusCode)
@@ -1008,7 +1053,7 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 				}, nil
 			},
 		})
-		t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+		cleanupBridge(t, bridge)
 
 		if _, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil); !errors.Is(err, ErrNoModels) {
 			t.Fatalf("PrepareLaunch(no models) error = %v, want ErrNoModels", err)
