@@ -233,26 +233,14 @@ func providerGateCall(input acp.ProviderAction) (actiongate.Call, json.RawMessag
 	}
 	name := strings.TrimSpace(input.ToolName)
 	var args json.RawMessage
-	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+	if remote, arguments, ok := providerMCPEnvelope(input); ok {
+		name, args = remote, arguments
+	} else if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
 		if server, tool, ok := strings.Cut(rest, "__"); ok {
 			name = providerMCPName(server, tool)
 		}
 	} else if !strings.HasPrefix(name, "ext__") {
-		var envelope struct {
-			Server      string          `json:"server"`
-			Tool        string          `json:"tool"`
-			Arguments   json.RawMessage `json:"arguments"`
-			Command     json.RawMessage `json:"command"`
-			Cmd         json.RawMessage `json:"cmd"`
-			CommandLine json.RawMessage `json:"CommandLine"`
-		}
-		if input.Kind != actionKindExecute || json.Unmarshal(input.Input, &envelope) != nil ||
-			envelope.Server == "" || envelope.Tool == "" || envelope.Arguments == nil ||
-			envelope.Command != nil || envelope.Cmd != nil || envelope.CommandLine != nil {
-			return call, nil
-		}
-		name = providerMCPName(envelope.Server, envelope.Tool)
-		args = envelope.Arguments
+		return call, nil
 	}
 	if !actiongate.ValidSubject(name) {
 		name = "acp__unknown_remote"
@@ -261,6 +249,34 @@ func providerGateCall(input acp.ProviderAction) (actiongate.Call, json.RawMessag
 	call.Tool, call.RemoteTool, call.ReadOnly = name, true, input.Kind == "read"
 	call.Kind, call.Inspection, call.ContainedEdit = "", false, false
 	return call, args
+}
+
+func providerMCPEnvelope(input acp.ProviderAction) (string, json.RawMessage, bool) {
+	var envelope struct {
+		Server      string          `json:"server"`
+		Tool        string          `json:"tool"`
+		ServerName  string          `json:"ServerName"`
+		ToolName    string          `json:"ToolName"`
+		Arguments   json.RawMessage `json:"arguments"`
+		Command     json.RawMessage `json:"command"`
+		Cmd         json.RawMessage `json:"cmd"`
+		CommandLine json.RawMessage `json:"CommandLine"`
+	}
+	if input.Kind != actionKindExecute || json.Unmarshal(input.Input, &envelope) != nil ||
+		envelope.Command != nil || envelope.Cmd != nil || envelope.CommandLine != nil {
+		return "", nil, false
+	}
+	server, tool := envelope.Server, envelope.Tool
+	if server == "" && tool == "" {
+		server, tool = envelope.ServerName, envelope.ToolName
+	}
+	if server == "" || tool == "" {
+		return "", nil, false
+	}
+	if envelope.Arguments == nil {
+		envelope.Arguments = json.RawMessage("{}")
+	}
+	return providerMCPName(server, tool), envelope.Arguments, true
 }
 
 func providerMCPName(server, tool string) string {
