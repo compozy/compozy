@@ -87,14 +87,19 @@ export function agentMessagePartsOf(
   let hiddenSendIds: Set<string> | null = null;
   let anchorParts: Set<unknown> | null = null;
   let anchorSendIds: Set<string> | null = null;
+  let activeSteerClusterRole: "hidden" | "anchor" | null = null;
   for (let index = 0; index < message.content.length; index += 1) {
     const part = message.content[index];
-    if (!isRecord(part) || typeof part.type !== "string") continue;
+    if (!isRecord(part) || typeof part.type !== "string") {
+      activeSteerClusterRole = null;
+      continue;
+    }
     const partId =
       stringField(part, "id") ?? stringField(part, "toolCallId") ?? `${message.id}:${index}`;
     const name = part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : part.type;
     const sent = sessionSentMessagePart(name, part.data);
     if (sent) {
+      activeSteerClusterRole = null;
       const key = transcriptRowKey(message.id, `session-message:${sent.toolCallId || partId}`);
       if (agentMessages.hidden.has(key)) {
         (hiddenParts ??= new Set()).add(part);
@@ -106,13 +111,17 @@ export function agentMessagePartsOf(
       continue;
     }
     const steer = steerMarkerData(part);
-    if (steer === null) continue;
+    if (steer === null) {
+      activeSteerClusterRole = null;
+      continue;
+    }
     const render = provenance.renderFor(steer);
     if (
       render?.kind !== "receipt" ||
       !render.provenance.sender ||
       "source" in render.provenance.sender
     ) {
+      activeSteerClusterRole = null;
       continue;
     }
     const keys = [
@@ -121,8 +130,14 @@ export function agentMessagePartsOf(
       transcriptRowKey(message.id, `steer:${render.provenance.messageId}`),
     ];
     if (keys.some(key => agentMessages.hidden.has(key))) {
+      activeSteerClusterRole = "hidden";
       (hiddenParts ??= new Set()).add(part);
     } else if (keys.some(key => agentMessages.markByAnchor.has(key))) {
+      activeSteerClusterRole = "anchor";
+      (anchorParts ??= new Set()).add(part);
+    } else if (activeSteerClusterRole === "hidden") {
+      (hiddenParts ??= new Set()).add(part);
+    } else if (activeSteerClusterRole === "anchor") {
       (anchorParts ??= new Set()).add(part);
     }
   }

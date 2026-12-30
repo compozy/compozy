@@ -7,6 +7,7 @@ import { TooltipProvider } from "@compozy/ui";
 import {
   AgentMessageMarkView,
   type AgentMessageMarkFaceItem,
+  type AgentMessageMarkViewProps,
 } from "../agent-messages/agent-message-mark";
 import type { SessionMessageParty } from "../session-messages/session-message-party";
 import {
@@ -176,6 +177,28 @@ export const AllStates: Story = {
   },
 };
 
+function InteractiveMarkStory(args: AgentMessageMarkViewProps) {
+  const [open, setOpen] = useState(args.open);
+  return (
+    <TooltipProvider>
+      <div className="mx-auto max-w-2xl p-8">
+        <AgentMessageMarkView
+          {...args}
+          open={open}
+          onToggle={() => {
+            setOpen(current => !current);
+            args.onToggle();
+          }}
+          onSelectFace={itemKey => {
+            setOpen(true);
+            args.onSelectFace(itemKey);
+          }}
+        />
+      </div>
+    </TooltipProvider>
+  );
+}
+
 export const InteractiveToggle: Story = {
   args: {
     anchor: "interactive",
@@ -188,27 +211,7 @@ export const InteractiveToggle: Story = {
     onToggle: fn(),
     onSelectFace: fn(),
   },
-  render: args => {
-    const [open, setOpen] = useState(args.open);
-    return (
-      <TooltipProvider>
-        <div className="mx-auto max-w-2xl p-8">
-          <AgentMessageMarkView
-            {...args}
-            open={open}
-            onToggle={() => {
-              setOpen(current => !current);
-              args.onToggle();
-            }}
-            onSelectFace={itemKey => {
-              setOpen(true);
-              args.onSelectFace(itemKey);
-            }}
-          />
-        </div>
-      </TooltipProvider>
-    );
-  },
+  render: args => <InteractiveMarkStory {...args} />,
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const countButton = canvas.getByTestId("agent-message-count");

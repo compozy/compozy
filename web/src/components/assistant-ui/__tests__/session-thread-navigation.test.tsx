@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { createDeferred } from "@/test/event-recorder";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
+import {
+  sessionWindowDrawerLogic,
+  type SessionWindowDrawerStore,
+} from "@/systems/session/contexts/session-window-drawer-store";
 import { subagentRevealStore } from "@/systems/session";
 import {
   requestSessionFind,
@@ -87,6 +91,35 @@ function userMessage(id: string, text: string, turnId: string): SessionMessage {
     ] as unknown as SessionMessage["parts"],
     role: "user",
   } as SessionMessage;
+}
+
+function receivedAgentMessage(
+  id: string,
+  text: string,
+  turnId: string,
+  peerId = "sess-peer",
+  peerTitle = "Peer"
+): SessionMessage {
+  return {
+    id,
+    metadata: {
+      message_id: id,
+      origin: {
+        agent_name: "claude",
+        hop: 1,
+        kind: "session",
+        session_id: peerId,
+        title_at_send: peerTitle,
+        workspace_id: WORKSPACE_ID,
+      },
+      timestamp: "2026-09-06T12:00:02Z",
+      turn_id: turnId,
+    },
+    parts: [
+      { state: "done", text, timestamp: "2026-09-06T12:00:02Z", turn_id: turnId, type: "text" },
+    ] as unknown as SessionMessage["parts"],
+    role: "user",
+  } as unknown as SessionMessage;
 }
 
 function workedMessage(id: string, turnId: string): SessionMessage {
@@ -264,12 +297,14 @@ function createFetchMock(
 }
 
 function renderNavigationThread({
+  agentMessages,
   computerId = "local",
   isSessionRunning = false,
   frame,
   page = HEAD_PAGE,
   messageTrail,
 }: {
+  agentMessages?: SessionWindowDrawerStore | null;
   computerId?: string;
   isSessionRunning?: boolean;
   frame?: { focused: boolean };
@@ -295,6 +330,7 @@ function renderNavigationThread({
           workspaceId={WORKSPACE_ID}
         >
           <SessionThread
+            agentMessages={agentMessages}
             agentName={primarySessionFixture.agent_name}
             canPrompt
             isSessionRunning={running}
@@ -1007,4 +1043,220 @@ describe("SessionThread navigation host", () => {
       }
     }
   );
+
+  // Invariant (US-011): a find or global search hit inside a hidden agent message opens the
+  // messages drawer on that item with ring and needles, loading older pages first when needed,
+  // while keeping focus in the find bar. A hit in visible text stays in the transcript and leaves
+  // any open drawer alone.
+  it("UT-030: Should open the messages drawer for find and global search hits in hidden agent messages while keeping visible hits in the transcript", async () => {
+    const user = userEvent.setup();
+    const land = vi.spyOn(landing, "landMessageRow");
+    onTestFinished(() => {
+      land.mockRestore();
+    });
+
+    const agentHeadPage: Page = {
+      cursor: 102,
+      entries: [
+        entry(100, userMessage("msg-100", "Now the same in the store package.", "turn-100")),
+        entry(
+          101,
+          receivedAgentMessage(
+            "msg-101",
+            "Check the hidden handshake note.",
+            "turn-101",
+            "sess-peer",
+            "Peer"
+          )
+        ),
+        entry(102, userMessage("msg-102", "Keep the handshake visible too.", "turn-102")),
+      ],
+      epoch: 1,
+      generation: 1,
+      has_older: true,
+      limit: 200,
+      max_sequence: 102,
+      next_before_sequence: 100,
+    };
+    const agentOlderPage: Page = {
+      cursor: 2,
+      entries: [
+        entry(1, userMessage("msg-1", "Start the session.", "turn-1")),
+        entry(
+          2,
+          receivedAgentMessage(
+            "msg-2",
+            "Archive the older relay.",
+            "turn-2",
+            "sess-peer-old",
+            "Archive peer"
+          )
+        ),
+      ],
+      epoch: 1,
+      generation: 1,
+      has_older: false,
+      limit: 200,
+      max_sequence: 2,
+    };
+
+    const baseFetch = createFetchMock(log, () => searchResponse, agentOlderPage);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof URL ? input : input.url,
+          "http://localhost"
+        );
+        if (
+          url.pathname === `${SESSION_PATH}/transcript` &&
+          url.searchParams.get("before_sequence") === null
+        ) {
+          return jsonResponse(agentHeadPage);
+        }
+        if (
+          url.pathname.startsWith(`/api/workspaces/${WORKSPACE_ID}/sessions/`) &&
+          url.pathname !== SESSION_PATH
+        ) {
+          const peerId = url.pathname.split("/").at(-1) ?? "sess-peer";
+          return jsonResponse({
+            session: { ...primarySessionFixture, id: peerId, name: "Peer" },
+          });
+        }
+        return baseFetch(input);
+      })
+    );
+
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+    searchResponse = {
+      matches: [
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 100,
+          snippet: "Now the same in the store package.",
+          turn_id: "turn-100",
+        },
+      ],
+      truncated: false,
+    };
+    const { unmount } = renderNavigationThread({
+      agentMessages: drawerStore,
+      page: agentHeadPage,
+    });
+    await screen.findByText("Keep the handshake visible too.");
+
+    // Visible text hit does not open the drawer.
+    pressFindShortcut();
+    const input = await screen.findByTestId("session-find-input");
+    await user.type(input, "store");
+    await screen.findAllByTestId("session-find-match");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(land).toHaveBeenCalledWith(expect.objectContaining({ messageId: "msg-100" }))
+    );
+    expect(drawerStore.getSnapshot().context.messages.target).toBeNull();
+    expect(input).toHaveFocus();
+
+    // Hidden agent message hit opens the drawer with ring and needles, and keeps focus in Find.
+    searchResponse = {
+      matches: [
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 101,
+          snippet: "Check the hidden handshake note.",
+          turn_id: "turn-101",
+        },
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 102,
+          snippet: "Keep the handshake visible too.",
+          turn_id: "turn-102",
+        },
+      ],
+      truncated: false,
+    };
+    await user.clear(input);
+    await user.type(input, "handshake");
+    await waitFor(() => expect(screen.getAllByTestId("session-find-match")).toHaveLength(2));
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+        itemKey: expect.any(String),
+        needles: ["handshake"],
+        ring: true,
+      })
+    );
+    const loadedItemKey = drawerStore.getSnapshot().context.messages.target!.itemKey;
+    expect(loadedItemKey.length).toBeGreaterThan(0);
+    expect(input).toHaveFocus();
+    expect(screen.queryByTestId("session-find-jump-error")).not.toBeInTheDocument();
+
+    // Stepping to the next result in visible text lands in the transcript and leaves the drawer open.
+    land.mockClear();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(land).toHaveBeenCalledWith(expect.objectContaining({ messageId: "msg-102" }))
+    );
+    expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+      itemKey: loadedItemKey,
+      needles: ["handshake"],
+      ring: true,
+    });
+
+    // Unloaded hidden agent message loads older history first, then opens the drawer.
+    searchResponse = {
+      matches: [
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 2,
+          snippet: "Archive the older relay.",
+          turn_id: "turn-2",
+        },
+      ],
+      truncated: false,
+    };
+    await user.clear(input);
+    await user.type(input, "relay");
+    await waitFor(() =>
+      expect(screen.getByTestId("session-find-match")).toHaveTextContent("Archive the older relay.")
+    );
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(log.olderPageRequests).toBe(1));
+    await waitFor(() =>
+      expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+        itemKey: expect.any(String),
+        needles: ["relay"],
+        ring: true,
+      })
+    );
+    expect(drawerStore.getSnapshot().context.messages.target!.itemKey).not.toBe(loadedItemKey);
+    expect(input).toHaveFocus();
+    unmount();
+
+    // Global search jumps through the same path and opens the drawer on the unloaded agent message.
+    log.olderPageRequests = 0;
+    const globalDrawerStore = sessionWindowDrawerLogic.createStore();
+    act(() => requestSessionFind({ sessionId: SESSION_ID }, { sequence: 2, text: "older relay" }));
+    renderNavigationThread({
+      agentMessages: globalDrawerStore,
+      page: agentHeadPage,
+    });
+    await waitFor(() => expect(log.olderPageRequests).toBe(1));
+    await waitFor(() =>
+      expect(globalDrawerStore.getSnapshot().context.messages.target).toEqual({
+        itemKey: expect.any(String),
+        needles: ["older", "relay"],
+        ring: true,
+      })
+    );
+    expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
+  });
 });

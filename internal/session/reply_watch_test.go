@@ -1431,7 +1431,7 @@ func TestReplyWatchSteerSupersession(t *testing.T) {
 // Owner: session reply-watch suite (#760).
 func TestReplyWatchBatchedDispatch(t *testing.T) {
 	t.Parallel()
-	t.Run("Should deliver one wake for all messages from one sender in the same turn", func(t *testing.T) {
+	t.Run("UT-006 Should deliver one wake for all messages from one sender in the same turn", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, first := replyWatchFixture(t)
 		h.manager.restartInputsHeld.Store(sender.ID, true)
@@ -1451,6 +1451,10 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 		}
 		wake := requireReplyWake(t, h, db, sender, first.ID, store.ReplyWatchDelivered)
 		other := requireReplyWatchState(t, db, second.ID, store.ReplyWatchDelivered)
+		meta := requireReplyWakeFacts(t, &wake, false, first.ID, second.ID)
+		if !slices.Contains(meta.ReplyWatchIDs, meta.WakeEventID) {
+			t.Fatalf("missing primary watch in %+v", meta)
+		}
 		if other.DeliveredInputID != wake.ID || strings.Count(wake.Text, "shared answer") != 1 {
 			t.Fatalf("wakes = %+v, %+v", wake, other)
 		}
@@ -1460,7 +1464,7 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should identify the only interim watch in a shared reply", func(t *testing.T) {
+	t.Run("UT-006 Should identify the only interim watch in a shared reply", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, first := replyWatchFixture(t)
 		h.manager.restartInputsHeld.Store(sender.ID, true)
@@ -1476,6 +1480,10 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 		service.OnTurnSettled(t.Context(), target.ID, "batch")
 		wake := requireReplyWake(t, h, db, sender, second.ID, store.ReplyWatchArmed)
 		done := requireReplyWatchState(t, db, first.ID, store.ReplyWatchDelivered)
+		meta := requireReplyWakeFacts(t, &wake, true, first.ID, second.ID)
+		if meta.WakeEventID != second.ID {
+			t.Fatalf("follow-up watch = %q, want %q", meta.WakeEventID, second.ID)
+		}
 		if done.DeliveredInputID != wake.ID || strings.Count(wake.Text, "shared answer") != 1 ||
 			!strings.Contains(
 				wake.Text,
@@ -2986,11 +2994,14 @@ func TestReplyWatchFollowUp(t *testing.T) {
 		}
 	})
 	t.Run(
-		"Should retain the watch across intermediate turns and deliver after restart without a settle hook",
+		"UT-005 Should retain the watch across intermediate turns and deliver after restart without a settle hook",
 		func(t *testing.T) {
 			t.Parallel()
 			h, db, service, sender, target, w, open := replyFollowUpFixture(t)
 			interim := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchArmed)
+			if meta := requireReplyWakeFacts(t, &interim, true); meta.WakeEventID != w.ID {
+				t.Fatalf("interim watch = %q, want %q", meta.WakeEventID, w.ID)
+			}
 			if !strings.Contains(interim.Text, "interim reply") || !strings.Contains(interim.Text, "monitors") ||
 				!strings.Contains(
 					interim.Text,
@@ -3045,6 +3056,9 @@ func TestReplyWatchFollowUp(t *testing.T) {
 				t.Fatal(err)
 			}
 			final := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+			if meta := requireReplyWakeFacts(t, &final, false); meta.WakeEventID != w.ID {
+				t.Fatalf("final watch = %q, want %q", meta.WakeEventID, w.ID)
+			}
 			if final.ID == interim.ID || final.MessageID != interim.MessageID+":follow-up" ||
 				!strings.Contains(final.Text, "checks passed") || strings.Contains(final.Text, "interim reply") {
 				t.Fatalf("follow-up = %+v", final)
@@ -3690,6 +3704,41 @@ func requireReplyWake(
 	return entry
 }
 
+func requireReplyWakeFacts(
+	t *testing.T, entry *store.SessionInputQueueEntry, interim bool, ids ...string,
+) *acp.PromptSyntheticMeta {
+	t.Helper()
+	meta, err := syntheticPromptMeta(entry.SyntheticPrompt)
+	if err != nil || meta == nil {
+		t.Fatalf("reply metadata = %+v, %v", meta, err)
+	}
+	if err := meta.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(entry.SyntheticPrompt.Metadata, &fields); err != nil {
+		t.Fatal(err)
+	}
+	_, hasInterim := fields["reply_interim"]
+	_, hasIDs := fields["reply_watch_ids"]
+	if meta.Kind != acp.PromptSyntheticKindSessionReply || meta.Reason != store.ReplyOutcomeCompleted ||
+		hasInterim != interim || hasIDs != (len(ids) > 1) || (meta.PromptReplyMeta != nil) != (hasInterim || hasIDs) {
+		t.Fatalf("reply metadata = %s, want interim %t and watches %v", entry.SyntheticPrompt.Metadata, interim, ids)
+	}
+	if meta.PromptReplyMeta == nil {
+		return meta
+	}
+	if meta.ReplyInterim != interim || len(meta.ReplyWatchIDs) != len(ids) {
+		t.Fatalf("reply facts = %+v, want interim %t and watches %v", meta.PromptReplyMeta, interim, ids)
+	}
+	for _, id := range ids {
+		if !slices.Contains(meta.ReplyWatchIDs, id) {
+			t.Fatalf("missing watch %q in %v", id, meta.ReplyWatchIDs)
+		}
+	}
+	return meta
+}
+
 func registerReplyTestWatch(
 	t *testing.T,
 	h *harness,
@@ -4305,7 +4354,7 @@ func TestRemoteReplyWatch(t *testing.T) {
 		}
 	})
 	t.Run(
-		"Should recover an admission by request ID and deliver both revisions across a lost final acknowledgement",
+		"UT-005 Should recover an admission by request ID and deliver both revisions across a lost final acknowledgement",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -4416,7 +4465,12 @@ func TestRemoteReplyWatch(t *testing.T) {
 			if err != nil || len(entries) != 2 {
 				t.Fatalf("wakes: %+v, %v", entries, err)
 			}
-			for _, entry := range entries {
+			expected := map[string]bool{
+				store.RemoteReplyWakeID("target", w.ID, 1): true,
+				store.RemoteReplyWakeID("target", w.ID, 2): false,
+			}
+			for i := range entries {
+				entry := &entries[i]
 				var meta acp.PromptSyntheticMeta
 				if entry.SyntheticPrompt == nil || json.Unmarshal(entry.SyntheticPrompt.Metadata, &meta) != nil ||
 					meta.Hop != 2 ||
@@ -4424,6 +4478,12 @@ func TestRemoteReplyWatch(t *testing.T) {
 					meta.ChildComputerID != "target" {
 					t.Fatalf("wake: %+v", entry)
 				}
+				interim, ok := expected[meta.WakeEventID]
+				if !ok {
+					t.Fatalf("unexpected remote wake %q", meta.WakeEventID)
+				}
+				requireReplyWakeFacts(t, entry, interim)
+				delete(expected, meta.WakeEventID)
 			}
 			recovered, err := NewReplyWatchService(db, h.manager)
 			if err != nil {

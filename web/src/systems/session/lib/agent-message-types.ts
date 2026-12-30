@@ -14,6 +14,7 @@ export interface AgentMessageSourceMessage {
   id: string;
   role?: string;
   content?: unknown;
+  status?: unknown;
   metadata?: unknown;
 }
 
@@ -95,4 +96,6 @@ export interface AgentMessageIndexOptions {
   startLoaded: boolean;
   /** The rows that the transcript draws for a message, in order. The transcript supplies it. */
   rowsOf: (message: AgentMessageSourceMessage) => readonly AgentMessageRow[];
+  /** True when the session currently has an active turn in flight (before its first assistant part). */
+  running?: boolean;
 }

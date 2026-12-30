@@ -318,6 +318,7 @@ func (s *replyWatchService) remoteWake(
 		ChildComputerID: c.TargetComputerID, ChildComputerName: name, ChildTitle: r.From.Title,
 		ChildWorkspaceID: r.From.WorkspaceID, ChildAgentName: r.From.AgentName, Reason: r.Outcome,
 		Summary: replySummary(w), Hop: replyWakeHop(w), ReplyTruncated: r.Truncated,
+		PromptReplyMeta: replyWakeFacts(&w, nil),
 	})
 	if err != nil {
 		return store.SessionInputQueueInsert{}, err

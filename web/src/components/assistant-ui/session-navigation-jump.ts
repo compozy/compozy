@@ -3,6 +3,8 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
+import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
+import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
 import { isSequenceLoaded } from "@/systems/session/lib/session-navigation";
 import {
   findMatchSource,
@@ -15,6 +17,7 @@ import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
 import type { SessionNavigationHostOptions } from "./hooks/use-session-navigation-host";
 import { locateFindTarget } from "./session-find-ranges";
+import { findHiddenAgentMessage } from "./session-navigation-agent-messages";
 
 /*
  * One jump of the navigation host, from a start sequence to a row under the reader's eyes: load
@@ -34,6 +37,8 @@ function nextFrame(): Promise<void> {
 }
 
 export interface NavigationLiveState {
+  agentMessages: AgentMessageIndex | null;
+  drawerStore: SessionWindowDrawerStore | null;
   matches: readonly SessionTranscriptSearchMatch[];
   /** The texts that Find marks; a jump lands on the first of them in the matched part. */
   needles: readonly string[];
@@ -118,8 +123,17 @@ export async function landNavigationSequence(
     const entry = current.bySequence.get(sequence);
     const match = latest.current.matches.find(candidate => candidate.sequence === sequence);
     const source = match ? findMatchSource(match, entry) : null;
+    const landing = landingMessageId(current, sequence);
+    if (landing === null)
+      throw new Error(
+        m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
+      );
+    const initialAgentTarget =
+      entry && latest.current.agentMessages && latest.current.drawerStore
+        ? findHiddenAgentMessage(latest.current.agentMessages, entry, source)
+        : null;
     let partIndex: number | null = null;
-    if (entry) {
+    if (entry && !initialAgentTarget) {
       partIndex = source?.partIndex ?? null;
       setReveal(previous => ({
         field: source?.field ?? null,
@@ -132,23 +146,41 @@ export async function landNavigationSequence(
       }));
       setReleased(EMPTY_RELEASED);
     }
-    const landing = landingMessageId(current, sequence);
-    if (landing === null)
-      throw new Error(
-        m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
-      );
     // A virtual row may not exist yet. Start the same query as the card before
     // the landing so that its first measured frame contains the matched field.
-    if (source?.toolCallId && source.opensBody) {
+    if (!initialAgentTarget && source?.toolCallId && source.opensBody) {
       await loadDetails(sequence, source.partIndex, source.toolCallId);
       if (!isCurrent()) return;
     }
-    // Rows for a page that just landed, and the disclosures the reveal opens,
-    // commit on the next frames; the landing loop keeps waiting for them too.
+    // Rows for a page that just landed, the updated agent-message index, and the
+    // disclosures the reveal opens commit on the next frames; the landing loop
+    // keeps waiting for them too.
     await nextFrame();
     await nextFrame();
     if (!isCurrent()) return;
-    const { needles } = latest.current;
+    const { agentMessages, drawerStore, needles } = latest.current;
+    const agentTarget =
+      initialAgentTarget ??
+      (entry && agentMessages && drawerStore
+        ? findHiddenAgentMessage(agentMessages, entry, source)
+        : null);
+    if (agentTarget && drawerStore) {
+      if (!initialAgentTarget) setReveal(null);
+      drawerStore.trigger.messagesShown({
+        itemKey: agentTarget.item.key,
+        ring: true,
+        ...(needles.length > 0 ? { needles } : {}),
+      });
+      // Bring the lit mark into view when its anchor row can scroll, without stealing focus or
+      // failing the jump if the virtualizer has not measured the anchor yet.
+      if (agentTarget.anchorMessageId) {
+        await latest.current.scrollToMessage(
+          agentTarget.anchorMessageId,
+          NAVIGATION_LANDING_OFFSET_PX
+        );
+      }
+      return;
+    }
     const landed = await latest.current.scrollToMessage(
       landing,
       partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,

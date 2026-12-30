@@ -65,11 +65,18 @@ export interface MessagesDrawerTarget {
   needles?: readonly string[];
 }
 
+/** A transcript scroll request issued by Previous/Next mark for virtualized rows far away. */
+export interface MessagesTranscriptReveal {
+  messageId: string;
+  seq: number;
+}
+
 interface MessagesDrawerState {
   target: MessagesDrawerTarget | null;
   /** The item on screen, which lights its mark. The target until the reader scrolls. */
   visibleKey: string | null;
   width: number;
+  transcriptReveal: MessagesTranscriptReveal | null;
 }
 
 type Context = {
@@ -81,7 +88,9 @@ type Context = {
 };
 
 const withoutMessages = (messages: MessagesDrawerState): MessagesDrawerState =>
-  messages.target === null ? messages : { ...messages, target: null, visibleKey: null };
+  messages.target === null
+    ? messages
+    : { ...messages, target: null, visibleKey: null, transcriptReveal: null };
 
 const withSide = (context: Context, side: SessionSidePanelState): Context =>
   side === context.side ? context : { ...context, side };
@@ -95,7 +104,7 @@ const withSide = (context: Context, side: SessionSidePanelState): Context =>
 export const sessionWindowDrawerLogic = createStoreLogic({
   context: {
     selected: null,
-    messages: { target: null, visibleKey: null, width: 540 },
+    messages: { target: null, visibleKey: null, width: 540, transcriptReveal: null },
     side: SESSION_SIDE_PANEL_INITIAL,
     width: 480,
     returnFocus: null,
@@ -136,7 +145,20 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       context.messages.target === null || context.messages.visibleKey === event.itemKey
         ? context
         : { ...context, messages: { ...context.messages, visibleKey: event.itemKey } },
-    messagesHidden: context => ({ ...context, messages: withoutMessages(context.messages) }),
+    messagesHidden: context =>
+      context.messages.target === null
+        ? context
+        : { ...context, messages: withoutMessages(context.messages) },
+    messagesTranscriptRevealed: (context, event: { messageId: string }) => ({
+      ...context,
+      messages: {
+        ...context.messages,
+        transcriptReveal: {
+          messageId: event.messageId,
+          seq: (context.messages.transcriptReveal?.seq ?? 0) + 1,
+        },
+      },
+    }),
     messagesResized: (context, event: { width: number }) => ({
       ...context,
       messages: {

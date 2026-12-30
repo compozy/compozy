@@ -61,7 +61,7 @@ If the link closes after acceptance, the answer can wait for reconnection until 
 
 The target sees the sender session and computer. An agent interrupt becomes steer. Slash commands remain text.
 An automatic reply works even if only the sender has a link to the destination.
-For a manual text reply, use the sender address and the received message ID in `in_reply_to`.
+For a manual text reply, use the sender address. Set `in_reply_to` to the message ID in the sender header.
 If the receiver knows the sender computer, a verified text reply needs no reach question. Folder and tool limits still apply.
 A device without a computer address cannot receive a direct prompt from here.
 Use `compozy__session_messages` on the receiving computer for message, answer and file receipts. Receipts omit text.

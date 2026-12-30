@@ -180,8 +180,9 @@ assuming an input was delivered from its position alone.
 Declare `sessions/prompt` with `session.write` and `sessions/prompt/status` with
 `session.read` when an extension submits a prompt and tracks its admission. Pass the current
 tool request's `invocation_id` to have the daemon stamp the origin. Agent session origins
-carry a sender header and follow the daemon's hop and pair limits. A session-less invocation
-carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
+carry a sender header and follow the daemon's hop and pair limits.
+The header gives the recipient the message ID for `in_reply_to` when available.
+A session-less invocation carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
 `subject_session_id` to identify a session the human selected.
 
 For background prompts, omit `invocation_id`. For a generated notice triggered by a tool

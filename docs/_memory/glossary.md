@@ -589,12 +589,20 @@ The set of pull requests, branches and worktrees that belong to a session (0..N)
 
 ### Session Message
 
-A prompt one agent session sends to another with `compozy__session_prompt`. The daemon stamps the sender from the calling session's scope (no input overrides it) as a typed `origin` (`kind = "session"`, sender session/workspace/agent, `title_at_send`, `hop`, `notify_on_complete`, `reply_watch_id`) that survives queue, steer, interrupt, and restart. The receiving agent gets a provider-only sender header; transcripts, history, and the UI keep the original text with the origin as metadata. A session message is agent-authored: operators can cancel or Steer (promote) it from the queue but not edit it (`input_agent_authored`). Operator input always sorts ahead of session messages. A session cannot message itself; a chain stops at 8 forwarding hops (`message_hop_limit`), answers keep the hop (`in_reply_to`), and each sender→target pair has a rate budget (`message_rate_limited`). A managed CLI prompt to another computer uses the session identity.
+A prompt that one agent session sends to another with `compozy__session_prompt`. The daemon records the calling session as the sender. The request cannot change it. The typed `origin` includes `kind: "session"`, the sender session, workspace and agent, and the hop count. It can include `title_at_send`, `notify_on_complete`, `reply_watch_id` and `in_reply_to`. It survives queue, steer, interrupt and restart.
+
+The receiving agent sees a sender header. On the same computer, the header gives the message ID when the agent can use it in `in_reply_to`. This field links an answer to its original message. An explicit answer leaves the automatic reply watch active. History and the UI keep the original text and separate metadata.
+
+Operator input takes priority over session messages. Operators can cancel a queued message or select **Steer** to promote it. They cannot edit it (`input_agent_authored`). A session cannot message itself. The default limit is eight forwarding hops (`message_hop_limit`). Replies keep the hop count, and each sender and target pair has a rate limit (`message_rate_limited`).
+
+A managed CLI prompt to another computer uses the session identity.
 For one release, local CLI prompts without `--from-session` still use operator identity with a warning.
 Remote origin can include computer ID, computer name and profile ID. The destination assigns the stored message ID.
 A **message receipt** records delivery time, kind, sender and recipient on the receiving computer. It omits message text.
 
-**UI label:** "message from {session}" ("From {title}" on the receiver's card, "Sent to {title}" on the sender's). Never "DM", "inbox", or "thread".
+A **mark** shows the sessions and message count for consecutive agent messages in the transcript. The **messages drawer** shows each loaded agent message once in record order. The agent message that opened the session stays on a card and appears first in the drawer. It belongs to no mark. Transcripts without their own drawer keep the cards. This session's own text stays visible even when the daemon sends it as an answer.
+
+**UI labels:** "asks" for a reply request, "answers" for a recorded reply, and "tells" otherwise. A recorded reply takes precedence. A box quotes a recorded question. An unboxed line gives context only. Use "{name} has not answered yet" for an open wait and "{count} not sent" for failed sends. "Previous mark" and "Next mark" navigate the drawer. "See the talk" opens the agent message that started the turn of an operator question. On cards, use "From {title}" and "Sent to {title}". Never use "DM", "inbox", or "thread".
 
 ### Reply Wake
 

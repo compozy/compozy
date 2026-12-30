@@ -30,7 +30,7 @@ journey:
   entry_points:
     - url: "native compozy__session_prompt"
       origin: in-app-nav
-    - url: "Web session transcript and input queue"
+    - url: "Web session transcript, messages drawer and input queue"
       origin: in-app-nav
   actions:
     - step: 1
@@ -38,7 +38,7 @@ journey:
       expected_observable: "The result identifies the message and reply watch; B sees A as the sender."
     - step: 2
       verb: "Exercise direct, queued, steer, and interrupt delivery"
-      expected_observable: "Origin survives admission and consumption; sent-card delivery reflects the actual result."
+      expected_observable: "Origin survives admission and consumption. The messages drawer shows the recorded delivery result."
     - step: 3
       verb: "Settle the consuming turn"
       expected_observable: "A receives one bounded reply with the consuming turn's outcome and answer."
@@ -64,19 +64,21 @@ journey:
   crosses: [native-tool-registry, prompt-admission, input-queue, transcript, reply-watch-store, workspace-isolation]
 
 design_reference:
-  screens: [VC-01, VC-02, VC-03, VC-04]
-  design_note: "Agent collaboration boards under docs/design/opendesign/agent-collaboration/."
+  screens: [marks, drawer, answer-quoted, live-drawer, long-drawer]
+  design_note: "See COPY.md §6, Session Message Terms."
   truthful_ui_checks:
     - "Attribution comes from stored origin, never authored message text."
-    - "The sent card uses actual delivery; the reply card reads the typed reply summary."
+    - "A mark opens the exchange in record order. The drawer distinguishes a recorded question from context."
+    - "The mark counts failed sends. The drawer shows the recorded error or reply outcome."
 
 e2e_backbone:
-  runtime: [RT-session-message-origin, RT-session-message-reply]
+  runtime: [RT-session-message-origin, RT-session-message-reply, RT-session-message-reload]
+  web: [ET-web-session-message-card]
   integration:
     - "TestSessionMessageOriginDaemonIntegration and TestSessionMessageOriginResponseBeforeReceiptIntegration"
     - "TestReplyWatchDaemonIntegration, TestReplyWatchNativeIntegration, and TestReplyWatchCrashIntegration"
   followups:
-    - "ET-web-session-message-card and real-provider walkthroughs belong to integrated QA."
+    - "Walk the drawer with real providers in both languages after integration."
 ```
 
 Automated backend evidence belongs to the session reply/origin, global queue/admission, transcript,

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { ThreadMessage } from "@assistant-ui/react";
+import { CLARIFY_EVENT_TYPE } from "@compozy/client-core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
+import { createAgentMessageRows } from "@/components/assistant-ui/agent-message-rows";
+import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { computersListOptions } from "@/systems/computers";
@@ -17,7 +21,6 @@ import {
 } from "@/systems/session/contexts/agent-messages-context-value";
 import { sessionWindowDrawerLogic } from "@/systems/session/contexts/session-window-drawer-store";
 import {
-  transcriptRowKey,
   type AgentMessageIndex,
   type AgentMessageItem,
   type AgentMessageMark as AgentMessageMarkModel,
@@ -25,11 +28,21 @@ import {
 } from "@/systems/session/lib/agent-message-types";
 import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-computer";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
+import {
+  agentMessageIndex,
+  contextOf,
+  itemOfRow,
+  talkOfTurn,
+  transcriptRowKey,
+  type AgentMessageSourceMessage,
+} from "@/systems/session/lib/agent-message-index";
 import { sessionDetailOptions, sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
+import { sentReplies, sentReplyRecipients } from "@/systems/session/lib/session-sent-replies";
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
-import { sentReplyRecipients } from "@/systems/session/lib/session-sent-replies";
+import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
+import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { SessionMessage } from "@/systems/session/types";
 import {
@@ -638,6 +651,1158 @@ describe("session message replies (#760)", () => {
     );
     expect(groups.get("a1")?.group.memberIds).toEqual(["a1", "a2"]);
     expect(groups.has("b1")).toBe(false);
+  });
+});
+
+describe("agent message index", () => {
+  const BASE_MS = Date.parse("2026-10-09T22:00:00.000Z");
+  const isoAt = (offsetMs: number) => new Date(BASE_MS + offsetMs).toISOString();
+
+  function buildIndex(
+    messages: readonly AgentMessageSourceMessage[],
+    options: { startLoaded?: boolean; running?: boolean } = {}
+  ) {
+    const provenance = steerProvenanceForMessages(messages, "en");
+    const rowsOf = createAgentMessageRows(messages, { locale: "en", provenance });
+    return agentMessageIndex(messages, {
+      startLoaded: options.startLoaded ?? true,
+      rowsOf,
+      running: options.running,
+    });
+  }
+
+  function operatorMsg(
+    id: string,
+    text: string,
+    offsetMs = 0,
+    turnId?: string
+  ): AgentMessageSourceMessage {
+    return {
+      id,
+      role: "user",
+      content: [{ type: "text", text }],
+      metadata: {
+        custom: {
+          message_id: id,
+          ...(turnId ? { turn_id: turnId } : {}),
+          timestamp: isoAt(offsetMs),
+          origin: { kind: "operator" },
+        },
+      },
+    };
+  }
+
+  function receivedMsg(
+    id: string,
+    opts: {
+      sessionId?: string;
+      agentName?: string;
+      title?: string;
+      offsetMs?: number;
+      turnId?: string;
+      notifyOnComplete?: boolean;
+      replyWatchId?: string;
+      inReplyTo?: string;
+      authoredId?: string;
+    } = {}
+  ): AgentMessageSourceMessage {
+    return {
+      id,
+      role: "user",
+      content: [{ type: "text", text: `Body of ${id}` }],
+      metadata: {
+        custom: {
+          message_id: opts.authoredId ?? id,
+          ...(opts.turnId ? { turn_id: opts.turnId } : {}),
+          timestamp: isoAt(opts.offsetMs ?? 0),
+          origin: {
+            kind: "session",
+            session_id: opts.sessionId ?? SENDER_ID,
+            workspace_id: WS,
+            agent_name: opts.agentName ?? "claude",
+            title_at_send: opts.title ?? "Refactor billing",
+            hop: 1,
+            notify_on_complete: opts.notifyOnComplete ?? false,
+            ...(opts.replyWatchId ? { reply_watch_id: opts.replyWatchId } : {}),
+            ...(opts.inReplyTo ? { in_reply_to: opts.inReplyTo } : {}),
+          },
+        },
+      },
+    };
+  }
+
+  function replyWakeMsg(
+    id: string,
+    opts: {
+      watchId: string;
+      sessionId?: string;
+      reason?: string;
+      offsetMs?: number;
+      interim?: boolean;
+      watchIds?: readonly string[];
+      summary?: string;
+    }
+  ): AgentMessageSourceMessage {
+    return {
+      id,
+      role: "system",
+      content: [{ type: "text", text: "Session reply received." }],
+      metadata: {
+        custom: {
+          timestamp: isoAt(opts.offsetMs ?? 0),
+          synthetic: {
+            kind: "session_reply",
+            wake_event_id: opts.watchId,
+            child_session_id: opts.sessionId ?? target.sessionId,
+            child_workspace_id: WS,
+            child_agent_name: "codex",
+            child_title: target.title,
+            reason: opts.reason ?? "completed",
+            summary: opts.summary ?? "Per job.",
+            ...(opts.interim ? { reply_interim: true } : {}),
+            ...(opts.watchIds ? { reply_watch_ids: [...opts.watchIds] } : {}),
+          },
+        },
+      },
+    };
+  }
+
+  function sentPart(opts: {
+    toolCallId: string;
+    targetSessionId?: string;
+    messageId?: string;
+    replyWatchId?: string;
+    inReplyTo?: string;
+    state?: "running" | "done" | "error";
+    delivery?: string;
+    offsetMs?: number;
+    turnId?: string;
+    parentToolCallId?: string;
+  }) {
+    return {
+      type: "data-compozy-session-message",
+      id: `part-${opts.toolCallId}`,
+      timestamp: isoAt(opts.offsetMs ?? 0),
+      ...(opts.turnId ? { turnId: opts.turnId } : {}),
+      ...(opts.parentToolCallId ? { parentToolCallId: opts.parentToolCallId } : {}),
+      data: {
+        tool_call_id: opts.toolCallId,
+        target_session_id: opts.targetSessionId ?? target.sessionId,
+        target_workspace_id: WS,
+        ...(opts.messageId ? { message_id: opts.messageId } : {}),
+        ...(opts.replyWatchId ? { reply_watch_id: opts.replyWatchId } : {}),
+        ...(opts.inReplyTo ? { in_reply_to: opts.inReplyTo } : {}),
+        ...(opts.delivery ? { delivery: opts.delivery } : {}),
+        state: opts.state ?? "done",
+      },
+    };
+  }
+
+  function steerReceiptPart(opts: {
+    id: string;
+    authoredId: string;
+    sessionId?: string;
+    offsetMs?: number;
+    turnId?: string;
+    targetTurnId?: string;
+    notifyOnComplete?: boolean;
+    replyWatchId?: string;
+  }) {
+    return {
+      type: "data-compozy-event",
+      id: opts.id,
+      timestamp: isoAt(opts.offsetMs ?? 0),
+      ...(opts.turnId ? { turnId: opts.turnId } : {}),
+      data: {
+        type: "transcript_marker.created",
+        turn_id: opts.turnId,
+        timestamp: isoAt(opts.offsetMs ?? 0),
+        marker: {
+          kind: "transcript_marker.prompt_steered",
+          summary: "Steered into live turn.",
+          occurred_at: isoAt(opts.offsetMs ?? 0),
+          evidence: {
+            message_id: opts.authoredId,
+            authored_text: "Check retry budget first.",
+            steer_delivery: "pending_injection",
+            ...(opts.targetTurnId ? { target_turn_id: opts.targetTurnId } : {}),
+            origin: {
+              kind: "session",
+              session_id: opts.sessionId ?? SENDER_ID,
+              workspace_id: WS,
+              agent_name: "claude",
+              title_at_send: "Refactor billing",
+              hop: 1,
+              notify_on_complete: opts.notifyOnComplete ?? false,
+              ...(opts.replyWatchId ? { reply_watch_id: opts.replyWatchId } : {}),
+            },
+          },
+        },
+      },
+    };
+  }
+
+  it("UT-010 groups received, sent, reply wake and session steer receipt into one mark, and returns empty for plain transcripts", () => {
+    const plain = buildIndex([
+      operatorMsg("op-1", "Hello", 0),
+      { id: "asst-plain", role: "assistant", content: [{ type: "text", id: "t1", text: "Hi" }] },
+    ]);
+    expect(plain.marks).toEqual([]);
+    expect(plain.hidden.size).toBe(0);
+    expect(plain.sections).toEqual([]);
+    expect(plain.itemByKey.size).toBe(0);
+
+    const messages: AgentMessageSourceMessage[] = [
+      operatorMsg("op-0", "Coordinate with peers", 0, "turn-0"),
+      receivedMsg("in-1", { offsetMs: 1000 }),
+      {
+        id: "asst-1",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "call-1",
+            messageId: "m-sent-1",
+            replyWatchId: "rw-1",
+            offsetMs: 2000,
+            turnId: "turn-1",
+          }),
+          steerReceiptPart({
+            id: "steer-part-1",
+            authoredId: "steer-msg-1",
+            offsetMs: 3000,
+            turnId: "turn-1",
+            targetTurnId: "turn-1",
+          }),
+        ],
+      },
+      replyWakeMsg("wake-1", { watchId: "rw-1", offsetMs: 4000 }),
+    ];
+
+    const index = buildIndex(messages);
+    expect(index.marks).toHaveLength(1);
+    const mark = index.marks[0]!;
+    expect(mark.anchor).toBe(transcriptRowKey("in-1", null));
+    expect(mark.itemKeys).toHaveLength(4);
+    expect(index.markByAnchor.get(mark.anchor)).toBe(mark);
+
+    expect(index.hidden.has(mark.anchor)).toBe(false);
+    expect(index.hidden.has(transcriptRowKey("asst-1", "session-message:call-1"))).toBe(true);
+    expect(index.hidden.has(transcriptRowKey("asst-1", "data:steer-part-1"))).toBe(true);
+    expect(index.hidden.has(transcriptRowKey("wake-1", null))).toBe(true);
+    expect(index.hidden.size).toBe(3);
+
+    expect(index.sections).toHaveLength(1);
+    expect(index.sections[0]!.moment).toEqual({
+      row: transcriptRowKey("op-0", null),
+      writer: "operator",
+    });
+    expect(index.sections[0]!.items.map(item => item.source)).toEqual([
+      "received",
+      "sent",
+      "steer",
+      "reply",
+    ]);
+    for (const key of mark.itemKeys) {
+      expect(index.markOfItem.get(key)).toBe(mark);
+    }
+  });
+
+  it("UT-011 keeps the opening agent message visible when startLoaded is true, hides it when false, and marks agent messages after an operator prompt", () => {
+    const openingTranscript: AgentMessageSourceMessage[] = [
+      receivedMsg("open-1", { offsetMs: 0, notifyOnComplete: true, replyWatchId: "rw-open" }),
+    ];
+
+    const atStart = buildIndex(openingTranscript, { startLoaded: true });
+    expect(atStart.marks).toEqual([]);
+    expect(atStart.hidden.size).toBe(0);
+    expect(atStart.markOfItem.size).toBe(0);
+    expect(atStart.sections).toHaveLength(1);
+    expect(atStart.sections[0]!.moment).toBeNull();
+    expect(atStart.sections[0]!.items).toHaveLength(1);
+    expect(atStart.sections[0]!.items[0]!.source).toBe("received");
+
+    const paginated = buildIndex(openingTranscript, { startLoaded: false });
+    expect(paginated.marks).toHaveLength(1);
+    expect(paginated.marks[0]!.anchor).toBe(transcriptRowKey("open-1", null));
+    expect(paginated.markOfItem.size).toBe(1);
+
+    const operatorStarted = buildIndex(
+      [operatorMsg("op-1", "Start", 0), receivedMsg("in-after-op", { offsetMs: 1000 })],
+      { startLoaded: true }
+    );
+    expect(operatorStarted.marks).toHaveLength(1);
+    expect(operatorStarted.marks[0]!.anchor).toBe(transcriptRowKey("in-after-op", null));
+    expect(operatorStarted.sections[0]!.moment).toEqual({
+      row: transcriptRowKey("op-1", null),
+      writer: "operator",
+    });
+  });
+
+  it("UT-014 splits marks on every visible boundary row and never hides them, while tool work, reasoning and subagent cards stay neutral live or settled", () => {
+    const boundaryCases: { name: string; between: AgentMessageSourceMessage }[] = [
+      {
+        name: "agent text",
+        between: {
+          id: "b-text",
+          role: "assistant",
+          content: [{ type: "text", id: "t-1", text: "Here is what I found." }],
+        },
+      },
+      { name: "operator message", between: operatorMsg("b-op", "Continue", 500) },
+      {
+        name: "pending dock-only clarify question",
+        between: {
+          id: "b-clarify",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-event",
+              id: "ev-clarify",
+              data: {
+                type: CLARIFY_EVENT_TYPE,
+                request_id: "clar-1",
+                status: "pending",
+                questions: [{ id: "q1", text: "Which environment?" }],
+              },
+            },
+          ],
+        },
+      },
+      {
+        name: "pending dock-only permission request",
+        between: {
+          id: "b-perm",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-permission",
+              id: "ev-perm",
+              data: { type: "permission_request", request_id: "perm-1", tool_name: "Bash" },
+            },
+          ],
+        },
+      },
+      {
+        name: "report",
+        between: {
+          id: "b-report",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-report",
+              id: "ev-report",
+              data: {
+                report_id: "rep-1",
+                instance_id: "inst-1",
+                kind: "digest",
+                created_at: isoAt(500),
+              },
+            },
+          ],
+        },
+      },
+      {
+        name: "compaction",
+        between: {
+          id: "b-compact",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-compaction",
+              id: "ev-compact",
+              data: {
+                kind: "compaction",
+                compaction_id: "cmp-1",
+                status: "completed",
+                started_at: isoAt(500),
+              },
+            },
+          ],
+        },
+      },
+      {
+        name: "error event",
+        between: {
+          id: "b-err",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-event",
+              id: "ev-err",
+              data: { type: "error", error: "Provider disconnected" },
+            },
+          ],
+        },
+      },
+      {
+        name: "message-level error status",
+        between: {
+          id: "b-status-err",
+          role: "assistant",
+          status: { type: "incomplete", reason: "error" },
+          content: [],
+        },
+      },
+      {
+        name: "MCP reload",
+        between: {
+          id: "b-mcp",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-event",
+              id: "ev-mcp",
+              data: { type: "session.mcp_reloaded", raw: { outcome: "applied", added: ["fs"] } },
+            },
+          ],
+        },
+      },
+      {
+        name: "unverified file mutation",
+        between: {
+          id: "b-file",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-event",
+              id: "ev-file",
+              data: {
+                type: "transcript_marker.created",
+                marker: {
+                  kind: "transcript_marker.file_mutation_unverified",
+                  summary: "File mutation could not be verified.",
+                  occurred_at: isoAt(500),
+                },
+              },
+            },
+          ],
+        },
+      },
+      {
+        name: "monitor wake",
+        between: {
+          id: "b-monitor",
+          role: "system",
+          metadata: {
+            custom: {
+              synthetic: {
+                kind: "monitor",
+                wake_event_id: "mon-1",
+                reason: "monitor_exit",
+                summary: "Build finished",
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "child wake",
+        between: {
+          id: "b-child",
+          role: "system",
+          metadata: {
+            custom: {
+              synthetic: {
+                kind: "session_child",
+                child_session_id: "sess-child-1",
+                child_workspace_id: WS,
+                reason: "completed",
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "subagent wake",
+        between: {
+          id: "b-subagent-wake",
+          role: "system",
+          metadata: {
+            custom: {
+              synthetic: { kind: "subagent_wake", reason: "subagent_settled" },
+            },
+          },
+        },
+      },
+      {
+        name: "extension message",
+        between: {
+          id: "b-ext",
+          role: "user",
+          content: [{ type: "text", text: "Swarm update" }],
+          metadata: { custom: { origin: { kind: "extension", provenance: "extension:swarm" } } },
+        },
+      },
+      {
+        name: "component card",
+        between: {
+          id: "b-component",
+          role: "assistant",
+          content: [
+            {
+              type: "data-compozy-component",
+              id: "ev-comp",
+              data: {
+                block_id: "blk-1",
+                origin: "tool",
+                status: "ok",
+                component_id: "ext.demo.card",
+                title: "Demo card",
+                extension: "demo",
+              },
+            },
+          ],
+        },
+      },
+    ];
+
+    for (const { name, between } of boundaryCases) {
+      const index = buildIndex([
+        operatorMsg("lead-op", "Go", 0),
+        receivedMsg("m-before", { offsetMs: 100 }),
+        between,
+        receivedMsg("m-after", { offsetMs: 1000 }),
+      ]);
+      expect(index.marks, `expected ${name} to split marks`).toHaveLength(2);
+      expect(index.marks[0]!.anchor).toBe(transcriptRowKey("m-before", null));
+      expect(index.marks[1]!.anchor).toBe(transcriptRowKey("m-after", null));
+      expect(index.hidden.has(transcriptRowKey(between.id, null))).toBe(false);
+    }
+
+    // Neutral rows (live and settled) + a send nested inside a provider subagent never split a mark.
+    for (const settled of [false, true]) {
+      const toolState = settled ? "output-available" : "input-available";
+      const reasoningState = settled ? "done" : "streaming";
+      const index = buildIndex([
+        operatorMsg("op-n", "Work", 0),
+        receivedMsg("m-1", { offsetMs: 100 }),
+        {
+          id: "asst-work",
+          role: "assistant",
+          content: [
+            { type: "reasoning", id: "r-1", text: "Thinking...", state: reasoningState },
+            {
+              type: "tool-call",
+              id: "t-read",
+              toolCallId: "t-read",
+              toolName: "Read",
+              args: { path: "README.md" },
+              state: toolState,
+              ...(settled ? { result: { ok: true } } : {}),
+            },
+            {
+              type: "tool-call",
+              id: "sub-call",
+              toolCallId: "sub-call",
+              toolName: "Agent",
+              args: { prompt: "Inspect" },
+              state: toolState,
+              ...(settled ? { result: { ok: true } } : {}),
+            },
+            {
+              type: "data-compozy-subagent",
+              id: "sub-card",
+              data: { subagent_id: "sub-1", tool_call_id: "sub-call", turn_id: "asst-work" },
+            },
+            {
+              type: "tool-call",
+              id: "nested-send",
+              toolCallId: "nested-send",
+              toolName: "compozy__session_prompt",
+              parentToolCallId: "sub-call",
+              args: { session_id: target.sessionId, message: "From subagent" },
+              state: "output-available",
+              result: { ok: true },
+            },
+            sentPart({
+              toolCallId: "nested-send",
+              messageId: "m-sub-send",
+              offsetMs: 400,
+              turnId: "asst-work",
+            }),
+          ],
+        },
+        receivedMsg("m-2", { offsetMs: 900 }),
+      ]);
+
+      expect(index.marks, `settled=${settled}`).toHaveLength(1);
+      expect(index.marks[0]!.itemKeys).toHaveLength(2);
+      expect(index.itemByKey.size).toBe(2);
+    }
+  });
+
+  it("UT-015 keeps anchors and order stable as a run grows, separates marks within one assistant message and reused toolCallIds, and shares keys between steer receipt and user message", () => {
+    const base: AgentMessageSourceMessage[] = [
+      operatorMsg("op-1", "Go", 0),
+      receivedMsg("in-1", { offsetMs: 100 }),
+      receivedMsg("in-2", { offsetMs: 200 }),
+    ];
+    const before = buildIndex(base);
+    const after = buildIndex([...base, receivedMsg("in-3", { offsetMs: 300 })]);
+
+    expect(after.marks).toHaveLength(1);
+    expect(after.marks[0]!.anchor).toBe(before.marks[0]!.anchor);
+    expect(after.marks[0]!.itemKeys.slice(0, 2)).toEqual(before.marks[0]!.itemKeys);
+    expect(after.marks[0]!.itemKeys).toHaveLength(3);
+
+    // Two marks in one assistant message separated by prose, plus a reused toolCallId in a later turn.
+    const multi = buildIndex([
+      operatorMsg("op-a", "Check two peers", 0, "turn-a"),
+      {
+        id: "asst-multi",
+        role: "assistant",
+        content: [
+          sentPart({ toolCallId: "call-dup", messageId: "m1", offsetMs: 100, turnId: "turn-1" }),
+          {
+            type: "text",
+            id: "mid-prose",
+            text: "First check done.",
+            timestamp: isoAt(200),
+            turnId: "turn-1",
+          },
+          sentPart({ toolCallId: "call-dup", messageId: "m2", offsetMs: 300, turnId: "turn-2" }),
+        ],
+      },
+    ]);
+    expect(multi.marks).toHaveLength(2);
+    expect(multi.marks[0]!.anchor).not.toBe(multi.marks[1]!.anchor);
+    expect(multi.marks[0]!.itemKeys[0]).not.toBe(multi.marks[1]!.itemKeys[0]);
+    expect(multi.sections).toHaveLength(2);
+    expect(multi.sections[1]!.moment).toEqual({
+      row: transcriptRowKey("asst-multi", "text:mid-prose"),
+      writer: "agent",
+    });
+
+    // A steer receipt and its real user message have the exact same item key.
+    const receiptOnly = buildIndex([
+      operatorMsg("op-s", "Work", 0),
+      {
+        id: "asst-s",
+        role: "assistant",
+        content: [
+          steerReceiptPart({
+            id: "st-1",
+            authoredId: "authored-steer-9",
+            offsetMs: 500,
+            turnId: "turn-s",
+          }),
+        ],
+      },
+    ]);
+    const withRealUser = buildIndex([
+      operatorMsg("op-s", "Work", 0),
+      {
+        id: "asst-s",
+        role: "assistant",
+        content: [
+          steerReceiptPart({
+            id: "st-1",
+            authoredId: "authored-steer-9",
+            offsetMs: 500,
+            turnId: "turn-s",
+          }),
+        ],
+      },
+      receivedMsg("rendered-steer-9", { authoredId: "authored-steer-9", offsetMs: 500 }),
+    ]);
+
+    const receiptItem = receiptOnly.sections[0]!.items[0]!;
+    const realItem = withRealUser.sections[0]!.items[0]!;
+    expect(receiptItem.source).toBe("steer");
+    expect(realItem.source).toBe("received");
+    expect(receiptItem.key).toBe(realItem.key);
+    expect(withRealUser.itemByKey.size).toBe(1);
+  });
+
+  it("UT-016 preserves record order even when timestamps go backward", () => {
+    const index = buildIndex([
+      operatorMsg("op-1", "Go", 0),
+      receivedMsg("first-later-time", { offsetMs: 60_000 }),
+      receivedMsg("second-earlier-time", { offsetMs: 10_000 }),
+      receivedMsg("third-oldest-time", { offsetMs: 1_000 }),
+    ]);
+
+    expect(index.sections[0]!.items.map(item => item.row)).toEqual([
+      transcriptRowKey("first-later-time", null),
+      transcriptRowKey("second-earlier-time", null),
+      transcriptRowKey("third-oldest-time", null),
+    ]);
+    expect(index.marks[0]!.itemKeys).toEqual(index.sections[0]!.items.map(item => item.key));
+  });
+
+  it("UT-017 resolves recorded answers, bounds contextOf to 10 minutes, and returns null when the recorded question is unloaded", () => {
+    const recorded = buildIndex([
+      operatorMsg("op-1", "Ask peer", 0),
+      {
+        id: "asst-ask",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "ask-1",
+            targetSessionId: SENDER_ID,
+            messageId: "q-1",
+            replyWatchId: "rw-1",
+            offsetMs: 0,
+            turnId: "turn-ask",
+          }),
+        ],
+      },
+      receivedMsg("ans-explicit", {
+        sessionId: SENDER_ID,
+        inReplyTo: "q-1",
+        offsetMs: 30_000,
+      }),
+      replyWakeMsg("wake-explicit", {
+        watchId: "rw-1",
+        sessionId: SENDER_ID,
+        offsetMs: 60_000,
+      }),
+      receivedMsg("unloaded-answer", {
+        sessionId: SENDER_ID,
+        inReplyTo: "q-not-loaded",
+        offsetMs: 90_000,
+      }),
+    ]);
+
+    const [sentItem, explicitIn, wakeIn, unloadedAns] = recorded.sections[0]!.items;
+    expect(explicitIn!.answers).toEqual([sentItem!.key]);
+    expect(wakeIn!.answers).toEqual([sentItem!.key]);
+    expect(contextOf(recorded, explicitIn!.key)).toBeNull();
+    expect(unloadedAns!.verb).toBe("answers");
+    expect(unloadedAns!.answers).toEqual([]);
+    expect(contextOf(recorded, unloadedAns!.key)).toBeNull();
+
+    // Unlinked messages: exact 10-minute boundary (600_000 ms) vs 10m + 1s (601_000 ms).
+    const boundary = buildIndex([
+      operatorMsg("op-ctx", "Ping", 0),
+      {
+        id: "asst-ctx",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "ctx-send",
+            targetSessionId: SENDER_ID,
+            messageId: "ctx-1",
+            offsetMs: 0,
+            turnId: "turn-ctx",
+          }),
+        ],
+      },
+      receivedMsg("at-10m", { sessionId: SENDER_ID, offsetMs: 10 * 60 * 1000 }),
+      receivedMsg("at-10m-1s", { sessionId: SENDER_ID, offsetMs: 10 * 60 * 1000 + 1000 }),
+    ]);
+
+    const [ctxSent, at10m, at10m1s] = boundary.sections[0]!.items;
+    expect(contextOf(boundary, at10m!.key)).toBe(ctxSent);
+    expect(contextOf(boundary, at10m1s!.key)).toBeNull();
+  });
+
+  it("UT-018 projects open, completed, failed, canceled, dropped, expired and unknown waits, held delivery, and send states", () => {
+    const reasons = ["completed", "failed", "canceled", "dropped", "expired", "brand_new"] as const;
+    const expectedOutcomes = [
+      "completed",
+      "failed",
+      "canceled",
+      "dropped",
+      "expired",
+      "unknown",
+    ] as const;
+
+    const messages: AgentMessageSourceMessage[] = [
+      operatorMsg("op-w", "Dispatch", 0),
+      {
+        id: "asst-waits",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "c-open",
+            replyWatchId: "w-open",
+            state: "done",
+            offsetMs: 100,
+            turnId: "t-w",
+          }),
+          sentPart({
+            toolCallId: "c-held-open",
+            replyWatchId: "w-held-open",
+            delivery: "held",
+            state: "done",
+            offsetMs: 200,
+            turnId: "t-w",
+          }),
+          sentPart({
+            toolCallId: "c-held-done",
+            replyWatchId: "w-held-done",
+            delivery: "held",
+            state: "done",
+            offsetMs: 300,
+            turnId: "t-w",
+          }),
+          sentPart({
+            toolCallId: "c-sending",
+            replyWatchId: "w-sending",
+            state: "running",
+            offsetMs: 400,
+            turnId: "t-w",
+          }),
+          sentPart({
+            toolCallId: "c-failed",
+            replyWatchId: "w-failed",
+            delivery: "held",
+            state: "error",
+            offsetMs: 500,
+            turnId: "t-w",
+          }),
+          ...reasons.map((reason, idx) =>
+            sentPart({
+              toolCallId: `c-${reason}`,
+              replyWatchId: `w-${reason}`,
+              state: "done",
+              offsetMs: 600 + idx * 100,
+              turnId: "t-w",
+            })
+          ),
+        ],
+      },
+      replyWakeMsg("wake-held-done", {
+        watchId: "w-held-done",
+        reason: "completed",
+        offsetMs: 1500,
+      }),
+      ...reasons.map((reason, idx) =>
+        replyWakeMsg(`wake-${reason}`, {
+          watchId: `w-${reason}`,
+          reason,
+          offsetMs: 2000 + idx * 100,
+        })
+      ),
+    ];
+
+    const index = buildIndex(messages);
+    const byCall = (callId: string) =>
+      itemOfRow(index, transcriptRowKey("asst-waits", `session-message:${callId}`))!;
+
+    expect(byCall("c-open")).toMatchObject({ send: "sent", wait: "open", held: false });
+    expect(byCall("c-held-open")).toMatchObject({ send: "sent", wait: "open", held: true });
+    expect(byCall("c-held-done")).toMatchObject({ send: "sent", wait: "completed", held: false });
+    expect(byCall("c-sending")).toMatchObject({ send: "sending", wait: null, held: false });
+    expect(byCall("c-failed")).toMatchObject({ send: "failed", wait: null, held: false });
+
+    for (const [idx, reason] of reasons.entries()) {
+      expect(byCall(`c-${reason}`).wait).toBe(expectedOutcomes[idx]);
+      const wakeItem = itemOfRow(index, transcriptRowKey(`wake-${reason}`, null))!;
+      expect(wakeItem.wait).toBe(expectedOutcomes[idx]);
+    }
+  });
+
+  it("UT-019 returns the exact same AgentMessageIndex object across 100 streaming text deltas and shares identity across useAgentMessageIndex callers", () => {
+    const settledPrefix: AgentMessageSourceMessage[] = [
+      operatorMsg("op-stream", "Check peers", 0),
+      receivedMsg("in-stream", { offsetMs: 100 }),
+    ];
+    const makeLive = (text: string): AgentMessageSourceMessage => ({
+      id: "asst-live",
+      role: "assistant",
+      status: { type: "running" },
+      content: [{ type: "text", id: "live-t", text, state: "streaming" }],
+    });
+
+    const first = buildIndex([...settledPrefix, makeLive("tok-0")]);
+    for (let step = 1; step <= 100; step += 1) {
+      const next = buildIndex([...settledPrefix, makeLive(`tok-${step}`)]);
+      expect(next).toBe(first);
+    }
+
+    // Two callers of useAgentMessageIndex (one inside SteerProvenanceProvider, one outside) get the exact same object.
+    let currentMessages = [
+      ...settledPrefix,
+      makeLive("delta-0"),
+    ] as unknown as readonly ThreadMessage[];
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionTranscriptThreadProvider
+          messages={currentMessages}
+          status="success"
+          error={null}
+          hasOlder={false}
+          retry={() => undefined}
+        >
+          {children}
+        </SessionTranscriptThreadProvider>
+      </QueryClientProvider>
+    );
+
+    const outside = renderHook(() => useAgentMessageIndex(), { wrapper: wrap });
+    const inside = renderHook(() => useAgentMessageIndex(), {
+      wrapper: ({ children }) =>
+        wrap({ children: <SteerProvenanceProvider>{children}</SteerProvenanceProvider> }),
+    });
+    expect(outside.result.current).toBe(inside.result.current);
+
+    const initialRef = outside.result.current;
+    currentMessages = [
+      ...settledPrefix,
+      makeLive("delta-1"),
+    ] as unknown as readonly ThreadMessage[];
+    outside.rerender();
+    expect(outside.result.current).toBe(initialRef);
+  });
+
+  it("UT-032 handles interim and grouped reply wakes, received waiting turns, and legacy replies without the new fields", () => {
+    expect(
+      sessionReplyMeta({
+        custom: {
+          synthetic: {
+            kind: "session_reply",
+            wake_event_id: "rw-1",
+            reply_interim: true,
+            reply_watch_ids: ["rw-1", "rw-2", "rw-1"],
+            child_session_id: target.sessionId,
+            child_workspace_id: WS,
+            reason: "completed",
+            summary: "Still working",
+          },
+        },
+      })
+    ).toMatchObject({ watchId: "rw-1", interim: true, watchIds: ["rw-1", "rw-2"] });
+
+    expect(
+      sentReplies([
+        {
+          sender_session_id: SENDER_ID,
+          sender_workspace_id: WS,
+          sender_title: "Refactor billing",
+          interim: false,
+          watch_id: "rw-in",
+          message_id: "in-q",
+          turn_id: "turn-ans",
+        },
+      ])
+    ).toEqual([
+      {
+        sender_session_id: SENDER_ID,
+        sender_workspace_id: WS,
+        sender_title: "Refactor billing",
+        interim: false,
+        watch_id: "rw-in",
+        message_id: "in-q",
+        turn_id: "turn-ans",
+      },
+    ]);
+
+    // Interim grouped wake closes peer watch rw-2 while keeping primary rw-1 open; legacy wake closes rw-3.
+    const grouped = buildIndex([
+      operatorMsg("op-g", "Ask three", 0),
+      {
+        id: "asst-g",
+        role: "assistant",
+        content: [
+          sentPart({ toolCallId: "g1", replyWatchId: "rw-1", offsetMs: 100, turnId: "t-g" }),
+          sentPart({ toolCallId: "g2", replyWatchId: "rw-2", offsetMs: 200, turnId: "t-g" }),
+          sentPart({ toolCallId: "g3", replyWatchId: "rw-3", offsetMs: 300, turnId: "t-g" }),
+        ],
+      },
+      replyWakeMsg("wake-interim-group", {
+        watchId: "rw-1",
+        interim: true,
+        watchIds: ["rw-1", "rw-2"],
+        reason: "completed",
+        offsetMs: 400,
+      }),
+      replyWakeMsg("wake-legacy", { watchId: "rw-3", reason: "completed", offsetMs: 500 }),
+    ]);
+
+    const g1 = itemOfRow(grouped, transcriptRowKey("asst-g", "session-message:g1"))!;
+    const g2 = itemOfRow(grouped, transcriptRowKey("asst-g", "session-message:g2"))!;
+    const g3 = itemOfRow(grouped, transcriptRowKey("asst-g", "session-message:g3"))!;
+    const interimWake = itemOfRow(grouped, transcriptRowKey("wake-interim-group", null))!;
+    expect(g1.wait).toBe("open");
+    expect(g2.wait).toBe("completed");
+    expect(g3.wait).toBe("completed");
+    expect(interimWake.interim).toBe(true);
+    expect(interimWake.answers).toEqual([g1.key, g2.key]);
+
+    // Final grouped wake closes both rw-a and rw-b.
+    const finalGrouped = buildIndex([
+      operatorMsg("op-fg", "Ask two", 0),
+      {
+        id: "asst-fg",
+        role: "assistant",
+        content: [
+          sentPart({ toolCallId: "fa", replyWatchId: "rw-a", offsetMs: 100, turnId: "t-fg" }),
+          sentPart({ toolCallId: "fb", replyWatchId: "rw-b", offsetMs: 200, turnId: "t-fg" }),
+        ],
+      },
+      replyWakeMsg("wake-final-group", {
+        watchId: "rw-a",
+        watchIds: ["rw-a", "rw-b"],
+        reason: "completed",
+        offsetMs: 300,
+      }),
+    ]);
+    expect(itemOfRow(finalGrouped, transcriptRowKey("asst-fg", "session-message:fa"))!.wait).toBe(
+      "completed"
+    );
+    expect(itemOfRow(finalGrouped, transcriptRowKey("asst-fg", "session-message:fb"))!.wait).toBe(
+      "completed"
+    );
+
+    // Received question: wait is "open" while its turn runs and null once the turn ends without an answer.
+    const runningReceived = buildIndex([
+      receivedMsg("q-run", { notifyOnComplete: true, replyWatchId: "rw-run", turnId: "turn-run" }),
+      {
+        id: "asst-run",
+        role: "assistant",
+        status: { type: "running" },
+        content: [
+          { type: "text", id: "rt", text: "Working...", state: "streaming", turnId: "turn-run" },
+        ],
+      },
+    ]);
+    expect(itemOfRow(runningReceived, transcriptRowKey("q-run", null))!.wait).toBe("open");
+
+    const settledWithoutAnswer = buildIndex([
+      receivedMsg("q-done", {
+        notifyOnComplete: true,
+        replyWatchId: "rw-done",
+        turnId: "turn-done",
+      }),
+      {
+        id: "asst-done",
+        role: "assistant",
+        content: [
+          { type: "text", id: "dt", text: "Done locally.", state: "done", turnId: "turn-done" },
+        ],
+      },
+    ]);
+    expect(itemOfRow(settledWithoutAnswer, transcriptRowKey("q-done", null))!.wait).toBeNull();
+  });
+
+  it("UT-033 keeps an opening agent message and its sent_replies answer visible in one section with no marks and no repeated moment", () => {
+    const messages: AgentMessageSourceMessage[] = [
+      receivedMsg("open-q", {
+        offsetMs: 0,
+        turnId: "turn-open",
+        notifyOnComplete: true,
+        replyWatchId: "rw-open",
+      }),
+      {
+        id: "asst-ans",
+        role: "assistant",
+        metadata: {
+          custom: {
+            turn_id: "turn-open",
+            timestamp: isoAt(2000),
+            sent_replies: [
+              {
+                watch_id: "rw-open",
+                message_id: "open-q",
+                turn_id: "turn-open",
+                sender_session_id: SENDER_ID,
+                sender_workspace_id: WS,
+                sender_title: "Refactor billing",
+                sender_agent_name: "claude",
+                interim: false,
+              },
+            ],
+          },
+        },
+        content: [
+          {
+            type: "tool-call",
+            id: "read-1",
+            toolCallId: "read-1",
+            toolName: "Read",
+            args: { path: "budget.go" },
+            state: "output-available",
+            result: { ok: true },
+          },
+          { type: "text", id: "ans-text", text: "The limit is per job.", timestamp: isoAt(2000) },
+        ],
+      },
+    ];
+
+    const index = buildIndex(messages, { startLoaded: true });
+    expect(index.marks).toEqual([]);
+    expect(index.hidden.size).toBe(0);
+    expect(index.markOfItem.size).toBe(0);
+    expect(index.sections).toHaveLength(1);
+    expect(index.sections[0]!.moment).toBeNull();
+
+    const [opening, answer] = index.sections[0]!.items;
+    expect(opening!.source).toBe("received");
+    expect(answer).toMatchObject({
+      source: "answer",
+      direction: "out",
+      verb: "answers",
+      answers: [opening!.key],
+      wait: null,
+      interim: false,
+      row: transcriptRowKey("asst-ans", "text:ans-text"),
+    });
+    expect(itemOfRow(index, transcriptRowKey("asst-ans", "text:ans-text"))).toBe(answer);
+    expect(itemOfRow(index, transcriptRowKey("asst-ans", "non-existent"))).toBeNull();
+
+    // A follow-up agent message directly after the answer stays in the same section (no repeated moment).
+    const withFollowUp = buildIndex([...messages, receivedMsg("follow-up", { offsetMs: 3000 })], {
+      startLoaded: true,
+    });
+    expect(withFollowUp.sections).toHaveLength(1);
+    expect(withFollowUp.sections[0]!.items).toHaveLength(3);
+  });
+
+  it("Should resolve talkOfTurn for agent turns, batched turns and clarify turns, and return null for operator or unloaded turns", () => {
+    const messages: AgentMessageSourceMessage[] = [
+      receivedMsg("batch-1", { offsetMs: 0, turnId: "turn-agent" }),
+      receivedMsg("batch-2", { offsetMs: 100, turnId: "turn-agent" }),
+      {
+        id: "asst-agent",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-agent" } },
+        content: [{ type: "text", id: "t-a", text: "Checking...", turnId: "turn-agent" }],
+      },
+      {
+        id: "asst-clarify-agent",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-agent" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-1",
+            turnId: "clarify:req-agent",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-agent", status: "pending" },
+          },
+        ],
+      },
+      operatorMsg("op-turn", "Do this instead", 500, "turn-op"),
+      {
+        id: "asst-op",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-op" } },
+        content: [{ type: "text", id: "t-o", text: "On it", turnId: "turn-op" }],
+      },
+      {
+        id: "asst-clarify-op",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-op" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-2",
+            turnId: "clarify:req-op",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-op", status: "pending" },
+          },
+        ],
+      },
+    ];
+
+    const index = buildIndex(messages);
+    const firstBatch = itemOfRow(index, transcriptRowKey("batch-1", null))!;
+    expect(talkOfTurn(index, messages, "turn-agent")).toBe(firstBatch);
+    expect(talkOfTurn(index, messages, "clarify:req-agent")).toBe(firstBatch);
+    expect(talkOfTurn(index, messages, "turn-op")).toBeNull();
+    expect(talkOfTurn(index, messages, "clarify:req-op")).toBeNull();
+    expect(talkOfTurn(index, messages, "turn-unloaded")).toBeNull();
   });
 });
 

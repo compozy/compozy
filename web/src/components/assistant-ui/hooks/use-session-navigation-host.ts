@@ -7,6 +7,7 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type RefObject,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -14,6 +15,11 @@ import {
   useRef,
   useState,
 } from "react";
+
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
 
 import {
   type SessionFindModel,
@@ -201,6 +207,8 @@ export function useSessionNavigationHost({
   scrollToMessage,
 }: SessionNavigationHostOptions): SessionNavigationHost {
   const locale = useLocale();
+  const drawerStore = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
 
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
@@ -239,6 +247,8 @@ export function useSessionNavigationHost({
   // Jumps outlive the render that started them (pages land in between), so the
   // async handlers read the current scroll owner and matches through one ref.
   const latest = useRef<NavigationLiveState>({
+    agentMessages,
+    drawerStore,
     matches: [],
     needles: [],
     readVisibleMessageIds,
@@ -310,8 +320,10 @@ export function useSessionNavigationHost({
 
   const needles = findState ? findNeedles(find.matches, find.committedQuery, find.mode) : [];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = {
+      agentMessages,
+      drawerStore,
       matches: find.matches,
       needles,
       readVisibleMessageIds,

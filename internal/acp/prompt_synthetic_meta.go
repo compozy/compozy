@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -14,8 +15,16 @@ const PromptSyntheticKindMonitor = "monitor"
 // PromptSyntheticKindSessionChild attributes the result notifications of child sessions to their creator.
 const PromptSyntheticKindSessionChild = "session_child"
 
+// PromptReplyMeta records which watches a reply answers and whether WakeEventID still waits.
+type PromptReplyMeta struct {
+	ReplyInterim  bool     `json:"reply_interim,omitzero"`
+	ReplyWatchIDs []string `json:"reply_watch_ids,omitempty"`
+}
+
 // PromptSyntheticMeta captures stable daemon-owned metadata for one synthetic prompt turn.
 type PromptSyntheticMeta struct {
+	*PromptReplyMeta `json:",inline"`
+
 	Hop                  int             `json:"hop,omitzero"`
 	ChildWorkspaceID     string          `json:"child_workspace_id,omitempty"`
 	ReplyTruncated       bool            `json:"reply_truncated,omitzero"`
@@ -57,7 +66,7 @@ func (m *PromptSyntheticMeta) InputKind() string {
 
 // Normalize returns a trimmed copy of the synthetic metadata.
 func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
-	return PromptSyntheticMeta{
+	normalized := PromptSyntheticMeta{
 		Hop:                  m.Hop,
 		ChildWorkspaceID:     strings.TrimSpace(m.ChildWorkspaceID),
 		ReplyTruncated:       m.ReplyTruncated,
@@ -84,6 +93,14 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 		ConfigDigest:         strings.TrimSpace(m.ConfigDigest),
 		Goal:                 CloneGoalPromptMeta(m.Goal),
 	}
+	if normalized.Kind == PromptSyntheticKindSessionReply && m.PromptReplyMeta != nil &&
+		(m.ReplyInterim || len(m.ReplyWatchIDs) > 1) {
+		normalized.PromptReplyMeta = &PromptReplyMeta{ReplyInterim: m.ReplyInterim}
+		if len(m.ReplyWatchIDs) > 1 {
+			normalized.ReplyWatchIDs = slices.Clone(m.ReplyWatchIDs)
+		}
+	}
+	return normalized
 }
 
 // IsZero reports whether the synthetic metadata carries any fields.

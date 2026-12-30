@@ -4,6 +4,7 @@
 // a single question), cancel sends nothing but the cancel, and the dock and the Questions panel edit
 // the same drafts.
 // Owning layer: component (systems/session/components) over the real query, store and right region.
+import type { ThreadMessage } from "@assistant-ui/react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,6 +32,22 @@ import {
   ClarificationNotAnswerableError,
   fetchSessionClarifications,
 } from "@/systems/session/adapters/session-clarification-api";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
+import {
+  sessionWindowDrawerLogic,
+  type SessionWindowDrawerStore,
+} from "@/systems/session/contexts/session-window-drawer-store";
+import { agentMessageIndex, itemOfRow } from "@/systems/session/lib/agent-message-index";
+import {
+  type AgentMessageIndex,
+  type AgentMessageRow,
+  type AgentMessageSourceMessage,
+  transcriptRowKey,
+} from "@/systems/session/lib/agent-message-types";
+import { sessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
 import { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import {
@@ -80,26 +97,121 @@ function QuestionsRegion() {
 
 function renderQuestionnaire(
   clarifications: ClarificationPending[],
-  { questionsPanel = true }: { questionsPanel?: boolean } = {}
+  {
+    questionsPanel = true,
+    messages = [],
+    drawerStore = null,
+    agentIndex = null,
+  }: {
+    questionsPanel?: boolean;
+    messages?: readonly ThreadMessage[];
+    drawerStore?: SessionWindowDrawerStore | null;
+    agentIndex?: AgentMessageIndex | null;
+  } = {}
 ) {
   vi.mocked(fetchSessionClarifications).mockResolvedValue(clarifications);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const rendered = render(
     <QueryClientProvider client={queryClient}>
-      <SessionQuestionsPanelContext value={questionsPanel}>
-        <SessionTranscriptThreadProvider
-          error={null}
-          messages={[]}
-          retry={vi.fn()}
-          status="success"
-        >
-          <SessionDecisionDock sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
-          {questionsPanel ? <QuestionsRegion /> : null}
-        </SessionTranscriptThreadProvider>
-      </SessionQuestionsPanelContext>
+      <AgentMessagesDrawerContext value={drawerStore}>
+        <AgentMessageIndexContext value={agentIndex}>
+          <SessionQuestionsPanelContext value={questionsPanel}>
+            <SessionTranscriptThreadProvider
+              error={null}
+              messages={messages}
+              retry={vi.fn()}
+              status="success"
+            >
+              <SessionDecisionDock sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+              {questionsPanel ? <QuestionsRegion /> : null}
+            </SessionTranscriptThreadProvider>
+          </SessionQuestionsPanelContext>
+        </AgentMessageIndexContext>
+      </AgentMessagesDrawerContext>
     </QueryClientProvider>
   );
   return { ...rendered, queryClient };
+}
+
+function rowsOfForTalk(message: AgentMessageSourceMessage): readonly AgentMessageRow[] {
+  if (message.role === "user") {
+    return [
+      { rowId: null, class: sessionMessageOrigin(message.metadata) ? "message" : "ends-mark" },
+    ];
+  }
+  if (message.role === "assistant") {
+    return [{ rowId: `data:${message.id}`, class: "ends-mark" }];
+  }
+  return [{ rowId: null, class: "ends-mark" }];
+}
+
+function agentPromptMessage(id: string, peerId: string, text: string): ThreadMessage {
+  return {
+    id,
+    role: "user",
+    content: [{ type: "text", text }],
+    metadata: {
+      custom: {
+        message_id: id,
+        origin: {
+          kind: "session",
+          session_id: peerId,
+          workspace_id: WORKSPACE_ID,
+          agent_name: "claude",
+          title_at_send: "Lead",
+          hop: 1,
+        },
+      },
+    },
+  } as unknown as ThreadMessage;
+}
+
+function operatorPromptMessage(id: string, text: string): ThreadMessage {
+  return {
+    id,
+    role: "user",
+    content: [{ type: "text", text }],
+    metadata: { custom: { origin: { kind: "operator" } } },
+  } as unknown as ThreadMessage;
+}
+
+function clarifyTurnMessages(turnId: string, requestId: string, question: string): ThreadMessage[] {
+  return [
+    {
+      id: turnId,
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: `${turnId}-clarify`,
+          toolName: "compozy__clarify",
+          args: { question },
+          turnId,
+        },
+      ],
+      metadata: { custom: { turn_id: turnId } },
+    } as unknown as ThreadMessage,
+    {
+      id: `clarify:${requestId}`,
+      role: "assistant",
+      content: [
+        {
+          type: "data",
+          name: "compozy-event",
+          data: {
+            type: "clarify",
+            turn_id: `clarify:${requestId}`,
+            request_id: requestId,
+            raw: {
+              status: "pending",
+              request: { request_id: requestId, question },
+            },
+          },
+        },
+      ],
+      metadata: { custom: { turn_id: `clarify:${requestId}` } },
+    } as unknown as ThreadMessage,
+  ];
 }
 
 function choice(index: number) {
@@ -707,5 +819,112 @@ describe("SessionQuestionnaire", () => {
 
     await screen.findByTestId("clarification-dock");
     expect(screen.queryByTestId("clarification-dock-open-panel")).not.toBeInTheDocument();
+  });
+
+  // Invariant (US-012): "See the talk" shows in the dock and panel only when an agent message
+  // started the turn of the question, opens the first such message with ring, and stays absent
+  // for operator turns, unloaded history, and surfaces without a messages drawer.
+  it("UT-031: Should show See the talk in dock and panel for an agent-started turn and open the first message, and hide it for operator or unloaded turns", async () => {
+    const user = userEvent.setup();
+
+    // Several agent messages started the turn (including the opening message): opens the first one.
+    const agentMessages = [
+      agentPromptMessage("msg-agent-1", "sess-lead", "Check the rollout path."),
+      agentPromptMessage("msg-agent-2", "sess-helper", "Also confirm the canary step."),
+      ...clarifyTurnMessages(
+        "turn-agent",
+        releasePathPending.request_id,
+        releasePathPending.question
+      ),
+    ];
+    const agentIndex = agentMessageIndex(agentMessages, {
+      startLoaded: true,
+      rowsOf: rowsOfForTalk,
+    });
+    const firstItem = itemOfRow(agentIndex, transcriptRowKey("msg-agent-1", null));
+    expect(firstItem).not.toBeNull();
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+
+    const first = renderQuestionnaire([releasePathPending], {
+      agentIndex,
+      drawerStore,
+      messages: agentMessages,
+    });
+    const dockTalk = await screen.findByTestId("clarification-see-the-talk");
+    expect(dockTalk).toHaveTextContent("See the talk");
+    await user.click(dockTalk);
+    expect(drawerStore.getSnapshot().context.messages.target).toMatchObject({
+      itemKey: firstItem!.key,
+      ring: true,
+    });
+    expect(drawerStore.getSnapshot().context.messages.target?.needles).toBeUndefined();
+
+    drawerStore.trigger.messagesHidden();
+    await user.click(screen.getByTestId("clarification-dock-open-panel"));
+    await screen.findByTestId("session-questions-panel");
+    const panelTalk = screen.getByTestId("clarification-see-the-talk");
+    expect(panelTalk).toHaveTextContent("See the talk");
+    await user.click(panelTalk);
+    expect(drawerStore.getSnapshot().context.messages.target).toMatchObject({
+      itemKey: firstItem!.key,
+      ring: true,
+    });
+    expect(drawerStore.getSnapshot().context.messages.target?.needles).toBeUndefined();
+    first.unmount();
+    sessionRightRegionStore.trigger.closed({ sessionId: SESSION_ID });
+
+    // Operator-started turn: button is absent in both dock and panel.
+    const operatorMessages = [
+      operatorPromptMessage("msg-operator", "Please check the rollout path."),
+      ...clarifyTurnMessages(
+        "turn-operator",
+        releasePathPending.request_id,
+        releasePathPending.question
+      ),
+    ];
+    const operatorIndex = agentMessageIndex(operatorMessages, {
+      startLoaded: true,
+      rowsOf: rowsOfForTalk,
+    });
+    const second = renderQuestionnaire([releasePathPending], {
+      agentIndex: operatorIndex,
+      drawerStore,
+      messages: operatorMessages,
+    });
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("clarification-dock-open-panel"));
+    await screen.findByTestId("session-questions-panel");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+    second.unmount();
+    sessionRightRegionStore.trigger.closed({ sessionId: SESSION_ID });
+
+    // Starting agent message not loaded: button is absent.
+    const unloadedMessages = clarifyTurnMessages(
+      "turn-unloaded",
+      releasePathPending.request_id,
+      releasePathPending.question
+    );
+    const unloadedIndex = agentMessageIndex(unloadedMessages, {
+      startLoaded: false,
+      rowsOf: rowsOfForTalk,
+    });
+    const third = renderQuestionnaire([releasePathPending], {
+      agentIndex: unloadedIndex,
+      drawerStore,
+      messages: unloadedMessages,
+    });
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+    third.unmount();
+
+    // No drawer/index context: button is absent even with agent-started messages.
+    renderQuestionnaire([releasePathPending], {
+      agentIndex: null,
+      drawerStore: null,
+      messages: agentMessages,
+    });
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
   });
 });
