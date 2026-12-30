@@ -369,6 +369,7 @@ const sessionPromptInputSchema = `{
 	`Use compozy__monitor_create with kind=session for an independent lifecycle or timeout wake."},
 		"in_reply_to":{"type":"string","minLength":1,"maxLength":200,"pattern":"^\\S+$",
  "description":"Message id this message answers (shown on the received message). ` +
+	`The header of each received message gives this id. ` +
 	`A reply keeps the hop instead of adding one. It never releases the sender's reply watch: ` +
 	`any automatic reply and follow-up still use the reply watch. Requires an agent session."},
 		"supersede":{"type":"boolean","default":false,

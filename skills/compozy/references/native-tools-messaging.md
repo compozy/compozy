@@ -23,9 +23,10 @@ Use the native `compozy__session_prompt` tool when one agent messages another se
 stamps `origin` from the calling session, including its session/workspace IDs, agent, title at send,
 and hop. Only the daemon sets this identity. Across computers, the origin also identifies the sender computer.
 Read `references/agent-reach.md` for remote replies, managed CLI identity and `compozy__session_messages`.
-Use `in_reply_to` with the received message ID for a text reply to the original sender. This
-exception does not authorize attachments, runtime changes, status/history reads, or other workspace
-operations. Include the received message ID; knowing a session ID alone grants no reply authority.
+For a text reply, set `in_reply_to` to the message ID in the sender header.
+Use the header of the message you answer, even when several messages share a turn.
+If that header has no message ID, omit `in_reply_to`. A session ID alone grants no reply authority.
+This exception does not authorize attachments, runtime changes, status or history reads, or other workspace operations.
 
 Agent interrupts become steer. Origin survives queue, steer and daemon restart. The receiving provider sees a sender
 header before the message. Stored text remains the authored message; queue and event JSON expose
