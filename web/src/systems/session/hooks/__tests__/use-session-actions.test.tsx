@@ -2636,7 +2636,11 @@ describe("session actions", () => {
     const child = { ...existingSession, tree_parent_session_id: createdSession.id };
     vi.mocked(archiveSession).mockResolvedValue({ ...createdSession, archived_at: archivedAt });
     const queryClient = actionClient();
-    const threadKey = sessionKeys.list({ workspace_id: WORKSPACE_ID, ancestor_scope: "thread" });
+    const threadKey = sessionKeys.list({
+      workspace_id: WORKSPACE_ID,
+      include_ancestors: true,
+      ancestor_scope: "thread",
+    });
     queryClient.setQueryData(threadKey, sessionListCache([createdSession, child]));
     const { result } = renderHook(() => useArchiveSession(), {
       wrapper: createWrapper(queryClient),
