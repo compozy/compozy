@@ -36,6 +36,7 @@ func (g *SessionRepo) ReminderCandidates(
 		}
 		result = append(result, store.RequestReminder{
 			ReminderMember: member,
+			Silent:         r.Silent != 0,
 			Step:           int(r.Step),
 			DueAt:          time.Unix(r.DueAt, 0),
 			EventID:        r.EventID,
@@ -85,7 +86,7 @@ func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows [
 				RequestID:   r.RequestID,
 				Step:        int64(r.Step),
 				ProfileID:   r.ProfileID,
-				EventID:     eventID, DeliveryRequestID: deliveryID,
+				EventID:     eventID, DeliveryRequestID: deliveryID, Silent: boolInt64(r.Silent),
 			})
 			if err != nil {
 				return err

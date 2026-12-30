@@ -95,12 +95,12 @@ BEGIN
 END;
 
 -- A phone dismisses a shared notice by its first request ID. When that
--- request closes, transfer the link to the remaining requests on the next sweep.
+-- request closes, transfer the link without another sound on the next sweep.
 CREATE TRIGGER reminder_transfer_group AFTER UPDATE OF state ON request_reminders
 WHEN OLD.state IN ('sending','sent') AND NEW.state='canceled' AND NEW.event_id<>''
  AND OLD.delivery_request_id=OLD.request_id AND OLD.step>0
 BEGIN
-  UPDATE request_reminders SET state='waiting',event_id='',delivery_request_id=''
+  UPDATE request_reminders SET state='waiting',event_id='',delivery_request_id='',silent=1
   WHERE event_id=OLD.event_id AND delivery_request_id<>'' AND profile_id=OLD.profile_id
     AND state IN ('sending','sent');
 END;

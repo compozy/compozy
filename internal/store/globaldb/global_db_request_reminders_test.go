@@ -187,7 +187,7 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 	for i := range rows {
 		row := &rows[i]
 		if row.RequestID == "second" && row.Kind == "question" && row.Step == 1 && row.EventID == "" &&
-			row.DeliveryRequestID == "" {
+			row.DeliveryRequestID == "" && row.Silent {
 			continue
 		}
 		if row.RequestID != "first" || row.Kind != "question_resolved" {
@@ -201,8 +201,15 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 			t.Fatal(err)
 		}
 	}
-	if open := read(due, 1); open[0].RequestID != "second" {
+	open := read(due, 1)
+	if open[0].RequestID != "second" {
 		t.Fatal("lost the open request")
+	}
+	if ok, err := db.ClaimReminders(ctx, "transfer", open); err != nil || !ok {
+		t.Fatalf("transfer claim = %v, err = %v", ok, err)
+	}
+	if retry := read(due, 1)[0]; retry.EventID != "transfer" || !retry.Silent {
+		t.Fatalf("transfer retry = %+v", retry)
 	}
 }
 

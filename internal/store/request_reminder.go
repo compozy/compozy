@@ -8,6 +8,7 @@ type ReminderMember struct {
 }
 
 type RequestReminder struct {
+	Silent bool
 	ReminderMember
 	Step                            int
 	DueAt                           time.Time

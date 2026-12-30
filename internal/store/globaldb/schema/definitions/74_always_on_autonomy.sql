@@ -26,6 +26,7 @@ CREATE TABLE request_reminders (
     due_at INTEGER NOT NULL,
     event_id TEXT NOT NULL DEFAULT '',
     delivery_request_id TEXT NOT NULL DEFAULT '',
+    silent INTEGER NOT NULL DEFAULT 0 CHECK (silent IN (0, 1)),
     state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')),
     PRIMARY KEY (request_kind, request_id, step)
 );
