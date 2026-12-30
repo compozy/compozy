@@ -1451,7 +1451,7 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 		}
 		wake := requireReplyWake(t, h, db, sender, first.ID, store.ReplyWatchDelivered)
 		other := requireReplyWatchState(t, db, second.ID, store.ReplyWatchDelivered)
-		meta := requireReplyWakeFacts(t, wake, false, first.ID, second.ID)
+		meta := requireReplyWakeFacts(t, &wake, false, first.ID, second.ID)
 		if !slices.Contains(meta.ReplyWatchIDs, meta.WakeEventID) {
 			t.Fatalf("missing primary watch in %+v", meta)
 		}
@@ -1480,7 +1480,7 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 		service.OnTurnSettled(t.Context(), target.ID, "batch")
 		wake := requireReplyWake(t, h, db, sender, second.ID, store.ReplyWatchArmed)
 		done := requireReplyWatchState(t, db, first.ID, store.ReplyWatchDelivered)
-		meta := requireReplyWakeFacts(t, wake, true, first.ID, second.ID)
+		meta := requireReplyWakeFacts(t, &wake, true, first.ID, second.ID)
 		if meta.WakeEventID != second.ID {
 			t.Fatalf("follow-up watch = %q, want %q", meta.WakeEventID, second.ID)
 		}
@@ -2999,7 +2999,7 @@ func TestReplyWatchFollowUp(t *testing.T) {
 			t.Parallel()
 			h, db, service, sender, target, w, open := replyFollowUpFixture(t)
 			interim := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchArmed)
-			if meta := requireReplyWakeFacts(t, interim, true); meta.WakeEventID != w.ID {
+			if meta := requireReplyWakeFacts(t, &interim, true); meta.WakeEventID != w.ID {
 				t.Fatalf("interim watch = %q, want %q", meta.WakeEventID, w.ID)
 			}
 			if !strings.Contains(interim.Text, "interim reply") || !strings.Contains(interim.Text, "monitors") ||
@@ -3056,7 +3056,7 @@ func TestReplyWatchFollowUp(t *testing.T) {
 				t.Fatal(err)
 			}
 			final := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
-			if meta := requireReplyWakeFacts(t, final, false); meta.WakeEventID != w.ID {
+			if meta := requireReplyWakeFacts(t, &final, false); meta.WakeEventID != w.ID {
 				t.Fatalf("final watch = %q, want %q", meta.WakeEventID, w.ID)
 			}
 			if final.ID == interim.ID || final.MessageID != interim.MessageID+":follow-up" ||
@@ -3705,7 +3705,7 @@ func requireReplyWake(
 }
 
 func requireReplyWakeFacts(
-	t *testing.T, entry store.SessionInputQueueEntry, interim bool, ids ...string,
+	t *testing.T, entry *store.SessionInputQueueEntry, interim bool, ids ...string,
 ) *acp.PromptSyntheticMeta {
 	t.Helper()
 	meta, err := syntheticPromptMeta(entry.SyntheticPrompt)
@@ -3722,9 +3722,14 @@ func requireReplyWakeFacts(
 	_, hasInterim := fields["reply_interim"]
 	_, hasIDs := fields["reply_watch_ids"]
 	if meta.Kind != acp.PromptSyntheticKindSessionReply || meta.Reason != store.ReplyOutcomeCompleted ||
-		meta.ReplyInterim != interim || hasInterim != interim || hasIDs != (len(ids) > 1) ||
-		len(meta.ReplyWatchIDs) != len(ids) {
+		hasInterim != interim || hasIDs != (len(ids) > 1) || (meta.PromptReplyMeta != nil) != (hasInterim || hasIDs) {
 		t.Fatalf("reply metadata = %s, want interim %t and watches %v", entry.SyntheticPrompt.Metadata, interim, ids)
+	}
+	if meta.PromptReplyMeta == nil {
+		return meta
+	}
+	if meta.ReplyInterim != interim || len(meta.ReplyWatchIDs) != len(ids) {
+		t.Fatalf("reply facts = %+v, want interim %t and watches %v", meta.PromptReplyMeta, interim, ids)
 	}
 	for _, id := range ids {
 		if !slices.Contains(meta.ReplyWatchIDs, id) {
@@ -4464,7 +4469,8 @@ func TestRemoteReplyWatch(t *testing.T) {
 				store.RemoteReplyWakeID("target", w.ID, 1): true,
 				store.RemoteReplyWakeID("target", w.ID, 2): false,
 			}
-			for _, entry := range entries {
+			for i := range entries {
+				entry := &entries[i]
 				var meta acp.PromptSyntheticMeta
 				if entry.SyntheticPrompt == nil || json.Unmarshal(entry.SyntheticPrompt.Metadata, &meta) != nil ||
 					meta.Hop != 2 ||
