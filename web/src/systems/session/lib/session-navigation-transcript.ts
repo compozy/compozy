@@ -20,6 +20,8 @@ export interface SessionSequenceEntry {
   turnId: string;
   /** The canonical projected parts, in the daemon's order (`part_index` indexes into them). */
   parts: readonly unknown[];
+  /** Message metadata as projected by the daemon (origin, synthetic wake, etc.). */
+  metadata?: unknown;
   /** Epoch milliseconds of the earliest timestamped part, when any part carries one. */
   at: number | null;
 }
@@ -107,6 +109,7 @@ export function indexTranscriptSequences(
     const item: SessionSequenceEntry = {
       at: meta.at,
       messageId: entry.message.id,
+      metadata: entry.message.metadata,
       parts,
       role: entry.message.role,
       sequence: entry.start_sequence,

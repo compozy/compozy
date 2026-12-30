@@ -6,14 +6,20 @@ import {
   type MessageIndexFacts,
   type SentPartFact,
 } from "./agent-message-facts";
-import type { AgentMessageItem, AgentMessageSourceMessage } from "./agent-message-types";
+import type {
+  AgentMessageItem,
+  AgentMessagePeer,
+  AgentMessageRow,
+  AgentMessageSourceMessage,
+  AgentMessageVerb,
+} from "./agent-message-types";
 import type {
   SessionMessageOrigin,
   SessionReplyMeta,
   SessionReplyOutcome,
 } from "./session-message-payload";
 import { sessionReplyKey, sessionSentPeer, type SessionReplyPeer } from "./session-message-replies";
-import type { ReplyRecipient } from "./session-sent-replies";
+import { replyRecipientKey, type ReplyRecipient } from "./session-sent-replies";
 import type { SessionTurnOutcomes } from "./session-turn-outcomes";
 import type { SteerProvenance } from "./steer-provenance";
 
@@ -33,6 +39,49 @@ export function isSessionSteerSender(
   sender: SteerProvenance["sender"]
 ): sender is SessionMessageOrigin {
   return sender !== undefined && !("source" in sender);
+}
+
+export function uniqueItemKey(baseKey: string, messageId: string, used: Set<string>): string {
+  if (!used.has(baseKey)) {
+    used.add(baseKey);
+    return baseKey;
+  }
+  let candidate = `${baseKey}:${messageId}`;
+  let suffix = 2;
+  while (used.has(candidate)) {
+    candidate = `${baseKey}:${messageId}:${suffix}`;
+    suffix += 1;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+export function verbForMessage(
+  inReplyTo: string | undefined,
+  requestedReply: boolean
+): AgentMessageVerb {
+  if (inReplyTo) return "answers";
+  if (requestedReply) return "asks";
+  return "tells";
+}
+
+export function answerPeers(records: readonly ReplyRecipient[]): AgentMessagePeer[] {
+  const seen = new Set<string>();
+  const peers: AgentMessagePeer[] = [];
+  for (const record of records) {
+    const key = replyRecipientKey(record);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    peers.push(peerFromRecipient(record));
+  }
+  return peers;
+}
+
+export function lastOwnTextRowIndex(rows: readonly AgentMessageRow[]): number {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    if (rows[index]!.class === "own-text") return index;
+  }
+  return -1;
 }
 
 /** Scopes a reply watch ID by peer computer so identical IDs on two computers never collide. */

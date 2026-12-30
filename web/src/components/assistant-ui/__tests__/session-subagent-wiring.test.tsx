@@ -1387,7 +1387,7 @@ function buildAgentIndex(
       if (item && item.row !== mark.anchor) hidden.add(item.row);
     }
   }
-  return { marks, sections, markByAnchor, hidden, markOfItem, itemByKey };
+  return { marks, sections, markByAnchor, hidden, markOfItem, itemByKey, textByRow: new Map() };
 }
 
 function buildTranscriptPages(pageCount: number, size = 10): SessionTranscriptData {

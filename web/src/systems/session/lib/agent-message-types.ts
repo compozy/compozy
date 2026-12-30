@@ -64,10 +64,16 @@ export interface AgentMessageSteerReceipt {
   provenance: SteerProvenance;
 }
 
+/** Derived text and timestamp of one transcript text row (for answer items and agent moments). */
+export interface AgentMessageDerivedText {
+  text: string;
+  timestampMs: number | null;
+}
+
 /** What the index needs to know about a row. The table in "Row classes" gives the class of each row. */
 export type AgentMessageRow =
   | { rowId: string | null; class: "message"; receipts?: readonly AgentMessageSteerReceipt[] }
-  | { rowId: string | null; class: "own-text" }
+  | { rowId: string | null; class: "own-text"; text?: string; timestampMs?: number | null }
   | { rowId: string | null; class: "ends-mark" }
   | { rowId: string | null; class: "neutral" };
 
@@ -107,6 +113,12 @@ export interface AgentMessageMoment {
   writer: "operator" | "agent";
 }
 
+/** Derived text and timestamp for one assistant text row (answer item or agent moment). */
+export interface AgentMessageDerivedText {
+  text: string;
+  timestampMs: number | null;
+}
+
 /** What the transcript draws. */
 export interface AgentMessageMark {
   anchor: TranscriptRowKey;
@@ -131,6 +143,8 @@ export interface AgentMessageIndex {
   /** Absent for the opening message and for answers, because no mark hides them. */
   markOfItem: ReadonlyMap<string, AgentMessageMark>;
   itemByKey: ReadonlyMap<string, AgentMessageItem>;
+  /** Derived text and timestamp for each answer item and agent moment row. */
+  textByRow: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText>;
 }
 
 export interface AgentMessageIndexOptions {

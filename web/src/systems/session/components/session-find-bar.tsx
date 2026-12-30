@@ -422,7 +422,7 @@ function SessionFindMatchRow({
         active ? "bg-selected text-fg" : "text-muted-foreground"
       )}
     >
-      <span className="w-14 shrink-0 truncate text-eyebrow text-subtle">
+      <span className="min-w-14 max-w-36 shrink-0 truncate text-eyebrow text-subtle">
         {sender ?? findMatchSpeaker(match.role, agentName ? label : "", locale)}
       </span>
       <span className="min-w-0 flex-1 truncate">

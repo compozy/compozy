@@ -11,24 +11,30 @@ import {
   measureVirtualRow,
   observeViewportRect,
 } from "@/components/assistant-ui/hooks/use-thread-scroll-controller";
-import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
+import {
+  captureFirstVisibleAnchor,
+  findMiddleBubbleKey,
+  isNearEnd,
+  restoreMountedPrependAnchor,
+  scrollFindRangeIntoView,
+  type PrependAnchor,
+} from "./agent-message-list-dom";
 
-const FOLLOW_END_BAND_PX = 40;
 const INITIAL_VIEWPORT_RECT = { width: 540, height: 640 };
 const VIRTUAL_OVERSCAN = 6;
 const EMPTY_NEEDLES: readonly string[] = [];
+const MAX_PREPEND_SETTLE_PASSES = 6;
 
 const ESTIMATE_OLDER_PX = 48;
 const ESTIMATE_MOMENT_PX = 36;
 const ESTIMATE_CONTINUED_BUBBLE_PX = 64;
 const ESTIMATE_BUBBLE_PX = 112;
 
-interface PrependAnchor {
-  itemKey: string;
-  offsetTop: number;
+interface PendingPrependAnchor extends PrependAnchor {
+  passes: number;
 }
 
 function estimateDrawerRow(row: AgentMessageDrawerRow | undefined): number {
@@ -59,137 +65,6 @@ export function extractDrawerRange(rows: readonly AgentMessageDrawerRow[], range
   const firstWindowIndex = base[0];
   if (firstWindowIndex !== undefined && firstWindowIndex <= momentIndex) return base;
   return [momentIndex, ...base];
-}
-
-function distanceFromEnd(viewport: HTMLElement): number {
-  return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
-}
-
-function isNearEnd(viewport: HTMLElement): boolean {
-  if (viewport.scrollHeight <= viewport.clientHeight) return true;
-  return distanceFromEnd(viewport) <= FOLLOW_END_BAND_PX;
-}
-
-function activeStickyInset(viewport: HTMLElement, content: HTMLElement): number {
-  const viewportRect = viewport.getBoundingClientRect();
-  if (viewportRect.height <= 0) return 0;
-  let inset = 0;
-  const moments = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-moment"]');
-  for (const moment of moments) {
-    const rect = moment.getBoundingClientRect();
-    if (rect.height <= 0) continue;
-    if (rect.top <= viewportRect.top + 1 && rect.bottom > viewportRect.top) {
-      inset = Math.max(inset, rect.bottom - viewportRect.top);
-    }
-  }
-  return Math.min(inset, viewportRect.height);
-}
-
-function findMiddleBubbleKey(viewport: HTMLElement, content: HTMLElement): string | null {
-  const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
-  if (bubbles.length === 0) return null;
-  const viewportRect = viewport.getBoundingClientRect();
-  const hasLayoutRect = viewportRect.height > 0;
-  const stickyInset = hasLayoutRect ? activeStickyInset(viewport, content) : 0;
-  const visibleTop = hasLayoutRect ? viewportRect.top + stickyInset : viewport.scrollTop;
-  const midpoint = hasLayoutRect
-    ? visibleTop + (viewportRect.bottom - visibleTop) / 2
-    : viewport.scrollTop + viewport.clientHeight / 2;
-
-  let closestKey: string | null = null;
-  let closestDistance = Number.POSITIVE_INFINITY;
-  for (const bubble of bubbles) {
-    const key = bubble.dataset.itemKey;
-    if (!key) continue;
-    const rect = bubble.getBoundingClientRect();
-    const top = hasLayoutRect ? rect.top : bubble.offsetTop;
-    const bottom = hasLayoutRect ? rect.bottom : bubble.offsetTop + bubble.offsetHeight;
-    if (hasLayoutRect && bottom <= visibleTop) continue;
-    const visibleBubbleTop = hasLayoutRect ? Math.max(top, visibleTop) : top;
-    if (visibleBubbleTop <= midpoint && bottom >= midpoint) return key;
-    const distance = Math.min(Math.abs(visibleBubbleTop - midpoint), Math.abs(bottom - midpoint));
-    if (distance < closestDistance) {
-      closestDistance = distance;
-      closestKey = key;
-    }
-  }
-  return closestKey;
-}
-
-function captureFirstVisibleAnchor(
-  viewport: HTMLElement,
-  content: HTMLElement
-): PrependAnchor | null {
-  const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
-  const viewportRect = viewport.getBoundingClientRect();
-  const stickyInset = activeStickyInset(viewport, content);
-  const visibleTop = viewportRect.top + stickyInset;
-  for (const bubble of bubbles) {
-    const itemKey = bubble.dataset.itemKey;
-    if (!itemKey) continue;
-    const rect = bubble.getBoundingClientRect();
-    if (rect.bottom > visibleTop || viewportRect.height === 0) {
-      return { itemKey, offsetTop: rect.top - viewportRect.top };
-    }
-  }
-  return null;
-}
-
-function findBubbleByKey(content: HTMLElement, itemKey: string): HTMLElement | null {
-  for (const bubble of content.querySelectorAll<HTMLElement>(
-    '[data-testid="agent-message-bubble"]'
-  )) {
-    if (bubble.dataset.itemKey === itemKey) return bubble;
-  }
-  return null;
-}
-
-function restoreMountedPrependAnchor(
-  viewport: HTMLElement | null,
-  content: HTMLElement | null,
-  anchor: PrependAnchor | null,
-  runProgrammatic: (action: () => void) => void
-): boolean {
-  if (!viewport || !content || !anchor) return false;
-  const bubble = findBubbleByKey(content, anchor.itemKey);
-  if (!bubble) return false;
-  const currentOffset = bubble.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-  const delta = currentOffset - anchor.offsetTop;
-  if (Math.abs(delta) > 0.5) {
-    runProgrammatic(() => {
-      viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
-    });
-  }
-  return true;
-}
-
-function scrollFindRangeIntoView(
-  viewport: HTMLElement,
-  content: HTMLElement,
-  itemKey: string,
-  needles: readonly string[],
-  runProgrammatic: (action: () => void) => void
-): boolean {
-  const bubble = findBubbleByKey(content, itemKey);
-  if (!bubble) return false;
-  const body = bubble.querySelector<HTMLElement>('[data-testid="agent-message-body"]') ?? bubble;
-  const range = firstFindRange(body, needles) ?? firstFindRange(bubble, needles);
-  if (!range) return true;
-  const viewportRect = viewport.getBoundingClientRect();
-  if (viewportRect.height <= 0) return true;
-  const rangeRect = range.getBoundingClientRect();
-  if (rangeRect.height <= 0 && rangeRect.top === 0 && rangeRect.bottom === 0) return true;
-  const visibleTop = viewportRect.top + activeStickyInset(viewport, content);
-  if (rangeRect.top >= visibleTop && rangeRect.bottom <= viewportRect.bottom) return true;
-  const visibleHeight = Math.max(0, viewportRect.bottom - visibleTop);
-  const desiredTop = visibleTop + Math.max(0, (visibleHeight - rangeRect.height) / 2);
-  const delta = rangeRect.top - desiredTop;
-  if (Math.abs(delta) > 0.5) {
-    runProgrammatic(() => {
-      viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
-    });
-  }
-  return true;
 }
 
 function firstItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
@@ -245,9 +120,8 @@ export function useAgentMessageList({
   const lastJumpedSeqRef = useRef<number | null>(null);
   const previousFirstKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
-  const prependAnchorRef = useRef<PrependAnchor | null>(null);
   const visibleAnchorRef = useRef<PrependAnchor | null>(null);
-  const pendingPrependAnchorRef = useRef<PrependAnchor | null>(null);
+  const pendingPrependAnchorRef = useRef<PendingPrependAnchor | null>(null);
   const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
 
   const runProgrammaticScroll = (viewport: HTMLElement | null, action: () => void) => {
@@ -293,10 +167,13 @@ export function useAgentMessageList({
     useFlushSync: false,
   });
 
+  const virtualItems = virtualizer.getVirtualItems();
+  const virtualTotalSize = virtualizer.getTotalSize();
+
   useSessionFindHighlights(contentRef, target.needles ?? EMPTY_NEEDLES, target.itemKey);
 
-  // Land on the target item whenever `target.seq` changes (mark open, face click, quote jump,
-  // find jump). Highlight-only updates (`messagesHighlighted`) keep `target.seq` and do not scroll.
+  // Land on the target item ONLY on an intentional jump (`seq` changes; highlight-only
+  // updates preserve `seq` and leave reader scroll untouched).
   useEffect(() => {
     if (targetIndex < 0) return undefined;
     if (lastJumpedSeqRef.current === target.seq) return undefined;
@@ -350,8 +227,8 @@ export function useAgentMessageList({
     };
   }, [rows, target, targetIndex, targetStickyHeight, viewportRef, virtualizer]);
 
-  // Keep the visible message steady when older history prepends above it (from either the drawer
-  // button or the transcript), including prepends larger than overscan.
+  // Detect older-history prepends (from either the drawer button or the transcript) using the
+  // latest visible anchor so an older no-item or failed request can never leave a stale anchor.
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
@@ -359,50 +236,41 @@ export function useAgentMessageList({
     previousFirstKeyRef.current = firstItemKey;
 
     if (!previousFirst || !firstItemKey || firstItemKey === previousFirst) {
-      const pending = pendingPrependAnchorRef.current;
-      if (
-        pending &&
-        restoreMountedPrependAnchor(viewport, content, pending, action =>
-          runProgrammaticScroll(viewport, action)
-        )
-      ) {
-        pendingPrependAnchorRef.current = null;
-        if (viewport && content) {
-          visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
-        }
-      } else if (viewport && content && !pending) {
-        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
-      }
       return;
     }
 
-    const anchor = prependAnchorRef.current ?? visibleAnchorRef.current;
-    prependAnchorRef.current = null;
+    const anchor = visibleAnchorRef.current;
     const anchorKey = anchor?.itemKey ?? previousFirst;
     const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
     if (anchorIndex < 0) return;
 
-    if (
-      restoreMountedPrependAnchor(viewport, content, anchor, action =>
-        runProgrammaticScroll(viewport, action)
-      )
-    ) {
+    const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
+    const resolvedAnchor: PrependAnchor = anchor ?? {
+      itemKey: anchorKey,
+      offsetTop: anchorHasMoment ? momentHeight : 0,
+    };
+
+    const immediate = restoreMountedPrependAnchor(viewport, content, resolvedAnchor, action =>
+      runProgrammaticScroll(viewport, action)
+    );
+    if (immediate === "settled") {
       pendingPrependAnchorRef.current = null;
       if (viewport && content) {
         visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
       }
       return;
     }
+    if (immediate === "adjusted") {
+      pendingPrependAnchorRef.current = { ...resolvedAnchor, passes: 1 };
+      return;
+    }
 
-    pendingPrependAnchorRef.current = anchor;
-    const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
+    pendingPrependAnchorRef.current = { ...resolvedAnchor, passes: 0 };
     const anchorStart =
       virtualizer.measurementsCache[anchorIndex]?.start ??
       virtualizer.getOffsetForIndex(anchorIndex, "start")?.[0];
     if (anchorStart !== undefined) {
-      const desiredTop = anchor
-        ? Math.max(0, anchorStart - anchor.offsetTop)
-        : Math.max(0, anchorStart - (anchorHasMoment ? momentHeight : 0));
+      const desiredTop = Math.max(0, anchorStart - resolvedAnchor.offsetTop);
       runProgrammaticScroll(viewport, () => {
         virtualizer.scrollToOffset(desiredTop, { align: "start" });
         if (viewport) {
@@ -415,7 +283,41 @@ export function useAgentMessageList({
     runProgrammaticScroll(viewport, () => {
       virtualizer.scrollToIndex(anchorIndex, { align: "start" });
     });
-  }, [contentRef, firstItemKey, momentHeight, rows, targetHasMoment, viewportRef, virtualizer]);
+  }, [contentRef, firstItemKey, momentHeight, rows, viewportRef, virtualizer]);
+
+  // Refine the prepend anchor after virtual mount and variable-height row measurements settle.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+    const pending = pendingPrependAnchorRef.current;
+
+    if (!pending) {
+      if (viewport && content) {
+        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      }
+      return;
+    }
+
+    const status = restoreMountedPrependAnchor(viewport, content, pending, action =>
+      runProgrammaticScroll(viewport, action)
+    );
+    if (status === "settled") {
+      pendingPrependAnchorRef.current = null;
+      if (viewport && content) {
+        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      }
+      return;
+    }
+    if (status === "adjusted") {
+      pendingPrependAnchorRef.current =
+        pending.passes >= MAX_PREPEND_SETTLE_PASSES
+          ? null
+          : { ...pending, passes: pending.passes + 1 };
+      if (viewport && content) {
+        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      }
+    }
+  }, [contentRef, viewportRef, virtualItems, virtualTotalSize]);
 
   // Follow newly appended items when the reader is already at the end (<= 40 px), including the
   // first overflow from a short list before any scroll event; never move when reading above.
@@ -433,7 +335,7 @@ export function useAgentMessageList({
     const lastIndex = rows.length - 1;
     const targetTop = Math.max(
       0,
-      Math.max(viewport.scrollHeight, virtualizer.getTotalSize()) - viewport.clientHeight
+      Math.max(viewport.scrollHeight, virtualTotalSize) - viewport.clientHeight
     );
     runProgrammaticScroll(viewport, () => {
       if (lastIndex >= 0) {
@@ -442,7 +344,7 @@ export function useAgentMessageList({
       viewport.scrollTop = targetTop;
     });
     atEndRef.current = true;
-  }, [lastItemKey, rows.length, viewportRef, virtualizer]);
+  }, [lastItemKey, rows.length, viewportRef, virtualTotalSize, virtualizer]);
 
   const handleScroll = () => {
     const viewport = viewportRef.current;
@@ -454,7 +356,9 @@ export function useAgentMessageList({
     if (expectedTop !== null && Math.abs(viewport.scrollTop - expectedTop) <= 1) {
       programmaticScrollTopRef.current = null;
       atEndRef.current = isNearEnd(viewport);
-      visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      if (!pendingPrependAnchorRef.current) {
+        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      }
       return;
     }
 
@@ -474,7 +378,7 @@ export function useAgentMessageList({
     const viewport = viewportRef.current;
     const content = contentRef.current;
     if (viewport && content) {
-      prependAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
     }
     onLoadOlder();
   };
@@ -482,8 +386,8 @@ export function useAgentMessageList({
   return {
     viewportRef,
     contentRef,
-    virtualItems: virtualizer.getVirtualItems(),
-    virtualTotalSize: virtualizer.getTotalSize(),
+    virtualItems,
+    virtualTotalSize,
     measureVirtualElement: virtualizer.measureElement,
     handleScroll,
     handleLoadOlder,

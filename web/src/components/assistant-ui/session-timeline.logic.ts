@@ -21,6 +21,7 @@ export {
 // Persisted parts are never changed by presentation grouping.
 
 import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
+import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import {
   isRuntimeActivityEvent,
@@ -34,6 +35,7 @@ import type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
 import { markerClusterKey } from "./session-timeline-markers";
 import {
   attachApprovals,
+  effectiveOperatorPermissionBoundaries,
   isGroupReceipt,
   operatorPermissionBoundaryPositions,
   partitionAllowedPermissions,
@@ -74,28 +76,28 @@ export {
 } from "./session-timeline-summary";
 export { liveToolRowId } from "./session-timeline-work";
 
-export type {
-  SessionTurnFoldCause,
-  SessionRow,
-  SessionTextRow,
-  SessionReasoningRow,
-  SessionDataRow,
-  SessionWorkingRow,
-  SessionWorkApprovals,
-  SessionWorkEntry,
-  SessionWorkRow,
-  SessionLiveToolRow,
-  SessionSubagentRow,
-  SessionTurnFoldRow,
-  ChangedFileEntry,
-  SessionChangedFilesRow,
-  SessionSentMessageRow,
-  SessionComponentRow,
-  SessionWorkComponents,
+export {
+  reasoningRowFromCluster,
+  type SessionTurnFoldCause,
+  type SessionRow,
+  type SessionTextRow,
+  type SessionReasoningRow,
+  type SessionDataRow,
+  type SessionWorkingRow,
+  type SessionWorkApprovals,
+  type SessionWorkEntry,
+  type SessionWorkRow,
+  type SessionLiveToolRow,
+  type SessionSubagentRow,
+  type SessionTurnFoldRow,
+  type ChangedFileEntry,
+  type SessionChangedFilesRow,
+  type SessionSentMessageRow,
+  type SessionComponentRow,
+  type SessionWorkComponents,
 } from "./session-timeline-rows";
 import type {
   SessionRow,
-  SessionReasoningRow,
   SessionDataRow,
   SessionTextRow,
   SessionWorkEntry,
@@ -117,6 +119,8 @@ export interface DeriveSessionRowsOptions {
   turnOutcomes?: SessionTurnOutcomes;
   /** Roster ids reported settled: only their cards fold; unconfirmed ones read as running (UT-W04). */
   settledSubagentIds?: ReadonlySet<string>;
+  /** Resolved steer provenance so inherited-origin markers split by sender class before row ID assignment. */
+  steerProvenance?: SteerProvenanceIndex;
 }
 export type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
 
@@ -141,12 +145,25 @@ function deriveSessionRowsCore(
   const sent = partitionSessionMessageParts(owned.flow);
   const allowed = partitionAllowedPermissions(sent.flow);
   const cards = partitionComponentParts(allowed.flow);
+  const effectiveOperator = effectiveOperatorPermissionBoundaries(
+    allowed,
+    cards.flow,
+    part =>
+      part.kind === "data" &&
+      (isProgressTick(part, locale) ||
+        (isSessionMessageDataPart(part) && !isSessionMessagePart(part)))
+  );
   const separated = new Set([...owned.boundaries, ...sent.boundaries, ...allowed.boundaries]);
   const rows = attachComponents(
     attachApprovals(
       deriveBaseRows(
         cards.flow,
-        { nested: owned.nested, boundaries: separated, sentTools: sent.tools },
+        {
+          nested: owned.nested,
+          boundaries: separated,
+          operatorBoundaries: effectiveOperator.parts,
+          sentTools: sent.tools,
+        },
         options,
         locale
       ),
@@ -154,7 +171,7 @@ function deriveSessionRowsCore(
     ),
     cards.components
   );
-  return { rows, allowed, cards };
+  return { rows, effectiveOperator };
 }
 
 export interface SessionRowsForIndex {
@@ -169,15 +186,15 @@ export interface SessionRowsForIndex {
  */
 export function deriveSessionRowsForIndex(
   parts: readonly SessionTimelinePart[],
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  steerProvenance?: SteerProvenanceIndex
 ): SessionRowsForIndex {
-  const { rows, allowed, cards } = deriveSessionRowsCore(parts, {}, locale);
-  const positions = operatorPermissionBoundaryPositions(
-    rows,
-    allowed,
-    cards.flow,
-    part => part.kind === "data" && isProgressTick(part, locale)
+  const { rows, effectiveOperator } = deriveSessionRowsCore(
+    parts,
+    steerProvenance ? { steerProvenance } : {},
+    locale
   );
+  const positions = operatorPermissionBoundaryPositions(rows, effectiveOperator);
   return {
     rows,
     operatorBoundaryBeforeRowIds: positions.beforeRowIds,
@@ -248,12 +265,13 @@ function markInterruptedCalls(
 interface PartitionedParts {
   nested: ReadonlyMap<string, readonly SessionTimelinePart[]>;
   boundaries: ReadonlySet<SessionTimelinePart>;
+  operatorBoundaries: ReadonlySet<SessionTimelinePart>;
   sentTools: ReadonlyMap<string, SessionTimelineToolPart>;
 }
 
 function deriveBaseRows(
   parts: readonly SessionTimelinePart[],
-  { nested, boundaries, sentTools }: PartitionedParts,
+  { nested, boundaries, operatorBoundaries, sentTools }: PartitionedParts,
   options: DeriveSessionRowsOptions,
   locale: Locale
 ): SessionRow[] {
@@ -283,11 +301,15 @@ function deriveBaseRows(
 
   // A card-owned call left the flow: it separates prose like its tool row would.
   let separated = false;
+  let operatorSeparated = false;
   for (const part of parts) {
     if (boundaries.has(part)) separated = true;
+    if (operatorBoundaries.has(part)) operatorSeparated = true;
     if (part.kind === "data" && isProgressTick(part, locale)) continue;
     const joinsProse = !separated;
+    const joinsMarkers = !operatorSeparated;
     separated = false;
+    operatorSeparated = false;
     if (part.kind === "tool" || part.kind === "reasoning" || isGroupReceipt(part)) {
       flushMarkerCluster();
       const previous = workCluster.at(-1);
@@ -317,9 +339,10 @@ function deriveBaseRows(
         flushWorkCluster();
         flushMarkerCluster();
         rows.push(sentMessageRow(part, sentTools));
-      } else if (!joinsProse) {
-        // It draws nothing, so a removed call's separation carries to the next drawn part.
-        separated = true;
+      } else {
+        // It draws nothing, so removed-part separations carry to the next drawn part.
+        if (!joinsProse) separated = true;
+        if (!joinsMarkers) operatorSeparated = true;
       }
       continue;
     }
@@ -333,11 +356,11 @@ function deriveBaseRows(
     }
 
     if (part.kind === "data") {
-      const key = markerClusterKey(part);
+      const key = markerClusterKey(part, options.steerProvenance);
       if (key !== null) {
         flushWorkCluster();
         const previous = markerCluster.at(-1);
-        if (previous && (previous.turnId !== part.turnId || markerKey !== key)) {
+        if (previous && (!joinsMarkers || previous.turnId !== part.turnId || markerKey !== key)) {
           flushMarkerCluster();
         }
         markerCluster.push(part);
@@ -446,31 +469,4 @@ function activeTurnTail(
     return part.turnId === activeTurnId ? part : undefined;
   }
   return undefined;
-}
-
-/**
- * Folds consecutive reasoning parts (same turn, uninterrupted by other kinds)
- * into one row: the grouped text is the parts joined by a blank line so nothing
- * is lost, `updateCount` counts the grouped updates, and `streaming` stays
- * true while any part is still live.
- */
-export function reasoningRowFromCluster(
-  parts: SessionTimelineReasoningPart[]
-): SessionReasoningRow {
-  const first = parts[0];
-  const textParts: string[] = [];
-  for (const part of parts) {
-    if (part.text.length > 0) textParts.push(part.text);
-  }
-  const text = textParts.join("\n\n");
-  return {
-    kind: "reasoning",
-    id: `reasoning:${first?.id ?? "empty"}`,
-    turnId: first?.turnId,
-    timestamp: first?.timestamp,
-    parts: [...parts],
-    text,
-    updateCount: parts.length,
-    streaming: parts.some(part => isStreamingState(part.state)),
-  };
 }

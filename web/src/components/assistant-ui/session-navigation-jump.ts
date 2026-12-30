@@ -5,7 +5,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
 import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
-import { isSequenceLoaded } from "@/systems/session/lib/session-navigation";
+import { findShortcutSeed, isSequenceLoaded } from "@/systems/session/lib/session-navigation";
 import {
   findMatchSource,
   landingMessageId,
@@ -15,12 +15,12 @@ import type { SessionTranscriptData } from "@/systems/session/lib/session-transc
 import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
 
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
+import { locateMarkAnchor } from "./hooks/thread-scroll-landing";
 import type { SessionNavigationHostOptions } from "./hooks/use-session-navigation-host";
 import { locateFindTarget } from "./session-find-ranges";
 import {
   clearDrawerFindNeedles,
   findHiddenAgentMessage,
-  locateAgentMessageMark,
 } from "./session-navigation-agent-messages";
 
 /*
@@ -35,6 +35,33 @@ export const NAVIGATION_CONTENT_OFFSET_PX = 48;
 /** Bound on pages one jump may pull before giving up on an unreachable cursor. */
 const NAVIGATION_LOAD_OLDER_MAX_PAGES = 500;
 const EMPTY_RELEASED: ReadonlySet<string> = new Set();
+const OS_WINDOW_SELECTOR = '[data-slot="os-window-surface"]';
+const COMPOSER_INPUT_SELECTOR = '[data-testid="composer-input"]';
+const COMPOSER_EDITABLE_SELECTOR = `${COMPOSER_INPUT_SELECTOR} [contenteditable="true"]`;
+const THREAD_ROOT_SELECTOR = "[data-thread-root]";
+
+/** ⌘F belongs to the focused session window; outside the OS shell the viewport is the only one. */
+export function findShortcutScoped(viewport: HTMLElement): boolean {
+  const frame = viewport.closest(OS_WINDOW_SELECTOR);
+  return frame === null || frame.hasAttribute("data-focused");
+}
+
+export function seedFromSelection(viewport: HTMLElement): string {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return "";
+  const root = viewport.closest(THREAD_ROOT_SELECTOR) ?? viewport;
+  const anchor = selection.anchorNode;
+  if (!anchor || !root.contains(anchor)) return "";
+  return findShortcutSeed(selection.toString());
+}
+
+export function focusThreadComposer(viewport: HTMLElement | null): void {
+  const root = viewport?.closest(THREAD_ROOT_SELECTOR);
+  const editable =
+    root?.querySelector<HTMLElement>(COMPOSER_EDITABLE_SELECTOR) ??
+    root?.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
+  editable?.focus();
+}
 
 function nextFrame(): Promise<void> {
   return new Promise(resolve => requestAnimationFrame(() => resolve()));
@@ -184,7 +211,7 @@ export async function landNavigationSequence(
         await latest.current.scrollToMessage(
           agentTarget.anchorMessageId,
           NAVIGATION_LANDING_OFFSET_PX,
-          row => locateAgentMessageMark(row, agentTarget.mark.anchor)
+          row => locateMarkAnchor(row, agentTarget.mark.anchor)
         );
       }
       return;

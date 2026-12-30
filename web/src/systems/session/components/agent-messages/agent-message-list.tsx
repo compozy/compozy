@@ -19,15 +19,13 @@ import {
   resolveAgentMomentContent,
 } from "@/systems/session/lib/agent-message-content";
 import type {
+  AgentMessageDerivedText,
   AgentMessageIndex,
   AgentMessageSourceMessage,
+  TranscriptRowKey,
 } from "@/systems/session/lib/agent-message-types";
-import {
-  sessionMessageReplyIndex,
-  type SessionMessageReplyIndex,
-} from "@/systems/session/lib/session-message-replies";
+import type { SessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
 import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
 import { AgentMessageBubble, type AgentMessageSelfInfo } from "./agent-message-bubble";
 import { AgentMessageMoment } from "./agent-message-moment";
@@ -36,20 +34,6 @@ import { useAgentMessageList } from "./hooks/use-agent-message-list";
 import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";
 
 const EMPTY_MESSAGES: readonly AgentMessageSourceMessage[] = [];
-const sourceListByMap = new WeakMap<
-  ReadonlyMap<string, AgentMessageSourceMessage>,
-  readonly AgentMessageSourceMessage[]
->();
-
-function sourceListForMap(
-  map: ReadonlyMap<string, AgentMessageSourceMessage>
-): readonly AgentMessageSourceMessage[] {
-  const cached = sourceListByMap.get(map);
-  if (cached) return cached;
-  const list = Array.from(map.values());
-  sourceListByMap.set(map, list);
-  return list;
-}
 
 export interface AgentMessageListProps {
   index: AgentMessageIndex;
@@ -58,12 +42,12 @@ export interface AgentMessageListProps {
    * Preferred over `messages` so unrelated live prose deltas never re-render the list.
    */
   sourcesById?: ReadonlyMap<string, AgentMessageSourceMessage>;
-  /** Complete-thread reply index (AM-24); falls back to `sourceList` only for standalone callers. */
-  replyIndex?: SessionMessageReplyIndex;
-  /** Complete-thread steer provenance index (AM-24); falls back to `sourceList` only for standalone callers. */
-  steerProvenance?: SteerProvenanceIndex;
   /** Fallback message array when `sourcesById` is not supplied (stories and standalone tests). */
   messages?: readonly ThreadMessage[];
+  /** Full-thread reply index (supplied by the drawer so split sends retain their tool args). */
+  replyIndex: SessionMessageReplyIndex;
+  /** Full-thread steer provenance index (supplied by the drawer so inherited markers keep text). */
+  steerProvenance: SteerProvenanceIndex;
   /** The agent name of this session. */
   agentName: string;
   target: MessagesDrawerTarget;
@@ -110,6 +94,7 @@ function AgentMessageVirtualRow({
   onLoadOlder,
   self,
   messagesById,
+  textByRow,
   replyIndex,
   steerProvenance,
   target,
@@ -123,6 +108,7 @@ function AgentMessageVirtualRow({
   onLoadOlder: () => void;
   self: AgentMessageSelfInfo;
   messagesById: ReadonlyMap<string, AgentMessageSourceMessage>;
+  textByRow?: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText>;
   replyIndex: SessionMessageReplyIndex;
   steerProvenance: SteerProvenanceIndex;
   target: MessagesDrawerTarget;
@@ -138,7 +124,7 @@ function AgentMessageVirtualRow({
   }
 
   if (row.kind === "moment") {
-    const momentContent = resolveAgentMomentContent(row.moment, messagesById);
+    const momentContent = resolveAgentMomentContent(row.moment, messagesById, textByRow);
     return (
       <div ref={measureVirtualElement} data-index={rowIndex} className="sticky top-0 z-10 w-full">
         <AgentMessageMoment
@@ -151,10 +137,21 @@ function AgentMessageVirtualRow({
     );
   }
 
-  const content = resolveAgentMessageContent(row.item, messagesById, replyIndex, steerProvenance);
+  const content = resolveAgentMessageContent(
+    row.item,
+    messagesById,
+    replyIndex,
+    steerProvenance,
+    textByRow
+  );
   const quotePreview = row.quote
-    ? resolveAgentMessageContent(row.quote.item, messagesById, replyIndex, steerProvenance)
-        .plainText
+    ? resolveAgentMessageContent(
+        row.quote.item,
+        messagesById,
+        replyIndex,
+        steerProvenance,
+        textByRow
+      ).plainText
     : "";
 
   const revealForFind = target.itemKey === row.item.key && (target.needles?.length ?? 0) > 0;
@@ -184,25 +181,21 @@ function AgentMessageVirtualRow({
 export const AgentMessageList = memo(function AgentMessageList({
   index,
   sourcesById,
-  replyIndex: replyIndexProp,
-  steerProvenance: steerProvenanceProp,
   messages,
+  replyIndex,
+  steerProvenance,
   agentName,
   target,
   older,
   onTarget,
   onView,
 }: AgentMessageListProps): ReactNode {
-  const locale = useLocale();
   const self = useAgentMessageSelf(agentName);
   const onOpen = useSessionMessageOpen();
 
   const showOlder = older.available || older.loading || older.error !== null;
   const rows = buildAgentMessageDrawerRows(index, showOlder);
-  const sourceList = sourcesById ? sourceListForMap(sourcesById) : (messages ?? EMPTY_MESSAGES);
-  const messagesById = sourcesById ?? indexMessagesById(sourceList);
-  const replyIndex = replyIndexProp ?? sessionMessageReplyIndex(sourceList);
-  const steerProvenance = steerProvenanceProp ?? steerProvenanceForMessages(sourceList, locale);
+  const messagesById = sourcesById ?? indexMessagesById(messages ?? EMPTY_MESSAGES);
 
   const {
     viewportRef,
@@ -257,6 +250,7 @@ export const AgentMessageList = memo(function AgentMessageList({
                 onLoadOlder={handleLoadOlder}
                 self={self}
                 messagesById={messagesById}
+                textByRow={index.textByRow}
                 replyIndex={replyIndex}
                 steerProvenance={steerProvenance}
                 target={target}

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { fn } from "storybook/test";
@@ -8,8 +9,13 @@ import { Button, UIProvider } from "@compozy/ui";
 import { AgentIdentityCatalogContext } from "@/systems/agent";
 import { STORY_WORKSPACE_ID } from "@/systems/session/components/session-messages/stories/session-message-story-fixtures";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
-import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
+import type {
+  MessagesDrawerTarget,
+  MessagesDrawerTargetRequest,
+} from "@/systems/session/contexts/session-window-drawer-store";
+import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
+import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
 import { AgentMessageList } from "../agent-message-list";
 import {
@@ -78,20 +84,27 @@ function InteractiveDrawer({
   narrow = false,
   older = OLDER_NONE,
 }: {
-  initialTarget: MessagesDrawerTarget;
+  initialTarget: MessagesDrawerTargetRequest;
   narrow?: boolean;
   older?: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
 }) {
-  const [target, setTarget] = useState<MessagesDrawerTarget>(initialTarget);
+  const locale = useLocale();
+  const [target, setTarget] = useState<MessagesDrawerTarget>({ ...initialTarget, seq: 1 });
+  const replyIndex = sessionMessageReplyIndex(CORE_MESSAGES);
+  const steerProvenance = steerProvenanceForMessages(CORE_MESSAGES, locale);
+  const handleTarget = (next: MessagesDrawerTargetRequest) =>
+    setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
     <DrawerShell narrow={narrow}>
       <AgentMessageList
         index={CORE_INDEX}
         messages={CORE_MESSAGES}
+        replyIndex={replyIndex}
+        steerProvenance={steerProvenance}
         agentName="general"
         target={target}
         older={older}
-        onTarget={setTarget}
+        onTarget={handleTarget}
         onView={onView}
       />
     </DrawerShell>
@@ -99,16 +112,27 @@ function InteractiveDrawer({
 }
 
 function OutcomesStory() {
-  const [target, setTarget] = useState<MessagesDrawerTarget>({ itemKey: "waiting", ring: false });
+  const locale = useLocale();
+  const [target, setTarget] = useState<MessagesDrawerTarget>({
+    itemKey: "waiting",
+    ring: false,
+    seq: 1,
+  });
+  const replyIndex = sessionMessageReplyIndex(OUTCOMES_MESSAGES);
+  const steerProvenance = steerProvenanceForMessages(OUTCOMES_MESSAGES, locale);
+  const handleTarget = (next: MessagesDrawerTargetRequest) =>
+    setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
     <DrawerShell>
       <AgentMessageList
         index={OUTCOMES_INDEX}
         messages={OUTCOMES_MESSAGES}
+        replyIndex={replyIndex}
+        steerProvenance={steerProvenance}
         agentName="general"
         target={target}
         older={OLDER_NONE}
-        onTarget={setTarget}
+        onTarget={handleTarget}
         onView={onView}
       />
     </DrawerShell>
@@ -116,12 +140,18 @@ function OutcomesStory() {
 }
 
 function LiveAppendStory({ atEnd }: { atEnd: boolean }) {
+  const locale = useLocale();
   const [count, setCount] = useState(4);
   const { messages, index } = buildLiveAppendScene(count);
+  const replyIndex = sessionMessageReplyIndex(messages);
+  const steerProvenance = steerProvenanceForMessages(messages, locale);
   const [target, setTarget] = useState<MessagesDrawerTarget>({
     itemKey: atEnd ? `live-${count - 1}` : "live-0",
     ring: false,
+    seq: 1,
   });
+  const handleTarget = (next: MessagesDrawerTargetRequest) =>
+    setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
     <div className="flex flex-col gap-3 p-4">
       <div>
@@ -133,10 +163,12 @@ function LiveAppendStory({ atEnd }: { atEnd: boolean }) {
         <AgentMessageList
           index={index}
           messages={messages}
+          replyIndex={replyIndex}
+          steerProvenance={steerProvenance}
           agentName="general"
           target={target}
           older={OLDER_NONE}
-          onTarget={setTarget}
+          onTarget={handleTarget}
           onView={onView}
         />
       </DrawerShell>
