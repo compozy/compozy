@@ -2,10 +2,20 @@ import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, ResizableDrawer } from "@compozy/ui";
 import { ChevronDown, ChevronUp } from "@compozy/ui/icons";
+import { createAtom, type Atom } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
-import { type RefObject, use, useRef, type ReactNode } from "react";
+import {
+  memo,
+  type RefObject,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
+import { useAgentIdentityView } from "@/systems/agent";
 import { AgentMessageList } from "@/systems/session/components/agent-messages/agent-message-list";
 import {
   AgentMessageIndexContext,
@@ -16,7 +26,11 @@ import {
   type SubagentNavigation,
 } from "@/systems/session/contexts/session-subagents-context-value";
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
-import type { AgentMessageMark } from "@/systems/session/lib/agent-message-types";
+import { EMPTY_AGENT_MESSAGE_INDEX } from "@/systems/session/lib/agent-message-index";
+import type {
+  AgentMessageIndex,
+  AgentMessageMark,
+} from "@/systems/session/lib/agent-message-types";
 import { SessionTranscriptStatusContext } from "@/systems/session/lib/session-transcript-thread-context-value";
 
 import {
@@ -37,19 +51,26 @@ export interface SessionMessagesDrawerProps {
   children: ReactNode;
 }
 
-function SessionMessagesDrawerTitle({
+const SessionMessagesDrawerTitle = memo(function SessionMessagesDrawerTitle({
   agentName,
   store,
+  indexAtom,
 }: {
   agentName: string;
   store: SessionWindowDrawerStore;
+  indexAtom: Atom<AgentMessageIndex>;
 }) {
   const locale = useLocale();
-  const index = useAgentMessageIndex();
-  const target = useSelector(store, snapshot => snapshot.context.messages.target);
+  const identity = useAgentIdentityView(agentName);
+  const index = useSelector(indexAtom, current => current);
+  const targetItemKey = useSelector(
+    store,
+    snapshot => snapshot.context.messages.target?.itemKey ?? null
+  );
   const visibleKey = useSelector(store, snapshot => snapshot.context.messages.visibleKey);
-  const activeItemKey = resolveActiveItemKey(index, target, visibleKey);
-  const titleText = m.transcript_messages_agent_drawer_title({ agent: agentName }, { locale });
+  const activeItemKey = resolveActiveItemKey(index, targetItemKey, visibleKey);
+  const agentLabel = identity.label || agentName;
+  const titleText = m.transcript_messages_agent_drawer_title({ agent: agentLabel }, { locale });
   const timeRange = sectionTimeRange(index, activeItemKey, locale);
 
   return (
@@ -62,20 +83,25 @@ function SessionMessagesDrawerTitle({
       ) : null}
     </span>
   );
-}
+});
 
-function SessionMessagesDrawerActions({
+const SessionMessagesDrawerActions = memo(function SessionMessagesDrawerActions({
   store,
+  indexAtom,
   hostRef,
 }: {
   store: SessionWindowDrawerStore;
+  indexAtom: Atom<AgentMessageIndex>;
   hostRef: RefObject<HTMLDivElement | null>;
 }) {
   const locale = useLocale();
-  const index = useAgentMessageIndex();
-  const target = useSelector(store, snapshot => snapshot.context.messages.target);
+  const index = useSelector(indexAtom, current => current);
+  const targetItemKey = useSelector(
+    store,
+    snapshot => snapshot.context.messages.target?.itemKey ?? null
+  );
   const visibleKey = useSelector(store, snapshot => snapshot.context.messages.visibleKey);
-  const activeItemKey = resolveActiveItemKey(index, target, visibleKey);
+  const activeItemKey = resolveActiveItemKey(index, targetItemKey, visibleKey);
   const { previousMark, nextMark } = resolveMarkNavigation(index, activeItemKey);
   const previousLabel = m.transcript_messages_agent_previous_mark({}, { locale });
   const nextLabel = m.transcript_messages_agent_next_mark({}, { locale });
@@ -112,18 +138,34 @@ function SessionMessagesDrawerActions({
       </Button>
     </>
   );
-}
+});
 
 function SessionMessagesDrawerBody({
   agentName,
   store,
+  indexAtom,
   openSession,
 }: {
   agentName: string;
   store: SessionWindowDrawerStore;
+  indexAtom: Atom<AgentMessageIndex>;
   openSession: SubagentNavigation["openSession"];
 }) {
   const body = useSessionMessagesDrawerBody({ store, openSession });
+
+  // Publish only the stable `AgentMessageIndex` object to the header/actions so live text deltas
+  // that keep index identity wake neither title nor mark navigation buttons (AM-15).
+  useLayoutEffect(() => {
+    if (indexAtom.get() !== body.index) indexAtom.set(body.index);
+  }, [body.index, indexAtom]);
+
+  useLayoutEffect(
+    () => () => {
+      if (indexAtom.get() !== EMPTY_AGENT_MESSAGE_INDEX) indexAtom.set(EMPTY_AGENT_MESSAGE_INDEX);
+    },
+    [indexAtom]
+  );
+
   if (!body.target) return null;
   return (
     <div
@@ -134,6 +176,8 @@ function SessionMessagesDrawerBody({
         <AgentMessageList
           index={body.index}
           sourcesById={body.sourcesById}
+          replyIndex={body.replyIndex}
+          steerProvenance={body.steerProvenance}
           agentName={agentName}
           target={body.target}
           older={body.older}
@@ -154,6 +198,7 @@ function SessionMessagesDrawerHost({
   children,
 }: Required<Pick<SessionMessagesDrawerProps, "readOnly">> & SessionMessagesDrawerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const [indexAtom] = useState(() => createAtom<AgentMessageIndex>(EMPTY_AGENT_MESSAGE_INDEX));
   const drawer = useSessionMessagesDrawerShell({ sessionId, readOnly, store, hostRef });
 
   return (
@@ -170,16 +215,21 @@ function SessionMessagesDrawerHost({
       initialFocus={drawer.initialFocus}
       returnFocus={drawer.returnFocus}
       title={
-        drawer.open ? <SessionMessagesDrawerTitle agentName={agentName} store={store} /> : null
+        drawer.open ? (
+          <SessionMessagesDrawerTitle agentName={agentName} store={store} indexAtom={indexAtom} />
+        ) : null
       }
       actions={
-        drawer.open ? <SessionMessagesDrawerActions store={store} hostRef={hostRef} /> : null
+        drawer.open ? (
+          <SessionMessagesDrawerActions store={store} indexAtom={indexAtom} hostRef={hostRef} />
+        ) : null
       }
       content={
         drawer.open ? (
           <SessionMessagesDrawerBody
             agentName={agentName}
             store={store}
+            indexAtom={indexAtom}
             openSession={openSession}
           />
         ) : null

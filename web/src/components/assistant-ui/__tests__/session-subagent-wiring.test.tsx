@@ -38,12 +38,14 @@ vi.mock("@/components/assistant-ui/hooks/use-agent-message-index", () => ({
 vi.mock("@/systems/session/components/agent-messages/agent-message-list", () => ({
   AgentMessageList: (props: {
     index: AgentMessageIndex;
-    messages: readonly ThreadMessage[];
+    messages?: readonly ThreadMessage[];
     sourcesById?: ReadonlyMap<string, unknown>;
+    replyIndex?: unknown;
+    steerProvenance?: unknown;
     agentName: string;
     target: MessagesDrawerTarget;
     older: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
-    onTarget: (target: MessagesDrawerTarget) => void;
+    onTarget: (target: MessagesDrawerTargetRequest) => void;
     onView: (itemKey: string) => void;
   }) => {
     agentMessageMocks.lastSourcesById = props.sourcesById;
@@ -123,6 +125,7 @@ import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-mes
 import {
   sessionWindowDrawerKind,
   type MessagesDrawerTarget,
+  type MessagesDrawerTargetRequest,
   type SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
 import { useTranscriptPageWindow } from "@/systems/session/hooks/use-transcript-page-window";

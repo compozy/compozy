@@ -9,7 +9,10 @@ import { Button } from "@compozy/ui";
 import { SessionLoadOlderButton } from "@/systems/session/components/session-load-older-button";
 import type { SessionMessageOpen } from "@/systems/session/components/session-messages/session-message-party";
 import { useSessionMessageOpen } from "@/systems/session/components/session-messages/use-session-message-open";
-import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
+import type {
+  MessagesDrawerTarget,
+  MessagesDrawerTargetRequest,
+} from "@/systems/session/contexts/session-window-drawer-store";
 import {
   indexMessagesById,
   resolveAgentMessageContent,
@@ -32,8 +35,6 @@ import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";
 
 const EMPTY_MESSAGES: readonly AgentMessageSourceMessage[] = [];
 
-export type AgentMessageTargetRequest = Omit<MessagesDrawerTarget, "seq">;
-
 export interface AgentMessageListProps {
   index: AgentMessageIndex;
   /**
@@ -52,7 +53,7 @@ export interface AgentMessageListProps {
   target: MessagesDrawerTarget;
   older: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
   /** A press on a quote. */
-  onTarget: (target: AgentMessageTargetRequest) => void;
+  onTarget: (target: MessagesDrawerTargetRequest) => void;
   /** The item in the middle of the screen changed. */
   onView: (itemKey: string) => void;
 }
@@ -111,7 +112,7 @@ function AgentMessageVirtualRow({
   replyIndex: SessionMessageReplyIndex;
   steerProvenance: SteerProvenanceIndex;
   target: MessagesDrawerTarget;
-  onTarget: (target: AgentMessageTargetRequest) => void;
+  onTarget: (target: MessagesDrawerTargetRequest) => void;
   onOpen?: SessionMessageOpen;
 }) {
   if (row.kind === "older") {

@@ -1,0 +1,768 @@
+import type { ThreadMessage } from "@assistant-ui/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, memo, Profiler, use, useState, type ComponentProps, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { UIProvider } from "@compozy/ui";
+import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
+import {
+  AgentIdentityCatalogContext,
+  type AgentIdentityCatalog,
+} from "@/systems/agent/lib/agent-identity-context";
+import { AgentMessageMark } from "@/systems/session/components/agent-messages/agent-message-mark";
+import { AgentMessageIndexContext } from "@/systems/session/contexts/agent-messages-context-value";
+import {
+  sessionWindowDrawerLogic,
+  type SessionWindowDrawerStore,
+} from "@/systems/session/contexts/session-window-drawer-store";
+import { sessionSendKey } from "@/systems/session/lib/session-message-payload";
+import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
+import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
+
+import { useSessionMessagesDrawerBody } from "../hooks/use-session-messages-drawer";
+import { SessionMessagesDrawer } from "../session-messages-drawer";
+
+const renderCounts = vi.hoisted(() => ({
+  header: 0,
+  list: 0,
+  mark: 0,
+}));
+
+// Real passthrough wrappers that count renders of the real drawer header and real list without
+// mocking their implementation or index derivation.
+vi.mock("@compozy/ui", async importOriginal => {
+  const actual = await importOriginal<typeof import("@compozy/ui")>();
+  const RealDrawer = actual.ResizableDrawer;
+  function ProfiledResizableDrawer(props: ComponentProps<typeof RealDrawer>) {
+    return (
+      <RealDrawer
+        {...props}
+        title={
+          props.title ? (
+            <Profiler
+              id="drawer-header-title"
+              onRender={() => {
+                renderCounts.header += 1;
+              }}
+            >
+              {props.title}
+            </Profiler>
+          ) : null
+        }
+        actions={
+          props.actions ? (
+            <Profiler
+              id="drawer-header-actions"
+              onRender={() => {
+                renderCounts.header += 1;
+              }}
+            >
+              {props.actions}
+            </Profiler>
+          ) : null
+        }
+      />
+    );
+  }
+  return { ...actual, ResizableDrawer: ProfiledResizableDrawer };
+});
+
+vi.mock("@/systems/session/components/agent-messages/agent-message-list", async importOriginal => {
+  const actual =
+    await importOriginal<
+      typeof import("@/systems/session/components/agent-messages/agent-message-list")
+    >();
+  const RealList = actual.AgentMessageList;
+  const ProfiledList = memo(function ProfiledList(props: ComponentProps<typeof RealList>) {
+    return (
+      <Profiler
+        id="agent-message-list"
+        onRender={() => {
+          renderCounts.list += 1;
+        }}
+      >
+        <RealList {...props} />
+      </Profiler>
+    );
+  });
+  return { ...actual, AgentMessageList: ProfiledList };
+});
+
+// Suite: real-path SessionMessagesDrawer integration (AM-11, AM-15, AM-24).
+// Invariant: drawer opens through the real SessionTranscriptThreadProvider, real useAgentMessageIndex,
+// real AgentMessageList and real AgentMessageMark; split-record send/steer evidence survives
+// sourcesById projection; highlight-only updates never jump or reset visibleKey; live prose deltas
+// trigger zero renders of the drawer header, list, and marks.
+// Owning layer: session window drawer host + drawer store.
+const WS = "ws-01";
+const SESSION_ID = "sess-main";
+const PEER_BILLING = "sess-billing";
+const PEER_OPS = "sess-ops";
+const T0 = Date.parse("2026-10-08T10:00:00.000Z");
+
+const noop = () => {};
+
+function makeThreadMessage(
+  id: string,
+  role: "user" | "assistant",
+  content: readonly unknown[],
+  options?: {
+    status?: ThreadMessage["status"];
+    custom?: Record<string, unknown>;
+    offsetMs?: number;
+  }
+): ThreadMessage {
+  const createdAt = new Date(T0 + (options?.offsetMs ?? 0));
+  const custom = {
+    timestamp: createdAt.toISOString(),
+    ...options?.custom,
+  };
+  return {
+    id,
+    role,
+    content: content as ThreadMessage["content"],
+    createdAt,
+    ...(role === "assistant"
+      ? {
+          status: options?.status ?? { type: "complete", reason: "stop" },
+          metadata: {
+            unstable_state: null,
+            unstable_annotations: [],
+            unstable_data: [],
+            steps: [],
+            custom,
+          },
+        }
+      : {
+          attachments: [],
+          metadata: { custom },
+        }),
+  } as ThreadMessage;
+}
+
+function operatorPrompt(id: string, text: string, offsetMs: number): ThreadMessage {
+  return makeThreadMessage(id, "user", [{ type: "text", text }], { offsetMs });
+}
+
+function incomingSessionMessage(
+  id: string,
+  text: string,
+  offsetMs: number,
+  options?: { sessionId?: string; agentName?: string; inReplyTo?: string }
+): ThreadMessage {
+  return makeThreadMessage(id, "user", [{ type: "text", text }], {
+    offsetMs,
+    custom: {
+      message_id: id,
+      origin: {
+        kind: "session",
+        session_id: options?.sessionId ?? PEER_BILLING,
+        workspace_id: WS,
+        agent_name: options?.agentName ?? "Billing",
+        title_at_send: options?.agentName ?? "Billing",
+        ...(options?.inReplyTo ? { in_reply_to: options.inReplyTo } : {}),
+      },
+    },
+  });
+}
+
+function sentDataPart(options: {
+  toolCallId: string;
+  messageId: string;
+  turnId: string;
+  state: "sending" | "sent" | "failed";
+  offsetMs: number;
+  targetSessionId?: string;
+}) {
+  return {
+    type: "data-compozy-session-message",
+    id: `sent-${options.toolCallId}-${options.state}`,
+    timestamp: new Date(T0 + options.offsetMs).toISOString(),
+    turnId: options.turnId,
+    data: {
+      turn_id: options.turnId,
+      tool_call_id: options.toolCallId,
+      message_id: options.messageId,
+      target_session_id: options.targetSessionId ?? PEER_BILLING,
+      target_workspace_id: WS,
+      target_agent_name: "Billing",
+      state: options.state,
+      mode: "queue",
+    },
+  };
+}
+
+function sentToolCallPart(options: { toolCallId: string; turnId: string; message: string }) {
+  return {
+    type: "tool-call",
+    toolCallId: options.toolCallId,
+    toolName: "compozy__session_prompt",
+    turnId: options.turnId,
+    args: { session_id: PEER_BILLING, message: options.message },
+    argsText: JSON.stringify({ session_id: PEER_BILLING, message: options.message }),
+  };
+}
+
+function steerMarkerPart(options: {
+  id: string;
+  kind: "transcript_marker.prompt_steered" | "transcript_marker.prompt_superseded";
+  messageId: string;
+  offsetMs: number;
+  authoredText?: string;
+  withSessionOrigin?: boolean;
+}) {
+  const iso = new Date(T0 + options.offsetMs).toISOString();
+  return {
+    type: "data-compozy-event",
+    id: options.id,
+    timestamp: iso,
+    data: {
+      type: "transcript_marker.created",
+      timestamp: iso,
+      marker: {
+        kind: options.kind,
+        summary: "Steered into live turn.",
+        occurred_at: iso,
+        evidence: {
+          message_id: options.messageId,
+          ...(options.kind === "transcript_marker.prompt_steered"
+            ? { steer_delivery: "pending_injection" }
+            : {}),
+          ...(options.authoredText ? { authored_text: options.authoredText } : {}),
+          ...(options.withSessionOrigin
+            ? {
+                origin: {
+                  kind: "session",
+                  session_id: PEER_OPS,
+                  workspace_id: WS,
+                  agent_name: "Ops",
+                  title_at_send: "Ops",
+                },
+              }
+            : {}),
+        },
+      },
+    },
+  };
+}
+
+const RealMarksStrip = memo(function RealMarksStrip() {
+  const index = use(AgentMessageIndexContext);
+  if (!index) return null;
+  return (
+    <div data-testid="marks-strip">
+      {index.marks.map(mark => (
+        <Profiler
+          key={mark.anchor}
+          id={`mark-${mark.anchor}`}
+          onRender={() => {
+            renderCounts.mark += 1;
+          }}
+        >
+          <AgentMessageMark mark={mark} />
+        </Profiler>
+      ))}
+    </div>
+  );
+});
+
+const RealThreadIndexBridge = memo(function RealThreadIndexBridge({
+  children,
+}: {
+  children?: ReactNode;
+}) {
+  const index = useAgentMessageIndex();
+  return (
+    <AgentMessageIndexContext value={index}>
+      <RealMarksStrip />
+      {children}
+    </AgentMessageIndexContext>
+  );
+});
+
+function RealDrawerHarness({
+  messages,
+  store,
+  agentName = "General",
+  agents = [],
+  sessionRunning = false,
+  children,
+}: {
+  messages: readonly ThreadMessage[];
+  store: SessionWindowDrawerStore;
+  agentName?: string;
+  agents?: AgentIdentityCatalog;
+  sessionRunning?: boolean;
+  children?: ReactNode;
+}) {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+      })
+  );
+  const [runtimeContext] = useState(() => ({
+    workspaceId: WS,
+    sessionId: SESSION_ID,
+    sessionRunning,
+  }));
+  const [useCatalog] = useState(() => () => agents);
+
+  return (
+    <QueryClientProvider client={client}>
+      <UIProvider>
+        <AgentIdentityCatalogContext value={useCatalog}>
+          <SessionRuntimeRenderContext value={runtimeContext}>
+            <SessionTranscriptThreadProvider
+              messages={messages}
+              status="success"
+              error={null}
+              hasOlder={false}
+              loadOlder={noop}
+              retry={noop}
+            >
+              <SessionMessagesDrawer
+                agentName={agentName}
+                sessionId={SESSION_ID}
+                store={store}
+                openSession={noop}
+              >
+                <RealThreadIndexBridge>{children}</RealThreadIndexBridge>
+              </SessionMessagesDrawer>
+            </SessionTranscriptThreadProvider>
+          </SessionRuntimeRenderContext>
+        </AgentIdentityCatalogContext>
+      </UIProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe("SessionMessagesDrawer real-path behavior", () => {
+  beforeEach(() => {
+    renderCounts.header = 0;
+    renderCounts.list = 0;
+    renderCounts.mark = 0;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // AM-24: split send arguments on an earlier skipped record and earlier steer evidence survive
+  // the drawer's sourcesById projection because the drawer passes full-thread reply and steer
+  // indexes to AgentMessageList.
+  it("Should render split-send body, reply quote preview, and inherited steer text from earlier skipped records (AM-24)", async () => {
+    const splitTurnId = "turn-split";
+    const splitCallId = "call-split";
+    const splitBody = "Check the invoice totals before shipping";
+    const steerBody = "Pause deploy until migration finishes";
+
+    const recordA = makeThreadMessage(
+      "asst-split-a",
+      "assistant",
+      [
+        sentToolCallPart({ toolCallId: splitCallId, turnId: splitTurnId, message: splitBody }),
+        sentDataPart({
+          toolCallId: splitCallId,
+          messageId: "m-split-1",
+          turnId: splitTurnId,
+          state: "sending",
+          offsetMs: 1_000,
+        }),
+      ],
+      { offsetMs: 1_000, custom: { turn_id: splitTurnId } }
+    );
+    const recordB = makeThreadMessage(
+      "asst-split-b",
+      "assistant",
+      [
+        sentDataPart({
+          toolCallId: splitCallId,
+          messageId: "m-split-1",
+          turnId: splitTurnId,
+          state: "sent",
+          offsetMs: 2_000,
+        }),
+      ],
+      { offsetMs: 2_000, custom: { turn_id: splitTurnId } }
+    );
+    const intervening = incomingSessionMessage("m-intervening", "Unrelated ops ping.", 2_500, {
+      sessionId: PEER_OPS,
+      agentName: "Ops",
+    });
+    const replyC = incomingSessionMessage("m-reply-split", "Totals verified and ready.", 3_000, {
+      inReplyTo: "m-split-1",
+    });
+    const steerA = makeThreadMessage(
+      "asst-steer-a",
+      "assistant",
+      [
+        steerMarkerPart({
+          id: "p-steer-1",
+          kind: "transcript_marker.prompt_steered",
+          messageId: "steer-split-1",
+          offsetMs: 4_000,
+          authoredText: steerBody,
+          withSessionOrigin: true,
+        }),
+      ],
+      { offsetMs: 4_000, custom: { turn_id: "turn-steer" } }
+    );
+    const steerB = makeThreadMessage(
+      "asst-steer-b",
+      "assistant",
+      [
+        steerMarkerPart({
+          id: "p-steer-2",
+          kind: "transcript_marker.prompt_superseded",
+          messageId: "steer-split-1",
+          offsetMs: 5_000,
+        }),
+      ],
+      { offsetMs: 5_000, custom: { turn_id: "turn-steer" } }
+    );
+
+    const store = sessionWindowDrawerLogic.createStore();
+    render(
+      <RealDrawerHarness
+        messages={[
+          operatorPrompt("op-0", "Start audit", 0),
+          recordA,
+          recordB,
+          intervening,
+          replyC,
+          steerA,
+          steerB,
+        ]}
+        store={store}
+      />
+    );
+
+    const sendItemKey = sessionSendKey(splitTurnId, splitCallId);
+    act(() => {
+      store.trigger.messagesShown({ itemKey: sendItemKey, ring: true });
+    });
+
+    await screen.findByTestId("agent-message-list");
+    // Both the split-send bubble body and the reply's quote preview must show the arguments from
+    // skipped record A, and the superseded steer receipt must inherit text from skipped record D.
+    await waitFor(() => {
+      expect(screen.getAllByText(splitBody).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText(steerBody)).toBeVisible();
+    });
+  });
+
+  // AM-11: MessagesDrawerTarget.seq advances on every intentional jump (including repeated jumps
+  // to the same item), while messagesHighlighted changes only needles without snapping visibleKey,
+  // opener, or scroll position back to an older match.
+  it("Should update or clear Find highlights via messagesHighlighted without jumping or resetting visibleKey (AM-11)", async () => {
+    const messages = [
+      operatorPrompt("op-find", "Search conversation", 0),
+      ...Array.from({ length: 12 }, (_, idx) =>
+        incomingSessionMessage(`m-find-${idx}`, `Peer note number ${idx} alpha`, (idx + 1) * 1_000)
+      ),
+    ];
+    const store = sessionWindowDrawerLogic.createStore();
+    render(
+      <RealDrawerHarness messages={messages} store={store}>
+        <input aria-label="Find box" />
+      </RealDrawerHarness>
+    );
+
+    const findInput = screen.getByRole("textbox", { name: "Find box" });
+    const firstMarkButton = screen.getByTestId("agent-message-count");
+    const itemA = firstMarkButton.getAttribute("data-item-key")!;
+
+    // Initial closed highlight call is a no-op.
+    const beforeClosed = store.getSnapshot().context;
+    act(() => {
+      store.trigger.messagesHighlighted({ needles: ["alpha"] });
+    });
+    expect(store.getSnapshot().context).toBe(beforeClosed);
+
+    // Jump 1: Find opens item A with needles.
+    act(() => {
+      store.trigger.messagesShown({
+        itemKey: itemA,
+        ring: true,
+        needles: ["alpha"],
+        trigger: findInput,
+        keepFocus: true,
+      });
+    });
+
+    const listViewport = await screen.findByTestId("agent-message-list");
+    const firstTarget = store.getSnapshot().context.messages.target!;
+    expect(firstTarget.seq).toBe(1);
+    expect(firstTarget.needles).toEqual(["alpha"]);
+
+    // Reader scrolls away from A to a later bubble B.
+    const bubbles = screen.getAllByTestId("agent-message-bubble");
+    const itemB = bubbles.at(-1)?.getAttribute("data-item-key")!;
+    expect(itemB).not.toBe(itemA);
+    listViewport.scrollTop = 480;
+    act(() => {
+      store.trigger.messagesViewed({ itemKey: itemB });
+    });
+    expect(store.getSnapshot().context.messages.visibleKey).toBe(itemB);
+
+    // Updating or clearing Find highlights must keep visibleKey, seq, returnFocus, keepFocus, and
+    // scrollTop untouched.
+    act(() => {
+      store.trigger.messagesHighlighted({ needles: ["Peer"] });
+    });
+    expect(store.getSnapshot().context.messages.target?.seq).toBe(1);
+    expect(store.getSnapshot().context.messages.target?.needles).toEqual(["Peer"]);
+    expect(store.getSnapshot().context.messages.visibleKey).toBe(itemB);
+    expect(store.getSnapshot().context.messages.returnFocus?.element).toBe(findInput);
+    expect(store.getSnapshot().context.messages.keepFocus).toBe(true);
+    expect(listViewport.scrollTop).toBe(480);
+
+    // Identical needles call is a no-op.
+    const beforeSame = store.getSnapshot().context;
+    act(() => {
+      store.trigger.messagesHighlighted({ needles: ["Peer"] });
+    });
+    expect(store.getSnapshot().context).toBe(beforeSame);
+
+    // Clearing Find highlights keeps reader at item B.
+    act(() => {
+      store.trigger.messagesHighlighted({ needles: null });
+    });
+    expect(store.getSnapshot().context.messages.target?.seq).toBe(1);
+    expect(store.getSnapshot().context.messages.target?.needles).toBeUndefined();
+    expect(store.getSnapshot().context.messages.visibleKey).toBe(itemB);
+    expect(listViewport.scrollTop).toBe(480);
+
+    // Intentional repeated jump to the same item A increments seq and returns visibleKey to A.
+    act(() => {
+      store.trigger.messagesShown({ itemKey: itemA, ring: true });
+    });
+    expect(store.getSnapshot().context.messages.target?.seq).toBe(2);
+    expect(store.getSnapshot().context.messages.visibleKey).toBe(itemA);
+  });
+
+  // AM-15: live plain-prose streaming deltas through the real transcript provider trigger zero
+  // renders of the drawer header, list, and marks while closed or open.
+  it("Should trigger zero header, list, and mark renders on plain prose streaming deltas (AM-15)", async () => {
+    const opMsg = operatorPrompt("op-am15", "Check staging", 0);
+    const peerMsg = incomingSessionMessage("m-peer-1", "Please verify staging", 1_000);
+    const makeTail = (text: string) =>
+      makeThreadMessage("asst-live", "assistant", [{ type: "text", text }], {
+        offsetMs: 2_000,
+        status: { type: "running" },
+        custom: { turn_id: "turn-live" },
+      });
+
+    const store = sessionWindowDrawerLogic.createStore();
+
+    function LivePlainTranscript({ children }: { children: ReactNode }) {
+      const [client] = useState(
+        () =>
+          new QueryClient({
+            defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+          })
+      );
+      const [runtimeContext] = useState(() => ({
+        workspaceId: WS,
+        sessionId: SESSION_ID,
+        sessionRunning: true,
+      }));
+      const [step, setStep] = useState(1);
+      const messages = [opMsg, peerMsg, makeTail(`Drafting response step ${step}`)];
+      return (
+        <QueryClientProvider client={client}>
+          <UIProvider>
+            <SessionRuntimeRenderContext value={runtimeContext}>
+              <button type="button" onClick={() => setStep(current => current + 1)}>
+                Stream plain prose
+              </button>
+              <SessionTranscriptThreadProvider
+                messages={messages}
+                status="success"
+                error={null}
+                hasOlder={false}
+                loadOlder={noop}
+                retry={noop}
+              >
+                {children}
+              </SessionTranscriptThreadProvider>
+            </SessionRuntimeRenderContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+    }
+
+    render(
+      <LivePlainTranscript>
+        <SessionMessagesDrawer
+          agentName="General"
+          sessionId={SESSION_ID}
+          store={store}
+          openSession={noop}
+        >
+          <RealThreadIndexBridge />
+        </SessionMessagesDrawer>
+      </LivePlainTranscript>
+    );
+    const streamButton = screen.getByRole("button", { name: "Stream plain prose" });
+
+    // Closed drawer: zero renders on streaming deltas.
+    renderCounts.header = 0;
+    renderCounts.list = 0;
+    renderCounts.mark = 0;
+    fireEvent.click(streamButton);
+    fireEvent.click(streamButton);
+    expect(renderCounts).toEqual({ header: 0, list: 0, mark: 0 });
+
+    // Open drawer on the mark, then stream plain prose deltas.
+    const markButton = screen.getByTestId("agent-message-count");
+    fireEvent.click(markButton);
+    await screen.findByTestId("agent-message-list");
+
+    renderCounts.header = 0;
+    renderCounts.list = 0;
+    renderCounts.mark = 0;
+    fireEvent.click(streamButton);
+    fireEvent.click(streamButton);
+    fireEvent.click(streamButton);
+
+    expect(renderCounts).toEqual({ header: 0, list: 0, mark: 0 });
+  });
+
+  // AM-15 + AM-24 (tail 2): streaming prose after a send in the same assistant message keeps the
+  // drawer's full-thread replyIndex and steerProvenance object references identical.
+  it("Should keep full-thread replyIndex and steerProvenance stable on prose deltas after a send in the same message (AM-15/AM-24)", () => {
+    const opMsg = operatorPrompt("op-tail2", "Coordinate dispatch", 0);
+    const sendTool = sentToolCallPart({
+      toolCallId: "call-tail2",
+      turnId: "turn-tail2",
+      message: "Check queue depth",
+    });
+    const sendData = sentDataPart({
+      toolCallId: "call-tail2",
+      messageId: "m-tail2",
+      turnId: "turn-tail2",
+      state: "sent",
+      offsetMs: 1_000,
+    });
+    const makeMixedTail = (text: string) =>
+      makeThreadMessage("asst-tail2", "assistant", [sendTool, sendData, { type: "text", text }], {
+        offsetMs: 1_500,
+        status: { type: "running" },
+        custom: { turn_id: "turn-tail2" },
+      });
+
+    const store = sessionWindowDrawerLogic.createStore();
+    const observed: Array<{
+      replyIndex: unknown;
+      steerProvenance: unknown;
+    }> = [];
+
+    function BodyProbe({ store: probeStore }: { store: SessionWindowDrawerStore }) {
+      const body = useSessionMessagesDrawerBody({ store: probeStore, openSession: noop });
+      const { replyIndex, steerProvenance } = body as unknown as {
+        replyIndex: unknown;
+        steerProvenance: unknown;
+      };
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            observed.push({ replyIndex, steerProvenance });
+          }}
+        >
+          Capture indexes
+        </button>
+      );
+    }
+
+    function MixedTailHarness() {
+      const [step, setStep] = useState(1);
+      const messages = [opMsg, makeMixedTail(`Streaming prose after send ${step}`)];
+      return (
+        <>
+          <button type="button" onClick={() => setStep(current => current + 1)}>
+            Stream after send
+          </button>
+          <RealDrawerHarness messages={messages} store={store} sessionRunning>
+            <BodyProbe store={store} />
+          </RealDrawerHarness>
+        </>
+      );
+    }
+
+    render(<MixedTailHarness />);
+    const capture = screen.getByRole("button", { name: "Capture indexes" });
+    const stream = screen.getByRole("button", { name: "Stream after send" });
+
+    fireEvent.click(capture);
+    fireEvent.click(stream);
+    fireEvent.click(capture);
+    fireEvent.click(stream);
+    fireEvent.click(capture);
+
+    expect(observed).toHaveLength(3);
+    expect(observed[0]?.replyIndex).toBeDefined();
+    expect(observed[0]?.steerProvenance).toBeDefined();
+    expect(observed[1]?.replyIndex).toBe(observed[0]?.replyIndex);
+    expect(observed[2]?.replyIndex).toBe(observed[0]?.replyIndex);
+    expect(observed[1]?.steerProvenance).toBe(observed[0]?.steerProvenance);
+    expect(observed[2]?.steerProvenance).toBe(observed[0]?.steerProvenance);
+  });
+
+  // V4 (#85): drawer title resolves the agent display label rather than the raw slug in both locales.
+  it("Should display the resolved agent label instead of the raw slug in the drawer title (V4)", async () => {
+    const previousLocale = getLocalePreference();
+    const opMsg = operatorPrompt("op-v4", "Review billing", 0);
+    const peerMsg = incomingSessionMessage("m-v4-1", "Ledger ready", 1_000);
+    const catalog: AgentIdentityCatalog = [
+      {
+        name: "harbor-lead",
+        display_name: "Harbor Lead",
+        description: "",
+        source: "project",
+      },
+    ];
+
+    try {
+      setLocalePreference("en");
+      const enStore = sessionWindowDrawerLogic.createStore();
+      const { unmount } = render(
+        <RealDrawerHarness
+          messages={[opMsg, peerMsg]}
+          store={enStore}
+          agentName="harbor-lead"
+          agents={catalog}
+        />
+      );
+      fireEvent.click(screen.getByTestId("agent-message-count"));
+      expect(await screen.findByRole("dialog", { name: /Harbor Lead and agents/ })).toBeVisible();
+      expect(screen.queryByText(/harbor-lead and agents/)).not.toBeInTheDocument();
+      unmount();
+
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const ptStore = sessionWindowDrawerLogic.createStore();
+      render(
+        <RealDrawerHarness
+          messages={[opMsg, peerMsg]}
+          store={ptStore}
+          agentName="harbor-lead"
+          agents={catalog}
+        />
+      );
+      fireEvent.click(screen.getByTestId("agent-message-count"));
+      expect(await screen.findByRole("dialog", { name: /Harbor Lead e agentes/ })).toBeVisible();
+      expect(screen.queryByText(/harbor-lead e agentes/)).not.toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previousLocale);
+      });
+    }
+  });
+});

@@ -9,12 +9,15 @@ import { Button, UIProvider } from "@compozy/ui";
 import { AgentIdentityCatalogContext } from "@/systems/agent";
 import { STORY_WORKSPACE_ID } from "@/systems/session/components/session-messages/stories/session-message-story-fixtures";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
-import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
+import type {
+  MessagesDrawerTarget,
+  MessagesDrawerTargetRequest,
+} from "@/systems/session/contexts/session-window-drawer-store";
 import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
-import { AgentMessageList, type AgentMessageTargetRequest } from "../agent-message-list";
+import { AgentMessageList } from "../agent-message-list";
 import {
   buildLiveAppendScene,
   CORE_INDEX,
@@ -81,7 +84,7 @@ function InteractiveDrawer({
   narrow = false,
   older = OLDER_NONE,
 }: {
-  initialTarget: AgentMessageTargetRequest;
+  initialTarget: MessagesDrawerTargetRequest;
   narrow?: boolean;
   older?: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
 }) {
@@ -89,7 +92,7 @@ function InteractiveDrawer({
   const [target, setTarget] = useState<MessagesDrawerTarget>({ ...initialTarget, seq: 1 });
   const replyIndex = sessionMessageReplyIndex(CORE_MESSAGES);
   const steerProvenance = steerProvenanceForMessages(CORE_MESSAGES, locale);
-  const handleTarget = (next: AgentMessageTargetRequest) =>
+  const handleTarget = (next: MessagesDrawerTargetRequest) =>
     setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
     <DrawerShell narrow={narrow}>
@@ -117,7 +120,7 @@ function OutcomesStory() {
   });
   const replyIndex = sessionMessageReplyIndex(OUTCOMES_MESSAGES);
   const steerProvenance = steerProvenanceForMessages(OUTCOMES_MESSAGES, locale);
-  const handleTarget = (next: AgentMessageTargetRequest) =>
+  const handleTarget = (next: MessagesDrawerTargetRequest) =>
     setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
     <DrawerShell>
@@ -147,7 +150,7 @@ function LiveAppendStory({ atEnd }: { atEnd: boolean }) {
     ring: false,
     seq: 1,
   });
-  const handleTarget = (next: AgentMessageTargetRequest) =>
+  const handleTarget = (next: MessagesDrawerTargetRequest) =>
     setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
     <div className="flex flex-col gap-3 p-4">

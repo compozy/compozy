@@ -117,7 +117,6 @@ export function useAgentMessageList({
   const programmaticDepthRef = useRef(0);
   const programmaticScrollTopRef = useRef<number | null>(null);
   const lastReportedViewRef = useRef<string | null>(null);
-  const lastJumpedTargetRef = useRef<MessagesDrawerTarget | null>(null);
   const lastJumpedSeqRef = useRef<number | null>(null);
   const previousFirstKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
@@ -173,18 +172,12 @@ export function useAgentMessageList({
 
   useSessionFindHighlights(contentRef, target.needles ?? EMPTY_NEEDLES, target.itemKey);
 
-  // Land on the target item ONLY on an intentional jump (`seq` changes when provided; highlight-only
+  // Land on the target item ONLY on an intentional jump (`seq` changes; highlight-only
   // updates preserve `seq` and leave reader scroll untouched).
   useEffect(() => {
     if (targetIndex < 0) return undefined;
-    if (target.seq !== undefined) {
-      if (lastJumpedSeqRef.current === target.seq) return undefined;
-      lastJumpedSeqRef.current = target.seq;
-      lastJumpedTargetRef.current = target;
-    } else {
-      if (lastJumpedTargetRef.current === target) return undefined;
-      lastJumpedTargetRef.current = target;
-    }
+    if (lastJumpedSeqRef.current === target.seq) return undefined;
+    lastJumpedSeqRef.current = target.seq;
     lastReportedViewRef.current = target.itemKey;
     pendingPrependAnchorRef.current = null;
 

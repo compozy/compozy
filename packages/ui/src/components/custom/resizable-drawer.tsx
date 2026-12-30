@@ -9,7 +9,7 @@ import { XIcon } from "../../icons";
 import { defaultDialogInitialFocus } from "../../lib/dialog-initial-focus";
 import { hasKeyModifier } from "../../lib/key-modifier";
 import { Button } from "../button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../sheet";
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from "../sheet";
 import { useContainerInlineLayout, useInlineLayout } from "./hooks/use-inline-layout";
 
 type DrawerInitialFocus = DialogPrimitive.Popup.Props["initialFocus"];
@@ -200,7 +200,7 @@ export function ResizableDrawer({
           data-mode="overlay"
           finalFocus={finalFocus}
           initialFocus={initialFocus}
-          showCloseButton={!header}
+          showCloseButton={false}
           className="w-full gap-0 sm:max-w-none"
           style={{ width: contained ? "100%" : `min(${width}px, 100%)` }}
         >
@@ -210,11 +210,22 @@ export function ResizableDrawer({
               {header}
             </>
           ) : (
-            <SheetHeader className="shrink-0 border-b border-line pr-12">
-              <div className="flex min-w-0 items-start gap-2">
-                <SheetTitle className="min-w-0 flex-1">{title}</SheetTitle>
-                {actions}
-              </div>
+            <SheetHeader className="flex-row items-start gap-2 border-b border-line p-4">
+              <SheetTitle className="flex min-h-button-sm min-w-0 flex-1 items-center">
+                {title}
+              </SheetTitle>
+              {actions}
+              <SheetClose
+                render={
+                  <Button
+                    variant="quiet"
+                    size="icon-sm"
+                    aria-label={m.ui_controls_close_drawer({}, { locale })}
+                  />
+                }
+              >
+                <XIcon />
+              </SheetClose>
             </SheetHeader>
           )}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{content}</div>

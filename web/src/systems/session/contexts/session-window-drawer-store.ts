@@ -56,19 +56,23 @@ interface SubagentDrawerSelection {
   computerId?: ComputerId;
 }
 
-/** Where the messages drawer opens. */
-export interface MessagesDrawerTarget {
+/** Target fields supplied by a caller requesting a jump; the store assigns `seq`. */
+export interface MessagesDrawerTargetRequest {
   /** An item, never a mark: marks change when older history loads. */
   itemKey: string;
   /** Set by a press on a face, a quote, a find result or "See the talk". */
   ring: boolean;
   /** The words of a find result, highlighted in the message. */
   needles?: readonly string[];
-  /** Increments on every intentional jump, including repeated jumps to the same item. */
+}
+
+/** Where the messages drawer opens. */
+export interface MessagesDrawerTarget extends MessagesDrawerTargetRequest {
+  /** Monotonic jump counter assigned on every `messagesShown`; highlight-only updates keep it. */
   seq: number;
 }
 
-export interface MessagesDrawerOpenEvent extends Omit<MessagesDrawerTarget, "seq"> {
+export interface MessagesDrawerOpenEvent extends MessagesDrawerTargetRequest {
   /** The control that opened the drawer; defaults to the focused element outside the drawer. */
   trigger?: HTMLElement | null;
   /** Keep focus in the opener when the drawer opens inline (e.g. Find). */
@@ -89,15 +93,35 @@ export interface MessagesReturnFocus {
 
 interface MessagesDrawerState {
   target: MessagesDrawerTarget | null;
+  /** Monotonic jump counter for `target.seq`; survives close/reopen so every jump is distinct. */
+  targetSeq: number;
   /** The item on screen, which lights its mark. The target until the reader scrolls. */
   visibleKey: string | null;
   width: number;
-  jumpSeq: number;
   transcriptReveal: MessagesTranscriptReveal | null;
   /** The control that opened the drawer; preserved across scroll sync and in-drawer jumps. */
   returnFocus: MessagesReturnFocus | null;
   /** When true, an inline drawer leaves focus in its opener; narrow overlay still takes focus. */
   keepFocus: boolean;
+}
+
+function sameNeedles(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined
+): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
+function normalizeNeedles(
+  needles: readonly string[] | null | undefined
+): readonly string[] | undefined {
+  return needles && needles.length > 0 ? needles : undefined;
 }
 
 type Context = {
@@ -116,19 +140,6 @@ function captureDrawerTrigger(explicit?: HTMLElement | null): HTMLElement | null
   if (active === document.body || active === document.documentElement) return null;
   if (active.closest('[data-slot="resizable-drawer"]')) return null;
   return active;
-}
-
-function sameNeedles(
-  left: readonly string[] | undefined,
-  right: readonly string[] | undefined
-): boolean {
-  const a = left ?? [];
-  const b = right ?? [];
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 const withoutMessages = (messages: MessagesDrawerState): MessagesDrawerState =>
@@ -157,9 +168,9 @@ export const sessionWindowDrawerLogic = createStoreLogic({
     selected: null,
     messages: {
       target: null,
+      targetSeq: 0,
       visibleKey: null,
       width: 540,
-      jumpSeq: 0,
       transcriptReveal: null,
       returnFocus: null,
       keepFocus: false,
@@ -209,37 +220,43 @@ export const sessionWindowDrawerLogic = createStoreLogic({
             itemKey: event.itemKey,
             preferFace: event.ring,
           };
-      const nextSeq = context.messages.jumpSeq + 1;
+      const nextNeedles = normalizeNeedles(event.needles);
+      const nextSeq = context.messages.targetSeq + 1;
       return {
         ...context,
         selected: null,
         side: { ...context.side, open: false, renamingId: null },
         messages: {
           ...context.messages,
-          jumpSeq: nextSeq,
           target: {
             itemKey: event.itemKey,
             ring: event.ring,
-            needles: event.needles,
+            ...(nextNeedles ? { needles: nextNeedles } : {}),
             seq: nextSeq,
           },
+          targetSeq: nextSeq,
           visibleKey: event.itemKey,
           returnFocus: nextReturnFocus,
           keepFocus: nextKeepFocus,
         },
       };
     },
-    /** Updates only Find highlight words on the open drawer, keeping seq, visibleKey, and opener. */
+    /** Updates or clears Find highlights on the open target without jumping or changing `visibleKey`. */
     messagesHighlighted: (context, event: { needles: readonly string[] | null }) => {
       const target = context.messages.target;
       if (target === null) return context;
-      const nextNeedles = event.needles && event.needles.length > 0 ? event.needles : undefined;
+      const nextNeedles = normalizeNeedles(event.needles);
       if (sameNeedles(target.needles, nextNeedles)) return context;
       return {
         ...context,
         messages: {
           ...context.messages,
-          target: { ...target, needles: nextNeedles },
+          target: {
+            itemKey: target.itemKey,
+            ring: target.ring,
+            ...(nextNeedles ? { needles: nextNeedles } : {}),
+            seq: target.seq,
+          },
         },
       };
     },

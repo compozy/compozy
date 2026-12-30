@@ -70,9 +70,15 @@ function targetElement(target: Range): Element | null {
   return container instanceof Element ? container : (container.parentElement ?? null);
 }
 
-/** Locates the agent-message mark matching `anchor` inside a mounted transcript message row. */
+const AGENT_MESSAGE_MARK_SELECTOR = '[data-testid="agent-message-mark"][data-anchor]';
+
+/**
+ * Single mark range locator shared by drawer navigation (`useThreadViewport`) and Find
+ * (`session-navigation-jump`): locates the agent-message mark matching `anchor` inside a mounted
+ * transcript row and selects its contents so `range.commonAncestorContainer` is the mark element.
+ */
 export function locateMarkAnchor(row: HTMLElement, anchor: TranscriptRowKey): Range | null {
-  for (const element of row.querySelectorAll<HTMLElement>('[data-testid="agent-message-mark"]')) {
+  for (const element of row.querySelectorAll<HTMLElement>(AGENT_MESSAGE_MARK_SELECTOR)) {
     if (element.dataset.anchor !== anchor) continue;
     const range = row.ownerDocument.createRange();
     range.selectNodeContents(element);
