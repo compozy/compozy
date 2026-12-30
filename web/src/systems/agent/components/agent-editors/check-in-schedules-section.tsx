@@ -292,7 +292,7 @@ function ScheduleDetails({
   const nextRunAt = job.scheduler?.next_run_at ?? job.next_run;
   const zone = job.schedule?.timezone?.trim() || schedules.timeZone;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <div className="flex min-w-0 grow basis-56 flex-col gap-0.5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="truncate text-body font-medium text-fg">{job.name}</span>
         {badge ? (
@@ -308,7 +308,7 @@ function ScheduleDetails({
               : m.agent_editors_routine_check({}, { locale })}
         </Pill>
       </div>
-      <span className="truncate text-eyebrow text-subtle">
+      <span className="text-eyebrow text-subtle wrap-anywhere">
         {formatJobCadence(job, schedules.timeZone, locale)}
         {zone ? ` · ${zone}` : ""}
         {nextRunAt && job.enabled ? (
