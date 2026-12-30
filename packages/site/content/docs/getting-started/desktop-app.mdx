@@ -144,8 +144,13 @@ On Windows, the app verifies the installer signature before installation. The ap
 automatically after installation.
 Windows standalone CLI archives retain their existing manual replacement path.
 
-On Linux, automatic app-track installation is available only for the AppImage. A `.deb` install
-must be updated by downloading and installing the current `.deb` package over the existing app.
+On Linux, the AppImage, `.deb` and Arch `.pacman` installs update in the app. Each install receives
+the package of its own type from the release. A `.deb` or `.pacman` update asks for your system
+password before it installs the package, then restarts the app. If you dismiss the prompt, or no
+password prompt can open, the app stays open on its current version and Settings shows the command
+to install the update manually (`sudo apt install ./CompozyOS-<version>-linux-x64.deb` or
+`sudo pacman -U <release package URL>`). **Retry update** stays available. An `.rpm` install has no
+desktop package in the release; update it from the release page.
 
 The same host-global operation is available through `GET /api/settings/update`,
 `POST /api/settings/update/apply`, and `POST /api/settings/update/cancel` over HTTP and UDS.
