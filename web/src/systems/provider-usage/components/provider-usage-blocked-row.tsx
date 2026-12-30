@@ -4,7 +4,8 @@ import { Pin, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button, cn, Icon, KindIcon, providerKindIconRegistry, Spinner } from "@compozy/ui";
 
-import { describeProviderUsageStatus, type ProviderUsageRowAction } from "../lib/status";
+import { describeProviderUsageRow } from "../lib/account-status";
+import type { ProviderUsageRowAction } from "../lib/status";
 import { signInName, type ProviderUsageRowModel } from "../lib/view-model";
 
 export interface ProviderUsageBlockedRowProps {
@@ -35,7 +36,7 @@ export function ProviderUsageBlockedRow({
 }: ProviderUsageBlockedRowProps) {
   const locale = useLocale();
   const { target } = row;
-  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient }, locale);
+  const status = describeProviderUsageRow(row, { now, isMacHost, remoteClient }, locale);
   if (!status) return null;
   const { action, note, text, warn } = status;
   const shownName = name ?? signInName(row);

@@ -208,6 +208,18 @@ function periodName(limit: ProviderUsageLimit, locale: Locale): string {
   }
 }
 
+/** What stands in place of a limit that the sign-in does not have. */
+export function noLimitText(
+  limits: readonly ProviderUsageLimit[],
+  period: ProviderUsagePeriod,
+  locale: Locale
+): string {
+  if (limits.length === 0) return m.web_core_usage_no_reading({}, { locale });
+  return period === "week"
+    ? m.web_core_usage_no_weekly_window({}, { locale })
+    : m.web_core_usage_no_session_window({}, { locale });
+}
+
 /** "Weekly", "5 hours", or the model or group that has its own limit ("Opus"). */
 export function limitName(limit: ProviderUsageLimit, locale: Locale = getLocale()): string {
   return limit.scope || periodName(limit, locale);

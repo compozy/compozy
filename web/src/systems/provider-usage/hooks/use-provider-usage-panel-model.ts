@@ -6,10 +6,13 @@ import type { ProviderUsagePeriod } from "../lib/limits";
 import {
   buildProviderUsageGroups,
   filterProviderUsageGroups,
+  PROVIDER_USAGE_ALL_TAB,
+  providerUsageTabs,
+} from "../lib/groups";
+import { unreadablePinId } from "../lib/tray";
+import {
   partitionProviderUsageRows,
   providerUsageRowNames,
-  PROVIDER_USAGE_ALL_TAB,
-  unreadablePinId,
   type ProviderUsageViewModel,
 } from "../lib/view-model";
 import {
@@ -23,18 +26,28 @@ import { useProviderUsagePreferences } from "./use-provider-usage-preferences";
 export function useProviderUsagePanelModel(viewModel: ProviderUsageViewModel | null) {
   const store = useStore(providerUsageViewLogic);
   const view = useSelector(store, ({ context }) => context);
+  const proxy = viewModel?.proxy ?? null;
+  // While the accounts are hidden the panel has no tabs and no search, so it shows every row.
+  const whole = proxy?.state === "hidden";
+  const query = whole ? null : view.query;
   const preferences = useProviderUsagePreferences(viewModel?.profileId ?? "");
   const { measured, quiet } = partitionProviderUsageRows(viewModel?.rows ?? []);
   const names = providerUsageRowNames(viewModel?.rows ?? [], preferences.namesHidden);
-  const groups = buildProviderUsageGroups(measured, preferences);
+  const groups = buildProviderUsageGroups(measured, {
+    ...preferences,
+    beside: proxy !== null,
+  });
   // The provider of the open tab can leave while the panel is open.
-  const tab = groups.some(group => group.family === view.tab) ? view.tab : PROVIDER_USAGE_ALL_TAB;
-  const shown = filterProviderUsageGroups(groups, { tab, query: view.query ?? "", names });
+  const known = !whole && groups.some(group => group.family === view.tab);
+  const tab = known ? view.tab : PROVIDER_USAGE_ALL_TAB;
+  const shown = filterProviderUsageGroups(groups, { tab, query: query ?? "", names });
   return {
     ...view,
     ...preferences,
+    proxy,
+    query,
     tab,
-    groups,
+    tabs: providerUsageTabs(groups),
     shown,
     quiet,
     names,

@@ -15,46 +15,114 @@ import {
   Skeleton,
 } from "@compozy/ui";
 
+import type { ProviderProxyConnection } from "../hooks/use-provider-proxy";
 import { useProviderUsagePreferences } from "../hooks/use-provider-usage-preferences";
-import { formatRemaining, formatRemainingLeft, limitName, limitTone } from "../lib/limits";
+import { useUsageClock } from "../hooks/use-usage-clock";
+import { formatWait } from "../lib/format";
+import { formatRemaining, formatRemainingLeft, limitName } from "../lib/limits";
 import {
+  selectTrayCount,
   selectTrayReading,
-  signInName,
+  trayRowName,
+  warnsInTray,
+  type ProviderUsageTrayCount,
   type ProviderUsageTrayReading,
+} from "../lib/tray";
+import {
+  providerUsageRowNames,
+  type ProviderUsageProxyModel,
   type ProviderUsageViewModel,
 } from "../lib/view-model";
 
 import { ProviderUsageTrayCard } from "./provider-usage-tray-card";
 
+/** What the item shows: one sign-in with its name, else a count, else neither. */
+interface TrayValue {
+  reading: ProviderUsageTrayReading | null;
+  /** What the sign-in is called; empty without one. */
+  name: string;
+  count: ProviderUsageTrayCount | null;
+  /** The number on show is from an earlier read. */
+  old: boolean;
+  warn: boolean;
+}
+
+function readingWords({ reading, name }: TrayValue, locale: Locale): string[] {
+  if (!reading) return [];
+  const { row, limit } = reading;
+  const left = formatRemainingLeft(limit.remaining, locale);
+  const words = [name, `${limitName(limit, locale)} ${left}`];
+  return row.stale ? [...words, m.web_core_usage_last_reading_failed({}, { locale })] : words;
+}
+
+/** The provider behind the warning mark: "Codex, None available · first returns in 41m". */
+function emptyPoolWords({ pools }: ProviderUsageProxyModel, now: number, locale: Locale) {
+  return pools.flatMap(({ available, name, returnsAt }) => {
+    if (available > 0) return [];
+    const wait = formatWait(returnsAt, now, locale);
+    return [
+      name,
+      wait
+        ? m.web_core_usage_none_available_until({ wait }, { locale })
+        : m.web_core_usage_none_available({}, { locale }),
+    ];
+  });
+}
+
+/** The item with a proxy: whether it answers, then the pinned sign-in or the count. */
+function proxyWords(
+  proxy: ProviderUsageProxyModel,
+  value: TrayValue,
+  now: number,
+  locale: Locale
+): string[] {
+  const { count } = value;
+  const number = value.reading
+    ? readingWords(value, locale)
+    : count
+      ? [
+          m.web_core_usage_tray_accounts_available(
+            {
+              available: count.available.toLocaleString(locale),
+              total: count.total.toLocaleString(locale),
+            },
+            { locale }
+          ),
+        ]
+      : [];
+  switch (proxy.state) {
+    case "hidden":
+      return [m.web_core_usage_tray_accounts_not_visible({}, { locale }), ...number];
+    case "offline":
+      return [m.web_core_usage_tray_proxy_offline({}, { locale }), ...number];
+    case "connected":
+      return [...number, ...emptyPoolWords(proxy, now, locale)];
+  }
+}
+
 function trayLabel(
-  reading: ProviderUsageTrayReading | null,
-  state: { loading: boolean; unavailable: boolean },
+  proxy: ProviderUsageProxyModel | null,
+  value: TrayValue,
+  state: { loading: boolean; unavailable: boolean; now: number },
   locale: Locale
 ): string {
   if (state.loading) return m.web_core_usage_tray_reading({}, { locale });
-  const parts = [m.web_core_usage({}, { locale })];
-  if (state.unavailable) parts.push(m.web_core_daemon_unavailable({}, { locale }));
-  if (reading) {
-    const { row, limit } = reading;
-    parts.push(
-      signInName(row),
-      `${limitName(limit, locale)} ${formatRemainingLeft(limit.remaining, locale)}`
-    );
-    if (row.stale) parts.push(m.web_core_usage_last_reading_failed({}, { locale }));
-  } else {
-    parts.push(m.web_core_usage_no_numbers({}, { locale }));
-  }
-  return parts.join(", ");
+  const words = proxy ? proxyWords(proxy, value, state.now, locale) : readingWords(value, locale);
+  return [
+    m.web_core_usage({}, { locale }),
+    ...(state.unavailable ? [m.web_core_daemon_unavailable({}, { locale })] : []),
+    ...(words.length > 0 ? words : [m.web_core_usage_no_numbers({}, { locale })]),
+  ].join(", ");
 }
 
-/** The mark, the percent and the warning, closer together in a narrow bar. */
+/** The mark, the number and the warning, closer together in a narrow bar. */
 function TrayFace({
-  reading,
+  value: { reading, count },
   loading,
   stale,
   warn,
 }: {
-  reading: ProviderUsageTrayReading | null;
+  value: TrayValue;
   loading: boolean;
   stale: boolean;
   warn: boolean;
@@ -74,9 +142,11 @@ function TrayFace({
         <Icon aria-hidden="true" as={Gauge} className="size-4" />
       )}
       {loading ? <Skeleton className="h-3 w-7" /> : null}
-      {reading ? (
+      {reading || count ? (
         <bdi className={cn("text-fg-2", stale && "opacity-60")} dir="ltr">
-          {formatRemaining(reading.limit.remaining, locale)}
+          {reading
+            ? formatRemaining(reading.limit.remaining, locale)
+            : `${count?.available.toLocaleString(locale)}/${count?.total.toLocaleString(locale)}`}
         </bdi>
       ) : null}
       {warn ? (
@@ -101,13 +171,34 @@ export interface ProviderUsageTrayItemProps extends Omit<
    */
   loading?: boolean;
   daemonUnavailable?: boolean;
+  /** The provider proxy itself, for what the hover card says while its accounts are hidden. */
+  connection?: ProviderProxyConnection;
   /** The Usage popover is open, so the hover card stays away. */
   panelOpen: boolean;
 }
 
+/** What the item says of one read, for the sign-in the operator pinned. */
+function trayValue(
+  viewModel: ProviderUsageViewModel | null,
+  { pinnedId, namesHidden }: { pinnedId: string | null; namesHidden: boolean }
+): TrayValue {
+  if (!viewModel) return { reading: null, name: "", count: null, old: false, warn: false };
+  const reading = selectTrayReading(viewModel, pinnedId);
+  const warn = warnsInTray(viewModel, reading);
+  if (!reading) {
+    const { proxy } = viewModel;
+    const old = proxy?.state === "offline";
+    return { reading, name: "", count: selectTrayCount(proxy), old, warn };
+  }
+  const names = providerUsageRowNames(viewModel.rows, namesHidden);
+  const name = trayRowName(reading.row, names);
+  return { reading, name, count: null, old: reading.row.stale, warn };
+}
+
 /**
- * The menu bar item: what is left of the pinned sign-in, else of the limit that ends first. A
- * warning mark joins it when that limit is almost at its end or CompozyOS does not answer. A
+ * The menu bar item: what is left of the pinned sign-in. Without a pin it is the limit that ends
+ * first or, with a proxy, how many of its accounts can work now. A warning mark joins it when that
+ * limit is almost at its end, a provider has no available account, or something does not answer. A
  * narrow bar keeps all three and tightens the space around them. The menu bar owns the footprint
  * through `className`; hand the item to a popover trigger's `render`.
  */
@@ -115,18 +206,18 @@ export function ProviderUsageTrayItem({
   viewModel,
   loading = false,
   daemonUnavailable = false,
+  connection,
   panelOpen,
   className,
   ref,
   ...props
 }: ProviderUsageTrayItemProps) {
   const locale = useLocale();
-  const { pinnedId } = useProviderUsagePreferences(viewModel?.profileId ?? "");
+  const preferences = useProviderUsagePreferences(viewModel?.profileId ?? "");
+  const now = useUsageClock();
   const [hover, setHover] = useState(false);
-  const reading = viewModel ? selectTrayReading(viewModel, pinnedId) : null;
-  const ending = reading !== null && limitTone(reading.limit.remaining) === "destructive";
-  const warn = ending || daemonUnavailable;
-  const stale = daemonUnavailable || reading?.row.stale === true;
+  const value = trayValue(viewModel, preferences);
+  const stale = daemonUnavailable || value.old;
   return (
     <HoverCard onOpenChange={setHover} open={hover && !panelOpen}>
       <HoverCardTrigger
@@ -134,7 +225,12 @@ export function ProviderUsageTrayItem({
         render={
           <button
             aria-haspopup="dialog"
-            aria-label={trayLabel(reading, { loading, unavailable: daemonUnavailable }, locale)}
+            aria-label={trayLabel(
+              viewModel?.proxy ?? null,
+              value,
+              { loading, unavailable: daemonUnavailable, now },
+              locale
+            )}
             className={cn(
               className,
               "flex w-auto items-center gap-1.5 px-2.5 text-small-body font-medium tabular-nums",
@@ -148,12 +244,23 @@ export function ProviderUsageTrayItem({
             type="button"
             {...props}
           >
-            <TrayFace loading={loading} reading={reading} stale={stale} warn={warn} />
+            <TrayFace
+              loading={loading}
+              stale={stale}
+              value={value}
+              warn={daemonUnavailable || value.warn}
+            />
           </button>
         }
       />
       <HoverCardContent align="end" className="w-auto max-w-80 p-0">
-        <ProviderUsageTrayCard unavailable={daemonUnavailable} viewModel={viewModel} />
+        <ProviderUsageTrayCard
+          noKey={connection?.hasManagementKey === false}
+          name={value.name}
+          reading={value.reading}
+          unavailable={daemonUnavailable}
+          viewModel={viewModel}
+        />
       </HoverCardContent>
     </HoverCard>
   );
