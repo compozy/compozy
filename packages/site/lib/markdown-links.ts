@@ -7,9 +7,9 @@ import { isPublicRoute, sitePath } from "@/lib/site-locale";
 const markdownParser = remark().use(remarkGfm);
 const INTERNAL_HREF_PARTS = /^([^?#]*)(.*)$/;
 const LINK_DEST_PARTS =
-  /^([ \t]*(?:\r?\n(?:[ \t]*>[ \t]?)*[ \t]*)?)(?:<([^>\n]*)>|([^\s]+))([\s\S]*)$/;
+  /^([ \t]*(?:\r?\n(?:[ \t]*>[ \t]?)*[ \t]*)?)(?:<((?:\\.|[^\\>\r\n])*)>|([^\s]+))([\s\S]*)$/;
 const DEF_DEST_PARTS =
-  /^(\[[^\]\\]*(?:\\.[^\]\\]*)*\]:[ \t]*(?:\r?\n(?:[ \t]*>[ \t]?)*[ \t]*)?)(?:<([^>\n]*)>|([^\s]+))([\s\S]*)$/;
+  /^(\[[^\]\\]*(?:\\.[^\]\\]*)*\]:[ \t]*(?:\r?\n(?:[ \t]*>[ \t]?)*[ \t]*)?)(?:<((?:\\.|[^\\>\r\n])*)>|([^\s]+))([\s\S]*)$/;
 
 interface MdastNode {
   type: string;
@@ -35,6 +35,13 @@ function localizeInternalHref(href: string, locale: Locale): string {
   return `${sitePath(canonicalPath(path), locale)}${suffix}`;
 }
 
+function serializeDestination(url: string, angleBracketed: boolean): string {
+  if (angleBracketed || /[\s<>]/.test(url)) {
+    return `<${url.replace(/[\\<>]/g, ch => `\\${ch}`)}>`;
+  }
+  return url.replace(/[\\()]/g, ch => `\\${ch}`);
+}
+
 function buildDefinitionEdit(
   markdown: string,
   start: number,
@@ -51,7 +58,7 @@ function buildDefinitionEdit(
   return {
     start: destStart,
     end: destStart + rawDest.length,
-    replacement: angleDest !== undefined ? `<${localized}>` : localized,
+    replacement: serializeDestination(localized, angleDest !== undefined),
   };
 }
 
@@ -85,7 +92,7 @@ function buildInlineLinkEdit(
   return {
     start: destStart,
     end: destStart + rawDest.length,
-    replacement: angleDest !== undefined ? `<${localized}>` : localized,
+    replacement: serializeDestination(localized, angleDest !== undefined),
   };
 }
 

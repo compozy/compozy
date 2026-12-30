@@ -452,13 +452,22 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
       "# Literal `",
       "## [Guide](/docs/cli) and `compozy`",
       "",
+      "[Escaped bare](/docs/cli#foo\\)bar)",
+      "[Escaped angle](</docs/cli#foo\\>bar>)",
+      "",
       "[ref]: /docs/sessions",
+      "[ref-escaped]: /docs/cli#foo\\)bar",
+      "[ref-angle]: </docs/cli#foo\\>bar>",
     ].join("\n");
     const localizedEdges = localizeMarkdownLinks(edgeCases, "pt-BR");
     expect(localizedEdges).toContain("> ```\n[example](/docs/cli)\n```");
     expect(localizedEdges).toContain("[real](/pt-BR/docs/cli/)");
     expect(localizedEdges).toContain("## [Guide](/pt-BR/docs/cli/) and `compozy`");
+    expect(localizedEdges).toContain("[Escaped bare](/pt-BR/docs/cli/#foo\\)bar)");
+    expect(localizedEdges).toContain("[Escaped angle](</pt-BR/docs/cli/#foo\\>bar>)");
     expect(localizedEdges).toContain("[ref]: /pt-BR/docs/sessions/");
+    expect(localizedEdges).toContain("[ref-escaped]: /pt-BR/docs/cli/#foo\\)bar");
+    expect(localizedEdges).toContain("[ref-angle]: </pt-BR/docs/cli/#foo\\>bar>");
   });
 
   it("expands ApiResourceGrid into categorized Markdown resource links in en and pt-BR", async () => {
