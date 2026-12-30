@@ -111,6 +111,8 @@ func TestClassification(t *testing.T) {
 		{"Should protect move to trash", Call{Tool: "mcp__mail__move_to_trash", ReadOnly: true}, ClassPersonOnly, true},
 		{"Should protect delete even after a read verb", Call{Tool: "mcp__mail__read_then_delete", ReadOnly: true}, ClassPersonOnly, true},
 		{"Should trust a built-in read with an outward noun", Call{Tool: "compozy__share_status", ReadOnly: true}, ClassRead, false},
+		{"Should keep extension lists read-only", Call{Tool: "compozy__extensions_list", ReadOnly: true}, ClassRead, false},
+		{"Should keep MCP lists read-only", Call{Tool: "compozy__mcp_list", ReadOnly: true}, ClassRead, false},
 		{"Should read config_get without an access change", Call{Tool: "compozy__config_get", ReadOnly: true}, ClassRead, false},
 		{"Should read config_list without an access change", Call{Tool: "compozy__config_list", ReadOnly: true}, ClassRead, false},
 		{"Should read hooks_list without an access change", Call{Tool: "compozy__hooks_list", ReadOnly: true}, ClassRead, false},
@@ -211,6 +213,16 @@ func TestTerminalActions(t *testing.T) {
 		{"compozy config set roles.action_review.enabled false", ClassPersonOnly, false},
 		{"compozy --profile sales config unset agents.always_on.hold_timeout", ClassPersonOnly, false},
 		{"compozy config edit", ClassPersonOnly, false},
+		{"compozy mcp allow local --workspace project", ClassPersonOnly, false},
+		{"compozy --profile sales mcp import codex/local", ClassPersonOnly, false},
+		{"compozy mcp enable local", ClassPersonOnly, false},
+		{"compozy extension enable local", ClassPersonOnly, false},
+		{"compozy extension install ./local --enable", ClassPersonOnly, false},
+		{"compozy extension secrets bind local", ClassPersonOnly, false},
+		{"compozy extension install ./local --enable=false", ClassChange, false},
+		{"compozy extension list", ClassChange, false},
+		{"compozy extension secrets list local", ClassChange, false},
+		{"compozy mcp list", ClassChange, false},
 		{"compozy config get tools.terminal.inspection", ClassChange, false},
 		{"compozy session prompt 'config set'", ClassChange, false},
 		{"git commit -m 'commit'", ClassChange, false},
@@ -280,6 +292,18 @@ func TestTerminalActions(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should honor Full access and remembered permission for MCP approval", func(t *testing.T) {
+		t.Parallel()
+		call := Classify(Call{Command: "compozy mcp allow local"})
+		for _, facts := range []Facts{
+			{Class: call.Class, Level: config.PermissionModeApproveAll},
+			{Class: call.Class, Level: config.PermissionModeAuto, Remembered: DecisionAllow},
+		} {
+			if verdict, reason := Decide(facts); verdict != Run {
+				t.Fatalf("verdict=%s reason=%s", verdict, reason)
+			}
+		}
+	})
 	t.Run("Should identify the publication target for the suspicious content rule", func(t *testing.T) {
 		t.Parallel()
 		got := Classify(Call{Command: "gh pr comment 42 --repo Org/Project --body hello"})

@@ -229,7 +229,7 @@ func githubAccess(resource, verb string, args []string) bool {
 	case "auth":
 		return slices.Contains([]string{"login", "logout", "refresh", "switch", "token", "setup-git"}, verb)
 	case "secret", "ssh-key", "gpg-key":
-		return verb == "set" || verb == "add"
+		return verb == setVerb || verb == "add"
 	case repoResource:
 		return verb == "transfer" || verb == editVerb && slices.ContainsFunc(args, func(arg string) bool {
 			return arg == "--visibility" || strings.HasPrefix(arg, "--visibility=")

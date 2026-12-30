@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -16,6 +17,7 @@ const (
 	commandToken  = "command"
 	repoFlag      = "--repo"
 	deleteVerb    = "delete"
+	setVerb       = "set"
 	editVerb      = string(ClassEdit)
 	repoResource  = "repo"
 	mergeVerb     = "merge"
@@ -303,7 +305,7 @@ func classifyStageEffect(c Call, result Classification, exe, verb string, args [
 		if !workspaceChmod(c, args) {
 			result.Class, result.External = ClassPersonOnly, true
 		}
-	case changesAccess(exe, verb), exe == "compozy" && configMutation(args):
+	case changesAccess(exe, verb), exe == "compozy" && compozyAccessMutation(args):
 		result.Class = ClassPersonOnly
 	case sendsData(exe, verb, args):
 		result.Class = ClassOutward
@@ -311,8 +313,8 @@ func classifyStageEffect(c Call, result Classification, exe, verb string, args [
 	return result
 }
 
-func configMutation(args []string) bool {
-	config := false
+func compozyAccessMutation(args []string) bool {
+	var group string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
@@ -322,13 +324,39 @@ func configMutation(args []string) bool {
 			}
 			continue
 		}
-		if config {
-			return arg == "set" || arg == "unset" || arg == editVerb
+		if group == "" {
+			group = arg
+			continue
 		}
-		if arg != "config" {
+		switch group {
+		case "config":
+			return arg == setVerb || arg == "unset" || arg == editVerb
+		case "mcp":
+			return arg == string(DecisionAllow) || arg == "import" || arg == "enable"
+		case "extension":
+			return extensionAccessMutation(arg, args[i+1:])
+		default:
 			return false
 		}
-		config = true
+	}
+	return false
+}
+
+func extensionAccessMutation(verb string, args []string) bool {
+	switch verb {
+	case "enable":
+		return true
+	case "install":
+		return slices.ContainsFunc(args, func(arg string) bool {
+			value, ok := strings.CutPrefix(arg, "--enable=")
+			if !ok {
+				return arg == "--enable"
+			}
+			enabled, err := strconv.ParseBool(value)
+			return err == nil && enabled
+		})
+	case "secrets":
+		return len(args) > 0 && (args[0] == setVerb || args[0] == "bind")
 	}
 	return false
 }
