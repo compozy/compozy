@@ -9,6 +9,9 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/session"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -168,6 +171,60 @@ func (h *BaseHandlers) agentSessionLookup(
 		return agentidentity.SessionSnapshot{}, err
 	}
 	return agentidentity.SessionSnapshotFromInfo(info), nil
+}
+
+func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, bool) {
+	authenticated := hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c))
+	var snapshot agentidentity.SessionSnapshot
+	if authenticated {
+		caller, ok := h.requireAgentCaller(c, "agent instances")
+		if !ok {
+			return workspaceaccess.ActorRef{}, false
+		}
+		snapshot = *caller.Session
+	} else if marker := strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)); marker != "" {
+		var ok bool
+		snapshot, ok = h.instanceShellSession(c, marker)
+		if !ok {
+			return workspaceaccess.ActorRef{}, false
+		}
+	} else {
+		return workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true}, true
+	}
+	actor := workspaceaccess.ActorRef{
+		Kind:        workspaceaccess.ActorAgentSession,
+		SessionID:   snapshot.ID,
+		ProfileID:   snapshot.ProfileID,
+		WorkspaceID: snapshot.WorkspaceID,
+		AgentName:   snapshot.AgentName,
+	}
+	// ControlsInReach also uses the level for targets outside the home workspace.
+	if authenticated {
+		actor.Level = snapshot.EffectivePermissions
+		actor.WorkspaceAccess = snapshot.EffectiveWorkspaceAccess
+		actor.InstanceControl = actor.Level == string(compozyconfig.PermissionModeApproveAll)
+	}
+	return actor, true
+}
+
+// A shell can narrow access to its active session. It cannot grant instance control.
+func (h *BaseHandlers) instanceShellSession(c *gin.Context, marker string) (agentidentity.SessionSnapshot, bool) {
+	ctx := c.Request.Context()
+	_, remote := remotehost.PrincipalFromContext(ctx)
+	if !remote && session.ActingRemoteCaller(ctx) == nil && h.Sessions != nil {
+		snapshot, err := agentidentity.ResolveShell(ctx, h.agentSessionLookup, marker)
+		if err == nil {
+			return snapshot, true
+		}
+		if !errors.Is(err, agentidentity.ErrIdentityStale) {
+			h.respondError(c, StatusForAgentIdentityError(err), err)
+			return agentidentity.SessionSnapshot{}, false
+		}
+	}
+	c.JSON(http.StatusForbidden, contract.ErrorPayload{
+		Code: personOnlyErrorCode, Error: "Use an active agent session or an operator terminal.",
+	})
+	return agentidentity.SessionSnapshot{}, false
 }
 
 func agentCallerCredentialsFromRequest(c *gin.Context) agentidentity.Credentials {

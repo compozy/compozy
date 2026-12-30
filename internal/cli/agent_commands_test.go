@@ -25,6 +25,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/automation/model"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func TestAgentListAndInfoCommands(t *testing.T) {
@@ -1408,6 +1410,65 @@ func TestAgentInstanceLanguage(t *testing.T) {
 
 func TestAgentInstanceCommands(t *testing.T) {
 	t.Parallel()
+	const instancePath = "/api/agent-instances/ainst-test"
+	for _, tc := range []struct {
+		args   string
+		method string
+		path   string
+	}{
+		{"agent instance mark-seen triage --global", "POST", instancePath + "/away"},
+		{"agent instance budget triage --global --clear", "PATCH", instancePath},
+		{"agent instance resume triage --global", "POST", instancePath + "/resume"},
+		{"approvals list --agent triage --global", "GET", "/api/tools/approvals"},
+	} {
+		t.Run("Should preserve the shell caller during lookup and "+tc.args, func(t *testing.T) {
+			t.Parallel()
+			var listed, requested bool
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					switch req.URL.Path {
+					case "/api/sessions/sess-caller":
+						if err := json.NewEncoder(res).Encode(contract.SessionResponse{Session: contract.SessionPayload{
+							ID:        "sess-caller",
+							AgentName: "triage",
+							ProfileID: store.DefaultProfileID,
+							State:     session.StateActive,
+						}}); err != nil {
+							t.Error(err)
+						}
+						return res.Result(), nil
+					case "/api/agent-instances":
+						listed = true
+						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
+					case tc.path:
+						requested = listed && req.Method == tc.method
+						res.WriteHeader(http.StatusForbidden)
+						res.Body.WriteString(`{"code":"agent_instance_forbidden","error":"forbidden"}`)
+					default:
+						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+					}
+					if req.Header.Get(agentidentity.HeaderShellSession) != "sess-caller" ||
+						req.Header.Get(agentidentity.HeaderSessionID) != "sess-caller" ||
+						req.Header.Get(agentidentity.HeaderAgent) != "triage" {
+						t.Errorf("missing caller identity on %s", req.URL.Path)
+					}
+					return res.Result(), nil
+				})},
+			}
+			deps := newWorkspaceTestDeps(t, client)
+			env := map[string]string{agentidentity.EnvAgent: "triage", agentidentity.EnvSessionID: "sess-caller"}
+			deps.getenv = func(key string) string { return env[key] }
+			_, _, err := executeRootCommand(t, deps, strings.Fields(tc.args)...)
+			apiErr, ok := errors.AsType[*daemonAPIError](err)
+			if !requested || !ok || apiErr.errorPayload().Code != "agent_instance_forbidden" {
+				t.Fatalf("lookup=%t request=%t error=%v", listed, requested, err)
+			}
+		})
+	}
+
 	t.Run("Should send the item ID and a local snooze date without looking through instances", func(t *testing.T) {
 		t.Parallel()
 		var changed atomic.Bool

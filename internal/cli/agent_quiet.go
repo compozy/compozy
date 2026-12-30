@@ -40,6 +40,7 @@ func newAgentInstanceQuietCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().Lookup(cliUntilKey).Usage = "Before a date, a time or a duration such as 24h"
 	cmd.Flags().Lookup(workspaceSkillSource).Usage = "Filter by workspace ID, name or path"
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		bindInstanceCaller(cmd, deps)
 		base, err := clientFromDeps(deps)
 		if err != nil {
 			return err
