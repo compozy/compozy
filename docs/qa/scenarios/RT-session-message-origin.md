@@ -4,17 +4,37 @@ area: RT
 title: Attribute session messages across delivery and restart
 persona: Ada
 journey: J-15-operate-session-via-cli-api
-expected: Native agent messages retain daemon-stamped origin through direct delivery, queue, steer and restart; provider text has the sender header while stored text does not; replay is actor-scoped, the daemon rejects self-targeting and forwarding above the configured limit, and agent-authored queue entries can be canceled or promoted but not replaced.
-entry_points: compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
+expected: The provider receives a usable message ID with the sender header while stored text and origin survive delivery and restart.
+entry_points: Web messages drawer; compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
 qa_status: untested
 bug_ids: none
 fix_status: not-applicable
 retest_status: pending
 fix_commits: pending
-evidence: internal/daemon/subagent_integration_test.go TestSessionMessageOriginDaemonIntegration and TestReplyWatchNativeIntegration (output schema, #1186); internal/session/manager_busy_input_test.go TestManagerPromptOriginDelivery and TestManagerPromptOriginHopFence; docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
-last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
+evidence:
+last_report:
 overlaps: RT-session-message-reply; ET-web-session-message-card
 ---
+
+## Identify a message on the same computer
+
+1. Use two sessions on the same computer. From A, send B a message without a reply watch.
+2. Compare the receipt with B's provider header. Check the sender and the instruction to use `session_id` and `in_reply_to`.
+   The value for `in_reply_to` must match the message ID.
+3. Send a second message with `notify_on_complete: true`. Check that the header gives the message ID and explains the automatic reply.
+4. Queue two messages for one turn. Check the ID in each header against its own receipt.
+   Repeat with a message that joins an active turn and a queued message that survives restart.
+5. From B, use the ID from the first header in `in_reply_to`. Check A's recorded origin and the answer in A's drawer.
+6. Compare the received text in history, events and the drawer. Only the provider sees the header.
+   Retry the original send with the same keys. Check one delivery with the original ID.
+7. Exercise an ID with a space, a control character or more than 200 bytes in the provider fixture.
+   Check that the header omits the unusable ID and retains the reply instruction.
+   For an answer to a pending request, check that the daemon accepts any ID the header supplies.
+8. Compare with a message from a linked computer and a device. Check that their headers retain the existing format.
+
+Earlier [pause and restart evidence](../reports/2026-11-03-stays-on-hardening-qa.md) predates the new header.
+The daemon suites `TestSessionMessageOriginDaemonIntegration` and `TestReplyWatchNativeIntegration` cover origin and receipts.
+The manager suites `TestManagerPromptOriginDelivery` and `TestManagerPromptOriginHopFence` cover delivery and hop limits.
 
 ## Agent reach (2026-12-28)
 
@@ -145,7 +165,8 @@ Busy-target policy regression (#760)
     Expect operator input and a warning on stderr about the next release and `--from-session auto`.
     Repeat with `--from-session none`. Expect operator input without the warning.
     With `--from-session auto`, verify that the receiver sees A.
-    Verify that `--in-reply-to` links the card and `--supersede` replaces the older queued prompt.
+    Verify that `--in-reply-to` links the answer to its original in the drawer.
+    Check that `--supersede` replaces the older queued prompt.
     Both flags require a sender. HTTP and the native tool return `invalid_request` without an agent session.
     Outside a managed session, verify that the CLI refuses `--from-session auto`.
 
@@ -154,9 +175,9 @@ Busy-target policy regression (#760)
     Verify that `--from-session none` and another session ID fail without delivery.
     Refuse the native call and verify that no operator message arrives.
     Repeat the original remote command from a person’s terminal. Expect operator input without a warning.
-16. Web: the queue strip shows "From {title}" with Steer and Remove; consecutive inbound cards from one
-    sender collapse into "{title} · N messages"; a reply shows the "In reply" chip; a session in
-    Needs attention shows its reason.
+16. Check **From {title}**, **Steer** and **Remove** in the Web queue strip.
+    Check one mark for consecutive messages after delivery. Open the number and compare each sender with the recorded origin.
+    Check that a session in **Needs attention** shows its reason.
 
 ## Always-on peer addressing and pause
 
@@ -173,7 +194,7 @@ Busy-target policy regression (#760)
    tool, and a missing name produces `agent_instance_not_found`.
 5. From an always-on main, message a fresh idle child it created (`--parent`), with `runtime` set. The
    receipt reports `delivery: queued` and `target_session_id`, and the caller's MCP client accepts it:
-   no "does not match the tool's output schema" error and no "Could not send" card (#1186). Validate
+   no "does not match the tool's output schema" error and no failed send in the drawer (#1186). Validate
    the `structuredContent` against the descriptor contract obtained through tool info for direct, queued and held receipts.
 
 Automated backend owners: `TestAgentInstancePeers`, `TestGlobalDBSessionPromptAdmission`,
