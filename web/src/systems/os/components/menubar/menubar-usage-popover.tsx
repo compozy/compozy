@@ -1,5 +1,8 @@
-import { Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
-import { ProviderUsagePanel, ProviderUsageTrayMeter } from "@/systems/provider-usage";
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
+
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@compozy/ui";
+import { ProviderUsagePanel, ProviderUsageTrayItem } from "@/systems/provider-usage";
 
 import type { ProviderUsageSurfaceModel } from "../../hooks/use-provider-usage-surface";
 
@@ -12,10 +15,10 @@ export interface MenubarUsagePopoverProps {
 }
 
 /**
- * The tray's Provider usage control and its popover. The meter is the trigger;
- * opening asks the daemon for a background refresh of rows older than 60 s
- * while the cached rows render at once. The footer destinations close the
- * popover before the window opens.
+ * The tray's Usage item and its popover. The item is the trigger; opening asks
+ * the daemon for a background refresh of rows older than 60 s while the cached
+ * rows render at once. The destinations close the popover before the window
+ * opens.
  */
 export function MenubarUsagePopover({
   surface,
@@ -23,6 +26,7 @@ export function MenubarUsagePopover({
   open,
   onOpenChange,
 }: MenubarUsagePopoverProps) {
+  const locale = useLocale();
   const { usage, actions } = surface;
   const viewModel = usage.viewModel;
   const close = (then: () => void) => () => {
@@ -40,24 +44,27 @@ export function MenubarUsagePopover({
     >
       <PopoverTrigger
         render={
-          <ProviderUsageTrayMeter
-            tray={viewModel?.tray ?? null}
-            measuredAt={viewModel?.trayMeasuredAt ?? null}
+          <ProviderUsageTrayItem
+            viewModel={viewModel}
             loading={usage.loading}
+            daemonUnavailable={usage.daemonUnavailable}
+            panelOpen={open}
             className={triggerClassName}
           />
         }
       />
       <PopoverContent
         align="end"
-        className="w-80 max-w-[calc(100vw-16px)] p-2"
+        className="max-h-[min(42rem,calc(100dvh-4rem))] w-110 max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0"
         data-testid="os-usage-popover"
       >
         <ProviderUsagePanel
+          title={<PopoverTitle>{m.shell_apps_usage({}, { locale })}</PopoverTitle>}
           viewModel={viewModel}
           loading={usage.loading}
           daemonUnavailable={usage.daemonUnavailable}
           errorMessage={usage.errorMessage}
+          onRetry={usage.retry}
           onRefresh={actions.refreshAll}
           refreshing={actions.refreshing}
           onAction={(providerId, action) => {
@@ -70,6 +77,7 @@ export function MenubarUsagePopover({
           remoteClient={surface.remoteClient}
           onOpenUsage={close(surface.openUsage)}
           onOpenSettings={close(surface.openSettings)}
+          className="flex-1"
         />
       </PopoverContent>
     </Popover>

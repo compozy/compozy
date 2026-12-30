@@ -8,6 +8,8 @@ import {
   appRouteParameters,
 } from "@/storybook/route-story-meta";
 import {
+  balanceTarget,
+  claudeAliasTarget,
   claudeOkTarget,
   codexOkTarget,
   providerUsageHandlers,
@@ -24,7 +26,7 @@ const meta: Meta<typeof StorybookRouteCanvas> = {
     docs: {
       description: {
         component:
-          "The Usage app window (S3): every target of the shell's profile expanded, a header Refresh, and the link to Settings › Provider usage — live from the same stream as the tray.",
+          "The Usage app window: every sign-in of the shell's profile beside its reset windows, with search, Refresh and the options in the head — live from the same stream as the menu bar.",
       },
     },
   },
@@ -33,7 +35,7 @@ const meta: Meta<typeof StorybookRouteCanvas> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Claude, Codex, and a provider whose fix is configuration, all expanded. */
+/** Claude with a second login, Codex, a balance, and a provider whose fix is configuration. */
 export const Default: Story = {
   parameters: {
     ...appRouteParameters("/usage"),
@@ -41,7 +43,13 @@ export const Default: Story = {
       "provider-usage": providerUsageHandlers(() => {
         const now = Date.now();
         return usageEnvelope(
-          [claudeOkTarget(now), codexOkTarget(now), statusTargets(now).noPlan],
+          [
+            claudeOkTarget(now),
+            claudeAliasTarget(now),
+            codexOkTarget(now),
+            balanceTarget(now),
+            statusTargets(now).noPlan,
+          ],
           {},
           now
         );
@@ -62,7 +70,7 @@ export const TurnedOff: Story = {
   render: () => <StorybookWorkspaceSetup />,
 };
 
-/** The first read has not answered: the rows hold their place in the window, under the real header. */
+/** The first read has not answered: the rows hold their place in the window, under the real head. */
 export const Loading: Story = {
   parameters: {
     ...appRouteParameters("/usage"),

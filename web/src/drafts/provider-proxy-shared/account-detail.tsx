@@ -44,6 +44,71 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
+function AccountFacts({ account }: { account: UsageAccount }) {
+  return (
+    <dl className="flex flex-col gap-1.5">
+      {account.facts?.map(fact => (
+        <Fact key={fact.label} label={fact.label} value={fact.value} />
+      ))}
+      {account.extraUsage ? <Fact label="Extra usage" value={account.extraUsage} /> : null}
+      {account.manualResets === undefined ? null : (
+        <Fact label="Manual resets" value={String(account.manualResets)} />
+      )}
+      <Fact
+        label="Last reading"
+        value={account.readAt === null ? "Never" : formatClock(account.readAt)}
+      />
+    </dl>
+  );
+}
+
+interface AccountActionsProps {
+  account: UsageAccount;
+  pinned: boolean;
+  testing: boolean;
+  onTogglePin: () => void;
+  onRefresh: () => void;
+  onTest: () => void;
+}
+
+function AccountActions({
+  account,
+  pinned,
+  testing,
+  onTogglePin,
+  onRefresh,
+  onTest,
+}: AccountActionsProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {tightestLimit(account) ? (
+        <Button className="border-line-strong" onClick={onTogglePin} size="sm" variant="outline">
+          <Icon as={pinned ? PinOff : Pin} />
+          {pinned ? "Unpin" : "Pin to menu bar"}
+        </Button>
+      ) : null}
+      <span className="flex-1" />
+      {account.state === "waiting" ? (
+        <Button
+          aria-busy={testing || undefined}
+          className="border-line-strong"
+          disabled={testing}
+          onClick={onTest}
+          size="sm"
+          variant="outline"
+        >
+          {testing ? <Spinner aria-hidden="true" className="size-3" /> : null}
+          {testing ? "Testing…" : "Test now"}
+        </Button>
+      ) : null}
+      <Button className="border-line-strong" onClick={onRefresh} size="sm" variant="outline">
+        <Icon as={RefreshCw} />
+        Refresh
+      </Button>
+    </div>
+  );
+}
+
 const NO_READING: Partial<Record<UsageAccount["state"], string>> = {
   signin: "The proxy lost the sign-in of this account. Sign in again there to use it.",
   off: "This account is turned off in the proxy. Sessions do not use it.",
@@ -70,7 +135,6 @@ export function AccountDetail({
 }: AccountDetailProps) {
   const stale = offline || account.state === "failed";
   const message = account.error ?? NO_READING[account.state];
-  const waiting = account.state === "waiting";
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-4">
       {message ? <p className="text-small-body text-pretty text-fg-2">{message}</p> : null}
@@ -86,56 +150,21 @@ export function AccountDetail({
           ))}
         </ul>
       ) : null}
-      <dl className="flex flex-col gap-1.5">
-        {account.facts?.map(fact => (
-          <Fact key={fact.label} label={fact.label} value={fact.value} />
-        ))}
-        {account.extraUsage ? <Fact label="Extra usage" value={account.extraUsage} /> : null}
-        {account.manualResets === undefined ? null : (
-          <Fact label="Manual resets" value={String(account.manualResets)} />
-        )}
-        <Fact
-          label="Last reading"
-          value={account.readAt === null ? "Never" : formatClock(account.readAt)}
-        />
-      </dl>
+      <AccountFacts account={account} />
       {test === "failed" ? (
         <p className="text-meta text-fg-2" role="status">
           Still at the limit. Tested at 11:21.
         </p>
       ) : null}
       {offline ? null : (
-        <div className="flex flex-wrap items-center gap-2">
-          {tightestLimit(account) ? (
-            <Button
-              className="border-line-strong"
-              onClick={onTogglePin}
-              size="sm"
-              variant="outline"
-            >
-              <Icon as={pinned ? PinOff : Pin} />
-              {pinned ? "Unpin" : "Pin to menu bar"}
-            </Button>
-          ) : null}
-          <span className="flex-1" />
-          {waiting ? (
-            <Button
-              aria-busy={test === "running" || undefined}
-              className="border-line-strong"
-              disabled={test === "running"}
-              onClick={onTest}
-              size="sm"
-              variant="outline"
-            >
-              {test === "running" ? <Spinner aria-hidden="true" className="size-3" /> : null}
-              {test === "running" ? "Testing…" : "Test now"}
-            </Button>
-          ) : null}
-          <Button className="border-line-strong" onClick={onRefresh} size="sm" variant="outline">
-            <Icon as={RefreshCw} />
-            Refresh
-          </Button>
-        </div>
+        <AccountActions
+          account={account}
+          onRefresh={onRefresh}
+          onTest={onTest}
+          onTogglePin={onTogglePin}
+          pinned={pinned}
+          testing={test === "running"}
+        />
       )}
     </div>
   );

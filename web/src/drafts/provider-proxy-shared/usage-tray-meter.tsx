@@ -44,6 +44,39 @@ function trayLabel(model: UsageAccountsModel): string {
   return `Usage, ${model.direct ? "CompozyOS unavailable" : "proxy offline"}, ${number}`;
 }
 
+/** A provider has no account available, the limit is almost at its end, or nothing answers. */
+function trayWarns(model: UsageAccountsModel): boolean {
+  if (model.proxy !== "connected") return model.proxy === "offline";
+  if (model.proxied.some(pool => pool.available === 0)) return true;
+  const reading = model.direct ? trayReading(model) : null;
+  return reading !== null && limitTone(reading.remaining) === "destructive";
+}
+
+/** The mark, the number and the warning of the item. */
+function TrayFace({ model }: { model: UsageAccountsModel }) {
+  const { proxy, direct } = model;
+  const reading = trayReading(model);
+  const answered = proxy === "connected" || proxy === "offline";
+  return (
+    <>
+      {reading && answered ? (
+        <KindIcon aria-hidden="true" kind={reading.account.provider} tone="default" />
+      ) : (
+        <Icon as={Gauge} className="size-4" />
+      )}
+      {proxy === "loading" ? <Skeleton className="h-3 w-7" /> : null}
+      {answered && (reading || !direct) ? (
+        <span className={cn("text-fg-2", proxy === "offline" && "opacity-60")}>
+          {reading ? `${reading.remaining}%` : `${model.available}/${model.total}`}
+        </span>
+      ) : null}
+      {trayWarns(model) ? (
+        <TriangleAlert aria-hidden="true" className="size-3.5 text-warning" />
+      ) : null}
+    </>
+  );
+}
+
 export interface UsageTrayMeterProps extends Omit<React.ComponentProps<"button">, "children"> {
   model: UsageAccountsModel;
   /** The Usage popover is open, so the hover card stays away. */
@@ -60,12 +93,7 @@ export function UsageTrayMeter({
   ref,
   ...props
 }: UsageTrayMeterProps) {
-  const { proxy, direct } = model;
   const [hover, setHover] = useState(explain);
-  const reading = trayReading(model);
-  const ending = direct && reading !== null && limitTone(reading.remaining) === "destructive";
-  const poolEmpty = model.proxied.some(pool => pool.available === 0);
-  const warn = proxy === "offline" || (proxy === "connected" && (poolEmpty || ending));
   return (
     <HoverCard onOpenChange={setHover} open={hover && !panelOpen}>
       <HoverCardTrigger
@@ -83,18 +111,7 @@ export function UsageTrayMeter({
             type="button"
             {...props}
           >
-            {reading && (proxy === "connected" || proxy === "offline") ? (
-              <KindIcon aria-hidden="true" kind={reading.account.provider} tone="default" />
-            ) : (
-              <Icon as={Gauge} className="size-4" />
-            )}
-            {proxy === "loading" ? <Skeleton className="h-3 w-7" /> : null}
-            {(proxy === "connected" || proxy === "offline") && (reading || !direct) ? (
-              <span className={cn("text-fg-2", proxy === "offline" && "opacity-60")}>
-                {reading ? `${reading.remaining}%` : `${model.available}/${model.total}`}
-              </span>
-            ) : null}
-            {warn ? <TriangleAlert aria-hidden="true" className="size-3.5 text-warning" /> : null}
+            <TrayFace model={model} />
           </button>
         }
       />

@@ -38,23 +38,42 @@ export interface UsageScene {
 const TEST_MS = 1_400;
 const READ_MS = 450;
 
+/** The scene with a value for everything it leaves out. */
+function sceneStart(scene: UsageScene) {
+  return {
+    direct: scene.direct ?? false,
+    empty: scene.empty ?? null,
+    proxy: scene.proxy ?? "connected",
+    tab: scene.tab ?? "all",
+    view: scene.view ?? "accounts",
+    period: scene.period ?? "week",
+    page: scene.page ?? 0,
+    openId: scene.openId ?? null,
+    pinnedId: scene.pinnedId ?? null,
+    query: scene.query ?? null,
+    namesHidden: scene.namesHidden ?? false,
+    test: scene.test ?? null,
+  };
+}
+
 export function useUsageAccounts(scene: UsageScene) {
-  const direct = scene.direct ?? false;
+  const start = sceneStart(scene);
+  const { direct, empty } = start;
   const [fixed, setFixed] = useState<ReadonlySet<string>>(new Set());
   const accounts: readonly UsageAccount[] = ACCOUNT_SETS[scene.set].map(account =>
     fixed.has(account.id) ? (directAccount(account.id) ?? account) : account
   );
-  const [proxy, setProxy] = useState<ProxyState>(scene.proxy ?? "connected");
-  const [tab, setTab] = useState(scene.tab ?? "all");
-  const [view, setView] = useState<UsageView>(scene.view ?? "accounts");
-  const [period, setPeriod] = useState<UsagePeriod>(scene.period ?? "week");
-  const [page, setPage] = useState(scene.page ?? 0);
-  const [openId, setOpenId] = useState<string | null>(scene.openId ?? null);
-  const [pinnedId, setPinnedId] = useState<string | null>(scene.pinnedId ?? null);
-  const [query, setQuery] = useState<string | null>(scene.query ?? null);
-  const [namesHidden, setNamesHidden] = useState(scene.namesHidden ?? false);
+  const [proxy, setProxy] = useState<ProxyState>(start.proxy);
+  const [tab, setTab] = useState(start.tab);
+  const [view, setView] = useState<UsageView>(start.view);
+  const [period, setPeriod] = useState<UsagePeriod>(start.period);
+  const [page, setPage] = useState(start.page);
+  const [openId, setOpenId] = useState<string | null>(start.openId);
+  const [pinnedId, setPinnedId] = useState<string | null>(start.pinnedId);
+  const [query, setQuery] = useState<string | null>(start.query);
+  const [namesHidden, setNamesHidden] = useState(start.namesHidden);
   const [byNextReset, setByNextReset] = useState(false);
-  const [test, setTest] = useState(scene.test ?? null);
+  const [test, setTest] = useState(start.test);
   const [reading, setReading] = useState(0);
   const testTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -79,7 +98,7 @@ export function useUsageAccounts(scene: UsageScene) {
 
   return {
     direct,
-    empty: scene.empty ?? null,
+    empty,
     quiet,
     tightest: direct ? tightestAccount(accounts) : null,
     accounts,
@@ -123,7 +142,7 @@ export function useUsageAccounts(scene: UsageScene) {
     setQuery,
     setNamesHidden,
     setByNextReset,
-    refresh: (count = accounts.length) => setReading(count),
+    refresh: (count?: number) => setReading(count ?? accounts.length),
     /** Allow or Try again on a blocked provider: it reads, and its numbers come. */
     unblock: (id: string) => {
       setFixed(current => new Set([...current, id]));
