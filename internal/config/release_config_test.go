@@ -2504,12 +2504,29 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 
 	t.Run("Should check the production relay before publishing tags even during recovery", func(t *testing.T) {
 		t.Parallel()
-		release := workflowJobSection(t, workflow, "release", "desktop-compatibility")
-		check := strings.Index(release, `run: bash "${RUNNER_TEMP}/release-cloud-relay.sh"`)
-		publish := strings.Index(release, "git push --atomic origin")
-		if check < 0 || publish < check {
-			t.Fatal("the production relay check must precede the tag push")
+		jobs := mapAt(t, parseYAMLMap(t, []byte(workflow), "release.yml"), "jobs")
+		steps := sliceAt(t, mapAt(t, jobs, "release"), "steps")
+		checked := false
+		for _, raw := range steps {
+			step := asMap(t, raw, "release step")
+			run, _ := step["run"].(string)
+			if strings.TrimSpace(run) == `bash "${RUNNER_TEMP}/release-cloud-relay.sh"` {
+				if _, conditional := step["if"]; conditional {
+					t.Fatal("the relay check must also run during release recovery")
+				}
+				if value, exists := step["continue-on-error"]; exists && value != false {
+					t.Fatal("a failed relay check must stop publication")
+				}
+				checked = true
+			}
+			if strings.Contains(run, "git push --atomic origin") {
+				if !checked {
+					t.Fatal("the production relay check must precede the tag push")
+				}
+				return
+			}
 		}
+		t.Fatal("the release job has no atomic tag push")
 	})
 
 	t.Run("Should run the same preflight before dry-run and tag publication", func(t *testing.T) {
