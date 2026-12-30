@@ -1160,6 +1160,37 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 		}
 	})
 
+	t.Run("Should deliver an approval result past a deferred Act receipt", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db, _ := pendingWakeFixture(t)
+		ctx := t.Context()
+		seedActRun(t, db)
+		h.manager.restartInputsHeld.Store(sess.ID, true)
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return ErrActDeferred })
+		entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE session_input_queue SET enqueued_at=1 WHERE id=?", entry.ID); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		h.manager.restartInputsHeld.Delete(sess.ID)
+		h.manager.startNextQueuedInputPrompt(sess.ID)
+		drainDelivery(t, h.manager)
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", sess.ID)
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.Status != store.SessionInputQueueStatusQueued || row.ID != entry.ID ||
+			row.TurnID != entry.TurnID || row.AttemptCount != 1 {
+			t.Fatalf("deferred receipt=%+v err=%v", row, err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 2 || calls[1].Meta.Synthetic == nil || calls[1].Meta.Synthetic.Kind != approvalResultKind {
+			t.Fatalf("provider calls=%v", calls)
+		}
+	})
 	t.Run("Should retain the same receipt through a temporary admission block", func(t *testing.T) {
 		t.Parallel()
 		h, sess, db := newActQueueHarness(t)
@@ -1210,11 +1241,16 @@ func newActQueueHarness(t *testing.T) (*harness, *Session, *globaldb.GlobalDB) {
 	sess := createSession(t, h)
 	db := enableSyntheticQueue(t, h, sess)
 	t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+	seedActRun(t, db)
+	return h, sess, db
+}
+
+func seedActRun(t *testing.T, db *globaldb.GlobalDB) {
+	t.Helper()
 	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO automation_runs(id,job_id,profile_id,status)
  VALUES('run','job',?,'running')`, store.DefaultProfileID); err != nil {
 		t.Fatal(err)
 	}
-	return h, sess, db
 }
 
 func TestRepeatStop(t *testing.T) {
@@ -1294,6 +1330,57 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 		}
 	})
 
+	t.Run("Should stop repeated provider calls in a restricted Act child", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, db, _ := newDeliveryHarness(t, nil)
+		child := registerActChild(t, h, parent, db)
+		m := h.manager
+		m.SetRepeatPolicy(func() int { return 2 }, db.InstanceReports())
+		stream := make(chan acp.AgentEvent, 1)
+		finish := sync.OnceFunc(func() {
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: child.CurrentTurnID()}
+			close(stream)
+		})
+		t.Cleanup(finish)
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return stream, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error { finish(); return nil }
+		entry, err := m.EnqueueAutomationAct(ctx, child.ID, "run", "Read the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, "Act child prompt", func() bool { return child.CurrentTurnID() == entry.TurnID })
+		complete, err := m.BeginHostedRepeat(tools.Scope{SessionID: child.ID},
+			tools.CallRequest{TurnID: entry.TurnID, ToolID: "read", Input: []byte("{}")})
+		if err != nil || complete == nil {
+			t.Fatalf("missing hosted repeat guard: %v", err)
+		}
+		complete(tools.ToolResult{}, nil)
+		for i, callID := range []string{"first", "second", "third"} {
+			call := acp.ProviderRepeatCall{TurnID: entry.TurnID, CallID: callID, ToolID: "Read", Permission: true}
+			if denied := m.providerRepeat(child, call); denied != (i > 0) {
+				t.Fatalf("provider call %s denial=%v", callID, denied)
+			}
+			if i == 0 {
+				call.Permission, call.Completed = false, true
+				m.providerRepeat(child, call)
+			}
+		}
+		if !m.RepeatBlocked(child.ID, entry.TurnID) {
+			t.Fatal("Act child continued after repeat stop")
+		}
+		drainDelivery(t, m)
+		var count int
+		err = db.DB().QueryRowContext(ctx,
+			"SELECT count(*) FROM agent_instance_reports WHERE kind='repeat_stopped' "+
+				"AND instance_id=(SELECT instance_id FROM sessions WHERE id=?) AND json_extract(payload,'$.session_id')=?",
+			parent.ID, child.ID).Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("child repeat reports=%d err=%v", count, err)
+		}
+	})
 	t.Run("Should ignore provider waits even when the result has a generic read type", func(t *testing.T) {
 		t.Parallel()
 		for _, tool := range []string{"TaskOutput", "BashOutput", "wait_agent", "Wait"} {

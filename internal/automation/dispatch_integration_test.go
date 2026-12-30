@@ -316,6 +316,10 @@ func (r *actTestRuntime) TurnResult(context.Context, string, string) (session.Tu
 }
 func (r *actTestRuntime) EndAct(context.Context, Run) error { r.stops++; return nil }
 
+func (r *actTestRuntime) ResumeInterruptedAct(context.Context, string, string) error {
+	return session.ErrActDeferred
+}
+
 func TestDispatcherIntegrationActRecovery(t *testing.T) {
 	t.Parallel()
 	t.Run("Should leave the schedule enabled after five gated occurrences", func(t *testing.T) {
@@ -350,6 +354,64 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 			t.Fatalf("job=%+v deliveries=%d err=%v", enabled, runtime.deliveries, err)
 		}
 	})
+	for _, tc := range []struct {
+		name   string
+		cancel bool
+	}{
+		{"Should retry a failed resume and release a superseded occurrence", false},
+		{"Should let the operator cancel a superseded occurrence", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openAutomationIntegrationDB(t, ctx)
+			job := testJob(AutomationScopeGlobal, "interrupted", "")
+			job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+			job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+			job, err := db.CreateJob(ctx, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dispatcher := newTestDispatcher(t, newRecordingSessionCreator(), db)
+			manager := &Manager{dispatcher: dispatcher, store: db, now: dispatcher.now, logger: dispatcher.logger}
+			runtime := &actTestRuntime{db: db}
+			manager.BindActRuntime(runtime)
+			req := DispatchRequest{Job: &job, Kind: DispatchKindSchedule}
+			run, err := dispatcher.Dispatch(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime.state = "interrupted"
+			if err := manager.reconcileRuns(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.RecoverActRuns(ctx); !errors.Is(err, session.ErrActDeferred) {
+				t.Fatalf("missing retry: %v", err)
+			}
+			if _, err := manager.CancelRun(ctx, run.ID); !errors.Is(err, ErrRunActive) {
+				t.Fatalf("pending checkpoint: %v", err)
+			}
+			runtime.state = "skipped"
+			reason := "restart_skipped"
+			if tc.cancel {
+				reason = "operator_canceled"
+				if _, err := manager.CancelRun(ctx, run.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := manager.RecoverActRuns(ctx); err != nil {
+				t.Fatal(err)
+			}
+			old, err := manager.GetRun(ctx, run.ID)
+			if err != nil || old.Status != RunCancelled || old.Error != reason || runtime.deliveries != 1 {
+				t.Fatalf("old run=%+v deliveries=%d err=%v", old, runtime.deliveries, err)
+			}
+			next, err := dispatcher.Dispatch(ctx, req)
+			if err != nil || next.ID == run.ID || runtime.deliveries != 2 {
+				t.Fatalf("next=%+v deliveries=%d err=%v", next, runtime.deliveries, err)
+			}
+		})
+	}
 	t.Run("Should recover independent schedules after one receipt or turn read fails", testIndependentActRecovery)
 	for _, tc := range []struct {
 		name           string

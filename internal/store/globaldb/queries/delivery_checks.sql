@@ -5,7 +5,8 @@ WHERE s.id=sqlc.arg(session_id) AND i.archived_at IS NULL AND i.main_session_id 
 UNION ALL
 SELECT i.id, r.session_id, i.profile_id, i.workspace_id, i.state
 FROM sessions child JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
-JOIN agent_instances i ON i.main_session_id=child.parent_session_id AND i.profile_id=child.profile_id
+JOIN sessions parent ON parent.id=child.parent_session_id AND parent.profile_id=child.profile_id
+JOIN agent_instances i ON i.id=parent.instance_id AND i.profile_id=child.profile_id
 WHERE child.id=sqlc.arg(session_id) AND child.instance_id IS NULL AND i.archived_at IS NULL
  AND child.archived_at IS NULL AND child.workspace_id=i.workspace_id
  AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session');
@@ -13,11 +14,13 @@ WHERE child.id=sqlc.arg(session_id) AND child.instance_id IS NULL AND i.archived
 -- name: DeliverySuperseded :one
 SELECT EXISTS (
  SELECT 1 FROM session_prompt_admissions a JOIN sessions s ON a.session_id=s.id
- WHERE s.instance_id=sqlc.arg(instance_id) AND a.human_ingress=1
+ JOIN sessions origin ON origin.id=sqlc.arg(origin_session_id)
+ WHERE (s.id=origin.id OR s.instance_id=origin.instance_id) AND a.human_ingress=1
  AND a.created_at>sqlc.arg(since) AND a.turn_id<>sqlc.arg(turn_id)
  UNION ALL
  SELECT 1 FROM session_input_queue q JOIN sessions s ON q.session_id=s.id
- WHERE s.instance_id=sqlc.arg(instance_id) AND q.human_ingress=1
+ JOIN sessions origin ON origin.id=sqlc.arg(origin_session_id)
+ WHERE (s.id=origin.id OR s.instance_id=origin.instance_id) AND q.human_ingress=1
  AND q.enqueued_at>sqlc.arg(since) AND q.turn_id<>sqlc.arg(turn_id)
 );
 

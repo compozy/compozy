@@ -41,6 +41,7 @@ import (
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
 	t.Parallel()
+	t.Run("Should recover only the interrupted Act turn after provider startup fails", testInterruptedActResume)
 	// Invariant: an idle instance main reopens once without replay; a refused binding records its
 	// cause, while ordinary idle sessions and explicit stops remain stopped. Owner: restart recovery.
 	for _, tc := range []struct {
@@ -1323,6 +1324,103 @@ func TestResumeMonitorOwnerChecksLiveOwnerBinding(t *testing.T) {
 			t.Fatalf("changed live owner error = %v, want binding_changed", err)
 		}
 	})
+}
+
+func testInterruptedActResume(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		operator bool
+	}{
+		{"Should retry the continuation without repeating the instruction", false},
+		{"Should expire the checkpoint after an operator turn", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openManagerInputQueueStore(t)
+			opts := []Option{WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db),
+				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace)}
+			h := newHarness(t, opts...)
+			registerManagerInputQueueWorkspace(t, db, h)
+			target := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, target)
+			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+			seedActRun(t, db)
+			admit := func(context.Context, string, string) error { return nil }
+			h.manager.SetAutomationActAdmission(admit)
+			h.driver.promptHook = restartPromptUntilProcessExit(t)
+			entry, err := h.manager.EnqueueAutomationAct(ctx, target.ID, "run", "Edit the file")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForCondition(t, "Act dispatch", func() bool {
+				row, err := db.AutomationActInput(ctx, "run")
+				return err == nil && row.Status == store.SessionInputQueueStatusSent
+			})
+			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.manager = newManagerWithHarness(t, h, opts...)
+			h.manager.SetAutomationActAdmission(admit)
+			startErr := errors.New("provider start failed")
+			h.driver.mu.Lock()
+			h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) { return nil, startErr }
+			h.driver.mu.Unlock()
+			if _, err := h.manager.ResumeInterruptedSession(ctx, target.ID); !errors.Is(err, startErr) {
+				t.Fatalf("resume error=%v", err)
+			}
+			state, turn, err := h.manager.AutomationActReceipt(ctx, target.ID, "run")
+			if err != nil || state != "interrupted" || turn != entry.TurnID {
+				t.Fatalf("state=%q turn=%q err=%v", state, turn, err)
+			}
+			blocked := NewCheckpointResumeFilter(target.ID)
+			h.manager.actRestartFilter.Store(blocked)
+			if err := h.manager.ResumeInterruptedAct(ctx, target.ID, turn); !errors.Is(err, ErrActDeferred) {
+				t.Fatalf("blocked checkout resumed: %v", err)
+			}
+			h.manager.actRestartFilter.Store(nil)
+			h.driver.mu.Lock()
+			h.driver.startHook = nil
+			h.driver.promptHook = func(_ *fakeProcess, r acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				return completedSyntheticPromptEvents(r.TurnID), nil
+			}
+			h.driver.mu.Unlock()
+			if tc.operator {
+				if _, err := h.manager.Resume(ctx, target.ID); err != nil {
+					t.Fatal(err)
+				}
+				stream, err := h.manager.Prompt(ctx, target.ID, "New task")
+				if err != nil {
+					t.Fatal(err)
+				}
+				collectEvents(t, stream)
+				state, turn, err = h.manager.AutomationActReceipt(ctx, target.ID, "run")
+				if err != nil || state != "skipped" || turn != entry.TurnID {
+					t.Fatalf("superseded state=%q turn=%q err=%v", state, turn, err)
+				}
+			} else {
+				if err := h.manager.ResumeInterruptedAct(ctx, target.ID, turn); err != nil {
+					t.Fatal(err)
+				}
+				drainDelivery(t, h.manager)
+				state, turn, err = h.manager.AutomationActReceipt(ctx, target.ID, "run")
+				if err != nil || state != receiptDone || turn != "turn-"+restartEventID(entry.TurnID, "continue") {
+					t.Fatalf("continuation state=%q turn=%q err=%v", state, turn, err)
+				}
+			}
+			if calls := managerPromptCalls(h); len(calls) != 2 || calls[0].TurnID == calls[1].TurnID {
+				t.Fatalf("provider calls=%v", calls)
+			}
+		})
+	}
 }
 
 // Invariant: repeated interruptions stop after the configured durable attempt budget, including across managers.

@@ -147,9 +147,9 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 			stale, err := q.DeliverySuperseded(
 				ctx,
 				sqlcgen.DeliverySupersededParams{
-					InstanceID: nullableSessionString(main.ID),
-					Since:      store.FormatTimestamp(t.Since),
-					TurnID:     next.CheckedTurnID,
+					OriginSessionID: next.OriginSessionID,
+					Since:           store.FormatTimestamp(t.Since),
+					TurnID:          next.CheckedTurnID,
 				},
 			)
 			if err != nil {

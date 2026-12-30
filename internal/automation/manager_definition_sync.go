@@ -34,7 +34,7 @@ func (m *Manager) SyncManagedDefinitions(
 	for _, job := range desiredJobs {
 		next := cloneJob(job)
 		next.Source = source
-		if err := m.setJobAuthor(ctx, &next, false); err != nil {
+		if err := m.setJobAuthor(ctx, &next, nil); err != nil {
 			return SyncStats{}, err
 		}
 		jobs = append(jobs, next)

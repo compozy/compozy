@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
@@ -26,15 +27,29 @@ func WithDeliveryDefault(input, created Job) Job {
 	return created
 }
 
-func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstruction bool) error {
+func (m *Manager) setJobAuthor(ctx context.Context, job *Job, previous *Job) error {
+	newInstruction := previous == nil || previous.Prompt != job.Prompt
+	prior := ""
+	if !newInstruction && previous.AuthorWordsJSON != "[]" {
+		prior = previous.AuthorWordsJSON
+	}
 	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON, job.Warning = "", "", "", ""
 	job.AuthorInstanceID = ""
 	origin := workspaceaccess.OriginFromContext(ctx)
-	if job.DeliveryMode != DeliveryModeAct && (!operatorInstruction || origin.Kind != workspaceaccess.ActorHuman ||
+	if job.DeliveryMode != DeliveryModeAct && ((!newInstruction && prior == "") ||
+		origin.Kind != workspaceaccess.ActorHuman ||
 		job.TargetKind.Normalize() != TargetKindAgentInstance || job.Source != JobSourceDynamic) {
 		return nil
 	}
+	// Preserve verified evidence for the same instruction. A mode or timing change
+	// does not prove that the operator wrote the text of an older schedule.
 	words := []string{}
+	if prior != "" && (origin.Kind == workspaceaccess.ActorHuman || origin.Kind == workspaceaccess.ActorAgentSession ||
+		origin.Kind == workspaceaccess.ActorRemoteAgent) {
+		if err := json.Unmarshal([]byte(prior), &words); err != nil {
+			return err
+		}
+	}
 	switch {
 	case job.Source == JobSourcePackage || job.Source == JobSourceConfig:
 		job.AuthoredBy = string(job.Source)
@@ -42,7 +57,7 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstructio
 		job.AuthoredBy = "package"
 	case origin.Kind == workspaceaccess.ActorHuman:
 		job.AuthoredBy = jobAuthorOperator
-		if operatorInstruction {
+		if newInstruction {
 			words = append(words, job.Prompt)
 		}
 	case origin.Kind == workspaceaccess.ActorAgentSession || origin.Kind == workspaceaccess.ActorRemoteAgent:
@@ -52,7 +67,7 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstructio
 		}
 		prompt, author := m.operatorInstruction(origin)
 		job.AuthorInstanceID = author
-		if prompt != "" {
+		if prompt != "" && !slices.Contains(words, prompt) {
 			words = append(words, prompt)
 		}
 	default:

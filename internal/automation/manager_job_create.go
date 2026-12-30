@@ -45,7 +45,7 @@ func (m *Manager) prepareJobForCreate(ctx context.Context, job Job) (Job, error)
 		}
 		next.ID = generatedID
 	}
-	if err := m.setJobAuthor(ctx, &next, true); err != nil {
+	if err := m.setJobAuthor(ctx, &next, nil); err != nil {
 		return Job{}, err
 	}
 	next.CreatedAt = m.now().UTC()

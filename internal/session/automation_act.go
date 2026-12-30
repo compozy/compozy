@@ -166,14 +166,8 @@ func (m *Manager) AutomationActReceipt(ctx context.Context, sessionID, runID str
 			return "", "", err
 		}
 		if interrupted {
-			skipped, err := m.restartEventExists(ctx, entry.SessionID, entry.TurnID, restartSkippedEvent)
-			if err != nil {
-				return "", "", err
-			}
-			if skipped {
-				return "skipped", entry.TurnID, nil
-			}
-			return receiptQueued, entry.TurnID, nil
+			state, err = m.interruptedActState(ctx, entry.SessionID, entry.TurnID)
+			return state, entry.TurnID, err
 		}
 	}
 	return state, entry.TurnID, nil
