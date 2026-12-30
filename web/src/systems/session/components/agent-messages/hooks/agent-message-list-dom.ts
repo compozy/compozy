@@ -169,8 +169,18 @@ export function restoreMountedPrependAnchor(
   if (!viewport || !content || !anchor) return "missing";
   const bubble = findBubbleByKey(content, anchor.itemKey);
   if (!bubble) return "missing";
-  const currentOffset = bubble.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-  const delta = currentOffset - anchor.offsetTop;
+  const viewportRect = viewport.getBoundingClientRect();
+  const bubbleRect = bubble.getBoundingClientRect();
+  let targetOffset = anchor.offsetTop;
+  if (viewportRect.height > 0 && bubbleRect.height > 0 && targetOffset < 0) {
+    const stickyInset = activeStickyInset(viewport, content);
+    const minVisibleOffset = stickyInset + Math.min(24, bubbleRect.height) - bubbleRect.height;
+    if (targetOffset < minVisibleOffset) {
+      targetOffset = minVisibleOffset;
+    }
+  }
+  const currentOffset = bubbleRect.top - viewportRect.top;
+  const delta = currentOffset - targetOffset;
   if (Math.abs(delta) <= 0.5) return "settled";
   runProgrammatic(() => {
     viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
