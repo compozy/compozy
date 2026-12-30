@@ -85,9 +85,20 @@ function assertLocalRefsResolve(
     `${canonicalSiteUrl("/blog/", locale)}#blog`,
     ...extraExternalIds,
   ]);
-  for (const node of graph["@graph"]) {
-    if (typeof node["@id"] === "string") knownIds.add(node["@id"]);
-  }
+  const collectIds = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const item of value) collectIds(item);
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length > 1 && typeof record["@id"] === "string") {
+      knownIds.add(record["@id"]);
+    }
+    for (const child of Object.values(record)) collectIds(child);
+  };
+  collectIds(graph["@graph"]);
   const visit = (value: unknown): void => {
     if (!value || typeof value !== "object") return;
     if (Array.isArray(value)) {

@@ -707,9 +707,11 @@ describe("marketplace rendering boundary", () => {
         reachable.add(card.id);
       }
     }
+    const cardsById = new Map(marketplaceCards.map(item => [item.id, item]));
     const queue = Array.from(reachable);
     while (queue.length > 0) {
-      const current = marketplaceCards.find(item => item.id === queue.shift());
+      const nextId = queue.shift();
+      const current = nextId ? cardsById.get(nextId) : undefined;
       if (!current) continue;
       for (const neighbor of relatedCards(current, 6)) {
         if (reachable.has(neighbor.id)) continue;
@@ -954,7 +956,9 @@ describe("marketplace page metadata", () => {
     expect(indexGraph["@graph"].some(node => node["@type"] === "CollectionPage")).toBe(true);
     const indexList = indexGraph["@graph"].find(node => node["@type"] === "ItemList");
     expect(indexList?.numberOfItems).toBe(marketplaceCards.length + bundledExtensions.length);
-    expect((indexList?.itemListElement as unknown[]).length).toBeLessThanOrEqual(24);
+    const indexItems = indexList?.itemListElement;
+    expect(Array.isArray(indexItems)).toBe(true);
+    expect((indexItems as unknown[]).length).toBeLessThanOrEqual(24);
     expect(indexGraph["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
     indexView.unmount();
 
