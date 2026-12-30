@@ -103,15 +103,16 @@ export function findMatchSpeaker(
   }
 }
 
-/** The session that sent the message at `sequence`, by its title; `null` for everyone else. */
+/** Use the recorded sender before the page loads. Older search responses can omit origin. */
 export function findMatchSender(
   entries: readonly SessionTranscriptOutlineEntry[] | undefined,
-  sequence: number,
+  match: Pick<SessionTranscriptSearchMatch, "sequence" | "origin">,
   locale: Locale
 ): string | null {
-  const entry = entries?.find(candidate => candidate.sequence === sequence);
-  if (entry?.origin?.kind !== "session") return null;
-  return sessionOriginName(entry.origin) ?? m.session_status_from_another_session({}, { locale });
+  const origin =
+    match.origin ?? entries?.find(candidate => candidate.sequence === match.sequence)?.origin;
+  if (origin?.kind !== "session") return null;
+  return sessionOriginName(origin) ?? m.session_status_from_another_session({}, { locale });
 }
 
 /** Whether the entry that starts at `sequence` is in the loaded window. */

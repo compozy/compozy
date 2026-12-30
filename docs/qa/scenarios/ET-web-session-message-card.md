@@ -69,7 +69,8 @@ Capture the transcript and drawer at 390, 1396 and 2084 px after integration.
    Check the corresponding mark. At desktop width, check that focus stays in Find.
    At 390 px, check that the sheet takes focus. Press Escape. Check that focus returns to Find.
    Navigate to the visible result. Check that the transcript reaches it and the earlier highlight disappears.
-3. Repeat with a message in unloaded history. Check that the history loads before the drawer selects the message.
+3. Repeat with an agent message in unloaded history. Check the sender's name in Find before you select the result.
+   Check that the history loads before the drawer selects the message.
 4. Open the same result from global search. Check the session, message and highlight.
 
 ## Navigate a long exchange

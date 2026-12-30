@@ -270,6 +270,10 @@ and `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline
 Agents use `compozy__session_search` with `session_id`, optional `workspace`, `q` and optional
 `limit`, or `compozy__session_outline` with `session_id` and optional `workspace`.
 
+For a match with `role: "user"`, the optional `origin` field identifies the sender.
+If `origin.kind` is `session`, `origin.title_at_send` gives the session title at send time, when available.
+Older messages can lack `origin`.
+
 Add `--match words` (`match=words` in HTTP, UDS and the native tool) to find messages that have every
 word in any order. This mode reads only the visible text of user and assistant messages. Each
 match also has `segments`, which mark the words found. The default is `literal`.

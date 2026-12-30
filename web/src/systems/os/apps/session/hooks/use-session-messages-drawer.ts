@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
-import type { ResizableDrawerProps } from "@compozy/ui";
+import { useOverlayContainer, type ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 
@@ -12,6 +12,7 @@ import {
   useSessionTranscriptThreadState,
   type SubagentNavigation,
 } from "@/systems/session";
+import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import type {
   MessagesDrawerTarget,
   MessagesDrawerTargetRequest,
@@ -28,6 +29,36 @@ import type {
 } from "@/systems/session/lib/agent-message-types";
 import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
+
+export const MESSAGES_DRAWER_MIN_WIDTH = 420;
+export const MESSAGES_DRAWER_MAX_WIDTH = 760;
+export const MESSAGES_DRAWER_INLINE_BREAKPOINT = 960;
+const SESSION_PANEL_DRAWER_BREAKPOINT = 900;
+
+function measureElementWidth(element: HTMLElement | null): number {
+  if (!element) return 0;
+  const rectWidth = Math.round(element.getBoundingClientRect().width);
+  return rectWidth > 0 ? rectWidth : element.clientWidth;
+}
+
+/**
+ * Whether opening the messages drawer at `drawerWidth` inside a window of `windowWidth`
+ * leaves the right-region Questions panel in (or switches it into) overlay mode (< 900 px).
+ */
+export function questionsOverlayWithMessagesDrawer(
+  windowWidth: number,
+  drawerWidth: number
+): boolean {
+  if (!Number.isFinite(windowWidth) || windowWidth <= 0) return false;
+  if (windowWidth < SESSION_PANEL_DRAWER_BREAKPOINT) return true;
+  if (windowWidth < MESSAGES_DRAWER_INLINE_BREAKPOINT) return false;
+  const clampedWidth = Math.max(
+    MESSAGES_DRAWER_MIN_WIDTH,
+    Math.min(MESSAGES_DRAWER_MAX_WIDTH, drawerWidth)
+  );
+  const inlineDrawerWidth = Math.min(clampedWidth, windowWidth * 0.7);
+  return windowWidth - inlineDrawerWidth < SESSION_PANEL_DRAWER_BREAKPOINT;
+}
 
 const stableSourcesByIndex = new WeakMap<
   AgentMessageIndex,
@@ -220,6 +251,7 @@ export function useSessionMessagesDrawerShell({
   store,
   hostRef,
 }: UseSessionMessagesDrawerShellOptions) {
+  const overlayContainer = useOverlayContainer();
   const hasTarget = useSelector(store, snapshot => snapshot.context.messages.target !== null);
   const width = useSelector(store, snapshot => snapshot.context.messages.width);
   const keepFocus = useSelector(store, snapshot => snapshot.context.messages.keepFocus);
@@ -249,6 +281,25 @@ export function useSessionMessagesDrawerShell({
     if (storeReturnFocus) lastFocusRef.current = storeReturnFocus;
   }, [storeReturnFocus]);
 
+  // Close the right-region Questions panel when "See the talk" opens the messages drawer and
+  // Questions is, or becomes, an overlay; keep both open when both fit inline.
+  useEffect(() => {
+    if (readOnly) return;
+    const subscription = store.on("messagesOpened", ({ from, width: drawerWidth }) => {
+      if (from !== "questions") return;
+      if (
+        sessionRightRegionStore.getSnapshot().context.bySession[sessionId]?.kind !== "questions"
+      ) {
+        return;
+      }
+      const container = hostRef.current?.parentElement?.parentElement ?? null;
+      if (questionsOverlayWithMessagesDrawer(measureElementWidth(container), drawerWidth)) {
+        sessionRightRegionStore.trigger.closed({ sessionId, kind: "questions" });
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [hostRef, readOnly, sessionId, store]);
+
   const onOpenChange: ResizableDrawerProps["onOpenChange"] = nextOpen => {
     if (nextOpen) return;
     lastFocusRef.current = store.getSnapshot().context.messages.returnFocus ?? lastFocusRef.current;
@@ -274,10 +325,15 @@ export function useSessionMessagesDrawerShell({
         if (container?.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')) {
           return false;
         }
+        const overlayRoot = overlayContainer ?? document;
         return (
-          document.querySelector<HTMLElement>(
+          overlayRoot
+            .querySelector<HTMLElement>('[data-testid="session-messages-drawer"]')
+            ?.closest<HTMLElement>('[data-slot="resizable-drawer"][data-mode="overlay"]') ??
+          overlayRoot.querySelector<HTMLElement>(
             '[data-slot="resizable-drawer"][data-mode="overlay"]'
-          ) ?? true
+          ) ??
+          true
         );
       }
     : undefined;

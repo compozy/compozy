@@ -199,7 +199,7 @@ export function useThreadScrollController(
     measureElement: (element, entry, instance) => {
       const height = measureRenderedRow(element, entry, instance);
       const message = messages[instance.indexFromElement(element) - leadingItemCount];
-      rowSizes.measured(message, viewportRef.current, height, agentMessages !== null);
+      rowSizes.measured(message, viewportRef.current, height, agentMessages);
       return height;
     },
     initialRect: INITIAL_VIEWPORT_RECT,

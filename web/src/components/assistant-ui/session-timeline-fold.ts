@@ -21,6 +21,7 @@ import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reloa
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { aggregateChangedFiles } from "./session-timeline-changed-files";
 import { componentRowsFor, withoutComponents } from "./session-timeline-components";
+import { isSessionSteerReceiptEvent } from "./session-timeline-markers";
 import { summarizeToolGroup } from "./session-timeline-summary";
 import {
   type DeriveSessionRowsOptions,
@@ -139,7 +140,7 @@ function foldTurnGroup(
   const rowsBeforeTerminal = hasTerminalText ? group.slice(0, -1) : [...group];
   const rowsInsideFold: SessionRow[] = [];
   for (const row of rowsBeforeTerminal) {
-    if (!isPersistentTurnRow(row)) rowsInsideFold.push(row);
+    if (!isPersistentTurnRow(row, options)) rowsInsideFold.push(row);
   }
   if (rowsInsideFold.length === 0) {
     return group;
@@ -206,7 +207,7 @@ function foldTurnGroup(
   const visibleRows: SessionRow[] = [];
   let foldInserted = false;
   for (const row of rowsBeforeTerminal) {
-    if (isPersistentTurnRow(row)) {
+    if (isPersistentTurnRow(row, options)) {
       visibleRows.push(row);
       continue;
     }
@@ -226,7 +227,7 @@ function foldTurnGroup(
  * fold, ADR-006).
  * Deliberate terminal tool rows are their own surface, not transient work.
  */
-function isPersistentTurnRow(row: SessionRow): boolean {
+function isPersistentTurnRow(row: SessionRow, options: DeriveSessionRowsOptions): boolean {
   if (row.kind === "text") return true;
   // A subagent still working outlives its turn: its card stays in view (UT-W04).
   if (row.kind === "subagents") return row.live;
@@ -254,6 +255,9 @@ function isPersistentTurnRow(row: SessionRow): boolean {
     if (data.type === CLARIFY_EVENT_TYPE || isSessionErrorEvent(data)) return true;
     // A reload changes what the session can use from here on, like a compaction.
     if (data.type === MCP_RELOADED_EVENT_TYPE) return true;
+    // A session steer receipt is an inbound agent message (and may anchor a transcript mark):
+    // like a sent message, keep it outside a collapsed work fold.
+    if (isSessionSteerReceiptEvent(data, options.steerProvenance)) return true;
     // The verifier contradicts a completion claim: keep that unresolved failure
     // visible beside the answer even when ordinary work is folded away.
     return isFileMutationUnverifiedEvent(data);

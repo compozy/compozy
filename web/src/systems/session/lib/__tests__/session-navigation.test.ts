@@ -269,7 +269,9 @@ describe("trail derivations (UT-111)", () => {
       }),
       sent(41, { kind: "session", session_id: "sess_review", agent_name: "Reviewer" }),
     ];
-    const senders = [3, 12, 20, 41, 90].map(sequence => findMatchSender(entries, sequence, "en"));
+    const senders = [3, 12, 20, 41, 90].map(sequence =>
+      findMatchSender(entries, { sequence }, "en")
+    );
     expect(senders).toEqual([null, null, "Staging merge gate", "Reviewer", null]);
     expect(trailTickLabel(entries[2]!, 3)).toBe("Message 3, From Staging merge gate: ask 20");
   });

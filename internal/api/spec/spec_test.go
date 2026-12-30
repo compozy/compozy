@@ -4026,7 +4026,7 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	clearQueue["parameters"] = append(clearQueue["parameters"].([]any), map[string]any{
 		"in": "query", "name": "expected_queued_ids", "schema": map[string]any{"type": "string"},
 	})
-	addOutlineOriginSchema(t, baseline)
+	addNavigationOriginSchema(t, baseline)
 	if addComponentPromptOriginSchema(baseline) == 0 {
 		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
 	}

@@ -23054,6 +23054,7 @@ export interface components {
     };
     SearchMatch: {
       field?: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       part_index?: number | null;
       role: string;
       segments?: components["schemas"]["SearchSegment"][];

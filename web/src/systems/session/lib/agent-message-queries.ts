@@ -109,9 +109,9 @@ function enclosingNonClarifyTurnId(
   messages: readonly AgentMessageSourceMessage[],
   allFacts: readonly ReturnType<typeof messageIndexFacts>[],
   steerIndex: SteerProvenanceIndex,
-  beforeIndex: number
+  clarifyIndex: number
 ): string | null {
-  for (let cursor = beforeIndex - 1; cursor >= 0; cursor -= 1) {
+  for (let cursor = clarifyIndex - 1; cursor >= 0; cursor -= 1) {
     const candidate = messages[cursor]!;
     if (candidate.role === "assistant") {
       const turnId = assistantNonClarifyTurnId(candidate, allFacts[cursor]!);
@@ -122,8 +122,27 @@ function enclosingNonClarifyTurnId(
     if (steer?.targetTurnId && !steer.targetTurnId.startsWith(CLARIFY_TURN_PREFIX)) {
       return steer.targetTurnId;
     }
-    return null;
+    break;
   }
+
+  for (let cursor = clarifyIndex + 1; cursor < messages.length; cursor += 1) {
+    const candidate = messages[cursor]!;
+    if (candidate.role !== "assistant") break;
+    const turnId = assistantNonClarifyTurnId(candidate, allFacts[cursor]!);
+    if (turnId) return turnId;
+  }
+
+  const preceding = clarifyIndex > 0 ? messages[clarifyIndex - 1] : undefined;
+  const precedingFacts = clarifyIndex > 0 ? allFacts[clarifyIndex - 1] : undefined;
+  if (
+    preceding &&
+    preceding.role !== "assistant" &&
+    precedingFacts?.turnId &&
+    !precedingFacts.turnId.startsWith(CLARIFY_TURN_PREFIX)
+  ) {
+    return precedingFacts.turnId;
+  }
+
   return null;
 }
 
@@ -152,7 +171,7 @@ export function talkOfTurn(
 
   const initialAssistantIndex = findFirstAssistantIndex(messages, allFacts, normalizedTurnId);
   const enclosingTurnId =
-    normalizedTurnId.startsWith(CLARIFY_TURN_PREFIX) && initialAssistantIndex > 0
+    normalizedTurnId.startsWith(CLARIFY_TURN_PREFIX) && initialAssistantIndex >= 0
       ? enclosingNonClarifyTurnId(messages, allFacts, steerIndex, initialAssistantIndex)
       : null;
   const effectiveTurnId = enclosingTurnId ?? normalizedTurnId;
@@ -166,17 +185,35 @@ export function talkOfTurn(
     if (facts.operator && facts.turnId === effectiveTurnId) return null;
   }
 
+  const startLoaded = index.startLoaded === true;
+
   if (assistantIndex >= 0) {
     let startingInbound: AgentMessageItem | null = null;
+    let hitTurnBoundary = false;
+    let seenNonAssistant = false;
     for (let cursor = assistantIndex - 1; cursor >= 0; cursor -= 1) {
       const candidate = messages[cursor]!;
       const facts = allFacts[cursor]!;
-      if (candidate.role === "assistant") break;
-      if (facts.turnId && facts.turnId !== effectiveTurnId) break;
+      if (candidate.role === "assistant") {
+        // Synthetic `clarify:<request_id>` rows can persist before the assistant turn holding the
+        // tool call. Skip them only while still inside the contiguous assistant run directly ahead
+        // of `assistantIndex`; after any user message, an earlier assistant row is a turn boundary.
+        if (!seenNonAssistant && assistantNonClarifyTurnId(candidate, facts) === null) {
+          continue;
+        }
+        hitTurnBoundary = true;
+        break;
+      }
+      seenNonAssistant = true;
+      if (facts.turnId && facts.turnId !== effectiveTurnId) {
+        hitTurnBoundary = true;
+        break;
+      }
       if (facts.operator) return null;
       const item = itemOfRow(index, transcriptRowKey(candidate.id, null));
       if (item && item.direction === "in") startingInbound = item;
     }
+    if (!hitTurnBoundary && !startLoaded) return null;
     return startingInbound;
   }
 
@@ -184,6 +221,20 @@ export function talkOfTurn(
     const message = messages[messageIndex]!;
     const facts = allFacts[messageIndex]!;
     if (facts.turnId === effectiveTurnId) {
+      let hitTurnBoundary = false;
+      for (let cursor = messageIndex - 1; cursor >= 0; cursor -= 1) {
+        const prev = messages[cursor]!;
+        const prevFacts = allFacts[cursor]!;
+        if (
+          prev.role === "assistant" ||
+          (prevFacts.turnId && prevFacts.turnId !== effectiveTurnId)
+        ) {
+          hitTurnBoundary = true;
+          break;
+        }
+        if (prevFacts.operator) return null;
+      }
+      if (!startLoaded && !hitTurnBoundary) return null;
       const item = itemOfRow(index, transcriptRowKey(message.id, null));
       if (item && item.direction === "in") return item;
     }

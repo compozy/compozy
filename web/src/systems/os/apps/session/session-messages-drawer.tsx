@@ -34,6 +34,9 @@ import type {
 import { SessionTranscriptStatusContext } from "@/systems/session/lib/session-transcript-thread-context-value";
 
 import {
+  MESSAGES_DRAWER_INLINE_BREAKPOINT,
+  MESSAGES_DRAWER_MAX_WIDTH,
+  MESSAGES_DRAWER_MIN_WIDTH,
   resolveActiveItemKey,
   resolveMarkNavigation,
   scrollTranscriptToMark,
@@ -206,9 +209,9 @@ function SessionMessagesDrawerHost({
       onOpenChange={drawer.onOpenChange}
       width={drawer.width}
       onWidthChange={drawer.onWidthChange}
-      minWidth={420}
-      maxWidth={760}
-      inlineBreakpoint={960}
+      minWidth={MESSAGES_DRAWER_MIN_WIDTH}
+      maxWidth={MESSAGES_DRAWER_MAX_WIDTH}
+      inlineBreakpoint={MESSAGES_DRAWER_INLINE_BREAKPOINT}
       breakpointBasis="container"
       modal={false}
       initialFocus={drawer.initialFocus}

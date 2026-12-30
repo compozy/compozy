@@ -115,6 +115,7 @@ function sameTextByRow(
 /** Two indexes describe the exact same marks, hidden rows, sections, items, and derived text. */
 export function sameAgentMessageIndex(held: AgentMessageIndex, next: AgentMessageIndex): boolean {
   return (
+    held.startLoaded === next.startLoaded &&
     held.marks.length === next.marks.length &&
     held.hidden.size === next.hidden.size &&
     held.sections.length === next.sections.length &&

@@ -1276,6 +1276,7 @@ describe("SessionThread navigation host", () => {
           field: "text",
           part_index: 0,
           role: "user",
+          origin: { kind: "session", session_id: "sess-peer-old", title_at_send: "Archive peer" },
           sequence: 2,
           snippet: "Archive the older relay.",
           turn_id: "turn-2",
@@ -1288,6 +1289,10 @@ describe("SessionThread navigation host", () => {
     await waitFor(() =>
       expect(screen.getByTestId("session-find-match")).toHaveTextContent("Archive the older relay.")
     );
+    expect(log.olderPageRequests).toBe(0);
+    const preview = within(screen.getByTestId("session-find-match"));
+    expect(preview.getByText("Archive peer")).toBeInTheDocument();
+    expect(preview.queryByText("You")).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(log.olderPageRequests).toBe(1));
     await waitFor(() =>

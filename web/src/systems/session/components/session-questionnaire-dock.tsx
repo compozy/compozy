@@ -96,7 +96,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
   const { index, total } = model;
   return (
     <div className="shrink-0 px-2 pt-2 @xs:px-4 @xs:pt-3">
-      <Dock.Head className="flex-wrap gap-x-1 gap-y-0 @xs:flex-nowrap @xs:gap-2">
+      <Dock.Head className="flex-wrap gap-x-1 gap-y-1 @xs:gap-x-2">
         <QuestionnaireRequestStatus model={model} />
         {total > 1 ? (
           <Dock.Count
@@ -109,7 +109,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
         {countLabel ? (
           <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
         ) : null}
-        <div className="ms-auto flex shrink-0 items-center gap-1 @xs:gap-2">
+        <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 @xs:gap-2">
           {model.deadlineHint ? (
             <Dock.Deadline
               className="ml-0 hidden text-meta text-subtle @md:inline"

@@ -1431,7 +1431,7 @@ func TestReplyWatchSteerSupersession(t *testing.T) {
 // Owner: session reply-watch suite (#760).
 func TestReplyWatchBatchedDispatch(t *testing.T) {
 	t.Parallel()
-	t.Run("UT-006 Should deliver one wake for all messages from one sender in the same turn", func(t *testing.T) {
+	t.Run("Should deliver one wake for all messages from one sender in the same turn UT-006", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, first := replyWatchFixture(t)
 		h.manager.restartInputsHeld.Store(sender.ID, true)
@@ -1464,7 +1464,7 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 			}
 		}
 	})
-	t.Run("UT-006 Should identify the only interim watch in a shared reply", func(t *testing.T) {
+	t.Run("Should identify the only interim watch in a shared reply UT-006", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, first := replyWatchFixture(t)
 		h.manager.restartInputsHeld.Store(sender.ID, true)
@@ -2994,7 +2994,7 @@ func TestReplyWatchFollowUp(t *testing.T) {
 		}
 	})
 	t.Run(
-		"UT-005 Should retain the watch across intermediate turns and deliver after restart without a settle hook",
+		"Should retain the watch across intermediate turns and deliver after restart without a settle hook UT-005",
 		func(t *testing.T) {
 			t.Parallel()
 			h, db, service, sender, target, w, open := replyFollowUpFixture(t)
@@ -4354,7 +4354,7 @@ func TestRemoteReplyWatch(t *testing.T) {
 		}
 	})
 	t.Run(
-		"UT-005 AM-04 Should recover an admission and link both revisions across a lost final acknowledgement",
+		"Should recover an admission and link both revisions across a lost final acknowledgement UT-005 AM-04",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()

@@ -4442,7 +4442,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "1d755fd37ef7f7a7d29361e07ecdda7bd8ffc6b86c04a48bd1fde21295f0c366",
-    "output_schema_digest": "795211da96528b53e767db692d85273d0abb83665c67e5f0d802e890862017ad",
+    "output_schema_digest": "30bb42792276246f5799a0f86624d90bff7592c7dd25bc59ac56a7cf57995eeb",
     "result_contract": "single",
     "single_result_reason": "content"
   },
