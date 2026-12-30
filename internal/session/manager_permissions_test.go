@@ -1099,9 +1099,18 @@ func TestTriageDispatcher(t *testing.T) {
 			outcome, err := dispatcher.Dispatch(t.Context(), &heartbeat.CheckTarget{Instance: agentinstance.Instance{
 				ID: "cleanup-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
 			}}, heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}}, func(id string) error {
-				hidden = id
+				if hidden == "" {
+					// The occurrence owns the tool policy that the first provider catalog uses.
+					hidden = id
+					h.driver.mu.Lock()
+					defer h.driver.mu.Unlock()
+					if len(h.driver.startCalls) != 0 {
+						return errors.New("the provider started before the occurrence bind")
+					}
+					return nil
+				}
 				child, ok := h.manager.Get(id)
-				if !ok {
+				if !ok || id != hidden {
 					return errors.New("triage runtime missing")
 				}
 				exited = child.processHandle().Done()
@@ -1207,7 +1216,10 @@ func TestTriageDispatcher(t *testing.T) {
 		_, err := dispatcher.Dispatch(ctx, &heartbeat.CheckTarget{Instance: agentinstance.Instance{
 			ID: "cleanup-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
 		}}, heartbeat.CheckDigest{}, func(sessionID string) error {
-			id = sessionID
+			if id == "" {
+				id = sessionID
+				return nil
+			}
 			fault.failMoveRead.Store(true)
 			return bindingErr
 		})
@@ -1290,15 +1302,19 @@ func TestTriageDispatcher(t *testing.T) {
 		dispatcher := &TriageDispatcher{
 			Manager: h.manager, Reports: triageTestReports{}, MaxProposals: 2, StopTimeout: time.Second,
 		}
+		binds := 0
 		outcome, err := dispatcher.Dispatch(
 			t.Context(),
 			&heartbeat.CheckTarget{Instance: agentinstance.Instance{
 				ID: "failed-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
 			}},
 			heartbeat.CheckDigest{},
-			func(string) error { t.Error("failed start bound a session"); return nil },
+			func(string) error { binds++; return nil },
 		)
-		if err != nil || outcome.Reason != "triage_unsupported" {
+		if binds != 1 {
+			t.Fatalf("binds=%d, want only the bind before the start", binds)
+		}
+		if err != nil || outcome.Reason != "triage_unsupported" || !outcome.NoSession {
 			t.Fatalf("outcome=%+v error=%v", outcome, err)
 		}
 		infos, err := h.manager.ListAll(t.Context())
@@ -1548,12 +1564,16 @@ func TestTriageDispatcher(t *testing.T) {
 				dispatcher := &TriageDispatcher{
 					Manager: h.manager, Reports: triageTestReports{}, MaxProposals: 2, StopTimeout: time.Second,
 				}
+				binds := 0
 				_, err := dispatcher.Dispatch(t.Context(), &heartbeat.CheckTarget{Instance: agentinstance.Instance{
 					ID: "failed-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
 				}}, heartbeat.CheckDigest{}, func(string) error {
-					t.Error("failed start bound a session")
+					binds++
 					return nil
 				})
+				if binds != 1 {
+					t.Fatalf("binds=%d, want only the bind before the start", binds)
+				}
 				if !errors.Is(err, wantErr) {
 					t.Fatalf("discard error = %v, want %v", err, wantErr)
 				}
@@ -2076,6 +2096,7 @@ func TestTriageDispatcher(t *testing.T) {
 			dispatcher := &TriageDispatcher{
 				Manager: h.manager, Reports: triageTestReports{}, MaxProposals: 2, StopTimeout: time.Second,
 			}
+			binds := 0
 			outcome, err := dispatcher.Dispatch(
 				t.Context(),
 				&heartbeat.CheckTarget{Instance: agentinstance.Instance{
@@ -2083,12 +2104,17 @@ func TestTriageDispatcher(t *testing.T) {
 				}},
 				heartbeat.CheckDigest{},
 				func(string) error {
-					if !tc.atPrompt {
-						t.Error("failed start bound a session")
-					}
+					binds++
 					return nil
 				},
 			)
+			wantBinds := 1
+			if tc.atPrompt {
+				wantBinds = 2
+			}
+			if binds != wantBinds || outcome.NoSession == tc.atPrompt {
+				t.Fatalf("binds=%d, want %d; no session=%t", binds, wantBinds, outcome.NoSession)
+			}
 			if tc.reason == "" {
 				if !errors.Is(err, context.DeadlineExceeded) || outcome.Reason != "" {
 					t.Fatalf("outcome=%+v error=%v, want the ordinary deadline error", outcome, err)
@@ -2145,8 +2171,8 @@ func TestTriageDispatcher(t *testing.T) {
 		if _, err := h.manager.Status(t.Context(), ordinary.ID); err != nil {
 			t.Fatalf("ordinary session lost: %v", err)
 		}
-		if err := dispatcher.Stop(t.Context(), triage.ID); err != nil {
-			t.Fatal(err)
+		if err := dispatcher.Stop(t.Context(), triage.ID); !errors.Is(err, heartbeat.ErrTriageSessionNotFound) {
+			t.Fatalf("stop of an expired triage = %v, want %v", err, heartbeat.ErrTriageSessionNotFound)
 		}
 	})
 
@@ -2261,6 +2287,9 @@ func TestTriageDispatcher(t *testing.T) {
 			},
 			heartbeat.CheckDigest{},
 			func(id string) error {
+				if _, running := h.manager.Get(id); !running {
+					return nil
+				}
 				info, err := h.manager.Status(t.Context(), id)
 				if err != nil {
 					return err
@@ -2343,8 +2372,8 @@ func TestTriageDispatcher(t *testing.T) {
 		if _, err := h.manager.Status(t.Context(), hidden); err == nil {
 			t.Fatal("quiet session retained")
 		}
-		if err := dispatcher.Stop(t.Context(), hidden); err != nil {
-			t.Fatalf("recover deleted quiet triage: %v", err)
+		if err := dispatcher.Stop(t.Context(), hidden); !errors.Is(err, heartbeat.ErrTriageSessionNotFound) {
+			t.Fatalf("recover deleted quiet triage = %v, want %v", err, heartbeat.ErrTriageSessionNotFound)
 		}
 		h.driver.mu.Lock()
 		defer h.driver.mu.Unlock()
@@ -2387,6 +2416,26 @@ func TestTriageDispatcher(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not start a provider when the occurrence is canceled before the start", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t).harness
+		dispatcher := &TriageDispatcher{
+			Manager: h.manager, Reports: triageTestReports{}, MaxProposals: 2, StopTimeout: time.Second,
+		}
+		denied := errors.New("occurrence canceled")
+		_, err := dispatcher.Dispatch(t.Context(), &heartbeat.CheckTarget{Instance: agentinstance.Instance{
+			ID: "instance-test", AgentName: "coder", WorkspaceID: h.workspaceID,
+		}}, heartbeat.CheckDigest{}, func(string) error { return denied })
+		if !errors.Is(err, denied) {
+			t.Fatalf("dispatch error=%v", err)
+		}
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		if len(h.driver.startCalls) != 0 {
+			t.Fatalf("starts=%d", len(h.driver.startCalls))
+		}
+	})
+
 	t.Run("Should stop the hidden session without prompting when occurrence binding fails", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t).harness
@@ -2404,7 +2453,13 @@ func TestTriageDispatcher(t *testing.T) {
 				Instance: agentinstance.Instance{ID: "instance-test", AgentName: "coder", WorkspaceID: h.workspaceID},
 			},
 			heartbeat.CheckDigest{},
-			func(sessionID string) error { id = sessionID; return denied },
+			func(sessionID string) error {
+				if id == "" {
+					id = sessionID
+					return nil
+				}
+				return denied
+			},
 		)
 		if !errors.Is(err, denied) {
 			t.Fatalf("dispatch error=%v", err)

@@ -34,7 +34,7 @@ func (r instanceDefinitions) instancePayload(
 		return payload, err
 	}
 	if instance.MainSessionID != "" {
-		info, err := r.sessions.Status(ctx, instance.MainSessionID)
+		info, err := r.sessions.StatusWithoutMCPAuthority(ctx, instance.MainSessionID)
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
 			return payload, err
 		}

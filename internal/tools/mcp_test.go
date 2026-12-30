@@ -155,17 +155,19 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		t.Cleanup(firstRelease)
 
 		revision := provider.SecretRevision()
-		if revision == ([sha256.Size]byte{}) || catalog.secretView == nil {
-			t.Fatal("SecretRevision did not cache a matching catalog")
+		if revision == ([sha256.Size]byte{}) {
+			t.Fatal("SecretRevision ignored a matching catalog")
 		}
-		initial := catalog.secretView
-		if len(initial.descriptors) != 1 || initial.descriptors[0].Description != redact.Marker+" "+second {
+		initial := catalog.currentDescriptors()
+		if len(initial) != 1 || initial[0].Description != redact.Marker+" "+second {
 			t.Fatal("the cached description did not redact the first fixture")
 		}
-		for range 10 {
+		for i := range 10 {
+			unrelated := redact.RegisterRequiredSecret(fmt.Sprintf("mcp-cache-unrelated-fixture-%d", i))
+			t.Cleanup(unrelated)
 			if provider.SecretRevision() != revision ||
-				!sameDescriptorSlice(catalog.currentDescriptors(), initial.descriptors) {
-				t.Fatal("an unchanged secret registration rebuilt the descriptor view")
+				!sameDescriptorSlice(catalog.currentDescriptors(), initial) {
+				t.Fatal("an unrelated secret rebuilt the redacted descriptor view")
 			}
 		}
 		if stale := catalog.descriptorsAt(before); len(stale) != 0 {
@@ -216,6 +218,8 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		if err != nil || len(published) != 2 {
 			t.Fatalf("discovery = %d tools, %v", len(published), err)
 		}
+		value, _ := provider.discovered.Load(source)
+		discovered := value.(*mcpDiscoverySnapshot)
 		if want := "- element_token: " + redact.Marker + " action path."; published[0].Description != want {
 			t.Fatalf("published description = %q, want %q", published[0].Description, want)
 		}
@@ -226,14 +230,71 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		if provider.SecretRevision() != ([sha256.Size]byte{}) {
 			t.Fatal("an unrelated secret changed the revision of a masked catalog")
 		}
+		if _, proved := discovered.secretMatches(redact.RegisteredSecretSnapshot().EffectiveCorpusRevision); !proved {
+			t.Fatal("a masked catalog needs a complete rebuild for each secret change")
+		}
 		release := redact.RegisterRequiredSecret(related)
 		t.Cleanup(release)
 		if provider.SecretRevision() == ([sha256.Size]byte{}) {
 			t.Fatal("a matching secret kept the revision of a masked catalog")
 		}
+		current := discovered.currentDescriptors()
+		if len(current) != 2 || current[0].Description != published[0].Description ||
+			current[1].Description != redact.Marker {
+			t.Fatal("a matching secret stayed in a masked catalog")
+		}
 		release()
 		if provider.SecretRevision() != ([sha256.Size]byte{}) {
 			t.Fatal("releasing the matching secret did not restore the revision")
+		}
+	})
+
+	t.Run("Should keep a masked tool while secrets match only the raw text that its mask hides", func(t *testing.T) {
+		const prefix, described = "mcp-mask-prefix-5e1d-", "mcp-mask-description-5e1d"
+		source := SourceRef{Kind: SourceMCP, Owner: "masked", RawServerName: "masked"}
+		raw := MCPToolDescriptor{
+			RawName: "send", Description: described,
+			InputSchema: json.RawMessage(
+				`{"type":"object","properties":{"` + prefix + `alpha":{},"` + prefix + `beta":{}}}`,
+			),
+		}
+		catalog, err := InternMCPCatalog(toolcatalog.Digest{}, []MCPToolDescriptor{raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := redact.RegisterRequiredSecret(prefix)
+		listed, err := RedactMCPToolDescriptor(raw, redact.RegisteredSecretSnapshot())
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider := &MCPProvider{catalog: &mcpCatalogRefresh{}}
+		if _, err := provider.normalizeDiscoveredCatalog(
+			source, MCPToolListing{Descriptors: []MCPToolDescriptor{listed}, Catalog: catalog}, false,
+		); err != nil {
+			t.Fatal(err)
+		}
+		value, _ := provider.discovered.Load(source)
+		discovered := value.(*mcpDiscoverySnapshot)
+		t.Cleanup(redact.RegisterRequiredSecret(described))
+		// Both raw names become the same masked name, so the shared view omits the raw tool.
+		releaseNames := []func(){
+			redact.RegisterRequiredSecret(prefix + "alpha"), redact.RegisterRequiredSecret(prefix + "beta"),
+		}
+		for _, releaseName := range releaseNames {
+			t.Cleanup(releaseName)
+		}
+		if shared := catalog.ToolsAt(redact.RegisteredSecretSnapshot()); len(shared) != 0 {
+			t.Fatalf("shared view = %d tools, want the raw tool omitted", len(shared))
+		}
+		for range 2 {
+			current := discovered.currentDescriptors()
+			if len(current) != 1 || current[0].Description != redact.Marker {
+				t.Fatalf("current descriptors = %+v, want the masked tool", current)
+			}
+			for _, releaseName := range releaseNames {
+				releaseName()
+			}
 		}
 	})
 }
@@ -376,7 +437,10 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 			// The current publication can differ from the dependency of the
 			// captured snapshot. Keep both observations independent.
 			during := redact.RegisteredSecretSnapshot()
-			if catalog.changedBySecrets(before) || catalog.changedBySecrets(during) != scenario.related {
+			changed := func(secrets *redact.SecretSnapshot) bool {
+				return catalog.secretRegistration(secrets) != (mcpSecretMatches{})
+			}
+			if changed(before) || changed(during) != scenario.related {
 				t.Fatal("the catalog revision did not use the captured registrations")
 			}
 			if scenario.related {
@@ -385,7 +449,7 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 					t.Fatal("complete catalog was not available with its metadata redacted")
 				}
 				release()
-				if !catalog.changedBySecrets(during) || catalog.changedBySecrets(redact.RegisteredSecretSnapshot()) {
+				if !changed(during) || changed(redact.RegisteredSecretSnapshot()) {
 					t.Fatal("release changed a captured revision or left a live match")
 				}
 				restored := catalog.currentDescriptors()

@@ -34,6 +34,7 @@ type reloadRecord struct {
 type activationState struct {
 	boundDigest        string
 	boundNativeDigest  string
+	boundNativeTools   []string
 	boundServers       map[string]int
 	boundServerDigests map[string]string
 	servedDigest       string
@@ -199,6 +200,7 @@ func (m *Manager) commitActivation(s *Session, runtime *sessionStartRuntime) {
 	s.activation.runtimeRequest = runtime.activationRequest
 	s.activation.boundDigest = ""
 	s.activation.boundNativeDigest = ""
+	s.activation.boundNativeTools = nil
 	s.activation.boundServers = nil
 	s.activation.boundServerDigests = nil
 	if runtime.activationCatalog != nil {
@@ -206,6 +208,7 @@ func (m *Manager) commitActivation(s *Session, runtime *sessionStartRuntime) {
 			runtime.activationCatalog.Digest, runtime.activationMode, runtime.activationDigest,
 		)
 		s.activation.boundNativeDigest = runtime.activationCatalog.NativeDigest
+		s.activation.boundNativeTools = runtime.activationCatalog.NativeTools
 		s.activation.boundServers = maps.Clone(runtime.activationCatalog.Servers)
 		s.activation.boundServerDigests = maps.Clone(runtime.activationCatalog.ServerDigests)
 	}
@@ -221,6 +224,7 @@ func (m *Manager) reloadActivationRuntime(
 	if source, ok := m.hostedMCP.(hostedActivationCatalog); ok {
 		if catalog, _, catalogErr := source.ActivationCatalog(ctx, s.ID); catalogErr == nil {
 			attempted.boundServers = catalog.Servers
+			attempted.boundNativeTools = catalog.NativeTools
 		}
 	}
 	defer func() {
@@ -238,8 +242,9 @@ func (m *Manager) reloadActivationRuntime(
 		cleanupCtx, cancel := m.lifecycleCleanupContext()
 		defer cancel()
 		eventErr := m.recordMCPReload(cleanupCtx, s, before, attempted, outcome, reason, selection.Provider)
-		m.sessionLogger(s).Info("session.mcp_reload", "reason", reason, "outcome", outcome,
-			"duration_ms", m.now().Sub(started).Milliseconds())
+		m.sessionLogger(s).Info("session.mcp_reload", append([]any{
+			"reason", reason, "outcome", outcome, "duration_ms", m.now().Sub(started).Milliseconds(),
+		}, nativeToolChangeAttributes(before.boundNativeTools, attempted.boundNativeTools)...)...)
 		if eventErr != nil {
 			m.sessionLogger(s).Warn("session.mcp_reload_event_failed", "outcome", outcome, "error", eventErr)
 		}
@@ -271,6 +276,25 @@ func (m *Manager) reloadActivationRuntime(
 	released := s.runtimeBindingSnapshot()
 	released.acceptedCommand = plan.spec.command
 	return m.rebindReleasedRuntime(ctx, s, &released, plan)
+}
+
+// A first catalog can add every native tool, so the log names only some of them.
+const maxLoggedNativeToolChanges = 20
+
+// nativeToolChangeAttributes explains a native_fingerprint reload in the log.
+func nativeToolChangeAttributes(before, after []string) []any {
+	added, removed, changed := tools.NativeToolChanges(before, after)
+	var attributes []any
+	for _, change := range []struct {
+		key string
+		ids []string
+	}{{"native_added", added}, {"native_removed", removed}, {"native_changed", changed}} {
+		if len(change.ids) > 0 {
+			attributes = append(attributes, change.key+"_count", len(change.ids),
+				change.key, change.ids[:min(len(change.ids), maxLoggedNativeToolChanges)])
+		}
+	}
+	return attributes
 }
 
 func (m *Manager) recordMCPReload(

@@ -12240,6 +12240,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			t.Fatal("session read rebuilt tool projection")
 			return nil, nil
 		}
+		fences := 0
+		resolver.readFence = func() sessionMCPReadFence {
+			fences++
+			return sessionMCPReadFence{}
+		}
 		ctx := resolver.MCPAuthorityReadContext(t.Context())
 		for _, workspace := range []string{"good", "broken", "good", "broken"} {
 			info := &session.Info{
@@ -12262,6 +12267,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		}
 		if calls["good"] != 1 || calls["broken"] != 1 {
 			t.Fatalf("scope resolutions=%v", calls)
+		}
+		if fences != 1 {
+			t.Fatalf("policy reads = %d, want one for the listing", fences)
 		}
 	})
 

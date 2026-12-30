@@ -166,6 +166,7 @@ func (launch *hostedLaunchRecord) newBind(
 		generation:      launch.generation,
 		runTrace:        launch.runTrace,
 		runStarts:       new(changeSignal),
+		released:        new(changeSignal),
 		flight:          flight,
 	}
 }
@@ -186,6 +187,9 @@ func (r *hostedBindRecord) release() {
 	}
 	if r.releaseCatalog != nil {
 		r.releaseCatalog()
+	}
+	if r.released != nil {
+		r.released.notify(nil)
 	}
 }
 
@@ -226,15 +230,6 @@ func (s *HostedService) recordForBind(
 	return record, nil
 }
 
-func (s *HostedService) projection(ctx context.Context, record *hostedBindRecord) (HostedProjectionResponse, error) {
-	response, err := s.projectionReadOnly(ctx, record)
-	if err != nil {
-		return HostedProjectionResponse{}, err
-	}
-	// One-shot readers receive a private copy because the cache shares its snapshots.
-	return cloneHostedProjectionResponse(response), nil
-}
-
 func (s *HostedService) projectionReadOnly(
 	ctx context.Context, record *hostedBindRecord,
 ) (HostedProjectionResponse, error) {
@@ -258,7 +253,7 @@ func hostedProjectionResponse(views []tools.ToolView, memo *hostedProjectionDige
 }
 
 type hostedProjectionDigestMemo struct {
-	listed   listedSchemaProjection
+	listed   hostedListedMemo
 	mu       sync.Mutex
 	previous HostedProjectionResponse
 }

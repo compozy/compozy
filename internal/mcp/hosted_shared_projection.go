@@ -123,9 +123,10 @@ func (s *HostedService) checkedSharedProjection(
 	if err := ctx.Err(); err != nil {
 		return HostedProjectionResponse{}, true, err
 	}
+	current := s.projectionEpoch != nil && s.projectionFence() == fence
 	s.mu.Lock()
 	owned := s.ownsBindRecord(record)
-	if owned && s.projectionEpoch != nil && s.projectionFence() == fence {
+	if owned && current {
 		s.projectionCache.storeUnversioned(record, hostedUnversionedProjection{
 			fence: fence, builtAt: builtAt, response: response,
 		})

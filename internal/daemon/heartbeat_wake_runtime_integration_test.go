@@ -2002,9 +2002,15 @@ func (f checkInGatewayFixture) Dispatch(
 	digest heartbeat.CheckDigest,
 	bind func(string) error,
 ) (heartbeat.TriageOutcome, error) {
+	started := false
 	out, err := f.inner.Dispatch(ctx, target, digest, func(id string) error {
 		if err := bind(id); err != nil {
 			return err
+		}
+		if !started {
+			// The first bind reserves the occurrence. The session exists at the second one.
+			started = true
+			return nil
 		}
 		return f.call(ctx, target, id)
 	})

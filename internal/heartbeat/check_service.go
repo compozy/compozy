@@ -43,9 +43,16 @@ type TriageOutcome struct {
 	Result, Reason, Detail string
 	DeniedCalls            int64
 	Report                 *agentinstance.ReportInput
+	// NoSession reports that the bound session ID has no session.
+	NoSession bool
 }
+
+// ErrTriageSessionNotFound reports that a bound session ID has no session.
+var ErrTriageSessionNotFound = errors.New("heartbeat: triage session not found")
+
 type TriageDispatcher interface {
 	Dispatch(context.Context, *CheckTarget, CheckDigest, func(string) error) (TriageOutcome, error)
+	// Stop returns ErrTriageSessionNotFound when the ID has no session.
 	Stop(context.Context, string) error
 }
 type CheckConfig struct {

@@ -40,7 +40,7 @@ var _ heartbeat.TriageDispatcher = (*TriageDispatcher)(nil)
 func (d *TriageDispatcher) Stop(ctx context.Context, id string) error {
 	err := d.Manager.Stop(ctx, id)
 	if errors.Is(err, ErrSessionNotFound) {
-		return nil
+		return fmt.Errorf("%w: %w", heartbeat.ErrTriageSessionNotFound, err)
 	}
 	if err != nil {
 		return err
@@ -72,12 +72,12 @@ func (d *TriageDispatcher) Dispatch(
 	if err != nil {
 		return outcome, err
 	}
-	opts := triageCreateOpts(target)
-	child, err := d.Manager.Create(ctx, &(opts))
+	child, err := d.startBound(ctx, target, bind)
 	if err != nil {
 		if refused, ok := triageStartRefusal(err); ok {
-			return refused, nil
+			outcome, err = refused, nil
 		}
+		outcome.NoSession = true
 		return outcome, err
 	}
 	defer func() { outcome.ToolsStatus = child.checkInToolsStatus }()
@@ -98,6 +98,7 @@ func (d *TriageDispatcher) Dispatch(
 		logger.Error("triage session cleanup failed")
 	}()
 
+	// A cancellation can arrive while the runtime starts. The repeated bind refuses it.
 	if err := bind(child.ID); err != nil {
 		return outcome, err
 	}
@@ -116,6 +117,28 @@ func (d *TriageDispatcher) Dispatch(
 			deniedCalls += denied
 			return text, repairErr
 		}), nil
+}
+
+// startBound binds the occurrence to a new session ID before the runtime starts. The occurrence owns the
+// tool policy. Without this bind, the first catalog of the runtime denies every tool and the first prompt
+// restarts the runtime to list them.
+func (d *TriageDispatcher) startBound(
+	ctx context.Context, target *heartbeat.CheckTarget, bind func(string) error,
+) (*Session, error) {
+	opts := triageCreateOpts(target)
+	id, err := d.Manager.createSessionID("")
+	if err != nil {
+		return nil, fmt.Errorf("session: create triage session id: %w", err)
+	}
+	if err := bind(id); err != nil {
+		return nil, fmt.Errorf("session: bind triage occurrence: %w", err)
+	}
+	opts.DesiredSessionID = id
+	child, err := d.Manager.Create(ctx, &opts)
+	if err != nil {
+		return nil, fmt.Errorf("session: start triage session: %w", err)
+	}
+	return child, nil
 }
 
 func (d *TriageDispatcher) checkPrompt(

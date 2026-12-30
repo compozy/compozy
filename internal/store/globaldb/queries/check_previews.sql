@@ -18,7 +18,8 @@ VALUES (?, ?, 'running', ?, ?, ?);
 
 -- name: BindCheckPreviewSession :execrows
 UPDATE agent_instance_check_previews SET triage_session_id=sqlc.arg(session_id)
-WHERE instance_id=sqlc.arg(instance_id) AND occurrence_id=sqlc.arg(occurrence_id) AND state='running' AND triage_session_id='';
+WHERE instance_id=sqlc.arg(instance_id) AND occurrence_id=sqlc.arg(occurrence_id) AND state='running'
+AND triage_session_id IN ('', sqlc.arg(session_id));
 
 -- name: CompleteCheckPreview :exec
 UPDATE agent_instance_check_previews SET state='finished', result=?, reason=?, read_status=?, unsatisfied_reads=?,

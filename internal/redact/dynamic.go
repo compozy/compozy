@@ -41,6 +41,7 @@ type SecretSnapshot struct {
 	fingerprint      [sha256.Size]byte
 	material         [sha256.Size]byte
 	values           []string
+	sequences        []uint64
 	secretEncodings  [][6]string
 	minValueLen      int
 	hasBracketSecret bool
@@ -160,10 +161,8 @@ func (s *SecretSnapshot) containsEncodingString(text string) bool {
 	}
 	if len(s.secretEncodings) <= 2 {
 		for i := range s.secretEncodings {
-			for _, enc := range s.secretEncodings[i] {
-				if enc != "" && strings.Contains(text, enc) {
-					return true
-				}
+			if containsSecretEncoding(text, &s.secretEncodings[i]) {
+				return true
 			}
 		}
 		return false
@@ -178,6 +177,14 @@ func (s *SecretSnapshot) containsEncodingString(text string) bool {
 		}
 	}
 	return false
+}
+
+// containsSecretEncoding scans only the forms that can add a match. An unpadded form is a prefix of
+// its padded form, and the two alphabets or letter cases often produce the same text.
+func containsSecretEncoding(text string, forms *[6]string) bool {
+	std, url, lower, upper := forms[1], forms[3], forms[4], forms[5]
+	return std != "" && (strings.Contains(text, std) || strings.Contains(text, lower) ||
+		url != std && strings.Contains(text, url) || upper != lower && strings.Contains(text, upper))
 }
 
 // RegisterDynamicSecret registers heuristic runtime material and returns an idempotent cleanup.
@@ -274,6 +281,7 @@ func (r *dynamicSecretRegistry) storeSnapshotLocked() {
 		registrations = make([]byte, 0, len(secrets)*8)
 	}
 	secretEncodings := make([][6]string, len(secrets))
+	sequences := make([]uint64, len(secrets))
 	material := sha256.New()
 	var buf [256]byte
 	hasBracketSecret := false
@@ -281,6 +289,7 @@ func (r *dynamicSecretRegistry) storeSnapshotLocked() {
 		reg := r.values[secret]
 		registrations = binary.LittleEndian.AppendUint64(registrations, reg.sequence)
 		secretEncodings[i] = reg.encodings
+		sequences[i] = reg.sequence
 		if !hasBracketSecret && (strings.IndexByte(secret, '[') >= 0 || strings.IndexByte(secret, ']') >= 0) {
 			hasBracketSecret = true
 		}
@@ -291,6 +300,7 @@ func (r *dynamicSecretRegistry) storeSnapshotLocked() {
 	material.Sum(matSum[:0])
 	r.snapshot.Store(&SecretSnapshot{
 		values:           secrets,
+		sequences:        sequences,
 		secretEncodings:  secretEncodings,
 		minValueLen:      minValueLen,
 		hasBracketSecret: hasBracketSecret,
@@ -324,6 +334,24 @@ func (s *SecretSnapshot) MayAffectCorpus(corpus *BinaryCorpus) bool {
 // EffectiveCorpusRevision hashes only the registered secrets in this snapshot that could affect corpus.
 // Equal revisions for the same clean corpus prove identical redaction results across unrelated secret churn.
 func (s *SecretSnapshot) EffectiveCorpusRevision(corpus *BinaryCorpus) ([sha256.Size]byte, bool) {
+	return s.corpusRevision(corpus, func(hasher hash.Hash, buf *[256]byte, i int) {
+		writeLengthPrefixedStringHash(hasher, buf, s.values[i])
+	})
+}
+
+// EffectiveCorpusRegistration identifies the registrations, not the values, of the secrets that could
+// affect corpus. A secret that is released and registered again gives a new result.
+func (s *SecretSnapshot) EffectiveCorpusRegistration(corpus *BinaryCorpus) ([sha256.Size]byte, bool) {
+	return s.corpusRevision(corpus, func(hasher hash.Hash, buf *[256]byte, i int) {
+		binary.LittleEndian.PutUint64(buf[:8], s.sequences[i])
+		_, _ = hasher.Write(buf[:8]) // hash.Hash documents that Write never returns an error.
+	})
+}
+
+func (s *SecretSnapshot) corpusRevision(
+	corpus *BinaryCorpus,
+	write func(hasher hash.Hash, buf *[256]byte, secret int),
+) ([sha256.Size]byte, bool) {
 	if s == nil || corpus == nil || corpus.anyCanonicalUnsafe {
 		return [sha256.Size]byte{}, false
 	}
@@ -355,7 +383,7 @@ func (s *SecretSnapshot) EffectiveCorpusRevision(corpus *BinaryCorpus) ([sha256.
 		if matched {
 			matchedAny = true
 		}
-		writeLengthPrefixedStringHash(hasher, &buf, secret)
+		write(hasher, &buf, i)
 	}
 	if !matchedAny {
 		return [sha256.Size]byte{}, true
@@ -378,14 +406,7 @@ func (s *SecretSnapshot) secretMatchesCorpus(
 	if decodedHit && bytes.Contains(corpus.decoded, valueBytes[idx]) {
 		return true
 	}
-	if encHit {
-		for _, enc := range s.secretEncodings[idx] {
-			if enc != "" && strings.Contains(corpus.plain, enc) {
-				return true
-			}
-		}
-	}
-	return false
+	return encHit && containsSecretEncoding(corpus.plain, &s.secretEncodings[idx])
 }
 
 func secretHasBracket(secret string) bool {
@@ -437,8 +458,7 @@ func SecretFingerprint() [sha256.Size]byte {
 	return RegisteredSecretSnapshot().RegistrationFingerprint()
 }
 
-// RegistrationFingerprint identifies the continuous registrations in this snapshot.
-// Registering the same secret again after release gives a different fingerprint.
+// RegistrationFingerprint identifies the continuous registrations of this snapshot.
 func (s *SecretSnapshot) RegistrationFingerprint() [sha256.Size]byte { return s.fingerprint }
 
 // MaterialFingerprint identifies the same redaction inputs across repeated registrations.
