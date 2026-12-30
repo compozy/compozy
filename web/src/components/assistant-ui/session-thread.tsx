@@ -27,10 +27,16 @@ import {
 } from "./session-thread-status-row";
 import { ThreadViewport } from "./session-thread-viewport";
 import { ThreadScrollStoreContext } from "./hooks/thread-scroll-context";
+import { useAgentMessageIndex } from "./hooks/use-agent-message-index";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
 import { SessionTurnOutcomesProvider } from "@/systems/session/lib/session-turn-outcomes-context";
 import { threadScrollLogic } from "./hooks/thread-scroll-store";
 import { SessionSubagentBanner } from "./session-subagent-banner";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
+import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
 import { SessionSubagentsProvider } from "@/systems/session/contexts/session-subagents-provider";
 import {
   SubagentNavigationContext,
@@ -103,8 +109,50 @@ interface SessionThreadProps extends Omit<
   subagentOrigin?: SubagentOriginContextValue | null;
   /** The sent first message, until the transcript holds a message of the operator (side chats). */
   undeliveredMessage?: ReactNode;
+  /** The window drawer that shows agent messages beside the conversation; null renders cards. */
+  agentMessages?: SessionWindowDrawerStore | null;
   /** Custom empty-state renderer for zero-message sessions (used by always-on main sessions). */
   renderEmptyState?: (actions: { prefillPrompt: (text: string) => void }) => ReactNode;
+}
+
+function EnabledSessionAgentMessagesProvider({
+  drawer,
+  children,
+}: {
+  drawer: SessionWindowDrawerStore;
+  children: ReactNode;
+}) {
+  const index = useAgentMessageIndex();
+  return (
+    <AgentMessagesDrawerContext value={drawer}>
+      <AgentMessageIndexContext value={index}>{children}</AgentMessageIndexContext>
+    </AgentMessagesDrawerContext>
+  );
+}
+
+/**
+ * Each `SessionThread` owns its own agent-message drawer context: nested transcripts and side
+ * chats pass nothing (`null`) so they reset both contexts and always render cards.
+ */
+function SessionAgentMessagesProvider({
+  drawer,
+  children,
+}: {
+  drawer: SessionWindowDrawerStore | null;
+  children: ReactNode;
+}) {
+  if (drawer === null) {
+    return (
+      <AgentMessagesDrawerContext value={null}>
+        <AgentMessageIndexContext value={null}>{children}</AgentMessageIndexContext>
+      </AgentMessagesDrawerContext>
+    );
+  }
+  return (
+    <EnabledSessionAgentMessagesProvider drawer={drawer}>
+      {children}
+    </EnabledSessionAgentMessagesProvider>
+  );
 }
 
 function inactivePlaceholder(
@@ -205,6 +253,7 @@ export function SessionThread({
   subagentNavigation = null,
   subagentOrigin = null,
   undeliveredMessage,
+  agentMessages = null,
   renderEmptyState,
   autoFocus = false,
 }: SessionThreadProps) {
@@ -262,141 +311,145 @@ export function SessionThread({
       <ThreadScrollStoreContext.Provider value={scrollStore}>
         <SessionTurnOutcomesProvider activeTurnId={activeTurnId} running={thread.runtimeRunning}>
           <SteerProvenanceProvider>
-            <SessionThreadReadOnlyProvider readOnly={readOnly}>
-              <SessionThreadLiveDataProvider liveDataEnabled={liveDataEnabled}>
-                <SessionMessageEditContext value={readOnly ? null : messageEdit}>
-                  {workspaceId && sessionState !== "starting" ? (
-                    <ThreadContentRail inset={contentInset}>
-                      <SessionGoalHeaderContainer
-                        enabled={liveDataEnabled}
-                        onPrefillComposer={readOnly ? undefined : thread.composer.prefillComposer}
-                        sessionId={sessionId}
-                        workspaceId={workspaceId}
-                        sessionState={sessionState}
-                        stopping={stopPhase === "stopping"}
-                        readOnly={readOnly}
-                      />
-                    </ThreadContentRail>
-                  ) : null}
-                  <ThreadViewport
-                    agentName={agentName}
-                    sessionId={sessionId}
-                    isSessionRunning={thread.runtimeRunning}
-                    contentInset={contentInset}
-                    sessionState={sessionState}
-                    failure={failure}
-                    startupFailed={thread.startupFailed}
-                    messageTrail={messageTrail}
-                    emptyState={emptyState}
-                    undeliveredMessage={undeliveredMessage}
-                  />
-                  <ThreadContentRail
-                    inset={contentInset}
-                    className="flex flex-col gap-transcript-inline-gap"
-                  >
-                    <SessionGoalCommandErrorNotice sessionId={sessionId} />
-                    {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
-                    <SessionTransportHistoryResetNotice />
-                    <LoadedTransportFailureNotice />
-                    {workspaceId ? (
-                      <RelayedWaitingMarker sessionId={sessionId} workspaceId={workspaceId} />
-                    ) : null}
-                    <SessionThreadStatusRow
-                      session={statusSession}
-                      stopCompletionNote={stopCompletionNote}
-                      stopping={stopPhase === "stopping" || sessionState === "stopping"}
-                      running={thread.runtimeRunning}
-                      liveDataEnabled={liveDataEnabled}
-                      reducedMotion={thread.reducedMotion}
-                    />
-                  </ThreadContentRail>
-                  {readOnly ? (
-                    <ThreadContentRail inset={contentInset}>{credentialDock}</ThreadContentRail>
-                  ) : (
-                    <SessionComposer
-                      sessionId={sessionId}
-                      quoteSlot={
-                        <>
-                          <SessionTerminalQuoteSlot sessionId={sessionId} />
-                          {workspaceId && (
-                            <SessionBrowserAnnotationRail
-                              sessionId={sessionId}
-                              scope={browserScope}
-                            />
-                          )}
-                        </>
-                      }
-                      composerState={thread.renderedComposer}
-                      contentInset={contentInset}
-                      decisionDock={
-                        <SessionThreadDecisionSlot
-                          liveDataEnabled={liveDataEnabled}
-                          moveDock={moveDock}
+            <SessionAgentMessagesProvider drawer={agentMessages}>
+              <SessionThreadReadOnlyProvider readOnly={readOnly}>
+                <SessionThreadLiveDataProvider liveDataEnabled={liveDataEnabled}>
+                  <SessionMessageEditContext value={readOnly ? null : messageEdit}>
+                    {workspaceId && sessionState !== "starting" ? (
+                      <ThreadContentRail inset={contentInset}>
+                        <SessionGoalHeaderContainer
+                          enabled={liveDataEnabled}
+                          onPrefillComposer={readOnly ? undefined : thread.composer.prefillComposer}
                           sessionId={sessionId}
                           workspaceId={workspaceId}
+                          sessionState={sessionState}
+                          stopping={stopPhase === "stopping"}
+                          readOnly={readOnly}
                         />
-                      }
-                      editorBanner={
-                        <>
-                          {credentialDock}
-                          <SessionSubagentBanner
-                            parentTurnRunning={thread.runtimeRunning}
-                            stoppedTurnProfile={stoppedTurnProfile}
-                          />
-                        </>
-                      }
-                      canPrompt={thread.lifecycleCanPrompt}
-                      onCancelPrompt={thread.handleCancelPrompt}
-                      onQueuePrompt={clarificationAnswer.answering(withAnnotations(onQueuePrompt))}
-                      onSteerPrompt={clarificationAnswer.answering(
-                        withAnnotations(handleSteerPrompt)
-                      )}
-                      placeholder={clarificationAnswer.placeholder}
-                      isBusyInputPending={isBusyInputPending}
+                      </ThreadContentRail>
+                    ) : null}
+                    <ThreadViewport
+                      agentName={agentName}
+                      sessionId={sessionId}
                       isSessionRunning={thread.runtimeRunning}
-                      stopPhase={stopPhase}
-                      allowBusyInput={allowBusyInput}
-                      busyInputDefaultMode={busyInputDefaultMode}
-                      queuedPrompts={queuedPrompts}
-                      onRemoveQueuedPrompt={onRemoveQueuedPrompt}
-                      onReplaceQueuedPrompt={onReplaceQueuedPrompt}
-                      onSteerQueuedPrompt={onSteerQueuedPrompt}
-                      onClearQueue={onClearQueue}
-                      queueCap={queueCap}
-                      unconfirmedSends={unconfirmedSends}
-                      onRetryUnconfirmedSend={onRetryUnconfirmedSend}
-                      onDiscardUnconfirmedSend={onDiscardUnconfirmedSend}
-                      inactivePlaceholder={inactivePlaceholder(
-                        sessionState,
-                        thread.startupFailed,
-                        locale
-                      )}
-                      runtimeControl={runtimeControl}
-                      environmentControl={environmentControl}
-                      contextControl={contextControl}
-                      mcpControl={mcpControl}
-                      subagentControl={subagentControl}
-                      monitorControl={monitorControl}
-                      processControl={processControl}
-                      commandCatalog={commandCatalog}
-                      commandCatalogStatus={commandCatalogStatus}
-                      onCommandCatalogOpen={onCommandCatalogOpen}
-                      onCommandAction={onCommandAction}
-                      submitInterceptor={submitInterceptor}
-                      autoFocus={autoFocus}
-                      promptImageCapability={promptImageCapability}
-                      promptEmbeddedContextCapability={promptEmbeddedContextCapability}
+                      contentInset={contentInset}
+                      sessionState={sessionState}
+                      failure={failure}
+                      startupFailed={thread.startupFailed}
+                      messageTrail={messageTrail}
+                      emptyState={emptyState}
+                      undeliveredMessage={undeliveredMessage}
                     />
-                  )}
-                  <SessionComposerSync
-                    sessionId={sessionId}
-                    composer={thread.composer}
-                    canPrompt={thread.lifecycleCanPrompt}
-                    onEmptied={messageEdit.composerEmptied}
-                  />
-                </SessionMessageEditContext>
-              </SessionThreadLiveDataProvider>
-            </SessionThreadReadOnlyProvider>
+                    <ThreadContentRail
+                      inset={contentInset}
+                      className="flex flex-col gap-transcript-inline-gap"
+                    >
+                      <SessionGoalCommandErrorNotice sessionId={sessionId} />
+                      {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
+                      <SessionTransportHistoryResetNotice />
+                      <LoadedTransportFailureNotice />
+                      {workspaceId ? (
+                        <RelayedWaitingMarker sessionId={sessionId} workspaceId={workspaceId} />
+                      ) : null}
+                      <SessionThreadStatusRow
+                        session={statusSession}
+                        stopCompletionNote={stopCompletionNote}
+                        stopping={stopPhase === "stopping" || sessionState === "stopping"}
+                        running={thread.runtimeRunning}
+                        liveDataEnabled={liveDataEnabled}
+                        reducedMotion={thread.reducedMotion}
+                      />
+                    </ThreadContentRail>
+                    {readOnly ? (
+                      <ThreadContentRail inset={contentInset}>{credentialDock}</ThreadContentRail>
+                    ) : (
+                      <SessionComposer
+                        sessionId={sessionId}
+                        quoteSlot={
+                          <>
+                            <SessionTerminalQuoteSlot sessionId={sessionId} />
+                            {workspaceId && (
+                              <SessionBrowserAnnotationRail
+                                sessionId={sessionId}
+                                scope={browserScope}
+                              />
+                            )}
+                          </>
+                        }
+                        composerState={thread.renderedComposer}
+                        contentInset={contentInset}
+                        decisionDock={
+                          <SessionThreadDecisionSlot
+                            liveDataEnabled={liveDataEnabled}
+                            moveDock={moveDock}
+                            sessionId={sessionId}
+                            workspaceId={workspaceId}
+                          />
+                        }
+                        editorBanner={
+                          <>
+                            {credentialDock}
+                            <SessionSubagentBanner
+                              parentTurnRunning={thread.runtimeRunning}
+                              stoppedTurnProfile={stoppedTurnProfile}
+                            />
+                          </>
+                        }
+                        canPrompt={thread.lifecycleCanPrompt}
+                        onCancelPrompt={thread.handleCancelPrompt}
+                        onQueuePrompt={clarificationAnswer.answering(
+                          withAnnotations(onQueuePrompt)
+                        )}
+                        onSteerPrompt={clarificationAnswer.answering(
+                          withAnnotations(handleSteerPrompt)
+                        )}
+                        placeholder={clarificationAnswer.placeholder}
+                        isBusyInputPending={isBusyInputPending}
+                        isSessionRunning={thread.runtimeRunning}
+                        stopPhase={stopPhase}
+                        allowBusyInput={allowBusyInput}
+                        busyInputDefaultMode={busyInputDefaultMode}
+                        queuedPrompts={queuedPrompts}
+                        onRemoveQueuedPrompt={onRemoveQueuedPrompt}
+                        onReplaceQueuedPrompt={onReplaceQueuedPrompt}
+                        onSteerQueuedPrompt={onSteerQueuedPrompt}
+                        onClearQueue={onClearQueue}
+                        queueCap={queueCap}
+                        unconfirmedSends={unconfirmedSends}
+                        onRetryUnconfirmedSend={onRetryUnconfirmedSend}
+                        onDiscardUnconfirmedSend={onDiscardUnconfirmedSend}
+                        inactivePlaceholder={inactivePlaceholder(
+                          sessionState,
+                          thread.startupFailed,
+                          locale
+                        )}
+                        runtimeControl={runtimeControl}
+                        environmentControl={environmentControl}
+                        contextControl={contextControl}
+                        mcpControl={mcpControl}
+                        subagentControl={subagentControl}
+                        monitorControl={monitorControl}
+                        processControl={processControl}
+                        commandCatalog={commandCatalog}
+                        commandCatalogStatus={commandCatalogStatus}
+                        onCommandCatalogOpen={onCommandCatalogOpen}
+                        onCommandAction={onCommandAction}
+                        submitInterceptor={submitInterceptor}
+                        autoFocus={autoFocus}
+                        promptImageCapability={promptImageCapability}
+                        promptEmbeddedContextCapability={promptEmbeddedContextCapability}
+                      />
+                    )}
+                    <SessionComposerSync
+                      sessionId={sessionId}
+                      composer={thread.composer}
+                      canPrompt={thread.lifecycleCanPrompt}
+                      onEmptied={messageEdit.composerEmptied}
+                    />
+                  </SessionMessageEditContext>
+                </SessionThreadLiveDataProvider>
+              </SessionThreadReadOnlyProvider>
+            </SessionAgentMessagesProvider>
           </SteerProvenanceProvider>
         </SessionTurnOutcomesProvider>
       </ThreadScrollStoreContext.Provider>

@@ -1,6 +1,12 @@
 import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
 
+import { AgentMessageMark } from "@/systems/session/components/agent-messages/agent-message-mark";
+import { resolveAgentMessageRow } from "./session-agent-message-parts";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
 import { SessionSentCard } from "@/systems/session/components/session-messages/session-sent-card";
 import type { SessionSentReplyState } from "@/systems/session/components/session-messages/session-sent-card";
 import { SessionMessageReplyTo } from "@/systems/session/components/session-messages/session-message-reply-to";
@@ -84,6 +90,11 @@ export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow 
   const messageId = useAuiState(state => state.message.id);
   // Outside a thread provider (a story, a nested host) no reply is loaded: waiting.
   const index = use(SessionMessageReplyIndexContext);
+  const drawer = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
+  const rowMark = resolveAgentMessageRow(drawer, agentMessages, messageId, row.id);
+  if (rowMark?.kind === "mark") return <AgentMessageMark mark={rowMark.mark} />;
+  if (rowMark?.kind === "hidden") return null;
   const part = sessionSentMessagePart(row.part.name, row.part.data);
   if (!part) return null;
   // One card per call: a later message that also holds its part draws it (#742).

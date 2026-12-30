@@ -1,6 +1,8 @@
 import { type VirtualItem, type Virtualizer, useVirtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
+
+import { AgentMessageIndexContext } from "@/systems/session/contexts/agent-messages-context-value";
 
 import {
   createVirtualizerMeasurementState,
@@ -149,6 +151,7 @@ export function useThreadScrollController(
   const leadingItemCount = includeLoadOlderControl ? 1 : 0;
   const ownStore = useStore(threadScrollLogic);
   const store = useOptionalThreadScrollStore() ?? ownStore;
+  const agentMessages = use(AgentMessageIndexContext);
   // A navigation landing outlives the render that started it (rows for a just-
   // loaded page commit a frame later), so it reads the row list through a ref.
   const messagesRef = useRef(messages);
@@ -181,7 +184,11 @@ export function useThreadScrollController(
       if (includeLoadOlderControl && virtualIndex === 0) {
         return LOAD_OLDER_CONTROL_ESTIMATE;
       }
-      return rowSizes.estimate(messages[virtualIndex - leadingItemCount], viewportRef.current);
+      return rowSizes.estimate(
+        messages[virtualIndex - leadingItemCount],
+        viewportRef.current,
+        agentMessages
+      );
     },
     getItemKey: virtualIndex => {
       if (includeLoadOlderControl && virtualIndex === 0) {
@@ -192,7 +199,7 @@ export function useThreadScrollController(
     measureElement: (element, entry, instance) => {
       const height = measureRenderedRow(element, entry, instance);
       const message = messages[instance.indexFromElement(element) - leadingItemCount];
-      rowSizes.measured(message, viewportRef.current, height);
+      rowSizes.measured(message, viewportRef.current, height, agentMessages !== null);
       return height;
     },
     initialRect: INITIAL_VIEWPORT_RECT,
