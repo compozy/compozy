@@ -5,20 +5,16 @@ import type { ProviderUsageError } from "../types";
 
 type Sentence = (inputs: Record<string, never>, options: { locale: Locale }) => string;
 
-/** Why the daemon cannot use the provider proxy, by the code of `GET /api/provider-proxy`. */
+/** What stops the provider proxy, by the code that a usage read and the proxy settings share. */
 const PROXY_REASONS: Readonly<Record<string, Sentence>> = {
+  provider_proxy_checking: m.web_core_usage_proxy_checking,
   provider_proxy_unreachable: m.web_core_usage_reason_proxy_unreachable,
+  provider_proxy_management_key_missing: m.web_core_usage_reason_proxy_needs_key,
   provider_proxy_management_key_refused: m.web_core_usage_reason_proxy_management_key_refused,
   provider_proxy_client_key_refused: m.web_core_usage_reason_proxy_client_key_refused,
   provider_proxy_update_required: m.web_core_usage_reason_proxy_update_required,
   provider_proxy_address_not_allowed: m.web_core_usage_reason_proxy_address_not_allowed,
 };
-
-/** The sentences of the proxy that a usage read carries under a general code. */
-const PROXY_SENTENCES: readonly Sentence[] = [
-  ...Object.values(PROXY_REASONS),
-  m.web_core_usage_reason_proxy_needs_key,
-];
 
 /** One sentence that the daemon writes for a code, and the same sentence for the operator. */
 interface KnownSentence {
@@ -107,15 +103,6 @@ const KNOWN_SENTENCES: readonly KnownSentence[] = [
   },
 ];
 
-/** The daemon can name the address of the proxy; the notice around the sentence does not need it. */
-const PROXY_ADDRESS = /^The provider proxy at \S+ does not answer\.$/;
-
-function proxySentence(message: string, locale: Locale): string | null {
-  if (PROXY_ADDRESS.test(message)) return m.web_core_usage_reason_proxy_unreachable({}, { locale });
-  const known = PROXY_SENTENCES.find(sentence => sentence({}, { locale: "en" }) === message);
-  return known?.({}, { locale }) ?? null;
-}
-
 /**
  * The reason of a failed reading in the operator's language; empty without one. A code can carry a
  * text that the daemon did not write itself, so only its own sentence for that code is replaced.
@@ -126,11 +113,15 @@ export function providerUsageReason(
 ): string {
   const message = error?.message.trim() ?? "";
   if (!error || message === "" || locale === "en") return message;
+  // Only the daemon writes a reason under a code of the proxy.
+  if (Object.hasOwn(PROXY_REASONS, error.code)) {
+    return PROXY_REASONS[error.code]?.({}, { locale }) ?? message;
+  }
   for (const { code, pattern, write } of KNOWN_SENTENCES) {
     const match = code === error.code ? pattern.exec(message) : null;
     if (match) return write(locale, match[1] ?? "", match[2]);
   }
-  return proxySentence(message, locale) ?? message;
+  return message;
 }
 
 /**
@@ -150,19 +141,4 @@ export function proxyAccountReason(
     default:
       return providerUsageReason(error, locale);
   }
-}
-
-/** Why the accounts of the proxy cannot be read: what the daemon says of the proxy, or its text. */
-export interface ProviderProxyReason {
-  /** The daemon's code for the state of the proxy; `null` while only the usage read answered. */
-  code: string | null;
-  message: string;
-}
-
-export function providerProxyReason(
-  { code, message }: ProviderProxyReason,
-  locale: Locale
-): string {
-  const known = code !== null && Object.hasOwn(PROXY_REASONS, code) ? PROXY_REASONS[code] : null;
-  return known?.({}, { locale }) ?? proxySentence(message, locale) ?? message;
 }

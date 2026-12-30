@@ -219,31 +219,57 @@ export function codexPoolTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsage
   );
 }
 
-type ProxyFailure = "offline" | "no-key" | "key-refused";
+type HiddenProxy = "no-key" | "key-refused" | "client-key-refused" | "update-required";
+type ProxyFailure = "checking" | "offline" | HiddenProxy;
+
+/** What the daemon says to every provider of a proxy that it cannot read. */
+const PROXY_FAILURES: Record<
+  ProxyFailure,
+  Pick<ProviderUsageError, "code" | "message" | "action">
+> = {
+  checking: {
+    code: "provider_proxy_checking",
+    message: "CompozyOS is checking the provider proxy.",
+    action: "retry",
+  },
+  offline: {
+    code: "provider_proxy_unreachable",
+    message: "The provider proxy at http://127.0.0.1:8317 does not answer.",
+    action: "retry",
+  },
+  "no-key": {
+    code: "provider_proxy_management_key_missing",
+    message: "Add the management key to read account usage.",
+    action: "configure",
+  },
+  "key-refused": {
+    code: "provider_proxy_management_key_refused",
+    message:
+      "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
+    action: "configure",
+  },
+  "client-key-refused": {
+    code: "provider_proxy_client_key_refused",
+    message: "The provider proxy refused the client key.",
+    action: "configure",
+  },
+  "update-required": {
+    code: "provider_proxy_update_required",
+    message: "This CLIProxyAPI version has no v8 management API.",
+    action: "configure",
+  },
+};
 
 export function proxyError(kind: ProxyFailure): ProviderUsageError {
-  if (kind === "offline") {
-    return {
-      code: "network_error",
-      message: "The provider proxy does not answer.",
-      action: "retry",
-      retry_after: null,
-    };
-  }
-  return {
-    code: "provider_unavailable",
-    message:
-      kind === "no-key"
-        ? "Add the management key to read account usage."
-        : "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
-    action: "configure",
-    retry_after: null,
-  };
+  return { ...PROXY_FAILURES[kind], retry_after: null };
 }
 
 /** The proxy stopped answering: the daemon keeps the last accounts and says why they are old. */
-export function offlinePool(target: ProviderUsageTarget): ProviderUsageTarget {
-  return { ...target, status: "stale", error: proxyError("offline") };
+export function offlinePool(
+  target: ProviderUsageTarget,
+  kind: "checking" | "offline" = "offline"
+): ProviderUsageTarget {
+  return { ...target, status: "stale", error: proxyError(kind) };
 }
 
 /** A provider of a proxy that was never read. */
@@ -278,29 +304,30 @@ export function mixedUsageEnvelope(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUs
 
 /** The proxy does not answer, and the direct sign-ins still do. */
 export function offlineUsageEnvelope(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageEnvelope {
+  return silentUsageEnvelope("offline", now);
+}
+
+/** The daemon has no answer from the proxy yet, and keeps the last accounts. */
+export function checkingUsageEnvelope(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageEnvelope {
+  return silentUsageEnvelope("checking", now);
+}
+
+function silentUsageEnvelope(kind: "checking" | "offline", now: number): ProviderUsageEnvelope {
   const targets = mixedUsageTargets(now).map(target =>
-    target.pool ? offlinePool(target) : target
+    target.pool ? offlinePool(target, kind) : target
   );
   return usageEnvelope(targets, {}, now);
 }
 
 /** Sessions use the proxy, but CompozyOS cannot read its accounts. */
 export function hiddenUsageEnvelope(
-  kind: "no-key" | "key-refused" = "no-key",
+  kind: HiddenProxy = "no-key",
   now = PROVIDER_USAGE_FIXTURE_NOW
 ): ProviderUsageEnvelope {
   const targets = mixedUsageTargets(now).map(target =>
     target.pool ? unreadPool(target, kind) : target
   );
   return usageEnvelope(targets, {}, now);
-}
-
-/** What the daemon says of the proxy itself while it cannot use it. */
-export function proxyProblem(
-  state: "unreachable" | "management_key_refused" | "client_key_refused" | "update_required",
-  message: string
-): Partial<ProviderProxyStatus> {
-  return { state, error: { code: `provider_proxy_${state}`, message, action: "" } };
 }
 
 export function proxyStatus(overrides: Partial<ProviderProxyStatus> = {}): ProviderProxyStatus {

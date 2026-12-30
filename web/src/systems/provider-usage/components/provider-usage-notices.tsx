@@ -14,7 +14,7 @@ import {
 } from "@compozy/ui";
 
 import type { ProviderProxyConnection } from "../hooks/use-provider-proxy";
-import { providerProxyReason } from "../lib/error-reason";
+import { providerUsageReason } from "../lib/error-reason";
 import { formatClock } from "../lib/format";
 import { needsManagementKey } from "../lib/proxy-state";
 import type { ProviderUsageProxyModel } from "../lib/view-model";
@@ -98,17 +98,15 @@ export function ProviderProxySilentNotice({
 /** Sessions use the proxy, but CompozyOS cannot read its accounts: no key yet, or the reason. */
 export function ProviderProxyAccountsHidden({
   proxy,
-  connection,
   onOpenSettings,
   onAddManagementKey,
 }: {
   proxy: ProviderUsageProxyModel;
-  connection?: ProviderProxyConnection;
   onOpenSettings?: () => void;
   onAddManagementKey?: () => void;
 }) {
   const locale = useLocale();
-  const noKey = needsManagementKey(proxy, connection?.hasManagementKey);
+  const noKey = needsManagementKey(proxy);
   const onStep = noKey ? onAddManagementKey : onOpenSettings;
   return (
     <div className="grid min-h-56 place-items-center px-6 py-4">
@@ -125,9 +123,7 @@ export function ProviderProxyAccountsHidden({
         description={
           noKey
             ? m.web_core_usage_proxy_needs_key({}, { locale })
-            : proxy.reason
-              ? providerProxyReason(proxy.reason, locale)
-              : undefined
+            : providerUsageReason(proxy.reason, locale) || undefined
         }
         icon={KeyRound}
         size="compact"

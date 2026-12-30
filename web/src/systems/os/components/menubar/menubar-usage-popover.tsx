@@ -48,7 +48,6 @@ export function MenubarUsagePopover({
             viewModel={viewModel}
             loading={usage.loading}
             daemonUnavailable={usage.daemonUnavailable}
-            connection={surface.connection}
             panelOpen={open}
             className={triggerClassName}
           />

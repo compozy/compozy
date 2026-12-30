@@ -2,13 +2,13 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import type {
   ProviderUsageEnvelope,
+  ProviderUsageError,
   ProviderUsagePoolAccount,
   ProviderUsagePoolAccountState,
   ProviderUsageTarget,
   ProviderUsageTraySignal,
 } from "../types";
 
-import type { ProviderProxyReason } from "./error-reason";
 import { formatAmount, formatAmountLeft, formatPlan, isOlderThan, parseTime } from "./format";
 import {
   limitForPeriod,
@@ -18,6 +18,7 @@ import {
   type ProviderUsageLimit,
   type ProviderUsagePeriod,
 } from "./limits";
+import { hiddenReasonOf, proxyStateOf } from "./proxy-state";
 import { needsProviderUsageAttention, showsUsageData } from "./status";
 
 /** What the proxy says about one of its accounts. */
@@ -75,7 +76,7 @@ export interface ProviderUsageProxyModel {
    * daemon has no answer from the proxy yet, which says nothing about the proxy. */
   state: "connected" | "checking" | "offline" | "hidden";
   /** Why the accounts are hidden. */
-  reason: ProviderProxyReason | null;
+  reason: ProviderUsageError | null;
   /** The oldest reading behind the numbers of its accounts. */
   readAt: number | null;
   pools: ProviderUsagePoolCount[];
@@ -174,15 +175,6 @@ function toAccountRow(
 
 type ProxyState = ProviderUsageProxyModel["state"];
 
-/**
- * The daemon gives one reason to every provider of a proxy that it cannot read. `offline` also
- * covers a proxy that it did not contact yet: `withProxyStatus` tells them apart.
- */
-function proxyState(targets: readonly ProviderUsageTarget[]): ProxyState {
-  if (targets.some(({ error }) => error?.action === "configure")) return "hidden";
-  return targets.some(({ error }) => error?.code === "network_error") ? "offline" : "connected";
-}
-
 /** The daemon's own count of the accounts of one provider. */
 export function poolCount({
   provider_id,
@@ -228,13 +220,9 @@ function toProxyModel(
   rows: readonly ProviderUsageRowModel[]
 ): ProviderUsageProxyModel | null {
   if (targets.length === 0) return null;
-  const message =
-    state === "hidden"
-      ? targets.find(({ error }) => error?.action === "configure")?.error?.message.trim()
-      : undefined;
   return {
     state,
-    reason: message ? { code: null, message } : null,
+    reason: hiddenReasonOf(targets),
     // Every account is old while the proxy is offline: only its own error makes one a failed one.
     readAt: oldestReading(
       rows.filter(row => row.proxied),
@@ -259,7 +247,7 @@ export function buildProviderUsageViewModel(
 ): ProviderUsageViewModel {
   const names = new Map(envelope.targets.map(target => [target.provider_id, target.provider_name]));
   const proxied = envelope.targets.filter(isProxied);
-  const state = proxyState(proxied);
+  const state = proxyStateOf(proxied);
   const rows = envelope.targets.flatMap(target =>
     isProxied(target)
       ? poolRows(target, state)

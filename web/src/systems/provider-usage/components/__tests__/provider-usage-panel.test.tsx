@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
 import { PROVIDER_USAGE_CLOCK_INTERVAL_MS } from "../../hooks/use-usage-clock";
-import { withProxyStatus } from "../../lib/proxy-state";
+import { withProxyCheck } from "../../lib/proxy-state";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   PROVIDER_USAGE_FIXTURE_NOW as NOW,
@@ -30,6 +30,7 @@ import {
   usageWindow,
 } from "../../mocks/fixtures";
 import {
+  checkingUsageEnvelope,
   claudePoolTarget,
   hiddenUsageEnvelope,
   mixedUsageEnvelope,
@@ -38,15 +39,13 @@ import {
   poolAccount,
   pooledTarget,
   pooledUsageEnvelope,
-  proxyProblem,
-  proxyStatus,
   unreadPool,
 } from "../../mocks/proxy-fixtures";
 import {
   DEFAULT_PROVIDER_USAGE_PREFERENCES,
   providerUsagePreferencesStore,
 } from "../../stores/provider-usage-preferences-store";
-import type { ProviderProxyStatus, ProviderUsageTarget } from "../../types";
+import type { ProviderUsageTarget } from "../../types";
 import { ProviderUsagePanel, type ProviderUsagePanelProps } from "../provider-usage-panel";
 import { ProviderUsageTrayItem } from "../provider-usage-tray-item";
 
@@ -56,19 +55,6 @@ const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
 
 function viewModelOf(targets: ProviderUsageTarget[]) {
   return buildProviderUsageViewModel(usageEnvelope(targets, {}, NOW));
-}
-
-/** A usage read with what the daemon says of the proxy itself. */
-function viewModelWith(
-  envelope: Parameters<typeof buildProviderUsageViewModel>[0],
-  status: Partial<ProviderProxyStatus>,
-  checking = false
-) {
-  return withProxyStatus(buildProviderUsageViewModel(envelope), {
-    status: proxyStatus(status),
-    reading: false,
-    checking,
-  });
 }
 
 function trayViewModel(target: ProviderUsageTarget, used_percent: number) {
@@ -141,8 +127,6 @@ function proxyConnection(
   overrides: Partial<ProviderProxyConnection> = {}
 ): ProviderProxyConnection {
   return {
-    connected: true,
-    hasManagementKey: true,
     pageUrl: "http://127.0.0.1:8317/management.html",
     check: vi.fn(),
     checking: false,
@@ -293,7 +277,7 @@ describe("Provider usage components", () => {
         profile: "default",
         patch: { pinnedId: "acc_mira", namesHidden: true },
       });
-      const viewModel = viewModelWith(offlineUsageEnvelope(NOW), { state: "checking" });
+      const viewModel = buildProviderUsageViewModel(checkingUsageEnvelope(NOW));
       const item = (locale: "en" | "pt-BR") => (
         <LocaleProvider locale={locale}>
           <ProviderUsageTrayItem panelOpen={false} viewModel={viewModel} />
@@ -395,7 +379,7 @@ describe("Provider usage components", () => {
 
     it("Should keep the last numbers of an offline proxy, and the direct actions", async () => {
       const user = setup();
-      const connection = proxyConnection({ connected: false });
+      const connection = proxyConnection();
       const { onAction, update } = renderPanel({ connection, viewModel: offline });
       expect(screen.getByRole("alert")).toHaveTextContent(
         /^The proxy does not answerNew sessions cannot start with its providers\. These numbers are from \d{2}:\d{2}\.Check again$/
@@ -422,8 +406,8 @@ describe("Provider usage components", () => {
 
     it("Should show a check apart from an offline proxy, and keep the numbers", async () => {
       const user = setup();
-      const connection = proxyConnection({ connected: false });
-      const checking = viewModelWith(offlineUsageEnvelope(NOW), { state: "checking" });
+      const connection = proxyConnection();
+      const checking = buildProviderUsageViewModel(checkingUsageEnvelope(NOW));
       const { update } = renderPanel({ connection, viewModel: checking });
       const notice = () => screen.getByText("Checking the proxy").closest("[role=status]");
       expect(notice()).toHaveTextContent(
@@ -439,14 +423,14 @@ describe("Provider usage components", () => {
       // The check that the operator started keeps the button in its place, and it cannot run twice.
       update({
         connection: { ...connection, checking: true },
-        viewModel: viewModelWith(offlineUsageEnvelope(NOW), { state: "unreachable" }, true),
+        viewModel: withProxyCheck(offline, true),
       });
       expect(notice()).not.toBeNull();
       expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
 
       update({
         connection,
-        viewModel: viewModelWith(offlineUsageEnvelope(NOW), { state: "unreachable" }),
+        viewModel: offline,
       });
       expect(screen.getByRole("alert")).toHaveTextContent(/^The proxy does not answer/);
     });
@@ -465,7 +449,7 @@ describe("Provider usage components", () => {
       const onOpenProxySettings = vi.fn();
       const onAddManagementKey = vi.fn();
       renderPanel({
-        connection: proxyConnection({ hasManagementKey: false }),
+        connection: proxyConnection(),
         onAddManagementKey,
         onOpenProxySettings,
         viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW)),
@@ -493,7 +477,7 @@ describe("Provider usage components", () => {
 
     it("Should give a remote client the reasons without the steps of the local operator", () => {
       const remote = {
-        connection: proxyConnection({ check: null, hasManagementKey: false, pageUrl: null }),
+        connection: proxyConnection({ check: null, pageUrl: null }),
         onOpenProxySettings: vi.fn(),
         onAddManagementKey: vi.fn(),
         remoteClient: true,
@@ -509,7 +493,7 @@ describe("Provider usage components", () => {
 
     it("Should give the daemon's reason when the key is there but the accounts are not", () => {
       renderPanel({
-        connection: proxyConnection({ connected: false }),
+        connection: proxyConnection(),
         onOpenProxySettings: vi.fn(),
         viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("key-refused", NOW)),
       });
@@ -520,42 +504,41 @@ describe("Provider usage components", () => {
 
     it.each([
       [
-        "management_key_refused",
+        "no-key",
+        "Sessions already use the proxy. CompozyOS needs its management key to show accounts and limits.",
+        "As sessões já usam o proxy. O CompozyOS precisa da chave de gerenciamento dele para mostrar contas e limites.",
+      ],
+      [
+        "key-refused",
         "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
         "O proxy dos provedores recusou a chave de gerenciamento. O CompozyOS só tentará novamente quando você mudar a chave.",
       ],
       [
-        "client_key_refused",
+        "client-key-refused",
         "The provider proxy refused the client key.",
         "O proxy dos provedores recusou a chave do cliente.",
       ],
       [
-        "update_required",
+        "update-required",
         "This CLIProxyAPI version has no v8 management API.",
         "Esta versão do CLIProxyAPI não tem a API de gerenciamento v8.",
       ],
     ] as const)(
-      "Should say why the accounts are hidden in the operator's language (%s)",
-      (state, english, portuguese) => {
-        // The key can be missing too, but it is not what stops the proxy.
-        const connection = proxyConnection({ connected: false, hasManagementKey: false });
-        const panel = (locale: "en" | "pt-BR", message = english as string) => (
+      "Should say why the accounts are hidden without the settings of the proxy (%s)",
+      (kind, english, portuguese) => {
+        const panel = (locale: "en" | "pt-BR") => (
           <LocaleProvider locale={locale}>
             <ProviderUsagePanel
-              connection={connection}
               isMacHost
+              remoteClient
               title="Usage"
-              viewModel={viewModelWith(
-                hiddenUsageEnvelope("key-refused", NOW),
-                proxyProblem(state, message)
-              )}
+              viewModel={buildProviderUsageViewModel(hiddenUsageEnvelope(kind, NOW))}
             />
           </LocaleProvider>
         );
         const { rerender } = render(panel("en"));
         expect(screen.getByText(english)).toBeInTheDocument();
-        // The code decides, so the sentence stays the operator's when the daemon changes its own.
-        rerender(panel("pt-BR", "Reworded by a later daemon."));
+        rerender(panel("pt-BR"));
         expect(screen.getByText(portuguese)).toBeInTheDocument();
       }
     );

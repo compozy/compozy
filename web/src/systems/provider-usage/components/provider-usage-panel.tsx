@@ -179,7 +179,6 @@ function HiddenAccounts({
       <div className={cn(props.wide && "mx-auto w-full max-w-176")}>
         {props.daemonUnavailable ? <ProviderUsageUnavailableNotice /> : null}
         <ProviderProxyAccountsHidden
-          connection={props.connection}
           // The proxy accepts a change only from the local operator.
           onAddManagementKey={props.remoteClient ? undefined : props.onAddManagementKey}
           onOpenSettings={props.remoteClient ? undefined : props.onOpenProxySettings}

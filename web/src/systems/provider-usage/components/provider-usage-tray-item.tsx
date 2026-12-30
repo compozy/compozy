@@ -15,12 +15,11 @@ import {
   Skeleton,
 } from "@compozy/ui";
 
-import type { ProviderProxyConnection } from "../hooks/use-provider-proxy";
 import { useProviderUsagePreferences } from "../hooks/use-provider-usage-preferences";
 import { useUsageClock } from "../hooks/use-usage-clock";
 import { formatWait } from "../lib/format";
 import { formatRemaining, formatRemainingLeft, limitName } from "../lib/limits";
-import { isProxySilent, needsManagementKey } from "../lib/proxy-state";
+import { isProxySilent } from "../lib/proxy-state";
 import {
   selectTrayCount,
   selectTrayReading,
@@ -176,8 +175,6 @@ export interface ProviderUsageTrayItemProps extends Omit<
    */
   loading?: boolean;
   daemonUnavailable?: boolean;
-  /** The provider proxy itself, for what the hover card says while its accounts are hidden. */
-  connection?: ProviderProxyConnection;
   /** The Usage popover is open, so the hover card stays away. */
   panelOpen: boolean;
 }
@@ -211,7 +208,6 @@ export function ProviderUsageTrayItem({
   viewModel,
   loading = false,
   daemonUnavailable = false,
-  connection,
   panelOpen,
   className,
   ref,
@@ -260,7 +256,6 @@ export function ProviderUsageTrayItem({
       />
       <HoverCardContent align="end" className="w-auto max-w-80 p-0">
         <ProviderUsageTrayCard
-          noKey={needsManagementKey(viewModel?.proxy ?? null, connection?.hasManagementKey)}
           name={value.name}
           reading={value.reading}
           unavailable={daemonUnavailable}

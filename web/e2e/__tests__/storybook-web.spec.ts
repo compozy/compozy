@@ -85,8 +85,10 @@ const USAGE_COPY = {
     tray: "Usage, Codex, Weekly 4% left",
     trayAccounts: /^Usage, 3 of 6 accounts available, Codex, None available/,
     trayOffline: "Usage, proxy offline, 3 of 6 accounts available",
+    trayChecking: "Usage, checking the proxy, 3 of 6 accounts available",
     trayHidden: "Usage, accounts are not visible",
     offline: "The proxy does not answer",
+    checking: "Checking the proxy",
     hidden: "Accounts are not visible",
   },
   "pt-BR": {
@@ -96,8 +98,10 @@ const USAGE_COPY = {
     tray: "Uso, Codex, Semanal 4% restantes",
     trayAccounts: /^Uso, 3 de 6 contas disponíveis, Codex, Nenhuma disponível/,
     trayOffline: "Uso, proxy offline, 3 de 6 contas disponíveis",
+    trayChecking: "Uso, verificando o proxy, 3 de 6 contas disponíveis",
     trayHidden: "Uso, as contas não estão visíveis",
     offline: "O proxy não responde",
+    checking: "Verificando o proxy",
     hidden: "As contas não estão visíveis",
   },
 } as const;
@@ -774,6 +778,13 @@ test.describe("Web Storybook", () => {
           await expectFits(width);
           await capture(`proxy-popover-offline-${width}`);
 
+          await openStory(USAGE_STORY("proxy-checking"));
+          await expect(panel.getByText(copy.checking, { exact: true })).toBeVisible();
+          await expect(panel.getByText(copy.offline, { exact: true })).toHaveCount(0);
+          await expect(account).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-checking-${width}`);
+
           await openStory(USAGE_STORY("accounts-not-visible"));
           await expect(panel.getByText(copy.hidden, { exact: true })).toBeVisible();
           await expectFits(width);
@@ -820,6 +831,10 @@ test.describe("Web Storybook", () => {
         await openStory(USAGE_MENUBAR("proxy-offline"));
         await expect(control).toHaveAccessibleName(copy.trayOffline);
         await capture("proxy-menu-bar-offline");
+        await openStory(USAGE_MENUBAR("proxy-checking"));
+        await expect(control).toHaveAccessibleName(copy.trayChecking);
+        await expect(control.locator('[data-slot="provider-usage-tray-warning"]')).toHaveCount(0);
+        await capture("proxy-menu-bar-checking");
         await openStory(USAGE_MENUBAR("accounts-not-visible"));
         await expect(control).toHaveAccessibleName(copy.trayHidden);
         await capture("proxy-menu-bar-not-visible");
