@@ -3303,10 +3303,20 @@ describe("SessionList subagents", () => {
   });
 
   // Invariant: Rename on a delegated row renames the roster row and its child session together
-  // through `PATCH /subagents/:id`. Owner: the rail's subagent actions.
+  // through `PATCH /subagents/:id`, and the row shows the name of the answer before a reread.
+  // Owner: the rail's subagent actions.
   it("Should rename a subagent through the subagent route", async () => {
     const user = userEvent.setup();
-    const fetcher = rosterServer([wireSubagent(1, "completed")]);
+    const subagent = wireSubagent(1, "completed");
+    let renamed = false;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if ((input as Request).method === "PATCH") {
+        renamed = true;
+        return json({ ...subagent, title: "Audit of the rail" });
+      }
+      if (renamed) return new Promise<Response>(() => undefined);
+      return json({ subagents: [subagent] });
+    });
     vi.mocked(globalThis.fetch).mockImplementation(fetcher);
     renderList({ sessions: [row("parent", summary(0, 1))], subagentThreadIds: ["parent"] });
 
@@ -3324,6 +3334,9 @@ describe("SessionList subagents", () => {
       .find(request => request.method === "PATCH");
     expect(new URL(patch!.url).searchParams.get("profile")).toBe("default");
     expect(await patch!.clone().json()).toEqual({ title: "Audit the rail" });
+    expect(
+      await screen.findByRole("button", { name: "Open Audit of the rail · claude · Coder" })
+    ).toBeVisible();
   });
 });
 

@@ -277,7 +277,12 @@ describe("useSessionActions", () => {
     await act(async () => undefined);
     const pinned = run("pin", { ref, session: working });
     await act(async () => undefined);
-    const both = { state: "stopped", badge: "stopped", pinned_at: expect.any(String) };
+    const both = {
+      state: "stopped",
+      badge: "stopped",
+      turn_running: false,
+      pinned_at: expect.any(String),
+    };
     expect(drawn(changes(), [working])).toEqual([expect.objectContaining(both)]);
 
     await act(async () => answerPin());

@@ -42,7 +42,10 @@ import {
   useReplaceSessionInput,
 } from "../use-session-inputs";
 import { sessionScopedDetailOptions } from "../../lib/query-options";
-import { sessionFacetsOptions } from "../../lib/session-catalog-options";
+import {
+  sessionCatalogPageQueryOptions,
+  sessionFacetsOptions,
+} from "../../lib/session-catalog-options";
 import { sessionKeys } from "../../lib/query-keys";
 import { reportBatch } from "../../lib/session-batch-feedback";
 import { listSessionDescendants } from "../../adapters/session-archive-api";
@@ -2227,6 +2230,8 @@ describe("session actions", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
+    const detailKey = sessionKeys.detail(WORKSPACE_ID, createdSession.id);
+    queryClient.setQueryData(detailKey, createdSession);
     const { result } = renderHook(() => useSessionLifecycleActions({ onLaterSuccess }), {
       wrapper: createWrapper(queryClient),
     });
@@ -2247,6 +2252,13 @@ describe("session actions", () => {
       return_at: "2026-08-10T09:00:00Z",
     });
     expect(result.current.laterDialog.open).toBe(false);
+    // An open window shows the stop and the move before a reread.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(detailKey)).toMatchObject({
+        state: "stopped",
+        later: { parked_at: "2026-08-04T12:00:00Z" },
+      })
+    );
   });
 
   it.each([
@@ -2613,15 +2625,19 @@ describe("session actions", () => {
       archive: "include",
       later: "include",
     });
+    const parked: SessionPayload = {
+      ...createdSession,
+      later: { parked_at: "2026-08-01T12:00:00Z", pending_messages: 0 },
+    };
     for (const key of [listKey, searchKey]) {
-      queryClient.setQueryData(key, sessionListCache([createdSession, existingSession]));
+      queryClient.setQueryData(key, sessionListCache([parked, existingSession]));
     }
     const { result } = renderHook(() => useArchiveSession(), {
       wrapper: createWrapper(queryClient),
     });
 
     await act(async () => {
-      await result.current.mutateAsync(createdSession);
+      await result.current.mutateAsync(parked);
     });
     await waitFor(() => expect(cachedIds(queryClient, listKey)).toEqual([existingSession.id]));
     expect(cachedRows(queryClient, searchKey)).toEqual([
@@ -2941,8 +2957,25 @@ describe("session actions", () => {
         },
       });
 
+      // A board can read each page on its own. The card goes from any page to the first one.
+      const pageOf = (board_column: SessionPayload["board_column"], cursor?: string) => {
+        const { queryKey } = sessionCatalogPageQueryOptions(
+          { workspace_id: WORKSPACE_ID, board_column: [board_column] },
+          cursor
+        );
+        const sessions = board_column === "needs_you" ? [waiting] : [existingSession];
+        queryClient.setQueryData(queryKey, sessionListCache(sessions).pages[0]!);
+        return () => queryClient.getQueryData(queryKey)?.sessions.map(({ id }) => id);
+      };
+      const needsYouPage = pageOf("needs_you", "page-2");
+      const donePage = pageOf("done");
+      const laterDonePage = pageOf("done", "page-2");
+
       act(() => result.current.onMarkSeen(waiting));
       await waitFor(() => expect(cachedIds(queryClient, needsYouKey)).toEqual([]));
+      expect(needsYouPage()).toEqual([]);
+      expect(donePage()).toEqual([waiting.id, existingSession.id]);
+      expect(laterDonePage()).toEqual([existingSession.id]);
       expect(cachedIds(queryClient, doneKey)).toEqual([waiting.id, existingSession.id]);
       expect(cachedIds(queryClient, otherBoardKey)).toEqual([existingSession.id]);
       expect(queryClient.getQueryData(countsKey)?.facets.board).toMatchObject({
@@ -2952,12 +2985,14 @@ describe("session actions", () => {
     });
 
     it.each([
-      { origin: "delegated", urgent: "running" },
-      { origin: "provider_native", urgent: "failed" },
+      { origin: "delegated", failures: 1, urgent: "running" },
+      { origin: "provider_native", failures: 1, urgent: "failed" },
+      // The reads miss one subagent, and the mark explains only one of the two failures.
+      { origin: "delegated", failures: 2, urgent: "failed" },
     ])(
-      "Should show $urgent on the parent after the mark of a failed $origin subagent",
-      async ({ origin, urgent }) => {
-        const summary = { total: 2, live: 1, failed: 1, attention: 0, unseen: 1 };
+      "Should show $urgent on the parent after the mark of a failed $origin subagent of $failures failures",
+      async ({ origin, failures, urgent }) => {
+        const summary = { total: 3, live: 1, failed: failures, attention: 0, unseen: 1 };
         const delegating = {
           ...parent,
           subagent_summary: { ...summary, most_urgent: "failed" },
@@ -2991,6 +3026,53 @@ describe("session actions", () => {
             most_urgent: urgent,
           })
         );
+      }
+    );
+
+    it.each([
+      { answer: "seen", dismissible: false, unseen: 0 },
+      { answer: "a new failure", dismissible: true, unseen: 1 },
+    ])(
+      "Should leave $unseen unseen on the parent when the answer for a subagent is $answer",
+      async ({ dismissible, unseen }) => {
+        // No subagent read is cached, so the parent takes the change from the catalog row.
+        const delegated: SessionPayload = {
+          ...childOf("sess-delegated"),
+          lineage: {
+            kind: "spawn",
+            spawn_role: "subagent",
+            parent_session_id: parent.id,
+            root_session_id: parent.id,
+            spawn_depth: 1,
+            auto_stop_on_parent: false,
+            notify_creator: false,
+            spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+            permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+          },
+        };
+        const delegating: SessionPayload = {
+          ...parent,
+          subagent_summary: {
+            total: 1,
+            live: 0,
+            failed: 1,
+            attention: 0,
+            unseen: 1,
+            most_urgent: "failed",
+          },
+        };
+        vi.mocked(markSessionSeen).mockResolvedValue({
+          ...delegated,
+          attention_dismissible: dismissible,
+        });
+        const { queryClient, result } = seenClient([delegating, delegated]);
+
+        act(() => result.current.onMarkSeen(delegated));
+        await waitFor(() => expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true));
+        expect(rowOf(queryClient, parent.id)?.subagent_summary).toMatchObject({
+          unseen,
+          most_urgent: unseen ? "failed" : "",
+        });
       }
     );
 

@@ -106,7 +106,13 @@ export function departedSession(
   const now = new Date().toISOString();
   switch (rows.get(sessionOwnerKeyFor(session))?.kind) {
     case "archive":
-      return { ...session, archived_at: answer?.archived_at ?? now };
+      // The archive also takes the session out of Later.
+      return {
+        ...session,
+        archived_at: answer?.archived_at ?? now,
+        later: undefined,
+        returned_from_later_at: undefined,
+      };
     case "unarchive":
       return { ...session, archived_at: null };
     case "later":

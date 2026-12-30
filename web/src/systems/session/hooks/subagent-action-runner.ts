@@ -32,9 +32,21 @@ import {
   type SubagentSelectionEntry,
   type SubagentVerb,
 } from "../lib/subagent-selection";
+import type { SessionPayload } from "../types";
 
 const remoteOf = (scope: SubagentActionScope) =>
   isRemoteComputerId(scope.computerId) ? scope.computerId : undefined;
+
+/** Marks the child session of a subagent. The answer is null for a row without one. */
+export function markSubagentSeen({
+  subagent,
+  scope,
+}: SubagentSelectionEntry): Promise<SessionPayload | null> {
+  const { workspaceId, profile } = scope;
+  return subagent.child_session_id
+    ? markSessionSeen(workspaceId, subagent.child_session_id, profile, undefined, remoteOf(scope))
+    : Promise.resolve(null);
+}
 
 /**
  * One verb on one delegated subagent, through the subagent routes (mark seen: its child session).
@@ -56,9 +68,7 @@ export function runSubagentVerb(
     case "unarchive":
       return unarchiveSubagent(workspaceId, subagent.id, profile, computerId);
     case "mark-seen":
-      return subagent.child_session_id
-        ? markSessionSeen(workspaceId, subagent.child_session_id, profile, undefined, computerId)
-        : Promise.resolve(null);
+      return markSubagentSeen(entry);
     case "delete":
       return deleteSubagent(
         workspaceId,

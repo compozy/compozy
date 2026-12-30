@@ -26,6 +26,7 @@ import {
 } from "../stores/session-subagent-actions-store";
 import type { SubagentSelectionRegistryStore } from "../stores/subagent-selection-registry-store";
 import {
+  markSubagentSeen,
   refreshSubagentParents,
   reportSubagentBatch,
   runSubagentBatch,
@@ -195,7 +196,7 @@ export function useSessionSubagentActions(
         title,
         isRemoteComputerId(scope.computerId) ? scope.computerId : undefined
       ),
-    onSuccess: (_data, { subagent, scope, title }) => {
+    onSuccess: ({ title }, { subagent, scope }) => {
       refreshSubagentParents(queryClient, [entryOf(subagent, scope)], { title });
       store.trigger.renameClosed();
     },
@@ -311,24 +312,25 @@ export function useSessionSubagentActions(
       }
       if (!hasSubagentScope(scope)) return;
       const entry = entryOf(subagent, scope);
-      void runSubagentVerb(verb, entry)
-        // An archived subagent leaves its parent's fold, like an archived child session.
-        .then(() =>
-          verb === "mark-seen"
-            ? settleSessionsSeen(queryClient, {
+      const settled =
+        verb === "mark-seen"
+          ? markSubagentSeen(entry).then(confirmed =>
+              settleSessionsSeen(queryClient, {
                 computerId: scope.computerId,
                 workspaceId: scope.workspaceId,
                 sessionIds: childSessionIds([entry]),
                 parentId: scope.sessionId,
+                confirmed: confirmed ?? undefined,
               })
-            : settleRemoved([entry], verb)
-        )
-        .catch(error => {
-          const fallback = SINGLE_FAILED[verb]({}, { locale });
-          toast.error(fallback, {
-            description: subagentActionErrorMessage(error, fallback, locale),
-          });
+            )
+          : // An archived subagent leaves its parent's fold, like an archived child session.
+            runSubagentVerb(verb, entry).then(() => settleRemoved([entry], verb));
+      void settled.catch(error => {
+        const fallback = SINGLE_FAILED[verb]({}, { locale });
+        toast.error(fallback, {
+          description: subagentActionErrorMessage(error, fallback, locale),
         });
+      });
     },
     [queryClient, settleRemoved, stop, locale]
   );

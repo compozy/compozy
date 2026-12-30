@@ -49,6 +49,18 @@ export function settleSessionDeparture(
     });
 }
 
+/** The fields that an archive, a move to Later, and the stop before them change. */
+function withConfirmedPlace(session: SessionPayload, confirmed: SessionPayload): SessionPayload {
+  return {
+    ...session,
+    state: confirmed.state,
+    badge: session.state === confirmed.state ? session.badge : confirmed.badge,
+    archived_at: confirmed.archived_at,
+    later: confirmed.later,
+    returned_from_later_at: confirmed.returned_from_later_at,
+  };
+}
+
 async function showConfirmed(
   queryClient: QueryClient,
   confirmed: SessionPayload | undefined,
@@ -57,9 +69,7 @@ async function showConfirmed(
   if (!confirmed) return;
   await cancelSessionReads(queryClient, computerId, new Set([confirmed.id]));
   patchSessionReads(queryClient, computerId, session =>
-    session.id === confirmed.id && session.archived_at !== confirmed.archived_at
-      ? { ...session, archived_at: confirmed.archived_at }
-      : session
+    session.id === confirmed.id ? withConfirmedPlace(session, confirmed) : session
   );
 }
 

@@ -111,7 +111,9 @@ export function useArchiveStopped(profile: string, computerId?: ComputerId): Arc
       await cancelCatalogReads(queryClient, undefined, run.computerId);
       const at = new Date().toISOString();
       patchCatalogRows(queryClient, run.computerId, row =>
-        archived.has(row.id) ? { ...row, archived_at: at } : row
+        archived.has(row.id)
+          ? { ...row, archived_at: at, later: undefined, returned_from_later_at: undefined }
+          : row
       );
       refreshLists();
       const outcome = archiveStoppedOutcome(report, locale);

@@ -84,6 +84,9 @@ function leavesShelf(
   return parked !== sessionIsInLater(row) && !isListed(later, parked);
 }
 
+/** A read of its own for a page after the first one of a list. */
+const isLaterPage = (queryKey: QueryKey) => String(queryKey.at(-1)).startsWith("cursor:");
+
 /** The rows that a change took out of the columns of each board. */
 class ColumnMoves {
   private readonly boards = new Map<string, Map<string, SessionPayload>>();
@@ -94,11 +97,10 @@ class ColumnMoves {
 
   constructor(private readonly computerId: ComputerId | undefined) {}
 
-  /** The columns of one board are reads that differ only in the column. */
+  /** The columns of one board are reads that differ only in the column, or in the page of it. */
   private boardOf(queryKey: QueryKey, filters: SessionListFilters): string {
-    return hashKey(
-      queryKey.map(part => (part === filters ? { ...filters, board_column: undefined } : part))
-    );
+    const scope = queryKey.slice(0, queryKey.indexOf(filters));
+    return hashKey([...scope, { ...filters, board_column: undefined }]);
   }
 
   add(queryKey: QueryKey, filters: SessionListFilters, row: SessionPayload, next: SessionPayload) {
@@ -115,7 +117,7 @@ class ColumnMoves {
     if (this.boards.size === 0) return;
     for (const query of catalogQueries(client, this.computerId)) {
       const filters = catalogQueryFilters(query.queryKey);
-      if (!filters?.board_column?.length) continue;
+      if (!filters?.board_column?.length || isLaterPage(query.queryKey)) continue;
       const moved = this.boards.get(this.boardOf(query.queryKey, filters));
       const columns = new Set<string>(filters.board_column);
       const rows = [...(moved?.values() ?? [])].filter(row => columns.has(row.board_column));

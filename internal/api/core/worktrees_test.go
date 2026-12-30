@@ -1557,6 +1557,18 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 		if !slices.Equal(removed, []string{"first", "second"}) {
 			t.Fatalf("removed = %v, response = %d %s", removed, response.Code, response.Body.String())
 		}
+		var result contract.RemoveWorktreesResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || len(result.Results) != 2 {
+			t.Fatalf("response = %d %s", response.Code, response.Body.String())
+		}
+		for _, item := range result.Results {
+			if item.State != "removed" || item.Error != "" {
+				t.Fatalf("results = %#v", result.Results)
+			}
+		}
 	})
 
 	t.Run("Should reject foreign and archived ownership before lifecycle mutation", func(t *testing.T) {

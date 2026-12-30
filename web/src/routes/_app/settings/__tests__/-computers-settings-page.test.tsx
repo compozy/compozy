@@ -50,8 +50,10 @@ import {
   COMPUTERS_PRO,
   LOCAL_COMPUTER,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import {
   availableComputersOptions,
+  computerRegistryKeys,
   isComputersCloudUnreachableError,
   migrationNoticesOptions,
 } from "@/systems/computers";
@@ -548,6 +550,10 @@ describe("Settings Computers remote access", () => {
       }
     );
     const computer = { id: "cmp-studio", name: "Studio", next: true, scopes: [] };
+    client.setQueryData(computerRegistryKeys.list(), {
+      ...DEFAULT_COMPUTERS_LIST,
+      computers: [{ ...DEFAULT_COMPUTERS_LIST.computers[0]!, id: computer.id, scopes: [] }],
+    });
 
     try {
       act(() => {
@@ -560,7 +566,8 @@ describe("Settings Computers remote access", () => {
       await waitFor(() => expect(saves).toHaveLength(2));
       expect(saves[1]).toMatchObject({
         path: "/api/account/devices/dev-web",
-        body: { scopes: { "cmp-studio": ["terminal:operate"] } },
+        // The second save keeps the permission that the first one added.
+        body: { scopes: { "cmp-studio": ["sessions:operate", "terminal:operate"] } },
       });
       await act(async () => saves[1]!.answer());
     } finally {

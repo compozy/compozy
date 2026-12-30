@@ -569,6 +569,30 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should keep a returned session when an older answer does not have it", async () => {
+    const { store, stop, computer, list, refs, listed } = await loaded();
+    store.keep(refs, { kind: "archived", at: FIXTURE_NOW.toISOString() });
+    computer.rows = computer.rows.filter(row => row.id !== refs[0].sessionId);
+    const answers: (() => void)[] = [];
+    list.mockImplementation(async () => {
+      await new Promise<void>(resolve => answers.push(resolve));
+      return { sessions: computer.rows, nextCursor: null };
+    });
+    /** One read that answers after these changes. */
+    const readAfter = async (...changes: Parameters<typeof store.keep>[1][]) => {
+      const read = store.refresh();
+      await advance(0);
+      for (const change of changes) store.keep(refs, change);
+      answers.splice(0).forEach(resolve => resolve());
+      await read;
+    };
+    await readAfter({ kind: "unarchived" });
+    expect(listed()).toBe(true);
+    await readAfter({ kind: "unarchived" }, { kind: "deleted" });
+    expect(listed()).toBe(false);
+    stop();
+  });
+
   it("Should show a pinned session that is older than the loaded pages", async () => {
     const { store, stop, list } = setup();
     const [first, second] = fixtureStudioSessions;

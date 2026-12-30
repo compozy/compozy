@@ -17,6 +17,7 @@ import {
 } from "./session-catalog-patch";
 import { isSubagentSession, sessionListParentId } from "./session-hierarchy";
 import { cancelCatalogReads, sessionCatalogScopes } from "./session-query-invalidation";
+import { hasActivePrompt } from "./session-running";
 import { canMarkSeen } from "./session-seen";
 import { invalidateSessionAttention } from "./session-seen-invalidation";
 import { cachedSubagents, patchSubagentReads, type CachedSubagent } from "./subagent-cache-patch";
@@ -42,8 +43,13 @@ type SubagentSummary = NonNullable<SessionPayload["subagent_summary"]>;
 interface SeenDelegations {
   seen: number;
   waiting: number;
-  /** A cached read holds a failure of the provider's own subagent, which no mark clears. */
-  stuck?: boolean;
+}
+
+/** What the cached reads tell about the subagents of one parent. */
+interface KnownSubagents {
+  count: number;
+  /** One is a failure of the provider's own subagent, which no mark clears. */
+  stuck: boolean;
 }
 
 /** Both marks of an always-on agent also clear its failures. */
@@ -90,30 +96,39 @@ function confirmedRow(row: SessionPayload, confirmed: SessionPayload): SessionPa
 
 /**
  * `attention` and `failed` also count the provider's own subagents, which no mark can clear. The
- * counts do not tell them apart. Without a cached subagent read this is an estimate, and the
- * reread corrects it.
+ * counts do not tell them apart. When the cached reads miss subagents, a failure that the mark does
+ * not explain keeps its alert until the reread.
  */
 function seenSummary(
   summary: SubagentSummary,
-  { seen, waiting, stuck }: SeenDelegations
+  { seen, waiting }: SeenDelegations,
+  known: KnownSubagents | undefined
 ): SubagentSummary {
   const attention = Math.max(0, summary.attention - waiting);
   const unseen = Math.max(0, (summary.unseen ?? 0) - seen);
+  const unexplained =
+    (known?.count ?? 0) < summary.total &&
+    summary.most_urgent === "failed" &&
+    summary.failed > seen - waiting;
   let urgent = summary.live > 0 ? "running" : "";
-  if (unseen > 0 || stuck) urgent = "failed";
+  if (unseen > 0 || known?.stuck || unexplained) urgent = "failed";
   if (attention > 0) urgent = "attention";
   return { ...summary, attention, unseen, most_urgent: urgent };
 }
 
-function withSeenDelegations(row: SessionPayload, seen: SeenDelegations | undefined) {
+function withSeenDelegations(
+  row: SessionPayload,
+  seen: SeenDelegations | undefined,
+  known: KnownSubagents | undefined
+): SessionPayload {
   if (!seen || !row.subagent_summary?.unseen) return row;
-  return { ...row, subagent_summary: seenSummary(row.subagent_summary, seen) };
+  return { ...row, subagent_summary: seenSummary(row.subagent_summary, seen, known) };
 }
 
-function withoutPending(row: SessionPayload, stuck: boolean): SessionPayload {
-  const unseen = row.subagent_summary?.unseen ?? 0;
+function withoutPending(row: SessionPayload, known: KnownSubagents | undefined): SessionPayload {
+  const { unseen = 0, attention = 0 } = row.subagent_summary ?? {};
   return {
-    ...withSeenDelegations(row, { seen: unseen, waiting: unseen, stuck }),
+    ...withSeenDelegations(row, { seen: unseen, waiting: Math.min(unseen, attention) }, known),
     children: row.children && { ...row.children, needs_you: 0 },
     annotated: row.annotated && { ...row.annotated, needs_you: 0 },
   };
@@ -144,6 +159,48 @@ function seenSubagent(row: CachedSubagent, ids: ReadonlySet<string>): CachedSuba
     attention_acknowledgeable: false,
     attention_acknowledged: row.attention_acknowledgeable || row.attention_acknowledged,
   };
+}
+
+function knownSubagents(subagents: readonly CachedSubagent[]): Map<string, KnownSubagents> {
+  const known = new Map<string, KnownSubagents>();
+  for (const row of subagents) {
+    if (!row.parent_session_id) continue;
+    const { count, stuck } = known.get(row.parent_session_id) ?? { count: 0, stuck: false };
+    known.set(row.parent_session_id, { count: count + 1, stuck: stuck || holdsFailure(row) });
+  }
+  return known;
+}
+
+/**
+ * The alerts that each parent loses. The subagent reads come first. The catalog and the answer add
+ * the delegated sessions that no subagent read holds.
+ */
+function seenDelegations(
+  subagents: readonly CachedSubagent[],
+  rows: ReadonlyMap<string, SessionPayload>,
+  ids: ReadonlySet<string>,
+  { parentId, confirmed }: SeenSessions
+): Map<string, SeenDelegations> {
+  const delegations = new Map<string, SeenDelegations>();
+  const counted = new Set<string>();
+  const count = (id: string, parent: string | undefined, waits: boolean) => {
+    if (!parent || counted.has(id)) return;
+    counted.add(id);
+    const { seen, waiting } = delegations.get(parent) ?? { seen: 0, waiting: 0 };
+    delegations.set(parent, { seen: seen + 1, waiting: waiting + (waits ? 1 : 0) });
+  };
+  for (const row of subagents) {
+    if (row.child_session_id && seenSubagent(row, ids) !== row)
+      count(row.child_session_id, row.parent_session_id, row.status === "waiting");
+  }
+  for (const id of ids) {
+    const row = rows.get(id);
+    if (row && isSubagentSession(row) && canMarkSeen(row))
+      count(id, sessionListParentId(row), row.attention_acknowledgeable === true);
+  }
+  if (confirmed && ids.has(confirmed.id) && isSubagentSession(confirmed))
+    count(confirmed.id, parentId, confirmed.attention_acknowledged === true);
+  return delegations;
 }
 
 /** Without the names of the sessions, only a read of the whole catalog finds the change. */
@@ -189,28 +246,11 @@ async function settleSeen(
     for (const id of cachedFamilyIds([...rows.values()], familyOf)) ids.add(id);
   for (const id of failedIds ?? []) ids.delete(id);
 
-  const delegations = new Map<string, SeenDelegations>();
-  const cached = cachedSubagents(client, computerId);
-  const stuck = new Set<string>();
-  for (const row of cached) {
-    if (row.parent_session_id && holdsFailure(row)) stuck.add(row.parent_session_id);
-  }
-  const countDelegation = (parent: string, waits: boolean) => {
-    const { seen: count, waiting } = delegations.get(parent) ?? { seen: 0, waiting: 0 };
-    delegations.set(parent, {
-      seen: count + 1,
-      waiting: waiting + (waits ? 1 : 0),
-      stuck: stuck.has(parent),
-    });
-  };
-  if (parentId && confirmed && isSubagentSession(confirmed)) {
-    countDelegation(parentId, confirmed.attention_acknowledged === true);
-  } else {
-    for (const row of cached) {
-      if (row.parent_session_id && seenSubagent(row, ids) !== row)
-        countDelegation(row.parent_session_id, row.status === "waiting");
-    }
-  }
+  const subagents = cachedSubagents(client, computerId);
+  const known = knownSubagents(subagents);
+  // The answer can still need the user, for example after a new failure. Then nothing was seen.
+  const cleared: ReadonlySet<string> = confirmed && canMarkSeen(confirmed) ? new Set() : ids;
+  const delegations = seenDelegations(subagents, rows, cleared, seen);
   const movedChildren = new Map<string, BoardColumn[]>();
   for (const id of ids) {
     const row = rows.get(id);
@@ -226,12 +266,12 @@ async function settleSeen(
     // Every descendant of a seen family is seen, also the ones that no cached catalog has. The
     // reread gives the columns of those.
     return familyOf !== undefined && seenHere && !failedIds?.size
-      ? withoutPending(next, stuck.has(row.id))
-      : withSeenDelegations(next, delegations.get(row.id));
+      ? withoutPending(next, known.get(row.id))
+      : withSeenDelegations(next, delegations.get(row.id), known.get(row.id));
   };
   patchCatalogRows(client, computerId, change);
   patchSessionReads(client, computerId, change);
-  patchSubagentReads(client, computerId, row => seenSubagent(row, ids));
+  patchSubagentReads(client, computerId, row => seenSubagent(row, cleared));
 
   recordSeen(
     client,
@@ -245,6 +285,9 @@ async function settleSeen(
     parentId,
   });
 }
+
+/** The daemon takes the badge of an always-on agent from its column, also when it is stopped. */
+const INSTANCE_BADGES = { working: "running", waiting: "waiting", done: "idle" } as const;
 
 /**
  * The mark of an always-on agent clears its failures only. Unanswered proposals, skill reviews,
@@ -264,12 +307,14 @@ function seenInstanceRow(row: SessionPayload): SessionPayload {
     return next;
   }
   const waits = summary.checks_enabled || summary.active_schedules_count > 0;
+  let column: keyof typeof INSTANCE_BADGES = waits ? "waiting" : "done";
+  if (hasActivePrompt(row)) column = "working";
   return {
     ...next,
-    badge: row.state === "stopped" ? "stopped" : "idle",
+    badge: INSTANCE_BADGES[column],
     attention: undefined,
     attention_dismissible: false,
-    board_column: waits ? "waiting" : "done",
+    board_column: column,
   };
 }
 
