@@ -1,5 +1,4 @@
 import * as m from "@compozy/i18n/messages/composer";
-import * as transcriptMessages from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, ChevronUp, PanelRight } from "@compozy/ui/icons";
 
@@ -15,10 +14,7 @@ import {
   QuestionnaireSteps,
 } from "@/systems/session/components/session-questionnaire-parts";
 import { QuestionnaireQuestion } from "@/systems/session/components/session-questionnaire-question";
-import {
-  useQuestionnaireTalk,
-  type QuestionnaireTalkAction,
-} from "@/systems/session/components/session-questionnaire-talk";
+import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
 
 export interface SessionQuestionnaireDockViewProps {
   model: SessionQuestionnaireModel;
@@ -31,11 +27,7 @@ function firstLine(text: string): string {
   return text.split("\n").find(line => line.trim().length > 0) ?? text;
 }
 
-function CollapsedDock({
-  model,
-  countLabel,
-  talk,
-}: SessionQuestionnaireDockViewProps & { talk: QuestionnaireTalkAction | null }) {
+function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps) {
   const locale = useLocale();
 
   const { current, total } = model;
@@ -70,17 +62,7 @@ function CollapsedDock({
       {countLabel ? (
         <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
       ) : null}
-      {talk ? (
-        <Button
-          className="shrink-0"
-          data-testid="clarification-see-the-talk"
-          onClick={talk.open}
-          size="sm"
-          variant="quiet"
-        >
-          {transcriptMessages.transcript_messages_agent_see_the_talk({}, { locale })}
-        </Button>
-      ) : null}
+      <QuestionnaireTalkButton requestId={model.questionnaire.requestId} />
       {model.closed ? (
         <QuestionnaireDismiss model={model} />
       ) : (
@@ -108,11 +90,7 @@ function CollapsedDock({
   );
 }
 
-function QuestionnaireDockHeader({
-  model,
-  countLabel,
-  talk,
-}: SessionQuestionnaireDockViewProps & { talk: QuestionnaireTalkAction | null }) {
+function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDockViewProps) {
   const locale = useLocale();
 
   const { index, total } = model;
@@ -131,64 +109,48 @@ function QuestionnaireDockHeader({
         {countLabel ? (
           <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
         ) : null}
-        {model.deadlineHint ? (
-          <Dock.Deadline
-            className="ms-auto hidden text-meta text-subtle @md:inline"
-            data-testid="clarification-dock-deadline"
-          >
-            {m.composer_times_out({}, { locale })} {model.deadlineHint}
-          </Dock.Deadline>
-        ) : null}
-        {talk ? (
+        <div className="ms-auto flex shrink-0 items-center gap-1 @xs:gap-2">
+          {model.deadlineHint ? (
+            <Dock.Deadline
+              className="ml-0 hidden text-meta text-subtle @md:inline"
+              data-testid="clarification-dock-deadline"
+            >
+              {m.composer_times_out({}, { locale })} {model.deadlineHint}
+            </Dock.Deadline>
+          ) : null}
+          <QuestionnaireTalkButton requestId={model.questionnaire.requestId} />
+          {model.canOpenPanel ? (
+            <Button
+              aria-label={
+                total > 1
+                  ? m.composer_view_all_questions_in_side_panel({}, { locale })
+                  : m.composer_open_question_in_side_panel({}, { locale })
+              }
+              className="shrink-0"
+              data-testid="clarification-dock-open-panel"
+              onClick={model.openPanel}
+              size="sm"
+              variant="quiet"
+            >
+              <PanelRight aria-hidden="true" />
+              <span className="hidden @xs:inline">
+                {total > 1
+                  ? m.composer_view_all({}, { locale })
+                  : m.composer_open_in_panel({}, { locale })}
+              </span>
+            </Button>
+          ) : null}
           <Button
-            className={cn("ms-auto shrink-0", model.deadlineHint && "@md:ms-0")}
-            data-testid="clarification-see-the-talk"
-            onClick={talk.open}
-            size="sm"
+            aria-expanded
+            aria-label={m.composer_collapse_questions({}, { locale })}
+            data-testid="clarification-dock-toggle"
+            onClick={() => model.setCollapsed(true)}
+            size="icon-sm"
             variant="quiet"
           >
-            {transcriptMessages.transcript_messages_agent_see_the_talk({}, { locale })}
+            <ChevronDown aria-hidden="true" />
           </Button>
-        ) : null}
-        {model.canOpenPanel ? (
-          <Button
-            aria-label={
-              total > 1
-                ? m.composer_view_all_questions_in_side_panel({}, { locale })
-                : m.composer_open_question_in_side_panel({}, { locale })
-            }
-            className={cn(
-              !talk && "ms-auto",
-              !talk && model.deadlineHint && "@md:ms-0",
-              "shrink-0"
-            )}
-            data-testid="clarification-dock-open-panel"
-            onClick={model.openPanel}
-            size="sm"
-            variant="quiet"
-          >
-            <PanelRight aria-hidden="true" />
-            <span className="hidden @xs:inline">
-              {total > 1
-                ? m.composer_view_all({}, { locale })
-                : m.composer_open_in_panel({}, { locale })}
-            </span>
-          </Button>
-        ) : null}
-        <Button
-          aria-expanded
-          aria-label={m.composer_collapse_questions({}, { locale })}
-          className={cn(
-            !talk && !model.canOpenPanel && "ms-auto",
-            !talk && !model.canOpenPanel && model.deadlineHint && "@md:ms-0"
-          )}
-          data-testid="clarification-dock-toggle"
-          onClick={() => model.setCollapsed(true)}
-          size="icon-sm"
-          variant="quiet"
-        >
-          <ChevronDown aria-hidden="true" />
-        </Button>
+        </div>
       </Dock.Head>
       <QuestionnaireSteps model={model} />
     </div>
@@ -205,14 +167,13 @@ export function SessionQuestionnaireDockView({
   countLabel = null,
 }: SessionQuestionnaireDockViewProps) {
   const locale = useLocale();
-  const talk = useQuestionnaireTalk(model.questionnaire.requestId);
 
   const { current, forward, index, total, view } = model;
   if (view === "panel") return null;
   return (
     <>
       {view === "collapsed" ? (
-        <CollapsedDock countLabel={countLabel} model={model} talk={talk} />
+        <CollapsedDock countLabel={countLabel} model={model} />
       ) : (
         <Dock
           aria-label={m.composer_questions({}, { locale })}
@@ -223,7 +184,7 @@ export function SessionQuestionnaireDockView({
           data-testid="clarification-dock"
           role="region"
         >
-          <QuestionnaireDockHeader countLabel={countLabel} model={model} talk={talk} />
+          <QuestionnaireDockHeader countLabel={countLabel} model={model} />
           <div
             className="min-h-18 flex-1 overflow-x-hidden overflow-y-auto px-2 pt-2 pb-3 @xs:px-4"
             key={current.key}
