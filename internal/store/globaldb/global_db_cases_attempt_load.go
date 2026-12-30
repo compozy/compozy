@@ -3,6 +3,7 @@ package globaldb
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -19,11 +20,17 @@ type caseAttemptLoader struct {
 	rows       []sqlcgen.CaseAttempt
 	sessions   map[string]*sqlcgen.Session
 	// current is the turn that each live session works on.
-	current   map[string]string
-	subagents map[string]*sqlcgen.SessionSubagent
-	queue     map[string]*sqlcgen.SessionInputQueue
-	links     []sqlcgen.CaseAttemptSignal
-	turns     []sqlcgen.CaseAttemptTurn
+	current      map[string]string
+	subagents    map[string]*sqlcgen.SessionSubagent
+	queue        map[string]*sqlcgen.SessionInputQueue
+	links        map[string][]sqlcgen.CaseAttemptSignal
+	turns        []sqlcgen.CaseAttemptTurn
+	attemptTurns map[string][]sqlcgen.CaseAttemptTurn
+	admissions   map[string]*sqlcgen.SessionPromptAdmission
+	senders      map[string]*sqlcgen.Session
+	receipts     map[caseTurnKey]string
+	attemptsByID map[string]*sqlcgen.CaseAttempt
+	sessionIDs   map[string]bool
 	// interactions and native are the requests to the operator and the provider subagents of the sessions.
 	interactions       []sqlcgen.ListCaseInteractionsRow
 	native             []sqlcgen.ListCaseNativeSubagentsRow
@@ -43,9 +50,7 @@ func loadCaseAttempts(
 		return err
 	}
 	for index := range l.rows {
-		if err := l.add(ctx, index); err != nil {
-			return err
-		}
+		l.add(index)
 	}
 	return nil
 }
@@ -58,13 +63,31 @@ func (l *caseAttemptLoader) read(ctx context.Context) (err error) {
 	if err := l.readLive(ctx, id); err != nil {
 		return err
 	}
-	if l.links, err = l.q.ListCaseAttemptSignals(ctx, id); err != nil {
+	links, err := l.q.ListCaseAttemptSignals(ctx, id)
+	if err != nil {
 		return err
+	}
+	l.links = make(map[string][]sqlcgen.CaseAttemptSignal)
+	for _, link := range links {
+		l.links[link.AttemptID] = append(l.links[link.AttemptID], link)
 	}
 	if l.turns, err = l.q.ListCaseAttemptTurns(ctx, id); err != nil {
 		return err
 	}
+	l.attemptTurns = make(map[string][]sqlcgen.CaseAttemptTurn)
+	for _, turn := range l.turns {
+		l.attemptTurns[turn.AttemptID] = append(l.attemptTurns[turn.AttemptID], turn)
+	}
+	l.attemptsByID = make(map[string]*sqlcgen.CaseAttempt, len(l.rows))
+	l.sessionIDs = make(map[string]bool)
+	for i := range l.rows {
+		l.attemptsByID[l.rows[i].ID] = &l.rows[i]
+		l.sessionIDs[l.rows[i].SessionID] = true
+	}
 	l.rankWork()
+	if err := l.readMessages(ctx, id); err != nil {
+		return err
+	}
 	return l.readContext(ctx, id)
 }
 
@@ -80,8 +103,8 @@ func (l *caseAttemptLoader) rankWork() {
 		queued, ok := l.queue[row.AdmissionID]
 		work.NotStarted = ok && queued.Status != store.SessionInputQueueStatusSent
 		first := ""
-		for turnIndex := range l.turns {
-			if turn := &l.turns[turnIndex]; turn.AttemptID == row.ID && (first == "" || turn.StartedAt < first) {
+		for _, turn := range l.attemptTurns[row.ID] {
+			if first == "" || turn.StartedAt < first {
 				first = turn.StartedAt
 			}
 		}
@@ -103,13 +126,21 @@ func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	open, err := l.q.ListCaseLiveOpenTurns(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list case open turns: %w", err)
+	}
 	l.sessions = map[string]*sqlcgen.Session{}
 	l.current = map[string]string{}
+	for _, turn := range open {
+		l.current[turn.SessionID] = turn.TurnID
+	}
 	for index := range sessions {
 		session := &sessions[index]
 		l.sessions[session.ID] = session
-		if l.current[session.ID], err = caseCurrentTurn(ctx, l.q, session); err != nil {
-			return err
+		turn := caseActivity(session.ActivityJson).TurnID
+		if turn != "" || session.State != globalDBSessionStateActive {
+			l.current[session.ID] = turn
 		}
 	}
 	l.subagents = map[string]*sqlcgen.SessionSubagent{}
@@ -127,23 +158,18 @@ func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
 	return nil
 }
 
-func (l *caseAttemptLoader) add(ctx context.Context, index int) error {
+func (l *caseAttemptLoader) add(index int) {
 	row := &l.rows[index]
 	a := l.record(row)
 	work := &l.work[index]
 	a.WorkedAt, a.NotStarted, a.Superseded = work.WorkedAt, work.NotStarted, work.Superseded
-	sender, err := loadCaseMessage(ctx, l.q, l.rows, *row, &a)
-	if err != nil {
-		return err
-	}
+	sender := l.loadMessage(row, &a)
 	a.Sender = sender
 	l.observe(row)
 	l.applySubagent(row, &a)
 	l.applyQueue(row, &a)
 	l.applyTurns(row, &a)
-	if err := l.applyReceipt(ctx, row, &a); err != nil {
-		return err
-	}
+	l.applyReceipt(row, &a)
 	l.applySession(row, &a)
 	l.applyInteractions(row, &a)
 	l.applyNativeSubagents(row, &a)
@@ -152,7 +178,6 @@ func (l *caseAttemptLoader) add(ctx context.Context, index int) error {
 		l.snapshot.Links = append(l.snapshot.Links, l.link(row, &a, sender))
 	}
 	l.snapshot.Attempts = append(l.snapshot.Attempts, a)
-	return nil
 }
 
 // observe raises the watermark over the same rows that ListDirtyCases and SweepCases compare with it.
@@ -249,11 +274,7 @@ func (l *caseAttemptLoader) applyQueue(row *sqlcgen.CaseAttempt, a *cases.Attemp
 }
 
 func (l *caseAttemptLoader) applyTurns(row *sqlcgen.CaseAttempt, a *cases.AttemptRecord) {
-	for index := range l.turns {
-		turn := &l.turns[index]
-		if turn.AttemptID != a.ID {
-			continue
-		}
+	for _, turn := range l.attemptTurns[a.ID] {
 		a.TurnID = turn.TurnID
 		if _, queued := l.queue[row.AdmissionID]; queued && turn.Outcome == goalContextStateUnknown && a.EndedAt != "" {
 			// The queue entry knows why this message was not delivered.
@@ -362,11 +383,9 @@ func markCaseAttemptDeleted(a *cases.AttemptRecord) {
 }
 
 func (l *caseAttemptLoader) applySignals(a *cases.AttemptRecord) {
-	for _, link := range l.links {
-		if link.AttemptID == a.ID {
-			a.SignalKeys = append(a.SignalKeys, l.signalKeys[link.SignalID])
-			a.SignalEvidence = link.Evidence
-		}
+	for _, link := range l.links[a.ID] {
+		a.SignalKeys = append(a.SignalKeys, l.signalKeys[link.SignalID])
+		a.SignalEvidence = link.Evidence
 	}
 }
 
@@ -385,11 +404,8 @@ func (l *caseAttemptLoader) link(
 	evidence, rule := caseEvidenceRecorded, ""
 	if a.SignalEvidence == caseEvidenceDerived {
 		evidence = caseEvidenceDerived
-		for _, link := range l.links {
-			if link.AttemptID == a.ID {
-				rule = link.Rule
-				break
-			}
+		if links := l.links[a.ID]; len(links) > 0 {
+			rule = links[0].Rule
 		}
 	}
 	return cases.Link{

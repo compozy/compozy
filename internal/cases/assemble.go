@@ -101,18 +101,22 @@ func compareOutcomes(a, b OutcomeRecord) int {
 // MarkSuperseded marks the attempts that later work of the same session replaced, and indexes all by ID.
 func MarkSuperseded(attempts []AttemptRecord) map[string]int {
 	byID := make(map[string]int, len(attempts))
+	latest := make(map[string]int)
 	for i := range attempts {
-		byID[attempts[i].ID] = i
-		for j := range i {
-			earlier, later := &attempts[j], &attempts[i]
-			if later.SessionID == "" || later.SessionID != earlier.SessionID || later.NotStarted || earlier.NotStarted {
+		a := &attempts[i]
+		byID[a.ID] = i
+		if a.SessionID == "" || a.NotStarted {
+			continue
+		}
+		if j, ok := latest[a.SessionID]; ok {
+			previous := &attempts[j]
+			if workStart(a) < workStart(previous) {
+				a.Superseded = true
 				continue
 			}
-			if workStart(later) < workStart(earlier) {
-				earlier, later = later, earlier
-			}
-			earlier.Superseded = true
+			previous.Superseded = true
 		}
+		latest[a.SessionID] = i
 	}
 	return byID
 }

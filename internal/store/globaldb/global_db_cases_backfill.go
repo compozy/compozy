@@ -150,7 +150,8 @@ func backfillCaseRows[T any](
 					break
 				}
 			}
-			if after == len(rows) && len(rows) < b.limit {
+			// A message can make a later admission eligible. Only an empty message batch ends that phase.
+			if after == len(rows) && len(rows) < b.limit && b.position.Phase != "messages" {
 				return endOfPhase, nil
 			}
 			return next, nil
@@ -230,35 +231,59 @@ func (b *caseBackfill) replaySubagent(ctx context.Context, tx *store.WriteTx, id
 	return nil
 }
 
-func (b *caseBackfill) messages(ctx context.Context) error {
-	ids, err := b.repo.readQueries.ListCaseRecentAdmissions(ctx, sqlcgen.ListCaseRecentAdmissionsParams{
-		CreatedAt: store.FormatTimestamp(
-			b.now.Add(-48 * time.Hour),
-		),
-		AfterID:    b.position.After,
-		BatchLimit: int64(b.limit),
+func (r *CaseRepo) listCaseRecoveryAdmissions(ctx context.Context, cutoff, after string, limit int) ([]string, error) {
+	q := r.readQueries
+	targets, err := q.ListCaseRecentAdmissionTargets(ctx, sqlcgen.ListCaseRecentAdmissionTargetsParams{
+		CreatedAt: cutoff, AfterID: after,
 	})
 	if err != nil {
-		return fmt.Errorf("list admissions for case backfill: %w", err)
+		return nil, err
 	}
-	return backfillCaseRows(
-		ctx,
-		b,
-		ids,
-		"pull_requests",
-		caseBackfillID,
-		func(ctx context.Context, tx *store.WriteTx, id string) error {
-			row, err := sqlcgen.New(tx).GetCaseAdmission(ctx, id)
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			recordCaseMessage(ctx, tx, &row)
+	turns := make(map[string]string, len(targets))
+	for _, target := range targets {
+		turn := caseActivity(target.ActivityJson).TurnID
+		if turn == "" && target.State == globalDBSessionStateActive {
+			turn = target.OpenTurn
+		}
+		turns[target.SessionID] = turn
+	}
+	encoded, err := json.Marshal(turns)
+	if err != nil {
+		return nil, err
+	}
+	return q.ListCaseRecentAdmissions(ctx, sqlcgen.ListCaseRecentAdmissionsParams{
+		CreatedAt: cutoff, AfterID: after, BatchLimit: int64(limit), TargetTurns: string(encoded),
+	})
+}
+
+func (b *caseBackfill) messages(ctx context.Context) error {
+	cutoff := store.FormatTimestamp(b.now.Add(-48 * time.Hour))
+	for remaining := b.limit; remaining > 0; {
+		ids, err := b.repo.listCaseRecoveryAdmissions(ctx, cutoff, b.position.After, remaining)
+		if err != nil {
+			return fmt.Errorf("list admissions for case backfill: %w", err)
+		}
+		if err := backfillCaseRows(ctx, b, ids, "pull_requests", caseBackfillID, b.replayMessage); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
 			return nil
-		},
-	)
+		}
+		remaining -= len(ids)
+	}
+	return nil
+}
+
+func (b *caseBackfill) replayMessage(ctx context.Context, tx *store.WriteTx, id string) error {
+	row, err := sqlcgen.New(tx).GetCaseAdmission(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	replayCaseMessage(ctx, tx, &row, b.now)
+	return nil
 }
 
 func (b *caseBackfill) pullRequests(ctx context.Context) error {

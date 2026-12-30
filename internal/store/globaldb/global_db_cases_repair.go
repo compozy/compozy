@@ -262,7 +262,7 @@ func (r *caseRepair) message(ctx context.Context, fact *sqlcgen.CaseFact, source
 	if err != nil {
 		return false, caseRepairSourceError(ctx, err)
 	}
-	recordCaseMessage(ctx, r.exec, &row)
+	replayCaseMessage(ctx, r.exec, &row, r.now)
 	_, err = r.q.GetCaseAttempt(ctx, "prompted_"+row.ID+"_"+fact.CaseID)
 	return err == nil, err
 }

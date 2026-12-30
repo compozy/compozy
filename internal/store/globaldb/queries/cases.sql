@@ -69,7 +69,7 @@ SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_i
  ) OR EXISTS (
  SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = sqlc.arg(turn_id) AND p.turn_id <> ''
  )
-);
+) ORDER BY a.rowid;
 
 -- name: LinkCaseChild :exec
 UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ? AND kind = 'delegated';
@@ -190,7 +190,13 @@ SELECT s.* FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts W
 SELECT s.* FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?);
 
 -- name: ListCaseLiveQueue :many
-SELECT q.* FROM session_input_queue q WHERE EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = sqlc.arg(case_id) AND (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id));
+SELECT q.* FROM session_input_queue q WHERE q.rowid IN (
+ SELECT q1.rowid FROM case_attempts a JOIN session_input_queue q1 ON q1.id = a.admission_id
+ WHERE a.case_id = sqlc.arg(case_id)
+ UNION
+ SELECT q2.rowid FROM case_attempts a JOIN session_input_queue q2 ON q2.prompt_admission_id = a.admission_id
+ WHERE a.case_id = sqlc.arg(case_id)
+) ORDER BY q.rowid;
 
 -- name: SaveCaseSummary :exec
 UPDATE cases SET state = sqlc.arg(state), worked = sqlc.arg(worked), needs_operator = sqlc.arg(needs_operator), sessions = sqlc.arg(sessions), attempts = sqlc.arg(attempts), failures = sqlc.arg(failures), retries = sqlc.arg(retries), again = sqlc.arg(again), stalls = sqlc.arg(stalls), waiting_operator = sqlc.arg(waiting_operator), gaps = sqlc.arg(gaps), last_agent = sqlc.arg(last_agent), last_agent_role = sqlc.arg(last_agent_role), outcome_kind = sqlc.arg(outcome_kind), closed_at = sqlc.arg(closed_at), observed_at = sqlc.arg(observed_at), summarized_revision = sqlc.arg(summarized_revision), updated_at = MAX(updated_at, sqlc.arg(updated_at))
@@ -254,3 +260,41 @@ UPDATE cases SET revision = revision + 1, updated_at = MAX(updated_at, sqlc.arg(
 -- name: InsertCaseFact :exec
 INSERT INTO case_facts (id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
+
+-- name: ListCaseLiveAdmissions :many
+SELECT p.* FROM session_prompt_admissions p WHERE p.id IN (
+ SELECT admission_id FROM case_attempts WHERE case_id = ? AND kind = 'prompted'
+);
+
+-- name: ListCaseMessageSenders :many
+SELECT s.* FROM sessions s WHERE s.id IN (
+ SELECT caller_session_id FROM case_attempts WHERE case_id = ? AND kind = 'prompted'
+);
+
+-- name: ListCaseLiveOpenTurns :many
+SELECT s.id AS session_id, CAST(COALESCE((
+ SELECT CASE WHEN t.ended_at = ''
+ AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
+ THEN t.turn_id ELSE '' END
+ FROM case_attempt_turns t WHERE t.session_id = s.id ORDER BY t.started_at DESC, t.turn_id DESC, t.attempt_id LIMIT 1
+), '') AS TEXT) AS turn_id
+FROM sessions s
+WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?) AND s.state = 'active';
+
+-- name: ListCaseTurnReceipts :many
+WITH attempt_turns AS (
+ SELECT a.session_id, t.turn_id FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id
+ WHERE a.case_id = sqlc.arg(case_id)
+ UNION
+ SELECT a.session_id, p.turn_id FROM case_attempts a JOIN session_prompt_admissions p ON p.id = a.admission_id
+ WHERE a.case_id = sqlc.arg(case_id) AND a.kind = 'prompted'
+ UNION
+ SELECT a.session_id, q.turn_id FROM case_attempts a JOIN session_input_queue q ON q.id = a.admission_id
+ WHERE a.case_id = sqlc.arg(case_id)
+ UNION
+ SELECT a.session_id, q.turn_id FROM case_attempts a JOIN session_input_queue q ON q.prompt_admission_id = a.admission_id
+ WHERE a.case_id = sqlc.arg(case_id)
+)
+SELECT r.session_id, r.turn_id, r.created_at FROM attempt_turns t
+JOIN token_usage_receipts r ON r.session_id = t.session_id AND r.turn_id = t.turn_id;

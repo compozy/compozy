@@ -2,8 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -68,26 +66,14 @@ func (l *caseAttemptLoader) turnOwner(sessionID, turnID, at string) string {
 
 // applyReceipt ends an old pick or message whose turn has a usage receipt and no recorded end. The receipt
 // proves when the turn ended and not how, so the status stays unknown.
-func (l *caseAttemptLoader) applyReceipt(
-	ctx context.Context,
-	row *sqlcgen.CaseAttempt,
-	a *cases.AttemptRecord,
-) error {
+func (l *caseAttemptLoader) applyReceipt(row *sqlcgen.CaseAttempt, a *cases.AttemptRecord) {
 	if row.Kind != caseKindPick && row.Kind != caseKindPrompted || a.EndedAt != "" || a.TurnID == "" ||
 		a.Status != goalContextStateUnknown || l.current[row.SessionID] == a.TurnID {
-		return nil
+		return
 	}
-	at, err := l.q.GetCaseTurnReceiptAt(
-		ctx, sqlcgen.GetCaseTurnReceiptAtParams{SessionID: row.SessionID, TurnID: a.TurnID},
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	if at, ok := l.receipts[caseTurnKey{row.SessionID, a.TurnID}]; ok {
+		a.EndedAt, a.EndEvidence = at, caseEvidenceDerived
 	}
-	if err != nil {
-		return fmt.Errorf("read case turn receipt: %w", err)
-	}
-	a.EndedAt, a.EndEvidence = at, caseEvidenceDerived
-	return nil
 }
 
 // applyInteractions adds the requests that an attempt sent to the operator: the oldest open one, and the time

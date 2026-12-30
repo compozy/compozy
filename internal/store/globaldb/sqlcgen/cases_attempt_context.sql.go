@@ -9,22 +9,6 @@ import (
 	"context"
 )
 
-const getCaseTurnReceiptAt = `-- name: GetCaseTurnReceiptAt :one
-SELECT created_at FROM token_usage_receipts WHERE session_id = ? AND turn_id = ?
-`
-
-type GetCaseTurnReceiptAtParams struct {
-	SessionID string `json:"session_id"`
-	TurnID    string `json:"turn_id"`
-}
-
-func (q *Queries) GetCaseTurnReceiptAt(ctx context.Context, arg GetCaseTurnReceiptAtParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getCaseTurnReceiptAt, arg.SessionID, arg.TurnID)
-	var created_at string
-	err := row.Scan(&created_at)
-	return created_at, err
-}
-
 const listCaseCredentialSessions = `-- name: ListCaseCredentialSessions :many
 SELECT DISTINCT a.session_id
 FROM case_attempts a

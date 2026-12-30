@@ -1040,7 +1040,7 @@ SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_i
  ) OR EXISTS (
  SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = ?2 AND p.turn_id <> ''
  )
-)
+) ORDER BY a.rowid
 `
 
 type ListCaseCallerAttemptsParams struct {
@@ -1178,8 +1178,116 @@ func (q *Queries) ListCaseKeys(ctx context.Context, caseID string) ([]CaseKey, e
 	return items, nil
 }
 
+const listCaseLiveAdmissions = `-- name: ListCaseLiveAdmissions :many
+SELECT p.id, p.workspace_id, p.session_id, p.message_id, p.idempotency_key, p.operation, p.fingerprint_version, p.request_fingerprint, p.state, p.mode, p.authored_text, p.skill_invocations_json, p.attachments_json, p.origin_json, p.runtime_provider, p.runtime_model, p.runtime_reasoning_effort, p.runtime_speed, p.runtime_acp_options_json, p.turn_id, p.event_id, p.result_json, p.indeterminate_reason, p.created_at, p.dispatch_committed_at, p.completed_at, p.updated_at, p.mentions_json, p.human_ingress, p.app_ingress, p.browser_annotations_json, p.origin_sender_key FROM session_prompt_admissions p WHERE p.id IN (
+ SELECT admission_id FROM case_attempts WHERE case_id = ? AND kind = 'prompted'
+)
+`
+
+func (q *Queries) ListCaseLiveAdmissions(ctx context.Context, caseID string) ([]SessionPromptAdmission, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseLiveAdmissions, caseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionPromptAdmission{}
+	for rows.Next() {
+		var i SessionPromptAdmission
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.SessionID,
+			&i.MessageID,
+			&i.IdempotencyKey,
+			&i.Operation,
+			&i.FingerprintVersion,
+			&i.RequestFingerprint,
+			&i.State,
+			&i.Mode,
+			&i.AuthoredText,
+			&i.SkillInvocationsJson,
+			&i.AttachmentsJson,
+			&i.OriginJson,
+			&i.RuntimeProvider,
+			&i.RuntimeModel,
+			&i.RuntimeReasoningEffort,
+			&i.RuntimeSpeed,
+			&i.RuntimeAcpOptionsJson,
+			&i.TurnID,
+			&i.EventID,
+			&i.ResultJson,
+			&i.IndeterminateReason,
+			&i.CreatedAt,
+			&i.DispatchCommittedAt,
+			&i.CompletedAt,
+			&i.UpdatedAt,
+			&i.MentionsJson,
+			&i.HumanIngress,
+			&i.AppIngress,
+			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCaseLiveOpenTurns = `-- name: ListCaseLiveOpenTurns :many
+SELECT s.id AS session_id, CAST(COALESCE((
+ SELECT CASE WHEN t.ended_at = ''
+ AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
+ THEN t.turn_id ELSE '' END
+ FROM case_attempt_turns t WHERE t.session_id = s.id ORDER BY t.started_at DESC, t.turn_id DESC, t.attempt_id LIMIT 1
+), '') AS TEXT) AS turn_id
+FROM sessions s
+WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?) AND s.state = 'active'
+`
+
+type ListCaseLiveOpenTurnsRow struct {
+	SessionID string `json:"session_id"`
+	TurnID    string `json:"turn_id"`
+}
+
+func (q *Queries) ListCaseLiveOpenTurns(ctx context.Context, caseID string) ([]ListCaseLiveOpenTurnsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseLiveOpenTurns, caseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCaseLiveOpenTurnsRow{}
+	for rows.Next() {
+		var i ListCaseLiveOpenTurnsRow
+		if err := rows.Scan(&i.SessionID, &i.TurnID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCaseLiveQueue = `-- name: ListCaseLiveQueue :many
-SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json, q.origin_sender_key FROM session_input_queue q WHERE EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = ?1 AND (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id))
+SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json, q.origin_sender_key FROM session_input_queue q WHERE q.rowid IN (
+ SELECT q1.rowid FROM case_attempts a JOIN session_input_queue q1 ON q1.id = a.admission_id
+ WHERE a.case_id = ?1
+ UNION
+ SELECT q2.rowid FROM case_attempts a JOIN session_input_queue q2 ON q2.prompt_admission_id = a.admission_id
+ WHERE a.case_id = ?1
+) ORDER BY q.rowid
 `
 
 func (q *Queries) ListCaseLiveQueue(ctx context.Context, caseID string) ([]SessionInputQueue, error) {
@@ -1491,6 +1599,141 @@ func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]S
 	return items, nil
 }
 
+const listCaseMessageSenders = `-- name: ListCaseMessageSenders :many
+SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.blocker_revision, s.blocker_ack_revision, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.pending_credential_count, s.started_by_kind, s.started_by_computer_id, s.started_by_name, s.started_by_session_id, s.started_by_workspace_id, s.started_by_profile_id, s.started_by_title, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.annotation_outcome, s.annotation_left, s.stop_actor, s.stop_seq FROM sessions s WHERE s.id IN (
+ SELECT caller_session_id FROM case_attempts WHERE case_id = ? AND kind = 'prompted'
+)
+`
+
+func (q *Queries) ListCaseMessageSenders(ctx context.Context, caseID string) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseMessageSenders, caseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProfileID,
+			&i.Name,
+			&i.AgentName,
+			&i.Provider,
+			&i.Model,
+			&i.ReasoningEffort,
+			&i.Speed,
+			&i.AcpOptionsJson,
+			&i.SpeedResolutionJson,
+			&i.RuntimeStatus,
+			&i.RuntimeTransition,
+			&i.RuntimeFailure,
+			&i.RuntimeGeneration,
+			&i.RuntimeRecoveryJson,
+			&i.SelectedProvider,
+			&i.SelectedModel,
+			&i.SelectedReasoningEffort,
+			&i.SelectedSpeed,
+			&i.SelectedAcpOptionsJson,
+			&i.RuntimeSelectionRevision,
+			&i.WorkspaceID,
+			&i.Scope,
+			&i.WorktreeID,
+			&i.SessionType,
+			&i.State,
+			&i.ArchivedAt,
+			&i.AcpSessionID,
+			&i.StopReason,
+			&i.StopEscalated,
+			&i.StopVerificationFailed,
+			&i.StopDetail,
+			&i.SubprocessPid,
+			&i.SubprocessStartedAt,
+			&i.LastUpdateAt,
+			&i.StallState,
+			&i.StallReason,
+			&i.ActivityJson,
+			&i.AttachedTo,
+			&i.AttachExpiresAt,
+			&i.TranscriptEpoch,
+			&i.PendingPermissionCount,
+			&i.PendingClarifyCount,
+			&i.BlockerRevision,
+			&i.BlockerAckRevision,
+			&i.AttentionRevision,
+			&i.LastSettledRevision,
+			&i.LastSeenRevision,
+			&i.LastSeenAt,
+			&i.AttentionChangedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FailureKind,
+			&i.FailureSummary,
+			&i.CrashBundlePath,
+			&i.ParentSessionID,
+			&i.RootSessionID,
+			&i.SpawnDepth,
+			&i.SpawnRole,
+			&i.TtlExpiresAt,
+			&i.AutoStopOnParent,
+			&i.NotifyCreator,
+			&i.SpawnBudgetJson,
+			&i.PermissionPolicyJson,
+			&i.SoulSnapshotID,
+			&i.SoulDigest,
+			&i.ParentSoulDigest,
+			&i.InputGeneration,
+			&i.CreationDigest,
+			&i.PolicySpecDigest,
+			&i.CreationProfileRef,
+			&i.LineageKind,
+			&i.OriginMessageID,
+			&i.OriginAgentName,
+			&i.EffectiveWorkspaceAccess,
+			&i.Branch,
+			&i.EndedEarlyTurnID,
+			&i.ParkedAt,
+			&i.ParkReason,
+			&i.ParkUntil,
+			&i.LaterReturnedAt,
+			&i.InstanceID,
+			&i.InitiatorKind,
+			&i.InitiatorID,
+			&i.FailureSeenAt,
+			&i.PinnedAt,
+			&i.PinPosition,
+			&i.PendingCredentialCount,
+			&i.StartedByKind,
+			&i.StartedByComputerID,
+			&i.StartedByName,
+			&i.StartedBySessionID,
+			&i.StartedByWorkspaceID,
+			&i.StartedByProfileID,
+			&i.StartedByTitle,
+			&i.AnnotationNamespace,
+			&i.AnnotationKey,
+			&i.AnnotationKind,
+			&i.AnnotationName,
+			&i.AnnotationFold,
+			&i.AnnotationIntent,
+			&i.AnnotationOutcome,
+			&i.AnnotationLeft,
+			&i.StopActor,
+			&i.StopSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCaseMissingFacts = `-- name: ListCaseMissingFacts :many
 SELECT f.id, f.case_id, f.attempt_id, f.signal_id, f.kind, f.at, f.stated_by, f.outcome_kind, f.label, f.url, f.strength, f.note, f.author_session_id, f.request_key, f.detail FROM case_facts f WHERE f.kind = 'write_missing'
 AND (?1 = ''
@@ -1768,6 +2011,53 @@ func (q *Queries) ListCaseSourceCases(ctx context.Context, arg ListCaseSourceCas
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCaseTurnReceipts = `-- name: ListCaseTurnReceipts :many
+WITH attempt_turns AS (
+ SELECT a.session_id, t.turn_id FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id
+ WHERE a.case_id = ?1
+ UNION
+ SELECT a.session_id, p.turn_id FROM case_attempts a JOIN session_prompt_admissions p ON p.id = a.admission_id
+ WHERE a.case_id = ?1 AND a.kind = 'prompted'
+ UNION
+ SELECT a.session_id, q.turn_id FROM case_attempts a JOIN session_input_queue q ON q.id = a.admission_id
+ WHERE a.case_id = ?1
+ UNION
+ SELECT a.session_id, q.turn_id FROM case_attempts a JOIN session_input_queue q ON q.prompt_admission_id = a.admission_id
+ WHERE a.case_id = ?1
+)
+SELECT r.session_id, r.turn_id, r.created_at FROM attempt_turns t
+JOIN token_usage_receipts r ON r.session_id = t.session_id AND r.turn_id = t.turn_id
+`
+
+type ListCaseTurnReceiptsRow struct {
+	SessionID string `json:"session_id"`
+	TurnID    string `json:"turn_id"`
+	CreatedAt string `json:"created_at"`
+}
+
+func (q *Queries) ListCaseTurnReceipts(ctx context.Context, caseID string) ([]ListCaseTurnReceiptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseTurnReceipts, caseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCaseTurnReceiptsRow{}
+	for rows.Next() {
+		var i ListCaseTurnReceiptsRow
+		if err := rows.Scan(&i.SessionID, &i.TurnID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
