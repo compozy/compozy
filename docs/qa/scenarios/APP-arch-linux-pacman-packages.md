@@ -43,4 +43,7 @@ Walk:
    `sudo pacman -R compozy`.
 
 Desktop app updates: the desktop package behaves like the `.deb` package. The Linux update feed lists
-only the AppImage, so a pacman-installed app updates by installing the new `.pacman` file.
+only the AppImage, so an in-app update of a pacman-installed app fails, as it does for the `.deb`
+app today. The app updates by installing the new `.pacman` file. In step 3, also run
+`namcap CompozyOS-<version>-linux-x64.pacman` and `ldd /opt/CompozyOS/compozyos | grep "not found"`
+on a minimal system to confirm the package declares every shared library Electron loads.

@@ -71,6 +71,9 @@ pacman:
     - at-spi2-core
     - util-linux-libs
     - libsecret
+    # Debian installs these through other packages; a minimal Arch system does not.
+    - alsa-lib
+    - mesa
 win:
   icon: build/icon.png
   executableName: CompozyOS

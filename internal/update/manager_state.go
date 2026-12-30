@@ -232,7 +232,8 @@ func (m *Manager) updateRecommendation(install installInfo, release *Release) st
 	case string(InstallMethodRPM):
 		return "Upgrade the installed RPM package through your system package tooling."
 	case string(InstallMethodPacman):
-		// pacman has no CompozyOS repository, so a declared install also uses the release files.
+		// pacman has no CompozyOS repository. A declared install may not own the running binary,
+		// so it links the release page instead of one package file.
 		return linuxPackageRecommendation(installMethod, m.runtimeArch, nil, releaseURL)
 	case string(InstallMethodScoop):
 		return "Use `scoop update compozy`."
