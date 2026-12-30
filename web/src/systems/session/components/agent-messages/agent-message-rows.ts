@@ -26,6 +26,7 @@ export type AgentMessageDrawerRow =
       key: string;
       item: AgentMessageItem;
       continues: boolean;
+      endsSection: boolean;
       quote: AgentMessageQuoteSpec | null;
     };
 
@@ -99,7 +100,9 @@ export function buildAgentMessageDrawerRows(
     }
 
     let previous: AgentMessageItem | null = null;
-    for (const item of section.items) {
+    const lastIndex = section.items.length - 1;
+    for (let itemIndex = 0; itemIndex < section.items.length; itemIndex += 1) {
+      const item = section.items[itemIndex]!;
       const recordedQuestion = loadedQuestionOf(index, item);
       const questionQuote: AgentMessageQuoteSpec | null =
         recordedQuestion !== null && recordedQuestion.key !== previous?.key
@@ -122,7 +125,14 @@ export function buildAgentMessageDrawerRows(
         }
       }
 
-      rows.push({ kind: "item", key: item.key, item, continues, quote });
+      rows.push({
+        kind: "item",
+        key: item.key,
+        item,
+        continues,
+        endsSection: itemIndex === lastIndex,
+        quote,
+      });
       previous = item;
     }
   }

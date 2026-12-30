@@ -2,6 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
+import type { CSSProperties } from "react";
 
 import { Avatar, AvatarFallback, KindIcon, cn } from "@compozy/ui";
 
@@ -54,7 +55,9 @@ const EMPTY_PEER: AgentMessagePeer = {
 const INLINE_PARTY_CLASS =
   "inline-flex min-w-0 max-w-full flex-[0_2_auto] items-baseline [&_[data-slot=session-message-party]]:inline-flex [&_[data-slot=session-message-party]]:min-w-0 [&_[data-slot=session-message-party]]:max-w-full [&_[data-slot=session-message-party]]:flex-1 [&_[data-slot=session-message-party]]:items-baseline [&_[data-slot=session-message-party]]:gap-1 [&_[data-slot=session-message-party]>span:first-child]:hidden [&_[data-testid=session-message-party-link]]:shrink";
 
-const WRITER_PARTY_CLASS = `${INLINE_PARTY_CLASS} [&_[data-testid=session-message-party-link]]:text-current [&_[data-slot=session-message-party]>span[title]]:text-current`;
+const READER_PARTY_CLASS = `${INLINE_PARTY_CLASS} [&_[data-testid=session-message-party-link]]:text-fg-2 [&_[data-testid=session-message-party-link]:hover]:text-fg [&_[data-slot=session-message-party]>span[title]]:text-fg-2`;
+
+const WRITER_PARTY_CLASS = `${INLINE_PARTY_CLASS} [&_[data-testid=session-message-party-link]]:[color:var(--writer-ink)] [&_[data-testid=session-message-party-link]:hover]:[color:var(--writer-ink)] [&_[data-testid=session-message-party-link]:hover]:underline [&_[data-slot=session-message-party]>span[title]]:[color:var(--writer-ink)]`;
 
 export interface AgentMessageSelfInfo {
   identity: AgentIdentity;
@@ -70,6 +73,8 @@ export interface AgentMessageBubbleProps {
   quotePreview: string;
   /** Continuation of the previous bubble in the same section within 4 minutes. */
   continues: boolean;
+  /** Last bubble of its section: carries `pb-5` matching the section's `pt-5` start and ring clearance. */
+  endsSection?: boolean;
   /** Active ring target (face click, quote press, find jump, "See the talk"). */
   rung: boolean;
   /** Temporarily lifts the body clamp so an active Find match below 176 px stays visible. */
@@ -170,7 +175,7 @@ function AgentMessageExtraPeer({
       <span aria-hidden="true" className="-ms-1 me-1 text-subtle">
         ,
       </span>
-      <span className={INLINE_PARTY_CLASS}>
+      <span className={READER_PARTY_CLASS}>
         <SessionMessagePartyLabel verb="" party={party} onOpen={onOpen} />
       </span>
     </span>
@@ -213,11 +218,12 @@ function AgentMessageHeader({
           >
             {self.label}
           </span>
+          <span className="shrink-0 whitespace-nowrap">{verb}</span>
           {primaryPeer ? (
-            <SessionMessagePartyLabel verb={verb} party={primaryPeer.party} onOpen={onOpen} />
-          ) : (
-            <span className="shrink-0 whitespace-nowrap">{verb}</span>
-          )}
+            <span className={READER_PARTY_CLASS}>
+              <SessionMessagePartyLabel verb="" party={primaryPeer.party} onOpen={onOpen} />
+            </span>
+          ) : null}
           {extraPeers.map(peer => (
             <AgentMessageExtraPeer key={peerKey(peer)} peer={peer} onOpen={onOpen} />
           ))}
@@ -225,12 +231,15 @@ function AgentMessageHeader({
       ) : (
         <>
           {primaryPeer ? (
-            <span style={{ color: primaryPeer.writerInk }} className={WRITER_PARTY_CLASS}>
+            <span
+              style={{ "--writer-ink": primaryPeer.writerInk } as CSSProperties}
+              className={WRITER_PARTY_CLASS}
+            >
               <SessionMessagePartyLabel verb="" party={primaryPeer.party} onOpen={onOpen} />
             </span>
           ) : null}
           <span className="shrink-0 whitespace-nowrap">{verb}</span>
-          <span className="min-w-0 shrink truncate font-medium text-fg-strong" dir="auto">
+          <span className="min-w-0 shrink truncate font-medium text-fg-2" dir="auto">
             {self.label}
           </span>
         </>
@@ -385,6 +394,7 @@ export function AgentMessageBubble({
   quote,
   quotePreview,
   continues,
+  endsSection = false,
   rung,
   revealForFind = false,
   onTarget,
@@ -406,11 +416,13 @@ export function AgentMessageBubble({
       data-item-key={item.key}
       data-message-id={item.key}
       data-direction={item.direction}
+      data-ends-section={endsSection ? "true" : undefined}
       data-ring={rung ? "true" : undefined}
       className={cn(
         "flex gap-2.5 px-5",
         outgoing && "flex-row-reverse",
-        continues ? "pt-1" : "pt-5"
+        continues ? "pt-1" : "pt-5",
+        endsSection && "pb-5"
       )}
     >
       <div className="w-7 shrink-0 pt-0.5">

@@ -37,19 +37,6 @@ export interface HiddenAgentMessageTarget {
   anchorMessageId: string | null;
 }
 
-function sameNeedles(
-  left: readonly string[] | undefined,
-  right: readonly string[] | undefined
-): boolean {
-  const a = left ?? [];
-  const b = right ?? [];
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
 /** Clears Find search highlights from the open messages drawer without moving or closing it. */
 export function clearDrawerFindNeedles(drawerStore: SessionWindowDrawerStore | null): void {
   if (!drawerStore) return;
@@ -67,9 +54,7 @@ export function syncDrawerFindNeedles(
   if (!drawerStore) return;
   const target = drawerStore.getSnapshot().context.messages.target;
   if (!target || target.itemKey !== itemKey) return;
-  const nextNeedles = needles.length > 0 ? needles : null;
-  if (sameNeedles(target.needles, nextNeedles ?? undefined)) return;
-  drawerStore.trigger.messagesHighlighted({ needles: nextNeedles });
+  drawerStore.trigger.messagesHighlighted({ needles });
 }
 
 function markedItemTarget(

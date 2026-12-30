@@ -196,7 +196,7 @@ export function agentMessageIndex(
     const text = row?.text ?? (rowId !== null ? (facts.textByRowId.get(rowId) ?? "") : "");
     const timestampMs =
       row?.timestampMs ??
-      (rowId !== null ? (facts.textTimestampByRowId.get(rowId) ?? null) : null) ??
+      (rowId !== null ? facts.textTimestampByRowId.get(rowId) : undefined) ??
       facts.timestampMs;
     return { text, timestampMs };
   };
