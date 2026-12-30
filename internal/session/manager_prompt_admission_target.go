@@ -203,8 +203,7 @@ func (m *Manager) instanceQueueReceipt(
 		}
 		meta = &current
 	}
-	if (State(meta.State) != StateStopped && State(meta.State) != StateStopping) ||
-		sessionMetaStopReason(meta) == store.StopShutdown {
+	if State(meta.State) != StateStopped && State(meta.State) != StateStopping {
 		return result, nil
 	}
 	// A nested instance main also has a parent, but owns its own restart policy.
@@ -213,6 +212,9 @@ func (m *Manager) instanceQueueReceipt(
 		if err != nil || direct != "" {
 			return result, err
 		}
+	}
+	if sessionMetaStopReason(meta) == store.StopShutdown && !m.childShutdownRequiresOperator(ctx, meta) {
+		return result, nil
 	}
 	if result.Replayed && m.inputQueueStore != nil {
 		// A receipt can outlive its queue entry. Only pending messages need operator action.

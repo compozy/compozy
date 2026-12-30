@@ -1167,6 +1167,12 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.reason == store.StopShutdown {
+				rows, err := h.manager.Events(ctx, child.ID, store.EventQuery{Type: restartSkippedEvent})
+				if err != nil || len(rows) != 0 {
+					t.Fatalf("temporary hold recorded a refusal = %+v, %v", rows, err)
+				}
+			}
 			if tc.exhausted {
 				current, err := db.Instances().Get(ctx, instanceID)
 				if err != nil || current.PauseReason != "daily_budget" {

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -113,6 +114,40 @@ func (m *Manager) appendRestartEvent(
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
 	}
 	return nil
+}
+
+func (m *Manager) recordRestartRefusal(
+	ctx context.Context, meta *store.SessionMeta, boundary *store.SessionRestartCheckpoint, reason string,
+) error {
+	var checkpoint store.SessionRestartCheckpoint
+	if boundary != nil {
+		checkpoint = *boundary
+	}
+	if checkpoint.TurnID == "" {
+		turnID, err := m.idleRestartTurnID(ctx, meta)
+		if err != nil {
+			return err
+		}
+		checkpoint.TurnID = turnID
+	}
+	checkpoint.Reason = reason
+	return m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+		"Session remains stopped after daemon restart: "+strings.ReplaceAll(reason, "_", " ")+".")
+}
+
+// A session stopped before its first prompt has no turn. Use the same key on each reconciliation.
+func (m *Manager) idleRestartTurnID(ctx context.Context, meta *store.SessionMeta) (string, error) {
+	stops, err := m.Events(ctx, meta.ID, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
+	if err != nil {
+		return "", err
+	}
+	if len(stops) > 0 {
+		if stops[0].TurnID != "" {
+			return stops[0].TurnID, nil
+		}
+		return "turn-" + stops[0].ID, nil
+	}
+	return "turn-" + restartEventID(meta.ID, meta.UpdatedAt.UTC().Format(time.RFC3339Nano)), nil
 }
 
 func decodeRestartCheckpoint(event store.SessionEvent) (store.SessionRestartCheckpoint, error) {

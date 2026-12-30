@@ -117,7 +117,7 @@ func sessionStopLines(record *SessionStatusRecord) []keyValue {
 	failure := sessionStatusFailure(record)
 	var lines []keyValue
 	for _, line := range []keyValue{
-		{Label: "Stop Reason", Value: humanLabel(string(record.StopReason))},
+		{Label: sessionStopReason, Value: humanLabel(string(record.StopReason))},
 		{Label: "Stop Detail", Value: record.StopDetail},
 		{Label: "Failure Kind", Value: humanLabel(string(failure.Kind))},
 		{Label: "Failure Summary", Value: failure.Summary},

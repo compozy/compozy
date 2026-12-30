@@ -87,7 +87,7 @@ func renderSessionHuman(info *SessionRecord, now func() time.Time) (string, erro
 		{Label: sessionBadgeValue, Value: stringOrDash(humanSessionState(string(info.Badge)))},
 		{Label: "Attached To", Value: stringOrDash(info.AttachedTo)},
 		{Label: "Attach Expires", Value: stringOrDash(humanTimePtr(info.AttachExpiresAt))},
-		{Label: "Stop Reason", Value: stringOrDash(humanLabel(string(info.StopReason)))},
+		{Label: sessionStopReason, Value: stringOrDash(humanLabel(string(info.StopReason)))},
 		{Label: "Stop Detail", Value: stringOrDash(info.StopDetail)},
 		{Label: "Failure Kind", Value: stringOrDash(humanLabel(sessionFailureKind(info)))},
 		{Label: "Failure Summary", Value: stringOrDash(sessionFailureSummary(info))},

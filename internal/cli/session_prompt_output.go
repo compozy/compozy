@@ -166,7 +166,7 @@ func sessionPromptRows(result SessionPromptResultRecord) []keyValue {
 	if result.WaitingForOperator {
 		rows = append(rows,
 			keyValue{Label: "Waiting for operator", Value: humanBool(result.WaitingForOperator)},
-			keyValue{Label: "Stop Reason", Value: humanLabel(result.StopReason)},
+			keyValue{Label: sessionStopReason, Value: humanLabel(result.StopReason)},
 		)
 	}
 	if result.SteerDelivery != "" {

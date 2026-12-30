@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -41,6 +42,13 @@ func (m *Manager) ReleaseInstanceInputs(ctx context.Context, sessionID string) e
 
 // ReleaseInstanceChildInputs never uses a general prompt resume for an unattended child.
 func (m *Manager) ReleaseInstanceChildInputs(ctx context.Context, id string) error {
+	if err := m.releaseInstanceChildInputs(ctx, id); err != nil {
+		return fmt.Errorf("session: release queued child inputs for %q: %w", id, err)
+	}
+	return nil
+}
+
+func (m *Manager) releaseInstanceChildInputs(ctx context.Context, id string) error {
 	if _, live := m.Get(id); live {
 		m.startNextQueuedInputPromptWithContext(ctx, id)
 		return nil
@@ -67,12 +75,31 @@ func (m *Manager) ReleaseInstanceChildInputs(ctx context.Context, id string) err
 		return nil
 	}
 	err = m.resumeQueuedInstanceChild(ctx, &meta)
-	if _, refused := errors.AsType[*MonitorOwnerIneligibleError](err); refused ||
-		errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrRestartContinuationSkipped) ||
+	return m.childRestartResult(ctx, &meta, err)
+}
+
+func (m *Manager) childRestartResult(ctx context.Context, meta *store.SessionMeta, err error) error {
+	if err == nil {
+		return nil
+	}
+	// A refusal can also carry a failed stop or a failed history write. Preserve both causes.
+	if joined, ok := err.(interface{ Unwrap() []error }); ok && len(joined.Unwrap()) > 1 {
+		return err
+	}
+	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+		switch refusal.Reason {
+		case restartInstanceInactiveReason,
+			restartSpawnBudgetReason,
+			restartAttemptLimitReason,
+			restartParentStoppedReason:
+			return nil
+		default:
+			return m.recordRestartRefusal(ctx, meta, meta.RestartBoundary, refusal.Reason)
+		}
+	}
+	if errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrRestartContinuationSkipped) ||
 		errors.Is(err, ErrSessionInLater) || errors.Is(err, store.ErrDailyBudgetTurnBlocked) ||
 		errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
-		m.sessionLogger(nil).DebugContext(ctx, "session: child message waits for restart eligibility",
-			"session_id", id, "error", err)
 		return nil
 	}
 	return err
@@ -122,13 +149,43 @@ func (m *Manager) resumeQueuedInstanceChild(ctx context.Context, meta *store.Ses
 	if err := m.checkInstanceChildRestart(ctx, meta.ID); err != nil {
 		return err
 	}
-	if meta.RestartBoundary == nil {
+	if meta.RestartBoundary != nil {
+		return m.resumeMonitorOwnerBinding(ctx, meta.ID, *meta.RestartBoundary, resumeIdleInstanceChild)
+	}
+	if meta.AcceptedRoute == nil {
+		// Logical acceptance is available only to user sessions. Spawn always starts a provider.
 		if normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser {
 			return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 		}
 		return m.resumeUnboundInstanceAfterRestart(ctx, meta, resumeIdleInstanceChild)
 	}
-	return m.resumeMonitorOwnerBinding(ctx, meta.ID, *meta.RestartBoundary, resumeIdleInstanceChild)
+	// Spawn can bind a provider before the first prompt. Never infer a lost turn boundary from that route.
+	if err := m.requireNoPreviousPrompt(ctx, meta.ID); err != nil {
+		return err
+	}
+	turnID, err := m.idleRestartTurnID(ctx, meta)
+	if err != nil {
+		return err
+	}
+	checkpoint := restartCheckpointFromMeta(meta, turnID)
+	checkpoint.Delivery = string(PromptDeliveryNormal)
+	return m.resumeMonitorOwnerBinding(ctx, meta.ID, checkpoint, resumeIdleInstanceChild)
+}
+
+// Report known policy holds without starting a provider or consuming a restart attempt.
+func (m *Manager) childShutdownRequiresOperator(ctx context.Context, meta *store.SessionMeta) bool {
+	kind := normalizeSessionType(Type(meta.SessionType))
+	if !restartResumeOwns(kind, meta.Lineage) || restartFailureRequiresOperator(meta.Failure) {
+		return true
+	}
+	if kind == SessionTypeSpawned && (m.restartWorkerExpired(meta.Lineage) || meta.AcceptedRoute == nil) {
+		return true
+	}
+	if boundary := meta.RestartBoundary; boundary != nil && !sameRestartBinding(*boundary, meta) {
+		return true
+	}
+	config, err := m.resolveStoredSessionConfig(ctx, meta)
+	return err == nil && !config.Config.Session.Restart.AutoContinue
 }
 
 func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) error {

@@ -118,34 +118,18 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 			boundary = retry.Boundary
 		}
 	}
-	var checkpoint store.SessionRestartCheckpoint
-	if boundary != nil {
-		checkpoint = *boundary
-	}
 	err = m.reopenRestartWaitingSession(ctx, &meta, boundary)
 	if err == nil {
 		m.logger.InfoContext(ctx, "session: waiting session reopened after restart", "session_id", id)
 		return nil
 	}
-	checkpoint.Reason = "resume_failed"
+	reason := "resume_failed"
 	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
-		checkpoint.Reason = refusal.Reason
+		reason = refusal.Reason
 	} else if errors.Is(err, ErrMonitorOwnerStopped) {
-		checkpoint.Reason = "stop_not_shutdown"
+		reason = "stop_not_shutdown"
 	}
-	if checkpoint.TurnID == "" {
-		stops, readErr := m.Events(ctx, id, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
-		if readErr != nil {
-			return errors.Join(err, readErr)
-		}
-		if len(stops) > 0 {
-			checkpoint.TurnID = stops[0].TurnID
-		} else {
-			checkpoint.TurnID = "turn-" + restartEventID(id, meta.UpdatedAt.UTC().Format(time.RFC3339Nano))
-		}
-	}
-	return errors.Join(err, m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint,
-		"Session remains stopped after daemon restart: "+strings.ReplaceAll(checkpoint.Reason, "_", " ")+"."))
+	return errors.Join(err, m.recordRestartRefusal(ctx, &meta, boundary, reason))
 }
 
 // ResumeIdleSessionAfterRestart reopens a qualified settled binding for waiting work.
@@ -237,14 +221,8 @@ func (m *Manager) resumeUnboundInstanceAfterRestart(
 	if !workspace.Config.Session.Restart.AutoContinue {
 		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}
 	}
-	rows, err := m.Events(ctx, meta.ID, store.EventQuery{Types: []string{
-		acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry,
-	}, Limit: 1})
-	if err != nil {
+	if err := m.requireNoPreviousPrompt(ctx, meta.ID); err != nil {
 		return err
-	}
-	if len(rows) != 0 {
-		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
 	if _, held := m.restartInputsHeld.LoadOrStore(meta.ID, true); held {
 		return fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
@@ -259,6 +237,19 @@ func (m *Manager) resumeUnboundInstanceAfterRestart(
 		return err
 	}
 	return m.checkReopenedInstance(ctx, meta.ID, purpose)
+}
+
+func (m *Manager) requireNoPreviousPrompt(ctx context.Context, id string) error {
+	rows, err := m.Events(ctx, id, store.EventQuery{Types: []string{
+		acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry,
+	}, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if len(rows) != 0 {
+		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
+	}
+	return nil
 }
 
 func requireUnboundShutdownResume(meta *store.SessionMeta) error {
