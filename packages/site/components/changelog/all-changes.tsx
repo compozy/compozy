@@ -9,6 +9,8 @@ import { useState, type ReactNode } from "react";
 
 import { HAIRLINE } from "@/components/site/layout";
 
+const ALL_CHANGES_PANEL_ID = "all-changes-panel";
+
 export function AllChanges({
   total,
   startOpen,
@@ -22,11 +24,22 @@ export function AllChanges({
   const [open, setOpen] = useState(startOpen);
   return (
     <section id="all-changes" className={cn("mt-14 scroll-mt-6 border-t pt-10", HAIRLINE)}>
-      <Button variant="outline" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <Button
+        variant="outline"
+        aria-expanded={open}
+        aria-controls={ALL_CHANGES_PANEL_ID}
+        onClick={() => setOpen(value => !value)}
+      >
         {m.site_changelog_all({}, { locale })} {total.toLocaleString(locale)}
-        <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+        <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
       </Button>
-      {open ? <div className="mt-8 flex flex-col gap-9">{children}</div> : null}
+      <div
+        id={ALL_CHANGES_PANEL_ID}
+        hidden={!open}
+        className={cn("mt-8 flex flex-col gap-9", !open && "hidden")}
+      >
+        {children}
+      </div>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 ---
-title: "Coding Agent Task Briefs You Can Actually Review"
+title: "Coding agent task briefs built for review"
 description: "Write a coding agent task brief with concrete acceptance criteria, staged permissions, and a review record. Work through a pagination bug from prompt to proof."
 date: 2026-09-11
 updated: 2026-09-11
@@ -11,6 +11,7 @@ tags:
   - developer-workflow
 author: pedronauck
 cover: ../covers/autonomous-coding-agent-setup.webp
+coverAlt: "Dark editorial cover art for the coding agent task brief and staged permissions workflow"
 ---
 
 “Fix pagination” sounds like a small assignment. An agent can change a query, add a passing test,
@@ -135,7 +136,7 @@ requires authority that the current session does not have.
 ```
 
 This uses the configured provider. It assumes an installed daemon and an authenticated provider;
-the [installation guide](/docs/getting-started/installation) covers that setup. From the repository
+the [installation guide](/docs/getting-started/installation/) covers that setup. From the repository
 root, create a session and submit the diagnosis task:
 
 ```bash
@@ -168,7 +169,7 @@ compozy session approve sess_1234 \
 Use the IDs and offered decision from that request. The request identifies the action being
 authorized; it does not approve the eventual patch. On these ACP paths, `deny-all` rejects instead
 of asking, while `approve-all` permits eligible actions automatically. Other native-tool and
-cross-workspace decisions have their own rules in the [permission guide](/docs/sessions/permissions).
+cross-workspace decisions have their own rules in the [permission guide](/docs/sessions/permissions/).
 Choose the mode you intend for implementation instead of treating a diagnosis policy as a universal
 editing mode.
 
@@ -180,7 +181,7 @@ provider might run.
 
 A Git worktree helps separate the patch from other development. The default local execution
 environment still runs on the host. Use operating-system or container isolation if you need
-another execution boundary, and inspect the [cross-workspace policy](/docs/sessions/permissions#cross-workspace-access)
+another execution boundary, and inspect the [cross-workspace policy](/docs/sessions/permissions/#cross-workspace-access)
 before assuming a permission mode confines all work to one repository.
 
 ## Review the route that the green test missed
@@ -254,7 +255,7 @@ compozy loop approve run_1234 --gate acceptance --decision request_changes
 ```
 
 A `request_changes` decision sends the run to a revision and then to its next generation. The
-[approval gate reference](/docs/loops/running#approval-gates) lists each decision and its effect.
+[approval gate reference](/docs/loops/running/#approval-gates) lists each decision and its effect.
 Put the acceptance criteria in the prompt of the gate, so the reviewer checks the exact behavior.
 
 The practical finish line for this task is small: the filtered page-two URL works, the owning

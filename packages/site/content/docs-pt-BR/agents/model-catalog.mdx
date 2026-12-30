@@ -1,6 +1,6 @@
 ---
-title: Catálogo de modelos dos providers
-description: Conheça as fontes do catálogo do daemon, o ciclo de atualização, os endpoints HTTP/UDS, a projeção compatível com OpenAI e o contrato model.source das extensões.
+title: Catálogo de modelos dos provedores
+description: Fontes do catálogo de modelos do daemon, ciclo de atualização, endpoints HTTP/UDS, projeção compatível com OpenAI e contrato model.source.
 ---
 
 O daemon gerencia o catálogo que orienta a escolha do modelo de um provider antes de um prompt vincular a sessão ao ACP. O diálogo de criação de sessões, a CLI, HTTP, UDS, a API do host, as configurações Web e a lista compatível com OpenAI consultam os mesmos registros consolidados. Criar uma sessão não inicia o ACP. O primeiro prompt inclui uma cópia aninhada de `runtime` e negocia o provider, o modelo, o esforço de raciocínio e a velocidade escolhidos.

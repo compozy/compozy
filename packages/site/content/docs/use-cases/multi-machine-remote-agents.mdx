@@ -1,0 +1,89 @@
+---
+title: Run agents on remote computers
+description: Add a Linux server or desktop over SSH, launch remote sessions, move active work across computers, and verify route health safely.
+---
+
+This flow is for developers who run heavier builds on a Linux workstation or cloud server while
+supervising sessions from a laptop or browser. Prompts, files, and transcripts stay on the computer
+executing the agent; CompozyOS links the machines over LAN, SSH, or Compozy Pro hosted routes.
+
+## Setup
+
+Confirm your local installation is signed in with your CompozyOS account and verify SSH access to
+the target machine:
+
+```bash
+compozy status
+compozy computer add ssh devbox.internal --name devbox
+compozy computer list
+```
+
+The Free plan includes every local feature plus one remote computer over LAN or SSH. Compozy Pro
+adds unlimited remote computers, hosted routes from any network, and moving an active session
+between computers.
+
+## Flow
+
+<Workflow>
+  <WorkflowStep title="Inspect routes and TLS health">
+    Check whether the controller reaches the linked computer over direct LAN, SSH forwarding, or a
+    hosted route before launching work.
+  </WorkflowStep>
+  <WorkflowStep title="Start a session directly on the remote computer">
+    Target the linked computer with `--computer` (or Run on in the app) so the agent runs next to
+    the remote checkout and toolchains.
+  </WorkflowStep>
+  <WorkflowStep title="List and follow remote sessions from your controller">
+    Read remote session status and history through the same CLI flags and desktop views you use for
+    local projects.
+  </WorkflowStep>
+  <WorkflowStep title="Continue an active session on another computer">
+    Move a live session with its conversation, branch, and uncommitted changes to another linked
+    computer without pushing work-in-progress commits.
+  </WorkflowStep>
+</Workflow>
+
+Verify route priority and start a session on `devbox`:
+
+```bash
+compozy computer status devbox -o json
+compozy computer routes devbox
+compozy session new --computer devbox --workspace project --agent general --name remote-build -o json
+compozy session list --computer devbox -o json
+```
+
+On Compozy Pro, continue a local session on `devbox` when you want heavier compute to finish the
+branch:
+
+```bash
+compozy session move-to-computer sess_1234 --to devbox
+```
+
+The copy left on the source computer becomes an archived, read-only moved session pointing to the
+target location.
+
+## Evidence to keep
+
+| Evidence               | Command                                          | Why it matters                                                             |
+| ---------------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Linked computer health | `compozy computer status devbox -o json`         | Reports active transport (`direct`, SSH, or hosted route) and diagnostics. |
+| Learned route table    | `compozy computer routes devbox`                 | Shows every address the controller tries in priority order.                |
+| Remote session catalog | `compozy session list --computer devbox -o json` | Confirms the session is running on the intended machine and workspace.     |
+| Remote host readiness  | `compozy remote status -o json`                  | Run on the target host to confirm hosted-route and device approval status. |
+
+## Failure path
+
+| Symptom                               | First check                              | Next page                                                     |
+| ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| SSH setup fails or service stopped    | `compozy computer status devbox -o json` | [Add a Computer over SSH](/docs/computers/ssh-setup)          |
+| Controller reports `computer_offline` | `compozy computer routes devbox`         | [Use a Linked Computer](/docs/computers/controller)           |
+| Hosted route handshake fails          | `compozy remote status -o json`          | [Remote Access to This Computer](/docs/computers/remote-host) |
+
+## Next steps
+
+- Read [Remote Computers](/docs/computers) for irreversible command rules, plan limits, and phone
+  access.
+- Read [Why CompozyOS Asks You to Sign In](/docs/account/sign-in) to review what Compozy Cloud
+  stores and what stays on your computers.
+- Read [Debug a Failed Session](/docs/guides/debug-a-failed-session) if a remote session stops
+  unexpectedly.

@@ -5,7 +5,8 @@ import extensionsFeed from "../../catalog/v3/extensions.json" with { type: "json
 
 const withMDX = createMDX({ macro: { include: ["**/docs-collection.ts"] } });
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const publicPages = "docs|blog|changelog|marketplace|legal|download|pricing|abuse|llms.mdx";
+const publicPages =
+  "docs|blog|changelog|marketplace|legal|download|pricing|abuse|integrations|glossary|compare|llms.mdx";
 const catalogIcons = extensionsFeed.entries.flatMap(entry =>
   entry.icon?.startsWith("https://") ? [new URL(entry.icon)] : []
 );
@@ -94,6 +95,45 @@ const publishedMoves = [
   ["/blog/introducing-compozy-the-first-agent-network-protocol/", "/blog/"],
   ["/protocol/:path*/", networksRemoval],
   ["/runtime/api-reference/:path*/", "/docs/api/"],
+  // Direct 1-hop mappings for moved/removed legacy `/runtime/` paths (avoiding 2-hop chains via `/docs/`).
+  ["/runtime/core/memory/:path*/", memoryRemoval],
+  ["/runtime/memory/:path*/", memoryRemoval],
+  ["/runtime/cli-reference/memory/:path*/", memoryRemoval],
+  ["/runtime/core/:feature(network|bridges|sandbox)/:path*/", networksRemoval],
+  ["/runtime/:feature(network|bridges|sandbox)/:path*/", networksRemoval],
+  [
+    "/runtime/cli-reference/:command(network|bridge|ch|notifications|notification-preset)/:path*/",
+    networksRemoval,
+  ],
+  ["/runtime/cli-reference/bundle/:path*/", "/docs/cli/extension/"],
+  [
+    "/runtime/cli-reference/skill/:command(install|search|inspect|remove|update)/",
+    marketplaceRemoval,
+  ],
+  ["/runtime/cli-reference/mcp/install/", marketplaceRemoval],
+  ["/runtime/cli-reference/mcp/authorize/", "/docs/cli/mcp/"],
+  ["/runtime/cli-reference/loop/:command(kill|stop)/", "/docs/cli/loop/cancel/"],
+  ["/runtime/cli-reference/loop/node/kill/", "/docs/cli/loop/node/cancel/"],
+  ["/runtime/cli-reference/window/:command(float|group|zoom)/", "/docs/cli/window/move/"],
+  ["/runtime/cli-reference/window/resize/", "/docs/cli/layout/resize/"],
+  ["/runtime/cli-reference/layout/frame-resize/", "/docs/cli/layout/resize/"],
+  ["/runtime/cli-reference/app/update/", "/docs/cli/update/"],
+  ["/runtime/cli-reference/extension/preview/", "/docs/cli/extension/"],
+  ["/runtime/cli-reference/task/:path*/", "/docs/cli/loop/executions/"],
+  ["/runtime/cli-reference/scheduler/backlog/", "/docs/cli/loop/executions/"],
+  ["/runtime/cli-reference/:command(connect|gateway|device|pair)/:path*/", "/docs/computers/"],
+  ["/runtime/core/install/", "/docs/getting-started/installation/"],
+  ["/runtime/install/", "/docs/getting-started/installation/"],
+  ["/runtime/gateway/webhooks/", "/docs/computers/remote-host/#webhook-ingress"],
+  ["/runtime/gateway/:path*/", "/docs/computers/"],
+  ["/runtime/autonomy/safe-spawn/", "/docs/sessions/safe-spawn/"],
+  ["/runtime/autonomy/:path*/", "/docs/loops/executions/"],
+  ["/runtime/guides/coordinate-agents-over-network/", networksRemoval],
+  ["/runtime/loops/converse-and-decide/", networksRemoval],
+  ["/runtime/resources/bundles/", "/docs/extensions/"],
+  ["/runtime/skills/marketplace/", marketplaceRemoval],
+  ["/runtime/sdk/tasks/", tasksRemoval],
+  ["/runtime/sdk/gateway/", "/docs/computers/remote-host/"],
   ["/runtime/cli-reference/", "/docs/cli/"],
   ["/runtime/cli-reference/:path+/", "/docs/cli/:path+/"],
   ["/runtime/", "/docs/"],
@@ -115,6 +155,9 @@ const config = {
         source: "/(.*)",
         headers: [
           { key: "Content-Security-Policy", value: contentSecurityPolicy },
+          // Apex-safe HSTS: hosted-route subdomains manage their own TLS lifecycle.
+          { key: "Strict-Transport-Security", value: "max-age=63072000" },
+          { key: "Content-Language", value: "en" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
@@ -123,6 +166,18 @@ const config = {
             value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
           },
         ],
+      },
+      {
+        source: "/pt-BR/(.*)",
+        headers: [{ key: "Content-Language", value: "pt-BR" }],
+      },
+      {
+        source: "/api/(.*)",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/install.sh",
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
       },
     ];
   },
@@ -141,6 +196,7 @@ const config = {
         { source: "/og/:path*", destination: "/en/og/:path*" },
         { source: "/llms.txt", destination: "/en/llms.txt" },
         { source: "/llms-full.txt", destination: "/en/llms-full.txt" },
+        { source: "/pricing.md", destination: "/en/pricing.md" },
       ],
     };
   },
@@ -243,7 +299,33 @@ const config = {
         permanent: true,
       },
     ];
+    const canonicalRedirects = [
+      {
+        source: "/",
+        has: [{ type: "host", value: "www\\.compozy\\.com" }],
+        destination: "https://compozy.com/",
+        permanent: true,
+      },
+      {
+        source: "/:path+/",
+        has: [{ type: "host", value: "www\\.compozy\\.com" }],
+        destination: "https://compozy.com/:path+/",
+        permanent: true,
+      },
+      {
+        source: "/:path+",
+        has: [{ type: "host", value: "www\\.compozy\\.com" }],
+        destination: "https://compozy.com/:path+",
+        permanent: true,
+      },
+      // Redirect explicit `/en/*` requests to canonical unprefixed English URLs without looping
+      // against `beforeFiles` rewrites (Next.js runs redirects before rewrites).
+      { source: "/en/", destination: "/", permanent: true },
+      { source: "/en/:path+/", destination: "/:path+/", permanent: true },
+      { source: "/en/:path+", destination: "/:path+", permanent: true },
+    ];
     return [
+      ...canonicalRedirects,
       ...redirects,
       ...redirects.map(({ source, destination, permanent }) => ({
         source: `/pt-BR${source}`,
@@ -258,7 +340,9 @@ const config = {
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
     "/*/og/**": ["./lib/og/fonts/*"],
+    "/*/opengraph-image/**": ["./lib/og/fonts/*"],
     "/*/marketplace/bundled/*": bundledExtensionFiles,
+    "/*/marketplace/[entryId]": ["../../catalog/packages/*/extension.toml"],
     "/sitemap.xml": bundledExtensionFiles,
   },
   images: {

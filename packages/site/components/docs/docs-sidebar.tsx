@@ -30,7 +30,7 @@ interface TreeProps {
 }
 
 const ROW = cn(
-  "flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-[8px] bg-transparent px-2 py-1.5 text-left text-[14px]/[1.35] transition-colors",
+  "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-[8px] bg-transparent px-2 py-1.5 text-left text-[14px]/[1.35] transition-colors lg:min-h-8",
   FOCUS
 );
 
@@ -134,7 +134,7 @@ function FolderRow(props: {
         )}
         onClick={props.onToggle}
         className={cn(
-          "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] bg-transparent",
+          "flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-[8px] bg-transparent lg:size-8",
           FOCUS
         )}
       >

@@ -13,7 +13,7 @@
     "site_computers_computers": "Computers",
     "site_computers_run_on": "Run on",
     "site_computers_phone": "Phone access",
-    "site_computers_automatic": "No manual daemon setup",
+    "site_computers_automatic": "No manual runtime setup",
     "site_computers_checksum": "Pick any host from your SSH config. CompozyOS verifies the checksum and starts the background service for you.",
     "site_computers_choose": "Automatic route selection",
     "site_computers_lan": "Uses LAN when you are on the same network, SSH when configured, and a Pro hosted route from anywhere else.",

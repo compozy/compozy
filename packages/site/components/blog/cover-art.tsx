@@ -7,11 +7,13 @@ import type { BlogEntryCover } from "@/lib/blog-index";
 export function CoverArt({
   cover,
   sizes,
+  alt = "",
   priority = false,
   className,
 }: {
   cover: BlogEntryCover;
   sizes: string;
+  alt?: string;
   priority?: boolean;
   className?: string;
 }) {
@@ -19,10 +21,11 @@ export function CoverArt({
     <span className={cn("absolute inset-0 block overflow-hidden", className)}>
       <Image
         src={cover.src}
-        alt=""
+        alt={alt}
         fill
         sizes={sizes}
-        priority={priority}
+        preload={priority}
+        fetchPriority={priority ? "high" : undefined}
         draggable={false}
         placeholder={cover.blurDataURL ? "blur" : "empty"}
         blurDataURL={cover.blurDataURL}

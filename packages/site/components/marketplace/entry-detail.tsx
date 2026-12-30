@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_marketplace_detail";
 import type { Locale } from "@compozy/i18n";
-/** One catalog entry, from feed fields only: the public site has no daemon, so no install state. */
+/** One catalog entry, from feed and package manifest fields: the public site has no daemon, so no install state. */
 import { Pill, cn } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
 import Link from "@/components/site/site-link";
@@ -17,13 +17,16 @@ import { EntryLogo } from "@/components/marketplace/entry-card";
 import { HAIRLINE } from "@/components/site/layout";
 import { Muted } from "@/components/site/primitives";
 import {
+  extensionManifest,
   installCommand,
   marketplaceSearchCommand,
   type ExtensionEntry,
+  type ExtensionManifestMeta,
 } from "@/lib/marketplace-catalog";
 import {
   CATALOG_SOURCE,
   categoryLabel,
+  marketplaceCategoryPath,
   relatedCards,
   tierLabel,
   toCard,
@@ -41,6 +44,24 @@ const inputTypes = (locale: Locale): Record<EntryInput["type"], string> => ({
 function defaultLabel(input: EntryInput): string | null {
   if (input.default === undefined) return null;
   return typeof input.default === "boolean" ? String(input.default) : input.default;
+}
+
+function transportLabel(transport: string, locale: Locale): string {
+  if (transport === "http") return m.site_marketplace_detail_transport_http({}, { locale });
+  if (transport === "stdio") return m.site_marketplace_detail_transport_stdio({}, { locale });
+  return transport;
+}
+
+function PillList({ items }: { items: readonly string[] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map(item => (
+        <Pill key={item} size="sm" form="hollow" mono>
+          {item}
+        </Pill>
+      ))}
+    </div>
+  );
 }
 
 /** What the package asks for at install time; the aside carries the install command. */
@@ -106,12 +127,164 @@ function Inputs({ inputs, locale }: { inputs: readonly EntryInput[]; locale: Loc
   );
 }
 
+function McpServersSection({
+  mcpServers,
+  hasInputs,
+  locale,
+}: {
+  mcpServers: ExtensionManifestMeta["mcpServers"];
+  hasInputs: boolean;
+  locale: Locale;
+}) {
+  if (mcpServers.length === 0) return null;
+  return (
+    <dl className="m-0">
+      {mcpServers.map(server => (
+        <div key={server.name}>
+          <Row term={m.site_marketplace_detail_mcp_server({}, { locale })}>
+            <code className="font-mono text-[13.5px] text-fg">{server.name}</code>
+          </Row>
+          <Row term={m.site_marketplace_detail_transport({}, { locale })}>
+            {transportLabel(server.transport, locale)}
+          </Row>
+          {server.authMethod === "oauth" || hasInputs ? (
+            <Row term={m.site_marketplace_detail_auth({}, { locale })}>
+              {server.authMethod === "oauth"
+                ? m.site_marketplace_detail_auth_oauth({}, { locale })
+                : m.site_marketplace_detail_auth_inputs({}, { locale })}
+            </Row>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ExtensionKitSection({
+  agents,
+  skills,
+  locale,
+}: {
+  agents: readonly string[];
+  skills: readonly string[];
+  locale: Locale;
+}) {
+  if (agents.length === 0 && skills.length === 0) return null;
+  return (
+    <div className={cn("border-t py-4", HAIRLINE)}>
+      <p className="m-0 mb-3 text-[15px] font-medium text-fg">
+        {m.site_marketplace_detail_kit({}, { locale })}
+      </p>
+      {agents.length > 0 ? (
+        <div className="mb-3">
+          <p className="m-0 mb-2 text-[14px] text-subtle">
+            {(agents.length === 1
+              ? m.site_marketplace_detail_agent
+              : m.site_marketplace_detail_agents)(
+              { count: agents.length.toLocaleString(locale) },
+              { locale }
+            )}
+          </p>
+          <PillList items={agents} />
+        </div>
+      ) : null}
+      {skills.length > 0 ? (
+        <div>
+          <p className="m-0 mb-2 text-[14px] text-subtle">
+            {(skills.length === 1
+              ? m.site_marketplace_detail_skill
+              : m.site_marketplace_detail_skills)(
+              { count: skills.length.toLocaleString(locale) },
+              { locale }
+            )}
+          </p>
+          <PillList items={skills} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Verified manifest details from `extension.toml`: MCP transport/auth, Provides, hooks, and Extension Kit resources. */
+function IntegrationDetails({
+  manifest,
+  hasInputs,
+  locale,
+}: {
+  manifest: ExtensionManifestMeta | null;
+  hasInputs: boolean;
+  locale: Locale;
+}) {
+  const mcpServers = manifest?.mcpServers ?? [];
+  const provides = manifest?.provides ?? [];
+  const hookEvents = manifest?.hookEvents ?? [];
+  const agents = manifest?.agents ?? [];
+  const skills = manifest?.skills ?? [];
+
+  return (
+    <ContentsBlock title={m.site_marketplace_detail_integration({}, { locale })}>
+      <McpServersSection mcpServers={mcpServers} hasInputs={hasInputs} locale={locale} />
+      {provides.length > 0 ? (
+        <div className={cn("border-t py-4", HAIRLINE)}>
+          <p className="m-0 text-[15px] font-medium text-fg">
+            {m.site_marketplace_detail_provides({}, { locale })}
+          </p>
+          <Muted className="mt-1 mb-3">
+            {m.site_marketplace_detail_provides_note({}, { locale })}
+          </Muted>
+          <PillList items={provides} />
+        </div>
+      ) : null}
+      {hookEvents.length > 0 ? (
+        <div className={cn("border-t py-4", HAIRLINE)}>
+          <p className="m-0 mb-3 text-[15px] font-medium text-fg">
+            {(hookEvents.length === 1
+              ? m.site_marketplace_detail_hooks_one
+              : m.site_marketplace_detail_hooks)(
+              { count: hookEvents.length.toLocaleString(locale) },
+              { locale }
+            )}
+          </p>
+          <PillList items={hookEvents} />
+        </div>
+      ) : null}
+      <ExtensionKitSection agents={agents} skills={skills} locale={locale} />
+      <div className={cn("flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-[14px]", HAIRLINE)}>
+        <Link
+          href="/docs/extensions/install"
+          className="text-fg underline-offset-4 hover:underline"
+        >
+          {m.site_marketplace_detail_docs_install({}, { locale })}
+        </Link>
+        <Link
+          href="/docs/extensions/permissions"
+          className="text-fg underline-offset-4 hover:underline"
+        >
+          {m.site_marketplace_detail_docs_permissions({}, { locale })}
+        </Link>
+      </div>
+    </ContentsBlock>
+  );
+}
+
 export function EntryDetail({ entry, locale = "en" }: { entry: ExtensionEntry; locale?: Locale }) {
   const card = toCard(entry);
   const inputs = entry.inputs ?? [];
+  const manifest = extensionManifest(entry.entry_id);
+  const categoryName = categoryLabel(card.category, locale);
+  const categoryHref = marketplaceCategoryPath(card.category);
   return (
     <DetailFrame
-      logo={<EntryLogo entry={card} size="xl" />}
+      locale={locale}
+      breadcrumbs={[
+        {
+          label: m.site_marketplace_detail_marketplace_label({}, { locale }),
+          href: "/marketplace",
+        },
+        { label: categoryName, href: categoryHref },
+        { label: entry.name },
+      ]}
+      logo={<EntryLogo entry={card} size="xl" priority />}
       name={entry.name}
       byline={
         <>
@@ -120,9 +293,9 @@ export function EntryDetail({ entry, locale = "en" }: { entry: ExtensionEntry; l
               {m.site_marketplace_detail_by({}, { locale })} {card.author}
             </span>
           ) : null}
-          <Link href={`/marketplace?category=${card.category}#catalog`}>
+          <Link href={categoryHref}>
             <Pill size="sm" form="hollow">
-              {categoryLabel(card.category, locale)}
+              {categoryName}
             </Pill>
           </Link>
         </>
@@ -155,6 +328,13 @@ export function EntryDetail({ entry, locale = "en" }: { entry: ExtensionEntry; l
               </Row>
               <Row term={m.site_marketplace_detail_from({}, { locale })}>{CATALOG_SOURCE}</Row>
               <Row term={m.site_marketplace_detail_version({}, { locale })}>{entry.version}</Row>
+              {manifest?.minCompozyVersion ? (
+                <Row term={m.site_marketplace_detail_requires({}, { locale })}>
+                  <span>CompozyOS</span>
+                  {" ≥ "}
+                  {manifest.minCompozyVersion}
+                </Row>
+              ) : null}
               {entry.repository ? (
                 <Row term={m.site_marketplace_detail_homepage({}, { locale })}>
                   <HomepageLink href={entry.repository} />
@@ -165,12 +345,10 @@ export function EntryDetail({ entry, locale = "en" }: { entry: ExtensionEntry; l
           note={m.site_marketplace_detail_confirm({}, { locale })}
         />
       }
-      relatedTitle={m.site_marketplace_detail_related(
-        { category: categoryLabel(card.category, locale) },
-        { locale }
-      )}
+      relatedTitle={m.site_marketplace_detail_related({ category: categoryName }, { locale })}
       related={relatedCards(card, 6, locale)}
     >
+      <IntegrationDetails manifest={manifest} hasInputs={inputs.length > 0} locale={locale} />
       {inputs.length > 0 ? <Inputs locale={locale} inputs={inputs} /> : null}
     </DetailFrame>
   );

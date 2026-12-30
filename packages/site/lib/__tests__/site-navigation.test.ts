@@ -1,8 +1,15 @@
+import { isExternalHref } from "@/components/site/links";
 import { sitePath } from "../site-locale";
 import { readdirSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { legalNav, marketingNav, isCurrentSection } from "../site-nav";
+import {
+  footerSections,
+  isCurrentSection,
+  legalNav,
+  localizedRouteHref,
+  marketingNav,
+} from "../site-nav";
 import { contentRoot } from "../content-test-utils";
 
 type InternalLink = {
@@ -13,15 +20,21 @@ type InternalLink = {
 
 const appRoutes = new Set([
   "/",
+  "/abuse",
   "/blog",
-  "/changelog",
   "/blog/feed.xml",
-  "/marketplace",
+  "/changelog",
+  "/changelog/feed.xml",
+  "/compare",
   "/download",
-  "/pricing",
-  "/legal/terms",
+  "/glossary",
+  "/integrations",
   "/legal/privacy",
   "/legal/refunds",
+  "/legal/terms",
+  "/llms.txt",
+  "/marketplace",
+  "/pricing",
 ]);
 
 function normalizeRoute(route: string): string {
@@ -62,6 +75,11 @@ function marketingLinks(): InternalLink[] {
   return [
     ...marketingNav("en").map(link => ({ ...link, source: "MARKETING_NAV_LINKS" })),
     ...legalNav("en").map(link => ({ ...link, source: "LEGAL_NAV_LINKS" })),
+    ...footerSections("en").flatMap(section =>
+      section.links.flatMap(link =>
+        isExternalHref(link.href) ? [] : [{ ...link, source: `FOOTER_${section.id.toUpperCase()}` }]
+      )
+    ),
   ];
 }
 
@@ -77,6 +95,18 @@ function expectRouteBackedLinks(links: InternalLink[]) {
 describe("site navigation configuration", () => {
   it("keeps configured internal navigation links backed by real routes", () => {
     expectRouteBackedLinks(marketingLinks());
+  });
+
+  it("keeps English and Portuguese footer sections structurally aligned", () => {
+    const enSections = footerSections("en");
+    const ptSections = footerSections("pt-BR");
+
+    expect(ptSections.map(section => section.id)).toEqual(enSections.map(section => section.id));
+    for (const [index, section] of enSections.entries()) {
+      expect(ptSections[index]?.links.map(link => link.href)).toEqual(
+        section.links.map(link => link.href)
+      );
+    }
   });
 
   it("marks a marketing section current on its route and every route nested under it", () => {
@@ -110,5 +140,38 @@ describe("language links", () => {
     "/images/icon.png",
   ])("leaves %s unchanged", href => {
     expect(sitePath(href, "pt-BR")).toBe(href);
+  });
+
+  it.each([
+    ["/", "en", "/"],
+    ["/", "pt-BR", "/pt-BR/"],
+    ["/pricing", "en", "/pricing/"],
+    ["/pricing", "pt-BR", "/pt-BR/pricing/"],
+    ["/pt-BR/pricing/", "en", "/pricing/"],
+    ["/pt-BR/pricing/", "pt-BR", "/pt-BR/pricing/"],
+    ["/en/docs/cli/", "en", "/docs/cli/"],
+    ["/en/docs/cli/", "pt-BR", "/pt-BR/docs/cli/"],
+    ["/changelog/v0.9.0", "en", "/changelog/v0.9.0"],
+    ["/changelog/v0.9.0", "pt-BR", "/pt-BR/changelog/v0.9.0"],
+    ["/missing", "en", "/"],
+    ["/missing", "pt-BR", "/pt-BR/"],
+    [null, "en", "/"],
+    [null, "pt-BR", "/pt-BR/"],
+  ] as const)(
+    "resolves canonical locale-switcher href for %s -> %s",
+    (pathname, target, expected) => {
+      expect(localizedRouteHref(pathname, target)).toBe(expected);
+    }
+  );
+
+  it("appends query and fragment suffixes only to public routes after canonicalization", () => {
+    expect(localizedRouteHref("/docs/cli/agent", "pt-BR", "?view=all#flags")).toBe(
+      "/pt-BR/docs/cli/agent/?view=all#flags"
+    );
+    expect(localizedRouteHref("/pt-BR/blog/", "en", "?topic=automation")).toBe(
+      "/blog/?topic=automation"
+    );
+    expect(localizedRouteHref("/missing", "pt-BR", "?view=all#flags")).toBe("/pt-BR/");
+    expect(localizedRouteHref(null, "en", "#top")).toBe("/");
   });
 });

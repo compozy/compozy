@@ -886,7 +886,7 @@ exit 23
       expect(readSiteFile(guidePath)).not.toContain("go install github.com/compozy/compozy@");
     }
     expect(launchPost).toContain(`records ${historicalLaunchBeta}`);
-    expect(launchPost).toContain("[installation guide](/docs/getting-started/installation)");
+    expect(launchPost).toContain("[installation guide](/docs/getting-started/installation/)");
   });
 
   it("keeps release collateral on the stable CompozyOS identity", () => {

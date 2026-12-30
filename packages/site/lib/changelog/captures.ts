@@ -9,28 +9,40 @@ import type { Locale } from "@compozy/i18n";
 export interface ReleaseCapture {
   src: string;
   alt: string;
+  width: number;
+  height: number;
 }
 
 const captures = (locale: Locale): Record<string, ReleaseCapture> => ({
   "v0.5.5": {
     src: "/images/changelog/app-marketplace.jpg",
     alt: m.site_changelog_capture_market({}, { locale }),
+    width: 3200,
+    height: 2000,
   },
   "v0.5.1": {
     src: "/images/changelog/s-heartbeat.jpg",
     alt: m.site_changelog_capture_schedule({}, { locale }),
+    width: 3200,
+    height: 2000,
   },
   "v0.5.0": {
     src: "/images/changelog/s-agents.jpg",
     alt: m.site_changelog_capture_grid({}, { locale }),
+    width: 2400,
+    height: 1500,
   },
   "v0.4.0": {
     src: "/images/changelog/board.jpg",
     alt: m.site_changelog_capture_board({}, { locale }),
+    width: 2400,
+    height: 1500,
   },
   "v0.3.0-beta.38": {
     src: "/images/changelog/s-workspaces.jpg",
     alt: m.site_changelog_capture_projects({}, { locale }),
+    width: 2400,
+    height: 1500,
   },
 });
 

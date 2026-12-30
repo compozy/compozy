@@ -4,6 +4,7 @@ import { vi } from "vitest";
 type MockImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & {
   src: string | { src: string };
   priority?: boolean;
+  preload?: boolean;
   quality?: number;
   fill?: boolean;
   placeholder?: string;
@@ -16,6 +17,7 @@ vi.mock("next/image", () => ({
     src,
     alt,
     priority: _priority,
+    preload: _preload,
     quality: _quality,
     fill: _fill,
     placeholder: _placeholder,

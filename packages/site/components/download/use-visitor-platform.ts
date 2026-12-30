@@ -26,12 +26,12 @@ function gpuRenderer(): string | undefined {
   }
 }
 
-function signals(architecture?: string) {
+function signals(architecture?: string, renderer?: string) {
   return {
     userAgent: navigator.userAgent,
     maxTouchPoints: navigator.maxTouchPoints,
     architecture,
-    gpuRenderer: gpuRenderer(),
+    gpuRenderer: renderer,
   };
 }
 
@@ -41,15 +41,24 @@ function publish(next: VisitorPlatform) {
   for (const listener of listeners) listener();
 }
 
-/** Chromium hides the CPU in its user agent; its client hints still report it. */
+/** Chromium hides the CPU in its user agent; refine Mac architecture asynchronously off initial paint. */
 function refineMacArchitecture() {
   if (refining || getSnapshot() !== "mac") return;
   refining = true;
   const uaData = (navigator as Navigator & { userAgentData?: UserAgentDataLike }).userAgentData;
-  uaData
-    ?.getHighEntropyValues?.(["architecture"])
-    .then(({ architecture }) => publish(detectVisitorPlatform(signals(architecture))))
-    .catch(() => undefined);
+  const hint = uaData?.getHighEntropyValues
+    ? uaData.getHighEntropyValues(["architecture"]).then(({ architecture }) => architecture)
+    : Promise.resolve(undefined);
+  void hint
+    .catch(() => undefined)
+    .then(architecture => {
+      const fromHint = detectVisitorPlatform(signals(architecture));
+      if (fromHint !== "mac") {
+        publish(fromHint);
+        return;
+      }
+      publish(detectVisitorPlatform(signals(architecture, gpuRenderer())));
+    });
 }
 
 function subscribe(listener: () => void) {

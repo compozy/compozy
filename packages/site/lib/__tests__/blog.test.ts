@@ -7,10 +7,18 @@ import {
   allPosts,
   blogEntries,
   blogPostCover,
+  postAuthor,
   postNumber,
   readingMinutes,
 } from "../blog";
-import { filterEntries, formatPostDate, groupByMonth, monthOf, topTopics } from "../blog-index";
+import {
+  filterEntries,
+  formatPostDate,
+  groupByMonth,
+  monthOf,
+  topTopics,
+  topicLabel,
+} from "../blog-index";
 
 const PUBLIC_DIR = join(__dirname, "..", "..", "public");
 
@@ -36,13 +44,23 @@ describe("blog loader", () => {
       expect(author?.bio).not.toBe(authorByHandle(post.author)?.bio);
     }
   });
-  it("resolves a published cover for every post", () => {
-    for (const post of allPosts()) {
-      const cover = blogPostCover(post);
-      expect(cover.src, post.slug).toMatch(/^\/static\/blog\/.+\.webp$/);
-      expect(existsSync(join(PUBLIC_DIR, cover.src)), post.slug).toBe(true);
-      expect(cover.width, post.slug).toBeGreaterThan(0);
-      expect(cover.height, post.slug).toBeGreaterThan(0);
+  it("resolves a published cover with descriptive localized alt text and author bio for every post", () => {
+    for (const locale of ["en", "pt-BR"] as const) {
+      for (const post of allPosts(locale)) {
+        const cover = blogPostCover(post);
+        expect(cover.src, post.slug).toMatch(/^\/static\/blog\/.+\.webp$/);
+        expect(existsSync(join(PUBLIC_DIR, cover.src)), post.slug).toBe(true);
+        expect(cover.width, post.slug).toBeGreaterThan(0);
+        expect(cover.height, post.slug).toBeGreaterThan(0);
+        expect(cover.alt.length, `${locale}:${post.slug}`).toBeGreaterThan(20);
+        expect(cover.alt.length, `${locale}:${post.slug}`).toBeLessThanOrEqual(160);
+        const author = postAuthor(post);
+        expect(author.bio?.length ?? 0, `${locale}:${post.slug}`).toBeGreaterThan(40);
+        expect(author.sameAs, `${locale}:${post.slug}`).toContain("https://github.com/pedronauck");
+        for (const tag of post.tags) {
+          expect(topicLabel(tag, locale).length, `${locale}:${tag}`).toBeGreaterThan(0);
+        }
+      }
     }
   });
 

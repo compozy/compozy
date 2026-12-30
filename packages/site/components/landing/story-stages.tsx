@@ -1,4 +1,5 @@
 "use client";
+import * as landing from "@compozy/i18n/messages/site_landing";
 import * as m from "@compozy/i18n/messages/site_landing_examples";
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
@@ -102,7 +103,7 @@ export function ProblemStage() {
           <ProductWindow>
             <Image
               src={ASSET.board}
-              alt={m.site_landing_examples_board_alt({}, { locale })}
+              alt={landing.site_landing_hero_board({}, { locale })}
               fill
               sizes="(min-width: 1024px) 84vw, 100vw"
               draggable={false}
@@ -175,9 +176,9 @@ export function AlwaysOnStage() {
                       : "border-transparent"
                   )}
                 >
-                  <p
+                  <h3
                     className={cn(
-                      "m-0 flex items-center gap-2.5 text-[18px] transition-colors",
+                      "m-0 flex items-center gap-2.5 text-[18px] font-normal transition-colors",
                       on ? "text-fg" : "text-fg/40"
                     )}
                   >
@@ -186,7 +187,7 @@ export function AlwaysOnStage() {
                       aria-hidden
                     />
                     {beat.label}
-                  </p>
+                  </h3>
                   <div
                     className={cn(
                       "grid transition-[grid-template-rows,opacity] duration-500",

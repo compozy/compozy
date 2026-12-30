@@ -41,6 +41,16 @@ const categoryLabels = (locale: Locale): Record<MarketplaceCategoryId, string> =
 });
 const labels = { en: categoryLabels("en"), "pt-BR": categoryLabels("pt-BR") };
 
+/** One step in a Marketplace breadcrumb trail; omit `href` on the current page. */
+export interface MarketplaceBreadcrumbItem {
+  label: string;
+  href?: string;
+}
+
+export function marketplaceCategoryPath(id: MarketplaceCategoryId): string {
+  return `/marketplace/categories/${id}`;
+}
+
 /** Plain data, safe to pass from the server pages into the client browser. */
 export interface MarketplaceCard {
   id: string;

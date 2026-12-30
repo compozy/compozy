@@ -3,6 +3,7 @@ import type { Locale } from "@compozy/i18n";
 /** One release in full: what people need to know first, every merged change last. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight, ChevronDown } from "@compozy/ui/icons";
+import Image from "next/image";
 import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
@@ -52,7 +53,9 @@ function ReleaseMeta({ release, locale }: { release: ReleaseView; locale: Locale
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:flex-col lg:items-start">
       <span className="font-mono text-[14px] text-fg">{release.version}</span>
-      <span className="text-[14px] text-subtle">{formatDate(release.date, locale)}</span>
+      <time dateTime={release.date} className="text-[14px] text-subtle">
+        {formatDate(release.date, locale)}
+      </time>
       {release.pre ? <span className="text-[13px] text-subtle">Beta</span> : null}
       {hasBreaking(release) ? (
         <span className="text-[13px] text-warning">
@@ -63,13 +66,23 @@ function ReleaseMeta({ release, locale }: { release: ReleaseView; locale: Locale
   );
 }
 
-function Note({ note, locale }: { note: ReleaseNote; locale: Locale }) {
+function Note({
+  note,
+  locale,
+  upstreamLang,
+}: {
+  note: ReleaseNote;
+  locale: Locale;
+  upstreamLang?: string;
+}) {
   return (
     <div className="mt-9 first:mt-0">
       {note.title ? (
-        <h3 className="m-0 text-[20px]/[1.3] font-medium text-fg">{note.title}</h3>
+        <h3 lang={upstreamLang} className="m-0 text-[20px]/[1.3] font-medium text-fg">
+          {note.title}
+        </h3>
       ) : null}
-      <div className="mt-3 max-w-[72ch] text-[16px] text-fg/80">
+      <div lang={upstreamLang} className="mt-3 max-w-[72ch] text-[16px] text-fg/80">
         <ReleaseMarkdown>{note.body}</ReleaseMarkdown>
       </div>
       {note.migration ? (
@@ -77,18 +90,30 @@ function Note({ note, locale }: { note: ReleaseNote; locale: Locale }) {
           <p className="m-0 mb-2 text-[14px] font-medium text-warning">
             {m.site_changelog_migration({}, { locale })}
           </p>
-          <ReleaseMarkdown>{note.migration}</ReleaseMarkdown>
+          <div lang={upstreamLang}>
+            <ReleaseMarkdown>{note.migration}</ReleaseMarkdown>
+          </div>
         </div>
       ) : null}
     </div>
   );
 }
 
-function ChangeGroup({ name, children }: { name: string; children: ReactNode }) {
+function ChangeGroup({
+  name,
+  lang,
+  children,
+}: {
+  name: string;
+  lang?: string;
+  children: ReactNode;
+}) {
   return (
     <div>
       <p className="m-0 text-[15px] font-medium text-fg">{name}</p>
-      <ul className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">{children}</ul>
+      <ul lang={lang} className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">
+        {children}
+      </ul>
     </div>
   );
 }
@@ -99,13 +124,15 @@ function CommitGroup({
   name,
   lines,
   locale,
+  upstreamLang,
 }: {
   name: string;
   lines: CommitLine[];
   locale: Locale;
+  upstreamLang?: string;
 }) {
   return (
-    <ChangeGroup name={sectionTitle(name, locale)}>
+    <ChangeGroup name={sectionTitle(name, locale)} lang={upstreamLang}>
       {lines.map(line => (
         <li key={`${line.text}-${line.prs.join(",")}`} className={ROW}>
           {line.text}
@@ -167,12 +194,25 @@ function ReleaseFiles({ record, locale }: { record: ReleaseRecord; locale: Local
   );
 }
 
-function Neighbour({ release, newer }: { release: TrailRelease | undefined; newer: boolean }) {
+function Neighbour({
+  release,
+  newer,
+  locale,
+}: {
+  release: TrailRelease | undefined;
+  newer: boolean;
+  locale: Locale;
+}) {
   if (!release) return <span />;
   return (
     <Link
       href={`/changelog/${encodeURIComponent(release.version)}`}
-      className="inline-flex cursor-pointer items-center gap-2 bg-transparent p-0 font-mono text-[14px] text-muted-foreground outline-none hover:text-fg"
+      rel={newer ? "next" : "prev"}
+      aria-label={(newer ? m.site_changelog_next_release : m.site_changelog_prev_release)(
+        { version: release.version },
+        { locale }
+      )}
+      className="inline-flex min-h-10 cursor-pointer items-center gap-2 bg-transparent p-0 font-mono text-[14px] text-muted-foreground outline-none hover:text-fg"
     >
       {newer ? null : <ArrowLeft aria-hidden className="size-4" />} {release.version}{" "}
       {newer ? <ArrowRight aria-hidden className="size-4" /> : null}
@@ -196,6 +236,7 @@ export function ReleaseDetail({
   back: string;
 }) {
   const capture = releaseCapture(release.version, locale);
+  const upstreamLang = locale === "en" ? undefined : "en";
   const known = new Set<string>(GROUP_ORDER);
   const groups = [
     ...GROUP_ORDER.filter(group => release.notes.some(note => note.group === group)),
@@ -214,9 +255,10 @@ export function ReleaseDetail({
         <ArrowLeft aria-hidden className="size-4" /> {m.site_changelog_title({}, { locale })}
       </Link>
       <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-16">
-        <div className="min-w-0">
+        <article className="min-w-0">
           <ReleaseMeta locale={locale} release={release} />
           <div
+            lang={release.headline ? upstreamLang : undefined}
             className={cn(
               "mt-5 [&_h1]:text-[34px]",
               groups.length > 0
@@ -228,15 +270,23 @@ export function ReleaseDetail({
           </div>
           {counts.length > 0 ? <Muted className="mt-5">{counts.join(" · ")}</Muted> : null}
           {release.intro.map(paragraph => (
-            <div key={paragraph} className="mt-6 max-w-[72ch] text-[16px] text-fg/80">
+            <div
+              key={paragraph}
+              lang={upstreamLang}
+              className="mt-6 max-w-[72ch] text-[16px] text-fg/80"
+            >
               <ReleaseMarkdown>{paragraph}</ReleaseMarkdown>
             </div>
           ))}
           {capture ? (
             <ProductWindow glow={false} className="mt-9 bg-site-light-050">
-              <img
+              <Image
                 src={capture.src}
                 alt={capture.alt}
+                fill
+                preload
+                fetchPriority="high"
+                sizes="(min-width: 1280px) 896px, (min-width: 1024px) calc(100vw - 320px), 100vw"
                 draggable={false}
                 className="block size-full object-cover object-top"
               />
@@ -250,7 +300,14 @@ export function ReleaseDetail({
               <div className="mt-6">
                 {release.notes.flatMap((note, noteIndex) =>
                   note.group === group
-                    ? [<Note locale={locale} key={`${group}-${noteIndex}`} note={note} />]
+                    ? [
+                        <Note
+                          locale={locale}
+                          upstreamLang={upstreamLang}
+                          key={`${group}-${noteIndex}`}
+                          note={note}
+                        />,
+                      ]
                     : []
                 )}
               </div>
@@ -258,18 +315,26 @@ export function ReleaseDetail({
           ))}
           {release.extras.map((extra, extraIndex) => (
             <section key={`${extraIndex}-${extra.heading}`} className="mt-14">
-              <H2 className={SECTION}>{extra.heading}</H2>
-              <div className="mt-5 max-w-[72ch] text-[16px] text-fg/80">
+              <H2 className={SECTION}>
+                <span lang={upstreamLang}>{extra.heading}</span>
+              </H2>
+              <div lang={upstreamLang} className="mt-5 max-w-[72ch] text-[16px] text-fg/80">
                 <ReleaseMarkdown>{extra.body}</ReleaseMarkdown>
               </div>
             </section>
           ))}
           <AllChanges total={totalChanges(release)} startOpen={groups.length === 0}>
             {Object.entries(release.commits).map(([name, lines]) => (
-              <CommitGroup locale={locale} key={name} name={name} lines={lines} />
+              <CommitGroup
+                locale={locale}
+                upstreamLang={upstreamLang}
+                key={name}
+                name={name}
+                lines={lines}
+              />
             ))}
             {record.otherPullRequests.length > 0 ? (
-              <ChangeGroup name={m.site_changelog_other_prs({}, { locale })}>
+              <ChangeGroup name={m.site_changelog_other_prs({}, { locale })} lang={upstreamLang}>
                 {record.otherPullRequests.map(pullRequest => (
                   <li key={pullRequest.number} className={ROW}>
                     {pullRequest.title}
@@ -289,10 +354,10 @@ export function ReleaseDetail({
             aria-label={m.site_changelog_other_versions({}, { locale })}
             className={cn("mt-16 flex items-center justify-between gap-4 border-t pt-8", HAIRLINE)}
           >
-            <Neighbour release={older} newer={false} />
-            {newer ? <Neighbour release={newer} newer /> : null}
+            <Neighbour release={older} newer={false} locale={locale} />
+            {newer ? <Neighbour release={newer} newer locale={locale} /> : null}
           </nav>
-        </div>
+        </article>
         <ReleaseRail
           locale={locale}
           version={release.version}

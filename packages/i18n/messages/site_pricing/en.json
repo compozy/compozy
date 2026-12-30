@@ -84,5 +84,14 @@
     "site_pricing_questions": "Straight answers on sign-in, limits, cancellation, refunds, and where your code runs.",
     "site_pricing_contact": "Something else? Write to",
     "site_pricing_start": "Start free on your computer.",
-    "site_pricing_start_body": "Install CompozyOS, sign in, and add your first remote computer in minutes. Upgrade to Pro whenever you need more machines or hosted routes."
+    "site_pricing_start_body": "Install CompozyOS, sign in, and add your first remote computer in minutes. Upgrade to Pro whenever you need more machines or hosted routes.",
+    "site_pricing_or_monthly": "or USD 9.99/month billed monthly",
+    "site_pricing_agents_question": "Do I need separate Claude Code, Codex, or Cursor subscriptions?",
+    "site_pricing_agents_own": "Yes. CompozyOS resells no model access. Bring your own agent CLIs, subscriptions, or API keys across all {count} built-in integrations on both Free and Pro.",
+    "site_pricing_agents_stay": "Credentials and model traffic stay between your computer and the provider you choose.",
+    "site_pricing_agents_link": "See supported agents",
+    "site_pricing_store_question": "How is Compozy Pro billed on the web and in the phone app?",
+    "site_pricing_store_web": "On compozy.com, Compozy Pro is billed in USD via Stripe Managed Payments at USD 9.99/month or USD 79.99/year (USD 6.67/month, billed yearly), plus applicable taxes calculated at checkout.",
+    "site_pricing_store_mobile": "Phone-app subscriptions through the App Store and Google Play are coming soon. The phone app is not available in either store yet; until its release, buy Pro in the browser. Once released, each store will set local pricing and taxes and handle cancellation and refunds under its own terms.",
+    "site_pricing_store_link": "Read the billing guide"
 }

@@ -46,6 +46,36 @@ describe("marketing section layouts", () => {
       expect(within(footer).getByRole("link", { name: "Pricing" }).getAttribute("href")).toBe(
         "/pricing"
       );
+      expect(within(footer).getByRole("link", { name: "Integrations" }).getAttribute("href")).toBe(
+        "/integrations"
+      );
+      expect(within(footer).getByRole("link", { name: "Compare" }).getAttribute("href")).toBe(
+        "/compare"
+      );
+      expect(within(footer).getByRole("link", { name: "Use cases" }).getAttribute("href")).toBe(
+        "/docs/use-cases"
+      );
+      expect(within(footer).getByRole("link", { name: "CLI reference" }).getAttribute("href")).toBe(
+        "/docs/cli"
+      );
+      expect(within(footer).getByRole("link", { name: "API reference" }).getAttribute("href")).toBe(
+        "/docs/api"
+      );
+      expect(within(footer).getByRole("link", { name: "SDK reference" }).getAttribute("href")).toBe(
+        "/docs/sdk"
+      );
+      expect(within(footer).getByRole("link", { name: "Glossary" }).getAttribute("href")).toBe(
+        "/glossary"
+      );
+      expect(within(footer).getByRole("link", { name: "Blog RSS" }).getAttribute("href")).toBe(
+        "/blog/feed.xml"
+      );
+      expect(within(footer).getByRole("link", { name: "Changelog RSS" }).getAttribute("href")).toBe(
+        "/changelog/feed.xml"
+      );
+      expect(within(footer).getByRole("link", { name: "llms.txt" }).getAttribute("href")).toBe(
+        "/llms.txt"
+      );
       expect(within(footer).getByRole("link", { name: "Terms" }).getAttribute("href")).toBe(
         "/legal/terms"
       );
@@ -55,7 +85,21 @@ describe("marketing section layouts", () => {
       expect(within(footer).getByRole("link", { name: "Refunds" }).getAttribute("href")).toBe(
         "/legal/refunds"
       );
+      expect(within(footer).getByRole("link", { name: "Report abuse" }).getAttribute("href")).toBe(
+        "/abuse"
+      );
       expect(within(footer).getByRole("link", { name: "GitHub" })).toBeDefined();
+
+      const languageNav = within(footer).getByRole("navigation", { name: "Language" });
+      const enLink = within(languageNav).getByRole("link", { name: "English" });
+      const ptLink = within(languageNav).getByRole("link", { name: "Português (Brasil)" });
+      expect(enLink.getAttribute("href")).toBe("/");
+      expect(enLink.getAttribute("hreflang")).toBe("en");
+      expect(enLink.getAttribute("aria-current")).toBe("page");
+      expect(ptLink.getAttribute("href")).toBe("/pt-BR/");
+      expect(ptLink.getAttribute("hreflang")).toBe("pt-BR");
+      expect(ptLink.getAttribute("lang")).toBe("pt-BR");
+
       expect(header.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(main.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }

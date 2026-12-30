@@ -9,8 +9,6 @@
 @import "fumadocs-openapi/css/preset.css";
 @import "@compozy/ui/tokens.css";
 @import "./styles/ui-variants.css";
-@import "./styles/docs.css";
-@import "./styles/docs-api.css";
 @import "./styles/site-shell.css";
 
 /*
@@ -193,11 +191,21 @@ body {
   line-height: 1.55;
   letter-spacing: -0.006em;
   font-feature-settings: normal;
+}
+
+h1,
+h2 {
   text-rendering: optimizeLegibility;
 }
 
 a {
   text-underline-offset: 0.24em;
+}
+
+/* Quiet scrollbars for sticky desktop side rails shared by docs and legal TOCs. */
+.docs-rail {
+  scrollbar-width: thin;
+  scrollbar-color: var(--site-light-120) transparent;
 }
 
 ::selection {

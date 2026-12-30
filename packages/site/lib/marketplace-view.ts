@@ -77,13 +77,24 @@ export function marketplaceCardsFor(locale: Locale) {
   return cards;
 }
 
-/** The same entry's neighbours in its category, for the detail page. */
+/**
+ * Deterministic circular neighbors in the entry's category so every detail page links to distinct
+ * peers and no catalog entry becomes an internal-link orphan.
+ */
 export function relatedCards(
   card: Pick<MarketplaceCard, "id" | "category">,
   limit = 6,
   locale: Locale = "en"
 ): MarketplaceCard[] {
-  return inCategory(marketplaceCardsFor(locale), card.category)
-    .filter(item => item.id !== card.id)
-    .slice(0, limit);
+  const peers = inCategory(marketplaceCardsFor(locale), card.category);
+  if (peers.length <= 1 || limit <= 0) return [];
+  const index = peers.findIndex(item => item.id === card.id);
+  if (index === -1) return peers.slice(0, limit);
+  const count = Math.min(limit, peers.length - 1);
+  const related: MarketplaceCard[] = [];
+  for (let offset = 1; offset <= count; offset += 1) {
+    const neighbor = peers[(index + offset) % peers.length];
+    if (neighbor) related.push(neighbor);
+  }
+  return related;
 }

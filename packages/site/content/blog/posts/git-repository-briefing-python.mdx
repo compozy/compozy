@@ -1,9 +1,10 @@
 ---
-title: "Build a Git Repository Briefing with Python"
+title: "Build a Git repository briefing with Python"
 description: "Build a useful Git repository briefing with a read-only Python collector, explicit commit boundaries, and a sourced review queue. Includes a runnable script."
 date: 2026-09-11
 updated: 2026-09-11
 cover: ../covers/git-repository-briefing-python.webp
+coverAlt: "Dark technical cover art for building a read-only Git repository briefing script in Python"
 category: engineering
 tags:
   - automation
@@ -239,7 +240,10 @@ collection should retain the previous baseline and record the failure separately
 
 If you add automatic publication, test a crash after the destination accepts the report but
 before the job saves its receipt. The [idempotent retry experiment](/blog/ai-agent-retries-idempotency/)
-shows why repeating that send can produce a second report.
+shows why repeating that send can produce a second report. When a recurring briefing proves useful,
+CompozyOS [scheduled automation](/docs/automation/schedules/) and
+[Marketplace integrations](/marketplace/) can run that workflow on a fixed cadence while keeping
+session logs inspectable.
 
 Store the accepted report and its endpoint together. The next run can then pick up a precise
 interval, and the reader can reconstruct why a question appeared. That small trail of evidence

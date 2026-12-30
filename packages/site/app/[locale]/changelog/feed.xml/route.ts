@@ -1,3 +1,4 @@
+import * as changelogMessages from "@compozy/i18n/messages/site_changelog";
 import * as m from "@compozy/i18n/messages/site_meta";
 import { siteLocale } from "@/lib/site-route";
 import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
@@ -29,6 +30,10 @@ export async function GET(_request: Request, { params }: SitePageProps) {
       headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "300" },
     });
   }
+  const latestPublishedAt = releases[0]?.publishedAt;
+  const lastBuildDate = latestPublishedAt
+    ? `<lastBuildDate>${new Date(latestPublishedAt).toUTCString()}</lastBuildDate>`
+    : "";
   const items = releases
     .map(release => {
       const link = absoluteUrl(
@@ -37,9 +42,10 @@ export async function GET(_request: Request, { params }: SitePageProps) {
       return [
         "<item>",
         `<title>${escapeXml(release.version)}</title>`,
-        `<link>${link}</link>`,
-        `<guid isPermaLink="true">${link}</guid>`,
+        `<link>${escapeXml(link)}</link>`,
+        `<guid isPermaLink="true">${escapeXml(link)}</guid>`,
         `<pubDate>${new Date(release.publishedAt).toUTCString()}</pubDate>`,
+        `<dc:creator>${escapeXml(siteConfig.name)}</dc:creator>`,
         `<description>${escapeXml(release.body)}</description>`,
         `<category>${escapeXml(release.channel)}</category>`,
         "</item>",
@@ -47,13 +53,14 @@ export async function GET(_request: Request, { params }: SitePageProps) {
     })
     .join("");
   const xml = `<?xml version="1.0" encoding="UTF-8" ?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
-    <title>${escapeXml(siteConfig.name)} ${m.site_meta_changelog({}, { locale }).toLowerCase()}</title>
-    <link>${absoluteUrl(sitePath("/changelog/", locale))}</link>
-    <description>${m.site_meta_release_summary({}, { locale })}</description>
+    <title>${escapeXml(changelogMessages.site_changelog_feed_title({}, { locale }))}</title>
+    <link>${escapeXml(absoluteUrl(sitePath("/changelog/", locale)))}</link>
+    <description>${escapeXml(m.site_meta_changelog_summary({}, { locale }))}</description>
     <language>${locale === "en" ? "en-us" : "pt-BR"}</language>
-    <atom:link href="${absoluteUrl(sitePath("/changelog/feed.xml", locale))}" rel="self" type="application/rss+xml" />
+    ${lastBuildDate}
+    <atom:link href="${escapeXml(absoluteUrl(sitePath("/changelog/feed.xml", locale)))}" rel="self" type="application/rss+xml" />
     ${items}
   </channel>
 </rss>`;

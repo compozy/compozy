@@ -22,7 +22,7 @@ import { siteConfig } from "@/lib/site-config";
 import { marketingNav } from "@/lib/site-nav";
 
 const ICON_BUTTON = cn(
-  "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border bg-transparent text-fg/80 transition-colors hover:text-fg",
+  "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border bg-transparent text-fg/80 transition-colors hover:text-fg md:size-9",
   "border-site-light-120",
   FOCUS
 );
@@ -90,7 +90,7 @@ function StarLink() {
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        "ml-auto hidden h-9 shrink-0 items-center gap-2 rounded-[11px] border border-site-light-150 bg-site-light-050 px-4 text-[14px] text-fg transition-colors hover:bg-site-light-100 md:inline-flex xl:ml-4",
+        "ml-auto hidden h-9 min-w-[132px] shrink-0 items-center justify-center gap-2 rounded-[11px] border border-site-light-150 bg-site-light-050 px-4 text-[14px] text-fg transition-colors hover:bg-site-light-100 md:inline-flex xl:ml-4",
         FOCUS
       )}
     >

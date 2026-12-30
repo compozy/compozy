@@ -2,19 +2,21 @@
 import * as m from "@compozy/i18n/messages/site_marketplace";
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
-/** The same model as the app: sections of six, View all into a category, search into one flat list. */
+/** The same model as the app: sections of six, category hubs via crawlable links, search into one flat list. */
 import { Button, Empty, SearchInput, cn } from "@compozy/ui";
 import { ArrowRight, SearchX } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { ALL_ICON, CATEGORY_ICONS } from "@/components/marketplace/categories";
 import { EntryCard } from "@/components/marketplace/entry-card";
 import { CONTAINER } from "@/components/site/layout";
-import { H3 } from "@/components/site/primitives";
+import { H2 } from "@/components/site/primitives";
+import Link from "@/components/site/site-link";
 import {
   categoriesWithEntries,
   categoryLabel,
   inCategory,
+  marketplaceCategoryPath,
   matchesCard,
   type MarketplaceCard,
   type MarketplaceCategoryId,
@@ -23,13 +25,19 @@ import {
 const PAGE = 48;
 const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3";
 
+function isPlainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
 function RailItem({
+  href,
   label,
   count,
   icon: Glyph,
   active,
   onSelect,
 }: {
+  href: string;
   label: string;
   count: number;
   icon: typeof ALL_ICON;
@@ -38,10 +46,14 @@ function RailItem({
 }) {
   const locale = useSiteLocale();
   return (
-    <button
-      type="button"
+    <Link
+      href={href}
       aria-current={active ? "true" : undefined}
-      onClick={onSelect}
+      onClick={event => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        onSelect();
+      }}
       className={cn(
         "flex h-10 w-auto shrink-0 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-left text-[14.5px] whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand lg:w-full lg:shrink",
         active
@@ -54,7 +66,7 @@ function RailItem({
       <span className="font-mono text-[12px] text-subtle tabular-nums">
         {count.toLocaleString(locale)}
       </span>
-    </button>
+    </Link>
   );
 }
 
@@ -127,6 +139,7 @@ export function Browser({
           className="-mx-1 flex gap-1 overflow-x-auto px-1 lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0"
         >
           <RailItem
+            href="/marketplace"
             label={m.site_marketplace_all({}, { locale })}
             count={entries.length}
             icon={ALL_ICON}
@@ -136,6 +149,7 @@ export function Browser({
           {categories.map(item => (
             <RailItem
               key={item.id}
+              href={marketplaceCategoryPath(item.id)}
               label={item.label}
               count={item.count}
               icon={CATEGORY_ICONS[item.id]}
@@ -146,12 +160,12 @@ export function Browser({
         </nav>
         <div className="min-w-0">
           <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
-            <H3>
+            <H2 className="text-[24px]/[1.15] md:text-[30px]/[1.12]">
               {title}{" "}
               <span className="site-heading-count ml-1 font-mono text-[15px] text-subtle tabular-nums">
                 {found.length.toLocaleString(locale)}
               </span>
-            </H3>
+            </H2>
             <SearchInput
               value={query}
               onChange={onQuery}
@@ -187,23 +201,22 @@ export function Browser({
                 return (
                   <div key={item.id}>
                     <div className="mb-4 flex items-baseline justify-between gap-4">
-                      <h4 className="m-0 text-[18px] font-medium text-fg">{item.label}</h4>
-                      <button
-                        type="button"
-                        onClick={() => onCategory(item.id)}
+                      <h3 className="m-0 text-[18px] font-medium text-fg">{item.label}</h3>
+                      <Link
+                        href={marketplaceCategoryPath(item.id)}
                         className="group/all inline-flex cursor-pointer items-center gap-1.5 bg-transparent p-0 text-[14px] text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:text-fg"
                       >
-                        {m.site_marketplace_view({}, { locale })}{" "}
+                        {m.site_marketplace_view({ category: item.label }, { locale })} ·{" "}
                         {item.count.toLocaleString(locale)}
                         <ArrowRight
                           aria-hidden
                           className="size-3.5 transition-transform duration-300 group-hover/all:translate-x-0.5"
                         />
-                      </button>
+                      </Link>
                     </div>
                     <div className={cn(GRID, "max-sm:[&>*:nth-child(n+4)]:hidden")}>
                       {rest.map(entry => (
-                        <EntryCard key={entry.id} entry={entry} />
+                        <EntryCard key={entry.id} entry={entry} headingLevel="h4" />
                       ))}
                     </div>
                   </div>

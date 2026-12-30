@@ -116,7 +116,16 @@ export function ReleaseRail({
                 href={person.url}
                 className="inline-flex items-center gap-2 text-[14px] text-fg"
               >
-                <img src={person.avatarUrl} alt="" className="size-6 rounded-full" />
+                {/* eslint-disable-next-line @next/next/no-img-element -- small remote GitHub contributor avatar */}
+                <img
+                  src={person.avatarUrl}
+                  alt=""
+                  width={24}
+                  height={24}
+                  loading="lazy"
+                  decoding="async"
+                  className="size-6 rounded-full"
+                />
                 {person.login}
               </a>
             ))}

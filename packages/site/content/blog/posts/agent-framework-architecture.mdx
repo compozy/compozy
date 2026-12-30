@@ -1,6 +1,6 @@
 ---
-title: "Agent Frameworks: Find the Failing Boundary"
-description: "Decide which part of your agent architecture needs to change. Work through approval, retries, and duplicate delivery with a failure drill and decision worksheet."
+title: "Agent frameworks: find the failing boundary"
+description: "Decide which layer of your agent architecture needs to change. Work through approval, retries, and duplicate delivery with a failure drill and worksheet."
 date: 2026-09-11
 updated: 2026-09-11
 category: engineering
@@ -11,6 +11,7 @@ tags:
   - engineering-decisions
 author: pedronauck
 cover: ../covers/agent-framework-architecture.webp
+coverAlt: "Geometric dark gradient cover art for the agent framework architecture failure drill guide"
 ---
 
 The agent drafted the right answer. A person approved it. The worker sent the answer to the
@@ -153,7 +154,9 @@ That is the starting point for CompozyOS, the project publishing this article. I
 sessions around Agent Client Protocol integrations. The provider executes the agent turn; the
 surrounding system owns session records and operator controls. The
 [session recovery walkthrough](/blog/defining-agent-sessions-compozyos/) explains exactly what that
-separation preserves and what can still be lost.
+separation preserves and what can still be lost. See the [sessions documentation](/docs/sessions/)
+or [download CompozyOS](/download/) when repository-based coding-agent sessions are the boundary you
+want to govern.
 
 It would be a poor recommendation to replace the support application's Python graph with
 CompozyOS just because both systems describe their work as agents. There is no implied importer

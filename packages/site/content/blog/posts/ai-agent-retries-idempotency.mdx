@@ -1,5 +1,5 @@
 ---
-title: "AI Agent Retries: Prevent Duplicate Actions"
+title: "AI agent retries: prevent duplicate actions"
 description: "Make AI agent retries safe with receiver-enforced idempotency. Run a Python crash lab, reproduce duplicate comments, and test recovery after an external write."
 date: 2026-09-11
 updated: 2026-09-11
@@ -11,6 +11,7 @@ tags:
   - reliability
   - agent-orchestration
 cover: ../covers/ai-agent-retries-idempotency.webp
+coverAlt: "Abstract dark gradient cover art for the AI agent retries and idempotency crash lab guide"
 author: pedronauck
 ---
 
@@ -203,6 +204,9 @@ boundary before spending a migration on the wrong layer.
 
 The [agent architecture decision guide](/blog/agent-framework-architecture/) works through
 that choice with an approval and delivery record, then defines when a workflow engine would help.
+For coding agents working on a local repository, CompozyOS enforces explicit
+[session permissions and approvals](/docs/sessions/permissions/) before governed actions run; you
+can [install the runtime](/download/) to test that workflow locally.
 
 ## When the receiver cannot help
 

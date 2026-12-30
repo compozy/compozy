@@ -1,5 +1,5 @@
 ---
-title: "Introducing CompozyOS"
+title: "Introducing v0.3: a local runtime for agents"
 description: "CompozyOS v0.3 brings sessions, work, memory, permissions, automation, coordination, and an OS shell into one extensible local-first runtime."
 date: 2026-07-27
 category: runtime
@@ -12,13 +12,14 @@ tags:
 author: pedronauck
 featured: true
 cover: ../covers/introducing-compozyos.webp
+coverAlt: "Dark editorial launch cover art for the initial CompozyOS v0.3 beta release"
 ---
 
 > **Historical post (July 2026):** This launch post records v0.3.0-beta.1. Later releases removed
 > Networks, Bridges, the product Sandbox, the original memory feature, Tasks, and the bundled
 > `review-and-fix` Loop. Goal, HEARTBEAT.md, and SOUL.md remain supported. CompozyOS has been stable
-> since v0.4.0. To install it, use the [installation guide](/docs/getting-started/installation). The
-> [changelog](/changelog) and the [migration guide](/docs/migration) describe what changed.
+> since v0.4.0. To install it, use the [installation guide](/docs/getting-started/installation/). The
+> [changelog](/changelog/) and the [migration guide](/docs/migration/) describe what changed.
 
 CompozyOS v0.3 is the point where the product becomes CompozyOS: one system for running agent work,
 keeping its state, governing what it can do, and connecting it to the people and agents that move it
@@ -53,7 +54,7 @@ The v0.3 line replaces the old product boundary instead of wrapping it in compat
 
 This release also removes surfaces that no longer fit that boundary. Existing v0.2 installations
 should not be pointed at the v0.3 state directory and expected to upgrade in place. The complete
-[v0.3 migration guide](/docs/migration) maps commands and configuration, lists every removed
+[v0.3 migration guide](/docs/migration/) maps commands and configuration, lists every removed
 surface, and explains the clean-state transition.
 
 ## Built to be built on
@@ -116,9 +117,9 @@ $ compozy workspace add "$PWD" --name current
 $ compozy session new --workspace current --agent general --name first-run
 ```
 
-Continue with the [Quick Start](/docs/getting-started/quick-start), inspect the
-[runtime documentation](/docs).
+Continue with the [Quick Start](/docs/getting-started/quick-start/), inspect the
+[runtime documentation](/docs/).
 
-For an existing v0.2 environment, start with the [migration guide](/docs/migration). It records
+For an existing v0.2 environment, start with the [migration guide](/docs/migration/). It records
 the hard cuts, the clean-state procedure, and where each legacy surface moved — including the cases
 that intentionally have no v0.3 replacement.

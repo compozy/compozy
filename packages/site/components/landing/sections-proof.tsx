@@ -22,10 +22,10 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 
 import { ASSET } from "@/components/landing/assets";
-import { QUOTES } from "@/components/landing/content";
+import { HREF, QUOTES } from "@/components/landing/content";
 import { DetailPanels } from "@/components/landing/detail-panels";
 import { LiveCount, LiveStars } from "@/components/landing/live-count";
-import { CONTAINER, HAIRLINE, SHOT_SIZES } from "@/components/site/layout";
+import { CONTAINER, FOCUS, HAIRLINE, SHOT_SIZES } from "@/components/site/layout";
 import { Reveal, ScrollWords } from "@/components/site/motion";
 import {
   H2,
@@ -36,8 +36,10 @@ import {
   Plate,
   ProductWindow,
   Small,
+  TextLink,
   type Icon,
 } from "@/components/site/primitives";
+import Link from "@/components/site/site-link";
 
 const examplesFor = (
   locale: Locale
@@ -142,6 +144,11 @@ export function UseCases({ locale = "en" }: { locale?: Locale }) {
             </Reveal>
           ))}
         </div>
+        <div className="mt-10 flex justify-center">
+          <TextLink href={HREF.scenarios}>
+            {m.site_landing_examples_explore_use_cases({}, { locale })}
+          </TextLink>
+        </div>
       </div>
     </section>
   );
@@ -155,10 +162,15 @@ const QUOTE_STYLE = [
 
 const statsFor = (
   locale: Locale
-): ReadonlyArray<{ icon: Icon; value: ReactNode; label: string }> => [
+): ReadonlyArray<{ icon: Icon; value: ReactNode; label: string; href?: string }> => [
   { icon: Star, value: <LiveStars />, label: m.site_landing_examples_github({}, { locale }) },
   { icon: Scale, value: "MIT", label: m.site_landing_examples_license({}, { locale }) },
-  { icon: Package, value: null, label: m.site_landing_examples_releases({}, { locale }) },
+  {
+    icon: Package,
+    value: null,
+    label: m.site_landing_examples_releases({}, { locale }),
+    href: HREF.changelog,
+  },
   { icon: Monitor, value: "Local-first", label: "" },
 ];
 
@@ -211,22 +223,41 @@ export function Community({
             HAIRLINE
           )}
         >
-          {statsFor(locale).map(stat => (
-            <li
-              key={stat.label || String(stat.value)}
-              className="flex flex-col gap-4 border-site-light-080 px-7 py-8 not-last:border-r"
-            >
-              <stat.icon className="size-6 text-brand-strong" aria-hidden />
-              <p className="m-0 font-display text-[40px]/[1] tracking-[-0.03em] text-fg md:text-[52px]/[1]">
-                {stat.value === null ? <LiveCount value={releases} /> : stat.value}
-                {stat.label ? (
-                  <span className="ml-2.5 align-baseline font-sans text-[18px] tracking-normal text-muted-foreground md:text-[20px]">
-                    {stat.label}
-                  </span>
-                ) : null}
-              </p>
-            </li>
-          ))}
+          {statsFor(locale).map(stat => {
+            const content = (
+              <>
+                <stat.icon className="size-6 text-brand-strong" aria-hidden />
+                <p className="m-0 font-display text-[40px]/[1] tracking-[-0.03em] text-fg md:text-[52px]/[1]">
+                  {stat.value === null ? <LiveCount value={releases} /> : stat.value}
+                  {stat.label ? (
+                    <span className="ml-2.5 align-baseline font-sans text-[18px] tracking-normal text-muted-foreground md:text-[20px]">
+                      {stat.label}
+                    </span>
+                  ) : null}
+                </p>
+              </>
+            );
+            return (
+              <li
+                key={stat.label || String(stat.value)}
+                className="flex flex-col border-site-light-080 not-last:border-r"
+              >
+                {stat.href ? (
+                  <Link
+                    href={stat.href}
+                    className={cn(
+                      "flex h-full flex-col gap-4 px-4 py-8 transition-colors hover:bg-site-light-030 sm:px-7",
+                      FOCUS
+                    )}
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div className="flex flex-col gap-4 px-4 py-8 sm:px-7">{content}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>
@@ -253,6 +284,11 @@ export function Supervise({ locale = "en" }: { locale?: Locale }) {
         <Reveal className="mt-14 md:mt-20">
           <DetailPanels />
         </Reveal>
+        <div className="mt-10 flex justify-center">
+          <TextLink href={HREF.sessions}>
+            {m.site_landing_examples_sessions_docs({}, { locale })}
+          </TextLink>
+        </div>
       </div>
     </section>
   );
@@ -275,6 +311,7 @@ export function Orchestrate({ locale = "en" }: { locale?: Locale }) {
     >
       <Plate
         src={ASSET.plateBranch}
+        sizes="(min-width: 1024px) 64vw, 100vw"
         className="top-0 right-0 h-[900px] w-[64%] opacity-90 [mask-image:linear-gradient(90deg,transparent,black_48%),linear-gradient(180deg,black_55%,transparent)] [mask-composite:intersect]"
       />
       <div className={cn(CONTAINER, "relative")}>
@@ -312,6 +349,11 @@ export function Orchestrate({ locale = "en" }: { locale?: Locale }) {
               <p className="m-0 mt-3 text-[17px]/[1.4] text-fg/85">{note.text}</p>
             </Reveal>
           ))}
+        </div>
+        <div className="mt-10">
+          <TextLink href={HREF.worktrees}>
+            {m.site_landing_examples_worktrees_docs({}, { locale })}
+          </TextLink>
         </div>
       </div>
     </section>

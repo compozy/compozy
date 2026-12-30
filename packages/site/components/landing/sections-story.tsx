@@ -73,10 +73,10 @@ function AlwaysOnFallback({ locale = "en" }: { locale?: Locale }) {
     <div className={cn(CONTAINER, "mt-14 space-y-10")}>
       {beatsFor(locale).map(beat => (
         <div key={beat.label}>
-          <p className="m-0 flex items-center gap-2.5 text-[18px] text-fg">
+          <h3 className="m-0 flex items-center gap-2.5 text-[18px] font-normal text-fg">
             <beat.icon className="size-[18px] text-brand-strong" aria-hidden />
             {beat.label}
-          </p>
+          </h3>
           <Muted className="mt-2 mb-5">{beat.body}</Muted>
           <ProductWindow>
             <Camera

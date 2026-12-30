@@ -1,6 +1,6 @@
 ---
-title: "CompozyOS 0.8: your agents on all your computers"
-description: "Run Claude Code, Codex, and Cursor on your laptops, desktops, and Linux servers from one app or your phone. Meet Remote Computers, Compozy Pro, and account sign-in."
+title: "Release 0.8: remote computers and Compozy Pro"
+description: "Run Claude Code, Codex, and Cursor across laptops, desktops, and Linux servers from one app or phone. Meet Remote Computers, Compozy Pro, and sign-in."
 date: 2026-11-24
 category: runtime
 tags:
@@ -12,6 +12,7 @@ tags:
 author: pedronauck
 featured: true
 cover: ../covers/compozy-0-8-remote-computers.webp
+coverAlt: "CompozyOS 0.8 Remote Computers cover showing connected laptops, desktops, and Linux servers"
 ---
 
 Most developers running coding agents do not work on a single machine. You have a laptop in front
@@ -53,7 +54,7 @@ Once a second computer is connected:
 - **Automatic route selection.** CompozyOS picks the fastest available route in fixed order: direct
   LAN or tailnet first, then SSH forward, then a Pro hosted route from any other network.
 
-Read the full walkthrough in the [Remote Computers docs](/docs/computers).
+Read the full walkthrough in the [Remote Computers docs](/docs/computers/).
 
 ## What stays free, and what Compozy Pro adds
 
@@ -79,9 +80,9 @@ Computers**:
 compozy remote cloud-route enable
 ```
 
-Compare plans on the [Pricing page](/pricing), buy Pro directly from your browser at
+Compare plans on the [Pricing page](/pricing/), buy Pro directly from your browser at
 [cloud.compozy.com/billing/upgrade](https://cloud.compozy.com/billing/upgrade), and read our
-14-day full refund guarantee in the [Refund Policy](/legal/refunds).
+14-day full refund guarantee in the [Refund Policy](/legal/refunds/).
 
 ## Why CompozyOS 0.8 asks you to sign in
 
@@ -104,7 +105,7 @@ Three practical guarantees come with the sign-in gate:
   sessions, Loops, tasks, and worktrees keep working offline, and a temporary cloud outage never
   signs you out.
 - **CI and headless runners:** create a local-only account token with `compozy account token create
---name ci` and export `COMPOZY_ACCOUNT_TOKEN`. See [Account tokens](/docs/account/tokens).
+--name ci` and export `COMPOZY_ACCOUNT_TOKEN`. See [Account tokens](/docs/account/tokens/).
 - **Delete anytime:** deleting your account from **Settings → Account** or `compozy account delete`
   cancels any active Pro subscription immediately (with a full refund inside the 14-day window) and
   leaves all local sessions and files untouched.
@@ -112,8 +113,8 @@ Three practical guarantees come with the sign-in gate:
 When you build CompozyOS from source, sign-in is optional. Run `compozy account login` to use
 Compozy Cloud features.
 
-Read the full breakdown in [Why CompozyOS asks you to sign in](/docs/account/sign-in) and our
-[Privacy Policy](/legal/privacy).
+Read the full breakdown in [Why CompozyOS asks you to sign in](/docs/account/sign-in/) and our
+[Privacy Policy](/legal/privacy/).
 
 ## Replacing the Remote Gateway
 
@@ -133,12 +134,12 @@ If you upgraded from 0.7.x with an existing gateway configuration:
   see a promotion code in the one-time upgrade notice in Settings. Enter it in Stripe Checkout
   by January 27, 2027 on your first Pro purchase.
 
-See the [v0.8.0 migration notes](/docs/migration#remote-computers-0-8-0) for the full command
+See the [v0.8.0 migration notes](/docs/migration/#remote-computers-0-8-0) for the full command
 mapping and upgrade checklist.
 
 ## Get started
 
-Download the desktop app or install the latest release from the [Download page](/download), sign in
+Download the desktop app or install the latest release from the [Download page](/download/), sign in
 with Google or GitHub, and add your first remote computer. Remember that `go install` is no longer
 an official install method — use the desktop app, verified installer, Homebrew, npm, or Linux
 packages for release builds.

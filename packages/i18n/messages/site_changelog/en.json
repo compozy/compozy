@@ -76,5 +76,10 @@
     "site_changelog_group_breaking": "Breaking Changes",
     "site_changelog_group_improvements": "Improvements",
     "site_changelog_range": "{from} to {to}",
-    "site_changelog_same_year": "{from} to {to} {year}"
+    "site_changelog_same_year": "{from} to {to} {year}",
+    "site_changelog_feed_title": "CompozyOS changelog",
+    "site_changelog_prev_release": "Previous release: {version}",
+    "site_changelog_next_release": "Next release: {version}",
+    "site_changelog_release_fallback": "Published CompozyOS {version} release notes, pull requests, contributors, and downloads.",
+    "site_changelog_release_summary_with_version": "CompozyOS {version}: {summary}"
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { LazyMotion, MotionConfig, domMax } from "motion/react";
+import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import type { ReactNode } from "react";
 
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
@@ -9,7 +9,7 @@ import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion
 export function SiteMotionProvider({ children }: { children: ReactNode }) {
   const reduced = useReducedMotionSafe();
   return (
-    <LazyMotion features={domMax}>
+    <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion={reduced ? "always" : "never"}>{children}</MotionConfig>
     </LazyMotion>
   );

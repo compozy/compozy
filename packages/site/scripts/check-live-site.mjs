@@ -7,6 +7,16 @@
 const origin = new URL(process.argv[2] ?? "https://compozy.com").origin;
 const concurrency = 16;
 const attempts = 3;
+const DISCOVERY_AND_FEED_PATHS = [
+  "/llms.txt",
+  "/llms-full.txt",
+  "/pricing.md",
+  "/blog/feed.xml",
+  "/changelog/feed.xml",
+];
+const EXTRA_TARGETS = ["", "/pt-BR"].flatMap(prefix =>
+  DISCOVERY_AND_FEED_PATHS.map(path => new URL(`${prefix}${path}`, origin))
+);
 
 /** Retries only the answers that a second request can change. */
 async function request(url, headers = {}) {
@@ -44,13 +54,20 @@ if (pages.length === 0) {
   process.exit(1);
 }
 
-const checks = pages.flatMap(page => {
-  const open = { url: page.href };
-  // The router of the site asks for a section with this request when a link to it comes into view.
-  const route = page.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}(?=\/)/, "");
-  const isSection = route.split("/").filter(Boolean).length < 2;
-  return isSection ? [open, { url: `${page.href}?_rsc=`, headers: { rsc: "1" } }] : [open];
-});
+const seen = new Set(pages.map(page => page.href));
+const extraChecks = EXTRA_TARGETS.flatMap(target =>
+  seen.has(target.href) ? [] : [{ url: target.href }]
+);
+const checks = [
+  ...pages.flatMap(page => {
+    const open = { url: page.href };
+    // The router of the site asks for a section with this request when a link to it comes into view.
+    const route = page.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}(?=\/)/, "");
+    const isSection = route.split("/").filter(Boolean).length < 2 && !/\.[^/]+$/.test(route);
+    return isSection ? [open, { url: `${page.href}?_rsc=`, headers: { rsc: "1" } }] : [open];
+  }),
+  ...extraChecks,
+];
 const total = checks.length;
 const failures = [];
 
@@ -68,4 +85,6 @@ if (failures.length > 0) {
   console.error(failures.toSorted().join("\n"));
   process.exit(1);
 }
-console.log(`${total} requests for ${pages.length} pages of ${origin} returned 200.`);
+console.log(
+  `${total} requests for ${pages.length} sitemap pages and ${extraChecks.length} discovery/feed targets of ${origin} returned 200.`
+);

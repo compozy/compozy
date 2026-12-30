@@ -1,0 +1,15 @@
+{
+    "site_seo_blog_crumb": "Blog",
+    "site_seo_marketplace_crumb": "Marketplace",
+    "site_seo_integrations_crumb": "Integrations",
+    "site_seo_glossary_crumb": "Glossary",
+    "site_seo_compare_crumb": "Compare",
+    "site_seo_org_description": "CompozyOS is the autonomous control plane for your agents: it keeps every agent session visible and steerable and lets always-on agents check in on their own, without anyone watching each terminal.",
+    "site_seo_offer_free_name": "CompozyOS Free",
+    "site_seo_offer_pro_monthly_name": "Compozy Pro (Monthly)",
+    "site_seo_offer_pro_annual_name": "Compozy Pro (Annual)",
+    "site_seo_offer_pro_monthly_description": "Unlimited remote computers, hosted routes, phone access, and hosted webhooks billed monthly.",
+    "site_seo_offer_pro_annual_description": "Unlimited remote computers, hosted routes, phone access, and hosted webhooks billed yearly.",
+    "site_seo_release_name": "CompozyOS {version}",
+    "site_seo_integration_howto_name": "How to run {provider} with CompozyOS"
+}

@@ -1,9 +1,10 @@
 ---
-title: "Como criar um resumo do repositório Git com Python"
+title: "Crie um resumo de repositório Git em Python"
 description: "Crie um resumo útil do repositório Git com um coletor Python de somente leitura, um intervalo explícito de commits e uma fila de revisão com fontes."
 date: 2026-09-11
 updated: 2026-09-11
 cover: ../covers/git-repository-briefing-python.webp
+coverAlt: "Arte de capa técnica em fundo escuro para o guia de resumo de repositório Git com script em Python"
 category: engineering
 tags:
   - automation
@@ -155,6 +156,6 @@ Primeiro, faça a coleta e a revisão manualmente. Veja se o relatório mudou o 
 
 Ao agendar, especifique o fuso horário e o comportamento em caso de sobreposição ou execução perdida. Mantenha a nova tarefa desativada até examinar a primeira entrada e o destino. Depois de um dia sem execução, prossiga a partir da última revisão examinada. Evite que execuções simultâneas disputem a atualização dessa referência. Se a coleta falhar, mantenha a referência anterior e registre a falha separadamente.
 
-Se você automatizar a publicação, simule uma interrupção depois que o destino aceitar o relatório e antes que a tarefa salve o comprovante. O [experimento com novas tentativas idempotentes](/blog/ai-agent-retries-idempotency/) mostra por que repetir o envio pode gerar um segundo relatório.
+Se você automatizar a publicação, simule uma interrupção depois que o destino aceitar o relatório e antes que a tarefa salve o comprovante. O [experimento com novas tentativas idempotentes](/blog/ai-agent-retries-idempotency/) mostra por que repetir o envio pode gerar um segundo relatório. Quando um resumo recorrente se mostrar útil, a [automação agendada](/docs/automation/schedules/) e as [integrações do Marketplace](/marketplace/) do CompozyOS executam esse fluxo em cadência fixa mantendo o histórico da sessão inspecionável.
 
 Guarde o relatório aceito e a revisão final juntos. A próxima execução poderá retomar um intervalo preciso. O leitor poderá reconstruir o motivo de cada pergunta. Esse pequeno histórico de evidências mantém a utilidade do resumo recorrente depois da primeira demonstração.
