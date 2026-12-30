@@ -1124,6 +1124,63 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain the queued Act while its session starts or stops", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		m, ctx := h.manager, t.Context()
+		m.restartInputsHeld.Store(sess.ID, true)
+		entry, err := m.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		m.restartInputsHeld.Delete(sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setState := func(state State) {
+			sess.mu.Lock()
+			sess.State = state
+			sess.mu.Unlock()
+		}
+		defer setState(StateActive)
+		for _, state := range []State{StateStarting, StateStopping} {
+			setState(state)
+			if err := m.ResumeQueuedAct(ctx, sess.ID, "run"); !errors.Is(err, ErrActDeferred) {
+				t.Fatalf("state=%s err=%v", state, err)
+			}
+		}
+		setState(StateActive)
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.ID != entry.ID || row.Status != store.SessionInputQueueStatusQueued {
+			t.Fatalf("queued receipt=%+v err=%v", row, err)
+		}
+		m.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		if err := m.ResumeQueuedAct(ctx, sess.ID, "run"); err != nil {
+			t.Fatal(err)
+		}
+		drainDelivery(t, m)
+		if calls := managerPromptCalls(h); len(calls) != 1 || calls[0].TurnID != entry.TurnID {
+			t.Fatalf("resumed calls=%v", calls)
+		}
+	})
+	t.Run("Should discard a queued input after the destination returns to a settled Act run", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		m, ctx := h.manager, t.Context()
+		m.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		m.restartInputsHeld.Store(sess.ID, true)
+		entry, err := m.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		m.restartInputsHeld.Delete(sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE automation_runs SET status='canceled' WHERE id='run'"); err != nil {
+			t.Fatal(err)
+		}
+		m.startNextQueuedInputPrompt(sess.ID)
+		row, err := db.GetSessionInputQueueEntry(ctx, sess.ID, entry.ID)
+		if err != nil || row.Status != store.SessionInputQueueStatusFailed || len(managerPromptCalls(h)) != 0 {
+			t.Fatalf("stale receipt=%+v err=%v", row, err)
+		}
+	})
 	t.Run("Should keep a stopped session queued and move its receipt atomically", func(t *testing.T) {
 		t.Parallel()
 		h, target, db := newActQueueHarness(t)
