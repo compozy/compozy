@@ -131,6 +131,21 @@ describe("provider usage hooks", () => {
     expect(result.current.viewModel?.rows).toHaveLength(2);
   });
 
+  it("Should read again on retry after the first read failed", async () => {
+    const { wrapper } = setup();
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      jsonResponse({ error: { code: "profile_not_found", message: "no such profile" } }, 404)
+    );
+    const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
+    await waitFor(() => expect(result.current.errorMessage).toBe("no such profile"));
+    expect(result.current.viewModel).toBeNull();
+
+    vi.mocked(globalThis.fetch).mockResolvedValue(jsonResponse(defaultUsageEnvelope()));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.viewModel?.rows).toHaveLength(2));
+    expect(result.current.errorMessage).toBeNull();
+  });
+
   it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
     const { queryClient, wrapper } = setup();
     const queryKey = providerUsageKeys.envelope("default");

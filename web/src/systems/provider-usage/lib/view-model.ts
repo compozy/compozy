@@ -1,24 +1,39 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
-import type {
-  ProviderUsageEnvelope,
-  ProviderUsageSeverity,
-  ProviderUsageTarget,
-  ProviderUsageTraySignal,
-  ProviderUsageWindow,
-} from "../types";
+import type { ProviderUsageEnvelope, ProviderUsageTarget, ProviderUsageTraySignal } from "../types";
 
-import { formatAgo, formatPercent, formatResetsAt, isOlderThan } from "./format";
-import { hasKnownPercent, selectTightestWindow, severityForPercent } from "./severity";
-import { showsUsageData } from "./status";
+import { formatAmount, formatAmountLeft, formatPlan, isOlderThan, parseTime } from "./format";
+import {
+  hasKnownRemaining,
+  limitForPeriod,
+  remainingPercent,
+  targetLimits,
+  tightestLimit,
+  type KnownProviderUsageLimit,
+  type ProviderUsageLimit,
+  type ProviderUsagePeriod,
+} from "./limits";
+import { needsProviderUsageAttention, showsUsageData } from "./status";
 
+/** One sign-in: a provider, or a configured second login of it. */
 export interface ProviderUsageRowModel {
+  /** Stable across reads. A direct sign-in is its provider; an alias keeps its own ID. */
+  id: string;
   providerId: string;
+  /** The provider whose usage this sign-in reads: its group, tab and mark. */
+  family: string;
+  familyName: string;
+  /** The login the provider reported. */
+  login: string | null;
+  /** The configured name of a second login, such as "Claude Work". */
+  alias: string | null;
+  plan: string;
   target: ProviderUsageTarget;
-  /** The binding window when the row has usage data to draw. */
-  tightest: ProviderUsageWindow | null;
-  /** Severity of the tightest known percent; `null` when unknown. */
-  severity: ProviderUsageSeverity | null;
+  /** Every limit, while the target has numbers to show. */
+  limits: ProviderUsageLimit[];
+  /** The limit that ends first. */
+  tightest: KnownProviderUsageLimit | null;
+  /** The last reading failed; the numbers are from an earlier one. */
   stale: boolean;
 }
 
@@ -29,76 +44,75 @@ export interface ProviderUsageViewModel {
   /** The daemon runs on macOS, where Claude Keychain consent exists. */
   keychainSupported: boolean;
   tray: ProviderUsageTraySignal | null;
-  /** When the tray window's data was measured, for the stale tooltip. */
-  trayMeasuredAt: string | null;
   /** Ordered as the daemon returns them (provider catalog order). */
   rows: ProviderUsageRowModel[];
-  /** Oldest `measured_at` among displayed rows: what "Updated N min ago" claims. */
-  oldestMeasuredAt: string | null;
+  /** The oldest reading behind the numbers on screen: what "Updated 11:21" claims. */
+  readAt: number | null;
 }
 
-export function toProviderUsageRow(target: ProviderUsageTarget): ProviderUsageRowModel {
-  const hasData = showsUsageData(target);
-  const tightest = hasData ? selectTightestWindow(target.windows) : null;
+export function toProviderUsageRow(
+  target: ProviderUsageTarget,
+  familyName: string = target.provider_name
+): ProviderUsageRowModel {
+  const limits = showsUsageData(target) ? targetLimits(target) : [];
+  const family = target.collector_id || target.provider_id;
   return {
+    id: target.provider_id,
     providerId: target.provider_id,
+    family,
+    familyName,
+    login: target.account?.label.trim() || null,
+    alias: family === target.provider_id ? null : target.provider_name,
+    plan: target.account?.plan ? formatPlan(target.account.plan) : "",
     target,
-    tightest,
-    severity:
-      tightest && hasKnownPercent(tightest) ? severityForPercent(tightest.used_percent) : null,
+    limits,
+    tightest: tightestLimit(limits),
     stale: target.status === "stale",
   };
 }
 
-function oldestMeasuredAt(targets: readonly ProviderUsageTarget[]): string | null {
-  let oldest: { iso: string; time: number } | null = null;
-  for (const target of targets) {
-    if (!showsUsageData(target) || !target.measured_at) continue;
-    const time = Date.parse(target.measured_at);
-    if (!Number.isFinite(time)) continue;
-    if (oldest === null || time < oldest.time) oldest = { iso: target.measured_at, time };
-  }
-  return oldest?.iso ?? null;
+function oldestReading(targets: readonly ProviderUsageTarget[]): number | null {
+  const of = (status: ProviderUsageTarget["status"]) =>
+    targets.flatMap(target =>
+      target.status === status ? (parseTime(target.measured_at) ?? []) : []
+    );
+  // A failed reading says so in its own row; it does not make the others look old.
+  const fresh = of("ok");
+  const times = fresh.length > 0 ? fresh : of("stale");
+  return times.length > 0 ? Math.min(...times) : null;
 }
 
 export function buildProviderUsageViewModel(
   envelope: ProviderUsageEnvelope
 ): ProviderUsageViewModel {
-  const trayTarget = envelope.tray
-    ? envelope.targets.find(target => target.provider_id === envelope.tray?.provider_id)
-    : undefined;
+  const names = new Map(envelope.targets.map(target => [target.provider_id, target.provider_name]));
   return {
     profileId: envelope.profile_id,
     revision: envelope.revision,
     enabled: envelope.enabled,
     keychainSupported: envelope.keychain_supported,
     tray: envelope.tray,
-    trayMeasuredAt: trayTarget?.measured_at ?? null,
-    rows: envelope.targets.map(toProviderUsageRow),
-    oldestMeasuredAt: oldestMeasuredAt(envelope.targets),
+    rows: envelope.targets.map(target =>
+      toProviderUsageRow(target, names.get(target.collector_id || target.provider_id))
+    ),
+    readAt: oldestReading(envelope.targets),
   };
-}
-
-/** Rows with nothing to measure: no collector for the provider, or turned off. */
-export function isQuietProviderUsageRow(row: ProviderUsageRowModel): boolean {
-  return row.target.status === "unsupported" || row.target.status === "disabled";
 }
 
 /**
  * Splits rows, each half in catalog order: those with usage data or a status
- * to act on, and the quiet ones the surfaces fold into one trailing group.
+ * to act on, and the quiet ones the panel folds into one trailing group.
  */
 export function partitionProviderUsageRows(rows: readonly ProviderUsageRowModel[]): {
   measured: ProviderUsageRowModel[];
   quiet: ProviderUsageRowModel[];
 } {
-  const measured: ProviderUsageRowModel[] = [];
-  const quiet: ProviderUsageRowModel[] = [];
-  for (const row of rows) (isQuietProviderUsageRow(row) ? quiet : measured).push(row);
-  return { measured, quiet };
+  const quiet = (row: ProviderUsageRowModel) =>
+    row.target.status === "unsupported" || row.target.status === "disabled";
+  return { measured: rows.filter(row => !quiet(row)), quiet: rows.filter(quiet) };
 }
 
-export function quietGroupLabel(count: number, locale = getLocale()): string {
+export function quietGroupLabel(count: number, locale: Locale = getLocale()): string {
   return count === 1
     ? m.web_core_no_usage_one({}, { locale })
     : m.web_core_no_usage_many({ count: count.toLocaleString(locale) }, { locale });
@@ -109,37 +123,166 @@ export function hasProviderUsageTargets(viewModel: ProviderUsageViewModel | null
   return viewModel !== null && viewModel.enabled && viewModel.rows.length > 0;
 }
 
-/**
- * The tray's accessible name and tooltip: "Codex · Weekly 72% used · resets
- * in 2d 4h". At or above 100 the label says "limit reached" (the exact number
- * lives in the detail); stale data says how old it is.
- */
-export function formatTrayLabel(
-  tray: ProviderUsageTraySignal | null,
-  measuredAt: string | null,
-  now: number,
-  locale: Locale = getLocale()
-): string {
-  if (tray === null) return m.web_core_provider_usage({}, { locale });
-  const usage =
-    tray.severity === "exhausted"
-      ? m.web_core_limit_reached_9({}, { locale })
-      : m.web_core_format_percent_used(
-          {
-            format_percent: String(formatPercent(tray.used_percent)),
-          },
-          { locale }
-        );
-  const parts = [`${tray.label} ${usage}`];
-  const reset = formatResetsAt(tray.resets_at, now, locale);
-  if (reset) parts.push(reset);
-  if (tray.stale) {
-    const ago = formatAgo(measuredAt, now, locale);
-    parts.push(
-      ago ? m.web_core_updated_ago_9({ ago }, { locale }) : m.web_core_stale_lower({}, { locale })
-    );
+/** What a sign-in is called where its login does not fit. */
+export function signInName(row: ProviderUsageRowModel): string {
+  return row.alias ?? row.familyName;
+}
+
+/** The name of each row: its login, or "Claude 2" while names are hidden. */
+export function providerUsageRowNames(
+  rows: readonly ProviderUsageRowModel[],
+  hidden: boolean
+): Map<string, string> {
+  const seen = new Map<string, number>();
+  return new Map(
+    rows.map(row => {
+      const index = (seen.get(row.family) ?? 0) + 1;
+      seen.set(row.family, index);
+      // Without a login the name is already the configured one: there is nothing to hide.
+      if (row.login === null) return [row.id, signInName(row)];
+      return [row.id, hidden ? `${row.familyName} ${index}` : row.login];
+    })
+  );
+}
+
+/** The money of a row without a percent: its first balance, or what it spent. */
+export function rowMoney(row: ProviderUsageRowModel, locale: Locale = getLocale()): string | null {
+  if (!showsUsageData(row.target)) return null;
+  const [balance] = row.target.balances;
+  if (balance) return formatAmountLeft(balance.remaining, locale);
+  const [cap] = row.target.spend_caps;
+  return cap
+    ? m.web_core_format_amount_spent({ format_amount: formatAmount(cap.used, locale) }, { locale })
+    : null;
+}
+
+/** A sign-in works until a limit of the whole sign-in is empty; one model's limit does not stop it. */
+function returnsAt(row: ProviderUsageRowModel): number | null | undefined {
+  const empty = row.limits.filter(limit => limit.scope === "" && limit.remaining === 0);
+  if (empty.length === 0) return undefined;
+  const resets = empty.map(limit => limit.resetsAt);
+  return resets.includes(null) ? null : Math.max(...resets.flatMap(at => at ?? []));
+}
+
+export interface ProviderUsageGroup {
+  family: string;
+  name: string;
+  rows: ProviderUsageRowModel[];
+  /** No row of the group can be read, so there is no count to claim. */
+  unreadable: boolean;
+  available: number;
+  total: number;
+  /** The earliest known return, while no sign-in is available. */
+  returnsAt: number | null;
+}
+
+export interface ProviderUsageGroupOptions {
+  period: ProviderUsagePeriod;
+  byNextReset: boolean;
+  pinnedId: string | null;
+}
+
+/** Groups in daemon order; in a group the pinned row leads, then daemon order or the next reset. */
+export function buildProviderUsageGroups(
+  rows: readonly ProviderUsageRowModel[],
+  { period, byNextReset, pinnedId }: ProviderUsageGroupOptions
+): ProviderUsageGroup[] {
+  const resetOf = (row: ProviderUsageRowModel) =>
+    limitForPeriod(row.limits, period)?.resetsAt ?? Number.POSITIVE_INFINITY;
+  const families = new Map<string, ProviderUsageRowModel[]>();
+  for (const row of rows) {
+    const group = families.get(row.family);
+    if (group) group.push(row);
+    else families.set(row.family, [row]);
   }
-  return parts.join(" · ");
+  return [...families].map(([family, group]) => {
+    const readable = group.filter(row => showsUsageData(row.target));
+    const waits = readable.map(returnsAt);
+    const available = waits.filter(wait => wait === undefined).length;
+    const known = waits.flatMap(wait => wait ?? []);
+    return {
+      family,
+      name: group[0]?.familyName ?? family,
+      rows: [...group].sort((left, right) => {
+        if (left.id === pinnedId) return -1;
+        if (right.id === pinnedId) return 1;
+        if (!byNextReset) return 0;
+        const a = resetOf(left);
+        const b = resetOf(right);
+        return a === b ? 0 : a - b;
+      }),
+      unreadable: readable.length === 0,
+      available,
+      total: group.length,
+      returnsAt: available === 0 && known.length > 0 ? Math.min(...known) : null,
+    };
+  });
+}
+
+/** Search over what a row shows: its name, configured name, plan and provider. */
+export function matchesProviderUsageQuery(
+  row: ProviderUsageRowModel,
+  name: string,
+  query: string
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return [name, row.alias ?? "", row.plan, row.familyName].some(text =>
+    text.toLowerCase().includes(needle)
+  );
+}
+
+/** Keeps the rows of one tab and search; a group keeps its own count, not the count of the result. */
+export function filterProviderUsageGroups(
+  groups: readonly ProviderUsageGroup[],
+  { tab, query, names }: { tab: string; query: string; names: ReadonlyMap<string, string> }
+): ProviderUsageGroup[] {
+  return groups.flatMap(group => {
+    if (tab !== PROVIDER_USAGE_ALL_TAB && group.family !== tab) return [];
+    const rows = group.rows.filter(row =>
+      matchesProviderUsageQuery(row, names.get(row.id) ?? "", query)
+    );
+    return rows.length > 0 ? [{ ...group, rows }] : [];
+  });
+}
+
+export const PROVIDER_USAGE_ALL_TAB = "all";
+
+export function countProviderUsageAttention(rows: readonly ProviderUsageRowModel[]): number {
+  return rows.filter(row => needsProviderUsageAttention(row.target)).length;
+}
+
+/** The sign-in and limit the menu bar item shows. */
+export interface ProviderUsageTrayReading {
+  row: ProviderUsageRowModel;
+  limit: KnownProviderUsageLimit;
+  pinned: boolean;
+}
+
+function pinnedLimit(row: ProviderUsageRowModel): KnownProviderUsageLimit | null {
+  const weekly = row.limits.find(limit => limit.period === "week");
+  return weekly && hasKnownRemaining(weekly) ? weekly : row.tightest;
+}
+
+/**
+ * The pinned sign-in's weekly limit (its tightest one when it has none), else the limit the daemon
+ * says ends first. A pin whose row is gone, or has no number, does not hold the item.
+ */
+export function selectTrayReading(
+  viewModel: ProviderUsageViewModel,
+  pinnedId: string | null
+): ProviderUsageTrayReading | null {
+  const pinned = viewModel.rows.find(row => row.id === pinnedId);
+  const limit = pinned ? pinnedLimit(pinned) : null;
+  if (pinned && limit) return { row: pinned, limit, pinned: true };
+  const { tray } = viewModel;
+  const row = tray && viewModel.rows.find(entry => entry.providerId === tray.provider_id);
+  if (!row) return null;
+  const signalled = row.limits.find(entry => entry.id === tray.window_id);
+  const remaining = remainingPercent(tray.used_percent);
+  return signalled && remaining !== null
+    ? { row, limit: { ...signalled, remaining }, pinned: false }
+    : null;
 }
 
 export const PROVIDER_USAGE_OPEN_MAX_AGE_SECONDS = 60;

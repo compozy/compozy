@@ -1,13 +1,13 @@
 // Suite: Usage app window
-// Invariant: the Usage app shows every target collapsed with a header Refresh
-// and a link to the Provider usage settings; with the feature off it says so
-// and keeps the settings link (US-010.AC-2, EC-2).
+// Invariant: the Usage app titles its own panel, shows every sign-in closed beside
+// its reset windows with a head Refresh, and links to the Provider usage settings;
+// with the feature off it says so and keeps the settings link (US-010.AC-2, EC-2).
 // Boundary IN: UsageWindow + the shared provider usage surface over a stubbed
 // `fetch`; window commands come from a mocked shell.
 // Boundary OUT: row rendering details (provider-usage panel suite), popover
 // wiring (desktop-menubar suite).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,14 +73,14 @@ afterEach(() => {
 });
 
 describe("UsageWindow", () => {
-  it("Should show every target collapsed under a slim Refresh row (US-010.AC-2)", () => {
+  it("Should show every sign-in closed beside its reset windows (US-010.AC-2)", () => {
     renderUsageWindow(usageEnvelope([codexOkTarget(NOW)], {}, NOW));
 
-    // The window chrome titles the app; the panel repeats no heading.
-    expect(screen.queryByRole("heading", { name: "Usage" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Usage", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Reset windows" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Usage" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh provider usage" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Codex/ })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Codex, Pro, Weekly 28% left/ })).toHaveAttribute(
       "aria-expanded",
       "false"
     );
@@ -92,12 +92,41 @@ describe("UsageWindow", () => {
     renderUsageWindow(usageEnvelope([], { enabled: false }, NOW));
 
     expect(screen.getByText("Provider usage is turned off")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Refresh provider usage" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open settings" }));
 
     expect(shell.coordinator.userOpen).toHaveBeenCalledWith({
       app: "settings",
       route: { pathname: "/settings/provider-usage", search: {} },
     });
+  });
+
+  it("Should read again after a failed first read", async () => {
+    const user = userEvent.setup();
+    const envelope = usageEnvelope([codexOkTarget(NOW)], {}, NOW);
+    vi.mocked(globalThis.fetch).mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: "unknown profile", code: "profile_not_found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <UsageWindow />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("Couldn't load provider usage")).toBeInTheDocument();
+
+    serve(envelope);
+    await user.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Codex, Pro, Weekly 28% left/ })).toBeVisible()
+    );
   });
 });

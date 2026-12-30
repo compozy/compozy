@@ -13,7 +13,13 @@ import {
   HomePulseHeatmap,
 } from "@/systems/dashboard";
 import { useProfileReadScope } from "@/systems/profiles";
-import { ProviderUsageRow, useProviderUsage, useUsageClock } from "@/systems/provider-usage";
+import {
+  ProviderUsageRow,
+  providerUsageRowNames,
+  useProviderUsage,
+  useProviderUsagePreferences,
+  useUsageClock,
+} from "@/systems/provider-usage";
 
 import { agentActivityView, agentCostView } from "../../lib/agent-profile";
 import type { AgentActivityPayload } from "../../types";
@@ -229,16 +235,19 @@ export function AgentPlanCard({ provider }: { provider: string | null }) {
 
   const { destination } = useProfileReadScope();
   const usage = useProviderUsage(destination, { enabled: Boolean(provider) });
+  const { namesHidden } = useProviderUsagePreferences(usage.viewModel?.profileId ?? "");
   const now = useUsageClock();
   const row = usage.viewModel?.rows.find(entry => entry.target.provider_id === provider);
   if (!row) return null;
   return (
     <Section label={m.agent_your_plan({}, { locale })}>
-      {/* The row keeps its own 8px inset, so the body adds what lands it on the panel's 20px edge. */}
-      <Panel bodyClassName="p-3">
+      {/* The row keeps its own 16px inset, so the body adds what lands it on the panel's 20px edge. */}
+      <Panel bodyClassName="@container/usage p-1">
         <ProviderUsageRow
+          className="overflow-hidden rounded-lg"
           isMacHost={usage.viewModel?.keychainSupported ?? false}
           now={now}
+          name={providerUsageRowNames(usage.viewModel?.rows ?? [], namesHidden).get(row.id)}
           row={row}
         />
       </Panel>

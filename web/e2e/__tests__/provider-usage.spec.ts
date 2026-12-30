@@ -1,9 +1,13 @@
-// Provider usage in the OS shell (E2E-001..E2E-004, E2E-006): the tray meter,
-// its popover, the Usage app, and the Provider usage settings section against
-// a real daemon whose Codex usage comes from the fake `codex` app-server on
-// PATH (internal/providerusage/testdata/codex: Session 23%, Weekly 72%, 120
-// credits). Nothing in the browser is mocked. (CLI-only E2E-005 parity lives in
-// internal/cli/client_provider_models_test.go and internal/api/testutil/model_catalog_parity_test.go.)
+// Suite: Usage for direct sign-ins in the OS shell (E2E-004)
+// Invariant: without a provider proxy, a person reads what is left in the menu bar, opens a
+// sign-in, refreshes it, opens the Usage window, allows credential access, tries a failed reading
+// again, turns one provider off, and turns Usage off.
+// Boundary IN: a real daemon and browser. Codex usage comes from the fake `codex` app-server on
+// PATH (internal/providerusage/testdata/codex: Session 23% used, Weekly 72% used, 120 credits).
+// Antigravity needs only a fake `agy` on PATH and a system keyring that refuses the connection.
+// Nothing in the browser is mocked.
+// Boundary OUT: CLI parity, owned by internal/cli/client_provider_models_test.go and
+// internal/api/testutil/model_catalog_parity_test.go.
 import { execFile } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -12,7 +16,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { appWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime } from "../fixtures/runtime";
@@ -40,17 +44,29 @@ function codexFixture(): { binDir: string; codexHome: string } {
   return { binDir, codexHome };
 }
 
-const codex = codexFixture();
+/** A PATH entry holding a fake `agy`, and a system keyring address that refuses connections. */
+function agyFixture(): { binDir: string; keyringAddress: string } {
+  const root = mkdtempSync(path.join(os.tmpdir(), "compozy-e2e-provider-usage-agy-"));
+  const binDir = path.join(root, "bin");
+  mkdirSync(binDir, { recursive: true });
+  // The usage reader needs the CLI to be installed; it never runs it.
+  writeFileSync(path.join(binDir, "agy"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  // A regular file, not a missing one: a missing socket reads as "signed out", not as a failure.
+  const socket = path.join(root, "keyring");
+  writeFileSync(socket, "");
+  return { binDir, keyringAddress: `unix:path=${socket}` };
+}
 
-test.use({
-  runtimeOptions: {
-    env: {
-      ...process.env,
-      PATH: [codex.binDir, process.env.PATH ?? ""].join(path.delimiter),
-      CODEX_HOME: codex.codexHome,
-    },
-  },
-});
+const codex = codexFixture();
+const agy = agyFixture();
+
+const codexEnv = {
+  ...process.env,
+  PATH: [codex.binDir, process.env.PATH ?? ""].join(path.delimiter),
+  CODEX_HOME: codex.codexHome,
+};
+
+test.use({ runtimeOptions: { env: codexEnv } });
 
 function usageControl(page: Page) {
   return page.locator('[data-slot="os-menubar-usage"] button');
@@ -58,6 +74,16 @@ function usageControl(page: Page) {
 
 function usagePopover(page: Page) {
   return page.getByTestId("os-usage-popover");
+}
+
+/** One sign-in of the popover or the window. The first button of a row with numbers opens it. */
+function usageRow(surface: Locator, provider: string) {
+  const row = surface.locator(`[data-slot="provider-usage-row"][data-provider="${provider}"]`);
+  return {
+    row,
+    trigger: row.getByRole("button").first(),
+    detail: row.locator('[data-slot="provider-usage-detail"]'),
+  };
 }
 
 async function openShell(page: Page, runtime: BrowserRuntime) {
@@ -81,7 +107,7 @@ async function runCLI(runtime: BrowserRuntime, args: string[]) {
   });
 }
 
-test("glances at Codex Weekly, exercises the popover, and opens the Usage app (E2E-001, E2E-002, E2E-004)", async ({
+test("reads the menu bar, opens and refreshes a sign-in, and opens the Usage window (E2E-004)", async ({
   appPage,
   runtime,
 }) => {
@@ -89,41 +115,45 @@ test("glances at Codex Weekly, exercises the popover, and opens the Usage app (E
   const control = usageControl(appPage);
   const popover = usagePopover(appPage);
 
-  await test.step("glances at Codex Weekly right before the bell (E2E-001)", async () => {
+  await test.step("reads what is left of Codex right before the bell", async () => {
     const tray = appPage.locator('[data-slot="os-menubar-tray"] [data-slot^="os-menubar-"]');
     const slots = await tray.evaluateAll(nodes =>
       nodes.map(node => node.getAttribute("data-slot"))
     );
-    // The pager and All desktops lead the tray; the meter sits right before the bell.
+    // The pager and All desktops lead the tray; the usage item sits right before the bell.
     expect(slots.indexOf("os-menubar-desktops")).toBeLessThan(slots.indexOf("os-menubar-usage"));
     expect(slots.indexOf("os-menubar-usage")).toBe(slots.indexOf("os-menubar-bell") - 1);
 
-    await expect(control).toHaveAccessibleName(/^Codex · Weekly 72% used · /);
+    await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
     await control.hover();
-    await expect(appPage.getByText(/^Codex · Weekly 72% used/).last()).toBeVisible();
+    await expect(appPage.getByText("Lowest limit of each provider")).toBeVisible();
   });
 
-  await test.step("opens the popover, expands Codex, refreshes, and returns focus on Esc (E2E-002)", async () => {
+  await test.step("opens Codex, refreshes, and returns focus on Esc", async () => {
     await control.click();
     await expect(popover).toBeVisible();
     await expect(control).toHaveAttribute("aria-expanded", "true");
-    const codexRow = popover.getByRole("button", { name: /^Codex/ });
-    await codexRow.click();
-    await expect(popover.getByRole("progressbar", { name: /Session/ })).toBeVisible();
-    await expect(popover.getByRole("progressbar", { name: /Weekly/ })).toBeVisible();
-    await expect(popover).toContainText("120 credits");
+    const { trigger, detail } = usageRow(popover, "codex");
+    await expect(trigger).toHaveAccessibleName(/^fixture@example\.test, Codex, .*Weekly 28% left/);
+    await trigger.click();
+    await expect(detail.getByRole("progressbar", { name: "5 hours" })).toBeVisible();
+    await expect(detail.getByRole("progressbar", { name: "Weekly" })).toBeVisible();
+    await expect(detail).toContainText("77%");
+    await expect(detail).toContainText("120 credits left");
 
-    const refresh = popover.getByRole("button", { name: /provider usage$/ });
+    const refresh = popover.locator("header").getByRole("button", { name: "Refresh", exact: true });
     await refresh.click();
-    await expect(popover.getByRole("button", { name: "Refresh provider usage" })).toBeEnabled();
-    await expect(popover.getByRole("progressbar", { name: /Weekly/ })).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    await expect(detail.getByRole("progressbar", { name: "Weekly" })).toBeVisible();
 
+    // Leave the Refresh button, so Esc closes the popover and not its tooltip.
+    await trigger.hover();
     await appPage.keyboard.press("Escape");
     await expect(popover).toBeHidden();
     await expect(control).toBeFocused();
   });
 
-  await test.step("opens the Usage app from the popover with Codex collapsed until expanded (E2E-004)", async () => {
+  await test.step("opens the Usage window with Codex closed until it is opened", async () => {
     await control.click();
     await popover.getByRole("button", { name: "Open Usage" }).click();
 
@@ -131,16 +161,57 @@ test("glances at Codex Weekly, exercises the popover, and opens the Usage app (E
     const usageWindow = appWindow(appPage, "usage");
     await expect(usageWindow).toBeVisible();
     await expect(usageWindow.getByRole("region", { name: "Usage" })).toBeVisible();
-    const codexRow = usageWindow.getByRole("button", { name: /^Codex/ });
-    await expect(codexRow).toHaveAttribute("aria-expanded", "false");
+    const { trigger } = usageRow(usageWindow, "codex");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(usageWindow).not.toContainText("120 credits");
-    await codexRow.click();
-    await expect(codexRow).toHaveAttribute("aria-expanded", "true");
-    await expect(usageWindow).toContainText("120 credits");
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(usageWindow).toContainText("120 credits left");
   });
 });
 
-test("drops the control when provider usage is turned off (E2E-003)", async ({
+test.describe("credential access", () => {
+  // Elsewhere the reader would open the real Keychain or Credential Manager of the machine.
+  test.skip(process.platform !== "linux", "needs a system keyring that the test can replace");
+  test.use({
+    runtimeOptions: {
+      env: {
+        ...codexEnv,
+        PATH: [agy.binDir, codexEnv.PATH].join(path.delimiter),
+        DBUS_SESSION_BUS_ADDRESS: agy.keyringAddress,
+      },
+    },
+  });
+
+  test("allows credential access, then tries the failed reading again (E2E-004)", async ({
+    appPage,
+    runtime,
+  }) => {
+    await openShell(appPage, runtime);
+    await usageControl(appPage).click();
+    const { row } = usageRow(usagePopover(appPage), "agy");
+    await expect(row).toContainText("Needs credential access");
+
+    await row.getByRole("button", { name: /^Allow, / }).click();
+    const reason = "Antigravity cannot read the system keyring.";
+    await expect(row).toContainText(reason, { timeout: 30_000 });
+    await expect(row).toHaveAttribute("data-status", "error");
+
+    const tryAgain = row.getByRole("button", { name: /^Try again, / });
+    const answered = appPage.waitForResponse(
+      response =>
+        response.request().method() === "POST" && response.url().includes("/api/provider-usage")
+    );
+    await tryAgain.click();
+    expect((await answered).ok()).toBe(true);
+    await expect(row).toContainText(reason);
+    await expect(tryAgain).toBeEnabled();
+    // The failed sign-in leaves the others as they were.
+    await expect(usageControl(appPage)).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+  });
+});
+
+test("drops the control when provider usage is turned off (E2E-004)", async ({
   appPage,
   runtime,
 }) => {
@@ -171,14 +242,16 @@ test("drops the control when provider usage is turned off (E2E-003)", async ({
   });
 });
 
-test("turns Codex off from Settings and its row leaves the popover (E2E-006)", async ({
+test("turns Codex off from Settings and its row leaves the popover (E2E-004)", async ({
   appPage,
   runtime,
 }, testInfo) => {
   await openShell(appPage, runtime);
   await usageControl(appPage).click();
-  await expect(usagePopover(appPage).getByRole("button", { name: /^Codex/ })).toBeVisible();
-  await usagePopover(appPage).getByRole("button", { name: "Settings" }).click();
+  await expect(usageRow(usagePopover(appPage), "codex").row).toBeVisible();
+  await usagePopover(appPage).getByRole("button", { name: "Usage options" }).click();
+  // The menu opens outside the popover.
+  await appPage.getByRole("menuitem", { name: "Usage settings" }).click();
 
   const settings = appWindow(appPage, "settings");
   await expect(settings).toBeVisible();
@@ -196,7 +269,5 @@ test("turns Codex off from Settings and its row leaves the popover (E2E-006)", a
   // out), so the control stays; Codex is gone from it.
   await usageControl(appPage).click();
   await expect(usagePopover(appPage)).toBeVisible();
-  await expect(usagePopover(appPage).getByRole("button", { name: /^Codex/ })).toHaveCount(0, {
-    timeout: 30_000,
-  });
+  await expect(usageRow(usagePopover(appPage), "codex").row).toHaveCount(0, { timeout: 30_000 });
 });

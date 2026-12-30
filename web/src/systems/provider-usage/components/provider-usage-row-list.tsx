@@ -1,0 +1,136 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
+import { Search, TriangleAlert } from "@compozy/ui/icons";
+import { useEffect, useRef } from "react";
+
+import { Button, Empty } from "@compozy/ui";
+
+import type { ProviderUsagePanelModel } from "../hooks/use-provider-usage-panel-model";
+import { formatWait } from "../lib/format";
+import type { ProviderUsageRowAction } from "../lib/status";
+import { PROVIDER_USAGE_ALL_TAB, type ProviderUsageGroup } from "../lib/view-model";
+
+import { ProviderUsageQuietProviders } from "./provider-usage-quiet-providers";
+import { ProviderUsageRow } from "./provider-usage-row";
+
+function GroupHead({ group, now }: { group: ProviderUsageGroup; now: number }) {
+  const locale = useLocale();
+  const count = (value: number) => value.toLocaleString(locale);
+  const wait = formatWait(group.returnsAt, now, locale);
+  return (
+    <h3 className="flex items-center gap-1.5 px-4 pt-4 pb-1 text-meta text-muted-foreground tabular-nums">
+      <span className="font-medium text-fg-2">{group.name}</span>
+      {/* A provider that cannot be read has no count: its row gives the reason. */}
+      {group.unreadable ? null : (
+        <>
+          <span aria-hidden="true">·</span>
+          {group.available === 0 ? (
+            <span className="flex min-w-0 items-center gap-1 text-fg">
+              <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
+              {wait
+                ? m.web_core_usage_none_available_until({ wait }, { locale })
+                : m.web_core_usage_none_available({}, { locale })}
+            </span>
+          ) : (
+            <span>
+              {m.web_core_usage_available_of_total(
+                { available: count(group.available), total: count(group.total) },
+                { locale }
+              )}
+            </span>
+          )}
+        </>
+      )}
+    </h3>
+  );
+}
+
+/** Says that the search has no result, in place of the list. */
+export function ProviderUsageNoMatch({ model }: { model: ProviderUsagePanelModel }) {
+  const locale = useLocale();
+  return (
+    <div className="grid min-h-48 flex-1 place-items-center">
+      <Empty
+        action={
+          <Button onClick={() => model.setQuery(null)} size="sm" variant="outline">
+            {m.web_core_usage_clear_search({}, { locale })}
+          </Button>
+        }
+        icon={Search}
+        size="compact"
+        title={m.web_core_usage_no_account_matches({ query: model.query ?? "" }, { locale })}
+      />
+    </div>
+  );
+}
+
+export interface ProviderUsageRowListProps {
+  model: ProviderUsagePanelModel;
+  now: number;
+  isMacHost: boolean;
+  remoteClient?: boolean;
+  unavailable: boolean;
+  onAction?: (providerId: string, action: ProviderUsageRowAction) => void;
+  pendingProviderIds: ReadonlySet<string>;
+}
+
+/** Every sign-in under its provider, one of them open, then the providers without usage. */
+export function ProviderUsageRowList({
+  model,
+  now,
+  isMacHost,
+  remoteClient,
+  unavailable,
+  onAction,
+  pendingProviderIds,
+}: ProviderUsageRowListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const { revealedId, settleReveal } = model;
+  // A reset window opened a row: the focus follows, once the row is on screen.
+  useEffect(() => {
+    if (revealedId === null) return;
+    const rows = listRef.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [];
+    const row = [...rows].find(entry => entry.dataset.row === revealedId);
+    row?.querySelector("button")?.focus();
+    settleReveal();
+  }, [revealedId, settleReveal]);
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto pb-2 [scrollbar-width:thin]" ref={listRef}>
+      {model.shown.map(group => (
+        <section aria-label={group.name} key={group.family}>
+          <GroupHead group={group} now={now} />
+          <ul className="divide-y divide-line">
+            {group.rows.map(row => (
+              <li key={row.id}>
+                <ProviderUsageRow
+                  isMacHost={isMacHost}
+                  name={model.names.get(row.id)}
+                  now={now}
+                  onAction={onAction}
+                  onOpenChange={open => model.setRowOpen(row.id, open)}
+                  onTogglePin={() => model.togglePin(row.id)}
+                  open={model.openId === row.id}
+                  pending={pendingProviderIds.has(row.providerId)}
+                  period={model.period}
+                  pinned={model.pinnedId === row.id}
+                  remoteClient={remoteClient}
+                  row={row}
+                  unavailable={unavailable}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {model.tab === PROVIDER_USAGE_ALL_TAB && !model.query ? (
+        <ProviderUsageQuietProviders
+          isMacHost={isMacHost}
+          now={now}
+          onAction={onAction}
+          rows={model.quiet}
+        />
+      ) : null}
+    </div>
+  );
+}
