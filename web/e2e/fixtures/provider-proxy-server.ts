@@ -1,0 +1,141 @@
+import { randomBytes } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+
+const DEFAULT_HOST = "127.0.0.1";
+const MANAGEMENT = "/v8/management/";
+const OWNERS = { claude: "anthropic", codex: "openai" } as const;
+
+/** One account of the proxy. Use invented names only. */
+export interface ProviderProxyTestAccount {
+  provider: keyof typeof OWNERS;
+  email: string;
+  plan: string;
+  /** The proxy lost the sign-in of the account. */
+  requiresSignIn?: boolean;
+  /** The account is at its limit until this time. */
+  waitsUntil?: Date;
+  /** What the provider answers when the proxy asks for the limits of the account. */
+  usage: Record<string, unknown>;
+}
+
+export interface ProviderProxyTestServer {
+  baseURL: string;
+  /** New random keys for each server. Send them to the daemon only. */
+  clientKey: string;
+  managementKey: string;
+  close(): Promise<void>;
+}
+
+function sendJSON(response: ServerResponse, body: unknown) {
+  response.writeHead(200, {
+    "content-type": "application/json",
+    "x-cpa-version": "8.1.36",
+    "x-cpa-server-id": "e2e-provider-proxy",
+  });
+  response.end(JSON.stringify(body));
+}
+
+function credentialFile(account: ProviderProxyTestAccount, index: number) {
+  return {
+    auth_index: `e2e-${index}`,
+    name: `e2e-${index}.json`,
+    provider: account.provider,
+    email: account.email,
+    plan: account.plan,
+    status: "active",
+    disabled: false,
+    requires_sign_in: account.requiresSignIn ?? false,
+    cooldowns: account.waitsUntil
+      ? [
+          {
+            scope: "credential",
+            model_key: "",
+            reason: "quota",
+            retry_at: account.waitsUntil.toISOString(),
+          },
+        ]
+      : [],
+  };
+}
+
+async function readJSON(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+}
+
+/**
+ * Stands in for the operator's own CLIProxyAPI, so usage specs exercise the daemon's real client
+ * and decoders without an account. It answers the three routes that usage reads, each with its own
+ * key. `internal/providerproxy/proxytest` is the same server for the Go suites.
+ */
+export async function startProviderProxyServer(
+  accounts: readonly ProviderProxyTestAccount[]
+): Promise<ProviderProxyTestServer> {
+  const clientKey = randomBytes(20).toString("hex");
+  const managementKey = randomBytes(20).toString("hex");
+
+  async function answer(request: IncomingMessage, response: ServerResponse) {
+    const path = request.url ?? "";
+    const key = path.startsWith(MANAGEMENT) ? managementKey : clientKey;
+    if (request.headers.authorization !== `Bearer ${key}`) {
+      response.writeHead(401).end();
+      return;
+    }
+    switch (`${request.method} ${path}`) {
+      case "GET /v1/models": {
+        const providers = [...new Set(accounts.map(({ provider }) => provider))];
+        sendJSON(response, {
+          data: providers.map(provider => ({
+            id: `e2e-${provider}`,
+            owned_by: OWNERS[provider],
+          })),
+        });
+        return;
+      }
+      case `GET ${MANAGEMENT}credentials`:
+        sendJSON(response, { files: accounts.map(credentialFile) });
+        return;
+      case `POST ${MANAGEMENT}requests/api-call`: {
+        const { auth_index: authIndex } = await readJSON(request);
+        const account = accounts.find((_, index) => authIndex === `e2e-${index}`);
+        sendJSON(
+          response,
+          account
+            ? { status_code: 200, body: JSON.stringify(account.usage) }
+            : { status_code: 404, body: "" }
+        );
+        return;
+      }
+      default:
+        response.writeHead(404).end();
+    }
+  }
+
+  const server: Server = createServer((request, response) => {
+    answer(request, response).catch(() => {
+      if (!response.headersSent) response.writeHead(500);
+      response.end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, DEFAULT_HOST, () => resolve());
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    server.close();
+    throw new Error("failed to resolve provider proxy test server address");
+  }
+  return {
+    baseURL: `http://${DEFAULT_HOST}:${address.port}`,
+    clientKey,
+    managementKey,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close(error => (error ? reject(error) : resolve()));
+        // The daemon keeps its connections open between readings.
+        server.closeAllConnections();
+      }),
+  };
+}

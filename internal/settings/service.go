@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/ctxlock"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -275,7 +276,7 @@ type service struct {
 	applyRecords                ApplyRecordStore
 	activeConfig                activeConfigState
 	attentionMu                 sync.RWMutex
-	applyMu                     sync.Mutex
+	applyMu                     ctxlock.Mutex
 	restartActionAvailable      bool
 	logTailAvailable            bool
 	commandLookPath             func(string) (string, error)

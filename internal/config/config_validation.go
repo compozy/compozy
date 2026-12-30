@@ -26,7 +26,7 @@ func (c *Config) validateWithEnv(lookup envLookup) error {
 		return err
 	}
 	if err := c.ProviderProxy.Validate(); err != nil {
-		return err
+		return fmt.Errorf("validate provider proxy: %w", err)
 	}
 	if err := c.ProviderUsage.Validate(c.Providers); err != nil {
 		return err

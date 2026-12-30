@@ -5151,23 +5151,38 @@ func TestProviderUsageKeychainConsentRoutes(t *testing.T) {
 
 func TestNativeProviderProxyStatus(t *testing.T) {
 	t.Parallel()
-	cfg := compozyconfig.DefaultProviderProxyConfig()
-	cfg.BaseURL = "https://example.org"
-	cfg.Enabled = true
-	proxy := providerproxy.New(providerproxy.Options{Config: cfg})
-	_, _ = proxy.Poll(t.Context())
-	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{ProviderProxy: proxy}}
-	id := toolspkg.ToolIDProviderProxyStatus
-	call := native.providerUsageToolBindings()[id].call
-	result, err := call(t.Context(), toolspkg.Scope{}, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(result.Structured, []byte("example.org")) ||
-		bytes.Contains(result.Structured, []byte("base_url")) ||
-		!bytes.Contains(result.Structured, []byte("client_key_refused")) {
-		t.Fatal("unsafe or incomplete status")
-	}
+	t.Run("Should redact base_url and surface client_key_refused", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.DefaultProviderProxyConfig()
+		cfg.BaseURL = "https://example.org"
+		cfg.Enabled = true
+		proxy := providerproxy.New(providerproxy.Options{Config: cfg})
+		_, pollErr := proxy.Poll(t.Context())
+		var prob *providerproxy.Problem
+		if !errors.As(pollErr, &prob) || prob.Code != providerproxy.ProblemCodeClientKeyRefused {
+			t.Fatalf(
+				"Poll() error = %v, want *providerproxy.Problem(%q)",
+				pollErr,
+				providerproxy.ProblemCodeClientKeyRefused,
+			)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{ProviderProxy: proxy}}
+		id := toolspkg.ToolIDProviderProxyStatus
+		call := native.providerUsageToolBindings()[id].call
+		result, err := call(
+			t.Context(),
+			toolspkg.Scope{},
+			toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(result.Structured, []byte("example.org")) ||
+			bytes.Contains(result.Structured, []byte("base_url")) ||
+			!bytes.Contains(result.Structured, []byte("client_key_refused")) {
+			t.Fatal("unsafe or incomplete status")
+		}
+	})
 }
 
 // UT-018: routed providers use provider_proxy without touching direct auth, profile opt-outs stay
@@ -5183,7 +5198,8 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 		Status: http.StatusOK,
 		Body: `{"files":[` +
 			`{"provider":"claude","name":"alice@example.test","auth_index":"idx-1","label":"alice@example.test"},` +
-			`{"provider":"codex","name":"bob@example.test","auth_index":"idx-2","label":"bob@example.test","id_token":{"chatgpt_account_id":"acct-2"}}` +
+			`{"provider":"codex","name":"bob@example.test","auth_index":"idx-2","label":"bob@example.test","id_token":{"chatgpt_account_id":"acct-2"}},` +
+			`{"provider":"antigravity","name":"carol@example.test","auth_index":"idx-3","label":"carol@example.test"}` +
 			`]}`,
 	})
 	codexBody, err := json.Marshal(map[string]any{
@@ -5305,5 +5321,35 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 	}
 	if env.Targets[0].Accounts[0].Label != "bo***@***.test" {
 		t.Fatalf("masked account label = %q, want bo***@***.test", env.Targets[0].Accounts[0].Label)
+	}
+
+	adapter := newProviderUsageProxyAdapter(proxy)
+	modelsSrc, ok := adapter.(providerusage.ProxyAgyModelsSource)
+	if !ok {
+		t.Fatal("providerUsageProxyAdapter does not implement ProxyAgyModelsSource")
+	}
+	agyAccounts := adapter.Accounts("agy")
+	if len(agyAccounts) != 1 {
+		t.Fatalf("agy proxy accounts = %d, want 1", len(agyAccounts))
+	}
+	agyModelsBody, err := json.Marshal(map[string]any{
+		"status_code": http.StatusOK,
+		"body": `{"models":{"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro",` +
+			`"modelProvider":"GOOGLE","quotaInfo":{"remainingFraction":0.75}}}}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+	upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+		Status: http.StatusOK,
+		Body:   string(agyModelsBody),
+	})
+	agyResp, err := modelsSrc.ReadAgyModels(t.Context(), agyAccounts[0])
+	if err != nil {
+		t.Fatalf("ReadAgyModels() error = %v", err)
+	}
+	if agyResp.StatusCode != http.StatusOK || !bytes.Contains(agyResp.Body, []byte("gemini-2.5-pro")) {
+		t.Fatalf("ReadAgyModels() = %d %s, want 200 with gemini-2.5-pro", agyResp.StatusCode, agyResp.Body)
 	}
 }

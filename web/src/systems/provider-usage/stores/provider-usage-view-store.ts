@@ -1,6 +1,6 @@
 import { createStoreLogic } from "@xstate/store";
 
-import { PROVIDER_USAGE_ALL_TAB } from "../lib/view-model";
+import { PROVIDER_USAGE_ALL_TAB } from "../lib/groups";
 
 export type ProviderUsageView = "accounts" | "windows";
 

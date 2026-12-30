@@ -60,6 +60,36 @@ func isManagementKeyRefused(err error) bool {
 	return ok && p != nil && p.Code == ProblemCodeManagementKeyRefused
 }
 
+func (s *Service) prepareUpdateConfig(p Patch) (config.ProviderProxyConfig, error) {
+	cfg := s.cfg
+	if cfg.BaseURL == "" {
+		return config.ProviderProxyConfig{}, ProblemForState(ReasonAddressNotAllowed, "")
+	}
+	if p.Enabled != nil {
+		cfg.Enabled = *p.Enabled
+	}
+	if p.RecheckAccounts != nil {
+		cfg.RecheckAccounts = *p.RecheckAccounts
+	}
+	if p.ResumeSessions != nil {
+		cfg.ResumeSessions = *p.ResumeSessions
+	}
+	cfg.Providers = maps.Clone(cfg.Providers)
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]string{}
+	}
+	for id, route := range p.Providers {
+		if s.bound(id) && route == RouteAutomatic {
+			return config.ProviderProxyConfig{}, ProblemForState(ReasonProviderUnsupported, "")
+		}
+		cfg.Providers[id] = route
+	}
+	if cfg.Validate() != nil {
+		return config.ProviderProxyConfig{}, ProblemForState(ReasonProviderUnsupported, "")
+	}
+	return cfg, nil
+}
+
 func (s *Service) newClient(origin string, keys credentials) *client {
 	return &client{
 		origin:         origin,

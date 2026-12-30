@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/cobra"
 )
 
 func TestProviderAuthStatusCommand(t *testing.T) {
@@ -1389,8 +1392,8 @@ func TestProviderLoginLanguage(t *testing.T) {
 	})
 }
 
-func TestProviderProxyOutput(t *testing.T) {
-	v := providerproxy.Status{
+func newProxyStatusFixture() providerproxy.Status {
+	return providerproxy.Status{
 		State:   "connected",
 		Version: "8.1.36",
 		Providers: []providerproxy.ProviderStatus{
@@ -1402,26 +1405,42 @@ func TestProviderProxyOutput(t *testing.T) {
 			},
 		},
 	}
+}
+
+type failingWriter struct {
+	failOn int
+	writes int
+	err    error
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes >= w.failOn {
+		return 0, w.err
+	}
+	return len(p), nil
+}
+
+func TestProviderProxyOutput(t *testing.T) {
 	for _, locale := range []string{"en", cliPortuguese} {
-		t.Setenv("COMPOZY_LANG", locale)
 		for _, action := range []string{"connect", "status", "check", "off", "on", "disconnect"} {
-			got := renderProxy(action, v)
-			if action == "disconnect" {
-				if !strings.Contains(
-					got,
-					map[string]string{"en": "Disconnected", cliPortuguese: "Desconectado"}[locale],
-				) {
+			t.Run("Should render "+action+" output in "+locale, func(t *testing.T) {
+				t.Setenv("COMPOZY_LANG", locale)
+				v := newProxyStatusFixture()
+				got := renderProxy(action, v)
+				if action == "disconnect" {
+					want := map[string]string{"en": "Disconnected", cliPortuguese: "Desconectado"}[locale]
+					if !strings.Contains(got, want) {
+						t.Fatal(got)
+					}
+					return
+				}
+				want := map[string]string{"en": "2 of 3 available", cliPortuguese: "2 de 3 disponíveis"}[locale]
+				if !strings.Contains(got, "compozy config unset providers.codex.command") ||
+					!strings.Contains(got, want) {
 					t.Fatal(got)
 				}
-				continue
-			}
-			if !strings.Contains(got, "compozy config unset providers.codex.command") ||
-				!strings.Contains(
-					got,
-					map[string]string{"en": "2 of 3 available", cliPortuguese: "2 de 3 disponíveis"}[locale],
-				) {
-				t.Fatal(got)
-			}
+			})
 		}
 		for _, state := range []string{
 			providerproxy.ReasonAddressNotAllowed,
@@ -1432,10 +1451,124 @@ func TestProviderProxyOutput(t *testing.T) {
 			providerproxy.StateUpdateRequired,
 			providerproxy.ReasonProviderUnsupported,
 		} {
-			v.Error = providerproxy.ProblemForState(state, "https://example.org")
-			if !strings.Contains(renderProxy("status", v), humanLabel(v.Error.Action)) {
-				t.Fatal(state)
-			}
+			t.Run("Should render "+state+" action in "+locale, func(t *testing.T) {
+				t.Setenv("COMPOZY_LANG", locale)
+				v := newProxyStatusFixture()
+				v.Error = providerproxy.ProblemForState(state, "https://example.org")
+				if !strings.Contains(renderProxy("status", v), humanLabel(v.Error.Action)) {
+					t.Fatal(state)
+				}
+			})
 		}
 	}
+}
+
+func TestProviderProxyPromptAndPrivateHTTPWarning(t *testing.T) {
+	t.Run("Should return wrapped error when prompt label write fails without reading", func(t *testing.T) {
+		f, err := os.CreateTemp(t.TempDir(), "prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				t.Errorf("close temp file: %v", closeErr)
+			}
+		}()
+		writeErr := errors.New("stderr closed")
+		readCalled := false
+		_, err = readProxyPrompt(
+			t.Context(),
+			f,
+			&failingWriter{failOn: 1, err: writeErr},
+			"Client key",
+			func() ([]byte, error) {
+				readCalled = true
+				return []byte("secret"), nil
+			},
+		)
+		if !errors.Is(err, writeErr) || readCalled {
+			t.Fatalf("readProxyPrompt() err=%v readCalled=%v, want %v without read", err, readCalled, writeErr)
+		}
+	})
+	t.Run("Should preserve password read error when trailing newline write also fails", func(t *testing.T) {
+		f, err := os.CreateTemp(t.TempDir(), "prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				t.Errorf("close temp file: %v", closeErr)
+			}
+		}()
+		readErr := errors.New("tty read failed")
+		writeErr := errors.New("newline failed")
+		_, err = readProxyPrompt(
+			t.Context(),
+			f,
+			&failingWriter{failOn: 2, err: writeErr},
+			"Client key",
+			func() ([]byte, error) { return nil, readErr },
+		)
+		if !errors.Is(err, readErr) {
+			t.Fatalf("readProxyPrompt() err=%v, want %v", err, readErr)
+		}
+	})
+	t.Run("Should return wrapped error when trailing newline write fails after read", func(t *testing.T) {
+		f, err := os.CreateTemp(t.TempDir(), "prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				t.Errorf("close temp file: %v", closeErr)
+			}
+		}()
+		writeErr := errors.New("newline failed")
+		_, err = readProxyPrompt(
+			t.Context(),
+			f,
+			&failingWriter{failOn: 2, err: writeErr},
+			"Client key",
+			func() ([]byte, error) { return []byte("secret"), nil },
+		)
+		if !errors.Is(err, writeErr) {
+			t.Fatalf("readProxyPrompt() err=%v, want %v", err, writeErr)
+		}
+	})
+	t.Run("Should warn before private HTTP connect and stay quiet for loopback or HTTPS", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		for _, tc := range []struct {
+			name     string
+			address  string
+			wantWarn bool
+		}{
+			{"Should warn on private HTTP address", "http://192.168.1.20:8317", true},
+			{"Should not warn on loopback HTTP address", "http://127.0.0.1:8317", false},
+			{"Should not warn on HTTPS address", "https://proxy.example.org", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var stderr bytes.Buffer
+				cmd := &cobra.Command{}
+				cmd.SetErr(&stderr)
+				body, err := providerProxyRequestBody(
+					cmd,
+					providerProxyConnectAction,
+					[]string{tc.address},
+					true,
+					nil,
+					false,
+				)
+				if err != nil {
+					t.Fatalf("providerProxyRequestBody() error = %v", err)
+				}
+				if _, ok := body.(providerproxy.ConnectRequest); !ok {
+					t.Fatalf("unexpected request body %T", body)
+				}
+				gotWarn := strings.Contains(stderr.String(), privateHTTPWarning)
+				if gotWarn != tc.wantWarn {
+					t.Fatalf("stderr = %q, wantWarn=%v", stderr.String(), tc.wantWarn)
+				}
+			})
+		}
+	})
 }
