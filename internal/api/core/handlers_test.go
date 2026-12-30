@@ -1115,18 +1115,14 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			{http.MethodGet, "/workspaces/ws-workspace/sessions/missing/transcript", ""},
 			{http.MethodPost, "/workspaces/ws-workspace/sessions/missing/presence", `{"visible":true}`},
 		} {
-			response := performRequest(t, fixture.Engine, route.method, route.path, []byte(route.body))
-			var payload contract.ErrorPayload
-			testutil.DecodeJSONResponse(t, response, &payload)
-			if response.Code != http.StatusNotFound || payload.Code != "session_not_found" {
-				t.Fatalf(
-					"%s %s = %d %s, want 404 session_not_found",
-					route.method,
-					route.path,
-					response.Code,
-					response.Body,
-				)
-			}
+			t.Run("Should return session_not_found for "+route.method+" "+route.path, func(t *testing.T) {
+				response := performRequest(t, fixture.Engine, route.method, route.path, []byte(route.body))
+				var payload contract.ErrorPayload
+				testutil.DecodeJSONResponse(t, response, &payload)
+				if response.Code != http.StatusNotFound || payload.Code != "session_not_found" {
+					t.Fatalf("response = %d %s, want 404 session_not_found", response.Code, response.Body)
+				}
+			})
 		}
 	})
 
