@@ -54,7 +54,7 @@ func casePullRequestRef(facts *worktree.ForgeStatus) string {
 // A session can contribute thousands of attempts to the same case.
 type casePullRequestTarget struct {
 	caseID, sessionID string
-	repairAttemptID   string
+	repair            *caseWriteKey
 }
 
 func casePullRequestTargets(
@@ -87,11 +87,20 @@ func (target casePullRequestTarget) record(
 	entry worktree.PullRequestEntry,
 	now time.Time,
 ) (caseWriteKey, bool) {
+	q := sqlcgen.New(exec)
+	var repairAttemptID string
+	if target.repair != nil {
+		repairAttemptID = target.repair.attemptID
+		var err error
+		entry, now, err = casePullRequestRepairEntry(ctx, q, entry, now)
+		if err != nil {
+			return casePullRequestLookupFailure(ctx, err)
+		}
+	}
 	facts := entry.Facts
 	if facts == nil || facts.PRURL == "" {
 		return caseWriteKey{}, false
 	}
-	q := sqlcgen.New(exec)
 	// A link can move between discovery and admission to the writer.
 	session, err := q.GetCasePullRequestSession(ctx, sqlcgen.GetCasePullRequestSessionParams{
 		WorkspaceID: entry.Key.WorkspaceID,
@@ -144,7 +153,7 @@ func (target casePullRequestTarget) record(
 		Evidence: session.Evidence, ThroughSeq: member.ThroughSeq, OriginOnly: boolInt64(entry.Key.OriginOnly),
 	}
 	return key, key.savepoint(ctx, exec, &target.caseID, at, func() error {
-		return writeCasePullRequest(ctx, q, link, facts, at, target.repairAttemptID)
+		return writeCasePullRequest(ctx, q, link, facts, at, repairAttemptID)
 	})
 }
 
@@ -322,14 +331,14 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, ke
 	if len(parts) != 3 {
 		return false, nil
 	}
-	row, err := r.q.GetCasePullRequestForReplay(
+	row, err := r.q.GetCasePullRequest(
 		ctx,
-		sqlcgen.GetCasePullRequestForReplayParams{WorkspaceID: parts[0], RepoKey: parts[1], Branch: parts[2]},
+		sqlcgen.GetCasePullRequestParams{WorkspaceID: parts[0], RepoKey: parts[1], Branch: parts[2]},
 	)
 	if err != nil {
 		return false, caseRepairSourceError(ctx, err)
 	}
-	target := casePullRequestTarget{caseID: key.caseID, repairAttemptID: key.attemptID}
+	target := casePullRequestTarget{caseID: key.caseID, repair: &key}
 	var attempt sqlcgen.CaseAttempt
 	if key.attemptID != "" {
 		attempt, err = r.q.GetCaseAttempt(ctx, key.attemptID)

@@ -130,6 +130,76 @@ func TestCaseMissingWrites(t *testing.T) {
 		})
 	}
 
+	t.Run("Should repair a failed case savepoint before a later refresh of the same pull request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, session, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, session, at, true)
+		exec(t, db, "UPDATE sessions SET branch='delivery' WHERE id='parent'")
+		exec(t, db, `CREATE TRIGGER reject_open BEFORE INSERT ON case_facts
+			WHEN NEW.outcome_kind='pull_request' AND NEW.label='In review'
+			BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+		key := worktree.PullRequestKey{
+			WorkspaceID: workspace,
+			RepoKey:     "github.com/example/project",
+			Branch:      "delivery",
+		}
+		seen := at.Add(time.Hour)
+		merged := seen.Add(time.Hour)
+		save := func(title, state string, fetched time.Time) {
+			t.Helper()
+			if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+				Key: key, LookupState: "ok",
+				Facts: &worktree.ForgeStatus{
+					PRURL:     "https://github.com/example/project/pull/42",
+					Title:     title,
+					PRState:   &state,
+					FetchedAt: &fetched,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pending := func(want int) {
+			t.Helper()
+			rows, err := db.Cases().readQueries.ListPendingCasePullRequests(
+				ctx,
+				sqlcgen.ListPendingCasePullRequestsParams{
+					WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch,
+				},
+			)
+			if err != nil || len(rows) != want {
+				t.Fatalf("pending = %d, want %d, error = %v", len(rows), want, err)
+			}
+		}
+		save("In review", "open", seen)
+		save("Done", "merged", merged)
+		pending(2)
+		if count(t, db, id, caseFactWriteMissing) != 1 || count(t, db, id, globalDBOutcomeKey) != 0 {
+			t.Fatal("the later refresh bypassed the missing observation")
+		}
+		exec(t, db, "DROP TRIGGER reject_open")
+		repair(t, db, 100, merged)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Gaps) != 0 || len(snapshot.Outcomes) != 1 {
+			t.Fatalf("outcomes = %+v, gaps = %+v, error = %v", snapshot.Outcomes, snapshot.Gaps, err)
+		}
+		if o := snapshot.Outcomes[0]; o.Label != "In review" || o.At != store.FormatTimestamp(seen) ||
+			o.Artifact == nil || o.Artifact.State != "open" {
+			t.Fatalf("repair lost the failed observation: %+v", o)
+		}
+		maintainCaseLedger(t, db)
+		pending(0)
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 2 || count(t, db, id, globalDBOutcomeKey) != 2 {
+			t.Fatalf("outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		if o := snapshot.Outcomes[1]; o.Label != "Done" || o.At != store.FormatTimestamp(merged) ||
+			o.Artifact == nil || o.Artifact.State != "merged" {
+			t.Fatalf("maintenance lost the later observation: %+v", o)
+		}
+	})
+
 	t.Run("Should repair an older attempt when only its sibling has a legacy fact", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

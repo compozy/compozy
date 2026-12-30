@@ -47,3 +47,4 @@ CREATE TABLE case_pull_request_pending (
         REFERENCES forge_pull_requests(workspace_id, repo_key, branch) ON DELETE CASCADE
 );
 CREATE INDEX idx_case_pull_request_pending_source ON case_pull_request_pending(workspace_id, repo_key, branch);
+CREATE INDEX idx_case_pull_request_pending_slot ON case_pull_request_pending(workspace_id, repo_key, branch, origin_only);

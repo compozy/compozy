@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -50,29 +51,37 @@ func (r *repoBase) projectPendingCasePullRequests(ctx context.Context, key workt
 	if err != nil {
 		return err
 	}
+	// A failed branch write must not block the independent numbered origin, or vice versa.
+	blocked := make(map[int64]bool)
 	for i := range rows {
-		err := r.projectCasePullRequest(ctx, &rows[i], targets)
-		if err != nil && !errors.Is(err, errCaseObservationComplete) {
+		slot := rows[i].OriginOnly
+		if blocked[slot] {
+			continue
+		}
+		retry, err := r.projectCasePullRequest(ctx, &rows[i], targets)
+		if errors.Is(err, errCaseObservationComplete) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
+		blocked[slot] = retry
 	}
 	return nil
 }
 
 var errCaseObservationComplete = errors.New("case observation already complete")
 
-func (r *repoBase) projectCasePullRequest(
-	ctx context.Context, row *sqlcgen.CasePullRequestPending, targets []casePullRequestTarget,
-) error {
+func pendingCasePullRequestEntry(row *sqlcgen.CasePullRequestPending) (worktree.PullRequestEntry, time.Time, error) {
 	now, err := store.ParseTimestamp(row.RecordedAt)
 	if err != nil {
-		return err
+		return worktree.PullRequestEntry{}, time.Time{}, err
 	}
 	observed, err := pointerTime(row.ObservedAt)
 	if err != nil {
-		return err
+		return worktree.PullRequestEntry{}, time.Time{}, err
 	}
-	entry := worktree.PullRequestEntry{
+	return worktree.PullRequestEntry{
 		Key: worktree.PullRequestKey{
 			WorkspaceID: row.WorkspaceID, RepoKey: row.RepoKey, Branch: row.Branch, OriginOnly: row.OriginOnly != 0,
 		},
@@ -80,7 +89,36 @@ func (r *repoBase) projectCasePullRequest(
 			PRNumber: pointerInt(row.PrNumber), PRURL: row.Url, Title: row.Title, PRState: &row.State,
 			CanonicalOrigin: row.CanonicalOrigin, FetchedAt: observed,
 		},
+	}, now, nil
+}
+
+// A missing-write repair covers one target. Only the full projection can remove the observation.
+func casePullRequestRepairEntry(
+	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry, now time.Time,
+) (worktree.PullRequestEntry, time.Time, error) {
+	key := entry.Key
+	row, err := q.GetFirstPendingCasePullRequest(ctx, sqlcgen.GetFirstPendingCasePullRequestParams{
+		WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch, OriginOnly: boolInt64(key.OriginOnly),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return entry, now, nil
 	}
+	if err != nil {
+		return worktree.PullRequestEntry{}, time.Time{}, err
+	}
+	return pendingCasePullRequestEntry(&row)
+}
+
+func (r *repoBase) projectCasePullRequest(
+	ctx context.Context, row *sqlcgen.CasePullRequestPending, targets []casePullRequestTarget,
+) (bool, error) {
+	entry, now, err := pendingCasePullRequestEntry(row)
+	if err != nil {
+		return false, err
+	}
+	// Savepoints commit missing-write markers with the successful targets. A skipped target has no failure.
+	ctx, trace := withCaseReplayTrace(ctx)
+	retry := func() bool { return trace.unreadable || len(trace.failed) != 0 }
 	write := func(ctx context.Context, batch func(context.Context, *store.WriteTx) (bool, error)) error {
 		return store.ExecuteWriteOperation(
 			ctx,
@@ -97,15 +135,16 @@ func (r *repoBase) projectCasePullRequest(
 					return errCaseObservationComplete
 				}
 				done, err := batch(ctx, tx)
-				if err != nil || !done {
+				if err != nil || !done || retry() {
 					return err
 				}
 				return q.CompleteCasePullRequest(ctx, row.Seq)
 			},
 		)
 	}
-	return writeCaseBatches(ctx, len(targets), write, func(ctx context.Context, tx *store.WriteTx, i int) error {
+	err = writeCaseBatches(ctx, len(targets), write, func(ctx context.Context, tx *store.WriteTx, i int) error {
 		targets[i].record(ctx, tx, entry, now)
 		return nil
 	})
+	return retry(), err
 }

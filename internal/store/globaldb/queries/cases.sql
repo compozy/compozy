@@ -381,6 +381,12 @@ INSERT INTO case_pull_request_pending (
 SELECT * FROM case_pull_request_pending
 WHERE workspace_id = ? AND repo_key = ? AND branch = ? ORDER BY seq;
 
+-- name: GetFirstPendingCasePullRequest :one
+-- A gap repair must not apply a later refresh before a failed observation.
+SELECT * FROM case_pull_request_pending
+WHERE workspace_id = ? AND repo_key = ? AND branch = ? AND origin_only = ?
+ORDER BY seq LIMIT 1;
+
 -- name: CasePullRequestPending :one
 SELECT EXISTS (SELECT 1 FROM case_pull_request_pending WHERE seq = ?);
 

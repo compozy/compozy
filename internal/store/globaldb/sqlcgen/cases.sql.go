@@ -621,6 +621,45 @@ func (q *Queries) GetCaseSignal(ctx context.Context, arg GetCaseSignalParams) (C
 	return i, err
 }
 
+const getFirstPendingCasePullRequest = `-- name: GetFirstPendingCasePullRequest :one
+SELECT seq, workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at FROM case_pull_request_pending
+WHERE workspace_id = ? AND repo_key = ? AND branch = ? AND origin_only = ?
+ORDER BY seq LIMIT 1
+`
+
+type GetFirstPendingCasePullRequestParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	RepoKey     string `json:"repo_key"`
+	Branch      string `json:"branch"`
+	OriginOnly  int64  `json:"origin_only"`
+}
+
+// A gap repair must not apply a later refresh before a failed observation.
+func (q *Queries) GetFirstPendingCasePullRequest(ctx context.Context, arg GetFirstPendingCasePullRequestParams) (CasePullRequestPending, error) {
+	row := q.db.QueryRowContext(ctx, getFirstPendingCasePullRequest,
+		arg.WorkspaceID,
+		arg.RepoKey,
+		arg.Branch,
+		arg.OriginOnly,
+	)
+	var i CasePullRequestPending
+	err := row.Scan(
+		&i.Seq,
+		&i.WorkspaceID,
+		&i.RepoKey,
+		&i.Branch,
+		&i.OriginOnly,
+		&i.CanonicalOrigin,
+		&i.PrNumber,
+		&i.Url,
+		&i.Title,
+		&i.State,
+		&i.ObservedAt,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
 const getIndividualCasePullRequestFact = `-- name: GetIndividualCasePullRequestFact :one
 SELECT id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail FROM case_facts INDEXED BY idx_case_facts_attempt
 WHERE attempt_id = ? AND url = ? AND kind = 'outcome' AND outcome_kind = 'pull_request'
