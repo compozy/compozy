@@ -61,10 +61,7 @@ export function SiteFooter({ locale: explicitLocale }: { locale?: Locale }) {
                 <p id={headingId} className="m-0 mb-3 font-mono text-[12.5px] text-subtle">
                   {section.label}
                 </p>
-                <ul
-                  aria-labelledby={headingId}
-                  className="m-0 flex list-none flex-col gap-0.5 p-0"
-                >
+                <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-0.5 p-0">
                   {section.links.map(link => (
                     <li key={link.href}>
                       <FooterLink link={link} locale={locale} />

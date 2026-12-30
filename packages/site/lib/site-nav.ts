@@ -65,8 +65,8 @@ export function footerSections(locale: Locale): SiteFooterSection[] {
       label: m.site_footer_resources({}, { locale }),
       links: [
         { label: m.site_blog({}, { locale }), href: "/blog" },
-        { label: m.site_blog_rss({}, { locale }), href: "/blog/feed.xml" },
-        { label: m.site_changelog_rss({}, { locale }), href: "/changelog/feed.xml" },
+        { label: m.site_footer_blog_rss({}, { locale }), href: "/blog/feed.xml" },
+        { label: m.site_footer_changelog_rss({}, { locale }), href: "/changelog/feed.xml" },
         { label: "llms.txt", href: "/llms.txt" },
         { label: "GitHub", href: siteConfig.githubUrl },
       ],

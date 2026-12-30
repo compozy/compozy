@@ -77,9 +77,7 @@ function marketingLinks(): InternalLink[] {
     ...legalNav("en").map(link => ({ ...link, source: "LEGAL_NAV_LINKS" })),
     ...footerSections("en").flatMap(section =>
       section.links.flatMap(link =>
-        isExternalHref(link.href)
-          ? []
-          : [{ ...link, source: `FOOTER_${section.id.toUpperCase()}` }]
+        isExternalHref(link.href) ? [] : [{ ...link, source: `FOOTER_${section.id.toUpperCase()}` }]
       )
     ),
   ];
