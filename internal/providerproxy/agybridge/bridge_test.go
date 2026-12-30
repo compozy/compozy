@@ -553,12 +553,325 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 				t.Fatalf("oversized body status = %d, want 413", bigResp.StatusCode)
 			}
 
-			// 5. Neither logs nor Upstream formatting expose keys, tokens, or message bodies.
-			formatted := fmt.Sprintf("%s %v %+v", logs.String(), upVal, upVal)
-			for _, needle := range []string{clientKey, launch.Token, promptSecret, replySecret} {
-				if strings.Contains(formatted, needle) {
-					t.Fatalf("sensitive material %q leaked into bridge logs/formatting", needle)
+			// 5. Neither logs nor Upstream formatting/marshaling expose keys, tokens, or message bodies.
+			encodedUp, err := json.Marshal(upVal)
+			if err != nil {
+				t.Fatalf("json.Marshal(Upstream) error = %v", err)
+			}
+			formatted := fmt.Sprintf("%s %v %+v %#v %s", logs.String(), upVal, upVal, upVal, encodedUp)
+			for _, tc := range []struct {
+				label  string
+				needle string
+			}{
+				{"client_key", clientKey},
+				{"bridge_token", launch.Token},
+				{"prompt_body", promptSecret},
+				{"reply_body", replySecret},
+			} {
+				if strings.Contains(formatted, tc.needle) {
+					t.Fatalf("sensitive material (%s) leaked into bridge logs/formatting", tc.label)
 				}
+			}
+		},
+	)
+}
+
+// Invariant: each agy process token stays bound to its launch route (origin, credential, and route
+// identity) across upstream changes, same-origin key rotation, and mid-turn disconnects until
+// release, refreshes models dynamically within the same route, and scrubs echoed proxy credentials
+// from upstream error responses and headers before reaching the subprocess.
+// Owner: internal/providerproxy/agybridge (UT-032).
+func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should bind route across two upstreams key rotation disconnect dynamic models and revocation [UT-032]",
+		func(t *testing.T) {
+			t.Parallel()
+			const (
+				keyA1 = "sk-upstream-a-key-one-ut032"
+				keyA2 = "sk-upstream-a-key-two-ut032"
+				keyB1 = "sk-upstream-b-key-one-ut032"
+			)
+
+			var (
+				mu         sync.Mutex
+				authSeenA  []string
+				authSeenB  []string
+				modelsSeen []string
+			)
+			upstreamA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				authSeenA = append(authSeenA, r.Header.Get("Authorization"))
+				modelsSeen = append(modelsSeen, r.URL.Path)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"server":"A"}`)
+			}))
+			t.Cleanup(upstreamA.Close)
+
+			upstreamB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				authSeenB = append(authSeenB, r.Header.Get("Authorization"))
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"server":"B"}`)
+			}))
+			t.Cleanup(upstreamB.Close)
+
+			var stateMu sync.Mutex
+			disconnected := false
+			current := Upstream{
+				RouteID:   "route-a1",
+				BaseURL:   upstreamA.URL,
+				ClientKey: keyA1,
+				Models:    []string{"gemini-3-flash"},
+			}
+			bridge := New(Options{
+				HomeDir: t.TempDir(),
+				Upstream: func(context.Context) (Upstream, error) {
+					stateMu.Lock()
+					defer stateMu.Unlock()
+					if disconnected {
+						return Upstream{}, ErrRouteUnavailable
+					}
+					return Upstream{
+						RouteID:   current.RouteID,
+						BaseURL:   current.BaseURL,
+						ClientKey: current.ClientKey,
+						Models:    slices.Clone(current.Models),
+					}, nil
+				},
+				Models: func(_ context.Context, routeID string) ([]string, bool) {
+					stateMu.Lock()
+					defer stateMu.Unlock()
+					if disconnected || current.RouteID != routeID {
+						return nil, false
+					}
+					return slices.Clone(current.Models), true
+				},
+			})
+			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			postGen := func(token, model string) (int, string) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					bridge.URL()+"/v1beta/models/"+model+":generateContent",
+					strings.NewReader(`{"contents":[]}`),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+token)
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatalf("POST generateContent(%s) error = %v", model, err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				return resp.StatusCode, string(body)
+			}
+
+			// Launch process 1 on upstream A with keyA1.
+			procA1, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatalf("PrepareLaunch(A1) error = %v", err)
+			}
+			if code, body := postGen(
+				procA1.Token,
+				"gemini-3-flash",
+			); code != http.StatusOK ||
+				!strings.Contains(body, `"A"`) {
+				t.Fatalf("procA1 turn 1 = (%d, %q), want 200 from A", code, body)
+			}
+
+			// Dynamic model discovery within the same route (route-a1) adds a new model immediately.
+			stateMu.Lock()
+			current.Models = []string{"gemini-3-flash", "gemini-3.1-pro-high"}
+			stateMu.Unlock()
+			if code, _ := postGen(procA1.Token, "gemini-3.1-pro"); code != http.StatusOK {
+				t.Fatalf("procA1 dynamic model on same route status = %d, want 200", code)
+			}
+
+			// Same-origin key rotation on upstream A (keyA1 -> keyA2).
+			stateMu.Lock()
+			current = Upstream{
+				RouteID:   "route-a2",
+				BaseURL:   upstreamA.URL,
+				ClientKey: keyA2,
+				Models:    []string{"gemini-3-flash"},
+			}
+			stateMu.Unlock()
+			procA2, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatalf("PrepareLaunch(A2) error = %v", err)
+			}
+			if code, _ := postGen(procA1.Token, "gemini-3-flash"); code != http.StatusOK {
+				t.Fatalf("procA1 after key rotation status = %d, want 200", code)
+			}
+			if code, _ := postGen(procA2.Token, "gemini-3-flash"); code != http.StatusOK {
+				t.Fatalf("procA2 after key rotation status = %d, want 200", code)
+			}
+
+			// Switch active proxy to a different upstream B (keyB1).
+			stateMu.Lock()
+			current = Upstream{
+				RouteID:   "route-b1",
+				BaseURL:   upstreamB.URL,
+				ClientKey: keyB1,
+				Models:    []string{"gemini-3-flash"},
+			}
+			stateMu.Unlock()
+			procB1, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatalf("PrepareLaunch(B1) error = %v", err)
+			}
+			if code, body := postGen(
+				procA1.Token,
+				"gemini-3-flash",
+			); code != http.StatusOK ||
+				!strings.Contains(body, `"A"`) {
+				t.Fatalf("procA1 after upstream switch = (%d, %q), want 200 from A", code, body)
+			}
+			if code, body := postGen(
+				procB1.Token,
+				"gemini-3-flash",
+			); code != http.StatusOK ||
+				!strings.Contains(body, `"B"`) {
+				t.Fatalf("procB1 after upstream switch = (%d, %q), want 200 from B", code, body)
+			}
+
+			// Disconnect proxy while procA1 and procB1 are still mid-turn: both complete against
+			// their bound upstreams using their launch snapshots, while new launches fail cleanly.
+			stateMu.Lock()
+			disconnected = true
+			stateMu.Unlock()
+			if _, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil); !errors.Is(err, ErrRouteUnavailable) {
+				t.Fatalf("PrepareLaunch(disconnected) error = %v, want ErrRouteUnavailable", err)
+			}
+			if code, body := postGen(
+				procA1.Token,
+				"gemini-3-flash",
+			); code != http.StatusOK ||
+				!strings.Contains(body, `"A"`) {
+				t.Fatalf("procA1 during disconnect = (%d, %q), want 200 from A", code, body)
+			}
+			if code, body := postGen(
+				procB1.Token,
+				"gemini-3-flash",
+			); code != http.StatusOK ||
+				!strings.Contains(body, `"B"`) {
+				t.Fatalf("procB1 during disconnect = (%d, %q), want 200 from B", code, body)
+			}
+
+			// Token revocation drops binding for procA1 while procB1 remains valid.
+			procA1.Release()
+			if code, _ := postGen(procA1.Token, "gemini-3-flash"); code != http.StatusUnauthorized {
+				t.Fatalf("revoked procA1 status = %d, want 401", code)
+			}
+			if code, _ := postGen(procB1.Token, "gemini-3-flash"); code != http.StatusOK {
+				t.Fatalf("live procB1 status after procA1 release = %d, want 200", code)
+			}
+			procA2.Release()
+			procB1.Release()
+
+			mu.Lock()
+			gotA := slices.Clone(authSeenA)
+			gotB := slices.Clone(authSeenB)
+			gotPaths := slices.Clone(modelsSeen)
+			mu.Unlock()
+			wantA := []string{
+				"Bearer " + keyA1,
+				"Bearer " + keyA1,
+				"Bearer " + keyA1,
+				"Bearer " + keyA2,
+				"Bearer " + keyA1,
+				"Bearer " + keyA1,
+			}
+			if !slices.Equal(gotA, wantA) {
+				t.Fatalf("upstream A saw wrong authorization sequence (len=%d, want=%d)", len(gotA), len(wantA))
+			}
+			wantB := []string{"Bearer " + keyB1, "Bearer " + keyB1, "Bearer " + keyB1}
+			if !slices.Equal(gotB, wantB) {
+				t.Fatalf("upstream B saw wrong authorization sequence (len=%d, want=%d)", len(gotB), len(wantB))
+			}
+			if !slices.Contains(gotPaths, "/v1beta/models/gemini-3.1-pro-high:generateContent") {
+				t.Fatalf("dynamic model path not seen on upstream A: %v", gotPaths)
+			}
+		},
+	)
+
+	t.Run(
+		"Should scrub proxy client key echoed in upstream errors headers and split chunks [UT-032]",
+		func(t *testing.T) {
+			t.Parallel()
+			const clientKey = "sk-echoed-proxy-client-key-ut032"
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Request-Id", "req-"+clientKey)
+				w.WriteHeader(http.StatusUnauthorized)
+				flusher, _ := w.(http.Flusher)
+				// Split the echoed clientKey across two flushed chunks to verify boundary-safe scrubbing.
+				mid := len(clientKey) / 2
+				_, _ = io.WriteString(w, `{"error":"invalid bearer `+clientKey[:mid])
+				if flusher != nil {
+					flusher.Flush()
+				}
+				_, _ = io.WriteString(w, clientKey[mid:]+` echoed `+clientKey+`"}`)
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge := New(Options{
+				HomeDir: t.TempDir(),
+				Upstream: func(context.Context) (Upstream, error) {
+					return Upstream{
+						RouteID:   "route-echo",
+						BaseURL:   upstream.URL,
+						ClientKey: clientKey,
+						Models:    []string{"gemini-3-flash"},
+					}, nil
+				},
+			})
+			t.Cleanup(func() { _ = bridge.Close(context.Background()) })
+
+			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer launch.Release()
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			req, _ := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			req.Header.Set("Authorization", "Bearer "+launch.Token)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", resp.StatusCode)
+			}
+			if strings.Contains(string(body), clientKey) {
+				t.Fatal("echoed proxy client key leaked in response body to subprocess")
+			}
+			if strings.Contains(resp.Header.Get("X-Request-Id"), clientKey) {
+				t.Fatal("echoed proxy client key leaked in response header to subprocess")
+			}
+			if strings.Count(string(body), "[redacted]") != 2 {
+				t.Fatalf(
+					"expected 2 redacted replacements in error body, got %d",
+					strings.Count(string(body), "[redacted]"),
+				)
 			}
 		},
 	)
@@ -654,7 +967,7 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 				envMap[k] = v
 			}
 			if strings.Contains(entry, clientKey) {
-				t.Fatalf("proxy client key leaked into env entry %q", entry)
+				t.Fatal("proxy client key leaked into launch env")
 			}
 		}
 

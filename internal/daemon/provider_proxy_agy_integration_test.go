@@ -221,7 +221,7 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 			}
 			var reply strings.Builder
 			for ev := range events {
-				if ev.Type == acp.EventError {
+				if ev.Type == acp.EventTypeError {
 					t.Fatalf("Prompt(1) emitted error event: %v", ev.Error)
 				}
 				reply.WriteString(ev.Text)
@@ -284,7 +284,7 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 				t.Fatalf("Prompt(after restart) error = %v", err)
 			}
 			for ev := range resumedEvents {
-				if ev.Type == acp.EventError {
+				if ev.Type == acp.EventTypeError {
 					t.Fatalf("Prompt(after restart) emitted error: %v", ev.Error)
 				}
 			}
@@ -307,9 +307,24 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 				t.Fatalf("Prompt(fresh thread) error = %v", err)
 			}
 			for ev := range freshEvents {
-				if ev.Type == acp.EventError {
+				if ev.Type == acp.EventTypeError {
 					t.Fatalf("Prompt(fresh thread) emitted error: %v", ev.Error)
 				}
+			}
+
+			// Verify route formatting, logging, and JSON marshaling never expose the proxy client key.
+			resolvedRoute, err := daemonProviderRouteSource(d2.providerUsage.proxy, d2.agyBridge).Route(ctx, "agy")
+			if err != nil || resolvedRoute == nil {
+				t.Fatalf("daemonProviderRouteSource.Route(agy) = %v, %v", resolvedRoute, err)
+			}
+			routeJSON, err := json.Marshal(resolvedRoute)
+			if err != nil {
+				t.Fatalf("json.Marshal(resolvedRoute) error = %v", err)
+			}
+			d2.logger.Info("route-projection-check", "route", resolvedRoute)
+			routeRendered := fmt.Sprintf("%v %+v %#v %s", resolvedRoute, resolvedRoute, resolvedRoute, routeJSON)
+			if strings.Contains(routeRendered, upstream.ClientKey) {
+				t.Fatal("agyLaunchProviderRoute leaked proxy client key in format or JSON")
 			}
 
 			// 7. Verify user's ~/.gemini was never created/modified, trace recorded load + fresh fallback,
@@ -335,14 +350,17 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			combined := string(logBuf.Bytes()) + "\n" + traceText + "\n" + string(configBytes)
-			for _, secret := range []string{
-				upstream.ClientKey,
-				upstream.ManagementKey,
-				"ambient-gemini-secret-it012",
-				"ambient-google-secret-it012",
+			for _, tc := range []struct {
+				label  string
+				secret string
+			}{
+				{"client_key", upstream.ClientKey},
+				{"management_key", upstream.ManagementKey},
+				{"ambient_gemini", "ambient-gemini-secret-it012"},
+				{"ambient_google", "ambient-google-secret-it012"},
 			} {
-				if strings.Contains(combined, secret) {
-					t.Fatalf("secret %q leaked into logs/trace/config", secret)
+				if strings.Contains(combined, tc.secret) {
+					t.Fatalf("secret (%s) leaked into logs, trace, or config", tc.label)
 				}
 			}
 		},

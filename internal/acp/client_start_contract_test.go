@@ -3632,11 +3632,18 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			wantFresh: true,
 		},
 		{
-			name: "Should classify native Antigravity internal missing session phrase on the fresh thread path",
+			name: "Should keep an unrelated internal error containing session not found transient",
 			err: loadFailure(&acpsdk.RequestError{
-				Code: -32603, Message: "Session not found: sess-existing",
+				Code: -32603, Message: "Internal error: session not found: auth cookie expired",
 			}),
-			wantFresh: true,
+			wantFresh: false,
+		},
+		{
+			name: "Should keep a -32002 non-session missing resource error transient",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: requestErrorResourceNotFoundCode, Message: "Model not found: gemini-3.1-pro",
+			}),
+			wantFresh: false,
 		},
 		{
 			name:      "Should keep an unsupported session load on the fresh thread path",

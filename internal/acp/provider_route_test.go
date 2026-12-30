@@ -324,7 +324,7 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 			scrubbed,
 			bridgeToken,
 		) {
-			t.Fatalf("bridge token was not scrubbed from stderr: %q", scrubbed)
+			t.Fatal("bridge token was not scrubbed from stderr")
 		}
 
 		stopProcess(t, driver, proc)
@@ -372,7 +372,7 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 			t.Fatal("Release was not called after launch failure")
 		}
 		if strings.Contains(err.Error(), bridgeToken) {
-			t.Fatalf("launch error leaked bridge token: %v", err)
+			t.Fatal("launch error leaked bridge token")
 		}
 	})
 

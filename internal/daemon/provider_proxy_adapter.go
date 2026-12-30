@@ -74,14 +74,24 @@ func (a *daemonProviderProxyAdapter) Route(ctx context.Context, providerID strin
 		if a.bridge == nil {
 			return nil, agybridge.ErrRouteUnavailable
 		}
-		return &agyLaunchProviderRoute{id: route.ID, bridge: a.bridge}, nil
+		return &agyLaunchProviderRoute{
+			id:     route.ID,
+			bridge: a.bridge,
+			upstream: agybridge.Upstream{
+				RouteID:   route.ID,
+				BaseURL:   route.BaseURL,
+				ClientKey: route.ClientKey(),
+				Models:    a.svc.AgyModels(),
+			},
+		}, nil
 	}
 	return acp.NewProviderRoute(route.ID, route.ACPProviderID, route.APIType, route.BaseURL, route.Headers()), nil
 }
 
 type agyLaunchProviderRoute struct {
-	id     string
-	bridge *agybridge.Bridge
+	id       string
+	bridge   *agybridge.Bridge
+	upstream agybridge.Upstream
 }
 
 var _ acp.LaunchProviderRoute = (*agyLaunchProviderRoute)(nil)
@@ -98,7 +108,7 @@ func (r *agyLaunchProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest 
 }
 
 func (r *agyLaunchProviderRoute) PrepareLaunch(
-	ctx context.Context,
+	_ context.Context,
 	_ string,
 	args []string,
 	env []string,
@@ -106,7 +116,7 @@ func (r *agyLaunchProviderRoute) PrepareLaunch(
 	if r == nil || r.bridge == nil {
 		return acp.LaunchRoutePreparation{}, agybridge.ErrRouteUnavailable
 	}
-	cfg, err := r.bridge.PrepareLaunch(ctx, args, env)
+	cfg, err := r.bridge.PrepareLaunchForUpstream(r.upstream, args, env)
 	if err != nil {
 		return acp.LaunchRoutePreparation{}, err
 	}
@@ -122,25 +132,15 @@ func (r *agyLaunchProviderRoute) PrepareLaunch(
 	}, nil
 }
 
-func (r *agyLaunchProviderRoute) Format(w fmt.State, _ rune) {
-	if r == nil {
-		_, _ = fmt.Fprint(w, "<nil>")
-		return
-	}
+func (r agyLaunchProviderRoute) Format(w fmt.State, _ rune) {
 	_, _ = fmt.Fprint(w, r.id)
 }
 
-func (r *agyLaunchProviderRoute) LogValue() slog.Value {
-	if r == nil {
-		return slog.StringValue("")
-	}
+func (r agyLaunchProviderRoute) LogValue() slog.Value {
 	return slog.StringValue(r.id)
 }
 
-func (r *agyLaunchProviderRoute) MarshalJSON() ([]byte, error) {
-	if r == nil {
-		return []byte("null"), nil
-	}
+func (r agyLaunchProviderRoute) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		ID     string `json:"id"`
 		Bridge bool   `json:"bridge"`
@@ -266,10 +266,24 @@ func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {
 				return agybridge.Upstream{}, agybridge.ErrRouteUnavailable
 			}
 			return agybridge.Upstream{
+				RouteID:   route.ID,
 				BaseURL:   route.BaseURL,
 				ClientKey: route.ClientKey(),
 				Models:    state.providerProxy.AgyModels(),
 			}, nil
+		},
+		Models: func(_ context.Context, routeID string) ([]string, bool) {
+			if state == nil || state.providerProxy == nil || routeID == "" {
+				return nil, false
+			}
+			if state.providerProxy.ActiveRouteID(providerproxy.ProviderAgy) != routeID {
+				return nil, false
+			}
+			models := state.providerProxy.AgyModels()
+			if len(models) == 0 {
+				return nil, false
+			}
+			return models, true
 		},
 	})
 }
