@@ -2054,6 +2054,86 @@ describe("agent message index", () => {
     expect(talkOfTurn(boundedIndex, boundedAfterPrevTurn, "turn-curr")).toBe(startingItem);
   });
 
+  it("Should resolve talkOfTurn when a synthetic clarify message precedes the assistant turn that holds the tool call", () => {
+    const clarifyFirstMessages: AgentMessageSourceMessage[] = [
+      operatorMsg("op-hello", "hello reviewer", 0, "turn-hello"),
+      {
+        id: "turn-hello",
+        role: "assistant",
+        content: [{ type: "text", id: "t-hello", text: "Ready to review.", turnId: "turn-hello" }],
+      },
+      receivedMsg("am-clarify-q", { offsetMs: 100, turnId: "turn-clarify" }),
+      {
+        id: "clarify:req-first",
+        role: "assistant",
+        content: [
+          {
+            type: "data",
+            name: "compozy-event",
+            data: {
+              type: CLARIFY_EVENT_TYPE,
+              turn_id: "clarify:req-first",
+              request_id: "req-first",
+              raw: { status: "pending", request: { request_id: "req-first" } },
+            },
+          },
+        ],
+      },
+      {
+        id: "turn-clarify",
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "am-clarify-tier",
+            toolName: "compozy__clarify",
+            turnId: "turn-clarify",
+          },
+        ],
+      },
+    ];
+    const index = buildIndex(clarifyFirstMessages, { startLoaded: true });
+    const initiating = itemOfRow(index, transcriptRowKey("am-clarify-q", null))!;
+    expect(talkOfTurn(index, clarifyFirstMessages, "turn-clarify")).toBe(initiating);
+    expect(talkOfTurn(index, clarifyFirstMessages, "clarify:req-first")).toBe(initiating);
+
+    // Operator-started clarify-first turn stays vetoed.
+    const operatorClarifyFirst: AgentMessageSourceMessage[] = [
+      operatorMsg("op-clarify", "Ask me", 0, "turn-op-clarify"),
+      {
+        id: "clarify:req-op-first",
+        role: "assistant",
+        content: [
+          {
+            type: "data",
+            name: "compozy-event",
+            data: {
+              type: CLARIFY_EVENT_TYPE,
+              turn_id: "clarify:req-op-first",
+              request_id: "req-op-first",
+              raw: { status: "pending", request: { request_id: "req-op-first" } },
+            },
+          },
+        ],
+      },
+      {
+        id: "turn-op-clarify",
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "op-clarify-call",
+            toolName: "compozy__clarify",
+            turnId: "turn-op-clarify",
+          },
+        ],
+      },
+    ];
+    const opIndex = buildIndex(operatorClarifyFirst, { startLoaded: true });
+    expect(talkOfTurn(opIndex, operatorClarifyFirst, "turn-op-clarify")).toBeNull();
+    expect(talkOfTurn(opIndex, operatorClarifyFirst, "clarify:req-op-first")).toBeNull();
+  });
+
   it("AM-16: Should compute inferred context in one chronological pass with multi-peer transcript order", () => {
     // Part 1: linear scaling on alternating one-way timestamped items from distinct peers.
     let peerSessionIdReads = 0;
