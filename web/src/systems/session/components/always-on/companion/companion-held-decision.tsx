@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
+import { sessionWorkspacePath } from "../../../adapters/session-workspace-path";
 import type { ComponentToolApprovalStatus } from "../../../adapters/session-component-api";
 import type { CompanionNeeds } from "../../../hooks/use-companion-needs";
 import { useHeldActionDecision, useHeldActionTurn } from "../../../hooks/use-held-actions";
@@ -12,11 +13,16 @@ export function CompanionHeldDecision({
   approval: ComponentToolApprovalStatus;
   needs: CompanionNeeds;
 }) {
+  // The tool target can differ from the session that owns the transcript.
+  const workspace =
+    needs.session && needs.session.id === approval.session_id
+      ? needs.session.workspace_id
+      : approval.workspace_id;
   const scope = {
     computerId: needs.ref.computerId,
     profile: needs.ref.profile_name,
     sessionId: approval.session_id ?? "",
-    workspaceId: approval.workspace_id ?? "",
+    workspaceId: sessionWorkspacePath(workspace?.trim() ?? ""),
   };
   const id = approval.approval_id ?? "";
   const shown = useEffectEvent(() => needs.shownHeld?.(approval));

@@ -224,6 +224,13 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...all, "uncertain-operations", profile, instanceId] as const,
     heldActions: (ws: string, id: string, profile: string) =>
       [...detail(ws, id), "held-actions", profile.trim()] as const,
+    matchesHeldActions: (key: readonly unknown[], profile: string, sessionId: string) =>
+      key.at(-4) === "detail" &&
+      key.at(-3) === sessionId &&
+      key.at(-2) === "held-actions" &&
+      key.at(-1) === profile.trim(),
+    approvalDecision: (profile: string, approvalId: string) =>
+      [...all, ...approvalIdentity(profile, approvalId), "decide"] as const,
     /** A tool approval one component action opened. */
     componentApproval: (ws: string, id: string, profile: string, approvalId: string) =>
       [...detail(ws, id), ...approvalIdentity(profile, approvalId)] as const,

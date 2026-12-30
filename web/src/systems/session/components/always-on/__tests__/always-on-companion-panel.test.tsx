@@ -6,7 +6,15 @@
 // return, and narrow <900px drawer collapse.
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,10 +57,13 @@ import { companionNeedsFixture } from "../../../mocks/companion-needs";
 import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
 import { extractCompanionProposals } from "../companion/always-on-companion-types";
 import * as decisionTransport from "@/systems/agent/adapters/agent-decision-api";
+import { agentInstanceProjectedReportsOptions } from "@/systems/agent";
+import type { SessionTranscriptData } from "../../../lib/session-transcript-query";
+import { sessionTranscriptOptions } from "../../../lib/query-options";
 import { useCompanionActivity } from "../../../hooks/use-companion-activity";
 import {
   requestDeliveries,
-  requestQuotes,
+  withRequestQuotes,
   reviewInProgress,
 } from "../../../lib/companion-activity";
 import {
@@ -1439,7 +1450,7 @@ describe("Companion activity [UT-024]", () => {
       delivery_state: "waiting",
       created_at: "2026-12-18T11:00:00Z",
     } as const;
-    const quotes = requestQuotes({
+    const transcript: SessionTranscriptData = {
       pageParams: [undefined],
       pages: [
         {
@@ -1463,24 +1474,22 @@ describe("Companion activity [UT-024]", () => {
           ],
         },
       ],
-    });
-    const deliveries = requestDeliveries(
-      [
-        { ...earlier, id: "new", delivery_state: "done", created_at: "2026-12-18T12:00:00Z" },
-        earlier,
-        {
-          ...earlier,
-          id: "unchecked",
-          kind: "delivery_unchecked",
-          request_id: "two",
-          delivery_state: "unchecked",
-        },
-        { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
-        { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
-      ],
-      "origin",
-      quotes
-    );
+    };
+    const reports = requestDeliveries([
+      { ...earlier, id: "new", delivery_state: "done", created_at: "2026-12-18T12:00:00Z" },
+      earlier,
+      {
+        ...earlier,
+        id: "unchecked",
+        kind: "delivery_unchecked",
+        request_id: "two",
+        delivery_state: "unchecked",
+      },
+      { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
+      { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
+    ]);
+    expect(withRequestQuotes(transcript, reports, "unrelated")).toBe(reports);
+    const deliveries = withRequestQuotes(transcript, reports, "origin");
     render(
       <CompanionActivitySection
         activity={{ ...companionActivityFixture, deliveries, reviewing: true }}
@@ -1498,7 +1507,7 @@ describe("Companion activity [UT-024]", () => {
     expect(screen.getByText("Delivery not checked").closest('[role="alert"]')).toBeNull();
   });
 
-  it("Should use only the current turn's review progress until the review ends", () => {
+  it("Should use only the current turn's review progress until the review ends", async () => {
     function progress(...kinds: string[]) {
       const entries = kinds.map((kind, index) => ({
         sequence: index + 1,
@@ -1536,6 +1545,82 @@ describe("Companion activity [UT-024]", () => {
     expect(reviewInProgress(progress("reviewing"), "active")).toBe(true);
     expect(reviewInProgress(progress("reviewing"), "other")).toBeUndefined();
     expect(reviewInProgress(progress("reviewing", "review_complete"), "active")).toBe(false);
+
+    const instance = agentInstanceFixture({ workspace_id: "", scope: "@user" });
+    const client = new QueryClient();
+    const key = sessionTranscriptOptions(
+      "@user",
+      instance.main_session_id,
+      LOCAL_COMPUTER_ID
+    ).queryKey;
+    const reports = agentInstanceProjectedReportsOptions(instance, LOCAL_COMPUTER_ID);
+    client.setQueryData(reports.queryKey, [
+      {
+        kind: "activity",
+        reason: "delivery_check",
+        id: "delivered",
+        state: "delivered",
+        request_id: "quote",
+        origin_session_id: instance.main_session_id,
+        delivery_state: "done",
+        created_at: "2026-12-18T11:00:00Z",
+      },
+    ]);
+    const data: SessionTranscriptData = progress("reviewing");
+    const first = data.pages[0]!;
+    client.setQueryData(key, {
+      ...data,
+      pages: [
+        {
+          ...first,
+          entries: [
+            {
+              sequence: 0,
+              start_sequence: 0,
+              message: {
+                id: "quote",
+                role: "user",
+                parts: [{ type: "text", text: "Prepare the report" }],
+              },
+            },
+            ...first.entries,
+          ],
+        },
+      ],
+    });
+    const { result } = renderHook(
+      () =>
+        useCompanionActivity({
+          instance,
+          computerId: LOCAL_COMPUTER_ID,
+          readOnly: false,
+          archived: false,
+          session: {
+            id: instance.main_session_id,
+            workspace_id: "",
+            effective_permissions: "auto",
+            activity: {
+              turn_id: "active",
+              elapsed_ms: 2100,
+              elapsed_seconds: 2,
+              idle_seconds: 0,
+              iteration_current: 1,
+              iteration_max: 1,
+            },
+          },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    expect(result.current.reviewing).toBe(true);
+    expect(result.current.deliveries[0]?.quote).toBe("Prepare the report");
+    act(() => {
+      client.setQueryData(key, progress("reviewing", "review_complete"));
+    });
+    await waitFor(() => expect(result.current.reviewing).toBe(false));
   });
 
   it("Should explain an empty list and disable the menu at Full access", async () => {

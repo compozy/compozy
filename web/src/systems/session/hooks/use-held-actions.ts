@@ -20,6 +20,7 @@ import {
 } from "../adapters/held-actions-api";
 import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
 import { sessionHeldActionsOptions, sessionTranscriptOptions } from "../lib/query-options";
+import { sessionKeys } from "../lib/query-keys";
 import { heldReceiptOptions } from "../lib/session-component-query-options";
 import { requestSessionFind } from "../lib/session-find-request";
 import { sessionMessageWake } from "../lib/session-message-wakes";
@@ -139,19 +140,28 @@ function useDecisionMutation(
   snapshot: ComponentToolApprovalStatus | undefined
 ) {
   const client = useQueryClient();
-  const queue = sessionHeldActionsOptions(scope);
+  const keys = sessionKeys.forComputer(scope.computerId);
   const detail = heldReceiptOptions(scope, id);
-  const mutationKey = [...detail.queryKey, "decide"] as const;
+  const mutationKey = keys.approvalDecision(scope.profile, id);
   const decision = useMutation({
     mutationKey,
     mutationFn: (request: HeldActionDecision) => decideHeldAction(scope, id, request),
     retry: false,
     onSuccess: async status => {
-      await client.cancelQueries({ queryKey: detail.queryKey, exact: true });
-      client.setQueryData(detail.queryKey, status);
+      const copies = {
+        queryKey: keys.all,
+        predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+          keys.matchesApproval(queryKey, scope.profile, id),
+      };
+      await client.cancelQueries(copies);
+      client.setQueriesData(copies, status);
     },
     onSettled: status => {
-      void client.invalidateQueries({ queryKey: queue.queryKey, exact: true });
+      void client.invalidateQueries({
+        queryKey: keys.all,
+        predicate: ({ queryKey }) =>
+          keys.matchesHeldActions(queryKey, scope.profile, scope.sessionId),
+      });
       const instance = status?.instance_id || snapshot?.instance_id;
       if (instance)
         void client.invalidateQueries({

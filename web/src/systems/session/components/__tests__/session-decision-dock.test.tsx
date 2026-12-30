@@ -189,6 +189,7 @@ describe("SessionDecisionDock", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const dock = (messages: readonly ThreadMessage[]) => (
       <QueryClientProvider client={client}>
+        <input aria-label="Composer" />
         <SessionRuntimeRenderProvider
           sessionProfileName="work"
           sessionId={SESSION_ID}
@@ -207,14 +208,35 @@ describe("SessionDecisionDock", () => {
     );
     const { rerender } = render(dock([]));
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "To" }), {
+    const recipient = screen.getByRole("textbox", { name: "To" });
+    expect(recipient).toHaveFocus();
+    fireEvent.change(recipient, {
       target: { value: "draft@example.org" },
     });
     rerender(dock([permissionMessage("live")]));
     expect(screen.getByTestId("permission-dock-title")).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "To" })).toBeNull();
+    expect(fireEvent.keyDown(document.body, { key: "1" })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "2" })).toBe(true);
+    await Promise.resolve();
+    expect(approveSession).not.toHaveBeenCalled();
+    const composer = screen.getByRole("textbox", { name: "Composer" });
+    composer.focus();
     rerender(dock([]));
     expect(await screen.findByRole("textbox", { name: "To" })).toHaveValue("draft@example.org");
+    expect(composer).toHaveFocus();
+
+    act(() => recipient.focus());
+    rerender(dock([permissionMessage("another")]));
+    act(() => screen.getByTestId("permission-allow-once").focus());
+    fireEvent.keyDown(document.body, { key: "1" });
+    await waitFor(() =>
+      expect(approveSession).toHaveBeenCalledWith(WORKSPACE_ID, SESSION_ID, {
+        request_id: "another",
+        turn_id: "turn-001",
+        decision: "allow-once",
+      })
+    );
   });
 
   it("Should render nothing when no decision is pending", async () => {

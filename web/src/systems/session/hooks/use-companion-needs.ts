@@ -25,6 +25,7 @@ import { companionNeedsOptions } from "../lib/companion-needs-query-options";
 
 export interface CompanionNeeds {
   ref: NeedsRef;
+  session?: Pick<NonNullable<CompanionScope["session"]>, "id" | "workspace_id">;
   held: readonly ComponentToolApprovalStatus[];
   suspicious: readonly SuspiciousItem[];
   heldKinds: readonly components["schemas"]["ProposalKind"][];
@@ -180,7 +181,7 @@ function heldSuspiciousItems(rows: CompanionNeeds["suspicious"], instanceId: str
 }
 
 export function useCompanionNeeds(
-  { instance, computerId, readOnly, archived }: CompanionScope,
+  { instance, computerId, readOnly, archived, session }: CompanionScope,
   uncertain: readonly { approval_id?: string }[]
 ): CompanionNeeds {
   const locale = useLocale();
@@ -201,6 +202,11 @@ export function useCompanionNeeds(
   const heldKinds = sources.kinds.filter(row => row.held_until && Date.parse(row.held_until) > now);
   return {
     ref,
+    session:
+      session ??
+      (instance
+        ? { id: instance.main_session_id, workspace_id: instance.workspace_id }
+        : undefined),
     ...approvals,
     suspicious,
     heldKinds,

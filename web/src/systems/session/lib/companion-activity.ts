@@ -2,6 +2,7 @@ import { isAgentEventPayload } from "@compozy/client-core";
 import type { OperationResponse } from "@/lib/api-contract";
 import type { AgentInstanceReport } from "@/systems/agent";
 import { sessionMessageMetadata } from "./session-message-payload";
+import type { SessionMessage } from "../types";
 import type { SessionTranscriptData } from "./session-transcript-query";
 
 export type ActivityDecision = OperationResponse<
@@ -35,28 +36,50 @@ interface Delivery {
   state: "done" | "waiting" | "blocked" | "needs_you" | "unchecked";
 }
 
-export function requestQuotes(data: SessionTranscriptData) {
+type ReportedDelivery = Delivery & { originSessionId: string };
+
+function requestQuote(message: SessionMessage) {
+  const part = message.parts.find(item => item.type === "text" && item.text.trim());
+  if (part?.type !== "text") return;
+  const text = part.text.trim().replace(/\s+/g, " ");
+  return text.length > 100 ? text.slice(0, 99) + "…" : text;
+}
+
+export function withRequestQuotes(
+  data: SessionTranscriptData,
+  deliveries: readonly ReportedDelivery[],
+  sessionId: string | undefined
+): readonly Delivery[] {
+  if (!deliveries.length || !sessionId) return deliveries;
+  const pending = new Set(
+    deliveries.filter(row => row.originSessionId === sessionId).map(row => row.request)
+  );
+  if (!pending.size) return deliveries;
   const quotes = new Map<string, string>();
   for (const page of data.pages) {
     for (const { message } of page.entries) {
       if (message.role !== "user") continue;
       const authored = sessionMessageMetadata(message.metadata)?.message_id;
       const id = typeof authored === "string" && authored ? authored : message.id;
-      const part = message.parts.find(item => item.type === "text" && item.text.trim());
-      if (part?.type !== "text" || quotes.has(id)) continue;
-      const text = part.text.trim().replace(/\s+/g, " ");
-      quotes.set(id, text.length > 100 ? text.slice(0, 99) + "…" : text);
+      if (!pending.has(id)) continue;
+      const quote = requestQuote(message);
+      if (!quote) continue;
+      quotes.set(id, quote);
+      pending.delete(id);
+      if (!pending.size) break;
     }
+    if (!pending.size) break;
   }
-  return quotes;
+  if (!quotes.size) return deliveries;
+  return deliveries.map(row =>
+    row.originSessionId === sessionId && quotes.has(row.request)
+      ? { ...row, quote: quotes.get(row.request) }
+      : row
+  );
 }
 
-export function requestDeliveries(
-  reports: readonly AgentInstanceReport[],
-  sessionId?: string,
-  quotes?: ReadonlyMap<string, string>
-): Delivery[] {
-  const latest = new Map<string, Delivery>();
+export function requestDeliveries(reports: readonly AgentInstanceReport[]): ReportedDelivery[] {
+  const latest = new Map<string, ReportedDelivery>();
   for (const report of reports) {
     if (report.reason !== "delivery_check" || !report.request_id || !report.origin_session_id)
       continue;
@@ -75,7 +98,7 @@ export function requestDeliveries(
     latest.set(key, {
       id: report.id,
       request: report.request_id,
-      quote: sessionId === report.origin_session_id ? quotes?.get(report.request_id) : undefined,
+      originSessionId: report.origin_session_id,
       createdAt: report.created_at,
       state,
     });

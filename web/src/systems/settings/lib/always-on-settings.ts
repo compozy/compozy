@@ -47,12 +47,12 @@ export function draftValues(draft: AlwaysOnDraft | null) {
   };
 }
 
-export function alwaysOnDraft(c: AlwaysOnConfig): AlwaysOnDraft {
+export function alwaysOnDraft(c: AlwaysOnConfig, locale: Locale): AlwaysOnDraft {
   return {
     patterns: initialRows(c.inspection.map(p => p.argv.map(formatArgument).join(" "))),
     delays: initialRows(c.reminder_delays),
     quiet: c.quiet_hours,
-    usd: String(c.monthly_usd_limit),
+    usd: String(c.monthly_usd_limit).replace(".", locale === "pt-BR" ? "," : "."),
     tokens: String(c.monthly_token_limit),
     expiry: c.hold_timeout,
     delivery: c.delivery_check,
@@ -118,12 +118,12 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
     config.reminder_delays = draft.delays.map(row => row.value);
     config.quiet_hours = draft.quiet;
   } else {
-    const amount = locale === "pt-BR" ? draft.usd.replace(",", ".") : draft.usd;
+    const decimal = locale === "pt-BR" ? /^\d+(,\d+)?$/ : /^\d+(\.\d+)?$/;
     const tokens = Number(draft.tokens),
-      usd = Number(amount);
+      usd = Number(draft.usd.replace(",", "."));
     if (!/^\d+$/.test(draft.tokens) || !Number.isSafeInteger(tokens))
       errors.tokens = m.settings_forms_ao_tokens_error({}, { locale });
-    if (!/^\d+(\.\d+)?$/.test(amount) || !Number.isFinite(usd))
+    if (!decimal.test(draft.usd) || !Number.isFinite(usd))
       errors.usd = m.settings_forms_ao_usd_error({}, { locale });
     const ms = parsePositiveDurationMilliseconds(draft.expiry);
     if (!ms || !Number.isFinite(ms) || ms < 1)

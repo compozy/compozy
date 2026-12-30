@@ -23,12 +23,18 @@ import { useHeldScope } from "../hooks/use-held-scope";
 import { HeldActionDock, HeldActionReceipt } from "./held-action-dock";
 import type { SessionDecisionDockProps } from "./session-decision-dock";
 
+interface HeldQueueProps {
+  children: ReactNode;
+  onEditingChange?: (editing: boolean) => void;
+}
+
 export function SessionHeldActions({
   sessionId,
   workspaceId,
   enabled,
   children,
-}: SessionDecisionDockProps & { children: ReactNode }) {
+  onEditingChange,
+}: SessionDecisionDockProps & HeldQueueProps) {
   const scope = useHeldScope();
   if (
     !enabled ||
@@ -38,16 +44,20 @@ export function SessionHeldActions({
   )
     return children;
   return (
-    <HeldQueue key={JSON.stringify(scope)} scope={scope}>
+    <HeldQueue key={JSON.stringify(scope)} scope={scope} onEditingChange={onEditingChange}>
       {children}
     </HeldQueue>
   );
 }
 
-function HeldQueue({ scope, children }: { scope: HeldActionScope; children: ReactNode }) {
+function HeldQueue({
+  scope,
+  children,
+  onEditingChange,
+}: HeldQueueProps & { scope: HeldActionScope }) {
   const { id, pending, snapshot, count, hasNext, dismiss, announce, query } =
     useHeldActionQueue(scope);
-  const focus = useHeldQueueFocus(scope.sessionId, id);
+  const focus = useHeldQueueFocus(scope.sessionId, id, onEditingChange);
   if (id)
     return (
       <div {...focus} tabIndex={-1} className="min-w-0">

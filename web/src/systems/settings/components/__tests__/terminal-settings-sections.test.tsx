@@ -352,7 +352,7 @@ function AlwaysOnHarness({
   config?: Parameters<typeof alwaysOnDraft>[0];
 }) {
   const locale = useLocale();
-  const [draft, setDraft] = useState(() => alwaysOnDraft(config));
+  const [draft, setDraft] = useState(() => alwaysOnDraft(config, locale));
   return (
     <UIProvider reducedMotion="never" skipAnimations>
       <AlwaysOnSettingsView
@@ -431,7 +431,10 @@ describe("Always-on controls", () => {
   });
   it("Should preserve argument boundaries and never submit the built-in commands", () => {
     const config = alwaysOnFixture.config;
-    const draft = alwaysOnDraft({ ...config, inspection: [{ argv: ["tool", "two words", "*"] }] });
+    const draft = alwaysOnDraft(
+      { ...config, inspection: [{ argv: ["tool", "two words", "*"] }] },
+      "en"
+    );
     expect(alwaysOnPatch("inspection", draft, "en")).toEqual({
       config: { inspection: [{ argv: ["tool", "two words", "*"] }] },
       errors: {},
@@ -447,7 +450,7 @@ describe("Always-on controls", () => {
     }
   });
   it("Should validate reminder order, quiet hours and monthly limits before save", () => {
-    const draft = alwaysOnDraft(alwaysOnFixture.config);
+    const draft = alwaysOnDraft(alwaysOnFixture.config, "en");
     expect(
       Object.keys(
         alwaysOnPatch(
@@ -475,6 +478,14 @@ describe("Always-on controls", () => {
     expect(
       alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "pt-BR").config.monthly_usd_limit
     ).toBe(1.25);
+    const localized = alwaysOnDraft(
+      { ...alwaysOnFixture.config, monthly_usd_limit: 1.25 },
+      "pt-BR"
+    );
+    expect(localized.usd).toBe("1,25");
+    expect(alwaysOnPatch("agents", localized, "pt-BR").errors).toEqual({});
+    expect(alwaysOnPatch("agents", localized, "pt-BR").config.monthly_usd_limit).toBe(1.25);
+    expect(alwaysOnPatch("agents", { ...draft, usd: "1.000" }, "pt-BR").errors.usd).toBeTruthy();
     expect(alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "en").errors.usd).toBeTruthy();
     expect(alwaysOnPatch("agents", { ...draft, usd: "1.2,5" }, "pt-BR").errors.usd).toBeTruthy();
     expect(alwaysOnPatch("agents", { ...draft, tokens: "0", usd: "0" }, "en").config).toEqual({
