@@ -5257,7 +5257,12 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 		}
 		if byID["codex"].CollectorID != providerusage.ProviderProxyCollectorID ||
 			byID["codex"].AuthRouteFingerprint != "" || len(byID["codex"].Route.Env) != 0 {
-			t.Fatalf("codex target = %+v, want provider_proxy without direct route", byID["codex"])
+			t.Fatalf(
+				"codex target route mismatch: collector=%q has_auth_fp=%t env_len=%d",
+				byID["codex"].CollectorID,
+				byID["codex"].AuthRouteFingerprint != "",
+				len(byID["codex"].Route.Env),
+			)
 		}
 		if byID["claude"].Status != providerusage.StatusDisabled {
 			t.Fatalf("opted-out claude status = %q, want disabled", byID["claude"].Status)
@@ -5306,12 +5311,25 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 			t.Fatalf("provider_usage_list error = %v", err)
 		}
 
-		for _, raw := range [][]byte{refreshOut.Structured, listOut.Structured} {
-			for _, forbidden := range []string{
-				"bob@example.test", "alice@example.test", upstream.ClientKey, upstream.ManagementKey,
-			} {
-				if bytes.Contains(raw, []byte(forbidden)) {
-					t.Fatalf("tool output leaked %q: %s", forbidden, raw)
+		forbiddenToolValues := []struct {
+			field string
+			value string
+		}{
+			{field: "account_email", value: "bob@example.test"},
+			{field: "account_email", value: "alice@example.test"},
+			{field: "client_key", value: upstream.ClientKey},
+			{field: "management_key", value: upstream.ManagementKey},
+		}
+		for _, surface := range []struct {
+			name string
+			raw  []byte
+		}{
+			{name: "provider_usage_refresh", raw: refreshOut.Structured},
+			{name: "provider_usage_list", raw: listOut.Structured},
+		} {
+			for _, forbidden := range forbiddenToolValues {
+				if bytes.Contains(surface.raw, []byte(forbidden.value)) {
+					t.Fatalf("%s structured output leaked forbidden %s", surface.name, forbidden.field)
 				}
 			}
 		}
@@ -5320,13 +5338,26 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(env.Targets) != 1 || env.Targets[0].Pool == nil || len(env.Targets[0].Accounts) != 1 {
-			t.Fatalf("unexpected tool usage envelope: %+v", env)
+			hasPool := len(env.Targets) > 0 && env.Targets[0].Pool != nil
+			accountsLen := 0
+			if len(env.Targets) > 0 {
+				accountsLen = len(env.Targets[0].Accounts)
+			}
+			t.Fatalf(
+				"provider_usage_list envelope shape mismatch: targets=%d has_pool=%t accounts=%d",
+				len(env.Targets),
+				hasPool,
+				accountsLen,
+			)
 		}
 		if env.Targets[0].CollectorID != "" {
 			t.Fatalf("collector_id = %q, want empty on canonical routed provider", env.Targets[0].CollectorID)
 		}
 		if env.Targets[0].Accounts[0].Label != "bo***@***.test" {
-			t.Fatalf("masked account label = %q, want bo***@***.test", env.Targets[0].Accounts[0].Label)
+			t.Fatalf(
+				"provider_usage_list account[0].label failed masked format check (present=%t)",
+				env.Targets[0].Accounts[0].Label != "",
+			)
 		}
 
 		adapter := newProviderUsageProxyAdapter(proxy)
@@ -5356,7 +5387,11 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 			t.Fatalf("ReadAgyModels() error = %v", err)
 		}
 		if agyResp.StatusCode != http.StatusOK || !bytes.Contains(agyResp.Body, []byte("gemini-2.5-pro")) {
-			t.Fatalf("ReadAgyModels() = %d %s, want 200 with gemini-2.5-pro", agyResp.StatusCode, agyResp.Body)
+			t.Fatalf(
+				"ReadAgyModels() status = %d, has_expected_model = %t, want 200 with model",
+				agyResp.StatusCode,
+				bytes.Contains(agyResp.Body, []byte("gemini-2.5-pro")),
+			)
 		}
 	})
 }
@@ -5427,9 +5462,16 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("provider_usage_list error = %v", err)
 			}
-			for _, forbidden := range []string{upstream.URL, upstream.ClientKey, upstream.ManagementKey} {
-				if bytes.Contains(out.Structured, []byte(forbidden)) {
-					t.Fatalf("provider_usage_list leaked %q: %s", forbidden, out.Structured)
+			for _, forbidden := range []struct {
+				field string
+				value string
+			}{
+				{field: "proxy_url", value: upstream.URL},
+				{field: "client_key", value: upstream.ClientKey},
+				{field: "management_key", value: upstream.ManagementKey},
+			} {
+				if bytes.Contains(out.Structured, []byte(forbidden.value)) {
+					t.Fatalf("provider_usage_list structured output leaked forbidden %s", forbidden.field)
 				}
 			}
 			var env contract.ProviderUsageEnvelope
@@ -5437,7 +5479,12 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 				t.Fatal(err)
 			}
 			if len(env.Targets) != 1 || env.Targets[0].Error == nil {
-				t.Fatalf("unexpected codex target: %+v", env.Targets)
+				hasErr := len(env.Targets) > 0 && env.Targets[0].Error != nil
+				t.Fatalf(
+					"provider_usage_list codex target shape mismatch: targets=%d has_error=%t",
+					len(env.Targets),
+					hasErr,
+				)
 			}
 			return env.Targets[0]
 		}
@@ -5447,7 +5494,12 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		if checkingTarget.Status != string(providerusage.StatusError) ||
 			checkingTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyChecking) ||
 			checkingTarget.Error.Action != string(providerusage.ActionRetry) {
-			t.Fatalf("checking target = %+v, want error/provider_proxy_checking/retry", checkingTarget)
+			t.Fatalf(
+				"checking target status=%q code=%q action=%q, want error/provider_proxy_checking/retry",
+				checkingTarget.Status,
+				checkingTarget.Error.Code,
+				checkingTarget.Error.Action,
+			)
 		}
 
 		// Connected without management key reports provider_proxy_management_key_missing with configure action.
@@ -5459,8 +5511,10 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 			missingKeyTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyManagementKeyMissing) ||
 			missingKeyTarget.Error.Action != string(providerusage.ActionConfigure) {
 			t.Fatalf(
-				"missing key target = %+v, want error/provider_proxy_management_key_missing/configure",
-				missingKeyTarget,
+				"missing key target status=%q code=%q action=%q, want error/provider_proxy_management_key_missing/configure",
+				missingKeyTarget.Status,
+				missingKeyTarget.Error.Code,
+				missingKeyTarget.Error.Action,
 			)
 		}
 
@@ -5473,7 +5527,12 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		if refusedTarget.Status != string(providerusage.StatusError) ||
 			refusedTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyClientKeyRefused) ||
 			refusedTarget.Error.Action != string(providerusage.ActionConfigure) {
-			t.Fatalf("refused target = %+v, want error/provider_proxy_client_key_refused/configure", refusedTarget)
+			t.Fatalf(
+				"refused target status=%q code=%q action=%q, want error/provider_proxy_client_key_refused/configure",
+				refusedTarget.Status,
+				refusedTarget.Error.Code,
+				refusedTarget.Error.Action,
+			)
 		}
 
 		// Unreachable takes priority over missing management key and does not leak upstream.URL.
@@ -5485,7 +5544,12 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		if unreachableTarget.Status != string(providerusage.StatusError) ||
 			unreachableTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyUnreachable) ||
 			unreachableTarget.Error.Action != string(providerusage.ActionRetry) {
-			t.Fatalf("unreachable target = %+v, want error/provider_proxy_unreachable/retry", unreachableTarget)
+			t.Fatalf(
+				"unreachable target status=%q code=%q action=%q, want error/provider_proxy_unreachable/retry",
+				unreachableTarget.Status,
+				unreachableTarget.Error.Code,
+				unreachableTarget.Error.Action,
+			)
 		}
 
 		// Adapter wraps upstream read errors with operation context while preserving typed problem matching.
@@ -5494,7 +5558,16 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		prob, ok := errors.AsType[*providerproxy.Problem](usageErr)
 		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyRefused ||
 			!strings.Contains(usageErr.Error(), "provider usage proxy read usage") {
-			t.Fatalf("adapter.ReadUsage() error = %v, want wrapped ProblemCodeManagementKeyRefused", usageErr)
+			code := ""
+			if prob != nil {
+				code = prob.Code
+			}
+			t.Fatalf(
+				"adapter.ReadUsage() problem match=%t code=%q has_context=%t, want wrapped management_key_refused",
+				ok,
+				code,
+				usageErr != nil && strings.Contains(usageErr.Error(), "provider usage proxy read usage"),
+			)
 		}
 		modelsSrc, ok := adapter.(providerusage.ProxyAgyModelsSource)
 		if !ok {
@@ -5504,7 +5577,16 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		prob, ok = errors.AsType[*providerproxy.Problem](modelsErr)
 		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyRefused ||
 			!strings.Contains(modelsErr.Error(), "provider usage proxy read agy models") {
-			t.Fatalf("adapter.ReadAgyModels() error = %v, want wrapped ProblemCodeManagementKeyRefused", modelsErr)
+			code := ""
+			if prob != nil {
+				code = prob.Code
+			}
+			t.Fatalf(
+				"adapter.ReadAgyModels() problem match=%t code=%q has_context=%t, want wrapped management_key_refused",
+				ok,
+				code,
+				modelsErr != nil && strings.Contains(modelsErr.Error(), "provider usage proxy read agy models"),
+			)
 		}
 	})
 }
