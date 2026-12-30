@@ -1469,6 +1469,11 @@ func TestAgentInstanceCommands(t *testing.T) {
 		})
 	}
 
+	// The profile reads that precede an instance read without a complete agent identity.
+	sourceScriptProfileReads := map[string]string{
+		"/api/profiles":           `[{"name":"default","state":"active"}]`,
+		"/api/profiles/selection": `[]`,
+	}
 	// A check-in source script has only the variables that scriptEnv sets. It must send the shell marker and no
 	// partial identity, so the daemon lets it read and refuses its changes.
 	for _, tc := range []struct {
@@ -1487,9 +1492,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 					res := httptest.NewRecorder()
 					res.Header().Set("Content-Type", "application/json")
-					if req.URL.Path == "/api/profiles" {
+					if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
 						// bytes.Buffer.WriteString always returns a nil error.
-						res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+						res.Body.WriteString(profiles)
 						return res.Result(), nil
 					}
 					if req.Header.Get(agentidentity.HeaderShellSession) != "triage" ||
@@ -1543,9 +1548,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 				res := httptest.NewRecorder()
 				res.Header().Set("Content-Type", "application/json")
-				if req.URL.Path == "/api/profiles" {
+				if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
 					// bytes.Buffer.WriteString always returns a nil error.
-					res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+					res.Body.WriteString(profiles)
 					return res.Result(), nil
 				}
 				sent.Store(req.URL.Path == "/api/agent-instances" &&
