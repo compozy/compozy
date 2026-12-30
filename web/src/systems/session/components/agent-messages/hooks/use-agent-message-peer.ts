@@ -50,7 +50,7 @@ export function useAgentMessagePeer(
     ? agentMessageWriterInk(party.alwaysOn.appearance)
     : face.agent
       ? agentMessageWriterInk(identity.appearance)
-      : "var(--color-fg-2)";
+      : agentMessageWriterInk(null);
 
   return { party, paused, writerInk };
 }
