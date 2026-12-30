@@ -47,6 +47,55 @@ function trayLabel(
   return parts.join(", ");
 }
 
+/** The mark, the percent and the warning. A narrow bar keeps the percent only. */
+function TrayFace({
+  reading,
+  loading,
+  stale,
+  warn,
+}: {
+  reading: ProviderUsageTrayReading | null;
+  loading: boolean;
+  stale: boolean;
+  warn: boolean;
+}) {
+  const locale = useLocale();
+  return (
+    <>
+      {reading ? (
+        <KindIcon
+          aria-hidden="true"
+          className="@max-[26rem]/bar:hidden"
+          kind={reading.row.family}
+          registry={providerKindIconRegistry}
+          tone="default"
+        />
+      ) : (
+        <Icon aria-hidden="true" as={Gauge} className="size-4" />
+      )}
+      {loading ? <Skeleton className="h-3 w-7" /> : null}
+      {reading ? (
+        <bdi
+          className={cn(
+            "text-fg-2",
+            stale && "opacity-60",
+            warn && "@max-[26rem]/bar:text-warning"
+          )}
+          dir="ltr"
+        >
+          {formatRemaining(reading.limit.remaining, locale)}
+        </bdi>
+      ) : null}
+      {warn ? (
+        <TriangleAlert
+          aria-hidden="true"
+          className={cn("size-3.5 text-warning", reading && "@max-[26rem]/bar:hidden")}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export interface ProviderUsageTrayItemProps extends Omit<
   React.ComponentProps<"button">,
   "children"
@@ -106,36 +155,7 @@ export function ProviderUsageTrayItem({
             type="button"
             {...props}
           >
-            {reading ? (
-              <KindIcon
-                aria-hidden="true"
-                className="@max-[26rem]/bar:hidden"
-                kind={reading.row.family}
-                registry={providerKindIconRegistry}
-                tone="default"
-              />
-            ) : (
-              <Icon aria-hidden="true" as={Gauge} className="size-4" />
-            )}
-            {loading ? <Skeleton className="h-3 w-7" /> : null}
-            {reading ? (
-              <bdi
-                className={cn(
-                  "text-fg-2",
-                  stale && "opacity-60",
-                  warn && "@max-[26rem]/bar:text-warning"
-                )}
-                dir="ltr"
-              >
-                {formatRemaining(reading.limit.remaining, locale)}
-              </bdi>
-            ) : null}
-            {warn ? (
-              <TriangleAlert
-                aria-hidden="true"
-                className={cn("size-3.5 text-warning", reading && "@max-[26rem]/bar:hidden")}
-              />
-            ) : null}
+            <TrayFace loading={loading} reading={reading} stale={stale} warn={warn} />
           </button>
         }
       />

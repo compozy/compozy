@@ -1422,12 +1422,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload Antigravity credential access screenshot
+      - name: Upload provider usage screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: provider-usage-evidence-shard-${{ matrix.shard }}
-          path: .tmp/playwright/test-results/*provider-usage*/antigravity-credential-access.png
+          path: |
+            .tmp/playwright/test-results/*provider-usage*/antigravity-credential-access.png
+            .tmp/playwright/test-results/*provider-usage*/provider-usage-*.png
           if-no-files-found: ignore
           retention-days: 7
 

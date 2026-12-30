@@ -78,6 +78,11 @@ function panelState({
   return viewModel.rows.length === 0 ? "no-providers" : "ready";
 }
 
+/** Why there is no list, or null while there is one or it is on its way. */
+function emptyReason(state: PanelState): ProviderUsageEmptyReason | null {
+  return state === "loading" || state === "ready" ? null : state;
+}
+
 function UnavailableNotice() {
   const locale = useLocale();
   return (
@@ -88,6 +93,49 @@ function UnavailableNotice() {
         {m.web_core_showing_the_last_usage_this_window_received({}, { locale })}
       </AlertDescription>
     </Alert>
+  );
+}
+
+/** The sign-ins or the reset windows; both side by side in a window with the room. */
+function PanelColumns({
+  list,
+  windows = null,
+  showWindows = false,
+  wide,
+}: {
+  list: React.ReactNode;
+  windows?: React.ReactNode;
+  showWindows?: boolean;
+  wide: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 border-t border-line",
+        wide && "@4xl/usage:divide-x @4xl/usage:divide-line"
+      )}
+    >
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col",
+          showWindows && "hidden",
+          wide && "@4xl/usage:flex"
+        )}
+      >
+        {list}
+      </div>
+      {windows ? (
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1 flex-col pt-2",
+            showWindows ? "flex" : "hidden",
+            wide && "@4xl/usage:flex"
+          )}
+        >
+          {windows}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -103,10 +151,8 @@ function PanelBody({
   const { daemonUnavailable = false, wide = false } = props;
   const measured = model.total > 0;
   const noMatch = measured && model.shown.length === 0;
-  const windows = model.view === "windows";
-  const list = noMatch ? (
-    <ProviderUsageNoMatch model={model} />
-  ) : (
+  const showWindows = measured && model.view === "windows";
+  const list = (
     <ProviderUsageRowList
       isMacHost={props.isMacHost}
       model={model}
@@ -122,33 +168,20 @@ function PanelBody({
       {measured ? <ProviderUsageTabs model={model} /> : null}
       {daemonUnavailable ? <UnavailableNotice /> : null}
       {measured ? <ProviderUsageControlLine model={model} wide={wide} /> : null}
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 border-t border-line",
-          wide && "@4xl/usage:divide-x @4xl/usage:divide-line"
-        )}
-      >
-        <div
-          className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col",
-            windows && !noMatch && "hidden",
-            wide && "@4xl/usage:flex"
-          )}
-        >
-          {list}
-        </div>
-        {measured && !noMatch && (windows || wide) ? (
-          <div
-            className={cn(
-              "min-h-0 min-w-0 flex-1 flex-col pt-2",
-              windows ? "flex" : "hidden",
-              wide && "@4xl/usage:flex"
-            )}
-          >
-            <ProviderResetWindows model={model} now={now} unavailable={daemonUnavailable} />
-          </div>
-        ) : null}
-      </div>
+      {noMatch ? (
+        <PanelColumns list={<ProviderUsageNoMatch model={model} />} wide={wide} />
+      ) : (
+        <PanelColumns
+          list={list}
+          showWindows={showWindows}
+          wide={wide}
+          windows={
+            measured && (wide || showWindows) ? (
+              <ProviderResetWindows model={model} now={now} unavailable={daemonUnavailable} />
+            ) : null
+          }
+        />
+      )}
     </>
   );
 }
@@ -165,29 +198,30 @@ function attentionText(count: number, locale: ReturnType<typeof useLocale>): str
     : m.web_core_usage_needs_attention_many({ count: count.toLocaleString(locale) }, { locale });
 }
 
-/** Where the numbers stand: still reading, read at a time, or waiting for the operator. */
-function FootStatus({
-  viewModel,
-  refreshing = false,
-  daemonUnavailable = false,
-}: ProviderUsagePanelProps) {
+/** An explicit refresh is in flight: how many readings are still out. */
+function FootReading({ viewModel }: { viewModel: ProviderUsageViewModel }) {
   const locale = useLocale();
-  if (!viewModel) return m.web_core_usage_reading({}, { locale });
-  if (refreshing && !daemonUnavailable) {
-    const left = viewModel.rows.filter(row => row.target.refreshing).length;
-    return (
-      <>
-        <Spinner aria-hidden="true" className="size-3" />
-        {left > 0 ? readingsLeftText(left, locale) : m.web_core_usage_reading({}, { locale })}
-      </>
-    );
-  }
+  const left = viewModel.rows.filter(row => row.target.refreshing).length;
+  return (
+    <>
+      <Spinner aria-hidden="true" className="size-3" />
+      {left > 0 ? readingsLeftText(left, locale) : m.web_core_usage_reading({}, { locale })}
+    </>
+  );
+}
+
+/** When the numbers were read, and how many sign-ins wait for the operator. */
+function FootUpdated({
+  viewModel,
+  daemonUnavailable,
+}: {
+  viewModel: ProviderUsageViewModel;
+  daemonUnavailable: boolean;
+}) {
+  const locale = useLocale();
+  const { readAt } = viewModel;
   const attention = countProviderUsageAttention(viewModel.rows);
-  const updated =
-    viewModel.readAt === null
-      ? null
-      : m.web_core_usage_updated_at({ time: formatClock(viewModel.readAt, locale) }, { locale });
-  if (updated === null && attention === 0) return null;
+  if (readAt === null && attention === 0) return null;
   return (
     <>
       <StatusDot
@@ -196,18 +230,50 @@ function FootStatus({
         tone={attention > 0 || daemonUnavailable ? "warning" : "success"}
       />
       <span className="truncate">
-        {updated ? (
+        {readAt === null ? null : (
           <span
             className={cn(attention > 0 && "@max-[26rem]/usage:hidden")}
             data-slot="provider-usage-updated"
           >
-            {updated}
+            {m.web_core_usage_updated_at({ time: formatClock(readAt, locale) }, { locale })}
             {attention > 0 ? " · " : null}
           </span>
-        ) : null}
+        )}
         {attention > 0 ? attentionText(attention, locale) : null}
       </span>
     </>
+  );
+}
+
+/** Where the numbers stand: still reading, read at a time, or waiting for the operator. */
+function FootStatus({
+  viewModel,
+  refreshing = false,
+  daemonUnavailable = false,
+}: ProviderUsagePanelProps) {
+  const locale = useLocale();
+  if (!viewModel) return m.web_core_usage_reading({}, { locale });
+  if (refreshing && !daemonUnavailable) return <FootReading viewModel={viewModel} />;
+  return <FootUpdated daemonUnavailable={daemonUnavailable} viewModel={viewModel} />;
+}
+
+function PanelFoot({ props, loading }: { props: ProviderUsagePanelProps; loading: boolean }) {
+  const locale = useLocale();
+  return (
+    <footer className="flex min-h-11 shrink-0 items-center gap-1 border-t border-line ps-4 pe-2">
+      <span
+        className="flex min-w-0 flex-1 items-center gap-2 truncate text-meta text-muted-foreground tabular-nums"
+        // The loading area is the one status region until the first read answers.
+        role={loading ? undefined : "status"}
+      >
+        <FootStatus {...props} />
+      </span>
+      {props.onOpenUsage ? (
+        <Button onClick={props.onOpenUsage} size="sm" variant="quiet">
+          {m.web_core_open_usage({}, { locale })}
+        </Button>
+      ) : null}
+    </footer>
   );
 }
 
@@ -222,7 +288,8 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
   const now = useUsageClock();
   const state = panelState(props);
   const loading = state === "loading";
-  const bare = !loading && state !== "ready";
+  const empty = emptyReason(state);
+  const bare = empty !== null;
   const hasRows = state === "ready" && model.total > 0;
   // Refresh is absent, not disabled, while the daemon is unreachable.
   const onRefresh = daemonUnavailable ? undefined : props.onRefresh;
@@ -249,30 +316,22 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
         refreshing={refreshing}
         title={title}
       />
-      {state === "loading" ? <ProviderUsageRowsSkeleton wide={wide} /> : null}
-      {state === "ready" ? <PanelBody model={model} now={now} props={props} /> : null}
-      {state === "loading" || state === "ready" ? (
-        <footer className="flex min-h-11 shrink-0 items-center gap-1 border-t border-line ps-4 pe-2">
-          <span
-            className="flex min-w-0 flex-1 items-center gap-2 truncate text-meta text-muted-foreground tabular-nums"
-            // The loading area is the one status region until the first read answers.
-            role={loading ? undefined : "status"}
-          >
-            <FootStatus {...props} />
-          </span>
-          {props.onOpenUsage ? (
-            <Button onClick={props.onOpenUsage} size="sm" variant="quiet">
-              {m.web_core_open_usage({}, { locale })}
-            </Button>
-          ) : null}
-        </footer>
-      ) : (
+      {empty ? (
         <ProviderUsageEmpty
           message={props.errorMessage}
           onOpenSettings={props.onOpenSettings}
           onRetry={props.onRetry}
-          reason={state}
+          reason={empty}
         />
+      ) : (
+        <>
+          {loading ? (
+            <ProviderUsageRowsSkeleton wide={wide} />
+          ) : (
+            <PanelBody model={model} now={now} props={props} />
+          )}
+          <PanelFoot loading={loading} props={props} />
+        </>
       )}
     </section>
   );

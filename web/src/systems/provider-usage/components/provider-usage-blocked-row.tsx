@@ -21,7 +21,7 @@ export interface ProviderUsageBlockedRowProps {
 /** A sign-in without numbers: the reason, and its one step when there is one. It does not open. */
 export function ProviderUsageBlockedRow({
   row,
-  name = signInName(row),
+  name,
   now,
   isMacHost,
   remoteClient,
@@ -34,6 +34,7 @@ export function ProviderUsageBlockedRow({
   const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient }, locale);
   if (!status) return null;
   const { action, note, text, warn } = status;
+  const shownName = name ?? signInName(row);
   return (
     <div
       className={cn("flex min-w-0 items-center gap-3 px-4 py-3", className)}
@@ -50,7 +51,7 @@ export function ProviderUsageBlockedRow({
         tone="default"
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-body font-medium text-fg">{name}</span>
+        <span className="truncate text-body font-medium text-fg">{shownName}</span>
         <span className="flex min-w-0 items-start gap-1 text-meta text-pretty text-muted-foreground">
           {warn ? (
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-warning" />
@@ -64,7 +65,7 @@ export function ProviderUsageBlockedRow({
       {action && onAction ? (
         <Button
           aria-busy={pending || undefined}
-          aria-label={`${action.label}, ${name}`}
+          aria-label={`${action.label}, ${shownName}`}
           className="border-line-strong"
           disabled={pending}
           onClick={() => onAction(row.providerId, action.kind)}

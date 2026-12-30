@@ -65,6 +65,78 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** Money in its own units, then who and where the numbers come from, and when they were read. */
+function RowFacts({ row, name, now }: { row: ProviderUsageRowModel; name: string; now: number }) {
+  const locale = useLocale();
+  const { target } = row;
+  return (
+    <dl className="flex flex-col gap-1.5">
+      {target.spend_caps.map(cap => (
+        <Fact key={`cap-${cap.id}`} label={cap.label} value={spendCapText(cap, now, locale)} />
+      ))}
+      {target.balances.map(balance => (
+        <Fact
+          key={`balance-${balance.id}`}
+          label={balance.label}
+          value={balanceText(balance, locale)}
+        />
+      ))}
+      {row.login === name ? <Fact label={m.web_core_account({}, { locale })} value={name} /> : null}
+      {row.plan ? <Fact label={m.web_core_plan({}, { locale })} value={row.plan} /> : null}
+      {target.source ? (
+        <Fact label={m.web_core_source({}, { locale })} value={target.source.label} />
+      ) : null}
+      <Fact
+        label={m.web_core_usage_last_reading({}, { locale })}
+        value={lastReading(row, now, locale)}
+      />
+    </dl>
+  );
+}
+
+function RowActions({
+  name,
+  canPin,
+  pinned,
+  onTogglePin,
+  onRefresh,
+  refreshing,
+}: {
+  name: string;
+  canPin: boolean;
+  pinned: boolean;
+  onTogglePin?: () => void;
+  onRefresh?: () => void;
+  refreshing: boolean;
+}) {
+  const locale = useLocale();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {canPin ? (
+        <Button className="border-line-strong" onClick={onTogglePin} size="sm" variant="outline">
+          <Icon as={pinned ? PinOff : Pin} />
+          {pinned ? m.web_core_usage_unpin({}, { locale }) : m.web_core_usage_pin({}, { locale })}
+        </Button>
+      ) : null}
+      <span className="flex-1" />
+      {onRefresh ? (
+        <Button
+          aria-busy={refreshing || undefined}
+          aria-label={`${m.web_core_refresh({}, { locale })}, ${name}`}
+          className="border-line-strong"
+          disabled={refreshing}
+          onClick={onRefresh}
+          size="sm"
+          variant="outline"
+        >
+          {refreshing ? <Spinner aria-hidden="true" className="size-3" /> : <Icon as={RefreshCw} />}
+          {m.web_core_refresh({}, { locale })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export interface ProviderUsageRowDetailProps {
   row: ProviderUsageRowModel;
   /** The row's name on screen, so hidden names stay hidden here too. */
@@ -96,7 +168,7 @@ export function ProviderUsageRowDetail({
   refreshing = false,
 }: ProviderUsageRowDetailProps) {
   const locale = useLocale();
-  const { target, limits } = row;
+  const { limits } = row;
   const canPin = onTogglePin !== undefined && (row.tightest !== null || pinned);
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-4" data-slot="provider-usage-detail">
@@ -119,64 +191,16 @@ export function ProviderUsageRowDetail({
           ))}
         </ul>
       ) : null}
-      <dl className="flex flex-col gap-1.5">
-        {target.spend_caps.map(cap => (
-          <Fact key={`cap-${cap.id}`} label={cap.label} value={spendCapText(cap, now, locale)} />
-        ))}
-        {target.balances.map(balance => (
-          <Fact
-            key={`balance-${balance.id}`}
-            label={balance.label}
-            value={balanceText(balance, locale)}
-          />
-        ))}
-        {row.login === name ? (
-          <Fact label={m.web_core_account({}, { locale })} value={name} />
-        ) : null}
-        {row.plan ? <Fact label={m.web_core_plan({}, { locale })} value={row.plan} /> : null}
-        {target.source ? (
-          <Fact label={m.web_core_source({}, { locale })} value={target.source.label} />
-        ) : null}
-        <Fact
-          label={m.web_core_usage_last_reading({}, { locale })}
-          value={lastReading(row, now, locale)}
-        />
-      </dl>
+      <RowFacts name={name} now={now} row={row} />
       {canPin || onRefresh ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {canPin ? (
-            <Button
-              className="border-line-strong"
-              onClick={onTogglePin}
-              size="sm"
-              variant="outline"
-            >
-              <Icon as={pinned ? PinOff : Pin} />
-              {pinned
-                ? m.web_core_usage_unpin({}, { locale })
-                : m.web_core_usage_pin({}, { locale })}
-            </Button>
-          ) : null}
-          <span className="flex-1" />
-          {onRefresh ? (
-            <Button
-              aria-busy={refreshing || undefined}
-              aria-label={`${m.web_core_refresh({}, { locale })}, ${name}`}
-              className="border-line-strong"
-              disabled={refreshing}
-              onClick={onRefresh}
-              size="sm"
-              variant="outline"
-            >
-              {refreshing ? (
-                <Spinner aria-hidden="true" className="size-3" />
-              ) : (
-                <Icon as={RefreshCw} />
-              )}
-              {m.web_core_refresh({}, { locale })}
-            </Button>
-          ) : null}
-        </div>
+        <RowActions
+          canPin={canPin}
+          name={name}
+          onRefresh={onRefresh}
+          onTogglePin={onTogglePin}
+          pinned={pinned}
+          refreshing={refreshing}
+        />
       ) : null}
     </div>
   );

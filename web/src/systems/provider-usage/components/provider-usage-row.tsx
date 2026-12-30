@@ -28,6 +28,7 @@ import {
   describeProviderUsageStatus,
   showsUsageData,
   type ProviderUsageRowAction,
+  type ProviderUsageStatusPresentation,
 } from "../lib/status";
 import { rowMoney, signInName, type ProviderUsageRowModel } from "../lib/view-model";
 
@@ -114,6 +115,35 @@ function tighterWords(
   );
 }
 
+/** The second line. A problem takes it for itself. */
+function rowCaption(
+  {
+    row,
+    name,
+    limit,
+    period,
+    problem,
+  }: {
+    row: ProviderUsageRowModel;
+    name: string;
+    limit: ProviderUsageLimit | null;
+    period: ProviderUsagePeriod;
+    problem: string | null;
+  },
+  locale: Locale
+): string {
+  if (problem) return problem;
+  const otherPeriod = limit !== null && limit.remaining !== null && limit.period !== period;
+  return [
+    tighterWords(row, limit, locale),
+    row.alias === name ? null : row.alias,
+    row.plan,
+    otherPeriod ? limitName(limit, locale) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** Inline spans join without spaces in the computed name, so the trigger names itself. */
 function accessibleName(
   parts: {
@@ -144,14 +174,104 @@ function accessibleName(
     .join(", ");
 }
 
-/**
- * One sign-in: mark, name and plan on the left; what is left, when it resets and the bar on the
- * right. Opening it shows every limit, the facts and the actions in place. A sign-in that has no
- * numbers shows its reason instead, and does not open.
- */
-export function ProviderUsageRow({
+/** The name and, under it, the caption. */
+function RowWords({
+  name,
+  caption,
+  warn,
+  pinned,
+}: {
+  name: string;
+  caption: string;
+  warn: boolean;
+  pinned: boolean;
+}) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-body font-medium text-fg">{name}</span>
+        {pinned ? (
+          <Icon
+            aria-hidden="true"
+            as={Pin}
+            className="size-3 text-muted-foreground"
+            data-slot="provider-usage-pin"
+          />
+        ) : null}
+      </span>
+      {caption ? (
+        <span className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
+          {warn ? (
+            <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
+          ) : null}
+          <span className={cn("truncate", warn && "text-fg-2")}>{caption}</span>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** The closed line of a sign-in with numbers. It opens the row. */
+function RowTrigger({
   row,
-  name = row.login ?? signInName(row),
+  name,
+  now,
+  period,
+  status,
+  pinned,
+  stale,
+}: {
+  row: ProviderUsageRowModel;
+  name: string;
+  now: number;
+  period: ProviderUsagePeriod;
+  status: ProviderUsageStatusPresentation | null;
+  pinned: boolean;
+  stale: boolean;
+}) {
+  const locale = useLocale();
+  const limit = limitForPeriod(row.limits, period);
+  const money = rowMoney(row, locale);
+  const problem = status?.text ?? null;
+  const words = [
+    tighterWords(row, limit, locale),
+    problem,
+    pinned ? m.web_core_usage_pinned({}, { locale }) : null,
+  ];
+  return (
+    <CollapsibleTrigger
+      aria-label={accessibleName({ row, name, limit, money, now, words }, locale)}
+      className={cn(
+        "group/account flex w-full min-w-0 items-center gap-3 px-4 py-3 text-start transition-colors duration-fast",
+        "hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
+      )}
+    >
+      <KindIcon
+        aria-hidden="true"
+        className="size-5.5"
+        kind={row.family}
+        registry={providerKindIconRegistry}
+        tone="default"
+      />
+      <RowWords
+        caption={rowCaption({ row, name, limit, period, problem }, locale)}
+        name={name}
+        pinned={pinned}
+        warn={status?.warn ?? false}
+      />
+      <RowMeter limit={limit} money={money} now={now} stale={stale} />
+      <ChevronRight
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-subtle duration-base ease-out group-data-panel-open/account:rotate-90 app-motion-safe:transition-transform"
+      />
+    </CollapsibleTrigger>
+  );
+}
+
+/** A sign-in with numbers: its closed line, and every limit, fact and action when it is open. */
+function MeasuredRow({
+  row,
+  name,
   now,
   isMacHost,
   remoteClient,
@@ -164,39 +284,11 @@ export function ProviderUsageRow({
   open,
   onOpenChange,
   className,
-}: ProviderUsageRowProps) {
+}: ProviderUsageRowProps & { name: string }) {
   const locale = useLocale();
   const { target } = row;
-  if (!showsUsageData(target)) {
-    return (
-      <ProviderUsageBlockedRow
-        className={className}
-        isMacHost={isMacHost}
-        name={name}
-        now={now}
-        onAction={onAction}
-        pending={pending}
-        remoteClient={remoteClient}
-        row={row}
-      />
-    );
-  }
   const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient }, locale);
-  const limit = limitForPeriod(row.limits, period);
-  const money = rowMoney(row, locale);
-  const tighter = tighterWords(row, limit, locale);
-  const otherPeriod = limit !== null && limit.remaining !== null && limit.period !== period;
-  // A problem takes the line for itself.
-  const caption = status
-    ? status.text
-    : [
-        tighter,
-        row.alias === name ? null : row.alias,
-        row.plan,
-        otherPeriod ? limitName(limit, locale) : null,
-      ]
-        .filter(Boolean)
-        .join(" · ");
+  const stale = unavailable || row.stale;
   return (
     <Collapsible
       className={cn("flex min-w-0 flex-col data-open:bg-surface-2", className)}
@@ -208,61 +300,15 @@ export function ProviderUsageRow({
       onOpenChange={next => onOpenChange?.(next)}
       open={open}
     >
-      <CollapsibleTrigger
-        aria-label={accessibleName(
-          {
-            row,
-            name,
-            limit,
-            money,
-            now,
-            words: [
-              tighter,
-              status?.text ?? null,
-              pinned ? m.web_core_usage_pinned({}, { locale }) : null,
-            ],
-          },
-          locale
-        )}
-        className={cn(
-          "group/account flex w-full min-w-0 items-center gap-3 px-4 py-3 text-start transition-colors duration-fast",
-          "hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
-        )}
-      >
-        <KindIcon
-          aria-hidden="true"
-          className="size-5.5"
-          kind={row.family}
-          registry={providerKindIconRegistry}
-          tone="default"
-        />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-body font-medium text-fg">{name}</span>
-            {pinned ? (
-              <Icon
-                aria-hidden="true"
-                as={Pin}
-                className="size-3 text-muted-foreground"
-                data-slot="provider-usage-pin"
-              />
-            ) : null}
-          </span>
-          {caption ? (
-            <span className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
-              {status?.warn ? (
-                <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
-              ) : null}
-              <span className={cn("truncate", status?.warn && "text-fg-2")}>{caption}</span>
-            </span>
-          ) : null}
-        </span>
-        <RowMeter limit={limit} money={money} now={now} stale={unavailable || row.stale} />
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-subtle duration-base ease-out group-data-panel-open/account:rotate-90 app-motion-safe:transition-transform"
-        />
-      </CollapsibleTrigger>
+      <RowTrigger
+        name={name}
+        now={now}
+        period={period}
+        pinned={pinned}
+        row={row}
+        stale={stale}
+        status={status}
+      />
       <CollapsibleContent>
         <ProviderUsageRowDetail
           message={status?.note ?? null}
@@ -273,9 +319,32 @@ export function ProviderUsageRow({
           pinned={pinned}
           refreshing={pending || target.refreshing}
           row={row}
-          stale={unavailable || row.stale}
+          stale={stale}
         />
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/**
+ * One sign-in: mark, name and plan on the left; what is left, when it resets and the bar on the
+ * right. Opening it shows every limit, the facts and the actions in place. A sign-in that has no
+ * numbers shows its reason instead, and does not open.
+ */
+export function ProviderUsageRow(props: ProviderUsageRowProps) {
+  const { row } = props;
+  const name = props.name ?? row.login ?? signInName(row);
+  if (showsUsageData(row.target)) return <MeasuredRow {...props} name={name} />;
+  return (
+    <ProviderUsageBlockedRow
+      className={props.className}
+      isMacHost={props.isMacHost}
+      name={name}
+      now={props.now}
+      onAction={props.onAction}
+      pending={props.pending}
+      remoteClient={props.remoteClient}
+      row={row}
+    />
   );
 }

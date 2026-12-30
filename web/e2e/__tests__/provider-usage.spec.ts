@@ -86,6 +86,39 @@ function usageRow(surface: Locator, provider: string) {
   };
 }
 
+/** Changes the theme as another tab does, so an open popover stays open. */
+async function setTheme(page: Page, theme: "dark" | "light") {
+  await page.evaluate(newValue => {
+    const key = "compozy.theme";
+    window.localStorage.setItem(key, newValue);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key, newValue, storageArea: window.localStorage })
+    );
+  }, theme);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+}
+
+/**
+ * Screenshots of a surface in both themes, narrow and wide. CI uploads every
+ * `provider-usage-*.png` of this suite. The account and its numbers are fixtures.
+ */
+async function captureSurface(page: Page, surface: Locator, name: string) {
+  const initial = page.viewportSize() ?? { width: 1280, height: 720 };
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"] as const) {
+      await setTheme(page, theme);
+      await expect(surface).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        animations: "disabled",
+        path: test.info().outputPath(`provider-usage-${name}-${width}-${theme}.png`),
+      });
+    }
+  }
+  await page.setViewportSize(initial);
+}
+
 async function openShell(page: Page, runtime: BrowserRuntime) {
   await ensureProjectWorkspace(page, runtime);
   await expect(usageControl(page)).toBeVisible({ timeout: 30_000 });
@@ -140,6 +173,7 @@ test("reads the menu bar, opens and refreshes a sign-in, and opens the Usage win
     await expect(detail.getByRole("progressbar", { name: "Weekly" })).toBeVisible();
     await expect(detail).toContainText("77%");
     await expect(detail).toContainText("120 credits left");
+    await captureSurface(appPage, popover, "popover");
 
     const refresh = popover.locator("header").getByRole("button", { name: "Refresh", exact: true });
     await refresh.click();
@@ -167,6 +201,7 @@ test("reads the menu bar, opens and refreshes a sign-in, and opens the Usage win
     await trigger.click();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect(usageWindow).toContainText("120 credits left");
+    await captureSurface(appPage, usageWindow, "window");
   });
 });
 
@@ -191,11 +226,13 @@ test.describe("credential access", () => {
     await usageControl(appPage).click();
     const { row } = usageRow(usagePopover(appPage), "agy");
     await expect(row).toContainText("Needs credential access");
+    await captureSurface(appPage, row, "needs-access");
 
     await row.getByRole("button", { name: /^Allow, / }).click();
     const reason = "Antigravity cannot read the system keyring.";
     await expect(row).toContainText(reason, { timeout: 30_000 });
     await expect(row).toHaveAttribute("data-status", "error");
+    await captureSurface(appPage, row, "failed");
 
     const tryAgain = row.getByRole("button", { name: /^Try again, / });
     const answered = appPage.waitForResponse(
