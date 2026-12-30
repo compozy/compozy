@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import type { ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import {
@@ -188,6 +188,7 @@ export interface UseSessionMessagesDrawerOptions {
   sessionId: string;
   store: SessionWindowDrawerStore;
   openSession: SubagentNavigation["openSession"];
+  hostRef: RefObject<HTMLDivElement | null>;
 }
 
 /**
@@ -201,9 +202,9 @@ export function useSessionMessagesDrawer({
   sessionId,
   store,
   openSession,
+  hostRef,
 }: UseSessionMessagesDrawerOptions) {
   const locale = useLocale();
-  const hostRef = useRef<HTMLDivElement>(null);
   const index = useAgentMessageIndex();
   const transcript = useSessionTranscriptThreadState();
   const target = useSelector(store, snapshot => snapshot.context.messages.target);
@@ -302,7 +303,6 @@ export function useSessionMessagesDrawer({
   const timeRange = sectionTimeRange(index, activeItemKey, locale);
 
   return {
-    hostRef,
     index,
     messages: transcript.messages,
     open,

@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, ResizableDrawer } from "@compozy/ui";
 import { ChevronDown, ChevronUp } from "@compozy/ui/icons";
-import { use, type ReactNode } from "react";
+import { use, useRef, type ReactNode } from "react";
 
 import { AgentMessageList } from "@/systems/session/components/agent-messages/agent-message-list";
 import {
@@ -69,7 +69,8 @@ function SessionMessagesDrawerHost({
   children,
 }: Omit<SessionMessagesDrawerProps, "activeTurnId" | "running">) {
   const locale = useLocale();
-  const drawer = useSessionMessagesDrawer({ agentName, sessionId, store, openSession });
+  const hostRef = useRef<HTMLDivElement>(null);
+  const drawer = useSessionMessagesDrawer({ agentName, sessionId, store, openSession, hostRef });
   const previousLabel = m.transcript_messages_agent_previous_mark({}, { locale });
   const nextLabel = m.transcript_messages_agent_next_mark({}, { locale });
 
@@ -144,7 +145,7 @@ function SessionMessagesDrawerHost({
             ) : null
           }
         >
-          <div className="contents" ref={drawer.hostRef}>
+          <div className="contents" ref={hostRef}>
             {children}
           </div>
         </ResizableDrawer>
