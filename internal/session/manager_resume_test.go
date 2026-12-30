@@ -42,6 +42,10 @@ import (
 func TestResumeInterruptedSession(t *testing.T) {
 	t.Parallel()
 	t.Run("Should recover only the interrupted Act turn after provider startup fails", testInterruptedActResume)
+	t.Run(
+		"Should deliver a held continuation and a child message once after two shutdowns",
+		testQueuedChildContinuation,
+	)
 	t.Run("Should preserve a failed stop after child restart refusal", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -63,6 +67,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should preserve a completed prompt after a restart refusal", refusal: restartDisabledReason, prior: true},
 		{name: "Should report an idle worker refusal until the policy is restored", refusal: "permissions_changed", prior: true},
 		{name: "Should keep an expired worker stopped before its first prompt", refusal: sessionStateExpired},
+		{name: "Should report a required parent refusal until the parent resumes", refusal: "maintenance_command", prior: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1432,6 +1437,88 @@ func TestResumeMonitorOwnerChecksLiveOwnerBinding(t *testing.T) {
 	})
 }
 
+// A paused instance can stop a second time after continuation admission but before dispatch.
+func testQueuedChildContinuation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h, parent, _ := newAlwaysOnWakeHarness(t)
+	h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
+		return &InstanceCeiling{ActiveMainID: parent.ID,
+			Policy: store.SessionPermissionPolicy{WorkspacePaths: []string{h.workspace}}}, nil
+	})
+	child := createAlwaysOnWakeChild(t, h, parent.ID)
+	db := h.manager.inputQueueStore.(*globaldb.GlobalDB)
+	instanceID, err := db.SessionInstanceID(ctx, parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.driver.mu.Lock()
+	h.driver.promptHook = restartPromptUntilProcessExit(t)
+	h.driver.mu.Unlock()
+	stream, err := h.manager.Prompt(ctx, child.ID, "interrupted task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Instances().Pause(ctx, instanceID, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, stream)
+	h.driver.mu.Lock()
+	h.driver.promptHook = nil
+	h.driver.mu.Unlock()
+	simulateDaemonRestart(h.manager)
+	if resumed, err := h.manager.ResumeInterruptedSession(ctx, child.ID); err != nil || !resumed {
+		t.Fatalf("first recovery = %v, %v", resumed, err)
+	}
+	drainDelivery(t, h.manager)
+	held, err := h.manager.ListPendingInputs(ctx, child.ID)
+	if err != nil || len(held) != 1 || !strings.HasPrefix(held[0].MessageID, "restart:") {
+		t.Fatalf("held continuation = %+v, %v", held, err)
+	}
+	if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "second restart"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{
+		Message: "queued follow-up", MessageID: "peer", IdempotencyKey: "peer",
+		Origin: acp.ExtensionPromptOrigin("swarm"),
+	})
+	if err != nil || result.Status != store.SessionPromptResultStatusQueued || result.Outcome().WaitingForOperator {
+		t.Fatalf("child receipt = %+v, %v", result, err)
+	}
+	if resumed, err := h.manager.ResumeInterruptedSession(ctx, child.ID); err != nil || resumed {
+		t.Fatalf("repeated continuation admission = %v, %v", resumed, err)
+	}
+	if _, err := db.Instances().Resume(ctx, instanceID, 10, true); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.actRestartFilter.Store(NewCheckpointResumeFilter())
+	for range 2 {
+		if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitForCondition(t, "original continuation and message dispatched", func() bool {
+		for _, id := range []string{held[0].ID, result.QueueEntryID} {
+			row, err := db.GetSessionInputQueueEntry(ctx, child.ID, id)
+			if err != nil || row.Status != store.SessionInputQueueStatusSent {
+				return false
+			}
+		}
+		return !h.manager.IsPrompting(child.ID)
+	})
+	calls := managerPromptCalls(h)
+	if len(calls) != 4 || !strings.Contains(calls[2].Message, "The daemon restarted") ||
+		!strings.Contains(calls[3].Message, "queued follow-up") {
+		t.Fatalf("provider prompts = %+v", calls)
+	}
+}
+
 // Idle recovery must obey restart policy before and after the worker's first turn.
 func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 	t.Helper()
@@ -1488,13 +1575,24 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policyChanges := refusal == "permissions_changed"
-	wait := refusal != "" && !policyChanges
+	wait := refusal == sessionStateExpired || refusal == restartDisabledReason
 	if outcome := result.Outcome(); outcome.Disposition != DispositionQueued ||
 		outcome.WaitingForOperator != wait || (wait && outcome.StopReason != string(store.StopShutdown)) {
 		t.Fatalf("worker receipt = %+v", outcome)
 	}
-	if policyChanges {
+	switch refusal {
+	case "maintenance_command":
+		stream, err := h.manager.PromptWithOpts(ctx, parent.ID, PromptOpts{
+			Message: "maintenance", Delivery: PromptDeliveryMaintenance,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		if err := h.manager.StopWithCause(ctx, parent.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+	case "permissions_changed":
 		h.resolver.mu.Lock()
 		workspace := h.resolver.byRef[h.workspaceID]
 		for i := range workspace.Agents {
@@ -1516,6 +1614,9 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 		})
 		want := 2
 		if prior {
+			want++
+		}
+		if refusal == "maintenance_command" {
 			want++
 		}
 		calls := managerPromptCalls(h)
@@ -1556,9 +1657,18 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 	if refusal == sessionStateExpired {
 		return
 	}
-	h.resolver.mu.Lock()
-	h.resolver.byRef[h.workspaceID] = original
-	h.resolver.mu.Unlock()
+	if refusal == "maintenance_command" {
+		if _, live := h.manager.Get(parent.ID); live {
+			t.Fatal("receipt resumed the required parent")
+		}
+		if _, err := h.manager.Resume(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		h.resolver.mu.Lock()
+		h.resolver.byRef[h.workspaceID] = original
+		h.resolver.mu.Unlock()
+	}
 	replay, err = h.manager.SendPrompt(ctx, child.ID, opts)
 	if err != nil || !replay.Replayed || replay.QueueEntryID != result.QueueEntryID ||
 		replay.Outcome().WaitingForOperator || replay.Outcome().StopReason != "" {

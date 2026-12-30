@@ -106,17 +106,9 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	if err := m.requireSettledRestartTurn(ctx, &meta); err != nil {
 		return err
 	}
-	// A later command can persist a checkpoint and fail before activity starts.
-	// Its interruption checks still apply. Only the earlier alarm can use the settled binding.
-	boundary := meta.RestartBoundary
-	if retry := meta.EarlyStopRetry; retry.Boundary != nil {
-		info, err := m.StoredStatus(ctx, id)
-		if err != nil {
-			return err
-		}
-		if earlyStopRetryMatches(info, retry) {
-			boundary = retry.Boundary
-		}
+	boundary, err := m.restartWaitingBoundary(ctx, &meta)
+	if err != nil {
+		return err
 	}
 	err = m.reopenRestartWaitingSession(ctx, &meta, boundary)
 	if err == nil {
@@ -159,19 +151,32 @@ func (m *Manager) ResumeIdleSessionAfterRestart(ctx context.Context, id string) 
 }
 
 func (m *Manager) requireSettledRestartTurn(ctx context.Context, meta *store.SessionMeta) error {
-	checkpoint := meta.RestartBoundary
-	if checkpoint == nil {
-		return nil
-	}
-	interrupted, err := m.restartEventExists(ctx, meta.ID, checkpoint.TurnID, restartInterruptedEvent)
+	blocked, _, err := m.restartInterruptionHold(ctx, meta)
 	if err != nil {
 		return err
 	}
-	if interrupted {
-		// A previously skipped interruption must retain its operator review requirement.
+	if blocked {
 		return fmt.Errorf("%w: interrupted turn already settled", ErrRestartContinuationSkipped)
 	}
 	return nil
+}
+
+func (m *Manager) restartWaitingBoundary(
+	ctx context.Context, meta *store.SessionMeta,
+) (*store.SessionRestartCheckpoint, error) {
+	// A later command can persist a checkpoint and fail before activity starts.
+	// Its interruption checks still apply. Only the earlier alarm can use the settled binding.
+	boundary := meta.RestartBoundary
+	if retry := meta.EarlyStopRetry; retry.Boundary != nil {
+		info, err := m.StoredStatus(ctx, meta.ID)
+		if err != nil {
+			return nil, err
+		}
+		if earlyStopRetryMatches(info, retry) {
+			boundary = retry.Boundary
+		}
+	}
+	return boundary, nil
 }
 
 func (m *Manager) restartWaitingInstance(ctx context.Context, meta *store.SessionMeta) (*InstanceCeiling, error) {

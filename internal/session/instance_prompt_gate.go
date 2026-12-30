@@ -217,27 +217,29 @@ func (m *Manager) childShutdownRequiresOperator(ctx context.Context, meta *store
 
 // Boot records a skipped interruption on the turn. Idle recovery records it on the current stop.
 func (m *Manager) childRestartSkipped(ctx context.Context, meta *store.SessionMeta) (bool, error) {
-	if boundary := meta.RestartBoundary; boundary != nil {
-		interrupted, err := m.restartEventExists(ctx, meta.ID, boundary.TurnID, restartInterruptedEvent)
-		if err != nil {
-			return false, err
-		}
-		if interrupted {
-			return m.restartEventExists(ctx, meta.ID, boundary.TurnID, restartSkippedEvent)
-		}
+	blocked, review, err := m.restartInterruptionHold(ctx, meta)
+	if err != nil || blocked {
+		return review, err
 	}
 	turnID, err := m.idleRestartTurnID(ctx, meta)
 	if err != nil {
 		return false, err
 	}
 	skipped, err := m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
-	if err != nil || !skipped {
+	if err != nil {
 		return false, err
+	}
+	if !skipped {
+		// A skipped parent interruption can block the worker before it records its own refusal.
+		return m.requiredParentWait(ctx, meta)
 	}
 	// A policy change can remove an idle refusal before maintenance retries the message.
 	checkpoint, err := m.queuedChildRestartBinding(ctx, meta)
 	if err == nil && checkpoint != nil {
 		reason, err := m.restartSkipReason(ctx, meta, *checkpoint)
+		if err == nil && reason == restartParentStoppedReason {
+			return m.requiredParentWait(ctx, meta)
+		}
 		return childRestartRequiresOperator(reason), err
 	}
 	if err == nil {
@@ -247,6 +249,53 @@ func (m *Manager) childRestartSkipped(ctx context.Context, meta *store.SessionMe
 		return childRestartRequiresOperator(refusal.Reason), nil
 	}
 	return false, err
+}
+
+// Follow only parents that recovery must reopen. A receipt cannot start a provider.
+func (m *Manager) requiredParentWait(ctx context.Context, meta *store.SessionMeta) (bool, error) {
+	seen := map[string]bool{meta.ID: true}
+	for Type(meta.SessionType) == SessionTypeSpawned && meta.Lineage != nil && meta.Lineage.AutoStopOnParent {
+		id := meta.Lineage.ParentSessionID
+		if id == "" || seen[id] {
+			return false, nil
+		}
+		seen[id] = true
+		parent, err := m.readSessionMetaReadOnly(ctx, id)
+		if err != nil || State(parent.State) != StateStopped || sessionMetaStopReason(&parent) != store.StopShutdown {
+			return false, err
+		}
+		blocked, review, err := m.restartInterruptionHold(ctx, &parent)
+		if err != nil || blocked {
+			return review, err
+		}
+		reason, err := m.requiredParentSkipReason(ctx, &parent)
+		if err != nil || reason != restartParentStoppedReason {
+			return childRestartRequiresOperator(reason), err
+		}
+		meta = &parent
+	}
+	return false, nil
+}
+
+func (m *Manager) requiredParentSkipReason(ctx context.Context, parent *store.SessionMeta) (string, error) {
+	boundary, err := m.restartWaitingBoundary(ctx, parent)
+	if err != nil {
+		return "", err
+	}
+	instance, err := m.restartWaitingInstance(ctx, parent)
+	if err == nil && boundary != nil {
+		return m.restartSkipReason(ctx, parent, *boundary)
+	}
+	if err == nil {
+		if instance == nil || !instance.ActiveMain {
+			return restartBindingUnknownReason, nil
+		}
+		err = m.requireUnboundInstanceRestart(ctx, parent)
+	}
+	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+		return refusal.Reason, nil
+	}
+	return "", err
 }
 
 func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) error {

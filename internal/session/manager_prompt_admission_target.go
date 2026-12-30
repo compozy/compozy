@@ -172,13 +172,17 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	if req.meta.Synthetic == nil && !origin.IsSessionMessage() && !origin.IsExtension() {
 		return false, nil
 	}
+	return m.inInstanceLineage(ctx, req.target)
+}
+
+func (m *Manager) inInstanceLineage(ctx context.Context, sessionID string) (bool, error) {
 	reader, ok := m.promptAdmissionStore.(interface {
 		SessionLineageInstanceID(context.Context, string) (string, error)
 	})
 	if !ok {
 		return false, nil
 	}
-	id, err := reader.SessionLineageInstanceID(ctx, req.target)
+	id, err := reader.SessionLineageInstanceID(ctx, sessionID)
 	return id != "", err
 }
 

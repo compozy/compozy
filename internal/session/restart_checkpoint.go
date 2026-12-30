@@ -202,6 +202,31 @@ func (m *Manager) restartEventExists(ctx context.Context, id, turnID, eventType 
 	return len(rows) > 0, err
 }
 
+// An instance continuation can be admitted to the queue before a second shutdown.
+// Only the selector can dispatch it. A skipped interruption still requires review.
+func (m *Manager) restartInterruptionHold(
+	ctx context.Context, meta *store.SessionMeta,
+) (blocked, needsReview bool, err error) {
+	if meta.RestartBoundary == nil {
+		return false, false, nil
+	}
+	turnID := meta.RestartBoundary.TurnID
+	interrupted, err := m.restartEventExists(ctx, meta.ID, turnID, restartInterruptedEvent)
+	if err != nil || !interrupted {
+		return false, false, err
+	}
+	skipped, err := m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
+	if err != nil || skipped {
+		return true, skipped, err
+	}
+	resumed, err := m.restartEventExists(ctx, meta.ID, turnID, restartResumedEvent)
+	if err != nil || !resumed {
+		return true, false, err
+	}
+	instance, err := m.inInstanceLineage(ctx, meta.ID)
+	return !instance, false, err
+}
+
 func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (bool, error) {
 	var before int64
 	for {
