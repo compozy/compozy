@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -101,6 +102,18 @@ func backgroundModelPreparation(
 	}
 }
 
+// Doctor checks the same account without a model call or a budget charge.
+func checkModelRole(ctx context.Context, prepare backgroundmodel.Prepare, req backgroundmodel.Request) error {
+	call, err := prepare(ctx, req)
+	if errors.Is(err, backgroundmodel.ErrDisabled) {
+		return nil
+	}
+	if err == nil && call.Choice.Provider == "" {
+		return errors.New("daemon: no provider for the model role")
+	}
+	return err
+}
+
 func selectBackgroundModel(
 	ctx context.Context,
 	state *bootState,
@@ -120,6 +133,13 @@ func selectBackgroundModel(
 	base, err = backgroundmodel.RoleAgent(cfg, role, def, base, config.RuntimeOverrides{})
 	if err != nil {
 		return backgroundmodel.Choice{}, err
+	}
+	// Only the isolated roles require deny-all. Triage has its own tool policy.
+	if config.IsNativeAgyACPCommand(base.Command) {
+		return backgroundmodel.Choice{}, fmt.Errorf(
+			"daemon: tool-free roles require a compatible provider or a host-mediated ACP command: %w",
+			acp.ErrNativeAgyToolPolicyUnsupported,
+		)
 	}
 	return backgroundmodel.Select(backgroundmodel.Selection{
 		Role:     role,

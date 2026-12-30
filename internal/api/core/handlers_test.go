@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
@@ -10988,12 +10989,18 @@ func TestDoctorAlwaysOn(t *testing.T) {
 				ReviewerLevel: func(context.Context, string) (string, error) {
 					return string(compozyconfig.PermissionModeAuto), nil
 				},
-				ReviewerReady: func(context.Context, agentinstance.Instance) bool { return stores.healthy },
-				MemoryKey:     func(context.Context, agentinstance.Instance) (agentmemory.Key, error) { return key, nil },
+				CheckModelRole: func(context.Context, agentinstance.Instance, backgroundmodel.Role) error {
+					if stores.healthy {
+						return nil
+					}
+					return acp.ErrNativeAgyToolPolicyUnsupported
+				},
+				MemoryKey: func(context.Context, agentinstance.Instance) (agentmemory.Key, error) { return key, nil },
 			},
 		}
 		probes := []string{
 			"runtime.action_review",
+			"runtime.background",
 			"runtime.uncertain_operations",
 			"runtime.follow_up_sources",
 			"runtime.memory_index",
@@ -11023,6 +11030,12 @@ func TestDoctorAlwaysOn(t *testing.T) {
 		}
 		for _, probe := range probes {
 			if !slices.ContainsFunc(got.Items, func(item contract.DiagnosticItem) bool {
+				if probe == "runtime.background" || probe == "runtime.action_review" {
+					key := "roles." + strings.TrimPrefix(probe, "runtime.") + ".provider"
+					if !strings.Contains(item.Message, key) || !strings.Contains(item.Title, "Antigravity") {
+						return false
+					}
+				}
 				return item.ID == probe+".live" && item.Severity == contract.SeverityWarn &&
 					item.Evidence["instance_id"] == "live" &&
 					item.Evidence["profile_id"] == "profile" &&
@@ -11071,7 +11084,9 @@ func testInstanceDoctorIsolation(t *testing.T) {
 					return string(compozyconfig.PermissionModeAuto), nil
 				}
 			},
-			ReviewerReady: func(context.Context, agentinstance.Instance) bool { return false },
+			CheckModelRole: func(context.Context, agentinstance.Instance, backgroundmodel.Role) error {
+				return errors.New("reviewer unavailable")
+			},
 		},
 	}
 	report := func() []contract.DiagnosticItem {

@@ -1203,6 +1203,13 @@ Depois, o daemon busca um modelo econômico disponível no catálogo da conta at
 Se não puder confirmar um preço menor, mantém o modelo do agente.
 Se mudar de provedor, defina `model` para o novo provedor ou deixe que ele escolha o modelo padrão.
 
+O Antigravity nativo (`agy acp`) não consegue bloquear todas as ferramentas. O CompozyOS ignora as chamadas isoladas das duas funções com esse comando.
+Execute `compozy doctor` para identificar os agentes ativos afetados.
+Em `roles.background.provider` ou `roles.action_review.provider`, selecione um provedor que aplique `deny-all`.
+Essa escolha pode enviar dados a outro provedor. O CompozyOS nunca faz essa troca automaticamente.
+As extrações pendentes podem continuar após a mudança. Se a revisão de ações não puder ocorrer, você decide.
+A configuração `agents.heartbeat.triage_provider` vale apenas para os check-ins.
+
 Desativar `background` interrompe as chamadas de modelo dessa função. A triagem continua com o modelo configurado para ela ou o modelo do agente.
 A função `action_review` permanece independente.
 

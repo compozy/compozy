@@ -1404,6 +1404,13 @@ Next, the daemon looks for an available economy model with a lower input price i
 If it cannot confirm a lower price, it keeps the agent model.
 If you change providers, set `model` for the new provider or let that provider select its default.
 
+Native Antigravity (`agy acp`) cannot block all tools. CompozyOS skips isolated calls for both roles on that command.
+Run `compozy doctor` to find affected active agents.
+Set `roles.background.provider` or `roles.action_review.provider` to a provider that can enforce `deny-all`.
+This choice can send data to another provider. CompozyOS never makes that change automatically.
+Pending extractions can resume after the change. If action review cannot run, you decide.
+The heartbeat setting `agents.heartbeat.triage_provider` applies only to check-ins.
+
 Disabling `background` stops its separate model calls. Triage still runs with its configured model or the agent model.
 The `action_review` role remains independent.
 

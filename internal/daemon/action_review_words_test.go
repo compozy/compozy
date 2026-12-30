@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -65,7 +66,7 @@ func TestReviewerDefaultModel(t *testing.T) {
 					Charge: func(context.Context, acp.AgentEvent) error { charges++; return nil },
 				}, nil
 			}
-			if reviewerAvailable(t.Context(), prepare, backgroundmodel.Request{}) != (tc.provider != "") ||
+			if (checkModelRole(t.Context(), prepare, backgroundmodel.Request{}) == nil) != (tc.provider != "") ||
 				charges != 0 {
 				t.Fatal("incorrect doctor result or unexpected model charge")
 			}
@@ -88,11 +89,66 @@ func TestReviewerDefaultModel(t *testing.T) {
 		prepare := func(context.Context, backgroundmodel.Request) (backgroundmodel.Invocation, error) {
 			return backgroundmodel.Invocation{}, failure
 		}
-		available := reviewerAvailable(t.Context(), prepare, backgroundmodel.Request{})
+		available := checkModelRole(t.Context(), prepare, backgroundmodel.Request{}) == nil
 		if available != errors.Is(failure, backgroundmodel.ErrDisabled) {
 			t.Fatalf("doctor misclassified %v", failure)
 		}
 	}
+}
+
+func TestToolFreeRoleRoute(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		active         config.ResolvedAgent
+		override, want string
+	}{
+		{name: "Should reject the inherited native background command"},
+		{name: "Should reject the active native account under another provider name",
+			active: config.ResolvedAgent{Provider: "custom", Command: "ACCOUNT=work agy acp --gemini-dir account"}},
+		{name: "Should reject an explicit native review provider",
+			active: config.ResolvedAgent{Provider: "codex"}, override: "agy"},
+		{name: "Should preserve a host-mediated account",
+			active: config.ResolvedAgent{Provider: "agy", Command: "mediated-acp"}, want: "agy"},
+		{name: "Should honor the operator's provider override", override: "codex", want: "codex"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.DefaultWithHome(testHomePaths(t))
+			def := config.AgentDef{Name: "worker", Provider: "agy", Prompt: "test"}
+			role := config.RoleConfig{Enabled: true, Provider: tc.override}
+			choice, err := selectBackgroundModel(t.Context(), &bootState{}, &cfg, role, &def, tc.active, "p", "ws")
+			if tc.want != "" {
+				if err != nil || choice.Provider != tc.want {
+					t.Fatalf("choice=%+v err=%v", choice, err)
+				}
+				return
+			}
+			if !errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) || choice != (backgroundmodel.Choice{}) {
+				t.Fatalf("choice=%+v err=%v", choice, err)
+			}
+		})
+	}
+}
+
+func TestReviewWithUnsupportedToolPolicy(t *testing.T) {
+	t.Parallel()
+	t.Run("Should ask the operator without selecting a model", func(t *testing.T) {
+		t.Parallel()
+		prepare := func(context.Context, backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+			return backgroundmodel.Invocation{}, acp.ErrNativeAgyToolPolicyUnsupported
+		}
+		reviewer := newActionReviewer(&bootState{backgroundModel: backgroundmodel.New(prepare)})
+		result, err := reviewer.model.Review(t.Context(), actiongate.ReviewRequest{
+			SessionID: "s", InputDigest: "digest", Class: actiongate.ClassChange,
+			Action: actiongate.ActionView{Tool: "edit", Arguments: []byte(`{"file":"report"}`)},
+		})
+		if err == nil || !strings.Contains(err.Error(), "action review failed") ||
+			result.Decision != actiongate.ReviewAsk || result.Model != "" ||
+			result.InputDigest != "digest" {
+			t.Fatalf("result=%+v err=%v", result, err)
+		}
+	})
 }
 
 func TestReviewerTimeoutModel(t *testing.T) {
