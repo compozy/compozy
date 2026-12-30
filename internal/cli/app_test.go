@@ -92,6 +92,41 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 			t.Fatalf("status = %#v, %v", report, err)
 		}
 	})
+	t.Run("Should accept a recorded desktop package type and reject an unknown one", func(t *testing.T) {
+		t.Parallel()
+		record := func(packageType string) map[string]any {
+			return map[string]any{
+				"schema_version":    2,
+				"pid":               4242,
+				"started_at":        "2026-08-10T03:00:00Z",
+				"app_version":       "0.3.0",
+				"package_type":      packageType,
+				"state":             "product",
+				"origin":            "http://localhost:2123/",
+				"owned":             true,
+				"diagnostic_report": appDiagnosticReportFixture(),
+			}
+		}
+		for _, packageType := range []string{"appimage", "deb", "pacman", "rpm"} {
+			paths := appTestHome(t)
+			writeAppTestRecord(t, paths, record(packageType))
+			deps := appTestDeps(paths)
+			deps.callAppControl = func(context.Context, string, string, any) (any, error) {
+				return appDiagnosticReportFixture(), nil
+			}
+			report, err := resolveAppStatus(t.Context(), deps, paths)
+			if err != nil || !report.Running || report.State != "product" {
+				t.Fatalf("status with package_type %q = %#v, %v", packageType, report, err)
+			}
+		}
+		raw, err := json.Marshal(record("snap"))
+		if err != nil {
+			t.Fatalf("encode record: %v", err)
+		}
+		if err := validateAppStateJSON(raw); err == nil {
+			t.Fatal("validateAppStateJSON(package_type snap) error = nil, want schema rejection")
+		}
+	})
 	t.Run("Should read the shared Rust-written state fixtures", func(t *testing.T) {
 		t.Parallel()
 		for _, fixture := range []struct {

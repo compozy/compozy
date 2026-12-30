@@ -70,6 +70,9 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   #artifactPath: string | null = null;
   #packageInstalled = false;
   #installingPackage = false;
+  /** The release the current download belongs to, and the one a package install completed. */
+  #release: string | null = null;
+  #installedRelease: string | null = null;
 
   constructor(options: ElectronUpdateInstallerOptions) {
     this.#updater = options.updater ?? autoUpdater;
@@ -104,6 +107,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     this.#prepared = false;
     this.#artifactPath = null;
     this.#packageInstalled = false;
+    this.#release = [operation.to_version, operation.asset, operation.digest].join("\n");
     const { checked, feedError } = await this.#checkRecordedRelease(operation, signal);
     if (!checked?.isUpdateAvailable) {
       throw new Error("The update feed does not match the recorded app release.");
@@ -284,6 +288,11 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
       throw new Error("The app installer is not ready to restart.");
     }
     if (this.#installingPackage) throw new Error("The app package is already installing.");
+    if (this.#release !== null && this.#release === this.#installedRelease) {
+      // A deferred restart already installed this release; retrying only restarts the app.
+      this.#packageInstalled = true;
+      return;
+    }
     this.#installingPackage = true;
     try {
       // The command's real exit is the outcome, even after the deadline signaled it.
@@ -294,6 +303,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
       this.#installingPackage = false;
     }
     this.#packageInstalled = true;
+    this.#installedRelease = this.#release;
   }
 
   async quitAndInstall(signal: AbortSignal): Promise<void> {

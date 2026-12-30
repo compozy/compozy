@@ -266,6 +266,54 @@ describe("electron installer feed policy", () => {
     expect(updater.quitAndInstall).not.toHaveBeenCalled();
   });
 
+  // Invariant: after a deferred restart, retrying the release this process already installed only
+  // restarts the app; another release still runs the package command.
+  // Owner: Electron installer adapter. Canonical suite: electron-installer-policy.test.ts.
+  it("Should not install the same package twice after a deferred restart", async () => {
+    electronApp.quit.mockClear();
+    const next = {
+      ...operation,
+      to_version: "1.2.0",
+      release_tag: "v1.2.0",
+      asset: "CompozyOS-1.2.0-arm64.zip",
+      // The feed still names 1.1.0, so 1.2.0 comes from the recorded release and its sha256.
+      digest: `sha256:${"cd".repeat(32)}`,
+    };
+    const updater = new FeedUpdater({ channel: { version: "1.1.0" } }, [
+      `/tmp/${operation.asset}`,
+      `/tmp/${next.asset}`,
+    ]);
+    const prepareForRestart = vi.fn(async () => {});
+    const runPackageInstall = vi.fn(async () => {});
+    const installer = new ElectronUpdateInstaller({
+      updater: updater as unknown as AppUpdater,
+      nativeUpdater: null,
+      prepareForRestart,
+      packageType: "deb",
+      runPackageInstall,
+    });
+    const signal = new AbortController().signal;
+    const attempt = async (recorded: AppOperationState) => {
+      await installer.download(recorded, async () => {}, signal);
+      await installer.prepareInstall(signal);
+      await installer.installPackage(signal);
+    };
+
+    // Installed, then the operator chose Stay: no restart.
+    await attempt(operation);
+    expect(runPackageInstall).toHaveBeenCalledTimes(1);
+    // Retry of the same release: no second password prompt, and the restart proceeds.
+    await attempt(operation);
+    expect(runPackageInstall).toHaveBeenCalledTimes(1);
+    await installer.quitAndInstall(signal);
+    expect(prepareForRestart).toHaveBeenCalledOnce();
+    expect(electronApp.quit).toHaveBeenCalledOnce();
+    // A different release installs normally.
+    await attempt(next);
+    expect(runPackageInstall).toHaveBeenCalledTimes(2);
+    expect(runPackageInstall).toHaveBeenLastCalledWith("deb", `/tmp/${next.asset}`, signal);
+  });
+
   it("Should refuse to install a package before a verified download", async () => {
     const runPackageInstall = vi.fn(async () => {});
     const installer = new ElectronUpdateInstaller({
