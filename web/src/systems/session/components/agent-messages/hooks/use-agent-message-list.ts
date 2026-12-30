@@ -304,7 +304,7 @@ export function useAgentMessageList({
     }
 
     cancelEndRestore(endRestoreRef);
-    clearDrawerScrollGesture(scrollGestureRef.current);
+    scrollGestureRef.current.armedUntil = 0;
     const anchor = local.anchor;
     const anchorKey = anchor?.itemKey ?? previousFirst;
     const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
@@ -416,15 +416,18 @@ export function useAgentMessageList({
       virtualTotalSize,
       runProgrammaticScroll
     );
-    if (Math.abs(viewport.scrollTop - scrollTopBefore) > 0.5) {
+    const moved = Math.abs(viewport.scrollTop - scrollTopBefore) > 0.5;
+    if (moved) {
       local.movedAfterJump = true;
     }
     local.atEnd = true;
-    if (content && findBubbleByKey(content, lastItemKey)) {
-      pendingFollowViewRef.current = false;
-      reportVisibleBubble(viewport, content, lastItemKey, lastReportedViewRef, onView);
-    } else {
-      pendingFollowViewRef.current = true;
+    if (moved) {
+      if (content && findBubbleByKey(content, lastItemKey)) {
+        pendingFollowViewRef.current = false;
+        reportVisibleBubble(viewport, content, lastItemKey, lastReportedViewRef, onView);
+      } else {
+        pendingFollowViewRef.current = true;
+      }
     }
     commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
   }, [

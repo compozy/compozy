@@ -6711,7 +6711,11 @@ describe("agent messages list", () => {
       const expectedOffset = beforeBubble.getBoundingClientRect().top;
       expect(expectedOffset).toBe(48);
 
-      // Transcript loads 20 older messages (> overscan=6) without clicking the drawer button.
+      // Transcript loads 20 older messages (> overscan=6) while a scrollbar drag is active
+      // (#174 regression 2): pointerHeld must survive the prepend so continued dragging still
+      // reports onView without requiring a new pointerdown.
+      fireEvent.pointerDown(viewportEl);
+      const onViewAfterPrepend = vi.fn();
       const prepended = makeBatch(0, 32);
       Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 32 * ROW_H });
       rerender(
@@ -6723,7 +6727,7 @@ describe("agent messages list", () => {
           target={stableTarget}
           older={idleOlder}
           onTarget={vi.fn()}
-          onView={vi.fn()}
+          onView={onViewAfterPrepend}
         />
       );
 
@@ -6734,6 +6738,11 @@ describe("agent messages list", () => {
           Math.abs(afterBubble!.getBoundingClientRect().top - expectedOffset)
         ).toBeLessThanOrEqual(1);
       });
+
+      viewportEl.scrollTop += 300;
+      fireEvent.scroll(viewportEl);
+      expect(onViewAfterPrepend).toHaveBeenCalled();
+      fireEvent.pointerUp(viewportEl);
     } finally {
       vi.restoreAllMocks();
     }
