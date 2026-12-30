@@ -61,7 +61,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should deliver the first queued prompt once after a worker shutdown"},
 		{name: "Should explain a disabled worker restart once", refusal: restartDisabledReason},
 		{name: "Should preserve a completed prompt after a restart refusal", refusal: restartDisabledReason, prior: true},
-		{name: "Should report a policy refusal on replay for an idle worker", refusal: "permissions_changed", prior: true},
+		{name: "Should report an idle worker refusal until the policy is restored", refusal: "permissions_changed", prior: true},
 		{name: "Should keep an expired worker stopped before its first prompt", refusal: sessionStateExpired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1460,6 +1460,10 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 	if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
 		t.Fatal(err)
 	}
+	original, err := h.resolver.Resolve(ctx, h.workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	switch refusal {
 	case sessionStateExpired:
 		meta := readMeta(t, child.MetaPath())
@@ -1504,14 +1508,23 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 			t.Fatal(err)
 		}
 	}
-	if refusal == "" {
-		waitForCondition(t, "first worker prompt", func() bool {
+	assertDelivered := func() {
+		t.Helper()
+		waitForCondition(t, "queued worker prompt", func() bool {
 			entry, err := h.manager.inputQueueStore.GetSessionInputQueueEntry(ctx, child.ID, result.QueueEntryID)
 			return err == nil && entry.Status == store.SessionInputQueueStatusSent && !h.manager.IsPrompting(child.ID)
 		})
-		if calls := managerPromptCalls(h); len(calls) != 2 || !strings.Contains(calls[1].Message, "first task") {
+		want := 2
+		if prior {
+			want++
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != want || !strings.Contains(calls[want-1].Message, "first task") {
 			t.Fatalf("provider prompts = %+v", calls)
 		}
+	}
+	if refusal == "" {
+		assertDelivered()
 		return
 	}
 	replay, err := h.manager.SendPrompt(ctx, child.ID, opts)
@@ -1540,6 +1553,24 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 	if err != nil || checkpoint.Reason != refusal {
 		t.Fatalf("worker restart refusal = %+v, %v", checkpoint, err)
 	}
+	if refusal == sessionStateExpired {
+		return
+	}
+	h.resolver.mu.Lock()
+	h.resolver.byRef[h.workspaceID] = original
+	h.resolver.mu.Unlock()
+	replay, err = h.manager.SendPrompt(ctx, child.ID, opts)
+	if err != nil || !replay.Replayed || replay.QueueEntryID != result.QueueEntryID ||
+		replay.Outcome().WaitingForOperator || replay.Outcome().StopReason != "" {
+		t.Fatalf("worker receipt after policy restoration = %+v, %v", replay, err)
+	}
+	if info, err := h.manager.Status(ctx, child.ID); err != nil || info.State != StateStopped {
+		t.Fatalf("receipt resumed the worker = %+v, %v", info, err)
+	}
+	if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertDelivered()
 }
 
 func testInterruptedActResume(t *testing.T) {

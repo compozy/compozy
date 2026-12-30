@@ -87,16 +87,11 @@ func (m *Manager) childRestartResult(ctx context.Context, meta *store.SessionMet
 		return err
 	}
 	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
-		switch refusal.Reason {
-		case restartInstanceInactiveReason,
-			restartSpawnBudgetReason,
-			restartAttemptLimitReason,
-			restartParentStoppedReason:
+		if !childRestartRequiresOperator(refusal.Reason) {
 			return nil
-		default:
-			// A skipped event on the last completed prompt would mark its admission as canceled.
-			return m.recordRestartRefusal(ctx, meta, nil, refusal.Reason)
 		}
+		// A skipped event on the last completed prompt would mark its admission as canceled.
+		return m.recordRestartRefusal(ctx, meta, nil, refusal.Reason)
 	}
 	if errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrRestartContinuationSkipped) ||
 		errors.Is(err, ErrSessionInLater) || errors.Is(err, store.ErrDailyBudgetTurnBlocked) ||
@@ -104,6 +99,16 @@ func (m *Manager) childRestartResult(ctx context.Context, meta *store.SessionMet
 		return nil
 	}
 	return err
+}
+
+func childRestartRequiresOperator(reason string) bool {
+	switch reason {
+	case "", restartInstanceInactiveReason, restartSpawnBudgetReason,
+		restartAttemptLimitReason, restartParentStoppedReason:
+		return false
+	default:
+		return true
+	}
 }
 
 // The message can be canceled or replaced after the reconciler selected the session.
@@ -150,27 +155,40 @@ func (m *Manager) resumeQueuedInstanceChild(ctx context.Context, meta *store.Ses
 	if err := m.checkInstanceChildRestart(ctx, meta.ID); err != nil {
 		return err
 	}
+	checkpoint, err := m.queuedChildRestartBinding(ctx, meta)
+	if err != nil {
+		return err
+	}
+	if checkpoint == nil {
+		return m.resumeUnboundInstanceAfterRestart(ctx, meta, resumeIdleInstanceChild)
+	}
+	return m.resumeMonitorOwnerBinding(ctx, meta.ID, *checkpoint, resumeIdleInstanceChild)
+}
+
+func (m *Manager) queuedChildRestartBinding(
+	ctx context.Context, meta *store.SessionMeta,
+) (*store.SessionRestartCheckpoint, error) {
 	if meta.RestartBoundary != nil {
-		return m.resumeMonitorOwnerBinding(ctx, meta.ID, *meta.RestartBoundary, resumeIdleInstanceChild)
+		return meta.RestartBoundary, nil
 	}
 	if meta.AcceptedRoute == nil {
 		// Logical acceptance is available only to user sessions. Spawn always starts a provider.
 		if normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser {
-			return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
+			return nil, &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 		}
-		return m.resumeUnboundInstanceAfterRestart(ctx, meta, resumeIdleInstanceChild)
+		return nil, nil
 	}
 	// Spawn can bind a provider before the first prompt. Never infer a lost turn boundary from that route.
 	if err := m.requireNoPreviousPrompt(ctx, meta.ID); err != nil {
-		return err
+		return nil, err
 	}
 	turnID, err := m.idleRestartTurnID(ctx, meta)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	checkpoint := restartCheckpointFromMeta(meta, turnID)
 	checkpoint.Delivery = string(PromptDeliveryNormal)
-	return m.resumeMonitorOwnerBinding(ctx, meta.ID, checkpoint, resumeIdleInstanceChild)
+	return &checkpoint, nil
 }
 
 // Report known policy holds without starting a provider or consuming a restart attempt.
@@ -212,7 +230,23 @@ func (m *Manager) childRestartSkipped(ctx context.Context, meta *store.SessionMe
 	if err != nil {
 		return false, err
 	}
-	return m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
+	skipped, err := m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
+	if err != nil || !skipped {
+		return false, err
+	}
+	// A policy change can remove an idle refusal before maintenance retries the message.
+	checkpoint, err := m.queuedChildRestartBinding(ctx, meta)
+	if err == nil && checkpoint != nil {
+		reason, err := m.restartSkipReason(ctx, meta, *checkpoint)
+		return childRestartRequiresOperator(reason), err
+	}
+	if err == nil {
+		err = m.requireUnboundInstanceRestart(ctx, meta)
+	}
+	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+		return childRestartRequiresOperator(refusal.Reason), nil
+	}
+	return false, err
 }
 
 func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) error {

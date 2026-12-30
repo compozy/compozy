@@ -208,20 +208,7 @@ func (m *Manager) reopenRestartWaitingSession(
 func (m *Manager) resumeUnboundInstanceAfterRestart(
 	ctx context.Context, meta *store.SessionMeta, purpose restartOwnerResume,
 ) (err error) {
-	if err := requireUnboundShutdownResume(meta); err != nil {
-		return err
-	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "archived"}
-	}
-	workspace, err := m.resolveResumeWorkspace(ctx, meta)
-	if err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "workspace_unavailable"}
-	}
-	if !workspace.Config.Session.Restart.AutoContinue {
-		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}
-	}
-	if err := m.requireNoPreviousPrompt(ctx, meta.ID); err != nil {
+	if err := m.requireUnboundInstanceRestart(ctx, meta); err != nil {
 		return err
 	}
 	if _, held := m.restartInputsHeld.LoadOrStore(meta.ID, true); held {
@@ -237,6 +224,23 @@ func (m *Manager) resumeUnboundInstanceAfterRestart(
 		return err
 	}
 	return m.checkReopenedInstance(ctx, meta.ID, purpose)
+}
+
+func (m *Manager) requireUnboundInstanceRestart(ctx context.Context, meta *store.SessionMeta) error {
+	if err := requireUnboundShutdownResume(meta); err != nil {
+		return err
+	}
+	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
+		return &MonitorOwnerIneligibleError{Reason: "archived"}
+	}
+	workspace, err := m.resolveResumeWorkspace(ctx, meta)
+	if err != nil {
+		return &MonitorOwnerIneligibleError{Reason: "workspace_unavailable"}
+	}
+	if !workspace.Config.Session.Restart.AutoContinue {
+		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}
+	}
+	return m.requireNoPreviousPrompt(ctx, meta.ID)
 }
 
 func (m *Manager) requireNoPreviousPrompt(ctx context.Context, id string) error {
