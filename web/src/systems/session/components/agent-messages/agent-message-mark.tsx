@@ -1,5 +1,3 @@
-import type { Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import {
   type AgentAvatarAppearance,
@@ -12,7 +10,6 @@ import { characterEntryOf } from "@compozy/ui/agent-looks";
 import { useSelector } from "@xstate/store-react";
 import { memo, use, type ReactNode } from "react";
 
-import { isSingular } from "@/lib/plural";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import {
@@ -27,18 +24,22 @@ import {
 } from "@/systems/session/lib/agent-message-types";
 
 import {
+  markCountAriaLabel,
+  markCountLabel,
+  markFaceLabel,
+  markNotSentLabel,
   summarizeAgentMessageMark,
-  type AgentMessageMarkFaceSummary,
+  type AgentMessageMarkFaceItem,
 } from "./agent-message-mark-summary";
+import { useResolvedMarkFaces } from "./hooks/use-resolved-mark-faces";
 
 import {
-  getDeletedSessionLabel,
-  peerComputerName,
   sessionPartyFace,
   type SessionMessageParty,
 } from "../session-messages/session-message-party";
-import { useSessionLabel } from "../session-messages/use-session-label";
 import { SubagentAvatar } from "../subagents/subagent-avatar";
+
+export type { AgentMessageMarkFaceItem } from "./agent-message-mark-summary";
 
 const MAX_FACE_DOTS = 4;
 
@@ -57,59 +58,6 @@ function appearanceDotColor(appearance: AgentAvatarAppearance | null): string {
     appearance.color ??
     (appearance.avatar === "character" ? characterEntryOf(appearance.character)?.color : undefined);
   return base ? `color-mix(in oklab, ${base} 66%, var(--color-fg))` : "var(--color-fg-2)";
-}
-
-function markFaceLabel(party: SessionMessageParty, count: number, locale: Locale): string {
-  const countText = count.toLocaleString(locale);
-  const singular = isSingular(count, locale);
-  if (party.pending) {
-    return (
-      singular ? m.transcript_messages_agent_count_one : m.transcript_messages_agent_count_other
-    )({ count: countText }, { locale });
-  }
-  const baseTitle = party.title ?? getDeletedSessionLabel({}, { locale });
-  const title = party.computer
-    ? m.transcript_messages_phrase_on_computer(
-        { phrase: baseTitle, computer: peerComputerName(party.computer, locale) },
-        { locale }
-      )
-    : baseTitle;
-  return (singular ? m.transcript_messages_agent_face_one : m.transcript_messages_agent_face_other)(
-    { title, count: countText },
-    { locale }
-  );
-}
-
-function markCountLabel(total: number, overflowCount: number, locale: Locale): string {
-  const count = total.toLocaleString(locale);
-  const singular = isSingular(total, locale);
-  if (overflowCount > 0) {
-    const more = overflowCount.toLocaleString(locale);
-    return (
-      singular
-        ? m.transcript_messages_agent_more_count_one
-        : m.transcript_messages_agent_more_count_other
-    )({ more, count }, { locale });
-  }
-  return (
-    singular ? m.transcript_messages_agent_count_one : m.transcript_messages_agent_count_other
-  )({ count }, { locale });
-}
-
-function markNotSentLabel(failedCount: number, locale: Locale): string {
-  const count = failedCount.toLocaleString(locale);
-  return (
-    isSingular(failedCount, locale)
-      ? m.transcript_messages_agent_not_sent_one
-      : m.transcript_messages_agent_not_sent_other
-  )({ count }, { locale });
-}
-
-export interface AgentMessageMarkFaceItem {
-  key: string;
-  party: SessionMessageParty;
-  count: number;
-  firstItemKey: string;
 }
 
 type SessionPartyFace = ReturnType<typeof sessionPartyFace>;
@@ -246,56 +194,35 @@ function MarkFaceButton({
   );
 }
 
-function ResolvedMarkFaceButton({
-  face,
-  onSelect,
-}: {
-  face: AgentMessageMarkFaceSummary;
-  onSelect: (itemKey: string) => void;
-}) {
-  const context = useSessionRuntimeRenderContext();
-  const party = useSessionLabel({
-    sessionId: face.peer.sessionId,
-    workspaceId: face.peer.workspaceId,
-    currentWorkspaceId: context?.workspaceId ?? "",
-    agentName: face.peer.agentName,
-    titleAtSend: face.peer.titleAtSend,
-    address: face.peer,
-  });
-  return (
-    <MarkFaceButton
-      party={party}
-      count={face.count}
-      firstItemKey={face.firstItemKey}
-      onSelect={() => onSelect(face.firstItemKey)}
-    />
-  );
-}
-
 function AgentMessageMarkFrame({
   anchor,
   firstItemKey,
+  faces,
   total,
   overflowCount,
   failedCount,
   open,
   onToggle,
-  faces,
+  onSelectFace,
   className,
 }: {
   anchor: string;
   firstItemKey: string;
+  faces: readonly AgentMessageMarkFaceItem[];
   total: number;
   overflowCount: number;
   failedCount: number;
   open: boolean;
   onToggle: () => void;
-  faces: ReactNode;
+  onSelectFace: (itemKey: string) => void;
   className?: string;
 }) {
   const locale = useLocale();
   const countText = markCountLabel(total, overflowCount, locale);
   const notSentText = failedCount > 0 ? markNotSentLabel(failedCount, locale) : null;
+  const parties = faces.map(face => face.party);
+  const countAriaLabel = markCountAriaLabel(parties, total, overflowCount, failedCount, locale);
+  const hasPendingPeer = parties.some(party => party.pending);
 
   return (
     <div
@@ -303,11 +230,25 @@ function AgentMessageMarkFrame({
       data-anchor={anchor}
       className={cn("flex w-full min-w-0 items-center gap-3", className)}
     >
-      {faces ? <div className="-ml-1 flex shrink-0 items-center">{faces}</div> : null}
+      {faces.length > 0 ? (
+        <div className="-ml-1 flex shrink-0 items-center">
+          {faces.map(face => (
+            <MarkFaceButton
+              key={face.key}
+              party={face.party}
+              count={face.count}
+              firstItemKey={face.firstItemKey}
+              onSelect={() => onSelectFace(face.firstItemKey)}
+            />
+          ))}
+        </div>
+      ) : null}
       <button
         type="button"
         data-testid="agent-message-count"
         data-item-key={firstItemKey}
+        aria-label={countAriaLabel}
+        aria-busy={hasPendingPeer || undefined}
         aria-expanded={open}
         onClick={onToggle}
         className="group flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md text-left outline-none focus-visible:shadow-focus-ring"
@@ -370,24 +311,13 @@ export function AgentMessageMarkView({
     <AgentMessageMarkFrame
       anchor={anchor}
       firstItemKey={firstItemKey}
+      faces={faces}
       total={total}
       overflowCount={overflowCount}
       failedCount={failedCount}
       open={open}
       onToggle={onToggle}
-      faces={
-        faces.length > 0
-          ? faces.map(face => (
-              <MarkFaceButton
-                key={face.key}
-                party={face.party}
-                count={face.count}
-                firstItemKey={face.firstItemKey}
-                onSelect={() => onSelectFace(face.firstItemKey)}
-              />
-            ))
-          : null
-      }
+      onSelectFace={onSelectFace}
     />
   );
 }
@@ -409,7 +339,9 @@ function BoundAgentMessageMark({
       snapshot.context.messages.visibleKey !== null &&
       index.markOfItem.get(snapshot.context.messages.visibleKey)?.anchor === mark.anchor
   );
+  const context = useSessionRuntimeRenderContext();
   const summary = summarizeAgentMessageMark(mark, index);
+  const faces = useResolvedMarkFaces(summary.visibleFaces, context?.workspaceId ?? "");
   if (summary.total === 0) return null;
 
   const handleToggle = () => {
@@ -428,19 +360,14 @@ function BoundAgentMessageMark({
     <AgentMessageMarkFrame
       anchor={mark.anchor}
       firstItemKey={summary.firstItemKey}
+      faces={faces}
       total={summary.total}
       overflowCount={summary.overflowCount}
       failedCount={summary.failedCount}
       open={open}
       onToggle={handleToggle}
+      onSelectFace={handleSelectFace}
       className={className}
-      faces={
-        summary.visibleFaces.length > 0
-          ? summary.visibleFaces.map(face => (
-              <ResolvedMarkFaceButton key={face.peerKey} face={face} onSelect={handleSelectFace} />
-            ))
-          : null
-      }
     />
   );
 }

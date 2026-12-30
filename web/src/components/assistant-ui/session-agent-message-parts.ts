@@ -124,15 +124,11 @@ export function agentMessagePartsOf(
       activeSteerClusterRole = null;
       continue;
     }
-    const keys = [
-      transcriptRowKey(message.id, `data:${partId}`),
-      transcriptRowKey(message.id, render.provenance.messageId),
-      transcriptRowKey(message.id, `steer:${render.provenance.messageId}`),
-    ];
-    if (keys.some(key => agentMessages.hidden.has(key))) {
+    const key = transcriptRowKey(message.id, `data:${partId}`);
+    if (agentMessages.hidden.has(key)) {
       activeSteerClusterRole = "hidden";
       (hiddenParts ??= new Set()).add(part);
-    } else if (keys.some(key => agentMessages.markByAnchor.has(key))) {
+    } else if (agentMessages.markByAnchor.has(key)) {
       activeSteerClusterRole = "anchor";
       (anchorParts ??= new Set()).add(part);
     } else if (activeSteerClusterRole === "hidden") {
@@ -169,14 +165,6 @@ export function withoutAgentMessageParts(
   });
 }
 
-function steerReceiptMessageId(part: SessionTimelineDataPart): string | null {
-  if (part.name !== "data-compozy-event" || !isRecord(part.data)) return null;
-  const marker = part.data.marker;
-  if (!isRecord(marker) || !isRecord(marker.evidence)) return null;
-  const id = stringField(marker.evidence, "message_id")?.trim();
-  return id || null;
-}
-
 /** Whether a timeline data part inside an assistant message is a mark anchor or hidden row. */
 export function assistantDataPartMarkRole(
   part: SessionTimelineDataPart,
@@ -190,16 +178,9 @@ export function assistantDataPartMarkRole(
     if (agentMessages.hidden.has(key)) return "hidden";
     return null;
   }
-  const keys = [transcriptRowKey(messageId, `data:${part.id}`)];
-  const steerId = steerReceiptMessageId(part);
-  if (steerId) {
-    keys.push(
-      transcriptRowKey(messageId, steerId),
-      transcriptRowKey(messageId, `steer:${steerId}`)
-    );
-  }
-  if (keys.some(key => agentMessages.markByAnchor.has(key))) return "anchor";
-  if (keys.some(key => agentMessages.hidden.has(key))) return "hidden";
+  const key = transcriptRowKey(messageId, `data:${part.id}`);
+  if (agentMessages.markByAnchor.has(key)) return "anchor";
+  if (agentMessages.hidden.has(key)) return "hidden";
   return null;
 }
 
