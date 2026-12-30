@@ -195,6 +195,7 @@ type Manager struct {
 	extensionTurnCacheGen         uint64
 	deferredActInputs             sync.Map // Queue entry ID to session ID until maintenance retries Act.
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
+	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration

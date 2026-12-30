@@ -78,7 +78,7 @@ func (m *Manager) CancelRun(ctx context.Context, id string) (Run, error) {
 		return run, nil
 	}
 	// An admission without a session can still be creating its execution.
-	if isActRun(run) && run.QueueSessionID != "" && m.dispatcher != nil {
+	if isActRun(run) && run.QueueSessionID != "" && m.dispatcher != nil && m.dispatcher.act != nil {
 		if runtime, ok := m.dispatcher.act.(interface {
 			CancelQueuedAct(context.Context, string, string, string) (bool, error)
 		}); ok {
@@ -89,6 +89,16 @@ func (m *Manager) CancelRun(ctx context.Context, id string) (Run, error) {
 			if canceled {
 				return m.GetRun(ctx, run.ID)
 			}
+		}
+		state, turn, err := m.dispatcher.act.AutomationActReceipt(ctx, run.QueueSessionID, run.ID)
+		if err != nil && !errors.Is(err, session.ErrActDeferred) {
+			return Run{}, err
+		}
+		if state == "skipped" && turn == run.TurnID {
+			if err := m.finishAct(ctx, run, RunCancelled, "operator_canceled", nil); err != nil {
+				return Run{}, err
+			}
+			return m.GetRun(ctx, run.ID)
 		}
 	}
 	if run.SessionID == "" || isActRun(run) {

@@ -82,6 +82,50 @@ func (m *Manager) RetryDeferredActs() {
 	}
 }
 
+// A continuation changes the receipt turn atomically. An interrupted original
+// therefore still needs recovery unless its restart boundary has expired.
+func (m *Manager) interruptedActState(ctx context.Context, id, turn string) (string, error) {
+	if _, held := m.restartInputsHeld.Load(id); held {
+		return "", ErrActDeferred
+	}
+	if active, ok := m.Get(id); ok && active.IsPrompting() && active.CurrentTurnID() == turn {
+		return "", ErrActDeferred
+	}
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	if err != nil {
+		return "", err
+	}
+	if _, held := m.restartInputsHeld.Load(id); held {
+		return "", ErrActDeferred
+	}
+	if !pending || checkpoint.TurnID != turn {
+		return "skipped", nil
+	}
+	return "interrupted", nil
+}
+
+func (m *Manager) ResumeInterruptedAct(ctx context.Context, id, turn string) error {
+	if filter := m.actRestartFilter.Load(); filter != nil {
+		ctx = filter.WithContext(ctx)
+	}
+	if RestartResumeBlocked(ctx, id) {
+		return ErrActDeferred
+	}
+	resumed, err := m.resumeInterruptedSession(ctx, id, turn)
+	if err != nil {
+		return err
+	}
+	if !resumed {
+		// Reconcile again if the restart boundary changed during admission.
+		return ErrActDeferred
+	}
+	return nil
+}
+
 func (m *Manager) ResumeQueuedAct(ctx context.Context, sessionID, runID string) error {
 	repo, ok := m.inputQueueStore.(automationActStore)
 	if !ok {

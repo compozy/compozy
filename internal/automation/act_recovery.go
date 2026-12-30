@@ -68,6 +68,14 @@ func (m *Manager) recoverActReceipt(ctx context.Context, run Run) (bool, error) 
 		return false, err
 	}
 	switch state {
+	case "interrupted":
+		runtime, ok := m.dispatcher.act.(interface {
+			ResumeInterruptedAct(context.Context, string, string) error
+		})
+		if !ok || turn == "" || turn != run.TurnID {
+			return false, session.ErrActDeferred
+		}
+		return false, runtime.ResumeInterruptedAct(ctx, run.SessionID, turn)
 	case "skipped":
 		return false, m.finishAct(ctx, run, RunCancelled, "restart_skipped", nil)
 	case "queued":

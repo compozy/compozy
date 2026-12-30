@@ -298,3 +298,20 @@ func (m *Manager) pendingRewindBeforeUpgrade(
 	}
 	return m.pendingRewind(ctx, id)
 }
+
+type checkpointResumeFilterKey struct{}
+
+// restartFilter returns the boot filter of ctx. The zero value permits all sessions.
+func restartFilter(ctx context.Context) CheckpointResumeFilter {
+	filter, ok := ctx.Value(checkpointResumeFilterKey{}).(CheckpointResumeFilter)
+	if !ok {
+		return CheckpointResumeFilter{}
+	}
+	return filter
+}
+
+// RestartResumeBlocked checks the boot filter for delegated children and parent wakes.
+func RestartResumeBlocked(ctx context.Context, id string) bool {
+	filter := restartFilter(ctx)
+	return filter.blocks(ctx, id)
+}
