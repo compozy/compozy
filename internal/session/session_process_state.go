@@ -12,6 +12,16 @@ import (
 
 const sessionModelConfigKey = "model"
 
+func (s *Session) processHandle() *AgentProcess {
+	if s == nil {
+		return nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.process
+}
+
 // A rollback configures the observed speed, while the session keeps its prior intent.
 // Resolve that intent against the live options instead of persisting the rollback's request.
 func (s *Session) speedResolutionForCapsLocked(caps acp.Caps) *speedpkg.Resolution {

@@ -374,9 +374,12 @@ Requisições e escritas lentas usam os limites de `[observability.slow]`.
 A captura funciona sem OTLP. Com as métricas ativas, `compozy.profile.captures` conta as tentativas por `compozy.outcome`.
 
 O daemon salva um ZIP com modo 0600 em `$COMPOZY_HOME/captures`.
-Ele inclui o trace recente de execução e um perfil de CPU dos próximos `seconds` segundos (1 a 120).
+Ele inclui um perfil de CPU dos próximos `seconds` segundos (1 a 120) e um trace recente de execução, se disponível.
 Use `heap = true` para incluir um snapshot do heap.
-O recorder tenta manter a janela de `sustained` com 32 MiB de memória. Atividade intensa pode reduzir a janela.
+O recorder renova a janela de trace a cada intervalo de `sustained` e limita cada janela a 32 MiB.
+Após uma renovação programada, os snapshots usam o trace completo anterior durante a primeira metade da nova janela.
+Se uma janela exceder o limite, o recorder a descarta e registra um aviso com `limit_bytes` e `observed_bytes`.
+Se não houver um trace recente completo, o ZIP contém apenas os perfis.
 O daemon ignora novos gatilhos durante a captura e por `cooldown` após cada tentativa.
 Ele remove os arquivos mais antigos para respeitar ambos os limites e rejeita um ZIP maior que `max_bytes`.
 
@@ -388,7 +391,7 @@ compozy daemon profile trace --seconds 5 --file execution.trace
 go tool trace execution.trace
 ```
 
-O trace manual funciona com a captura automática desativada. Se o trace ultrapassar 64 MiB, reduza a duração.
+O trace manual pausa o flight recorder durante a sua execução. Se o trace ultrapassar 64 MiB, reduza a duração.
 Os perfis e traces locais preservam as posições no código. Builds sem `-trimpath` podem incluir caminhos locais dos arquivos de código.
 Os perfis locais podem conter IDs de sessão. Revise os arquivos antes de compartilhar.
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"runtime/trace"
 	"sync/atomic"
 	"time"
 
@@ -16,9 +15,11 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
+const automaticTraceBytes = 32 << 20
+
 type capturePolicy struct {
 	cfg      config.CaptureConfig
-	recorder *trace.FlightRecorder
+	recorder *profiling.FlightRecorder
 	archives *profiling.ArchiveStore
 	pending  chan string
 	busy     atomic.Bool
@@ -32,6 +33,7 @@ func startCapturePolicy(
 	cfg config.ObservabilityConfig,
 	home string,
 	logger *slog.Logger,
+	traceBytes int,
 ) *capturePolicy {
 	if !cfg.Enabled || !cfg.Capture.Enabled {
 		return nil
@@ -46,15 +48,16 @@ func startCapturePolicy(
 		logger.WarnContext(ctx, "daemon: capture storage unavailable")
 		return nil
 	}
-	recorder := trace.NewFlightRecorder(trace.FlightRecorderConfig{MinAge: limits.Sustained, MaxBytes: 32 << 20})
-	if err := recorder.Start(); err != nil {
+	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	recorder, err := profiling.StartFlightRecorder(run, limits.Sustained, traceBytes, logger)
+	if err != nil {
+		cancel()
 		if err := archives.Close(); err != nil {
 			logger.WarnContext(ctx, "daemon: cannot close capture storage")
 		}
-		logger.WarnContext(ctx, "daemon: flight recorder unavailable")
+		logger.WarnContext(ctx, "daemon: flight recorder unavailable", "error", err)
 		return nil
 	}
-	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	p := &capturePolicy{cfg: limits, recorder: recorder, archives: archives, logger: logger, cancel: cancel,
 		pending: make(chan string, 1), done: make(chan struct{})}
 	store.SetSlowObserver(p.slowWrite)

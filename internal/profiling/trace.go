@@ -44,21 +44,31 @@ func (w *traceWriter) Write(p []byte) (int, error) {
 
 func captureTrace(ctx context.Context, dst io.Writer, seconds int) error {
 	w := &traceWriter{dst: dst, remaining: maxTraceBytes}
-	if err := trace.Start(w); err != nil {
+	traceSession.Lock()
+	if traceSession.manual {
+		traceSession.Unlock()
 		return ErrBusy
 	}
+	if recorder := traceSession.recorder; recorder != nil {
+		recorder.finish(manualRotation)
+	}
+	if err := trace.Start(w); err != nil {
+		traceSession.resume()
+		traceSession.Unlock()
+		return ErrBusy
+	}
+	traceSession.manual = true
+	traceSession.Unlock()
+
 	err := wait(ctx, seconds)
+
+	traceSession.Lock()
 	trace.Stop()
+	traceSession.manual = false
+	traceSession.resume()
+	traceSession.Unlock()
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return errors.Join(err, w.err)
-}
-
-// Snapshot copies the pre-trigger window without interrupting the recorder.
-func Snapshot(ctx context.Context, fr *trace.FlightRecorder, dst io.Writer) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	_, err := fr.WriteTo(&traceWriter{dst: dst, remaining: maxTraceBytes})
-	return err
 }

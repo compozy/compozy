@@ -165,7 +165,7 @@ func buildDarwinProcesses(rows []unix.KinfoProc, pgid int) []ScannedProcess {
 			PPID:      int(row.Eproc.Ppid),
 			PGID:      int(row.Eproc.Pgid),
 			StartedAt: time.Unix(row.Proc.P_starttime.Sec, int64(row.Proc.P_starttime.Usec)*1000).UTC(),
-			Zombie:    row.Proc.P_stat == 5,
+			Zombie:    row.Proc.P_stat == darwinZombieState,
 			Ports:     []int{},
 		})
 	}
@@ -186,7 +186,7 @@ func darwinProcess(row *unix.KinfoProc) ScannedProcess {
 		StartedAt:  time.Unix(row.Proc.P_starttime.Sec, int64(row.Proc.P_starttime.Usec)*1000).UTC(),
 		Argv0:      comm,
 		KernelName: comm,
-		Zombie:     row.Proc.P_stat == 5,
+		Zombie:     row.Proc.P_stat == darwinZombieState,
 		Ports:      []int{},
 	}
 }

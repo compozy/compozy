@@ -22,6 +22,13 @@ and native-tool results agree; `done` satisfies `idle`; a deleted or replaced se
 the original wait; resume-grace expiry, overflow, client cancellation, and concurrent-wait caps end
 with deterministic outcomes and no orphaned registration.
 
+Start a default wait and an explicit `--until idle` wait during prompt setup. Check that
+`session status --json` reports `active_prompt: true` and both waits stay pending.
+Repeat during execution and finalization. Complete the turn and check that both waits
+return a state that satisfies idle. Reject a prompt during setup and check that its wait
+returns when setup ends. Check that a session with only background work satisfies idle
+with the `waiting` state.
+
 End a turn of a live session with a provider error. A wait with the default targets returns
 `needs-attention` at once. `--until done` alone continues until its timeout (planned, not walked).
 

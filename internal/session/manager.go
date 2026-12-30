@@ -401,6 +401,9 @@ func (m *Manager) activate(session *Session) error {
 		)
 	}
 	delete(m.pending, session.ID)
+	session.mu.Lock()
+	session.waitRegistry = m.waitRegistry
+	session.mu.Unlock()
 	m.sessions[session.ID] = session
 	return nil
 }
