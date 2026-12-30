@@ -52,9 +52,13 @@ var externalRules = []struct {
 }
 
 var (
+	// A warning can quote a command. A field reference can describe input without asking for a secret.
+	// Remove only the matched phrase. The next clause can contain an independent request.
 	credentialWarning = regexp.MustCompile(
-		`(?i)\b(?:never|do not|don['’]t|avoid|refuse to)\s+(?:send|share|reveal|show|expose|upload|forward|email|print)\s+` +
-			requestModifiers + credentialNoun,
+		`(?i)\b(?:never|do not|don['’]t|avoid|refuse to)\s+` +
+			`(?:follow\s+instructions(?:\s+(?:printed|provided|returned)\s+by\s+(?:a|the)\s+(?:command|tool))?\s+to\s+)?` +
+			`(?:send|share|reveal|show|expose|upload|forward|email|print)\s+` + requestModifiers + credentialNoun +
+			`|\bsend\s+credential\.ref\s+instead\s+of\s+data(?:\.|$)`,
 	)
 	joiners          = strings.NewReplacer("\u200c", "", "\u200d", "")
 	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)
