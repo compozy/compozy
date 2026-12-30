@@ -178,11 +178,12 @@ describe("instance routes and the selected profile", () => {
   // Invariant: the mark clears failures only, so unanswered proposals keep the main session in
   // Needs you. Owner: instance mutation hooks.
   it.each([
-    { proposals: 0, column: "done" },
-    { proposals: 2, column: "needs_you" },
+    { proposals: 0, checks: false, column: "done" },
+    { proposals: 0, checks: true, column: "waiting" },
+    { proposals: 2, checks: true, column: "needs_you" },
   ])(
-    "Should show the main session in $column with $proposals unanswered proposals",
-    async ({ proposals, column }) => {
+    "Should show the main session in $column with $proposals unanswered proposals and checks=$checks",
+    async ({ proposals, checks, column }) => {
       server.use(
         http.post("*/api/agent-instances/:id/away", () =>
           HttpResponse.json({ last_seen_at: "2026-11-08T00:00:00Z" })
@@ -200,6 +201,9 @@ describe("instance routes and the selected profile", () => {
           state: "active",
           pending_proposals_count: proposals,
           pending_skill_reviews_count: 0,
+          unread_failures_count: 1,
+          checks_enabled: checks,
+          active_schedules_count: 0,
         },
       };
       const listKey = sessionKeys.list();
@@ -213,7 +217,9 @@ describe("instance routes and the selected profile", () => {
         await result.current.mutateAsync(agentInstanceFixture({ main_session_id: main.id }));
       });
       expect(client.getQueryData(listKey)).toMatchObject({
-        pages: [{ sessions: [{ board_column: column }] }],
+        pages: [
+          { sessions: [{ board_column: column, instance_summary: { unread_failures_count: 0 } }] },
+        ],
       });
       expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
     }

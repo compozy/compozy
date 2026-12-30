@@ -1097,10 +1097,16 @@ func TestUnregisterFinalizationRecovery(t *testing.T) {
 
 		workspace := Workspace{ID: "ws_slow_finish", RootDir: t.TempDir(), Name: "slow-finish"}
 		store := newMockWorkspaceStore(workspace)
+		retryCtx, leave := context.WithCancel(t.Context())
+		defer leave()
 		commits := 0
 		preparation := &recordingUnregisterPreparation{onCommit: func(ctx context.Context) error {
 			commits++
 			if commits > 1 {
+				leave()
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
 				return nil
 			}
 			<-ctx.Done()
@@ -1114,8 +1120,8 @@ func TestUnregisterFinalizationRecovery(t *testing.T) {
 		if err := resolver.Unregister(t.Context(), workspace.ID); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Unregister() error = %v, want the configured deadline", err)
 		}
-		if err := resolver.Unregister(t.Context(), workspace.ID); err != nil {
-			t.Fatalf("Unregister() retry error = %v", err)
+		if err := resolver.Unregister(retryCtx, workspace.ID); err != nil {
+			t.Fatalf("Unregister() retry error = %v, want the deletion finished after its caller leaves", err)
 		}
 	})
 

@@ -9,6 +9,7 @@ import { patchCachedQuery } from "./session-catalog-patch";
 export interface CachedSubagent {
   id: string;
   title?: string;
+  parent_session_id?: string;
   child_session_id?: string | null;
   status?: string;
   archived_at?: string | null;
@@ -57,18 +58,37 @@ const SUBAGENT_READS: ReadonlySet<unknown> = new Set([
   "subagent-roster-poll",
 ]);
 
+function subagentQueries(client: QueryClient, computerId: ComputerId | undefined): Query[] {
+  const { all } = sessionKeys.forComputer(computerId);
+  // The resource name follows the four segments of the session.
+  return client.getQueryCache().findAll({
+    queryKey: all,
+    predicate: query => SUBAGENT_READS.has(query.queryKey[all.length + 4]),
+  });
+}
+
+/** Each subagent that the reads of one computer hold, one time. */
+export function cachedSubagents(
+  client: QueryClient,
+  computerId: ComputerId | undefined
+): CachedSubagent[] {
+  const rows = new Map<string, CachedSubagent>();
+  for (const query of subagentQueries(client, computerId)) {
+    changedSubagentData(query.state.data, row => {
+      rows.set(row.id, row);
+      return row;
+    });
+  }
+  return [...rows.values()];
+}
+
 /** Changes the subagents of one computer in each cached read. Null removes the row. */
 export function patchSubagentReads(
   client: QueryClient,
   computerId: ComputerId | undefined,
   change: SubagentChange
 ): void {
-  const { all } = sessionKeys.forComputer(computerId);
-  // The resource name follows the four segments of the session.
-  const isSubagentRead = (query: Query) => SUBAGENT_READS.has(query.queryKey[all.length + 4]);
-  for (const query of client.getQueryCache().findAll({ queryKey: all })) {
-    if (isSubagentRead(query)) {
-      patchCachedQuery(client, query, data => changedSubagentData(data, change));
-    }
+  for (const query of subagentQueries(client, computerId)) {
+    patchCachedQuery(client, query, data => changedSubagentData(data, change));
   }
 }

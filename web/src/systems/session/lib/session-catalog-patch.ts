@@ -2,16 +2,19 @@
  * Puts the confirmed result of an action in the cached catalogs. The reread that follows can take
  * seconds, and a catalog that no view shows is not read again until it mounts.
  */
-import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import { hashKey, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import type { SessionListFilters, SessionPayload } from "../types";
+import type { SessionFacetsResponse, SessionListFilters, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
-import { catalogRows, mapCatalogRows } from "./session-catalog-sharing";
+import { sessionFacetsOptions } from "./session-catalog-options";
+import { addCatalogRows, catalogRows, mapCatalogRows } from "./session-catalog-sharing";
 import { sessionListParentId } from "./session-hierarchy";
 import { sessionIsInLater } from "./session-later";
 import { queryKeyHasScope } from "./session-query-policy";
+
+type BoardColumn = SessionPayload["board_column"];
 
 /** The filters of a query that holds session rows. */
 export function catalogQueryFilters(queryKey: QueryKey): SessionListFilters | undefined {
@@ -59,40 +62,117 @@ export function cachedFamilyIds(rows: readonly SessionPayload[], rootId: string)
 const isListed = (filter: "include" | "exclude" | "only" | undefined, member: boolean) =>
   filter === "include" || member === (filter === "only");
 
-/** Whether the change takes the row out of a read with these filters. */
-function leavesRead(
-  { board_column: columns, archive, later }: SessionListFilters,
+/** Whether the new column of the row is outside a read with these filters. */
+const leavesColumn = (
+  { board_column: columns }: SessionListFilters,
+  row: SessionPayload,
+  next: SessionPayload
+): boolean =>
+  next.board_column !== row.board_column &&
+  Boolean(columns?.length) &&
+  !columns?.includes(next.board_column);
+
+/** Whether the archive or Later takes the row out of a read with these filters. */
+function leavesShelf(
+  { archive, later }: SessionListFilters,
   row: SessionPayload,
   next: SessionPayload
 ): boolean {
-  if (next.board_column !== row.board_column && columns?.length) {
-    if (!columns.includes(next.board_column)) return true;
-  }
   const archived = Boolean(next.archived_at);
   if (archived !== Boolean(row.archived_at) && !isListed(archive, archived)) return true;
   const parked = sessionIsInLater(next);
   return parked !== sessionIsInLater(row) && !isListed(later, parked);
 }
 
+/** The rows that a change took out of the columns of each board. */
+class ColumnMoves {
+  private readonly boards = new Map<string, Map<string, SessionPayload>>();
+  private readonly counts = new Map<
+    string,
+    { key: QueryKey; moves: Map<string, readonly [BoardColumn, BoardColumn]> }
+  >();
+
+  constructor(private readonly computerId: ComputerId | undefined) {}
+
+  /** The columns of one board are reads that differ only in the column. */
+  private boardOf(queryKey: QueryKey, filters: SessionListFilters): string {
+    return hashKey(
+      queryKey.map(part => (part === filters ? { ...filters, board_column: undefined } : part))
+    );
+  }
+
+  add(queryKey: QueryKey, filters: SessionListFilters, row: SessionPayload, next: SessionPayload) {
+    const board = this.boardOf(queryKey, filters);
+    this.boards.set(board, (this.boards.get(board) ?? new Map()).set(row.id, next));
+    const key = sessionFacetsOptions(filters, this.computerId).queryKey;
+    const count = this.counts.get(hashKey(key)) ?? { key, moves: new Map() };
+    count.moves.set(row.id, [row.board_column, next.board_column]);
+    this.counts.set(hashKey(key), count);
+  }
+
+  /** Puts each row in its new column, so the card does not leave the board until a reread. */
+  settle(client: QueryClient): void {
+    if (this.boards.size === 0) return;
+    for (const query of catalogQueries(client, this.computerId)) {
+      const filters = catalogQueryFilters(query.queryKey);
+      if (!filters?.board_column?.length) continue;
+      const moved = this.boards.get(this.boardOf(query.queryKey, filters));
+      const columns = new Set<string>(filters.board_column);
+      const rows = [...(moved?.values() ?? [])].filter(row => columns.has(row.board_column));
+      if (rows.length === 0) continue;
+      patchCachedQuery(client, query, data => addCatalogRows(data, "sessions", rows));
+    }
+    for (const { key, moves } of this.counts.values()) {
+      const query = client.getQueryCache().find({ queryKey: key, exact: true });
+      if (!query) continue;
+      patchCachedQuery(client, query, data => {
+        const { facets, ...rest } = data as SessionFacetsResponse;
+        const board = { ...facets.board };
+        for (const [from, to] of moves.values()) {
+          board[from] = Math.max(0, board[from] - 1);
+          board[to] += 1;
+        }
+        return { ...rest, facets: { ...facets, board } };
+      });
+    }
+  }
+}
+
 /**
  * Changes the rows of one computer in each cached catalog, also in the ones that no view shows. A
- * row leaves a read when the change moves it outside the filters of that read. A search includes
- * the archive and Later, so its row stays with the change. Null removes the row from every read.
+ * row leaves a read when the change moves it outside the filters of that read, and joins the read
+ * of its new board column. A search includes the archive and Later, so its row stays with the
+ * change. Null removes the row from every read.
  */
 export function patchCatalogRows(
   client: QueryClient,
   computerId: ComputerId | undefined,
   change: (row: SessionPayload) => SessionPayload | null
 ): void {
+  const moves = new ColumnMoves(computerId);
   for (const query of catalogQueries(client, computerId)) {
     const filters = catalogQueryFilters(query.queryKey) ?? {};
-    patchCachedQuery(client, query, data =>
-      mapCatalogRows(data, row => {
+    patchCachedQuery(client, query, data => {
+      const shelved = new Map<string, SessionPayload>();
+      const changed = mapCatalogRows(data, row => {
         const next = change(row);
-        return next !== null && leavesRead(filters, row, next) ? null : next;
-      })
-    );
+        if (next === null) return null;
+        if (leavesShelf(filters, row, next)) {
+          shelved.set(row.id, next);
+          return null;
+        }
+        if (!leavesColumn(filters, row, next)) return next;
+        moves.add(query.queryKey, filters, row, next);
+        return null;
+      });
+      if (shelved.size === 0 || filters.ancestor_scope !== "thread") return changed;
+      // This read keeps a parent outside its filters while it still lists a child of that parent.
+      const parents = new Set(catalogRows(changed).map(sessionListParentId));
+      const held = [...shelved.values()].filter(({ id }) => parents.has(id));
+      return addCatalogRows(changed, "ancestors", held);
+    });
   }
+  moves.settle(client);
 }
 
 /** The detail of a session, and its read by ID in each profile. Neither is a catalog. */

@@ -72,7 +72,7 @@ func (r *Resolver) unregisterWorkspace(ctx context.Context, workspaceID string) 
 	defer r.unregister.release()
 
 	if finalization := r.unregister.pending[workspaceID]; finalization != nil {
-		return r.finishUnregister(ctx, finalization)
+		return r.finishStagedUnregister(ctx, finalization)
 	}
 	intent, err := r.store.GetWorkspaceDeletionIntent(ctx, workspaceID)
 	if err == nil {
@@ -80,7 +80,7 @@ func (r *Resolver) unregisterWorkspace(ctx context.Context, workspaceID string) 
 		if prepareErr != nil {
 			return prepareErr
 		}
-		return r.finishUnregister(ctx, finalization)
+		return r.finishStagedUnregister(ctx, finalization)
 	}
 	if !errors.Is(err, ErrWorkspaceDeletionIntentNotFound) {
 		return fmt.Errorf("workspace: load unregister intent %q: %w", workspaceID, err)
@@ -115,7 +115,11 @@ func (r *Resolver) unregisterWorkspace(ctx context.Context, workspaceID string) 
 	}
 	r.clearMissingRoot(workspaceID, false, "")
 	r.Invalidate(workspaceID)
-	// The staged deletion is durable. A caller that leaves now must not strand it.
+	return r.finishStagedUnregister(ctx, finalization)
+}
+
+// finishStagedUnregister ends a durable deletion. A caller that leaves now must not strand it.
+func (r *Resolver) finishStagedUnregister(ctx context.Context, finalization *unregisterFinalization) error {
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.unregisterTimeout)
 	defer cancel()
 	return r.finishUnregister(finishCtx, finalization)

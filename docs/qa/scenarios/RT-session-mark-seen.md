@@ -107,10 +107,15 @@ the read error; CI owns the broader transport/extension journey.
 
 ## Always-on agents (2026-12-30)
 
-1. Leave a proposal without an answer, or pause an always-on agent. Its row, avatar and card stay in
-   **Needs you** and do not offer **Mark seen**, because the mark does not clear these causes.
-2. Make a check-in fail. **Mark seen** shows and clears the failure.
-3. Archive a session that has a child in **Needs you**. The menu of the archived session does not
+1. Leave a proposal without an answer, or pause an always-on agent. Its avatar and hover card do not
+   offer **Mark seen**, because their mark does not clear these causes.
+2. Open the menu of the row of the same agent. It offers **Mark seen** while the operator did not see
+   the cause. The mark moves the row out of **Needs you**, and the proposal still waits for an answer.
+3. Make a check-in fail. **Mark seen** on the avatar clears the failure at once on the avatar, the
+   second line, the count and the board card.
+4. On the board, mark a card in **Needs you** as seen. The card moves to its new column at once, and
+   the counts of both columns change with it.
+5. Archive a session that has a child in **Needs you**. The menu of the archived session does not
    offer **Mark all seen**.
 
 Automated owner: `internal/store/globaldb/global_db_instances_test.go`. Not walked.

@@ -164,6 +164,24 @@ export function mapCatalogRows(
   return isCatalogPage(data) ? page(data) : data;
 }
 
+/** Adds the rows that a catalog read does not have yet to its first page. */
+export function addCatalogRows(
+  data: unknown,
+  field: "sessions" | "ancestors",
+  rows: readonly SessionPayload[]
+): unknown {
+  const known = new Set(catalogRows(data).map(({ id }) => id));
+  const added = rows.filter(({ id }) => !known.has(id));
+  if (added.length === 0) return data;
+  const withRows = (page: CatalogPage): CatalogPage => ({
+    ...page,
+    [field]: [...added, ...(page[field] ?? [])],
+  });
+  if (!isCatalogData(data)) return isCatalogPage(data) ? withRows(data) : data;
+  const [first, ...rest] = data.pages;
+  return first ? { ...data, pages: [withRows(first), ...rest] } : data;
+}
+
 /** The sessions of one catalog read, ancestors included. */
 export function catalogRows(data: unknown): SessionPayload[] {
   if (!isCatalogData(data) && !isCatalogPage(data)) return [];

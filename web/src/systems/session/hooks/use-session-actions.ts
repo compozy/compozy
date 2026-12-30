@@ -85,12 +85,12 @@ export function useRenameSession() {
           )
         : renameSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name, { name }),
     onSuccess: async (renamed, { id, workspace_id, computerId }) => {
-      queryClient.setQueryData(
-        sessionKeys
-          .forComputer(computerId)
-          .detail(sessionOwnerWorkspace(renamed.workspace_id, locale), renamed.id),
-        withSessionComputer(renamed, computerId)
-      );
+      const queryKey = sessionKeys
+        .forComputer(computerId)
+        .detail(sessionOwnerWorkspace(renamed.workspace_id, locale), renamed.id);
+      // A first load that runs now would discard the answer when it stops.
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, withSessionComputer(renamed, computerId));
       await settleSessionChange(
         queryClient,
         { workspaceId: sessionOwnerWorkspace(workspace_id, locale), sessionIds: [id], computerId },

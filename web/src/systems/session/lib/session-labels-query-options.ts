@@ -16,7 +16,9 @@ import {
   type SessionRootLabelsScope,
 } from "../adapters/session-labels-api";
 import { sessionKeys } from "./query-keys";
+import { patchCatalogRows } from "./session-catalog-patch";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
+import type { SessionPayload } from "../types";
 import type {
   SessionLabelCatalogResponse,
   SessionLabelPayload,
@@ -371,8 +373,32 @@ export async function invalidateSessionLabelCatalog(
 }
 
 /**
- * Puts the answer of a root label edit in the label reads, then rereads the workspace and aggregate
- * lists. It does not wait for the lists, so the next edit does not wait either.
+ * The answer names only the IDs of the labels. When the cached catalog does not have one of them,
+ * only the reread changes the row.
+ */
+function withRootLabels(
+  queryClient: QueryClient,
+  computerId: ComputerId,
+  row: SessionPayload,
+  { root_id, revision, label_ids }: SessionRootLabelsResponse
+): SessionPayload {
+  // Only a read with labels has the root of the row.
+  if (row.label_root_id !== root_id) return row;
+  const catalog = queryClient.getQueryData<SessionLabelCatalogResponse>(
+    sessionKeys.forComputer(computerId).labelCatalog(row.profile_name, false)
+  );
+  const known = new Map(
+    [...(catalog?.labels ?? []), ...(row.session_labels ?? [])].map(label => [label.id, label])
+  );
+  const ids = new Set(label_ids);
+  const labels = [...known.values()].filter(({ id }) => ids.has(id));
+  if (labels.length !== ids.size) return row;
+  return { ...row, session_labels: labels, label_revision: revision };
+}
+
+/**
+ * Puts the answer of a root label edit in the label reads and on the rows, then rereads the
+ * workspace and aggregate lists. It does not wait for the lists, so the next edit does not wait either.
  */
 export async function settleSessionRootLabels(
   queryClient: QueryClient,
@@ -389,5 +415,8 @@ export async function settleSessionRootLabels(
   queryClient.setQueriesData(reads, confirmed);
   void queryClient.invalidateQueries(reads);
   await cancelCatalogReads(queryClient, scope.workspaceId, computerId);
+  patchCatalogRows(queryClient, computerId, row =>
+    withRootLabels(queryClient, computerId, row, confirmed)
+  );
   void invalidateWorkspaceSessionCatalog(queryClient, scope.workspaceId, computerId);
 }

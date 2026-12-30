@@ -129,7 +129,8 @@ export function invalidateWorkspaceSessionCatalog(
 ): Promise<void> {
   return Promise.all(
     sessionCatalogScopes(workspaceId, computerId).map(queryKey =>
-      queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false })
+      // A first load that runs now can answer without the change, so one more read follows it.
+      rereadWithoutAbort(queryClient, { queryKey })
     )
   ).then(() => undefined);
 }
