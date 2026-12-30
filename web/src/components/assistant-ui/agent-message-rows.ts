@@ -35,19 +35,14 @@ import {
   emptySteerProvenance,
   type SteerProvenanceIndex,
 } from "@/systems/session/lib/steer-provenance";
-import {
-  isRecord,
-  stringField,
-  toTimelineParts,
-} from "@/systems/session/lib/timeline-message-parts";
+import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
 
+import { derivedAssistantRowsForIndex } from "./session-agent-message-parts";
 import type { ExpiredInteractionsMap } from "./session-assistant-message.logic";
 import { isAutomaticApproval, isCompozyPermissionData } from "./session-timeline-permissions";
 import {
-  deriveSessionRowsForIndex,
   type SessionDataRow,
   type SessionRow,
-  type SessionRowsForIndex,
   type SessionTextRow,
   type SessionWorkRow,
 } from "./session-timeline.logic";
@@ -67,28 +62,6 @@ const TRAILING_PERMISSION_BOUNDARY_ROW: AgentMessageRow = {
   rowId: "permission-boundary:end",
   class: "ends-mark",
 };
-
-// Settled assistant messages keep their object identity across stream deltas, so their derived
-// `SessionRow[]` list is computed once per message, locale, and stable steer provenance.
-const derivedRowsByMessage = new WeakMap<
-  object,
-  { locale: Locale; provenance: SteerProvenanceIndex; derived: SessionRowsForIndex }
->();
-
-function derivedAssistantRows(
-  message: AgentMessageSourceMessage,
-  locale: Locale,
-  provenance: SteerProvenanceIndex
-): SessionRowsForIndex {
-  const cached = derivedRowsByMessage.get(message);
-  if (cached && cached.locale === locale && cached.provenance === provenance) {
-    return cached.derived;
-  }
-  // Never pass live/settled fold options: a row class never changes when a turn settles.
-  const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale, provenance);
-  derivedRowsByMessage.set(message, { locale, provenance, derived });
-  return derived;
-}
 
 function hasOperatorGroupPermission(row: SessionWorkRow): boolean {
   return row.entries.some(
@@ -261,7 +234,7 @@ export function createAgentMessageRows(
       rows: derived,
       operatorBoundaryBeforeRowIds,
       trailingOperatorBoundary,
-    } = derivedAssistantRows(message, locale, provenance);
+    } = derivedAssistantRowsForIndex(message, locale, provenance);
     const failed = messageFailed(message);
     if (derived.length === 0) {
       if (trailingOperatorBoundary && failed) {

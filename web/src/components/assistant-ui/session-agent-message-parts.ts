@@ -83,6 +83,15 @@ const NO_AGENT_MESSAGE_PARTS: AgentMessagePartSets = {
   anchorSendIds: new Set(),
 };
 
+const EMPTY_SESSION_ROWS_FOR_INDEX: SessionRowsForIndex = {
+  rows: [],
+  operatorBoundaryBeforeRowIds: new Set(),
+  trailingOperatorBoundary: false,
+};
+
+// Shared unfolded row cache across row indexing (`agent-message-rows.ts`) and placement
+// (`agentMessagePartsOf`), keyed by immutable content identity plus message ID, locale, and
+// stable steer provenance.
 const derivedRowsByContent = new WeakMap<
   readonly unknown[],
   {
@@ -93,12 +102,15 @@ const derivedRowsByContent = new WeakMap<
   }
 >();
 
-function derivedRowsForMessage(
-  message: { id: string; content: readonly unknown[] },
+/** Single cached unfolded row derivation shared by `agent-message-rows.ts` and placement. */
+export function derivedAssistantRowsForIndex(
+  message: { id: string; content?: unknown },
   locale: Locale,
   provenance: SteerProvenanceIndex
 ): SessionRowsForIndex {
-  const cached = derivedRowsByContent.get(message.content);
+  const { content } = message;
+  if (!Array.isArray(content)) return EMPTY_SESSION_ROWS_FOR_INDEX;
+  const cached = derivedRowsByContent.get(content);
   if (
     cached &&
     cached.messageId === message.id &&
@@ -107,8 +119,9 @@ function derivedRowsForMessage(
   ) {
     return cached.derived;
   }
+  // Never pass live/settled fold options: a row class never changes when a turn settles.
   const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale, provenance);
-  derivedRowsByContent.set(message.content, {
+  derivedRowsByContent.set(content, {
     messageId: message.id,
     locale,
     provenance,
@@ -125,7 +138,7 @@ function buildSteerPartRoles(
   agentMessages: AgentMessageIndex
 ): SteerPartRoleMap {
   const roles = new Map<string, Map<unknown, "hidden" | "anchor">>();
-  const { rows } = derivedRowsForMessage(message, getLocale(), provenance);
+  const { rows } = derivedAssistantRowsForIndex(message, getLocale(), provenance);
   for (const row of rows) {
     if (row.kind !== "data") continue;
     const key = transcriptRowKey(message.id, row.id);
