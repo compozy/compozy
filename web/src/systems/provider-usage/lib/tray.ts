@@ -4,6 +4,7 @@ import {
   remainingPercent,
   type KnownProviderUsageLimit,
 } from "./limits";
+import { isProxySilent } from "./proxy-state";
 import {
   signInName,
   type ProviderUsageProxyModel,
@@ -79,7 +80,13 @@ export function warnsInTray(
   { proxy }: ProviderUsageViewModel,
   reading: ProviderUsageTrayReading | null
 ): boolean {
-  if (proxy) return proxy.state === "offline" || proxy.pools.some(pool => pool.available === 0);
+  if (proxy) {
+    // Counts from before a check that still runs do not say what is available now.
+    return (
+      proxy.state === "offline" ||
+      (!isProxySilent(proxy) && proxy.pools.some(pool => pool.available === 0))
+    );
+  }
   return reading !== null && limitTone(reading.limit.remaining) === "destructive";
 }
 

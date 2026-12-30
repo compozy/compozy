@@ -8,6 +8,7 @@ import { useUsageClock } from "../hooks/use-usage-clock";
 import { formatReturn } from "../lib/account-status";
 import { formatWait } from "../lib/format";
 import { formatRemaining, limitInk, limitName } from "../lib/limits";
+import { isProxySilent } from "../lib/proxy-state";
 import {
   selectTrayCount,
   type ProviderUsageTrayCount,
@@ -156,7 +157,7 @@ export function ProviderUsageTrayPools({
   const locale = useLocale();
   const now = useUsageClock();
   const { pools, state } = proxy;
-  const stale = unavailable || state === "offline";
+  const stale = unavailable || isProxySilent(proxy);
   const count = selectTrayCount(proxy);
   return (
     <>

@@ -20,6 +20,7 @@ import { useProviderUsagePreferences } from "../hooks/use-provider-usage-prefere
 import { useUsageClock } from "../hooks/use-usage-clock";
 import { formatWait } from "../lib/format";
 import { formatRemaining, formatRemainingLeft, limitName } from "../lib/limits";
+import { isProxySilent, needsManagementKey } from "../lib/proxy-state";
 import {
   selectTrayCount,
   selectTrayReading,
@@ -52,7 +53,9 @@ function readingWords({ reading, name }: TrayValue, locale: Locale): string[] {
   const { row, limit } = reading;
   const left = formatRemainingLeft(limit.remaining, locale);
   const words = [name, `${limitName(limit, locale)} ${left}`];
-  return row.stale ? [...words, m.web_core_usage_last_reading_failed({}, { locale })] : words;
+  // An account is also old while its proxy is silent, and that is not a failed reading.
+  const failed = row.account ? row.account.failed : row.stale;
+  return failed ? [...words, m.web_core_usage_last_reading_failed({}, { locale })] : words;
 }
 
 /** The provider behind the warning mark: "Codex, None available · first returns in 41m". */
@@ -95,6 +98,8 @@ function proxyWords(
       return [m.web_core_usage_tray_accounts_not_visible({}, { locale }), ...number];
     case "offline":
       return [m.web_core_usage_tray_proxy_offline({}, { locale }), ...number];
+    case "checking":
+      return [m.web_core_usage_tray_proxy_checking({}, { locale }), ...number];
     case "connected":
       return [...number, ...emptyPoolWords(proxy, now, locale)];
   }
@@ -187,7 +192,7 @@ function trayValue(
   const warn = warnsInTray(viewModel, reading);
   if (!reading) {
     const { proxy } = viewModel;
-    const old = proxy?.state === "offline";
+    const old = isProxySilent(proxy);
     return { reading, name: "", count: selectTrayCount(proxy), old, warn };
   }
   const names = providerUsageRowNames(viewModel.rows, namesHidden);
@@ -255,7 +260,7 @@ export function ProviderUsageTrayItem({
       />
       <HoverCardContent align="end" className="w-auto max-w-80 p-0">
         <ProviderUsageTrayCard
-          noKey={connection?.hasManagementKey === false}
+          noKey={needsManagementKey(viewModel?.proxy ?? null, connection?.hasManagementKey)}
           name={value.name}
           reading={value.reading}
           unavailable={daemonUnavailable}

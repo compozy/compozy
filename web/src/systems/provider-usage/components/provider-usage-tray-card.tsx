@@ -2,10 +2,11 @@ import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { Unplug } from "@compozy/ui/icons";
 
-import { cn, Icon, KindIcon, providerKindIconRegistry } from "@compozy/ui";
+import { cn, Icon, KindIcon, providerKindIconRegistry, Spinner } from "@compozy/ui";
 
 import { formatClock } from "../lib/format";
 import { formatRemaining, limitInk, limitName } from "../lib/limits";
+import { isProxySilent } from "../lib/proxy-state";
 import type { ProviderUsageTrayReading } from "../lib/tray";
 import {
   partitionProviderUsageRows,
@@ -55,12 +56,24 @@ function SignInLine({ row, unavailable }: { row: ProviderUsageRowModel; unavaila
   );
 }
 
-/** What does not answer, and when the numbers under it were read. */
-function StaleLine({ text, readAt }: { text: string; readAt: number | null }) {
+/** What does not answer, or is checked now, and when the numbers under it were read. */
+function StaleLine({
+  text,
+  readAt,
+  checking = false,
+}: {
+  text: string;
+  readAt: number | null;
+  checking?: boolean;
+}) {
   const locale = useLocale();
   return (
     <p className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
-      <Icon as={Unplug} className="size-3.5 shrink-0 text-warning" />
+      {checking ? (
+        <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
+      ) : (
+        <Icon as={Unplug} className="size-3.5 shrink-0 text-warning" />
+      )}
       <span className="min-w-0 flex-1 truncate text-fg">{text}</span>
       {readAt === null ? null : (
         <span className="text-meta text-muted-foreground">
@@ -124,7 +137,7 @@ export function ProviderUsageTrayCard({
     return <p className="px-3.5 py-2.5">{m.web_core_usage_reading({}, { locale })}</p>;
   }
   const { proxy, readAt } = viewModel;
-  const offline = proxy?.state === "offline";
+  const checking = proxy?.state === "checking";
   return (
     <div
       className="flex w-80 max-w-full flex-col tabular-nums"
@@ -133,10 +146,15 @@ export function ProviderUsageTrayCard({
       {unavailable ? (
         <StaleLine readAt={readAt} text={m.web_core_daemon_unavailable({}, { locale })} />
       ) : null}
-      {offline && !unavailable ? (
+      {proxy && isProxySilent(proxy) && !unavailable ? (
         <StaleLine
+          checking={checking}
           readAt={proxy.readAt}
-          text={m.web_core_usage_proxy_does_not_answer({}, { locale })}
+          text={
+            checking
+              ? m.web_core_usage_proxy_checking({}, { locale })
+              : m.web_core_usage_proxy_does_not_answer({}, { locale })
+          }
         />
       ) : null}
       {proxy ? (

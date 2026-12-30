@@ -11,6 +11,7 @@ import {
 } from "../hooks/use-provider-usage-panel-model";
 import { useProviderUsageShortcuts } from "../hooks/use-provider-usage-shortcuts";
 import { useUsageClock } from "../hooks/use-usage-clock";
+import { isProxySilent } from "../lib/proxy-state";
 import type { ProviderUsageRowAction } from "../lib/status";
 import {
   listsProviderUsage,
@@ -22,7 +23,7 @@ import { ProviderResetWindows } from "./provider-reset-windows";
 import { ProviderUsageEmpty, type ProviderUsageEmptyReason } from "./provider-usage-empty";
 import {
   ProviderProxyAccountsHidden,
-  ProviderProxyOfflineNotice,
+  ProviderProxySilentNotice,
   ProviderUsageUnavailableNotice,
 } from "./provider-usage-notices";
 import { ProviderUsagePanelFoot } from "./provider-usage-panel-foot";
@@ -66,6 +67,8 @@ export interface ProviderUsagePanelProps {
   connection?: ProviderProxyConnection;
   /** Opens the provider proxy settings, which replace the usage settings while a provider uses it. */
   onOpenProxySettings?: () => void;
+  /** Opens the form for the management key, while it is the one thing that is missing. */
+  onAddManagementKey?: () => void;
   className?: string;
 }
 
@@ -136,7 +139,7 @@ function panelReach(
   state: PanelState
 ) {
   // Refresh is absent, not disabled, while the daemon or the proxy cannot answer it.
-  const silent = props.daemonUnavailable || proxy?.state === "offline";
+  const silent = props.daemonUnavailable || isProxySilent(proxy);
   return {
     /** There are rows to search and sort. */
     hasRows: state === "ready" && total > 0 && proxy?.state !== "hidden",
@@ -156,8 +159,8 @@ function PanelNotice({
   daemonUnavailable: boolean;
 }) {
   if (daemonUnavailable) return <ProviderUsageUnavailableNotice />;
-  return proxy?.state === "offline" ? (
-    <ProviderProxyOfflineNotice connection={connection} proxy={proxy} />
+  return proxy && isProxySilent(proxy) ? (
+    <ProviderProxySilentNotice connection={connection} proxy={proxy} />
   ) : null;
 }
 
@@ -178,6 +181,7 @@ function HiddenAccounts({
         <ProviderProxyAccountsHidden
           connection={props.connection}
           // The proxy accepts a change only from the local operator.
+          onAddManagementKey={props.remoteClient ? undefined : props.onAddManagementKey}
           onOpenSettings={props.remoteClient ? undefined : props.onOpenProxySettings}
           proxy={proxy}
         />

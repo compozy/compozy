@@ -45,6 +45,7 @@ export function UsageWindow() {
         onOpenSettings={surface.openSettings}
         connection={surface.connection}
         onOpenProxySettings={surface.openProxySettings}
+        onAddManagementKey={surface.addManagementKey}
         className="flex-1"
       />
     </div>
