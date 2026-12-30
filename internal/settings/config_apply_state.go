@@ -69,15 +69,33 @@ func (s *service) advanceActiveConfig(cfg *compozyconfig.Config, hash string, ge
 	s.activeConfig.generation = generation
 }
 
-// SyncActiveProviderProxy advances the active provider_proxy baseline after a direct
-// proxy mutation without re-entering runtime reconciliation or absorbing unrelated edits.
-func (s *service) SyncActiveProviderProxy(
+// ProviderProxyBaselineSyncer advances only the active provider_proxy baseline while
+// settings applyMu is already held by RunWithApplyLock.
+type ProviderProxyBaselineSyncer interface {
+	SyncActiveProviderProxy(ctx context.Context, cfg compozyconfig.ProviderProxyConfig) error
+}
+
+type lockedProviderProxyBaselineSyncer struct {
+	service *service
+}
+
+// RunWithApplyLock serializes a direct provider_proxy mutation with Settings applies.
+func (s *service) RunWithApplyLock(
+	ctx context.Context,
+	fn func(context.Context, ProviderProxyBaselineSyncer) error,
+) error {
+	if err := s.applyMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer s.applyMu.Unlock()
+	return fn(ctx, lockedProviderProxyBaselineSyncer{service: s})
+}
+
+func (l lockedProviderProxyBaselineSyncer) SyncActiveProviderProxy(
 	ctx context.Context,
 	cfg compozyconfig.ProviderProxyConfig,
 ) error {
-	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
-
+	s := l.service
 	s.activeConfig.mu.Lock()
 	initialized := s.activeConfig.initialized
 	s.activeConfig.mu.Unlock()

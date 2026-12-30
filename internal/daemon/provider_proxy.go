@@ -8,18 +8,16 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerproxy"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/vault"
 )
 
 const providerProxyConfigKindKey = "kind"
 
-type proxySecretWrite struct {
-	prior   string
-	written string
-}
+type proxyBaselineSyncerKey struct{}
 
-type providerProxyBaselineSyncer interface {
-	SyncActiveProviderProxy(context.Context, config.ProviderProxyConfig) error
+type settingsApplyLockRunner interface {
+	RunWithApplyLock(context.Context, func(context.Context, settingspkg.ProviderProxyBaselineSyncer) error) error
 }
 
 func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
@@ -28,6 +26,9 @@ func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 		Config:    state.cfg.ProviderProxy,
 		Providers: config.CloneConfig(&state.cfg).Providers,
 		Logger:    state.logger,
+		WithSaveLock: func(ctx context.Context, fn func(context.Context) error) error {
+			return withSettingsApplyLock(ctx, state, fn)
+		},
 		Save: func(ctx context.Context, cfg config.ProviderProxyConfig, writes map[string]string) error {
 			return d.saveProviderProxy(ctx, state, v, cfg, writes)
 		},
@@ -38,6 +39,22 @@ func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 		}
 	}
 	return providerproxy.New(opt)
+}
+
+func withSettingsApplyLock(ctx context.Context, state *bootState, fn func(context.Context) error) error {
+	if state == nil {
+		return fn(ctx)
+	}
+	locker, ok := state.deps.Settings.(settingsApplyLockRunner)
+	if !ok {
+		return fn(ctx)
+	}
+	return locker.RunWithApplyLock(
+		ctx,
+		func(lockCtx context.Context, syncer settingspkg.ProviderProxyBaselineSyncer) error {
+			return fn(context.WithValue(lockCtx, proxyBaselineSyncerKey{}, syncer))
+		},
+	)
 }
 
 func resolveProviderProxySecret(ctx context.Context, v *vault.Service, ref string) (string, error) {
@@ -66,6 +83,9 @@ func (d *Daemon) saveProviderProxyWith(
 	writes map[string]string,
 	writeOverlay func(config.HomePaths, config.WriteTarget, config.ProviderProxyConfig) error,
 ) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	target, err := config.ResolveConfigWriteTarget(d.homePaths, "", config.WriteScopeUser, "")
 	if err != nil {
 		return err
@@ -73,6 +93,9 @@ func (d *Daemon) saveProviderProxyWith(
 	rollback, err := syncProviderProxySecrets(ctx, v, writes)
 	if err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return rollback(err)
 	}
 	if err := writeOverlay(d.homePaths, target, cfg); err != nil {
 		return rollback(err)
@@ -88,8 +111,19 @@ func (d *Daemon) syncProviderProxyBaseline(
 	if state == nil {
 		return nil
 	}
-	if syncer, ok := state.deps.Settings.(providerProxyBaselineSyncer); ok {
-		if err := syncer.SyncActiveProviderProxy(ctx, cfg); err != nil {
+	undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if syncer, ok := ctx.Value(proxyBaselineSyncerKey{}).(settingspkg.ProviderProxyBaselineSyncer); ok {
+		if err := syncer.SyncActiveProviderProxy(undoCtx, cfg); err != nil {
+			return err
+		}
+	} else if locker, ok := state.deps.Settings.(settingsApplyLockRunner); ok {
+		if err := locker.RunWithApplyLock(
+			undoCtx,
+			func(syncCtx context.Context, syncer settingspkg.ProviderProxyBaselineSyncer) error {
+				return syncer.SyncActiveProviderProxy(syncCtx, cfg)
+			},
+		); err != nil {
 			return err
 		}
 	}
@@ -115,49 +149,27 @@ func syncProviderProxySecrets(
 	if v == nil && len(writes) > 0 {
 		return nil, vault.ErrSecretNotFound
 	}
-	applied := map[string]proxySecretWrite{}
+	applied := make([]*vault.SecretRollback, 0, len(writes))
 	rollback := func(cause error) error {
 		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		for ref, change := range applied {
-			current, err := v.ResolveRef(undo, ref)
-			if err != nil && !errors.Is(err, vault.ErrSecretNotFound) {
+		for _, rb := range applied {
+			if _, err := v.RevertSecret(undo, rb); err != nil {
 				cause = errors.Join(cause, err)
-				continue
 			}
-			if current != change.written {
-				continue
-			}
-			cause = errors.Join(cause, applyProviderProxySecret(undo, v, ref, change.prior))
 		}
 		return cause
 	}
 	for ref, value := range writes {
-		prev, err := v.ResolveRef(ctx, ref)
-		if err != nil && !errors.Is(err, vault.ErrSecretNotFound) {
+		rb, changed, err := v.SwapSecret(ctx, ref, "", value)
+		if err != nil {
 			return nil, rollback(err)
 		}
-		if prev == value {
-			continue
+		if changed {
+			applied = append(applied, rb)
 		}
-		if err := applyProviderProxySecret(ctx, v, ref, value); err != nil {
-			return nil, rollback(err)
-		}
-		applied[ref] = proxySecretWrite{prior: prev, written: value}
 	}
 	return rollback, nil
-}
-
-func applyProviderProxySecret(ctx context.Context, v *vault.Service, ref, value string) error {
-	if value != "" {
-		_, err := v.PutSecret(ctx, ref, "", value)
-		return err
-	}
-	err := v.DeleteSecret(ctx, ref)
-	if errors.Is(err, vault.ErrSecretNotFound) {
-		return nil
-	}
-	return err
 }
 
 func writeProviderProxyOverlay(
