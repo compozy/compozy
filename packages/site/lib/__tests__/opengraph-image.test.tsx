@@ -530,7 +530,7 @@ describe("OG catch-all route (/og/[...slug]/image.png)", () => {
     [
       ["marketplace", "categories", "development", "image.png"],
       "pt-BR",
-      "compozy.com/.../categories/development",
+      "compozy.com/.../marketplace/categories/development",
       "Desenvolvimento",
     ],
     [["marketplace", "github", "image.png"], "en", "compozy.com/marketplace/github/", "GitHub"],
