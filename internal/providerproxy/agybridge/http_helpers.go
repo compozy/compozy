@@ -1,6 +1,7 @@
 package agybridge
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 )
+
+var redactedPlaceholder = []byte("[redacted]")
 
 func parseModelActionPath(path string) (model, action string, ok bool) {
 	rest, found := strings.CutPrefix(path, modelsActionPrefix)
@@ -52,31 +55,80 @@ func buildUpstreamActionURL(baseURL, model, action string, incoming url.Values) 
 	return target
 }
 
-func copyResponseHeaders(dst, src http.Header) {
+func copyRedactedResponseHeaders(dst, src http.Header, secret string) {
 	for _, key := range []string{"Content-Type", "Retry-After", "X-Request-Id"} {
 		if value := src.Get(key); value != "" {
+			if secret != "" {
+				value = strings.ReplaceAll(value, secret, "[redacted]")
+			}
 			dst.Set(key, value)
 		}
 	}
 }
 
-func streamResponseBody(w http.ResponseWriter, src io.Reader) {
+// streamRedactedResponseBody streams src to w while scrubbing any occurrence of secret (including
+// across chunk boundaries) without buffering safe SSE chunks until EOF.
+func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret string) {
 	flusher, canFlush := w.(http.Flusher)
+	secretBytes := []byte(secret)
 	buf := make([]byte, streamCopyBufferSize)
+	var pending []byte
+
+	writeChunk := func(data []byte) bool {
+		if len(data) == 0 {
+			return true
+		}
+		if _, err := w.Write(data); err != nil {
+			return false
+		}
+		if canFlush {
+			flusher.Flush()
+		}
+		return true
+	}
+
 	for {
 		n, readErr := src.Read(buf)
 		if n > 0 {
-			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-				return
+			combined := make([]byte, 0, len(pending)+n)
+			combined = append(combined, pending...)
+			combined = append(combined, buf[:n]...)
+			pending = nil
+
+			if len(secretBytes) > 0 {
+				combined = bytes.ReplaceAll(combined, secretBytes, redactedPlaceholder)
+				if readErr == nil {
+					if hold := matchingSecretPrefixLen(combined, secretBytes); hold > 0 {
+						split := len(combined) - hold
+						pending = append([]byte(nil), combined[split:]...)
+						combined = combined[:split]
+					}
+				}
 			}
-			if canFlush {
-				flusher.Flush()
+			if !writeChunk(combined) {
+				return
 			}
 		}
 		if readErr != nil {
+			if len(pending) > 0 {
+				if len(secretBytes) > 0 {
+					pending = bytes.ReplaceAll(pending, secretBytes, redactedPlaceholder)
+				}
+				_ = writeChunk(pending)
+			}
 			return
 		}
 	}
+}
+
+func matchingSecretPrefixLen(data, secret []byte) int {
+	maxLen := min(len(data), len(secret)-1)
+	for n := maxLen; n > 0; n-- {
+		if bytes.Equal(data[len(data)-n:], secret[:n]) {
+			return n
+		}
+	}
+	return 0
 }
 
 func writeGenAIError(w http.ResponseWriter, status int, grpcStatus, message string) {

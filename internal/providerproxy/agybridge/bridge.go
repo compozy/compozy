@@ -8,12 +8,14 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +41,9 @@ var (
 	ErrNoModels = errors.New("agybridge: provider proxy has no Antigravity models")
 )
 
-// Upstream carries the live proxy target and dynamic Antigravity model list for one request.
+// Upstream carries the proxy target, route identity, and dynamic Antigravity model list.
 type Upstream struct {
+	RouteID   string
 	BaseURL   string
 	ClientKey string
 	Models    []string
@@ -49,21 +52,40 @@ type Upstream struct {
 func (u Upstream) Format(w fmt.State, _ rune) { _, _ = fmt.Fprint(w, u.BaseURL) }
 func (u Upstream) LogValue() slog.Value       { return slog.StringValue(u.BaseURL) }
 
+func (u Upstream) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		RouteID string `json:"route_id,omitempty"`
+		BaseURL string `json:"base_url"`
+	}{
+		RouteID: u.RouteID,
+		BaseURL: u.BaseURL,
+	})
+}
+
+type tokenBinding struct {
+	routeID   string
+	baseURL   string
+	clientKey string
+	models    []string
+}
+
 // Options configures a Bridge instance.
 type Options struct {
 	HomeDir      string
 	Upstream     func(context.Context) (Upstream, error)
+	Models       func(ctx context.Context, routeID string) ([]string, bool)
 	Logger       *slog.Logger
 	MaxBodyBytes int64
 	Transport    http.RoundTripper
 }
 
 // Bridge serves local loopback Google GenAI requests from routed agy subprocesses and forwards
-// them to the configured provider proxy with the client key. It opens its loopback listener lazily
-// when the first routed agy subprocess launches.
+// them to the process's launch-bound provider proxy route with its client key. It opens its
+// loopback listener lazily when the first routed agy subprocess launches.
 type Bridge struct {
 	homeDir      string
 	upstream     func(context.Context) (Upstream, error)
+	models       func(ctx context.Context, routeID string) ([]string, bool)
 	logger       *slog.Logger
 	maxBodyBytes int64
 	transport    http.RoundTripper
@@ -73,7 +95,7 @@ type Bridge struct {
 	server   *http.Server
 	baseURL  string
 	closed   bool
-	tokens   map[string]struct{}
+	tokens   map[string]*tokenBinding
 	serveWG  sync.WaitGroup
 }
 
@@ -98,10 +120,11 @@ func New(opt Options) *Bridge {
 	return &Bridge{
 		homeDir:      strings.TrimSpace(opt.HomeDir),
 		upstream:     opt.Upstream,
+		models:       opt.Models,
 		logger:       logger,
 		maxBodyBytes: maxBody,
 		transport:    transport,
-		tokens:       make(map[string]struct{}),
+		tokens:       make(map[string]*tokenBinding),
 	}
 }
 
@@ -159,30 +182,39 @@ func (b *Bridge) EnsureStarted() (string, error) {
 	return b.baseURL, nil
 }
 
-// IssueToken allocates one per-process ephemeral token and returns its idempotent revocation func.
-func (b *Bridge) IssueToken() (string, func(), error) {
+func (b *Bridge) issueBoundToken(up Upstream) (string, func(), error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", nil, fmt.Errorf("agybridge: generate token: %w", err)
 	}
 	token := hex.EncodeToString(raw)
+	binding := &tokenBinding{
+		routeID:   strings.TrimSpace(up.RouteID),
+		baseURL:   strings.TrimSpace(up.BaseURL),
+		clientKey: strings.TrimSpace(up.ClientKey),
+		models:    slices.Clone(up.Models),
+	}
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
 		return "", nil, errors.New("agybridge: bridge is closed")
 	}
-	b.tokens[token] = struct{}{}
+	b.tokens[token] = binding
 	b.mu.Unlock()
 	release := sync.OnceFunc(func() {
 		b.mu.Lock()
-		delete(b.tokens, token)
+		if existing, ok := b.tokens[token]; ok {
+			existing.clientKey = ""
+			delete(b.tokens, token)
+		}
 		b.mu.Unlock()
 	})
 	return token, release, nil
 }
 
-// PrepareLaunch verifies upstream readiness, opens the loopback listener on first use, prepares
-// CompozyOS's isolated --gemini-dir, and returns the scrubbed subprocess args and environment.
+// PrepareLaunch resolves the active upstream route, binds it to a per-process ephemeral token,
+// opens the loopback listener on first use, prepares CompozyOS's isolated --gemini-dir, and
+// returns the scrubbed subprocess args and environment.
 func (b *Bridge) PrepareLaunch(
 	ctx context.Context,
 	args []string,
@@ -197,6 +229,20 @@ func (b *Bridge) PrepareLaunch(
 	up, err := b.upstream(ctx)
 	if err != nil {
 		return LaunchConfig{}, err
+	}
+	return b.PrepareLaunchForUpstream(up, args, baseEnv)
+}
+
+// PrepareLaunchForUpstream binds a resolved upstream route to a per-process ephemeral token for
+// the lifetime of the subprocess, opens the loopback listener on first use, prepares CompozyOS's
+// isolated --gemini-dir, and returns the scrubbed subprocess args and environment.
+func (b *Bridge) PrepareLaunchForUpstream(
+	up Upstream,
+	args []string,
+	baseEnv []string,
+) (LaunchConfig, error) {
+	if b == nil {
+		return LaunchConfig{}, errors.New("agybridge: bridge is nil")
 	}
 	if _, ok := config.ProviderProxyOrigin(up.BaseURL); !ok || strings.TrimSpace(up.ClientKey) == "" {
 		return LaunchConfig{}, ErrRouteUnavailable
@@ -213,7 +259,7 @@ func (b *Bridge) PrepareLaunch(
 	if err != nil {
 		return LaunchConfig{}, err
 	}
-	token, release, err := b.IssueToken()
+	token, release, err := b.issueBoundToken(up)
 	if err != nil {
 		return LaunchConfig{}, err
 	}
@@ -237,6 +283,9 @@ func (b *Bridge) Close(ctx context.Context) error {
 		return nil
 	}
 	b.closed = true
+	for _, binding := range b.tokens {
+		binding.clientKey = ""
+	}
 	clear(b.tokens)
 	srv := b.server
 	b.server = nil
@@ -258,7 +307,8 @@ func (b *Bridge) Close(ctx context.Context) error {
 
 // ServeHTTP handles allowlisted Google GenAI requests from authenticated local agy processes.
 func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !b.authenticateRequest(r) {
+	binding, ok := b.authenticateRequest(r)
+	if !ok {
 		writeGenAIError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Invalid bridge token.")
 		return
 	}
@@ -267,7 +317,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", "Not found.")
 			return
 		}
-		b.handleListModels(w, r)
+		b.handleListModels(w, r, binding)
 		return
 	}
 	model, action, ok := parseModelActionPath(r.URL.Path)
@@ -275,27 +325,60 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", "Not found.")
 		return
 	}
-	b.handleModelAction(w, r, model, action)
+	b.handleModelAction(w, r, binding, model, action)
 }
 
-func (b *Bridge) authenticateRequest(r *http.Request) bool {
+func (b *Bridge) authenticateRequest(r *http.Request) (tokenBinding, bool) {
 	presented := extractRequestToken(r)
 	if presented == "" {
-		return false
+		return tokenBinding{}, false
 	}
 	presentedBytes := []byte(presented)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || len(b.tokens) == 0 {
-		return false
+		return tokenBinding{}, false
 	}
-	matched := 0
-	for active := range b.tokens {
+	var matched *tokenBinding
+	for active, binding := range b.tokens {
 		if len(active) == len(presentedBytes) && subtle.ConstantTimeCompare([]byte(active), presentedBytes) == 1 {
-			matched = 1
+			matched = binding
 		}
 	}
-	return matched == 1
+	if matched == nil {
+		return tokenBinding{}, false
+	}
+	return tokenBinding{
+		routeID:   matched.routeID,
+		baseURL:   matched.baseURL,
+		clientKey: matched.clientKey,
+		models:    slices.Clone(matched.models),
+	}, true
+}
+
+func (b *Bridge) resolveModelsForBinding(ctx context.Context, binding tokenBinding) []string {
+	if b.models != nil && binding.routeID != "" {
+		if models, ok := b.models(ctx, binding.routeID); ok && len(models) > 0 {
+			return models
+		}
+		return binding.models
+	}
+	if b.models == nil && b.upstream != nil {
+		if up, err := b.upstream(ctx); err == nil && sameBoundRoute(binding, up) && len(up.Models) > 0 {
+			return up.Models
+		}
+	}
+	return binding.models
+}
+
+func sameBoundRoute(binding tokenBinding, up Upstream) bool {
+	if strings.TrimSpace(up.BaseURL) != binding.baseURL || strings.TrimSpace(up.ClientKey) != binding.clientKey {
+		return false
+	}
+	if binding.routeID != "" && strings.TrimSpace(up.RouteID) != binding.routeID {
+		return false
+	}
+	return true
 }
 
 func extractRequestToken(r *http.Request) string {
@@ -308,17 +391,9 @@ func extractRequestToken(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get("x-goog-api-key"))
 }
 
-func (b *Bridge) handleListModels(w http.ResponseWriter, r *http.Request) {
-	if b.upstream == nil {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
-		return
-	}
-	up, err := b.upstream(r.Context())
-	if err != nil {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
-		return
-	}
-	payload, err := genAIModelsPayload(AdvertisedModels(up.Models))
+func (b *Bridge) handleListModels(w http.ResponseWriter, r *http.Request, binding tokenBinding) {
+	models := b.resolveModelsForBinding(r.Context(), binding)
+	payload, err := genAIModelsPayload(AdvertisedModels(models))
 	if err != nil {
 		writeGenAIError(w, http.StatusInternalServerError, "INTERNAL", "Failed to encode model list.")
 		return
@@ -328,7 +403,13 @@ func (b *Bridge) handleListModels(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(payload)
 }
 
-func (b *Bridge) handleModelAction(w http.ResponseWriter, r *http.Request, requestedModel, action string) {
+func (b *Bridge) handleModelAction(
+	w http.ResponseWriter,
+	r *http.Request,
+	binding tokenBinding,
+	requestedModel string,
+	action string,
+) {
 	if r.ContentLength > b.maxBodyBytes {
 		writeGenAIError(
 			w,
@@ -353,16 +434,7 @@ func (b *Bridge) handleModelAction(w http.ResponseWriter, r *http.Request, reque
 		writeGenAIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Failed to read request body.")
 		return
 	}
-	if b.upstream == nil {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
-		return
-	}
-	up, err := b.upstream(r.Context())
-	if err != nil {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
-		return
-	}
-	if _, ok := config.ProviderProxyOrigin(up.BaseURL); !ok || strings.TrimSpace(up.ClientKey) == "" {
+	if _, ok := config.ProviderProxyOrigin(binding.baseURL); !ok || binding.clientKey == "" {
 		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
 		return
 	}
@@ -371,7 +443,8 @@ func (b *Bridge) handleModelAction(w http.ResponseWriter, r *http.Request, reque
 	if action != "countTokens" {
 		thinkingLevel = extractThinkingLevel(body)
 	}
-	targetModel, err := ResolveModel(requestedModel, thinkingLevel, up.Models)
+	availableModels := b.resolveModelsForBinding(r.Context(), binding)
+	targetModel, err := ResolveModel(requestedModel, thinkingLevel, availableModels)
 	if err != nil {
 		msg := fmt.Sprintf("Model %q is not available in the provider proxy.", requestedModel)
 		if norm := normalizeThinkingLevel(thinkingLevel); norm != "" {
@@ -385,13 +458,13 @@ func (b *Bridge) handleModelAction(w http.ResponseWriter, r *http.Request, reque
 		return
 	}
 
-	targetURL := buildUpstreamActionURL(up.BaseURL, targetModel, action, r.URL.Query())
+	targetURL := buildUpstreamActionURL(binding.baseURL, targetModel, action, r.URL.Query())
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy address is invalid.")
 		return
 	}
-	upReq.Header.Set("Authorization", "Bearer "+up.ClientKey)
+	upReq.Header.Set("Authorization", "Bearer "+binding.clientKey)
 	if contentType := strings.TrimSpace(r.Header.Get("Content-Type")); contentType != "" {
 		upReq.Header.Set("Content-Type", contentType)
 	} else {
@@ -416,7 +489,7 @@ func (b *Bridge) handleModelAction(w http.ResponseWriter, r *http.Request, reque
 		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy redirected the request.")
 		return
 	}
-	copyResponseHeaders(w.Header(), resp.Header)
+	copyRedactedResponseHeaders(w.Header(), resp.Header, binding.clientKey)
 	w.WriteHeader(resp.StatusCode)
-	streamResponseBody(w, resp.Body)
+	streamRedactedResponseBody(w, resp.Body, binding.clientKey)
 }
