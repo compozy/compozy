@@ -1011,12 +1011,51 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(overlayList2.scrollTop).toBeLessThan(300);
       });
 
+      // Review #173 (1): Tab moving focus out of view arms the reader gesture so the resulting
+      // browser scroll updates the lit mark and a resize keeps the new position instead of
+      // replaying the jump to A.
+      fireEvent.keyDown(overlayList2, { key: "Tab" });
+      overlayList2.scrollTop = 760;
+      fireEvent.scroll(overlayList2);
+      await waitFor(() => {
+        expect(store.getSnapshot().context.messages.visibleKey).not.toBe(itemA);
+      });
+      const visibleAfterTab = store.getSnapshot().context.messages.visibleKey!;
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+      const inlineAfterTab = screen.getByTestId("agent-message-list");
+      expect(store.getSnapshot().context.messages.visibleKey).toBe(visibleAfterTab);
+      await waitFor(() => {
+        expect(Math.abs(inlineAfterTab.scrollTop - 760)).toBeLessThanOrEqual(40);
+      });
+
+      // Return to overlay so the live-follow end-resize check runs in the original direction.
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayList3 = screen.getByTestId("agent-message-list");
+
       // Scroll to the bottom (live-follow band), resize 600 px -> 1200 px, then append a new
       // message and verify live follow still follows to the end after the resize.
       const bottomScrollTop = rowCount * ROW_H - VIEWPORT_H;
-      fireEvent.wheel(overlayList2, { deltaY: 200 });
-      overlayList2.scrollTop = bottomScrollTop;
-      fireEvent.scroll(overlayList2);
+      fireEvent.wheel(overlayList3, { deltaY: 200 });
+      overlayList3.scrollTop = bottomScrollTop;
+      fireEvent.scroll(overlayList3);
 
       hostWidth = 1200;
       act(() => {
@@ -2059,6 +2098,10 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       const overlayList1 = screen.getByTestId("agent-message-list");
       const innerButton = overlayList1.querySelector<HTMLElement>("button");
       if (innerButton) fireEvent.pointerDown(innerButton);
+      // Review #173 (2): a pointerdown ended by pointercancel (e.g. touch scroll handoff) must
+      // clear pointerHeld so a later browser clamp scroll is not treated as a reader scroll.
+      fireEvent.pointerDown(overlayList1.firstElementChild!);
+      fireEvent.pointerCancel(overlayList1);
       overlayList1.scrollTop = 900;
       fireEvent.scroll(overlayList1);
       rangeReady = true;
@@ -2070,6 +2113,9 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       await flushFrames(8);
 
       // Resize back 600 px -> 1200 px: finished Find replays again and keeps the match in view.
+      // Review #173 (2): a pointerdown released outside the viewport clears pointerHeld on the
+      // next pointermove with buttons === 0 so a later browser clamp scroll still cannot cancel Find.
+      rangeReady = false;
       hostWidth = 1200;
       act(() => {
         observers.forEach(notify => notify());
@@ -2081,6 +2127,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
       const inlineList2 = screen.getByTestId("agent-message-list");
+      fireEvent.pointerDown(inlineList2.firstElementChild!);
+      fireEvent.pointerMove(inlineList2, { buttons: 0 });
+      inlineList2.scrollTop = 500;
+      fireEvent.scroll(inlineList2);
+      rangeReady = true;
       await waitFor(() => {
         const matchTop = matchAbsTop() - inlineList2.scrollTop;
         expect(matchTop).toBeGreaterThanOrEqual(0);

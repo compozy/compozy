@@ -48,15 +48,20 @@ export function claimReaderScrollGesture(state: DrawerScrollGestureState): boole
 
 /**
  * Attaches viewport-only gesture listeners (`wheel`, `touchstart`, `touchmove`, `pointerdown`,
- * `pointerup`, `keydown`) so browser-driven clamp and measurement scrolls never look like reader
- * input. A gesture counts only when a scroll follows it.
+ * `pointerup`, `pointercancel`, `pointermove`, `keydown`) so browser-driven clamp and measurement
+ * scrolls never look like reader input. A gesture counts only when a scroll follows it.
  */
 export function attachDrawerScrollGestures(
   viewport: HTMLElement,
   state: DrawerScrollGestureState
 ): () => void {
+  const controller = new AbortController();
+  const passiveCapture = { capture: true, passive: true, signal: controller.signal };
   const arm = () => {
     state.armedUntil = performance.now() + GESTURE_SCROLL_WINDOW_MS;
+  };
+  const releasePointer = () => {
+    state.pointerHeld = false;
   };
   const onPointerDown = (event: PointerEvent) => {
     if (event.target instanceof Element && event.target.closest(NON_SCROLL_POINTER_SELECTOR)) {
@@ -65,32 +70,32 @@ export function attachDrawerScrollGestures(
     state.pointerHeld = true;
     if (event.target === viewport) arm();
   };
-  const onPointerUp = () => {
-    state.pointerHeld = false;
+  const onPointerMove = (event: PointerEvent) => {
+    if (state.pointerHeld && event.buttons === 0) state.pointerHeld = false;
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      arm();
+      return;
+    }
     const direction = navigationKeyDirection({
       key: event.key,
       shiftKey: event.shiftKey,
-      defaultPrevented: event.defaultPrevented,
+      defaultPrevented: false,
       target: navigationKeyTarget(event.target),
     });
     if (direction !== null) arm();
   };
-  viewport.addEventListener("wheel", arm, { capture: true, passive: true });
-  viewport.addEventListener("touchstart", arm, { capture: true, passive: true });
-  viewport.addEventListener("touchmove", arm, { capture: true, passive: true });
-  viewport.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
-  viewport.addEventListener("pointerup", onPointerUp, { capture: true, passive: true });
-  viewport.addEventListener("keydown", onKeyDown, { capture: true });
-  return () => {
-    viewport.removeEventListener("wheel", arm, { capture: true });
-    viewport.removeEventListener("touchstart", arm, { capture: true });
-    viewport.removeEventListener("touchmove", arm, { capture: true });
-    viewport.removeEventListener("pointerdown", onPointerDown, { capture: true });
-    viewport.removeEventListener("pointerup", onPointerUp, { capture: true });
-    viewport.removeEventListener("keydown", onKeyDown, { capture: true });
-  };
+  viewport.addEventListener("wheel", arm, passiveCapture);
+  viewport.addEventListener("touchstart", arm, passiveCapture);
+  viewport.addEventListener("touchmove", arm, passiveCapture);
+  viewport.addEventListener("pointerdown", onPointerDown, passiveCapture);
+  viewport.addEventListener("pointerup", releasePointer, passiveCapture);
+  viewport.addEventListener("pointercancel", releasePointer, passiveCapture);
+  viewport.addEventListener("pointermove", onPointerMove, passiveCapture);
+  viewport.addEventListener("keydown", onKeyDown, { capture: true, signal: controller.signal });
+  return () => controller.abort();
 }
 
 export interface PendingPrependAnchor extends PrependAnchor {
