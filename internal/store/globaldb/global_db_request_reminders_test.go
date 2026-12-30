@@ -71,7 +71,7 @@ func TestRequestReminderTransactions(t *testing.T) {
 	}
 	exec("DELETE FROM credential_requests WHERE request_id='secret'")
 	count("SELECT count(*) FROM request_reminders WHERE request_id='secret' AND state='canceled'", 3)
-	if claimed, err := db.ClaimReminders(ctx, "stale", rows); err != nil || claimed {
+	if claimed, err := db.ClaimReminders(ctx, "stale", rows, now); err != nil || claimed {
 		t.Fatalf("claimed after deletion: %v, %v", claimed, err)
 	}
 	count("SELECT count(*) FROM request_reminders WHERE state='sending'", 0)
@@ -79,7 +79,7 @@ func TestRequestReminderTransactions(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("remaining notices: %+v, error %v", rows, err)
 	}
-	if claimed, err := db.ClaimReminders(ctx, "group", rows); err != nil || !claimed {
+	if claimed, err := db.ClaimReminders(ctx, "group", rows, now); err != nil || !claimed {
 		t.Fatalf("claim: %v, %v", claimed, err)
 	}
 	rows, err = db.ReminderCandidates(ctx, window)
@@ -138,13 +138,19 @@ func testNewerReminder(t *testing.T, anchorStep int, delivered bool) {
 		t.Fatal(err)
 	}
 	group := []store.RequestReminder{row("first", anchorStep), row("second", 1)}
-	if ok, err := db.ClaimReminders(ctx, "shared", group); err != nil || !ok {
+	if ok, err := db.ClaimReminders(ctx, "shared", group, now.Add(4*time.Hour)); err != nil || !ok {
 		t.Fatalf("shared claim = %v, err = %v", ok, err)
 	}
 	if err := db.ConfirmReminder(ctx, "shared"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := db.ClaimReminders(ctx, "later", []store.RequestReminder{row("second", 2)}); err != nil || !ok {
+	if ok, err := db.ClaimReminders(
+		ctx,
+		"later",
+		[]store.RequestReminder{row("second", 2)},
+		now.Add(5*time.Hour),
+	); err != nil ||
+		!ok {
 		t.Fatalf("later claim = %v, err = %v", ok, err)
 	}
 	if delivered {
@@ -218,7 +224,7 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 	for i := range initial {
 		row := &initial[i]
 		id := "refused-" + row.RequestID
-		if ok, err := db.ClaimReminders(ctx, id, initial[i:i+1]); err != nil || !ok {
+		if ok, err := db.ClaimReminders(ctx, id, initial[i:i+1], now); err != nil || !ok {
 			t.Fatalf("claim = %v, err = %v", ok, err)
 		}
 		row.EventID = id
@@ -229,7 +235,7 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 	read(now, 0)
 	due := now.Add(15 * time.Minute)
 	group := read(due, 2)
-	if ok, err := db.ClaimReminders(ctx, "shared", group); err != nil || !ok {
+	if ok, err := db.ClaimReminders(ctx, "shared", group, due); err != nil || !ok {
 		t.Fatalf("claim = %v, err = %v", ok, err)
 	}
 	confirm := func() {
@@ -258,7 +264,7 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 		if row.RequestID != "first" || row.Kind != "question_resolved" {
 			t.Fatalf("unexpected reminder = %+v", row)
 		}
-		if ok, err := db.ClaimReminders(ctx, "withdraw", rows[i:i+1]); err != nil || !ok {
+		if ok, err := db.ClaimReminders(ctx, "withdraw", rows[i:i+1], due); err != nil || !ok {
 			t.Fatalf("claim = %v, err = %v", ok, err)
 		}
 		row.EventID = "withdraw"
@@ -270,7 +276,7 @@ func testReminderTransfer(t *testing.T, delivered bool) {
 	if open[0].RequestID != "second" {
 		t.Fatal("lost the open request")
 	}
-	if ok, err := db.ClaimReminders(ctx, "transfer", open); err != nil || !ok {
+	if ok, err := db.ClaimReminders(ctx, "transfer", open, due); err != nil || !ok {
 		t.Fatalf("transfer claim = %v, err = %v", ok, err)
 	}
 	if retry := read(due, 1)[0]; retry.EventID != "transfer" || !retry.Silent || retry.ClaimedAt.IsZero() {

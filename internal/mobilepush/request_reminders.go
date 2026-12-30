@@ -17,7 +17,7 @@ import (
 // ReminderStore makes the entire group recoverable with one relay identity.
 type ReminderStore interface {
 	ReminderCandidates(context.Context, store.ReminderWindow) ([]store.RequestReminder, error)
-	ClaimReminders(context.Context, string, []store.RequestReminder) (bool, error)
+	ClaimReminders(context.Context, string, []store.RequestReminder, time.Time) (bool, error)
 	ConfirmReminder(context.Context, string) error
 	SkipReminders(context.Context, []store.RequestReminder) error
 	PruneReminderHistory(context.Context, time.Time) error
@@ -116,7 +116,7 @@ func (pass *reminderSweep) send(ctx context.Context, db ReminderStore, now time.
 		}
 		event := reminderEvent(batch, computer, now)
 		pass.stampNotice(&batch[0], &event, now)
-		claimed, err := db.ClaimReminders(ctx, event.EventID, batch)
+		claimed, err := db.ClaimReminders(ctx, event.EventID, batch, now)
 		if err != nil {
 			failures = append(failures, err)
 			continue

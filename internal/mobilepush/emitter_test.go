@@ -1041,13 +1041,18 @@ func (r *credentialRows) ReminderCandidates(
 	return r.queue.ReminderCandidates(ctx, w)
 }
 
-func (r *credentialRows) ClaimReminders(ctx context.Context, id string, rows []store.RequestReminder) (bool, error) {
+func (r *credentialRows) ClaimReminders(
+	ctx context.Context,
+	id string,
+	rows []store.RequestReminder,
+	at time.Time,
+) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if rows[0].Step == 1 {
 		r.reminder = reminderSending
 	}
-	return r.queue.ClaimReminders(ctx, id, rows)
+	return r.queue.ClaimReminders(ctx, id, rows, at)
 }
 
 func (r *credentialRows) SkipReminders(ctx context.Context, rows []store.RequestReminder) error {

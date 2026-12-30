@@ -6235,9 +6235,9 @@ func TestSessionAttentionReplay(t *testing.T) {
 				}
 				return rows
 			}
-			claim := func(event string, rows []store.RequestReminder) {
+			claim := func(event string, rows []store.RequestReminder, at time.Time) {
 				t.Helper()
-				if ok, err := db.ClaimReminders(ctx, event, rows); err != nil || !ok {
+				if ok, err := db.ClaimReminders(ctx, event, rows, at); err != nil || !ok {
 					t.Fatalf("claim %s: %v, %v", event, ok, err)
 				}
 			}
@@ -6259,7 +6259,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 			if len(initial) != 2 || initial[0].Step != 0 || initial[1].Step != 0 {
 				t.Fatalf("early reminders = %+v", initial)
 			}
-			claim("first-notices", initial)
+			claim("first-notices", initial, due.Add(-time.Second))
 			if err := db.ConfirmReminder(ctx, "first-notices"); err != nil {
 				t.Fatal(err)
 			}
@@ -6268,14 +6268,14 @@ func TestSessionAttentionReplay(t *testing.T) {
 				!rows[0].DueAt.Equal(due) || rows[0].AgentName != "coder" {
 				t.Fatalf("due reminders = %+v", rows)
 			}
-			claim("first", rows)
+			claim("first", rows, due)
 			second := due.Add(time.Second)
 			rows = read(second)
 			if len(rows) != 2 || rows[0].EventID != "first" || rows[1].RequestID != "crq_two" ||
 				rows[1].Step != 1 || !rows[1].DueAt.Equal(second) {
 				t.Fatalf("second reminder = %+v", rows)
 			}
-			claim("second", rows[1:])
+			claim("second", rows[1:], second)
 			rows = read(due.Add(9 * time.Minute))
 			if len(rows) != 2 || rows[0].EventID != "first" || !rows[0].DueAt.Equal(due) ||
 				rows[1].EventID != "second" {
@@ -6290,7 +6290,11 @@ func TestSessionAttentionReplay(t *testing.T) {
 				!rows[0].DueAt.Equal(second) {
 				t.Fatalf("renewed reminders = %+v", rows)
 			}
-			claim("second", rows)
+			claim("second", rows, renewed)
+			retry := read(renewed)
+			if len(retry) != 1 || retry[0].EventID != "second" || !retry[0].ClaimedAt.Equal(second) {
+				t.Fatalf("retry changed the first claim: %+v", retry)
+			}
 			if _, err := q.SettleCredentialRequest(ctx, sqlcgen.SettleCredentialRequestParams{
 				Now: sql.NullInt64{
 					Int64: renewed.Unix(),

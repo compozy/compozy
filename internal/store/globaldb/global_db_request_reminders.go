@@ -75,7 +75,12 @@ var errReminderChanged = errors.New("store: reminder changed before delivery")
 
 // ClaimReminders records the whole group before the network call. If an answer
 // wins the race, roll back the whole group and let the next sweep select it again.
-func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows []store.RequestReminder) (bool, error) {
+func (g *SessionRepo) ClaimReminders(
+	ctx context.Context,
+	eventID string,
+	rows []store.RequestReminder,
+	at time.Time,
+) (bool, error) {
 	if len(rows) == 0 || eventID == "" {
 		return false, errors.New("store: reminder event and requests are required")
 	}
@@ -85,7 +90,7 @@ func (g *SessionRepo) ClaimReminders(ctx context.Context, eventID string, rows [
 	}
 	err := g.withImmediateTransaction(ctx, "claim request reminders", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		claimedAt := sql.NullInt64{Int64: g.now().Unix(), Valid: true}
+		claimedAt := sql.NullInt64{Int64: at.Unix(), Valid: true}
 		for _, r := range rows {
 			count, err := q.ClaimReminderStep(ctx, sqlcgen.ClaimReminderStepParams{
 				ClaimedAt:   claimedAt,

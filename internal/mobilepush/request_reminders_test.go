@@ -19,7 +19,6 @@ type scheduledRequests struct {
 	events []mobilepush.Event
 	fail   bool
 	reads  int
-	now    time.Time
 }
 
 func (*scheduledRequests) PruneReminderHistory(context.Context, time.Time) error { return nil }
@@ -42,7 +41,6 @@ func (q *scheduledRequests) ReminderCandidates(
 	w store.ReminderWindow,
 ) ([]store.RequestReminder, error) {
 	q.reads++
-	q.now = w.Now
 	limits := [3]int64{w.Now.Unix(), w.FirstLimit, w.SecondLimit}
 	return slices.DeleteFunc(slices.Clone(q.rows), func(r store.RequestReminder) bool {
 		return r.EventID == "" && r.DueAt.Unix() > limits[r.Step]
@@ -53,12 +51,13 @@ func (q *scheduledRequests) ClaimReminders(
 	_ context.Context,
 	event string,
 	rows []store.RequestReminder,
+	at time.Time,
 ) (bool, error) {
 	for i, r := range q.rows {
 		for _, claim := range rows {
 			if r.Step == claim.Step && r.RequestID == claim.RequestID {
 				if q.rows[i].EventID == "" {
-					q.rows[i].ClaimedAt = q.now
+					q.rows[i].ClaimedAt = at
 				}
 				q.rows[i].EventID = event
 				q.rows[i].Silent = claim.Silent
