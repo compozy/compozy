@@ -31,13 +31,12 @@ import {
   sessionWindowDrawerLogic,
   type MessagesDrawerTarget,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import {
-  parseTranscriptRowKey,
-  type AgentMessageIndex,
-  type AgentMessageItem,
-  type AgentMessageMark as AgentMessageMarkModel,
-  type AgentMessagePeer,
-  type AgentMessageSection,
+import type {
+  AgentMessageIndex,
+  AgentMessageItem,
+  AgentMessageMark as AgentMessageMarkModel,
+  AgentMessagePeer,
+  AgentMessageSection,
 } from "@/systems/session/lib/agent-message-types";
 import * as agentMessageContentModule from "@/systems/session/lib/agent-message-content";
 import {
@@ -2019,6 +2018,7 @@ describe("agent message index", () => {
         interim: false,
         held: false,
         send: direction === "out" ? "sent" : null,
+        receipt: null,
       };
       items.push(item);
       itemByKey.set(key, item);
@@ -2068,6 +2068,7 @@ describe("agent message index", () => {
       interim: false,
       held: false,
       send: null,
+      receipt: null,
     };
     const fromB: AgentMessageItem = {
       key: "in-b",
@@ -2082,6 +2083,7 @@ describe("agent message index", () => {
       interim: false,
       held: false,
       send: null,
+      receipt: null,
     };
     const outBoth: AgentMessageItem = {
       key: "out-both",
@@ -2096,6 +2098,7 @@ describe("agent message index", () => {
       interim: false,
       held: false,
       send: "sent",
+      receipt: null,
     };
     const fromBNoTime: AgentMessageItem = {
       ...fromB,
@@ -2675,7 +2678,7 @@ describe("agent message index", () => {
     let settledRowCalls = 0;
     const runWithSpy = (messages: readonly AgentMessageSourceMessage[]) => {
       const inner = createAgentMessageRows(messages, {
-        provenance: steerProvenanceForMessages(messages),
+        provenance: steerProvenanceForMessages(messages, "en"),
       });
       return agentMessageIndex(messages, {
         startLoaded: true,

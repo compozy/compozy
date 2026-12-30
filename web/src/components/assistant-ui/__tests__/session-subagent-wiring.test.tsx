@@ -1358,6 +1358,7 @@ function buildAgentItem(
     interim: false,
     held: false,
     send: null,
+    receipt: null,
     ...overrides,
   };
 }

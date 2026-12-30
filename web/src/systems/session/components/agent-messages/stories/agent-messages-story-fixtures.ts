@@ -131,6 +131,7 @@ export function makeItem(
     interim: false,
     held: false,
     send: null,
+    receipt: null,
     ...overrides,
   };
 }
