@@ -1,4 +1,7 @@
+import type { Locale } from "@compozy/i18n";
 import { describe, expect, it, vi } from "vitest";
+import type { ChangelogReleasesResult } from "../changelog/types";
+import { marketplacePlugins, pluginTitleName } from "../marketplace-plugins";
 import { LogoLockup, SymbolGlyph } from "../og/logo";
 import { OG_CACHE_CONTROL } from "../og/tokens";
 
@@ -16,6 +19,91 @@ const nextOg = vi.hoisted(() => ({
 
 vi.mock("next/og", () => ({
   ImageResponse: nextOg.ImageResponse,
+}));
+
+const mockedDocs = vi.hoisted(() => {
+  const enPages = [
+    {
+      slugs: ["api"],
+      url: "/docs/api",
+      data: { title: "API Reference", description: "HTTP endpoints.", _exports: { rawSource: "" } },
+    },
+    {
+      slugs: ["api", "sessions"],
+      url: "/docs/api/sessions",
+      data: {
+        title: "Sessions",
+        description: "CompozyOS Sessions HTTP endpoints.",
+        _exports: {
+          rawSource:
+            '<OpenAPIPage document="compozy" operations={[{"path":"/api/sessions","method":"get"}]} />',
+        },
+      },
+    },
+    {
+      slugs: ["cli", "session", "list"],
+      url: "/docs/cli/session/list",
+      data: {
+        title: "compozy session list",
+        description: "List sessions.",
+        _exports: { rawSource: "" },
+      },
+    },
+  ];
+  const ptPages = [
+    {
+      slugs: ["api"],
+      url: "/docs/api",
+      data: {
+        title: "Referência da API",
+        description: "Endpoints HTTP.",
+        _exports: { rawSource: "" },
+      },
+    },
+    {
+      slugs: ["api", "sessions"],
+      url: "/docs/api/sessions",
+      data: {
+        title: "Sessões",
+        description: "Endpoints HTTP de sessões.",
+        _exports: {
+          rawSource:
+            '<OpenAPIPage document="compozy" operations={[{"path":"/api/sessions","method":"get"}]} />',
+        },
+      },
+    },
+  ];
+  const makeSource = (pages: typeof enPages) => ({
+    getPages: () => pages,
+    generateParams: () => pages.map(page => ({ slug: page.slugs })),
+    getPage: (slug: string[]) => pages.find(page => page.slugs.join("/") === slug.join("/")),
+  });
+  return { docsSource: makeSource(enPages), portugueseSource: makeSource(ptPages) };
+});
+
+vi.mock("@/lib/source", () => mockedDocs);
+
+vi.mock("@/lib/changelog/github-client", () => ({
+  loadChangelogReleases: vi.fn(async (): Promise<ChangelogReleasesResult> => ({
+    status: "ready",
+    releases: [
+      {
+        version: "v0.4.0",
+        name: null,
+        summary: "Agents and workspaces.",
+        body: "### Release Notes\n\n#### Highlights\n\n##### Agents and workspaces\n\nManage always-on agents per project.",
+        publishedAt: "2026-10-24T17:00:00Z",
+        channel: "stable",
+        prerelease: false,
+        url: "https://github.com/compozy/compozy/releases/tag/v0.4.0",
+        assets: [],
+        sourceArchiveUrl: "https://example.invalid/tarball",
+        sourceZipUrl: "https://example.invalid/zipball",
+        headings: [],
+        pullRequestNumbers: [],
+      },
+    ],
+  })),
 }));
 
 type ElementLike = {
@@ -381,5 +469,161 @@ describe("Page OpenGraph template", () => {
     expect(copy).toContain("compozy.com/pt-BR/integrations/");
     expect(copy).toContain("COMPOZYOS");
     expect(styleValues).toContain("46px");
+  });
+});
+
+describe("OG catch-all route (/og/[...slug]/image.png)", () => {
+  async function requestOG(slug: string[], locale: Locale = "en") {
+    const { GET } = await import("@/app/[locale]/og/[...slug]/route");
+    return asMockImageResponse(
+      await GET(new Request(`https://compozy.com/og/${slug.join("/")}`), {
+        params: Promise.resolve({ locale, slug }),
+      })
+    );
+  }
+
+  it("disambiguates docs reference OG titles via docs-metadata in en and pt-BR", async () => {
+    const enRes = await requestOG(["docs", "api", "sessions", "image.png"], "en");
+    const ptRes = await requestOG(["docs", "api", "sessions", "image.png"], "pt-BR");
+
+    expect(textContent(enRes.element)).toContain("Sessions — API Reference");
+    expect(textContent(ptRes.element)).toContain("Sessões — Referência da API");
+    expect(enRes.init).toMatchObject({ headers: { "Cache-Control": OG_CACHE_CONTROL } });
+  });
+
+  it("resolves blog post author display names instead of raw handles", async () => {
+    const enRes = await requestOG(["blog", "introducing-compozyos", "image.png"], "en");
+    const ptRes = await requestOG(["blog", "introducing-compozyos", "image.png"], "pt-BR");
+
+    expect(textContent(enRes.element)).toContain("BY Pedro Nauck");
+    expect(textContent(enRes.element)).not.toContain("pedronauck");
+    expect(textContent(ptRes.element)).toContain("POR Pedro Nauck");
+  });
+
+  it.each<[string[], Locale, string, string]>([
+    [["download", "image.png"], "en", "compozy.com/download/", "Download"],
+    [["download", "image.png"], "pt-BR", "compozy.com/pt-BR/download/", "Baixar"],
+    [["pricing", "image.png"], "en", "compozy.com/pricing/", "Pricing"],
+    [["pricing", "image.png"], "pt-BR", "compozy.com/pt-BR/pricing/", "Preços"],
+    [["blog", "image.png"], "en", "compozy.com/blog/", "COMPOZYOS BLOG"],
+    [
+      ["blog", "categories", "engineering", "image.png"],
+      "en",
+      "compozy.com/blog/categories/engineering/",
+      "Engineering",
+    ],
+    [["changelog", "image.png"], "en", "compozy.com/changelog/", "Changelog"],
+    [
+      ["changelog", "v0.4.0", "image.png"],
+      "en",
+      "compozy.com/changelog/v0.4.0",
+      "Agents and workspaces",
+    ],
+    [["changelog", "v0.4.0", "image.png"], "pt-BR", "compozy.com/pt-BR/changelog/v0.4.0", "v0.4.0"],
+    [["marketplace", "image.png"], "en", "compozy.com/marketplace/", "Marketplace"],
+    [
+      ["marketplace", "categories", "data", "image.png"],
+      "pt-BR",
+      "compozy.com/pt-BR/marketplace/categories/data/",
+      "Dados e análise",
+    ],
+    [
+      ["marketplace", "categories", "development", "image.png"],
+      "pt-BR",
+      "compozy.com/.../marketplace/categories/development",
+      "Desenvolvimento",
+    ],
+    [["marketplace", "github", "image.png"], "en", "compozy.com/marketplace/github/", "GitHub"],
+    [
+      ["marketplace", "bundled", "spec-cycle", "image.png"],
+      "en",
+      "compozy.com/marketplace/bundled/spec-cycle/",
+      "Spec Cycle",
+    ],
+    [["integrations", "image.png"], "en", "compozy.com/integrations/", "Built-in providers"],
+    [
+      ["integrations", "claude-code", "image.png"],
+      "pt-BR",
+      "compozy.com/pt-BR/integrations/claude-code/",
+      "Claude Code",
+    ],
+    [["glossary", "image.png"], "en", "compozy.com/glossary/", "CompozyOS glossary."],
+    [["glossary", "image.png"], "pt-BR", "compozy.com/pt-BR/glossary/", "Glossário do CompozyOS."],
+    [["compare", "image.png"], "en", "compozy.com/compare/", "CompozyOS vs the DIY agent stack."],
+    [["legal", "privacy", "image.png"], "pt-BR", "compozy.com/pt-BR/legal/privacy/", "Jurídico"],
+    [["abuse", "image.png"], "en", "compozy.com/abuse/", "Legal"],
+  ])(
+    "renders %j (%s) with cached 1200x630 page OG card",
+    async (slug, locale, expectedUrl, expectedText) => {
+      const response = await requestOG(slug, locale);
+      const copy = textContent(response.element);
+
+      expect(response.init).toMatchObject({
+        width: 1200,
+        height: 630,
+        headers: { "Cache-Control": OG_CACHE_CONTROL },
+      });
+      expect(copy).toContain(expectedUrl);
+      expect(copy).toContain(expectedText);
+      expect(copy).toContain("COMPOZYOS");
+    }
+  );
+
+  it("renders on-demand marketplace preset plugin OG cards", async () => {
+    const sample = marketplacePlugins[0];
+    expect(sample).toBeDefined();
+    if (!sample) return;
+
+    const response = await requestOG(["marketplace", sample.id, "image.png"], "en");
+    const copy = textContent(response.element);
+
+    expect(response.init).toMatchObject({
+      width: 1200,
+      height: 630,
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    });
+    expect(copy).toContain(pluginTitleName(sample.plugin));
+    expect(copy).toContain("COMPOZYOS");
+  });
+
+  it("prerenders non-CLI docs, blog, hubs, integrations, legal, and curated/bundled marketplace", async () => {
+    const { generateStaticParams } = await import("@/app/[locale]/og/[...slug]/route");
+    const params = generateStaticParams();
+
+    expect(params).toEqual(
+      expect.arrayContaining([
+        { locale: "en", slug: ["docs", "api", "sessions", "image.png"] },
+        { locale: "en", slug: ["download", "image.png"] },
+        { locale: "en", slug: ["pricing", "image.png"] },
+        { locale: "en", slug: ["blog", "image.png"] },
+        { locale: "en", slug: ["blog", "categories", "engineering", "image.png"] },
+        { locale: "en", slug: ["changelog", "image.png"] },
+        { locale: "en", slug: ["marketplace", "image.png"] },
+        { locale: "en", slug: ["marketplace", "categories", "development", "image.png"] },
+        { locale: "en", slug: ["marketplace", "github", "image.png"] },
+        { locale: "en", slug: ["marketplace", "bundled", "spec-cycle", "image.png"] },
+        { locale: "en", slug: ["integrations", "claude-code", "image.png"] },
+        { locale: "en", slug: ["glossary", "image.png"] },
+        { locale: "en", slug: ["compare", "image.png"] },
+        { locale: "en", slug: ["legal", "privacy", "image.png"] },
+        { locale: "en", slug: ["abuse", "image.png"] },
+      ])
+    );
+    expect(params).not.toContainEqual({
+      locale: "en",
+      slug: ["docs", "cli", "session", "list", "image.png"],
+    });
+  });
+
+  it("returns 404 for unknown, malformed, or legacy OG routes", async () => {
+    for (const badSlug of [
+      ["docs", "api"],
+      ["runtime", "sessions", "image.png"],
+      ["legal", "unknown", "image.png"],
+      ["integrations", "unknown", "image.png"],
+      ["marketplace", "100%", "image.png"],
+    ]) {
+      await expect(requestOG(badSlug)).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    }
   });
 });
