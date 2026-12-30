@@ -2906,4 +2906,103 @@ describe("transcript row heights", () => {
       AGENT_MESSAGE_MARK_ESTIMATE
     );
   });
+
+  it("Should invalidate cached row heights when a row changes mark or hidden state (5099856050)", () => {
+    const sentPart = (toolCallId: string) => [
+      {
+        type: "tool-call",
+        toolCallId,
+        toolName: "compozy__session_prompt",
+        args: { message: "Check status" },
+        result: { status: "sent" },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: toolCallId,
+          target_session_id: "sess-target",
+          target_workspace_id: "ws-alpha",
+          state: "sent",
+          mode: "queue",
+        },
+      },
+    ];
+    const userMessage = { id: "msg-shift", role: "user", content: [prose("Peer update")] };
+    const assistantMessage = {
+      id: "turn-shift",
+      role: "assistant",
+      content: sentPart("call-shift"),
+    };
+    const mixedAssistant = {
+      id: "turn-mixed-shift",
+      role: "assistant",
+      content: [...sentPart("call-mixed"), prose(sentence.repeat(4))],
+    };
+
+    const userKey = transcriptRowKey("msg-shift", null);
+    const assistantKey = transcriptRowKey("turn-shift", "session-message:call-shift");
+    const mixedKey = transcriptRowKey("turn-mixed-shift", "session-message:call-mixed");
+    const markFor = (anchor: typeof userKey): AgentMessageMark => ({
+      anchor,
+      itemKeys: ["item-1"],
+    });
+    const anchorIndex: AgentMessageIndex = {
+      marks: [markFor(userKey), markFor(assistantKey), markFor(mixedKey)],
+      sections: [],
+      markByAnchor: new Map([
+        [userKey, markFor(userKey)],
+        [assistantKey, markFor(assistantKey)],
+        [mixedKey, markFor(mixedKey)],
+      ]),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+      textByRow: new Map(),
+    };
+    const hiddenIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [],
+      markByAnchor: new Map(),
+      hidden: new Set([userKey, assistantKey, mixedKey]),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+      textByRow: new Map(),
+    };
+
+    const sizes = createThreadRowSizes();
+    const wide = paneOf(1_024);
+    const narrow = paneOf(420);
+
+    // Per-transcript cache keeps height across width changes while classification is unchanged.
+    expect(sizes.estimate(userMessage, wide, anchorIndex)).toBe(AGENT_MESSAGE_MARK_ESTIMATE);
+    expect(sizes.estimate(userMessage, narrow, anchorIndex)).toBe(AGENT_MESSAGE_MARK_ESTIMATE);
+
+    // Shared measured cache reuses height while classification matches.
+    sizes.measured(userMessage, wide, 62, anchorIndex);
+    expect(createThreadRowSizes().estimate(userMessage, wide, anchorIndex)).toBe(62);
+
+    // When older history turns the same user anchor into a hidden row, both caches invalidate.
+    expect(sizes.estimate(userMessage, wide, hiddenIndex)).toBe(0);
+    expect(createThreadRowSizes().estimate(userMessage, wide, hiddenIndex)).toBe(0);
+
+    // Same for mark-only assistant messages with data parts.
+    expect(sizes.estimate(assistantMessage, wide, anchorIndex)).toBe(AGENT_MESSAGE_MARK_ESTIMATE);
+    sizes.measured(assistantMessage, wide, 64, anchorIndex);
+    expect(createThreadRowSizes().estimate(assistantMessage, wide, anchorIndex)).toBe(64);
+    expect(sizes.estimate(assistantMessage, wide, hiddenIndex)).toBe(0);
+    expect(createThreadRowSizes().estimate(assistantMessage, wide, hiddenIndex)).toBe(0);
+
+    // Same for mixed assistant messages whose inline mark part becomes hidden.
+    const mixedWithMark = sizes.estimate(mixedAssistant, wide, anchorIndex);
+    const mixedWithoutMark = estimateMessageSize(mixedAssistant, undefined, hiddenIndex);
+    expect(mixedWithMark).toBeGreaterThan(mixedWithoutMark);
+    sizes.measured(mixedAssistant, wide, mixedWithMark + 12, anchorIndex);
+    expect(createThreadRowSizes().estimate(mixedAssistant, wide, anchorIndex)).toBe(
+      mixedWithMark + 12
+    );
+    expect(sizes.estimate(mixedAssistant, wide, hiddenIndex)).toBe(mixedWithoutMark);
+    expect(createThreadRowSizes().estimate(mixedAssistant, wide, hiddenIndex)).toBe(
+      mixedWithoutMark
+    );
+  });
 });
