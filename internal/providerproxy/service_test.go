@@ -763,3 +763,148 @@ func TestPollingSchedule(t *testing.T) {
 		}
 	})
 }
+
+func TestAgyRoutingAndWarnings(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should route builtin agy through bridge when proxy advertises Antigravity models", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body: `{"data":[
+				{"id":"gemini-3.1-pro-high","owned_by":"antigravity"},
+				{"id":"claude-opus-4-6-thinking","owned_by":"antigravity"},
+				{"id":"gpt-5.4","owned_by":"openai"}
+			]}`,
+		})
+		srv.Set(credentialsPath, proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+		})
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Providers: map[string]config.ProviderConfig{
+				ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		st, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		})
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if st.Providers[2].ProviderID != ProviderAgy || st.Providers[2].ActiveRoute != ActiveRouteProxy {
+			t.Fatalf("agy provider status = %+v, want active_route=proxy", st.Providers[2])
+		}
+		if len(st.Warnings) != 0 {
+			t.Fatalf("unexpected warnings = %v", st.Warnings)
+		}
+		route, err := s.Route(t.Context(), ProviderAgy)
+		if err != nil || route == nil {
+			t.Fatalf("Route(agy) = %v, %v", route, err)
+		}
+		if !route.Bridge || route.APIType != "genai" || route.BaseURL != srv.URL || route.ClientKey() != srv.ClientKey {
+			t.Fatalf("unexpected agy route: %+v", route)
+		}
+		models := s.AgyModels()
+		if len(models) != 2 || models[0] != "claude-opus-4-6-thinking" || models[1] != "gemini-3.1-pro-high" {
+			t.Fatalf("AgyModels() = %v", models)
+		}
+		data, err := json.Marshal(route)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(fmt.Sprintf("%v %+v %s", route, *route, data), srv.ClientKey) {
+			t.Fatal("agy route projection leaked client key")
+		}
+	})
+
+	t.Run("Should keep agy on direct sign-in with warning when proxy has no Antigravity models", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body:   `{"data":[{"id":"gpt-5.4","owned_by":"openai"}]}`,
+		})
+		srv.Set(credentialsPath, proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+		})
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Providers: map[string]config.ProviderConfig{
+				ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		st, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		})
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if st.Providers[2].ActiveRoute != RouteDirect {
+			t.Fatalf("agy active_route = %q, want direct", st.Providers[2].ActiveRoute)
+		}
+		if !containsString(st.Warnings, WarningAgyNoModels) {
+			t.Fatalf("warnings = %v, want %q", st.Warnings, WarningAgyNoModels)
+		}
+		route, err := s.Route(t.Context(), ProviderAgy)
+		if err != nil || route != nil {
+			t.Fatalf("Route(agy without models) = %v, %v; want nil, nil", route, err)
+		}
+	})
+
+	t.Run("Should keep custom agy command unrouted", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body:   `{"data":[{"id":"gemini-3-flash","owned_by":"antigravity"}]}`,
+		})
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Providers: map[string]config.ProviderConfig{
+				ProviderAgy: {Command: "/custom/agy-wrapper acp", CommandIsBuiltin: false},
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		st, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if st.Providers[2].ActiveRoute != ActiveRouteCustomCommand || !st.Providers[2].CommandOverride {
+			t.Fatalf("agy status = %+v, want custom_command with CommandOverride", st.Providers[2])
+		}
+		route, err := s.Route(t.Context(), ProviderAgy)
+		if err != nil || route != nil {
+			t.Fatalf("Route(agy custom command) = %v, %v; want nil, nil", route, err)
+		}
+	})
+}
+
+func containsString(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}

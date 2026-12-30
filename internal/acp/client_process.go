@@ -79,6 +79,7 @@ func (p *AgentProcess) waitForExit(ctx context.Context, processRecordTimeout tim
 	if err := p.closeMCPBridges(); err != nil {
 		slog.Default().Warn("acp: close session MCP bridges", "pid", p.PID, "error", err)
 	}
+	p.releaseProviderRoute()
 	close(p.done)
 	p.cleanupDiscardedProbe()
 }

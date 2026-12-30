@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -44,6 +45,33 @@ func family(owner string) string {
 		return ProviderAgy
 	}
 	return ""
+}
+
+// IsAgyModelOwner reports whether a /v1/models owned_by value belongs to Antigravity.
+func IsAgyModelOwner(owner string) bool {
+	switch strings.ToLower(strings.TrimSpace(owner)) {
+	case ProviderAgy, "antigravity":
+		return true
+	default:
+		return false
+	}
+}
+
+// AgyModels returns the sorted model IDs owned by Antigravity in owners.
+func AgyModels(owners map[string]string) []string {
+	if len(owners) == 0 {
+		return nil
+	}
+	models := make([]string, 0, len(owners))
+	for id, owner := range owners {
+		if IsAgyModelOwner(owner) {
+			if trimmed := strings.TrimSpace(id); trimmed != "" {
+				models = append(models, trimmed)
+			}
+		}
+	}
+	slices.Sort(models)
+	return models
 }
 
 func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {

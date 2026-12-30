@@ -1439,3 +1439,86 @@ func TestProviderProxyOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderProxyAgyNotesAndWarnings(t *testing.T) {
+	statusCustom := providerproxy.Status{
+		State:   "connected",
+		Version: "8.1.36",
+		Providers: []providerproxy.ProviderStatus{
+			{
+				ProviderID:      providerproxy.ProviderAgy,
+				ActiveRoute:     providerproxy.ActiveRouteCustomCommand,
+				CommandOverride: true,
+				Pool:            providerproxy.Pool{Status: providerproxy.Open, Total: 2, Available: 2},
+			},
+		},
+	}
+	statusNoModels := providerproxy.Status{
+		State:    "connected",
+		Version:  "8.1.36",
+		Warnings: []string{providerproxy.WarningAgyNoModels},
+		Providers: []providerproxy.ProviderStatus{
+			{
+				ProviderID:  providerproxy.ProviderAgy,
+				ActiveRoute: providerproxy.RouteDirect,
+				Pool:        providerproxy.Pool{Status: providerproxy.Unknown},
+			},
+		},
+	}
+
+	for _, tc := range []struct {
+		locale         string
+		wantPermNote   string
+		wantCustomNote string
+		wantNoModels   string
+	}{
+		{
+			locale:         "en",
+			wantPermNote:   "Google Antigravity works only with approve-all permissions. This limit stays the same.",
+			wantCustomNote: "Google Antigravity uses the proxy after you remove its custom command:",
+			wantNoModels:   "Google Antigravity keeps direct sign-in because the proxy has no Antigravity models.",
+		},
+		{
+			locale:         cliPortuguese,
+			wantPermNote:   "O Google Antigravity funciona somente com permissões approve-all. Esse limite continua igual.",
+			wantCustomNote: "Google Antigravity usa o proxy depois que você remover o comando personalizado:",
+			wantNoModels:   "O Google Antigravity mantém o login direto porque o proxy não tem modelos do Antigravity.",
+		},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+
+			connectReads := renderProxyForPermissions("connect", statusCustom, compozyconfig.PermissionModeApproveReads)
+			if !strings.Contains(connectReads, tc.wantPermNote) {
+				t.Fatalf("connect output missing permission note:\n%s", connectReads)
+			}
+			if !strings.Contains(connectReads, tc.wantCustomNote) ||
+				!strings.Contains(connectReads, "compozy config unset providers.agy.command") {
+				t.Fatalf("connect output missing custom command note:\n%s", connectReads)
+			}
+
+			connectApproveAll := renderProxyForPermissions(
+				"connect",
+				statusCustom,
+				compozyconfig.PermissionModeApproveAll,
+			)
+			if strings.Contains(connectApproveAll, tc.wantPermNote) {
+				t.Fatalf("connect with approve-all unexpectedly printed permission note:\n%s", connectApproveAll)
+			}
+
+			statusOutput := renderProxyForPermissions("status", statusCustom, compozyconfig.PermissionModeApproveReads)
+			if strings.Contains(statusOutput, tc.wantPermNote) {
+				t.Fatalf("status output unexpectedly printed connect-only permission note:\n%s", statusOutput)
+			}
+
+			noModelsOutput := renderProxyForPermissions(
+				"status",
+				statusNoModels,
+				compozyconfig.PermissionModeApproveReads,
+			)
+			if !strings.Contains(noModelsOutput, tc.wantNoModels) {
+				t.Fatalf("status output missing no-models warning:\n%s", noModelsOutput)
+			}
+		})
+	}
+}

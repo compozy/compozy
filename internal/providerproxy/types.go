@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -43,6 +44,12 @@ const (
 const (
 	apiTypeAnthropic = "anthropic"
 	apiTypeOpenAI    = "openai"
+	apiTypeAgyBridge = "genai"
+)
+
+const (
+	// WarningAgyNoModels reports that the proxy has no usable Antigravity models, so agy stays direct.
+	WarningAgyNoModels = "agy_no_models"
 )
 
 type AccountState string
@@ -141,6 +148,7 @@ func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 
 type Route struct {
 	ID, ACPProviderID, APIType, BaseURL string
+	Bridge                              bool `json:"bridge,omitempty"`
 	headers                             map[string]string
 }
 
@@ -149,6 +157,16 @@ func (r Route) LogValue() slog.Value         { return slog.StringValue(r.ID) }
 func (r Route) MarshalJSON() ([]byte, error) { type public Route; return json.Marshal(public(r)) }
 func (r Route) Headers() map[string]string   { return maps.Clone(r.headers) }
 func (r Route) Identity() string             { return r.ID }
+
+// ClientKey returns the proxy client key carried by this route without exposing it in logs or JSON.
+func (r Route) ClientKey() string {
+	if auth := strings.TrimSpace(r.headers["Authorization"]); auth != "" {
+		if token, ok := strings.CutPrefix(auth, "Bearer "); ok {
+			return strings.TrimSpace(token)
+		}
+	}
+	return strings.TrimSpace(r.headers["X-Api-Key"])
+}
 
 type Status struct {
 	Enabled          bool             `json:"enabled"`

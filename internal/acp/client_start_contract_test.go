@@ -3624,6 +3624,21 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			wantFresh: true,
 		},
 		{
+			name: "Should classify native Antigravity -32002 missing session on the fresh thread path",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    requestErrorResourceNotFoundCode,
+				Message: "Session not found: 00000000-0000-4000-8000-000000000099",
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should classify native Antigravity internal missing session phrase on the fresh thread path",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Session not found: sess-existing",
+			}),
+			wantFresh: true,
+		},
+		{
 			name:      "Should keep an unsupported session load on the fresh thread path",
 			err:       fmt.Errorf("%w: agent %q", ErrAgentDoesNotSupportSession, "helper"),
 			wantFresh: true,

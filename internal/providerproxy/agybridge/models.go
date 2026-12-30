@@ -1,0 +1,218 @@
+package agybridge
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// ErrModelNotFound reports that the requested model or thinking variant does not exist in the proxy.
+var ErrModelNotFound = errors.New("agybridge: model not available in provider proxy")
+
+var thinkingSuffixes = []string{
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"max",
+}
+
+// defaultThinkingOrder chooses a deterministic variant when a collapsed base model is queried
+// without a thinking level (for example, countTokens or a default prompt).
+var defaultThinkingOrder = []string{
+	"medium",
+	"high",
+	"low",
+	"minimal",
+	"max",
+}
+
+// AdvertisedModels projects raw proxy Antigravity model IDs into the list exposed to agy.
+// When the proxy splits one model across multiple thinking-level suffixes (for example
+// model-low and model-high), AdvertisedModels collapses them to the base name so agy
+// exposes one model with effort controls and the bridge maps the chosen effort back.
+func AdvertisedModels(available []string) []string {
+	unique := uniqueSortedModels(available)
+	if len(unique) == 0 {
+		return nil
+	}
+	exact := make(map[string]struct{}, len(unique))
+	for _, id := range unique {
+		exact[id] = struct{}{}
+	}
+	variantsByBase := make(map[string][]string)
+	for _, id := range unique {
+		if base, _, ok := splitThinkingSuffix(id); ok {
+			variantsByBase[base] = append(variantsByBase[base], id)
+		}
+	}
+	collapsed := make(map[string]bool)
+	for base, variants := range variantsByBase {
+		_, hasBase := exact[base]
+		if len(variants) >= 2 || hasBase {
+			collapsed[base] = true
+		}
+	}
+
+	seen := make(map[string]struct{}, len(unique))
+	advertised := make([]string, 0, len(unique))
+	for _, id := range unique {
+		target := id
+		if base, _, ok := splitThinkingSuffix(id); ok && collapsed[base] {
+			target = base
+		}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		advertised = append(advertised, target)
+	}
+	slices.Sort(advertised)
+	return advertised
+}
+
+// ResolveModel maps a requested GenAI model ID and optional thinking level onto an exact model ID
+// present in available. It never guesses across unrelated model names.
+func ResolveModel(requestedModel, thinkingLevel string, available []string) (string, error) {
+	requested := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(requestedModel), "models/"))
+	if requested == "" {
+		return "", fmt.Errorf("%w: model name is required", ErrModelNotFound)
+	}
+	unique := uniqueSortedModels(available)
+	exact := make(map[string]struct{}, len(unique))
+	for _, id := range unique {
+		exact[id] = struct{}{}
+	}
+
+	level := normalizeThinkingLevel(thinkingLevel)
+	base, hadSuffix := requested, false
+	if stripped, _, ok := splitThinkingSuffix(requested); ok {
+		base, hadSuffix = stripped, true
+	}
+
+	if level != "" {
+		candidate := requested + "-" + level
+		if _, ok := exact[candidate]; ok {
+			return candidate, nil
+		}
+		if hadSuffix {
+			baseCandidate := base + "-" + level
+			if _, ok := exact[baseCandidate]; ok {
+				return baseCandidate, nil
+			}
+		}
+		if _, ok := exact[requested]; ok {
+			return requested, nil
+		}
+		if hasAnyThinkingVariant(base, exact) {
+			return "", fmt.Errorf("%w: %s", ErrModelNotFound, base+"-"+level)
+		}
+		return "", fmt.Errorf("%w: %s", ErrModelNotFound, requested)
+	}
+
+	if _, ok := exact[requested]; ok {
+		return requested, nil
+	}
+	if !hadSuffix {
+		for _, suffix := range defaultThinkingOrder {
+			candidate := requested + "-" + suffix
+			if _, ok := exact[candidate]; ok {
+				return candidate, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%w: %s", ErrModelNotFound, requested)
+}
+
+func hasAnyThinkingVariant(base string, exact map[string]struct{}) bool {
+	for _, suffix := range thinkingSuffixes {
+		if _, ok := exact[base+"-"+suffix]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func splitThinkingSuffix(id string) (base, suffix string, ok bool) {
+	lower := strings.ToLower(id)
+	for _, candidate := range thinkingSuffixes {
+		marker := "-" + candidate
+		if strings.HasSuffix(lower, marker) && len(id) > len(marker) {
+			return id[:len(id)-len(marker)], candidate, true
+		}
+	}
+	return id, "", false
+}
+
+func normalizeThinkingLevel(raw string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	trimmed = strings.TrimPrefix(trimmed, "thinking_level_")
+	switch trimmed {
+	case "", "none", "off", "unspecified":
+		return ""
+	}
+	if slices.Contains(thinkingSuffixes, trimmed) {
+		return trimmed
+	}
+	return trimmed
+}
+
+func uniqueSortedModels(models []string) []string {
+	if len(models) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(models))
+	for _, id := range models {
+		trimmed := strings.TrimSpace(id)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func extractThinkingLevel(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var payload struct {
+		GenerationConfig struct {
+			ThinkingConfig struct {
+				ThinkingLevel string `json:"thinkingLevel"`
+			} `json:"thinkingConfig"`
+		} `json:"generationConfig"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.GenerationConfig.ThinkingConfig.ThinkingLevel)
+}
+
+type genAIModel struct {
+	Name                       string   `json:"name"`
+	DisplayName                string   `json:"displayName"`
+	SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+	Thinking                   bool     `json:"thinking"`
+}
+
+func genAIModelsPayload(advertised []string) ([]byte, error) {
+	models := make([]genAIModel, 0, len(advertised))
+	for _, id := range advertised {
+		models = append(models, genAIModel{
+			Name:        "models/" + id,
+			DisplayName: id,
+			SupportedGenerationMethods: []string{
+				"generateContent",
+				"streamGenerateContent",
+				"countTokens",
+			},
+			Thinking: true,
+		})
+	}
+	return json.Marshal(struct {
+		Models []genAIModel `json:"models"`
+	}{Models: models})
+}

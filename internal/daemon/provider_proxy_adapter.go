@@ -2,18 +2,24 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/providerproxy/agybridge"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/session"
 )
 
 type daemonProviderProxyAdapter struct {
-	svc *providerproxy.Service
+	svc    *providerproxy.Service
+	bridge *agybridge.Bridge
 }
 
 var (
@@ -22,18 +28,24 @@ var (
 	_ authproviders.ProviderProxyChecker = (*daemonProviderProxyAdapter)(nil)
 )
 
-func daemonProviderRouteSource(svc *providerproxy.Service) acp.ProviderRouteSource {
+func daemonProviderRouteSource(
+	svc *providerproxy.Service,
+	bridge *agybridge.Bridge,
+) acp.ProviderRouteSource {
 	if svc == nil {
 		return nil
 	}
-	return &daemonProviderProxyAdapter{svc: svc}
+	return &daemonProviderProxyAdapter{svc: svc, bridge: bridge}
 }
 
-func daemonSessionProviderProxy(svc *providerproxy.Service) session.ProviderProxyRouter {
+func daemonSessionProviderProxy(
+	svc *providerproxy.Service,
+	bridge *agybridge.Bridge,
+) session.ProviderProxyRouter {
 	if svc == nil {
 		return nil
 	}
-	return &daemonProviderProxyAdapter{svc: svc}
+	return &daemonProviderProxyAdapter{svc: svc, bridge: bridge}
 }
 
 func daemonProviderProxyChecker(svc *providerproxy.Service) authproviders.ProviderProxyChecker {
@@ -58,7 +70,84 @@ func (a *daemonProviderProxyAdapter) Route(ctx context.Context, providerID strin
 	if route == nil {
 		return nil, nil
 	}
+	if route.Bridge {
+		if a.bridge == nil {
+			return nil, agybridge.ErrRouteUnavailable
+		}
+		return &agyLaunchProviderRoute{id: route.ID, bridge: a.bridge}, nil
+	}
 	return acp.NewProviderRoute(route.ID, route.ACPProviderID, route.APIType, route.BaseURL, route.Headers()), nil
+}
+
+type agyLaunchProviderRoute struct {
+	id     string
+	bridge *agybridge.Bridge
+}
+
+var _ acp.LaunchProviderRoute = (*agyLaunchProviderRoute)(nil)
+
+func (r *agyLaunchProviderRoute) Identity() string {
+	if r == nil {
+		return ""
+	}
+	return r.id
+}
+
+func (r *agyLaunchProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
+	return acpsdk.UnstableSetProviderRequest{}
+}
+
+func (r *agyLaunchProviderRoute) PrepareLaunch(
+	ctx context.Context,
+	_ string,
+	args []string,
+	env []string,
+) (acp.LaunchRoutePreparation, error) {
+	if r == nil || r.bridge == nil {
+		return acp.LaunchRoutePreparation{}, agybridge.ErrRouteUnavailable
+	}
+	cfg, err := r.bridge.PrepareLaunch(ctx, args, env)
+	if err != nil {
+		return acp.LaunchRoutePreparation{}, err
+	}
+	var secrets []string
+	if cfg.Token != "" {
+		secrets = []string{cfg.Token}
+	}
+	return acp.LaunchRoutePreparation{
+		Args:    cfg.Args,
+		Env:     cfg.Env,
+		Secrets: secrets,
+		Release: cfg.Release,
+	}, nil
+}
+
+func (r *agyLaunchProviderRoute) Format(w fmt.State, _ rune) {
+	if r == nil {
+		_, _ = fmt.Fprint(w, "<nil>")
+		return
+	}
+	_, _ = fmt.Fprint(w, r.id)
+}
+
+func (r *agyLaunchProviderRoute) LogValue() slog.Value {
+	if r == nil {
+		return slog.StringValue("")
+	}
+	return slog.StringValue(r.id)
+}
+
+func (r *agyLaunchProviderRoute) MarshalJSON() ([]byte, error) {
+	if r == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(struct {
+		ID     string `json:"id"`
+		Bridge bool   `json:"bridge"`
+	}{
+		ID:     r.id,
+		Bridge: true,
+	})
 }
 
 func (a *daemonProviderProxyAdapter) ModelOwners() map[string]string {
@@ -135,6 +224,9 @@ func (d *Daemon) bootProviderProxy(
 	if state.providerProxy == nil {
 		state.providerProxy = d.newProviderProxy(state)
 	}
+	if state.agyBridge == nil {
+		state.agyBridge = d.newAgyBridge(state)
+	}
 	if d.providerPreStarter != nil {
 		d.providerPreStarter.SetProviderProxy(daemonProviderProxyChecker(state.providerProxy))
 	}
@@ -145,6 +237,7 @@ func (d *Daemon) bootProviderProxy(
 		state.providerProxy.Run(runCtx)
 	}()
 	if cleanup != nil {
+		cleanup.add(state.agyBridge.Close)
 		cleanup.add(func(cleanupCtx context.Context) error {
 			cancel()
 			select {
@@ -155,6 +248,30 @@ func (d *Daemon) bootProviderProxy(
 			}
 		})
 	}
+}
+
+func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {
+	return agybridge.New(agybridge.Options{
+		HomeDir: d.homePaths.HomeDir,
+		Logger:  state.logger,
+		Upstream: func(ctx context.Context) (agybridge.Upstream, error) {
+			if state == nil || state.providerProxy == nil {
+				return agybridge.Upstream{}, agybridge.ErrRouteUnavailable
+			}
+			route, err := state.providerProxy.Route(ctx, providerproxy.ProviderAgy)
+			if err != nil {
+				return agybridge.Upstream{}, err
+			}
+			if route == nil || !route.Bridge {
+				return agybridge.Upstream{}, agybridge.ErrRouteUnavailable
+			}
+			return agybridge.Upstream{
+				BaseURL:   route.BaseURL,
+				ClientKey: route.ClientKey(),
+				Models:    state.providerProxy.AgyModels(),
+			}, nil
+		},
+	})
 }
 
 func (d *Daemon) bindProviderProxySubscribers(state *bootState, cleanup *bootCleanup) {
