@@ -90,6 +90,7 @@ type BinaryCorpus struct {
 
 // BinaryCorpusBuilder accumulates JSON documents into an immutable BinaryCorpus.
 type BinaryCorpusBuilder struct {
+	mcpMetadata        bool
 	plain              strings.Builder
 	decoded            []byte
 	anyCanonicalUnsafe bool
@@ -117,8 +118,12 @@ func (b *BinaryCorpusBuilder) AddString(value string) {
 	exactDataURIMatches(value, collect)
 	exactURLEncodedMatches(value, collect)
 	exactEncodedBytesMatchMin(value, 1, collect)
-	if !hasMarker && !b.anyCanonicalUnsafe && exactRedactStringCanonical(value) != value {
-		b.anyCanonicalUnsafe = true
+	if !b.anyCanonicalUnsafe {
+		if b.mcpMetadata {
+			b.anyCanonicalUnsafe = emptySecretSnapshot.MCPMetadataString(value) != value
+		} else {
+			b.anyCanonicalUnsafe = !hasMarker && exactRedactStringCanonical(value) != value
+		}
 	}
 }
 
@@ -186,7 +191,13 @@ func (s *SecretSnapshot) ExactBinaryJSON(raw json.RawMessage) (json.RawMessage, 
 
 // NeedsBinaryJSONRedaction reports whether any JSON string requires redaction under this snapshot.
 func (s *SecretSnapshot) NeedsBinaryJSONRedaction(raw json.RawMessage) (bool, error) {
-	// Inspect every member, including shadowed names, with the original UTF-8 replacement rules.
+	return scanBinaryJSON(raw, func(value string) bool {
+		return s.ExactBinaryString(value) != value
+	})
+}
+
+// Inspect every member, including shadowed names, with the original UTF-8 replacement rules.
+func scanBinaryJSON(raw json.RawMessage, match func(string) bool) (bool, error) {
 	pooled := acquirePermissiveJSONTextDecoder(raw)
 	defer releasePermissiveJSONTextDecoder(pooled)
 	for {
@@ -197,11 +208,8 @@ func (s *SecretSnapshot) NeedsBinaryJSONRedaction(raw json.RawMessage) (bool, er
 		if err != nil {
 			return false, err
 		}
-		if token.Kind() == jsontext.KindString {
-			value := token.String()
-			if s.ExactBinaryString(value) != value {
-				return true, nil
-			}
+		if token.Kind() == jsontext.KindString && match(token.String()) {
+			return true, nil
 		}
 	}
 }
@@ -222,19 +230,7 @@ func (s *SecretSnapshot) ExactBinaryString(value string) string {
 		}
 		return redacted
 	}
-	matchesSecret := func(decoded []byte) bool {
-		if len(decoded) < s.minValueLen || !s.containsValueBytes(decoded) {
-			return false
-		}
-		if !bytes.Contains(decoded, markerBytes) {
-			return true
-		}
-		text := string(decoded)
-		return replaceRegisteredSecrets(text, s.values) != text
-	}
-	if exactDataURIMatches(value, matchesSecret) ||
-		exactURLEncodedMatches(value, matchesSecret) ||
-		exactEncodedBytesMatchMin(value, s.minValueLen, matchesSecret) {
+	if s.matchesDecodedSecret(value) {
 		return Marker
 	}
 	redacted := value
@@ -249,6 +245,22 @@ func (s *SecretSnapshot) ExactBinaryString(value string) string {
 		return value
 	}
 	return redacted
+}
+
+func (s *SecretSnapshot) matchesDecodedSecret(value string) bool {
+	matchesSecret := func(decoded []byte) bool {
+		if len(decoded) < s.minValueLen || !s.containsValueBytes(decoded) {
+			return false
+		}
+		if !bytes.Contains(decoded, markerBytes) {
+			return true
+		}
+		text := string(decoded)
+		return replaceRegisteredSecrets(text, s.values) != text
+	}
+	return exactDataURIMatches(value, matchesSecret) ||
+		exactURLEncodedMatches(value, matchesSecret) ||
+		exactEncodedBytesMatchMin(value, s.minValueLen, matchesSecret)
 }
 
 func hasEncodedMarker(value string) bool {

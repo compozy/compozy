@@ -100,7 +100,7 @@ func New(digest Digest, tools []Tool) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	var builder redact.BinaryCorpusBuilder
+	builder := redact.NewMCPMetadataCorpusBuilder()
 	if err := builder.AddJSON(raw); err != nil {
 		return nil, err
 	}
@@ -220,8 +220,8 @@ func safeMetadata(snapshot *redact.SecretSnapshot, t *Tool) bool {
 	if err != nil {
 		return false
 	}
-	unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
-	return err == nil && !unsafe
+	rule, err := snapshot.MCPMetadataRule(raw)
+	return err == nil && rule == ""
 }
 
 func (c *Catalog) redact(snapshot *redact.SecretSnapshot) []Tool {
@@ -242,17 +242,17 @@ func (t *Tool) Redacted(snapshot *redact.SecretSnapshot) (Tool, bool) {
 	tool := *t
 	tool.Editable = slices.Clone(t.Editable)
 	for i := range tool.Editable {
-		tool.Editable[i].Label = snapshot.ExactBinaryString(tool.Editable[i].Label)
+		tool.Editable[i].Label = snapshot.MCPMetadataString(tool.Editable[i].Label)
 	}
-	tool.Description = snapshot.ExactBinaryString(tool.Description)
-	tool.Title = snapshot.ExactBinaryString(tool.Title)
-	tool.FriendlyVerb = snapshot.ExactBinaryString(tool.FriendlyVerb)
-	tool.Preview = snapshot.ExactBinaryString(tool.Preview)
+	tool.Description = snapshot.MCPMetadataString(tool.Description)
+	tool.Title = snapshot.MCPMetadataString(tool.Title)
+	tool.FriendlyVerb = snapshot.MCPMetadataString(tool.FriendlyVerb)
+	tool.Preview = snapshot.MCPMetadataString(tool.Preview)
 	var err error
-	tool.InputSchema, err = snapshot.ExactBinaryJSON(tool.InputSchema)
+	tool.InputSchema, err = snapshot.MCPMetadataJSON(tool.InputSchema)
 	if err != nil {
 		return Tool{}, false
 	}
-	tool.OutputSchema, err = snapshot.ExactBinaryJSON(tool.OutputSchema)
+	tool.OutputSchema, err = snapshot.MCPMetadataJSON(tool.OutputSchema)
 	return tool, err == nil && safeMetadata(snapshot, &tool)
 }

@@ -142,7 +142,7 @@ func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
 // buildMCPBindingCorpus indexes the published text that the shared catalog does not index. A mask makes
 // the shared raw text an unusable witness for all tools, so a masked catalog indexes each of them here.
 func buildMCPBindingCorpus(descriptors []Descriptor, masked map[int]toolcatalog.Tool) *redact.BinaryCorpus {
-	var builder redact.BinaryCorpusBuilder
+	builder := redact.NewMCPMetadataCorpusBuilder()
 	for _, key := range &descriptorJSONKeys {
 		builder.AddString(key)
 	}
@@ -201,8 +201,8 @@ func safeMCPDescriptor(snapshot *redact.SecretSnapshot, descriptor Descriptor) b
 }
 
 func safeMCPMetadata(snapshot *redact.SecretSnapshot, raw []byte) bool {
-	unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
-	return err == nil && !unsafe
+	rule, err := snapshot.MCPMetadataRule(raw)
+	return err == nil && rule == ""
 }
 
 func (p *MCPProvider) normalizeDiscoveryMode(

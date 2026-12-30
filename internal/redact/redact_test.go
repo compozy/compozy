@@ -303,6 +303,29 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish token labels from credentials only in MCP metadata", func(t *testing.T) {
+		t.Parallel()
+		registry := newDynamicSecretRegistry()
+		registry.register("role")
+		view := registry.snapshot.Load()
+		const prose = "element_token: AX action path"
+		const input = prose + " token: role password=foo token=bar token: 'word' api_key: sample"
+		const want = prose + " token: [REDACTED] password=[REDACTED] token=[REDACTED] token: '[REDACTED]' api_key: [REDACTED]"
+		if got := view.MCPMetadataString(input); got != want || view.MCPMetadataString(got) != want {
+			t.Fatalf("MCP metadata = %q, want %q", got, want)
+		}
+		if got := view.ExactBinaryString(prose); got != "element_token: [REDACTED] action path" {
+			t.Fatalf("strict redaction = %q", got)
+		}
+		for _, raw := range []string{
+			`{"k":"role","k":"fine"}`, `{"r\u006fle":0}`, `["cm9sZQ=="]`, `["%72ole"]`,
+		} {
+			if rule, err := view.MCPMetadataRule([]byte(raw)); err != nil || rule != "registered_secret" {
+				t.Fatalf("metadata scan %q = %q, %v", raw, rule, err)
+			}
+		}
+	})
+
 	t.Run("Should inspect every decoded string in descriptor metadata", func(t *testing.T) {
 		t.Parallel()
 		registry := newDynamicSecretRegistry()
@@ -1075,6 +1098,14 @@ func TestEngineRedactionRecursesIntoProtectedCompositeEnvelopes(t *testing.T) {
 		}
 		if got[redactionSessionIDFieldKey]["request_id"] != "req-1" {
 			t.Fatalf("request_id = %q, want req-1", got[redactionSessionIDFieldKey]["request_id"])
+		}
+	})
+
+	t.Run("Should mask short assignments in log fields", func(t *testing.T) {
+		t.Parallel()
+		attr := engine.RedactLogAttr(slog.String("content", "token: value password=foo"))
+		if got := attr.Value.String(); got != "token: [REDACTED] password=[REDACTED]" {
+			t.Fatalf("log content = %q", got)
 		}
 	})
 

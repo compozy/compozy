@@ -195,7 +195,7 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		source := SourceRef{Kind: SourceMCP, Owner: "desktop", RawServerName: "desktop"}
 		raw := []MCPToolDescriptor{
 			{
-				RawName: "click", Description: "- element_token: AX action path.",
+				RawName: "click", Description: "- element_token: AX action path. Use Bearer example.",
 				InputSchema: json.RawMessage(`{"type":"object"}`),
 			},
 			{RawName: "read", Description: related, InputSchema: json.RawMessage(`{"type":"object"}`)},
@@ -220,7 +220,7 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 		}
 		value, _ := provider.discovered.Load(source)
 		discovered := value.(*mcpDiscoverySnapshot)
-		if want := "- element_token: " + redact.Marker + " action path."; published[0].Description != want {
+		if want := "- element_token: AX action path. Use Bearer " + redact.Marker; published[0].Description != want {
 			t.Fatalf("published description = %q, want %q", published[0].Description, want)
 		}
 		if provider.SecretRevision() != ([sha256.Size]byte{}) {

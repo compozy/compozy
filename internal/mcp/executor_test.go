@@ -2065,6 +2065,21 @@ func TestMCPRequestSecretLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should mask short assignments in MCP tool results", func(t *testing.T) {
+		t.Parallel()
+		const input = "token: value password=foo"
+		const want = "token: [REDACTED] password=[REDACTED]"
+		result, err := redactMCPToolResult(toolspkg.ToolResult{
+			Preview:    input,
+			Content:    []toolspkg.ToolContent{{Type: "text", Text: input}},
+			Structured: json.RawMessage(`{"description":"` + input + `"}`),
+		})
+		if err != nil || result.Preview != want || len(result.Content) != 1 || result.Content[0].Text != want ||
+			string(result.Structured) != `{"description":"`+want+`"}` {
+			t.Fatalf("redacted tool result = %+v, %v", result, err)
+		}
+	})
+
 	t.Run("Should sanitize every exportable tool result field", func(t *testing.T) {
 		const secret = "secret?metadata"
 		ctx, releaseRedactions := withMCPRequestRedactions(t.Context())
@@ -2343,6 +2358,9 @@ func recordTestToolProjection(
 // Canonical suite: internal/mcp/executor_test.go.
 func TestMCPToolListCache(t *testing.T) {
 	t.Run("Should isolate saved MCP catalog identities", testSavedCatalogIdentity)
+	t.Run("Should restore MCP descriptions without a live server", testSavedCatalogDescriptions)
+	t.Run("Should mask credentials and refuse unsafe MCP lists", testSavedCatalogMetadata)
+	t.Run("Should report each catalog refusal once per binding", testSavedCatalogWarnings)
 	t.Run("Should hold transient secrets until deletion", testSavedCatalogSecrets)
 	t.Run("Should reject a saved read that overlaps an account change", testSavedCatalogCredentialRace)
 	// HeapAlloc measures the whole process. Keep both populations outside parallel cases.
