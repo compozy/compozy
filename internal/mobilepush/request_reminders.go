@@ -169,6 +169,10 @@ func (s reminderSchedule) expiredAlert(row *store.RequestReminder) bool {
 	if row.Step == 0 && !strings.HasSuffix(row.Kind, "_resolved") {
 		return age >= ReplayWindow
 	}
+	// Older claims have no timestamp. Keep their original retry limit.
+	if !row.ClaimedAt.IsZero() {
+		age = s.now.Sub(row.ClaimedAt)
+	}
 	return row.EventID != "" && age > reminderRetryWindow
 }
 

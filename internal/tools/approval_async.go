@@ -181,9 +181,7 @@ func (c *asyncApprovalCoordinator) commitResolution(
 		return ErrApprovalNotFound
 	}
 	c.stopExpiry(id)
-	if current.Origin.Held() && c.heldResolved != nil {
-		c.heldResolved()
-	}
+	c.notifyHeldResolution(current.Origin)
 	if status.ApprovalStatus == ApprovalApproved && status.Origin != ApprovalOriginProviderRequest {
 		c.dispatch(&status)
 	} else {
@@ -236,6 +234,7 @@ func (c *asyncApprovalCoordinator) PrepareRecovery(ctx context.Context) (func(),
 	for i := range expired {
 		status := &expired[i]
 		c.stopExpiry(status.ApprovalID)
+		c.notifyHeldResolution(status.Origin)
 		c.complete(status.ApprovalID)
 	}
 	recovered, err := c.store.RecoverDispatchingApprovals(ctx, now)
