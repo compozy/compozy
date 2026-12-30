@@ -156,12 +156,27 @@ export function rowMoney(row: ProviderUsageRowModel, locale: Locale = getLocale(
     : null;
 }
 
-/** A sign-in works until a limit of the whole sign-in is empty; one model's limit does not stop it. */
-function returnsAt(row: ProviderUsageRowModel): number | null | undefined {
-  const empty = row.limits.filter(limit => limit.scope === "" && limit.remaining === 0);
+/** When limits that apply together let work continue: undefined now, null at an unknown time. */
+function limitsReturnAt(limits: readonly ProviderUsageLimit[]): number | null | undefined {
+  const empty = limits.filter(limit => limit.remaining === 0);
   if (empty.length === 0) return undefined;
   const resets = empty.map(limit => limit.resetsAt);
   return resets.includes(null) ? null : Math.max(...resets.flatMap(at => at ?? []));
+}
+
+/**
+ * A sign-in works until a limit of the whole sign-in is empty; one model's limit does not stop it.
+ * A sign-in that has limits only for models works while one model works, and returns with the first.
+ */
+function returnsAt(row: ProviderUsageRowModel): number | null | undefined {
+  const whole = row.limits.filter(limit => limit.scope === "");
+  if (whole.length > 0) return limitsReturnAt(whole);
+  const waits = [...new Set(row.limits.map(limit => limit.scope))].map(scope =>
+    limitsReturnAt(row.limits.filter(limit => limit.scope === scope))
+  );
+  if (waits.length === 0 || waits.includes(undefined)) return undefined;
+  const known = waits.flatMap(wait => wait ?? []);
+  return known.length > 0 ? Math.min(...known) : null;
 }
 
 export interface ProviderUsageGroup {
@@ -257,6 +272,15 @@ export interface ProviderUsageTrayReading {
   row: ProviderUsageRowModel;
   limit: KnownProviderUsageLimit;
   pinned: boolean;
+}
+
+/** The pinned sign-in while its row cannot open, so its detail cannot offer Unpin. */
+export function unreadablePinId(
+  rows: readonly ProviderUsageRowModel[],
+  pinnedId: string | null
+): string | null {
+  const pinned = rows.find(row => row.id === pinnedId);
+  return pinned && !showsUsageData(pinned.target) ? pinned.id : null;
 }
 
 function pinnedLimit(row: ProviderUsageRowModel): KnownProviderUsageLimit | null {

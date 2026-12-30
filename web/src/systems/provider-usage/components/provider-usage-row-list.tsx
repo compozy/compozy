@@ -123,7 +123,7 @@ export function ProviderUsageRowList({
           </ul>
         </section>
       ))}
-      {model.tab === PROVIDER_USAGE_ALL_TAB && !model.query ? (
+      {model.tab === PROVIDER_USAGE_ALL_TAB && (!model.query || model.total === 0) ? (
         <ProviderUsageQuietProviders
           isMacHost={isMacHost}
           now={now}

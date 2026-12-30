@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { Unplug } from "@compozy/ui/icons";
+import { useRef } from "react";
 
 import {
   Alert,
@@ -286,6 +287,7 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
   const { viewModel, daemonUnavailable = false, title, wide = false, refreshing = false } = props;
   const model = useProviderUsagePanelModel(viewModel);
   const now = useUsageClock();
+  const searchRef = useRef<HTMLInputElement>(null);
   const state = panelState(props);
   const loading = state === "loading";
   const empty = emptyReason(state);
@@ -295,7 +297,13 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
   const onRefresh = daemonUnavailable ? undefined : props.onRefresh;
   useProviderUsageShortcuts({
     enabled: props.shortcuts ?? false,
-    onSearch: hasRows ? () => model.setQuery(model.query ?? "") : undefined,
+    onSearch: hasRows
+      ? () => {
+          model.openSearch();
+          // A field that opens now takes the focus itself; one that is open already does not.
+          searchRef.current?.focus();
+        }
+      : undefined,
     onRefresh: bare || loading || refreshing ? undefined : onRefresh,
   });
 
@@ -314,6 +322,7 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
         onOpenSettings={props.onOpenSettings}
         onRefresh={onRefresh}
         refreshing={refreshing}
+        searchRef={searchRef}
         title={title}
       />
       {empty ? (

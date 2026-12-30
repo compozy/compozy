@@ -343,6 +343,7 @@ export function ProviderUsageRow(props: ProviderUsageRowProps) {
       now={props.now}
       onAction={props.onAction}
       pending={props.pending}
+      pinned={props.pinned}
       remoteClient={props.remoteClient}
       row={row}
     />

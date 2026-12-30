@@ -639,6 +639,30 @@ describe("Provider usage components", () => {
       );
     });
 
+    it("Should keep an open search and give the reason when its last row leaves", async () => {
+      const user = setup();
+      const { unsupported } = statusTargets(NOW);
+      const { update } = renderPanel({ viewModel: viewModelOf([codexOkTarget(NOW), unsupported]) });
+      await user.click(screen.getByRole("button", { name: "Search accounts" }));
+      await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "codex");
+      expect(screen.queryByRole("button", { name: "1 provider without usage data" })).toBeNull();
+
+      const codex = { ...unsupported, provider_id: "codex", provider_name: "Codex" };
+      update({ viewModel: viewModelOf([codex, unsupported]) });
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveValue("codex");
+      expect(field).toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "2 providers without usage data" })
+      ).toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("textbox")).toBeNull();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus());
+      update({ viewModel: viewModelOf([codexOkTarget(NOW), claudeOkTarget(NOW)]) });
+      expect(rowOrder()).toEqual(["codex", "claude"]);
+    });
+
     it("Should change the period of every row", async () => {
       const user = setup();
       renderPanel();
@@ -664,6 +688,39 @@ describe("Provider usage components", () => {
       await user.click(screen.getByRole("button", { name: "Unpin" }));
       expect(rowOrder()).toEqual(["claude", "claude-work"]);
       expect(screen.getByRole("button", { name: "Usage, no numbers" })).toBeInTheDocument();
+    });
+
+    it("Should unpin a sign-in that cannot be read from the menu, not from its row", async () => {
+      const user = setup();
+      const { needsConsent } = statusTargets(NOW);
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "default",
+        patch: { pinnedId: needsConsent.provider_id },
+      });
+      const openMenu = async () => {
+        await user.click(screen.getByRole("button", { name: "Usage options" }));
+        await screen.findByRole("menuitemcheckbox", { name: "Hide account names" });
+      };
+      const { update } = renderPanel({
+        viewModel: viewModelOf([{ ...claudeOkTarget(NOW), provider_id: needsConsent.provider_id }]),
+      });
+      await openMenu();
+      // A row that opens has its own Unpin.
+      expect(screen.queryByRole("menuitem", { name: /^Unpin/ })).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      update({ viewModel: viewModelOf([needsConsent]) });
+      const blocked = row(needsConsent.provider_id);
+      expect(within(blocked).getByText("Pinned")).toBeInTheDocument();
+      expect(within(blocked).getAllByRole("button")).toHaveLength(1);
+      await openMenu();
+      await user.click(screen.getByRole("menuitem", { name: "Unpin, Claude" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(within(row(needsConsent.provider_id)).queryByText("Pinned")).toBeNull();
+      expect(
+        providerUsagePreferencesStore.getSnapshot().context.byProfile.default?.pinnedId
+      ).toBeNull();
     });
 
     it("Should hide every login and sort by the next reset from the menu", async () => {
@@ -697,7 +754,14 @@ describe("Provider usage components", () => {
       await user.keyboard("{Meta>}r{/Meta}");
       expect(onRefresh).toHaveBeenCalledTimes(1);
       await user.keyboard("{Control>}f{/Control}");
-      expect(screen.getByRole("textbox", { name: "Search accounts" })).toHaveFocus();
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveFocus();
+      await user.type(field, "codex");
+      await user.click(trigger("codex"));
+      expect(field).not.toHaveFocus();
+      await user.keyboard("{Control>}f{/Control}");
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue("codex");
     });
   });
 

@@ -9,6 +9,7 @@ import {
   partitionProviderUsageRows,
   providerUsageRowNames,
   PROVIDER_USAGE_ALL_TAB,
+  unreadablePinId,
   type ProviderUsageViewModel,
 } from "../lib/view-model";
 import {
@@ -38,9 +39,12 @@ export function useProviderUsagePanelModel(viewModel: ProviderUsageViewModel | n
     quiet,
     names,
     total: measured.length,
+    unreadablePinId: unreadablePinId(viewModel?.rows ?? [], preferences.pinnedId),
     setTab: (next: string) => store.trigger.tabSelected({ tab: next }),
     setView: (next: ProviderUsageView) => store.trigger.viewChanged({ view: next }),
     setPage: (page: number) => store.trigger.pageChanged({ page }),
+    /** Opens the search, or keeps the text of an open one. */
+    openSearch: () => store.trigger.queryChanged({ query: view.query ?? "" }),
     setQuery: (query: string | null) => store.trigger.queryChanged({ query }),
     setRowOpen: (id: string, open: boolean) => store.trigger.rowOpened({ id, open }),
     revealRow: (id: string) => store.trigger.rowRevealed({ id }),
