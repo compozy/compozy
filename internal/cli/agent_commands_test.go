@@ -1499,7 +1499,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 					case req.Method == tc.method && req.URL.Path == tc.path:
 						requested = true
 						res.WriteHeader(http.StatusForbidden)
-						res.Body.WriteString(`{"code":"person_only","error":"Use an active agent session or an operator terminal."}`)
+						res.Body.WriteString(
+							`{"code":"person_only","error":"Use an active agent session or an operator terminal."}`,
+						)
 					default:
 						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
 					}
