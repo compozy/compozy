@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,10 +157,14 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 	if err != nil {
 		return err
 	}
+	excerpt := slices.Clone(turns)
+	for i := range excerpt {
+		excerpt[i].Operator = memoryExcerpt(turns[i].Operator)
+	}
 	data, err := json.Marshal(struct {
 		Turns   []memoryTurn        `json:"turns"`
 		Entries []agentmemory.Entry `json:"entries"`
-	}{turns, doc.Entries})
+	}{excerpt, doc.Entries})
 	if err != nil {
 		return err
 	}
@@ -179,6 +184,9 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 	if err := json.Unmarshal(response.JSON, &proposals); err != nil {
 		return errors.Join(backgroundmodel.ErrInvalidResponse, err)
 	}
+	if len(proposals.Notes) > memoryBatchSize {
+		return backgroundmodel.ErrInvalidResponse
+	}
 	return w.applyMemoryProposals(ctx, owner, now, turns, proposals.Notes)
 }
 
@@ -187,15 +195,20 @@ func (w *memoryUpkeep) applyMemoryProposals(
 ) error {
 	key := owner.key
 	// A process can stop after writing a note but before saving the batch cursor.
-	// Match the original evidence even if the model changes the wording on replay.
+	// One statement can support several facts. Match each note at its original date.
 	origins, err := w.repo.MemoryOrigins(key)
 	if err != nil {
 		return err
 	}
 	type evidence struct{ sessionID, turnID, quote string }
-	seen := make(map[evidence]bool, len(origins))
-	for _, source := range origins {
-		seen[evidence{source.SessionID, source.TurnID, source.Quote}] = true
+	type priorNote struct {
+		digest string
+		source agentmemory.Source
+	}
+	prior := make(map[evidence][]priorNote, len(origins))
+	for digest, source := range origins {
+		id := evidence{source.SessionID, source.TurnID, source.Quote}
+		prior[id] = append(prior[id], priorNote{digest, source})
 	}
 	var failures []error
 	for _, proposal := range notes {
@@ -209,7 +222,9 @@ func (w *memoryUpkeep) applyMemoryProposals(
 			}
 			matched = true
 			source := evidence{turn.sessionID, turn.ID, proposal.Quote}
-			if seen[source] {
+			if slices.ContainsFunc(prior[source], func(note priorNote) bool {
+				return proposal.MatchesEntryDigest(note.digest, note.source)
+			}) {
 				break
 			}
 			current, on, err := w.resolve(ctx, owner.id)
@@ -221,8 +236,6 @@ func (w *memoryUpkeep) applyMemoryProposals(
 					return err
 				}
 				failures = append(failures, err)
-			} else {
-				seen[source] = true
 			}
 			break
 		}

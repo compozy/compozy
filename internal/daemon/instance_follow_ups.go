@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/hooks"
@@ -61,36 +63,72 @@ func newFollowUpService(state *bootState, repo *globaldb.InstanceRepo) *followup
 }
 
 func bindOperatorTurns(w *memoryUpkeep, manager *session.Manager) {
-	manager.AddTurnEndNotifier(func(ctx context.Context, id session.PromptRunIdentity) {
-		if id.TurnID == "" || id.LoopRunID != "" {
-			return
-		}
-		main, ok := manager.Get(id.SessionID)
-		if !ok {
-			return
-		}
-		info := main.Info()
-		if info == nil || info.InstanceID == "" {
+	manager.SetTurnExtraction(func(ctx context.Context, instanceID string, id session.PromptRunIdentity) {
+		if instanceID == "" {
 			return
 		}
 		// Persist the reference before the callback returns. Model calls run in the owned worker.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if err := w.recordOperatorTurn(ctx, info.InstanceID, info.ProfileID, id); err != nil {
-			w.warn(ctx, "Could not queue operator turn", info.InstanceID, err)
+		if err := w.recordOperatorTurn(ctx, instanceID, id.ProfileID, id); err != nil {
+			w.warn(ctx, "Could not queue operator turn", instanceID, err)
 		}
 	})
+}
+
+// Capture the interrupted input before restart continuation creates a synthetic turn.
+// The durable queue deduplicates checkpoints already observed during shutdown.
+func recoverInterruptedOperatorTurn(
+	ctx context.Context, repo *globaldb.InstanceRepo, info *session.Info,
+	read func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error),
+) error {
+	rows, err := read(ctx, info.ID, store.EventQuery{
+		Types:   []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, events.SessionRestartInterrupted},
+		Archive: store.EventArchiveUnarchived, Limit: 1,
+	})
+	if err != nil || len(rows) == 0 || rows[0].Type != events.SessionRestartInterrupted || rows[0].TurnID == "" {
+		return err
+	}
+	id := rows[0].TurnID
+	inputs, err := read(ctx, info.ID, store.EventQuery{
+		TurnID: id, TopLevelOnly: true, Forward: true, Limit: 1, Archive: store.EventArchiveUnarchived,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
+	})
+	if err != nil || len(inputs) == 0 || inputs[0].Type != acp.EventTypeUserMessage || inputs[0].Timestamp.IsZero() {
+		return err
+	}
+	instance, err := repo.Get(ctx, info.InstanceID)
+	if errors.Is(err, agentinstance.ErrNotFound) {
+		return nil
+	}
+	if err != nil || !canExtractTurn(&instance, info.ID, info.ProfileID) {
+		return err
+	}
+	turn, ok, err := readOperatorTurn(ctx, read, info.ID, id, inputs[0].Timestamp)
+	if err != nil || !ok {
+		return err
+	}
+	// The agent catalog is not ready during repair. The worker binds this key before extraction.
+	owner := memoryOwner{
+		id:  instance.ID,
+		key: agentmemory.Key{ProfileID: instance.ProfileID, Agent: instance.AgentName},
+	}
+	return persistExtraction(ctx, repo, owner, turn, instance.AutoMemoryEnabled, instance.FollowUpsEnabled)
+}
+
+func canExtractTurn(instance *agentinstance.Instance, sessionID, profileID string) bool {
+	budgetPaused := instance.State == "paused" &&
+		(instance.PauseReason == "daily_budget" || instance.PauseReason == "daily_budget_recovery")
+	return instance.MainSessionID == sessionID && instance.ProfileID == profileID &&
+		(instance.State == instanceStateActive || budgetPaused) && instance.ArchivedAt == nil &&
+		(instance.AutoMemoryEnabled || instance.FollowUpsEnabled)
 }
 
 func (w *memoryUpkeep) recordOperatorTurn(
 	ctx context.Context, instanceID, profileID string, id session.PromptRunIdentity,
 ) error {
 	instance, err := w.repo.Get(ctx, instanceID)
-	budgetPaused := instance.State == "paused" &&
-		(instance.PauseReason == "daily_budget" || instance.PauseReason == "daily_budget_recovery")
-	if err != nil || instance.MainSessionID != id.SessionID || instance.ProfileID != profileID ||
-		(instance.State != instanceStateActive && !budgetPaused) || instance.ArchivedAt != nil ||
-		(!instance.AutoMemoryEnabled && !instance.FollowUpsEnabled) {
+	if err != nil || !canExtractTurn(&instance, id.SessionID, profileID) {
 		return err
 	}
 	turn, ok, err := w.read(ctx, id.SessionID, id.TurnID, id.StartedAt.Local())
@@ -136,6 +174,27 @@ func extractInstanceFollowUps(
 	return extractFollowUps(ctx, runner, records, id, turn, target.Policy.Preferences.Context.Sources)
 }
 
+type extractionMessage struct {
+	strings.Builder
+	id       string
+	boundary bool
+}
+
+func (m *extractionMessage) appendText(event *acp.AgentEvent) {
+	if event.Text == "" {
+		return
+	}
+	id := event.MessageIDValue()
+	if m.Len() > 0 && (m.boundary || (id != "" && m.id != "" && id != m.id)) {
+		m.WriteByte('\n')
+	}
+	if id != "" || m.boundary {
+		m.id = id
+	}
+	m.boundary = false
+	m.WriteString(event.Text)
+}
+
 func readOperatorTurn(
 	ctx context.Context,
 	events func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error),
@@ -143,10 +202,18 @@ func readOperatorTurn(
 ) (operatorTurn, bool, error) {
 	t := operatorTurn{SessionID: sessionID, TurnID: turnID, At: at}
 	query := store.EventQuery{
-		TurnID: turnID, TopLevelOnly: true, Forward: true, Limit: 500,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeAgentMessage},
+		TurnID:       turnID,
+		TopLevelOnly: true,
+		Forward:      true,
+		Limit:        500,
+		Types: []string{
+			acp.EventTypeUserMessage,
+			acp.EventTypeSyntheticReentry,
+			acp.EventTypeAgentMessage,
+			acp.EventTypeToolCall,
+		},
 	}
-	var operator, reply strings.Builder
+	var operator, reply extractionMessage
 	for {
 		rows, err := events(ctx, sessionID, query)
 		if err != nil {
@@ -159,6 +226,11 @@ func readOperatorTurn(
 			if row.Type == acp.EventTypeSyntheticReentry {
 				return t, false, nil
 			}
+			if row.Type == acp.EventTypeToolCall {
+				reply.boundary = true
+				operator.boundary = true
+				continue
+			}
 			e, err := transcript.UnmarshalAgentEvent(row.Content)
 			if err != nil || e.Synthetic != nil {
 				return t, false, err
@@ -169,9 +241,11 @@ func readOperatorTurn(
 					!origin.IsComponent() {
 					return t, false, nil
 				}
-				operator.WriteString(e.Text)
+				operator.appendText(&e)
+				reply.boundary = true
 			case acp.EventTypeAgentMessage:
-				reply.WriteString(e.Text)
+				reply.appendText(&e)
+				operator.boundary = true
 			}
 		}
 		if len(rows) < query.Limit {

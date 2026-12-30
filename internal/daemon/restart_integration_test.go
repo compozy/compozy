@@ -1230,6 +1230,166 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			t.Fatalf("long turn admitted=%v, reply length=%d, error=%v", ok, len(got.Reply), err)
 		}
 	})
+	t.Run("Should preserve message boundaries without splitting streamed chunks", func(t *testing.T) {
+		var rows []store.SessionEvent
+		add := func(kind, id, text string) {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(acp.AgentEvent{Type: kind, Text: text}.WithMessageID(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, store.SessionEvent{Type: kind, Content: content})
+		}
+		add(acp.EventTypeUserMessage, "u", "Please check")
+		add(acp.EventTypeUserMessage, "v", "the invoice")
+		add(acp.EventTypeAgentMessage, "a", "Let me see if the file exists")
+		add(acp.EventTypeToolCall, "", "")
+		add(acp.EventTypeAgentMessage, "a", "I will ")
+		add(acp.EventTypeAgentMessage, "a", "send the summary tomorrow.")
+		add(acp.EventTypeAgentMessage, "b", "Thanks.")
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if !slices.Contains(q.Types, acp.EventTypeToolCall) {
+				t.Fatal("missing tool boundary")
+			}
+			return rows, nil
+		}
+		turn, ok, err := readOperatorTurn(t.Context(), read, "session", "turn", time.Now())
+		if err != nil || !ok || turn.Operator != "Please check\nthe invoice" ||
+			turn.Reply != "Let me see if the file exists\nI will send the summary tomorrow.\nThanks." {
+			t.Fatalf("turn=%+v, err=%v", turn, err)
+		}
+	})
+	t.Run("Should queue interrupted operator input once before synthetic continuation", func(t *testing.T) {
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		owner := registerExtractionOwner(t, db, key, "main")
+		info := &session.Info{ID: "main", InstanceID: owner.id, ProfileID: key.ProfileID}
+		at := time.Now().Truncate(time.Millisecond)
+		content, err := transcript.MarshalAgentEvent(
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "I will send the invoice tomorrow."},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(_ context.Context, id string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if id != "main" {
+				t.Fatalf("unexpected session %s", id)
+			}
+			if q.TurnID == "" {
+				return []store.SessionEvent{
+					{Type: events.SessionRestartInterrupted, TurnID: "original", Timestamp: at.Add(time.Hour)},
+				}, nil
+			}
+			if q.TurnID != "original" {
+				t.Fatalf("unexpected turn %s", q.TurnID)
+			}
+			return []store.SessionEvent{
+				{Type: acp.EventTypeUserMessage, TurnID: q.TurnID, Content: content, Timestamp: at},
+			}, nil
+		}
+		capture := func() {
+			t.Helper()
+			if err := recoverInterruptedOperatorTurn(ctx, db.Instances(), info, read); err != nil {
+				t.Fatal(err)
+			}
+		}
+		capture()
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err = openDaemonTestGlobalDBAtPath(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		capture()
+		pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+		if err != nil || len(pending) != 2 {
+			t.Fatalf("pending=%+v err=%v", pending, err)
+		}
+		for _, stream := range pending {
+			if len(stream.Turns) != 1 || stream.Turns[0].TurnID != "original" || !stream.Turns[0].At.Equal(at) ||
+				stream.Turns[0].SessionID != "main" {
+				t.Fatalf("recovered stream: %+v", stream)
+			}
+		}
+	})
+	t.Run("Should retain separate facts from one quote across a partial replay", func(t *testing.T) {
+		ctx := t.Context()
+		home := t.TempDir()
+		db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(home, store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		owner := registerExtractionOwner(t, db, key, "main")
+		memory := agentmemory.NewStore(home)
+		memory.BindLedger(db.Instances())
+		w := &memoryUpkeep{
+			repo:    db.Instances(),
+			store:   memory,
+			resolve: func(context.Context, string) (agentmemory.Key, bool, error) { return key, true, nil },
+		}
+		const quote = "I live in Lisbon and I prefer short replies."
+		text := "Start " + strings.Repeat("ç", 5000) + quote
+		excerpt := memoryExcerpt(text)
+		if len([]rune(excerpt)) > 4000 || !strings.HasPrefix(excerpt, "Start ") || !strings.HasSuffix(excerpt, quote) ||
+			!strings.Contains(excerpt, "[… omitted …]") {
+			t.Fatal("missing prompt boundaries")
+		}
+		turns := []memoryTurn{{ID: "turn", sessionID: "main", Operator: text}}
+		notes := []agentmemory.Learning{
+			{Action: "add", TurnID: "turn", Quote: quote, Text: "Lives in Lisbon"},
+			{Action: "add", TurnID: "turn", Quote: quote, Text: "Prefers short replies"},
+		}
+		at := time.Now()
+		for i, batch := range [][]agentmemory.Learning{notes[:1], notes, notes} {
+			if err := w.applyMemoryProposals(ctx, owner, at.AddDate(0, 0, i), turns, batch); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := memory.Read(key)
+			if err != nil || len(doc.Entries) != len(batch) {
+				t.Fatalf("replay %d: %+v err=%v", i, doc, err)
+			}
+			for _, note := range batch {
+				if !strings.Contains(doc.Content, note.Text) {
+					t.Fatalf("missing note %s", note.Text)
+				}
+			}
+		}
+		const next = "I work in Porto and I prefer Portuguese."
+		turns = append(turns, memoryTurn{ID: "another", sessionID: "main", Operator: next})
+		more := []agentmemory.Learning{
+			{Action: "add", TurnID: "another", Quote: next, Text: "Works in Porto"},
+			{Action: "add", TurnID: "another", Quote: next, Text: "Prefers Portuguese"},
+		}
+		if err := w.applyMemoryProposals(ctx, owner, at, turns, more); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := memory.Read(key)
+		if err != nil || len(doc.Entries) != 4 {
+			t.Fatalf("notes from two statements=%+v err=%v", doc, err)
+		}
+		notes[0].Quote = "[… omitted …]"
+		err = w.applyMemoryProposals(ctx, owner, at, turns, notes[:1])
+		if !errors.Is(err, agentmemory.ErrInvalidLearning) {
+			t.Fatalf("accepted synthetic gap as evidence: %v", err)
+		}
+	})
 	t.Run("Should retry independent extractors after a restart and persist each result once", func(t *testing.T) {
 		ctx := t.Context()
 		home := t.TempDir()

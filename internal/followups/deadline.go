@@ -34,18 +34,24 @@ func (i Item) deadlineReached(now time.Time) bool {
 }
 
 var (
-	dateTail    = regexp.MustCompile(`(?i)^\s*(?:(?:at|às|as)\s+)?\d{1,2}(?:[:h]\d\d|h)?(?:\s*(?:am|pm))?\b`)
+	explicitHour = regexp.MustCompile(`(?:(?:at|às|as) \d{1,2}|\d{1,2}h)$`)
+	dateTail     = regexp.MustCompile(
+		`(?i)^\s*(?:(?:at|às|as)\s+(?:\d{1,2}|noon)|\d{1,2}(?:[:h]\d\d|h|\s*(?:am|pm)))\b`,
+	)
 	datePattern = regexp.MustCompile(
-		`^(?:on |by |until |até )?(today|tomorrow|hoje|amanhã|amanha|\d{4}-\d{2}-\d{2}|` +
-			`(?:(?:next|próxima|próximo) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|` +
+		`^(?:on |by |until |até |na |no )?(today|tomorrow|hoje|amanhã|amanha|\d{4}-\d{2}-\d{2}|` +
+			`(?:(?:this|next|próxima|próximo) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|` +
 			`domingo|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado)(?:-feira)?|` +
-			`(?:dia )?\d{1,2} de [a-zç]+(?: de \d{4})?|[a-z]+ \d{1,2}(?:,? \d{4})?|` +
+			`(?:dia )?\d{1,2} de [a-zç]+(?: de \d{4})?|(?:[a-z]+ \d{1,2}|\d{1,2} [a-z]+)(?:,? \d{4})?|` +
 			`\d{1,2}/\d{1,2}(?:/\d{4})?)` +
 			`(?: (?:morning|afternoon|evening|night|de manhã|à tarde|à noite))?` +
 			`(?:[ t]+(?:(?:at|às|as) )?(\d{1,2})(?:[:h](\d\d)?)? *(am|pm)?)?$`,
 	)
+	relativeDays  = regexp.MustCompile(`^(?:in|em|daqui a) (\d{1,3}) (?:days?|dias?)$`)
 	relativeHours = regexp.MustCompile(`^(?:in|em|daqui a) (\d{1,3}|one|two|uma|duas) (?:hours?|horas?)$`)
-	portuguese    = regexp.MustCompile(`(?i)\b(vou|vamos|prometo|enviarei|farei|aguard(o|ando)|esper(o|ando))\b`)
+	portuguese    = regexp.MustCompile(
+		`(?i)\b(vou|vamos|envio|mando|prometo|enviarei|farei|aguard(o|ando)|esper(o|ando))\b`,
+	)
 )
 
 func (i *Item) setDeadline(at time.Time, literal string) error {
@@ -73,6 +79,16 @@ func (i *Item) setDeadline(at time.Time, literal string) error {
 		i.DueAt = new(now.Add(time.Duration(hours) * time.Hour))
 		return nil
 	}
+	if match := relativeDays.FindStringSubmatch(text); match != nil {
+		return i.setClock(now, now.AddDate(0, 0, deadlineNumber(match[1])), "", "", "")
+	}
+	return i.setCalendarDeadline(now, text, remaining)
+}
+
+func (i *Item) setCalendarDeadline(now time.Time, text, remaining string) error {
+	if day, found := strings.CutSuffix(text, " at noon"); found {
+		text = day + " at 12:00"
+	}
 	parts := datePattern.FindStringSubmatch(text)
 	if parts == nil {
 		// Keep the quoted promise without inventing a deadline.
@@ -84,6 +100,10 @@ func (i *Item) setDeadline(at time.Time, literal string) error {
 	}
 	if parts[2] == "" && dateTail.MatchString(remaining) {
 		return ErrInvalid
+	}
+	if parts[2] != "" && parts[3] == "" && parts[4] == "" && !explicitHour.MatchString(text) {
+		// A count after a date does not specify an hour.
+		return i.setClock(now, date, "", "", "")
 	}
 	return i.setClock(now, date, parts[2], parts[3], parts[4])
 }
@@ -102,7 +122,7 @@ func deadlineDate(now time.Time, day string, dayFirst bool) (time.Time, error) {
 		}
 		return date, nil
 	}
-	for _, prefix := range []string{"next ", "próxima ", "próximo "} {
+	for _, prefix := range []string{"this ", "next ", "próxima ", "próximo "} {
 		day = strings.TrimPrefix(day, prefix)
 	}
 	day = strings.TrimSuffix(day, "-feira")
@@ -155,9 +175,12 @@ func monthAndDay(day string, dayFirst bool) (month, number int, year string) {
 		if len(parts) < 2 {
 			return 0, 0, ""
 		}
+		if deadlineNumber(parts[0]) > 0 {
+			parts[0], parts[1] = parts[1], parts[0]
+		}
 		number = deadlineNumber(parts[1])
 		for m := time.January; m <= time.December; m++ {
-			if strings.EqualFold(parts[0], m.String()) {
+			if strings.EqualFold(parts[0], m.String()) || strings.EqualFold(parts[0], m.String()[:3]) {
 				month = int(m)
 				break
 			}

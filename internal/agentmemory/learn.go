@@ -25,6 +25,18 @@ type Learning struct {
 	Quote   string `json:"quote"`
 }
 
+// MatchesEntryDigest compares a replay against its original Markdown entry, including the date.
+func (proposal Learning) MatchesEntryDigest(id string, source Source) bool {
+	created := time.UnixMilli(source.CreatedAt)
+	for _, at := range []time.Time{created, created.UTC()} {
+		entry, err := FormatEntry(at, "Global", strings.TrimSpace(proposal.Text), proposal.Until)
+		if err == nil && digest(entry) == id {
+			return true
+		}
+	}
+	return false
+}
+
 var oneTimeDetail = regexp.MustCompile(
 	`(?i)\b(otp|verification code|one[- ]time (code|password)|código de verificação|seat( number)? [0-9]{1,3}[a-z]|assento [0-9]{1,3}[a-z])\b`,
 )

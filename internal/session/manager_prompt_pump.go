@@ -314,6 +314,7 @@ func (m *Manager) finishPromptPump(
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
+		m.notifyTurnExtraction(lifecycleCtx, before, identity)
 		m.notifySettledTurn(lifecycleCtx, identity, turnState, fatalPromptFailure)
 	}
 	if session != nil && turnState != nil {
@@ -339,6 +340,25 @@ func (m *Manager) finishPromptPump(
 	}
 	closePromptOutput(out)
 	m.startNextQueuedInputPrompt(session.ID)
+}
+
+// SetTurnExtraction registers the consumer of operator input, even when the provider fails.
+func (m *Manager) SetTurnExtraction(fn func(context.Context, string, PromptRunIdentity)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.turnExtraction = fn
+}
+
+func (m *Manager) notifyTurnExtraction(ctx context.Context, before *Info, id PromptRunIdentity) {
+	if before == nil || id.TurnID == "" || id.LoopRunID != "" {
+		return
+	}
+	m.mu.RLock()
+	extract := m.turnExtraction
+	m.mu.RUnlock()
+	if extract != nil {
+		extract(ctx, before.InstanceID, id)
+	}
 }
 
 func (m *Manager) notifySettledTurn(

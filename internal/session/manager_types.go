@@ -305,6 +305,7 @@ type Manager struct {
 	deliveryChecks           *deliveryChecks
 	approvalWakes            approvalWakeWork
 	turnEndNotifier          TurnEndNotifier
+	turnExtraction           func(context.Context, string, PromptRunIdentity)
 	actTurnSettled           ActTurnNotifier
 	spawnWakeNotifier        SpawnWakeNotifier
 	spawnWakeCoverage        func(string, *Info, Badge) bool
