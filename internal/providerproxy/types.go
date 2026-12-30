@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,6 +151,7 @@ type Route struct {
 	ID, ACPProviderID, APIType, BaseURL string
 	Bridge                              bool `json:"bridge,omitempty"`
 	headers                             map[string]string
+	models                              []string
 }
 
 func (r Route) Format(w fmt.State, _ rune)   { _, _ = fmt.Fprint(w, r.ID) }
@@ -157,6 +159,9 @@ func (r Route) LogValue() slog.Value         { return slog.StringValue(r.ID) }
 func (r Route) MarshalJSON() ([]byte, error) { type public Route; return json.Marshal(public(r)) }
 func (r Route) Headers() map[string]string   { return maps.Clone(r.headers) }
 func (r Route) Identity() string             { return r.ID }
+
+// Models returns a copy of the provider models captured with this route under the same lock.
+func (r Route) Models() []string { return slices.Clone(r.models) }
 
 // ClientKey returns the proxy client key carried by this route without exposing it in logs or JSON.
 func (r Route) ClientKey() string {

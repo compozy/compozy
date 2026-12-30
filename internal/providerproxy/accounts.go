@@ -74,6 +74,27 @@ func AgyModels(owners map[string]string) []string {
 	return models
 }
 
+// AgyModelsForRoute returns the sorted Antigravity model IDs advertised by the proxy only when
+// routeID still matches the active Antigravity proxy route under the same read lock.
+func (s *Service) AgyModelsForRoute(routeID string) ([]string, bool) {
+	if routeID == "" {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.routed(ProviderAgy) || s.client == nil || s.client.keys.client == "" {
+		return nil, false
+	}
+	if buildRoute(ProviderAgy, s.cfg.BaseURL, s.client.keys.client).ID != routeID {
+		return nil, false
+	}
+	models := AgyModels(s.info.Owners)
+	if len(models) == 0 {
+		return nil, false
+	}
+	return models, true
+}
+
 func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 	var result struct {
 		Files       []credential

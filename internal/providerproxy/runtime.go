@@ -313,7 +313,11 @@ func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
 	if elapsed < 0 || elapsed >= routeFreshnessWindow {
 		return nil, false, true, nil
 	}
-	return buildRoute(id, s.cfg.BaseURL, s.client.keys.client), true, true, nil
+	route := buildRoute(id, s.cfg.BaseURL, s.client.keys.client)
+	if id == ProviderAgy {
+		route.models = AgyModels(s.info.Owners)
+	}
+	return route, true, true, nil
 }
 
 func buildRoute(id, baseURL, clientKey string) *Route {
