@@ -9,8 +9,6 @@
 @import "fumadocs-openapi/css/preset.css";
 @import "@compozy/ui/tokens.css";
 @import "./styles/ui-variants.css";
-@import "./styles/docs.css";
-@import "./styles/docs-api.css";
 @import "./styles/site-shell.css";
 
 /*
@@ -202,6 +200,12 @@ h2 {
 
 a {
   text-underline-offset: 0.24em;
+}
+
+/* Quiet scrollbars for sticky desktop side rails shared by docs and legal TOCs. */
+.docs-rail {
+  scrollbar-width: thin;
+  scrollbar-color: var(--site-light-120) transparent;
 }
 
 ::selection {
