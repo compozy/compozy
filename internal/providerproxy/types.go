@@ -74,6 +74,37 @@ type Block struct {
 	RetryAt *time.Time
 }
 
+func accountBlockState(blocks []Block, model string, now time.Time) (bool, bool, *time.Time) {
+	blocked := false
+	nonQuota := false
+	unknownRetry := false
+	var reopensAt *time.Time
+	for _, b := range blocks {
+		if b.Model != "" && b.Model != model {
+			continue
+		}
+		if !b.Quota && b.RetryAt != nil && !b.RetryAt.After(now) {
+			continue
+		}
+		blocked = true
+		if !b.Quota {
+			nonQuota = true
+		}
+		if b.RetryAt == nil || !b.RetryAt.After(now) {
+			unknownRetry = true
+			continue
+		}
+		if reopensAt == nil || b.RetryAt.After(*reopensAt) {
+			t := *b.RetryAt
+			reopensAt = &t
+		}
+	}
+	if unknownRetry {
+		reopensAt = nil
+	}
+	return blocked, nonQuota, reopensAt
+}
+
 func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 	p := Pool{Status: NoAccount}
 	mixed := false
@@ -83,25 +114,17 @@ func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 			continue
 		}
 		p.Total++
-		blocked := false
-		for _, b := range a.Blocks {
-			if b.Model != "" && b.Model != model {
-				continue
-			}
-			if !b.Quota && b.RetryAt != nil && !b.RetryAt.After(now) {
-				continue
-			}
-			blocked = true
-			if !b.Quota {
-				mixed = true
-			}
-			if b.RetryAt != nil && b.RetryAt.After(now) && (first == nil || b.RetryAt.Before(*first)) {
-				t := *b.RetryAt
-				first = &t
-			}
-		}
+		blocked, nonQuota, reopensAt := accountBlockState(a.Blocks, model, now)
 		if !blocked {
 			p.Available++
+			continue
+		}
+		if nonQuota {
+			mixed = true
+		}
+		if reopensAt != nil && (first == nil || reopensAt.Before(*first)) {
+			t := *reopensAt
+			first = &t
 		}
 	}
 	switch {
