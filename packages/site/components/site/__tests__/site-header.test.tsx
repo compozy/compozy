@@ -200,4 +200,30 @@ describe("SiteHeader", () => {
     rerender(<SiteHeader />);
     expect(panel.hidden).toBe(true);
   });
+
+  it("exposes crawlable language links for the current route in the switcher", async () => {
+    mocks.pathname = "/pt-BR/pricing/";
+    render(
+      <LocaleProvider locale="pt-BR">
+        <SiteHeader />
+      </LocaleProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Mudar idioma" }));
+
+    const enItem = await screen.findByRole("menuitem", { name: "English" });
+    const ptItem = await screen.findByRole("menuitem", { name: "Português (Brasil)" });
+
+    expect(enItem.tagName).toBe("A");
+    expect(enItem.getAttribute("href")).toBe("/pricing/");
+    expect(enItem.getAttribute("hreflang")).toBe("en");
+    expect(enItem.getAttribute("lang")).toBe("en");
+    expect(enItem.getAttribute("aria-current")).toBeNull();
+
+    expect(ptItem.tagName).toBe("A");
+    expect(ptItem.getAttribute("href")).toBe("/pt-BR/pricing/");
+    expect(ptItem.getAttribute("hreflang")).toBe("pt-BR");
+    expect(ptItem.getAttribute("lang")).toBe("pt-BR");
+    expect(ptItem.getAttribute("aria-current")).toBe("page");
+  });
 });
