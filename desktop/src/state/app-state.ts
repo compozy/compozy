@@ -237,6 +237,7 @@ export class AppStatePublisher {
     path: string;
     appVersion: string;
     channel: string;
+    /** Defaults to electron-builder's `package-type` resource of the running app. */
     packageType?: PackageType | undefined;
     startedAt: Date;
     bootId?: string;
@@ -245,7 +246,11 @@ export class AppStatePublisher {
     onApplied?: (snapshot: ShellSnapshot) => void;
   }): Promise<AppStatePublisher> {
     const previousCrash = await readStartupMarker(options.startupMarker);
-    const publisher = new AppStatePublisher({ ...options, previousCrash });
+    const packageType =
+      "packageType" in options
+        ? options.packageType
+        : await readPackageType(process.resourcesPath).catch(() => undefined);
+    const publisher = new AppStatePublisher({ ...options, packageType, previousCrash });
     await publisher.#persistMarker();
     return publisher;
   }

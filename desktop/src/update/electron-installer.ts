@@ -68,6 +68,8 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   readonly #runPackageInstall: typeof installLinuxPackage;
   #prepared = false;
   #artifactPath: string | null = null;
+  /** The recorded sha256 the elevated install checks again on its root-owned copy. */
+  #artifactDigest = "";
   #packageInstalled = false;
   #installingPackage = false;
   /** The release the current download belongs to, and the one a package install completed. */
@@ -108,6 +110,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     this.#artifactPath = null;
     this.#packageInstalled = false;
     this.#release = [operation.to_version, operation.asset, operation.digest].join("\n");
+    this.#artifactDigest = operation.digest;
     const { checked, feedError } = await this.#checkRecordedRelease(operation, signal);
     if (!checked?.isUpdateAvailable) {
       throw new Error("The update feed does not match the recorded app release.");
@@ -296,7 +299,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     this.#installingPackage = true;
     try {
       // The command's real exit is the outcome, even after the deadline signaled it.
-      await this.#runPackageInstall(packageType, this.#artifactPath, signal);
+      await this.#runPackageInstall(packageType, this.#artifactPath, this.#artifactDigest, signal);
     } catch (error) {
       throw new PackageInstallError(error);
     } finally {

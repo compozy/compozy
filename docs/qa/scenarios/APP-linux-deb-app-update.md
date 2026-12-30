@@ -31,8 +31,10 @@ publishes the `.deb`, the AppImage and `checksums.txt`.
 3. Click **Update** in Settings. The operation records the asset
    `CompozyOS-<N+1>-linux-x64.deb` (`update.app.*` events, `~/.compozy/logs/update-history.jsonl`);
    no AppImage is downloaded.
-4. The polkit password prompt appears while the window stays open and responsive; enter the
-   password. Only then does the app ask to restart (unsaved edits ask first); accept it.
+4. The polkit password prompt appears while the window stays open and responsive. It names the
+   system shell (`/usr/bin/sh` or `/bin/sh`) as the program, because the app copies the package
+   into a root-owned directory and checks its sha256 before installing it. Enter the password.
+   While it runs, `/var/tmp/compozy-update.*` holds the copy; it is gone afterwards. Only then does the app ask to restart (unsaved edits ask first); accept it.
 5. The app closes, `dpkg -s compozyos` reports N+1, and the app reopens on N+1. The update status
    reports `updated` and `consecutive_failures` resets.
 6. Stay: from N again, leave unsent composer text, click **Update**, enter the password, then

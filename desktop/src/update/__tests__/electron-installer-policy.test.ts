@@ -233,7 +233,7 @@ describe("electron installer feed policy", () => {
     });
     const prepareForRestart = vi.fn(async () => {});
     const runPackageInstall = vi
-      .fn<(type: string, path: string, signal: AbortSignal) => Promise<void>>()
+      .fn<(type: string, path: string, digest: string, signal: AbortSignal) => Promise<void>>()
       .mockRejectedValueOnce(new Error(reason))
       .mockResolvedValueOnce(undefined);
     const installer = new ElectronUpdateInstaller({
@@ -250,7 +250,8 @@ describe("electron installer feed policy", () => {
     const failed = installer.installPackage(signal);
     await expect(failed).rejects.toBeInstanceOf(PackageInstallError);
     await expect(failed).rejects.toThrow(journaled);
-    expect(runPackageInstall).toHaveBeenLastCalledWith("deb", artifact, signal);
+    // The elevated install checks the recorded digest again on its own copy.
+    expect(runPackageInstall).toHaveBeenLastCalledWith("deb", artifact, operation.digest, signal);
     await expect(installer.quitAndInstall(signal)).rejects.toThrow("not installed");
     expect(prepareForRestart).not.toHaveBeenCalled();
     expect(electronApp.quit).not.toHaveBeenCalled();
@@ -311,7 +312,12 @@ describe("electron installer feed policy", () => {
     // A different release installs normally.
     await attempt(next);
     expect(runPackageInstall).toHaveBeenCalledTimes(2);
-    expect(runPackageInstall).toHaveBeenLastCalledWith("deb", `/tmp/${next.asset}`, signal);
+    expect(runPackageInstall).toHaveBeenLastCalledWith(
+      "deb",
+      `/tmp/${next.asset}`,
+      next.digest,
+      signal
+    );
   });
 
   it("Should refuse to install a package before a verified download", async () => {

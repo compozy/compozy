@@ -10,8 +10,8 @@ export function isLinuxPackage(type: string | undefined): type is LinuxPackageTy
 }
 
 /**
- * Where the elevator and package managers are looked up. The inherited `PATH` is never used: a
- * writable directory early in it could substitute the program that runs as root.
+ * Where the elevator, the shell tools and the package managers are looked up. The inherited
+ * `PATH` is never used: a writable directory early in it could substitute a program run as root.
  */
 const SYSTEM_DIRECTORIES: readonly string[] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin"];
 
@@ -23,13 +23,37 @@ const COMMAND_ENV = { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL: "C" };
  * `dpkg -i` synchronously and, when it fails, reports success after `apt-get install -f` even
  * though the requested file was not installed; here only a zero exit of this command counts.
  */
-const INSTALL_COMMANDS: Record<
-  LinuxPackageType,
-  { tool: string; args: (path: string) => string[] }
-> = {
-  deb: { tool: "dpkg", args: path => ["-i", path] },
-  pacman: { tool: "pacman", args: path => ["-U", "--noconfirm", path] },
+const INSTALL_COMMANDS: Record<LinuxPackageType, { tool: string; args: readonly string[] }> = {
+  deb: { tool: "dpkg", args: ["-i"] },
+  pacman: { tool: "pacman", args: ["-U", "--noconfirm"] },
 };
+
+/** The exit status the install script uses when the copied package fails its digest check. */
+const DIGEST_MISMATCH_EXIT = 65;
+
+/**
+ * Runs as root. The downloaded package sits in a directory its user can write, so a process of
+ * that user could replace it after the digest check and before the package manager reads it.
+ * The script copies it into a fresh root-owned directory, verifies the copy's sha256, installs
+ * that copy and removes it. Every value arrives as a positional argument, never as script text.
+ */
+const INSTALL_SCRIPT = [
+  "set -eu",
+  "src=$1 digest=$2 mktemp=$3 install=$4 sha256sum=$5 rm=$6 tool=$7",
+  "shift 7",
+  'dir=$("$mktemp" -d /var/tmp/compozy-update.XXXXXXXXXX)',
+  'trap \'"$rm" -rf "$dir"\' EXIT',
+  'copy="$dir/${src##*/}"',
+  '"$install" -m 0600 "$src" "$copy"',
+  'sum=$("$sha256sum" "$copy")',
+  'if [ "${sum%% *}" != "$digest" ]; then',
+  '  echo "compozy: package digest mismatch" >&2',
+  `  exit ${DIGEST_MISMATCH_EXIT}`,
+  "fi",
+  '"$tool" "$@" "$copy"',
+].join("\n");
+
+const SCRIPT_TOOLS = ["mktemp", "install", "sha256sum", "rm"] as const;
 
 const STDERR_LIMIT = 4_000;
 
@@ -50,25 +74,49 @@ export interface LinuxPackageInstallOptions {
 export async function installLinuxPackage(
   type: LinuxPackageType,
   path: string,
+  digest: string,
   signal: AbortSignal,
   options: LinuxPackageInstallOptions = {}
 ): Promise<void> {
   signal.throwIfAborted();
+  const sha256 = /^sha256:([0-9a-f]{64})$/u.exec(digest.trim().toLowerCase())?.[1];
+  if (!sha256) throw new Error("The recorded package digest is not a sha256 digest.");
   const directories = options.directories ?? SYSTEM_DIRECTORIES;
   const install = INSTALL_COMMANDS[type];
-  const tool = await systemProgram(install.tool, directories);
-  if (!tool) throw new Error(`The ${install.tool} command is not installed.`);
+  const shell = await requireProgram("sh", directories);
+  const scriptPrograms: string[] = [];
+  for (const name of [...SCRIPT_TOOLS, install.tool]) {
+    scriptPrograms.push(await requireProgram(name, directories));
+  }
   const pkexec = await systemProgram("pkexec", directories);
   const sudo = pkexec ? null : await systemProgram("sudo", directories);
   const elevate = pkexec ? [pkexec, "--disable-internal-agent"] : sudo ? [sudo, "-n"] : null;
-  if (!elevate) throw new Error("Neither pkexec nor sudo is installed.");
-  const [command, ...elevateArgs] = elevate;
-  if (!command) throw new Error("The package install command is empty.");
+  const [command, ...elevateArgs] = elevate ?? [];
+  if (!command) throw new Error("Neither pkexec nor sudo is installed.");
   const label = `${pkexec ? "pkexec" : "sudo"} ${install.tool}`;
+  const args = [
+    ...elevateArgs,
+    shell,
+    "-c",
+    INSTALL_SCRIPT,
+    "sh",
+    path,
+    sha256,
+    ...scriptPrograms,
+    ...install.args,
+  ];
   signal.throwIfAborted();
+  await runElevated(command, args, label, signal);
+}
 
+async function runElevated(
+  command: string,
+  args: readonly string[],
+  label: string,
+  signal: AbortSignal
+): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, [...elevateArgs, tool, ...install.args(path)], {
+    const child = spawn(command, args, {
       env: COMMAND_ENV,
       stdio: ["ignore", "ignore", "pipe"],
     });
@@ -95,12 +143,24 @@ export async function installLinuxPackage(
         resolve();
         return;
       }
+      if (code === DIGEST_MISMATCH_EXIT && stderr.includes("compozy: package digest mismatch")) {
+        reject(
+          new Error("The update package does not match the recorded digest; nothing was installed.")
+        );
+        return;
+      }
       const status =
         code === null ? `stopped by ${exitSignal ?? "a signal"}` : `exited with code ${code}`;
       const detail = stderr.trim().split("\n").at(-1)?.trim();
       reject(new Error(`Command ${label} ${status}${detail ? `: ${detail}` : ""}`));
     });
   });
+}
+
+async function requireProgram(name: string, directories: readonly string[]): Promise<string> {
+  const program = await systemProgram(name, directories);
+  if (!program) throw new Error(`The ${name} command is not installed.`);
+  return program;
 }
 
 async function systemProgram(name: string, directories: readonly string[]): Promise<string | null> {
