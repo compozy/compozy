@@ -195,6 +195,8 @@
     "Check access to the source before the next check-in.": "Verifique o acesso à fonte antes do próximo check-in.",
     "Stale memory index": "Índice de memória desatualizado",
     "Search the agent memory to rebuild the index.": "Pesquise na memória do agente para recriar o índice.",
+    "Shared monthly limit pending": "Limite mensal compartilhado pendente",
+    "Usage history is incomplete. The daemon kept the previous limits and will try again next month.": "O histórico de uso está incompleto. O daemon manteve os limites anteriores e tentará novamente no próximo mês.",
     "Checkpoint capture failures": "Falhas na captura de checkpoints",
     "At least half of recent checkpoint captures failed. Check the stage durations in the daemon log.": "Pelo menos metade das capturas recentes de checkpoints falhou. Consulte a duração de cada etapa no log do daemon.",
     "Case ledger": "Histórico de casos",

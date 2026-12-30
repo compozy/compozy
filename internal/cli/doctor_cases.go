@@ -40,7 +40,7 @@ func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
 		}
 		return title, humanLabel(item.Message)
 	}
-	if item.ID == "runtime.checkpoints" {
+	if item.ID == "runtime.checkpoints" || item.ID == "runtime.monthly_budget" {
 		return humanLabel(item.Title), humanLabel(item.Message)
 	}
 	if item.ID != doctorCasesID {

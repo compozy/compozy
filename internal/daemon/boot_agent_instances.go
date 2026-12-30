@@ -37,7 +37,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	if !ok {
 		return errors.New("daemon: instance repositories unavailable")
 	}
-	if err := configureInstanceLimits(ctx, state, provider); err != nil {
+	if err := d.configureInstanceLimits(ctx, state, provider); err != nil {
 		return err
 	}
 	repo := provider.Instances()
@@ -52,6 +52,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	manager.SetInstancePauseHandler(service.AfterPause)
 	state.agentInstances = &core.AgentInstanceAPI{
 		Diagnostics: core.InstanceDiagnostics{
+			MonthlyBudgetPending: func() bool { return state.pendingMonthlyBudget.Load() != nil },
 			ReviewerLevel: func(ctx context.Context, id string) (string, error) {
 				info, err := manager.StoredStatusWithoutInstance(ctx, id)
 				if err != nil {
@@ -102,7 +103,11 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	return nil
 }
 
-func configureInstanceLimits(ctx context.Context, state *bootState, provider instanceRepositoryProvider) error {
+func (d *Daemon) configureInstanceLimits(
+	ctx context.Context,
+	state *bootState,
+	provider instanceRepositoryProvider,
+) error {
 	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
 		return err
 	}
@@ -110,10 +115,17 @@ func configureInstanceLimits(ctx context.Context, state *bootState, provider ins
 		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
 	}); ok {
 		cfg := state.currentConfig().Agents.AlwaysOn
-		if err := global.SetGlobalMonthlyBudget(
-			ctx,
-			agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit},
-		); err != nil {
+		limits := agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit}
+		month := agentinstance.BudgetMonth(d.currentTime())
+		if err := global.SetGlobalMonthlyBudget(ctx, limits); err != nil {
+			if errors.Is(err, agentinstance.ErrBudgetHistoryUncertain) {
+				state.pendingMonthlyBudget.Store(&deferredMonthlyLimit{month: month, limits: limits})
+				state.logger.WarnContext(
+					ctx,
+					"Usage history is incomplete. The daemon kept the previous shared monthly limits.",
+				)
+				return nil
+			}
 			return err
 		}
 	}

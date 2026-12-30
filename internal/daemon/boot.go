@@ -75,6 +75,7 @@ type bootState struct {
 	subagents            session.SubagentService
 	cfg                  compozyconfig.Config // Boot configuration; read it through currentConfig.
 	activeCfg            atomic.Pointer[compozyconfig.Config]
+	pendingMonthlyBudget atomic.Pointer[deferredMonthlyLimit]
 	logger               *slog.Logger
 	logLevel             *slog.LevelVar
 	closeLogger          func() error

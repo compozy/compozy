@@ -1478,7 +1478,97 @@ func (b *blockedInstanceReconciliation) ReconciliationPage(
 	close(b.stopped)
 	return nil, ctx.Err()
 }
+
+type monthlyRetryObserver struct {
+	Observer
+	reconciled []string
+}
+
+func (o *monthlyRetryObserver) WithDailyBudgetMutation(ctx context.Context, commit func(context.Context) error) error {
+	return commit(ctx)
+}
+
+func (o *monthlyRetryObserver) ReconcileDailyBudgetInstance(_ context.Context, id string) error {
+	o.reconciled = append(o.reconciled, id)
+	return nil
+}
+
+func testPendingMonthlyLimit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+	cloneDaemonTestStoreSeed(t, path)
+	now := time.Date(2026, time.March, 6, 12, 0, 0, 0, time.Local)
+	clock := func() time.Time { return now }
+	db, err := globaldb.OpenGlobalDB(ctx, path, globaldb.WithClock(clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
+		AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkUncertainDailyBudgetDay(ctx, instance.ID, "missing", now); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	observer := &monthlyRetryObserver{}
+	state := &bootState{
+		registry: db,
+		observer: observer,
+		cfg:      compozyconfig.DefaultWithHome(testHomePaths(t)),
+		logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	d := &Daemon{now: clock}
+	state.cfg.Agents.AlwaysOn.MonthlyTokenLimit = 100
+	if err := d.configureInstanceLimits(ctx, state, db); err != nil {
+		t.Fatal(err)
+	}
+	pending := state.pendingMonthlyBudget.Load()
+	if pending == nil || !strings.Contains(logs.String(), "Usage history is incomplete") {
+		t.Fatalf("pending=%v logs=%s", pending, logs.String())
+	}
+	if err := state.retryMonthlyBudget(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	status, err := db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+	if err != nil || status.Limits.Enabled() || len(observer.reconciled) != 0 {
+		t.Fatalf("premature publish=%+v reconciled=%v error=%v", status, observer.reconciled, err)
+	}
+	now = now.AddDate(0, 1, 0)
+	if err := state.retryMonthlyBudget(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	status, err = db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+	if err != nil || status.Limits.Tokens != 100 || state.pendingMonthlyBudget.Load() != nil ||
+		!slices.Equal(observer.reconciled, []string{instance.ID}) {
+		t.Fatalf("rollover=%+v reconciled=%v error=%v", status, observer.reconciled, err)
+	}
+	if err := state.publishMonthlyBudget(ctx, agentinstance.MonthlyBudgetLimits{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.publishMonthlyBudget(ctx, pending.limits, pending); err != nil {
+		t.Fatal(err)
+	}
+	status, err = db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+	if err != nil || status.Limits.Enabled() {
+		t.Fatalf("stale retry=%+v error=%v", status, err)
+	}
+	state.cfg.Agents.AlwaysOn.MonthlyTokenLimit = -1
+	if err := d.configureInstanceLimits(ctx, state, db); err == nil {
+		t.Fatal("boot accepted invalid limits")
+	}
+}
+
 func TestInstanceMaintenanceWorker(t *testing.T) {
+	t.Run("Should keep uncertain monthly limits pending at boot and retry next month", testPendingMonthlyLimit)
 	t.Run("Should isolate blocked reconciliation and join it on shutdown", func(t *testing.T) {
 		t.Parallel()
 		boundary := &blockedInstanceReconciliation{started: make(chan struct{}), stopped: make(chan struct{})}
