@@ -74,7 +74,7 @@ var inspectionCatalog = map[string]inspectionFlags{
 		"",
 	},
 	sortExecutable: {
-		"bcdfghinrstuV",
+		"bcdfghinrsuV",
 		"--reverse --numeric-sort --unique --ignore-case --human-numeric-sort",
 		"",
 	},
@@ -288,6 +288,10 @@ func inspectionOptionSize(key string, args []string, flags inspectionFlags) int 
 			return 0
 		}
 		return 2
+	}
+	if option, value, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(option, "--") &&
+		slices.Contains(strings.Fields(flags.numbers), option) && inspectionNumber(value) {
+		return 1
 	}
 	if slices.Contains(strings.Fields(flags.numbers), arg) {
 		if len(args) < 2 || !inspectionNumber(args[1]) {

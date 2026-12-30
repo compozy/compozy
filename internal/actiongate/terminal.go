@@ -34,12 +34,13 @@ func classifyTerminal(c Call, input map[string]json.RawMessage) Classification {
 	if len(argv) == 0 && c.Command == "" {
 		c.Command = field(input, commandToken, "cmd", "CommandLine")
 		if c.Command == "" {
-			raw := input[commandToken]
-			if raw == nil {
-				raw = input["cmd"]
-			}
-			if json.Unmarshal(raw, &argv) != nil {
-				argv = nil
+			for _, key := range []string{commandToken, "cmd", "CommandLine"} {
+				if raw := input[key]; len(raw) > 0 && string(raw) != "null" {
+					if json.Unmarshal(raw, &argv) != nil {
+						argv = nil
+					}
+					break
+				}
 			}
 		} else if raw, ok := input["args"]; ok {
 			var args []string

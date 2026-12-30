@@ -71,14 +71,17 @@ type providerExecution struct {
 
 // Reject ambiguous aliases so inspection and execution cannot select different commands or directories.
 func (e *providerExecution) normalize() bool {
-	for _, alt := range []json.RawMessage{e.Cmd, e.CommandLine} {
-		if alt != nil {
-			if e.Command != nil {
-				return false
-			}
-			e.Command = alt
+	var command json.RawMessage
+	for _, raw := range []json.RawMessage{e.Command, e.Cmd, e.CommandLine} {
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
 		}
+		if command != nil {
+			return false
+		}
+		command = raw
 	}
+	e.Command = command
 	for _, dir := range []string{e.Workdir, e.AgyCwd} {
 		if dir != "" {
 			if e.Cwd != "" && e.Cwd != dir {
@@ -92,18 +95,19 @@ func (e *providerExecution) normalize() bool {
 
 type inspectionExecution struct {
 	providerExecution
-	Args           []string        `json:"args"`
-	Description    string          `json:"description"`
-	Timeout        int64           `json:"timeout"`
-	TimeoutMS      int64           `json:"timeout_ms"`
-	Background     bool            `json:"run_in_background"`
-	DisableSandbox bool            `json:"dangerouslyDisableSandbox"`
-	Sandbox        string          `json:"sandbox_permissions"`
-	Parsed         json.RawMessage `json:"parsed_cmd"`
-	WaitMS         int64           `json:"WaitMsBeforeAsync"`
-	Summary        string          `json:"toolSummary"`
-	Bypass         bool            `json:"BypassSandbox"`
-	Daemon         bool            `json:"IsDaemon"`
+	Args                []string        `json:"args"`
+	Description         string          `json:"description"`
+	Timeout             int64           `json:"timeout"`
+	TimeoutMS           int64           `json:"timeout_ms"`
+	Background          bool            `json:"run_in_background"`
+	DisableSandbox      bool            `json:"dangerouslyDisableSandbox"`
+	Sandbox             string          `json:"sandbox_permissions"`
+	Parsed              json.RawMessage `json:"parsed_cmd"`
+	NotificationTimeout int64           `json:"NotificationTimeoutSeconds"`
+	WaitMS              int64           `json:"WaitMsBeforeAsync"`
+	Summary             string          `json:"toolSummary"`
+	Bypass              bool            `json:"BypassSandbox"`
+	Daemon              bool            `json:"IsDaemon"`
 }
 
 func (p permissionPolicy) inspectionCommand(ctx context.Context, raw json.RawMessage) bool {
