@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"regexp"
 	"strings"
@@ -102,13 +103,9 @@ func maskMCPCredentials(value string) (string, string) {
 	if strings.Contains(text, "SG.") {
 		text = mcpSendGridKey.ReplaceAllString(text, Marker)
 	}
+	pointerKeys := mcpPointerKeys(value)
 	text = replaceProviderCredentials(text, func(token string) string {
-		if mcpProviderName.MatchString(token) {
-			return token
-		}
-		// A warehouse column can use sk_ for a surrogate key. Never exempt a Stripe key.
-		if token == value && mcpSurrogateKey.MatchString(token) &&
-			!strings.HasPrefix(token, "sk_live_") && !strings.HasPrefix(token, "sk_test_") {
+		if mcpProviderName.MatchString(token) || pointerKeys[token] || (value == token && isMCPSurrogateKey(token)) {
 			return token
 		}
 		return Marker
@@ -124,6 +121,27 @@ func maskMCPCredentials(value string) (string, string) {
 		rule = "credential"
 	}
 	return text, rule
+}
+
+// A warehouse column and the pointers to it must share one name. Never exempt a Stripe key.
+func isMCPSurrogateKey(token string) bool {
+	return mcpSurrogateKey.MatchString(token) && !strings.HasPrefix(token, "sk_live_") &&
+		!strings.HasPrefix(token, "sk_test_")
+}
+
+// Decode each pointer once, even when it contains many provider-shaped segments.
+func mcpPointerKeys(value string) map[string]bool {
+	pointer := jsontext.Pointer(strings.TrimPrefix(value, "#"))
+	if !strings.HasPrefix(string(pointer), "/") || !strings.Contains(value, "/sk_") || !pointer.IsValid() {
+		return nil
+	}
+	keys := make(map[string]bool)
+	for segment := range pointer.Tokens() {
+		if isMCPSurrogateKey(segment) {
+			keys[segment] = true
+		}
+	}
+	return keys
 }
 
 func replaceMCPAssignments(value string) string {

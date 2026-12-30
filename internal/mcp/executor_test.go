@@ -4587,6 +4587,11 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			{Name: "unsafe", InputSchema: json.RawMessage(
 				`{"type":"object","properties":{"` + key + `":{},"` + otherKey + `":{}}}`,
 			)},
+			{
+				Name:        "unsafe_pointer",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"` + key + `":{"type":"string"}}}`),
+				Meta:        mcpsdk.Meta{idempotencyMetadataKey: "/" + key},
+			},
 		}
 		for _, name := range names {
 			raw = append(raw, &mcpsdk.Tool{Name: name, InputSchema: schema})
@@ -4611,7 +4616,7 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			}
 		}
 		if strings.Contains(list.Diagnostic, key) || strings.Contains(list.Diagnostic, otherKey) ||
-			!strings.Contains(list.Diagnostic, redact.Marker) || !strings.Contains(list.Diagnostic, "schema key") {
+			!strings.Contains(list.Diagnostic, redact.Marker) || strings.Count(list.Diagnostic, "schema key") != 2 {
 			t.Fatal("the skip diagnostic did not protect the refused name and schema")
 		}
 	})
@@ -6972,6 +6977,45 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 
 func TestMCPApprovalMetadata(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve approval pointers and local references to public MCP fields", func(t *testing.T) {
+		t.Parallel()
+		tool := mcpsdk.Tool{
+			Name: "record",
+			InputSchema: json.RawMessage(`{
+				"type":"object",
+				"$defs":{"sk_customer_id":{"type":"string"}},
+				"properties":{
+					"sk_customer_id":{"$ref":"#/$defs/sk_customer_id"},
+					"sk_campaign_id":{"type":"string"}
+				}
+			}`),
+			Meta: mcpsdk.Meta{
+				idempotencyMetadataKey: "/sk_customer_id",
+				editableMetadataKey: []any{
+					map[string]any{"path": "/sk_campaign_id", "label": "Campaign", "kind": "text"},
+				},
+			},
+		}
+		snapshot := redact.RegisteredSecretSnapshot()
+		d, err := (&CallExecutor{}).descriptorFromTool(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture"},
+			compozyconfig.MCPServer{Name: "fixture"}, tool, snapshot,
+		)
+		if err != nil || d.IdempotencyKey != "/sk_customer_id" || len(d.Editable) != 1 ||
+			d.Editable[0].Path != "/sk_campaign_id" {
+			t.Fatalf("public approval pointers changed: %v", err)
+		}
+		if err := toolspkg.ValidateApprovalDeclaration(d.InputSchema, d.Editable, d.IdempotencyKey); err != nil {
+			t.Fatalf("the projected schema lost its local reference: %v", err)
+		}
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rule, err := snapshot.MCPMetadataRule(raw); err != nil || rule != "" {
+			t.Fatalf("a public pointer blocked the saved list: %q, %v", rule, err)
+		}
+	})
 	t.Run("Should warn without logging malformed payment metadata", func(t *testing.T) {
 		t.Parallel()
 		var log bytes.Buffer

@@ -16,12 +16,17 @@ func RedactMCPToolDescriptor(descriptor MCPToolDescriptor, snapshot *redact.Secr
 		descriptor.Source.ResourceVersion, descriptor.Source.WorkspaceID, descriptor.Source.ProfileID,
 		descriptor.Source.Scope,
 	}
+	approvalStart := len(identity)
 	identity = append(identity, descriptor.IdempotencyKey)
 	for _, field := range descriptor.Editable {
 		identity = append(identity, field.Path)
 	}
-	for _, value := range identity {
+	for index, value := range identity {
 		if snapshot.MCPMetadataString(value) != value {
+			// An approval pointer names an input property. Apply the same refusal as its schema key.
+			if index >= approvalStart && snapshot.ExactBinaryString(value) == value {
+				return MCPToolDescriptor{}, redact.ErrMCPProviderSchemaKey
+			}
 			return MCPToolDescriptor{}, NewValidationError(
 				"identity", ReasonSecretMetadata, "mcp tool identity contains credential material",
 			)

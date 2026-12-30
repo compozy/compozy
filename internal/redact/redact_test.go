@@ -339,6 +339,15 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		if got := view.MCPMetadataString("token: role."); got != "token: "+Marker+"." {
 			t.Fatal("punctuation exposed a registered word")
 		}
+		for path, want := range map[string]string{
+			"/sk_live_customer_id":         "/" + Marker,
+			"#/$defs/sk_test_campaign_key": "#/$defs/" + Marker,
+			"/sk_customer_id/role":         "/sk_customer_id/" + Marker,
+		} {
+			if got := view.MCPMetadataString(path); got != want {
+				t.Fatal("a pointer exposed a provider key or a registered segment")
+			}
+		}
 		for _, nested := range []string{"token: password = hidden", "token: Basic dXNlcjpwYXNz"} {
 			if got := view.MCPMetadataString(nested); got != Marker {
 				t.Fatal("a label hid a second credential from the scanner")
