@@ -42,8 +42,8 @@ AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.
 
 -- name: PruneMemoryRemovals :exec
 DELETE FROM agent_memory_removed
-WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?
-AND state = 'applied' AND removed_at < ?
+WHERE agent_memory_removed.profile_id = ? AND agent_memory_removed.origin = ? AND agent_memory_removed.agent_name = ? AND entry_digest = ?
+AND agent_memory_removed.state = 'applied' AND removed_at < ?
 AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.session_id);
 
 -- name: ListRemovedMemoryDigests :many

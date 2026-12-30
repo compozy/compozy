@@ -136,7 +136,7 @@ CREATE INDEX `idx_action_decisions_history` ON `action_decisions` (`instance_id`
 -- create index "idx_action_decisions_session" to table: "action_decisions"
 CREATE INDEX `idx_action_decisions_session` ON `action_decisions` (`session_id`, `created_at`, `id`);
 -- create "request_reminders" table
-CREATE TABLE `request_reminders` (`profile_id` text NOT NULL, `request_kind` text NOT NULL, `session_id` text NOT NULL DEFAULT '', `workspace_id` text NOT NULL DEFAULT '', `ended_at` integer NULL, `request_id` text NOT NULL, `step` integer NOT NULL, `due_at` integer NOT NULL, `event_id` text NOT NULL DEFAULT '', `delivery_request_id` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'waiting', PRIMARY KEY (`request_kind`, `request_id`, `step`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (step IN (0, 1, 2)), CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')));
+CREATE TABLE `request_reminders` (`profile_id` text NOT NULL, `request_kind` text NOT NULL, `session_id` text NOT NULL DEFAULT '', `workspace_id` text NOT NULL DEFAULT '', `ended_at` integer NULL, `request_id` text NOT NULL, `step` integer NOT NULL, `due_at` integer NOT NULL, `event_id` text NOT NULL DEFAULT '', `delivery_request_id` text NOT NULL DEFAULT '', `claimed_at` integer NULL, `silent` integer NOT NULL DEFAULT 0, `state` text NOT NULL DEFAULT 'waiting', PRIMARY KEY (`request_kind`, `request_id`, `step`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (step IN (0, 1, 2)), CHECK (silent IN (0, 1)), CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')));
 -- create index "idx_request_reminders_due" to table: "request_reminders"
 CREATE INDEX `idx_request_reminders_due` ON `request_reminders` (`state`, `due_at`);
 -- create index "idx_request_reminders_profile" to table: "request_reminders"
@@ -526,9 +526,15 @@ CREATE TRIGGER reminder_transfer_group AFTER UPDATE OF state ON request_reminder
 WHEN OLD.state IN ('sending','sent') AND NEW.state='canceled' AND NEW.event_id<>''
  AND OLD.delivery_request_id=OLD.request_id AND OLD.step>0
 BEGIN
-  UPDATE request_reminders SET state='waiting',event_id='',delivery_request_id=''
+  UPDATE request_reminders SET state='waiting',event_id='',delivery_request_id='',silent=1,claimed_at=NULL
   WHERE event_id=OLD.event_id AND delivery_request_id<>'' AND profile_id=OLD.profile_id
-    AND state IN ('sending','sent');
+    AND state IN ('sending','sent')
+    AND NOT EXISTS (
+      SELECT 1 FROM request_reminders later
+      WHERE later.request_kind=request_reminders.request_kind
+        AND later.request_id=request_reminders.request_id
+        AND later.step>request_reminders.step AND later.state IN ('sending','sent')
+    );
 END;
 -- +goose StatementEnd
 -- apply declarative trigger "reminder_withdraw" on table "request_reminders"
