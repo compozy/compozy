@@ -60,12 +60,12 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 				}
 				return info.EffectivePermissions, nil
 			},
-			ReviewerReady: func(ctx context.Context, instance agentinstance.Instance) bool {
-				req := backgroundmodel.Request{Role: backgroundmodel.RoleActionReview, InstanceID: instance.ID}
-				if _, ok := manager.Get(instance.MainSessionID); ok {
+			CheckModelRole: func(ctx context.Context, instance agentinstance.Instance, role backgroundmodel.Role) error {
+				req := backgroundmodel.Request{Role: role, InstanceID: instance.ID}
+				if _, ok := manager.Get(instance.MainSessionID); ok && role == backgroundmodel.RoleActionReview {
 					req.SessionID = instance.MainSessionID
 				}
-				return reviewerAvailable(ctx, prepare, req)
+				return checkModelRole(ctx, prepare, req)
 			},
 			MemoryKey: func(ctx context.Context, instance agentinstance.Instance) (agentmemory.Key, error) {
 				return instanceMemoryKey(ctx, state, definitions, instance)

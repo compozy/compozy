@@ -383,6 +383,12 @@ func TestDoctorAlwaysOnLanguage(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ id, title, message, translatedTitle, translatedMessage string }{
+		{"runtime.background", "Native Antigravity cannot block all tools",
+			"Set roles.background.provider to a provider that can block all tools.",
+			"O Antigravity nativo não consegue bloquear todas as ferramentas", "Em roles.background.provider, selecione"},
+		{"runtime.action_review", "Native Antigravity cannot block all tools",
+			"You decide these actions. Set roles.action_review.provider to a provider that can block all tools.",
+			"O Antigravity nativo não consegue bloquear todas as ferramentas", "Você decide essas ações. Em roles.action_review.provider"},
 		{"runtime.action_review", "No action reviewer model", "Check roles.action_review and the provider for this agent.",
 			"Sem modelo para revisar ações", "Verifique roles.action_review"},
 		{"runtime.uncertain_operations", "Uncertain operations", "Check the external result before you repeat an operation.",
@@ -404,7 +410,7 @@ func TestDoctorAlwaysOnLanguage(t *testing.T) {
 				DataFreshness: contract.FreshnessLive,
 				Evidence:      map[string]any{"instance_id": "owner"},
 			}
-			if tc.id == "runtime.action_review" {
+			if tc.id == "runtime.action_review" || tc.id == "runtime.background" {
 				item.Category = contract.CategoryProvider
 				item.Code = contract.CodeModelUnavailable
 			}

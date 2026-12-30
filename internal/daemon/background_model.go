@@ -101,6 +101,18 @@ func backgroundModelPreparation(
 	}
 }
 
+// Doctor checks the same account without a model call or a budget charge.
+func checkModelRole(ctx context.Context, prepare backgroundmodel.Prepare, req backgroundmodel.Request) error {
+	call, err := prepare(ctx, req)
+	if errors.Is(err, backgroundmodel.ErrDisabled) {
+		return nil
+	}
+	if err == nil && call.Choice.Provider == "" {
+		return errors.New("daemon: no provider for the model role")
+	}
+	return err
+}
+
 func selectBackgroundModel(
 	ctx context.Context,
 	state *bootState,

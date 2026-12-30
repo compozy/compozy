@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -117,7 +118,8 @@ func (w *memoryUpkeep) processExtraction(
 	}
 	var retryAt time.Time
 	if err != nil {
-		if !errors.Is(err, backgroundmodel.ErrDisabled) && !errors.Is(err, store.ErrDailyBudgetTurnBlocked) {
+		if !errors.Is(err, backgroundmodel.ErrDisabled) && !errors.Is(err, store.ErrDailyBudgetTurnBlocked) &&
+			!errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) {
 			message := "daemon: could not learn agent memory"
 			if batch.Extractor == globaldb.ExtractFollowUp {
 				message = "Follow-up extraction failed"

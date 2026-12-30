@@ -31,6 +31,7 @@ func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
 		return item.Title, humanLabel(item.Message)
 	}
 	if strings.HasPrefix(item.ID, "runtime.action_review.") ||
+		strings.HasPrefix(item.ID, "runtime.background.") ||
 		strings.HasPrefix(item.ID, "runtime.uncertain_operations.") ||
 		strings.HasPrefix(item.ID, "runtime.follow_up_sources.") ||
 		strings.HasPrefix(item.ID, "runtime.memory_index.") {

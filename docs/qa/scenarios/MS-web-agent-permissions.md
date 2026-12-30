@@ -39,6 +39,16 @@ Repeat these steps for an always-on agent and an on-demand agent in the same wor
    Expect the same message when the role reports diagnostics.
 4. Restore the previous setting. Confirm that the provider's `reviewer_mode` does not control the notice.
 
+## Native Antigravity and isolated calls
+
+1. Use an active lab agent with native `agy acp` and Full access. Leave both role providers empty.
+2. Send an operator turn. Check `compozy doctor --only runtime.background` in English and Brazilian Portuguese.
+3. Expect one warning for the instance with `roles.background.provider`. Confirm no background ACP start or charge.
+4. Set `roles.background.provider` to a controlled provider that enforces `deny-all`. Confirm the warning disappears and pending extraction resumes.
+5. Use an active lab agent with Auto-review on a host-mediated provider. Set `roles.action_review.provider` to native `agy`.
+6. Check `compozy doctor --only runtime.action_review` for the affected instance and the exact provider setting.
+7. Request an action that requires review. Confirm the operator decides and no review process starts.
+
 ## Creation, review and saved decisions
 
 Use an isolated workspace named `site` and a controlled provider. Route all external actions to lab fixtures.
