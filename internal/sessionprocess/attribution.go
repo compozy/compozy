@@ -48,8 +48,15 @@ func (s *Service) attribute(
 	terminals []Terminal,
 	full bool,
 ) (*attributionScan, map[int]Terminal, error) {
-	scan := newAttributionScan(snap, owners, len(s.observations))
-	if err := scan.retain(ctx, s.source, s.observations); err != nil {
+	// Each scan builds a new map. A reader can retain its reference across publication.
+	s.mu.RLock()
+	observations := s.observations
+	if s.pending != nil {
+		observations = s.pending
+	}
+	s.mu.RUnlock()
+	scan := newAttributionScan(snap, owners, len(observations))
+	if err := scan.retain(ctx, s.source, observations); err != nil {
 		return nil, nil, err
 	}
 	for _, p := range snap.Processes {

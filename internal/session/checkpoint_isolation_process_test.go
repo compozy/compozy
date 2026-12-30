@@ -149,6 +149,10 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 		if !ok || refusal.Code != "rewind_shared_workspace" || refusal.Details["has_hidden_conflicts"] != "true" {
 			t.Fatalf("incomplete restore = %v", err)
 		}
+		if target.Info().State != StateActive {
+			t.Fatal("the incomplete scan stopped the active session")
+		}
+		requireCheckpointFile(t, target.CWD, "after-checkpoint.txt", "new work")
 	})
 
 	t.Run("Should refuse an external watcher without disclosing process details", func(t *testing.T) {

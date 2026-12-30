@@ -15,29 +15,55 @@ import (
 // CheckoutSnapshot keeps external directories out of process lists, observations and termination targets.
 func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 	owners, err := s.source.Owners(ctx)
-	if err != nil {
+	if err := checkoutScanError(ctx, "read owners", err); err != nil {
 		return Snapshot{}, err
 	}
-	if err := s.lockScan(ctx); err != nil {
-		return Snapshot{}, err
-	}
-	defer s.scanGate.Release(1)
-	raw, terminals, err := s.scanInputs(ctx, owners, true)
+	raw, incomplete, err := s.checkoutInputs(ctx, owners)
 	if err != nil || !raw.Supported {
 		return Snapshot{}, err
 	}
-	var incomplete bool
-	raw.Processes, incomplete, err = collectCheckoutDirectories(
-		ctx, raw.Processes, procutil.WorkingDirectory, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser,
-	)
-	if err != nil {
+	terminals, err := s.source.Terminals(ctx)
+	if err := checkoutScanError(ctx, "read terminal owners", err); err != nil {
 		return Snapshot{}, err
 	}
 	scan, groups, err := s.attribute(ctx, raw, owners, terminals, true)
-	if err != nil {
+	if err := checkoutScanError(ctx, "process attribution", err); err != nil {
 		return Snapshot{}, err
 	}
-	return scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete), ctx.Err()
+	snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete)
+	if err := checkoutScanError(ctx, "process attribution", nil); err != nil {
+		return Snapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func (s *Service) checkoutInputs(ctx context.Context, owners []Owner) (procutil.ProcessSnapshot, bool, error) {
+	if err := s.lockScan(ctx); err != nil {
+		return procutil.ProcessSnapshot{}, true, fmt.Errorf("session processes: wait for scan gate (lockScan): %w", err)
+	}
+	defer s.scanGate.Release(1)
+	probe := s.processProbe()
+	raw, err := probe.scanTable(ctx, owners, nil, true)
+	if err := checkoutScanError(ctx, "read process table", err); err != nil || !raw.Supported {
+		return procutil.ProcessSnapshot{}, true, err
+	}
+	rows, incomplete, err := probe.checkoutDirectories(ctx, raw.Processes)
+	raw.Processes = rows
+	return raw, incomplete || !raw.Complete, checkoutScanError(ctx, "read working directories", err)
+}
+
+func checkoutScanError(ctx context.Context, step string, err error) error {
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("session processes: %s: %w", step, err)
+	}
+	return nil
+}
+
+func (*Service) checkoutDirectories(ctx context.Context, rows []procutil.ScannedProcess) ([]procutil.ScannedProcess, bool, error) {
+	return collectCheckoutDirectories(ctx, rows, procutil.WorkingDirectory, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser)
 }
 
 func (scan *attributionScan) checkoutSnapshot(terminals map[int]Terminal, at time.Time, incomplete bool) Snapshot {
@@ -97,7 +123,7 @@ func collectCheckoutDirectories(
 	incomplete := false
 	for i := range rows {
 		if err := ctx.Err(); err != nil {
-			return nil, true, fmt.Errorf("session processes: read working directories: %w", err)
+			return nil, true, err
 		}
 		p := &rows[i]
 		if p.Zombie || p.KernelThread || p.PID <= 0 {
