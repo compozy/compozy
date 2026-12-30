@@ -1191,44 +1191,69 @@ describe("SessionThread navigation host", () => {
         itemKey: expect.any(String),
         needles: ["handshake"],
         ring: true,
+        seq: expect.any(Number),
       })
     );
-    const loadedItemKey = drawerStore.getSnapshot().context.messages.target!.itemKey;
+    const firstJumpState = drawerStore.getSnapshot().context.messages;
+    const loadedItemKey = firstJumpState.target!.itemKey;
+    const firstJumpSeq = firstJumpState.target!.seq;
+    const firstReturnFocus = firstJumpState.returnFocus;
     expect(loadedItemKey.length).toBeGreaterThan(0);
+    expect(firstJumpState.visibleKey).toBe(loadedItemKey);
     expect(input).toHaveFocus();
     expect(screen.queryByTestId("session-find-jump-error")).not.toBeInTheDocument();
 
-    // AM-11: Editing Find live updates the open drawer's search words, then restoring handshake
-    // keeps the drawer target aligned before stepping away.
+    // AM-11: Scroll the open drawer to another item B, then edit Find live. Highlight updates
+    // must keep the reader's visible item, opener, and jump sequence without scrolling back to A.
+    const scrolledItemKey = 'in:["","","sess-peer","msg-scrolled-b"]';
+    act(() => drawerStore.trigger.messagesViewed({ itemKey: scrolledItemKey }));
+    expect(drawerStore.getSnapshot().context.messages.visibleKey).toBe(scrolledItemKey);
+
     await user.clear(input);
     await user.type(input, "hidden");
     await waitFor(() =>
       expect(drawerStore.getSnapshot().context.messages.target).toEqual({
         itemKey: loadedItemKey,
         needles: ["hidden"],
-        ring: false,
+        ring: true,
+        seq: firstJumpSeq,
       })
     );
+    expect(drawerStore.getSnapshot().context.messages.visibleKey).toBe(scrolledItemKey);
+    expect(drawerStore.getSnapshot().context.messages.returnFocus).toBe(firstReturnFocus);
+
     await user.clear(input);
     await user.type(input, "handshake");
     await waitFor(() =>
       expect(drawerStore.getSnapshot().context.messages.target).toEqual({
         itemKey: loadedItemKey,
         needles: ["handshake"],
-        ring: false,
+        ring: true,
+        seq: firstJumpSeq,
       })
     );
+    expect(drawerStore.getSnapshot().context.messages.visibleKey).toBe(scrolledItemKey);
+
+    // An intentional repeated jump to the same item increments `seq` and moves `visibleKey` back.
     await user.keyboard("{Enter}");
-    await waitFor(() =>
-      expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+    await waitFor(() => {
+      const state = drawerStore.getSnapshot().context.messages;
+      expect(state.target).toEqual({
         itemKey: loadedItemKey,
         needles: ["handshake"],
         ring: true,
-      })
-    );
+        seq: expect.any(Number),
+      });
+      expect(state.target!.seq).toBeGreaterThan(firstJumpSeq);
+      expect(state.visibleKey).toBe(loadedItemKey);
+    });
+    const repeatedJumpState = drawerStore.getSnapshot().context.messages;
+    const repeatedJumpSeq = repeatedJumpState.target!.seq;
+    const repeatedReturnFocus = repeatedJumpState.returnFocus;
 
-    // Stepping to the next result in visible text lands in the transcript, leaves the drawer open,
-    // and clears the drawer's Find highlights (AM-11).
+    // Scroll to B again, then step to the next result in visible text: clears highlights without
+    // changing `seq`, `visibleKey`, or `returnFocus` (AM-11).
+    act(() => drawerStore.trigger.messagesViewed({ itemKey: scrolledItemKey }));
     land.mockClear();
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -1237,8 +1262,11 @@ describe("SessionThread navigation host", () => {
     expect(drawerStore.getSnapshot().context.messages.target).toEqual({
       itemKey: loadedItemKey,
       needles: undefined,
-      ring: false,
+      ring: true,
+      seq: repeatedJumpSeq,
     });
+    expect(drawerStore.getSnapshot().context.messages.visibleKey).toBe(scrolledItemKey);
+    expect(drawerStore.getSnapshot().context.messages.returnFocus).toBe(repeatedReturnFocus);
 
     // Unloaded hidden agent message loads older history first, then opens the drawer.
     searchResponse = {
@@ -1266,20 +1294,30 @@ describe("SessionThread navigation host", () => {
         itemKey: expect.any(String),
         needles: ["relay"],
         ring: true,
+        seq: expect.any(Number),
       })
     );
-    const unloadedItemKey = drawerStore.getSnapshot().context.messages.target!.itemKey;
+    const unloadedJumpState = drawerStore.getSnapshot().context.messages;
+    const unloadedItemKey = unloadedJumpState.target!.itemKey;
+    const unloadedJumpSeq = unloadedJumpState.target!.seq;
+    const unloadedReturnFocus = unloadedJumpState.returnFocus;
     expect(unloadedItemKey).not.toBe(loadedItemKey);
+    expect(unloadedJumpSeq).toBeGreaterThan(repeatedJumpSeq);
     expect(input).toHaveFocus();
 
-    // AM-11: Closing Find with Escape keeps the drawer open and clears its Find highlights.
+    // AM-11: Scroll drawer to B, then close Find with Escape. Keeps the drawer open at B, keeps
+    // `seq` and opener unchanged, and clears only the Find highlights.
+    act(() => drawerStore.trigger.messagesViewed({ itemKey: scrolledItemKey }));
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("session-find-bar")).not.toBeInTheDocument();
     expect(drawerStore.getSnapshot().context.messages.target).toEqual({
       itemKey: unloadedItemKey,
       needles: undefined,
-      ring: false,
+      ring: true,
+      seq: unloadedJumpSeq,
     });
+    expect(drawerStore.getSnapshot().context.messages.visibleKey).toBe(scrolledItemKey);
+    expect(drawerStore.getSnapshot().context.messages.returnFocus).toBe(unloadedReturnFocus);
     unmount();
 
     // Global search jumps through the same path and opens the drawer on the unloaded agent message.
@@ -1296,19 +1334,22 @@ describe("SessionThread navigation host", () => {
         itemKey: expect.any(String),
         needles: ["older", "relay"],
         ring: true,
+        seq: expect.any(Number),
       })
     );
     expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
   });
 
-  // Invariant (AM-10): When Find lands on the second mark inside a single tall assistant message,
-  // scrollToMessage receives a locator targeting that mark's anchor so the viewport scrolls past
-  // the message start to the second mark.
+  // Invariant (AM-10 / AM-26): When Find lands on the second mark inside a single tall assistant
+  // message, scrollToMessage receives a locator that delegates to the shared `locateMarkAnchor`
+  // helper in `thread-scroll-landing.ts` so both Find and drawer navigation use one locator.
   it("AM-10: Should locate the specific agent message mark inside a tall assistant message when Find lands on the second mark", async () => {
     const user = userEvent.setup();
     const land = vi.spyOn(landing, "landMessageRow");
+    const locateAnchor = vi.spyOn(landing, "locateMarkAnchor");
     onTestFinished(() => {
       land.mockRestore();
+      locateAnchor.mockRestore();
     });
 
     const tallAssistant = {
@@ -1450,6 +1491,7 @@ describe("SessionThread navigation host", () => {
 
     const row = document.querySelector<HTMLElement>('[data-message-id="msg-tall"]')!;
     const range = call!.locate!(row);
+    expect(locateAnchor).toHaveBeenCalledWith(row, secondAnchor);
     expect(range).not.toBeNull();
     expect(range!.commonAncestorContainer).toBe(marks[1]);
   });

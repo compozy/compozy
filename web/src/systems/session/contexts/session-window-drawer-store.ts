@@ -64,9 +64,11 @@ export interface MessagesDrawerTarget {
   ring: boolean;
   /** The words of a find result, highlighted in the message. */
   needles?: readonly string[];
+  /** Increments on every intentional jump, including repeated jumps to the same item. */
+  seq: number;
 }
 
-export interface MessagesDrawerOpenEvent extends MessagesDrawerTarget {
+export interface MessagesDrawerOpenEvent extends Omit<MessagesDrawerTarget, "seq"> {
   /** The control that opened the drawer; defaults to the focused element outside the drawer. */
   trigger?: HTMLElement | null;
   /** Keep focus in the opener when the drawer opens inline (e.g. Find). */
@@ -90,6 +92,7 @@ interface MessagesDrawerState {
   /** The item on screen, which lights its mark. The target until the reader scrolls. */
   visibleKey: string | null;
   width: number;
+  jumpSeq: number;
   transcriptReveal: MessagesTranscriptReveal | null;
   /** The control that opened the drawer; preserved across scroll sync and in-drawer jumps. */
   returnFocus: MessagesReturnFocus | null;
@@ -113,6 +116,19 @@ function captureDrawerTrigger(explicit?: HTMLElement | null): HTMLElement | null
   if (active === document.body || active === document.documentElement) return null;
   if (active.closest('[data-slot="resizable-drawer"]')) return null;
   return active;
+}
+
+function sameNeedles(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined
+): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 const withoutMessages = (messages: MessagesDrawerState): MessagesDrawerState =>
@@ -143,6 +159,7 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       target: null,
       visibleKey: null,
       width: 540,
+      jumpSeq: 0,
       transcriptReveal: null,
       returnFocus: null,
       keepFocus: false,
@@ -192,16 +209,37 @@ export const sessionWindowDrawerLogic = createStoreLogic({
             itemKey: event.itemKey,
             preferFace: event.ring,
           };
+      const nextSeq = context.messages.jumpSeq + 1;
       return {
         ...context,
         selected: null,
         side: { ...context.side, open: false, renamingId: null },
         messages: {
           ...context.messages,
-          target: { itemKey: event.itemKey, ring: event.ring, needles: event.needles },
+          jumpSeq: nextSeq,
+          target: {
+            itemKey: event.itemKey,
+            ring: event.ring,
+            needles: event.needles,
+            seq: nextSeq,
+          },
           visibleKey: event.itemKey,
           returnFocus: nextReturnFocus,
           keepFocus: nextKeepFocus,
+        },
+      };
+    },
+    /** Updates only Find highlight words on the open drawer, keeping seq, visibleKey, and opener. */
+    messagesHighlighted: (context, event: { needles: readonly string[] | null }) => {
+      const target = context.messages.target;
+      if (target === null) return context;
+      const nextNeedles = event.needles && event.needles.length > 0 ? event.needles : undefined;
+      if (sameNeedles(target.needles, nextNeedles)) return context;
+      return {
+        ...context,
+        messages: {
+          ...context.messages,
+          target: { ...target, needles: nextNeedles },
         },
       };
     },
