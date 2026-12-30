@@ -16,6 +16,7 @@ import {
   isOperatorPrompt,
   sessionMessageMetadata,
   sessionMessageOrigin,
+  sessionPromptMessageText,
   sessionReplyMeta,
   sessionSendKey,
   sessionSentMessagePart,
@@ -32,7 +33,7 @@ import type {
   SessionTimelineToolPart,
 } from "./session-timeline-parts";
 import type { SessionTurnOutcomes } from "./session-turn-outcomes";
-import { isRecord, stringField, toTimelineParts } from "./timeline-message-parts";
+import { isRecord, partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
 
 export interface SentPartFact {
   part: SessionSentMessagePart;
@@ -41,6 +42,8 @@ export interface SentPartFact {
   state: SessionSentCallState;
   requestedReply: boolean;
   timestampMs: number | null;
+  bodyText: string;
+  errorText: string | null;
 }
 
 export interface SteerClusterFact {
@@ -48,6 +51,12 @@ export interface SteerClusterFact {
   count: number;
   timestampMs: number | null;
   turnId: string | undefined;
+}
+
+export interface TextPartSnapshot {
+  id: string;
+  text: string;
+  timestamp: string | undefined;
 }
 
 export interface MessageIndexFacts {
@@ -60,7 +69,9 @@ export interface MessageIndexFacts {
   sentReplies: readonly ReplyRecipient[];
   sentByRowId: ReadonlyMap<string, SentPartFact>;
   steerByRowId: ReadonlyMap<string, SteerClusterFact>;
+  textByRowId: ReadonlyMap<string, string>;
   textTimestampByRowId: ReadonlyMap<string, number | null>;
+  preSendTextParts: readonly TextPartSnapshot[];
   turnIds: ReadonlySet<string>;
   statusRunning: boolean;
   liveTextOrReasoningTurns: ReadonlySet<string>;
@@ -69,7 +80,9 @@ export interface MessageIndexFacts {
 
 const EMPTY_SENT = new Map<string, SentPartFact>();
 const EMPTY_STEER = new Map<string, SteerClusterFact>();
+const EMPTY_TEXTS = new Map<string, string>();
 const EMPTY_TIMESTAMPS = new Map<string, number | null>();
+const EMPTY_TEXT_SNAPSHOTS: readonly TextPartSnapshot[] = [];
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 const factsByMessage = new WeakMap<object, MessageIndexFacts>();
@@ -97,6 +110,52 @@ function sentCallState(
   if (tool?.isError) return "failed";
   if (tool?.status === "running") return "sending";
   return part.state;
+}
+
+function extractResultError(result: unknown): string | null {
+  if (isRecord(result)) {
+    const error = result.error;
+    if (isRecord(error)) return stringField(error, "message")?.trim() || null;
+    const message = stringField(result, "error")?.trim() || stringField(result, "message")?.trim();
+    if (message) return message;
+  }
+  return typeof result === "string" && result.trim() !== "" ? result.trim() : null;
+}
+
+function sentToolBodyAndError(
+  message: AgentMessageSourceMessage,
+  toolCallId: string,
+  turnId: string | undefined,
+  state: SessionSentCallState,
+  tool: SessionTimelineToolPart | null
+): { bodyText: string; errorText: string | null } {
+  let bodyText = tool ? sessionPromptMessageText(tool.args) : "";
+  let errorText =
+    tool && (tool.isError || state === "failed") ? extractResultError(tool.result) : null;
+  if (
+    toolCallId &&
+    (bodyText === "" || (errorText === null && state === "failed")) &&
+    Array.isArray(message.content)
+  ) {
+    for (const raw of message.content) {
+      if (!isRecord(raw)) continue;
+      const type = stringField(raw, "type");
+      if (type !== "tool-call" && type !== "dynamic-tool" && !type?.startsWith("tool-")) continue;
+      if (stringField(raw, "toolCallId") !== toolCallId) continue;
+      const rawTurnId = partTurnId(raw, message.id);
+      if (turnId && rawTurnId !== undefined && rawTurnId !== turnId) continue;
+      if (bodyText === "") {
+        bodyText = sessionPromptMessageText(raw.args) || sessionPromptMessageText(raw.input);
+      }
+      if (errorText === null && (state === "failed" || raw.isError === true)) {
+        errorText =
+          stringField(raw, "errorText")?.trim() ||
+          extractResultError(raw.result) ||
+          extractResultError(raw.output);
+      }
+    }
+  }
+  return { bodyText, errorText };
 }
 
 // Mirrors `isProgressTick` in `session-timeline.logic.ts` so consecutive same-kind steer markers
@@ -145,10 +204,14 @@ function extractAssistantPartFacts(
   const turnIds = new Set<string>();
   const liveTextOrReasoningTurns = new Set<string>();
   const runningToolTurns = new Set<string>();
+  const textByRowId = new Map<string, string>();
   const textTimestampByRowId = new Map<string, number | null>();
+  const textPartsInOrder: { index: number; snapshot: TextPartSnapshot }[] = [];
+  let lastSentPartIndex = -1;
   let latestPartMs: number | null = null;
 
-  for (const part of parts) {
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index]!;
     const ms = parseTimestampMs(part.timestamp);
     if (ms !== null && (latestPartMs === null || ms > latestPartMs)) latestPartMs = ms;
     if (part.turnId) turnIds.add(part.turnId);
@@ -163,9 +226,16 @@ function extractAssistantPartFacts(
       continue;
     }
     if (part.kind === "text") {
+      textByRowId.set(`text:${part.id}`, part.text);
       textTimestampByRowId.set(`text:${part.id}`, ms);
-      if (!part.parentToolCallId && isStreamingPartState(part.state) && part.turnId) {
-        liveTextOrReasoningTurns.add(part.turnId);
+      if (!part.parentToolCallId) {
+        textPartsInOrder.push({
+          index,
+          snapshot: { id: part.id, text: part.text, timestamp: part.timestamp },
+        });
+        if (isStreamingPartState(part.state) && part.turnId) {
+          liveTextOrReasoningTurns.add(part.turnId);
+        }
       }
       continue;
     }
@@ -177,7 +247,10 @@ function extractAssistantPartFacts(
     }
     if (part.kind !== "data" || part.parentToolCallId) continue;
     const sent = sessionSentMessagePart(part.name, part.data);
-    if (sent) rawSentParts.push({ part, sent });
+    if (sent) {
+      rawSentParts.push({ part, sent });
+      lastSentPartIndex = index;
+    }
   }
 
   // Keep the latest part per sendKey, matching `partitionSessionMessageParts` deduplication.
@@ -199,14 +272,24 @@ function extractAssistantPartFacts(
     const tool = sent.toolCallId
       ? (toolsBySendKey.get(sessionSendKey(part.turnId, sent.toolCallId)) ?? null)
       : null;
+    const state = sentCallState(sent, tool);
+    const { bodyText, errorText } = sentToolBodyAndError(
+      message,
+      sent.toolCallId,
+      part.turnId,
+      state,
+      tool
+    );
     sentByRowId.set(`session-message:${sent.toolCallId || part.id}`, {
       part: sent,
       sendKey,
       turnId: part.turnId,
-      state: sentCallState(sent, tool),
+      state,
       requestedReply: sent.replyWatchId !== null || toolNotifyOnComplete(tool?.args),
       timestampMs:
         parseTimestampMs(part.timestamp) ?? parseTimestampMs(tool?.timestamp) ?? latestPartMs,
+      bodyText,
+      errorText,
     });
   }
 
@@ -246,10 +329,21 @@ function extractAssistantPartFacts(
     index = cursor - 1;
   }
 
+  let preSendTextParts: readonly TextPartSnapshot[] = EMPTY_TEXT_SNAPSHOTS;
+  if (lastSentPartIndex > 0) {
+    const collected: TextPartSnapshot[] = [];
+    for (const entry of textPartsInOrder) {
+      if (entry.index < lastSentPartIndex) collected.push(entry.snapshot);
+    }
+    if (collected.length > 0) preSendTextParts = collected;
+  }
+
   return {
     sentByRowId: sentByRowId.size > 0 ? sentByRowId : EMPTY_SENT,
     steerByRowId: steerByRowId.size > 0 ? steerByRowId : EMPTY_STEER,
+    textByRowId: textByRowId.size > 0 ? textByRowId : EMPTY_TEXTS,
     textTimestampByRowId: textTimestampByRowId.size > 0 ? textTimestampByRowId : EMPTY_TIMESTAMPS,
+    preSendTextParts,
     turnIds: turnIds.size > 0 ? turnIds : EMPTY_SET,
     liveTextOrReasoningTurns:
       liveTextOrReasoningTurns.size > 0 ? liveTextOrReasoningTurns : EMPTY_SET,
@@ -289,7 +383,9 @@ export function messageIndexFacts(message: AgentMessageSourceMessage): MessageIn
       sentReplies: answers,
       sentByRowId: EMPTY_SENT,
       steerByRowId: EMPTY_STEER,
+      textByRowId: EMPTY_TEXTS,
       textTimestampByRowId: EMPTY_TIMESTAMPS,
+      preSendTextParts: EMPTY_TEXT_SNAPSHOTS,
       turnIds: turnId ? new Set([turnId]) : EMPTY_SET,
       statusRunning: false,
       liveTextOrReasoningTurns: EMPTY_SET,
@@ -313,7 +409,9 @@ export function messageIndexFacts(message: AgentMessageSourceMessage): MessageIn
     sentReplies: answers,
     sentByRowId: assistant.sentByRowId,
     steerByRowId: assistant.steerByRowId,
+    textByRowId: assistant.textByRowId,
     textTimestampByRowId: assistant.textTimestampByRowId,
+    preSendTextParts: assistant.preSendTextParts,
     turnIds,
     statusRunning,
     liveTextOrReasoningTurns: assistant.liveTextOrReasoningTurns,

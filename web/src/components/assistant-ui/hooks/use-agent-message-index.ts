@@ -4,13 +4,11 @@ import { use } from "react";
 
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
+  canReuseAssistantTail,
   hasIdenticalPrefix,
-  isPlainAssistantTailDelta,
+  type TailDeltaSnapshot,
 } from "@/systems/session/lib/agent-message-equality";
-import {
-  messageIndexFacts,
-  type MessageIndexFacts,
-} from "@/systems/session/lib/agent-message-facts";
+import { messageIndexFacts } from "@/systems/session/lib/agent-message-facts";
 import {
   agentMessageIndex,
   EMPTY_AGENT_MESSAGE_INDEX,
@@ -35,15 +33,9 @@ interface CachedThreadIndex {
   index: AgentMessageIndex;
 }
 
-interface CachedThreadTail {
-  messages: readonly AgentMessageSourceMessage[];
-  startLoaded: boolean;
+interface CachedThreadTail extends TailDeltaSnapshot {
   locale: Locale;
-  running: boolean;
   rowsOf: (message: AgentMessageSourceMessage) => readonly AgentMessageRow[];
-  tailFacts: MessageIndexFacts;
-  tailRows: readonly AgentMessageRow[];
-  index: AgentMessageIndex;
 }
 
 const indexByMessages = new WeakMap<readonly AgentMessageSourceMessage[], CachedThreadIndex>();
@@ -78,19 +70,20 @@ function cachedAgentMessageIndex(
   ) {
     const prevTail = prev.messages[prev.messages.length - 1]!;
     const nextTail = messages[messages.length - 1]!;
+    if (nextTail === prevTail) {
+      prev.messages = messages;
+      indexByMessages.set(messages, {
+        startLoaded,
+        locale,
+        expiredInteractions,
+        running,
+        index: prev.index,
+      });
+      return prev.index;
+    }
     const nextTailFacts = messageIndexFacts(nextTail);
     const nextTailRows = prev.rowsOf(nextTail);
-    if (
-      nextTail === prevTail ||
-      isPlainAssistantTailDelta(
-        prevTail,
-        nextTail,
-        prev.tailFacts,
-        nextTailFacts,
-        prev.tailRows,
-        nextTailRows
-      )
-    ) {
+    if (canReuseAssistantTail(prev, messages, startLoaded, running, nextTailFacts, nextTailRows)) {
       prev.messages = messages;
       prev.tailFacts = nextTailFacts;
       prev.tailRows = nextTailRows;

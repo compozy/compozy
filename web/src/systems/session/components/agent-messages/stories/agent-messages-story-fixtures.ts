@@ -114,6 +114,7 @@ export function makeIndex(sections: readonly AgentMessageSection[]): AgentMessag
     hidden: new Set(),
     markOfItem: new Map(),
     itemByKey,
+    textByRow: new Map(),
   };
 }
 

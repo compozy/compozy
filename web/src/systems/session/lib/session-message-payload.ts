@@ -63,11 +63,17 @@ export type SessionReplyOutcome =
 
 /** A `session_reply` wake (S2), from `metadata.custom.synthetic`. */
 export interface SessionReplyMeta {
-  /** The reply watch id; matches the sent card's `reply_watch_id`. */
+  /**
+   * Local head reply watch ID (matches the sent card's `reply_watch_id`), or the
+   * revision-specific wake event ID on a remote reply whose stable watch ID lives in `watchIds`.
+   */
   watchId: string;
-  /** True when a follow-up will come for `watchId`. Absent means final. */
+  /** True when a follow-up will come for the primary watch (`watchId` locally, or `watchIds[0]` remotely). Absent means final. */
   interim?: boolean;
-  /** Every watch that this wake answers, when there is more than one. */
+  /**
+   * Every watch ID this wake answers: omitted for a single local watch, a stable singleton
+   * for a single remote watch, or all answered watch IDs when multiple watches coalesce.
+   */
   watchIds?: readonly string[];
   targetSessionId: string;
   targetWorkspaceId: string;

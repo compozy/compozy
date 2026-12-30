@@ -48,6 +48,7 @@ import {
   type SessionDataRow,
   type SessionRow,
   type SessionRowsForIndex,
+  type SessionTextRow,
   type SessionWorkRow,
 } from "./session-timeline.logic";
 
@@ -68,21 +69,24 @@ const TRAILING_PERMISSION_BOUNDARY_ROW: AgentMessageRow = {
 };
 
 // Settled assistant messages keep their object identity across stream deltas, so their derived
-// `SessionRow[]` list is computed once per message and locale.
+// `SessionRow[]` list is computed once per message, locale, and stable steer provenance.
 const derivedRowsByMessage = new WeakMap<
   object,
-  { locale: Locale; derived: SessionRowsForIndex }
+  { locale: Locale; provenance: SteerProvenanceIndex; derived: SessionRowsForIndex }
 >();
 
 function derivedAssistantRows(
   message: AgentMessageSourceMessage,
-  locale: Locale
+  locale: Locale,
+  provenance: SteerProvenanceIndex
 ): SessionRowsForIndex {
   const cached = derivedRowsByMessage.get(message);
-  if (cached && cached.locale === locale) return cached.derived;
+  if (cached && cached.locale === locale && cached.provenance === provenance) {
+    return cached.derived;
+  }
   // Never pass live/settled fold options: a row class never changes when a turn settles.
-  const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale);
-  derivedRowsByMessage.set(message, { locale, derived });
+  const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale, provenance);
+  derivedRowsByMessage.set(message, { locale, provenance, derived });
   return derived;
 }
 
@@ -166,6 +170,15 @@ function classifyDataRow(row: SessionDataRow, provenance: SteerProvenanceIndex):
   return { rowId: row.id, class: "neutral" };
 }
 
+function textRowTimestampMs(row: SessionTextRow): number | null {
+  let latest: number | null = null;
+  for (const part of row.parts) {
+    const ms = parseTimestampMs(part.timestamp);
+    if (ms !== null) latest = ms;
+  }
+  return latest ?? parseTimestampMs(row.timestamp);
+}
+
 function classifySessionRow(
   message: AgentMessageSourceMessage,
   row: SessionRow,
@@ -174,10 +187,14 @@ function classifySessionRow(
 ): AgentMessageRow {
   switch (row.kind) {
     case "text":
-      return {
-        rowId: row.id,
-        class: row.part.text.trim().length > 0 ? "own-text" : "neutral",
-      };
+      return row.part.text.trim().length > 0
+        ? {
+            rowId: row.id,
+            class: "own-text",
+            text: row.part.text,
+            timestampMs: textRowTimestampMs(row),
+          }
+        : { rowId: row.id, class: "neutral" };
     case "session-message": {
       const sent = sessionSentMessagePart(row.part.name, row.part.data);
       if (!sent) return { rowId: row.id, class: "neutral" };
@@ -244,7 +261,7 @@ export function createAgentMessageRows(
       rows: derived,
       operatorBoundaryBeforeRowIds,
       trailingOperatorBoundary,
-    } = derivedAssistantRows(message, locale);
+    } = derivedAssistantRows(message, locale, provenance);
     const failed = messageFailed(message);
     if (derived.length === 0) {
       if (trailingOperatorBoundary && failed) {

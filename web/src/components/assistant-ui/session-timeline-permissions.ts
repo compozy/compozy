@@ -216,6 +216,43 @@ function rowContainsAnyPart(row: SessionRow, targets: ReadonlySet<SessionTimelin
   }
 }
 
+export interface EffectiveOperatorBoundaries {
+  parts: ReadonlySet<SessionTimelinePart>;
+  trailing: boolean;
+}
+
+const NO_EFFECTIVE_OPERATOR_BOUNDARIES: EffectiveOperatorBoundaries = {
+  parts: new Set(),
+  trailing: false,
+};
+
+/**
+ * Propagates removed operator-approved permission boundaries across parts removed by later
+ * partitions (such as moved components) and invisible progress ticks onto the surviving flow.
+ */
+export function effectiveOperatorPermissionBoundaries(
+  partition: PermissionPartition,
+  survivingFlow: readonly SessionTimelinePart[],
+  isInvisible: (part: SessionTimelinePart) => boolean
+): EffectiveOperatorBoundaries {
+  if (partition.operatorBoundaries.size === 0 && !partition.trailingOperatorBoundary) {
+    return NO_EFFECTIVE_OPERATOR_BOUNDARIES;
+  }
+  const surviving = new Set(survivingFlow);
+  const parts = new Set<SessionTimelinePart>();
+  let pending = false;
+  for (const part of partition.flow) {
+    if (partition.operatorBoundaries.has(part)) pending = true;
+    if (!pending || !surviving.has(part) || isInvisible(part)) continue;
+    parts.add(part);
+    pending = false;
+  }
+  return {
+    parts,
+    trailing: partition.trailingOperatorBoundary || pending,
+  };
+}
+
 export interface OperatorPermissionBoundaryPositions {
   beforeRowIds: ReadonlySet<string>;
   trailing: boolean;
@@ -227,33 +264,22 @@ const NO_OPERATOR_BOUNDARIES: OperatorPermissionBoundaryPositions = {
 };
 
 /**
- * Maps removed operator-approved permissions back to the derived rows that immediately followed
- * their original position, skipping invisible parts so mark boundaries never shift on approval.
+ * Maps propagated operator-approved permission boundaries onto the derived row IDs that contain
+ * those boundary parts so mark boundaries stay at the permission's original position.
  */
 export function operatorPermissionBoundaryPositions(
   rows: readonly SessionRow[],
-  partition: PermissionPartition,
-  survivingFlow: readonly SessionTimelinePart[],
-  isInvisible: (part: SessionTimelinePart) => boolean
+  effective: EffectiveOperatorBoundaries
 ): OperatorPermissionBoundaryPositions {
-  if (partition.operatorBoundaries.size === 0 && !partition.trailingOperatorBoundary) {
+  if (effective.parts.size === 0 && !effective.trailing) {
     return NO_OPERATOR_BOUNDARIES;
-  }
-  const surviving = new Set(survivingFlow);
-  const effectiveParts = new Set<SessionTimelinePart>();
-  let pending = false;
-  for (const part of partition.flow) {
-    if (partition.operatorBoundaries.has(part)) pending = true;
-    if (!pending || !surviving.has(part) || isInvisible(part)) continue;
-    effectiveParts.add(part);
-    pending = false;
   }
   const beforeRowIds = new Set<string>();
   for (const row of rows) {
-    if (rowContainsAnyPart(row, effectiveParts)) beforeRowIds.add(row.id);
+    if (rowContainsAnyPart(row, effective.parts)) beforeRowIds.add(row.id);
   }
   return {
     beforeRowIds,
-    trailing: partition.trailingOperatorBoundary || pending,
+    trailing: effective.trailing,
   };
 }
