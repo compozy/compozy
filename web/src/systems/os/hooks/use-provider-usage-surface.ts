@@ -10,7 +10,7 @@ import {
   type ProviderUsageActions,
   type ProviderUsageState,
 } from "@/systems/provider-usage";
-import { useAllowProviderUsageKeychain } from "@/systems/settings";
+import { providerProxySettingsSearch, useAllowProviderUsageKeychain } from "@/systems/settings";
 
 import { useOsAppLauncher } from "./use-os-app-launcher";
 import { useProviderUsageHost, type ProviderUsageHost } from "./use-provider-usage-host";
@@ -75,7 +75,9 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     },
     openUsage: launcher.openUsage,
     openSettings,
-    openProxySettings: () => launcher.openSettingsSection("providers"),
-    addManagementKey: () => launcher.openSettingsSection("providers"),
+    openProxySettings: () =>
+      launcher.openSettingsSection("providers", providerProxySettingsSearch("open")),
+    addManagementKey: () =>
+      launcher.openSettingsSection("providers", providerProxySettingsSearch("management-key")),
   };
 }

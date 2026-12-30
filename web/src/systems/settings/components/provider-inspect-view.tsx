@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Eyebrow, MetadataList, MetadataListRow, MonoId, Pill, type PillTone } from "@compozy/ui";
 
 import { providerAuthMessage, providerAuthStateLabel } from "../lib/provider-copy";
+import type { ProviderProxyRouteView } from "../lib/provider-proxy-view";
 import { providerShowsLogin } from "../lib/provider-state";
 import type { SettingsProviderEntry } from "../types";
 import { ProviderAdapterSection } from "./provider-adapter-section";
@@ -19,19 +20,32 @@ interface ProviderInspectViewProps {
   onRefreshCatalog: () => void;
   /** Runs the status summary's next step when it opens the editor (the Configure tab). */
   onAction?: () => void;
+  /** The route of a provider that uses the provider proxy. The sign-in steps are then absent. */
+  proxyRoute?: ProviderProxyRouteView | null;
+  onOpenProxy?: () => void;
 }
 
 /**
  * Provider overview: a status summary that answers "is it working, and what do
  * I do?", with the raw configuration behind a closed "Technical details" fold.
  */
-export function ProviderInspectView({ provider, onAction }: ProviderInspectViewProps) {
+export function ProviderInspectView({
+  provider,
+  onAction,
+  proxyRoute,
+  onOpenProxy,
+}: ProviderInspectViewProps) {
   const locale = useLocale();
 
-  const showLogin = providerShowsLogin(provider, locale);
+  const showLogin = !proxyRoute && !providerShowsLogin(provider, locale);
   return (
     <div className="flex flex-col gap-5">
-      <ProviderStatusSummary onAction={onAction} provider={provider} />
+      <ProviderStatusSummary
+        onAction={onAction}
+        onOpenProxy={onOpenProxy}
+        provider={provider}
+        proxyRoute={proxyRoute}
+      />
       <ProviderAdapterSection providerId={provider.name} />
 
       <SettingsAdvancedFold
@@ -39,7 +53,7 @@ export function ProviderInspectView({ provider, onAction }: ProviderInspectViewP
         data-testid="provider-detail-technical"
         label={m.settings_providers_technical_details({}, { locale })}
       >
-        <ProviderTechnicalDetails provider={provider} showLogin={!showLogin} />
+        <ProviderTechnicalDetails provider={provider} showLogin={showLogin} />
       </SettingsAdvancedFold>
     </div>
   );

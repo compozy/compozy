@@ -85,6 +85,14 @@ describe("SecretField", () => {
     expect(presence.textContent).not.toContain("sk-");
   });
 
+  it("Should state a stored value without dots when the mask is off", () => {
+    render(<SecretFieldHarness masked={false} present presenceLabel="Saved" />);
+
+    const presence = screen.getByTestId("secret-presence");
+    expect(presence).toHaveTextContent("Saved");
+    expect(presence).not.toHaveTextContent("•");
+  });
+
   it("Should report the invalid, saving, and rotated states", () => {
     const { rerender } = render(<SecretFieldHarness error="Value is required." />);
     expect(screen.getByTestId("secret")).toHaveAttribute("data-state", "invalid");

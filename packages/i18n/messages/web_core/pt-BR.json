@@ -358,5 +358,6 @@
     "web_core_usage_reason_no_plan": "Esta chave não tem um plano de programação",
     "web_core_usage_reason_sign_in_scope": "Este login de {provider} não pode ler o uso. Entre com {command} para permitir a leitura.",
     "web_core_usage_reason_gemini_sign_in": "Entre no Gemini CLI com uma conta corporativa ou escolar. Para uma conta pessoal do Google, use o Antigravity.",
-    "web_core_usage_reason_codex_keyring": "O Codex guarda o login no chaveiro do sistema. Para ler o uso, defina cli_auth_credentials_store = \"file\"."
+    "web_core_usage_reason_codex_keyring": "O Codex guarda o login no chaveiro do sistema. Para ler o uso, defina cli_auth_credentials_store = \"file\".",
+    "web_core_usage_proxy_save_failed": "Não foi possível salvar o proxy dos provedores"
 }

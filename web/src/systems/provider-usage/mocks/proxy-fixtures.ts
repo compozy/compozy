@@ -1,4 +1,6 @@
 import type {
+  ProviderProxyPatch,
+  ProviderProxyProviderStatus,
   ProviderProxyStatus,
   ProviderUsageEnvelope,
   ProviderUsageError,
@@ -346,5 +348,106 @@ export function proxyStatus(overrides: Partial<ProviderProxyStatus> = {}): Provi
     version: "8.1.36",
     warnings: [],
     ...overrides,
+  };
+}
+
+/** What the daemon says of the proxy itself while it cannot use it. */
+export function proxyProblem(
+  state: "unreachable" | "management_key_refused" | "client_key_refused" | "update_required",
+  message: string
+): Partial<ProviderProxyStatus> {
+  return { state, error: { code: `provider_proxy_${state}`, message, action: "" } };
+}
+
+/** No address is saved: each provider uses its own sign-in. */
+export function disconnectedProxyStatus(): ProviderProxyStatus {
+  return proxyStatus({
+    base_url: undefined,
+    enabled: false,
+    has_client_key: false,
+    has_management_key: false,
+    state: "off",
+    version: "",
+  });
+}
+
+export function proxyProvider(
+  provider_id: string,
+  overrides: Partial<ProviderProxyProviderStatus> = {}
+): ProviderProxyProviderStatus {
+  return {
+    provider_id,
+    route: "automatic",
+    active_route: "proxy",
+    command_override: false,
+    pool: { state: "open", accounts_total: 5, accounts_available: 3, reopens_at: null },
+    ...overrides,
+  };
+}
+
+/** Claude has accounts, Codex waits for one, and Antigravity stays on its custom command. */
+export function connectedProxyStatus(
+  overrides: Partial<ProviderProxyStatus> = {},
+  now = Date.now()
+): ProviderProxyStatus {
+  return proxyStatus({
+    checked_at: at(now, -2 * MINUTE),
+    providers: [
+      proxyProvider("claude"),
+      proxyProvider("codex", {
+        command_override: true,
+        pool: {
+          state: "waiting",
+          accounts_total: 2,
+          accounts_available: 0,
+          reopens_at: at(now, 73 * MINUTE),
+        },
+      }),
+      proxyProvider("agy", {
+        active_route: "custom_command",
+        command_override: true,
+        pool: { state: "open", accounts_total: 1, accounts_available: 1, reopens_at: null },
+      }),
+    ],
+    ...overrides,
+  });
+}
+
+/** The proxy with an unknown count of accounts for each provider, as without a management key. */
+export function hiddenProxyStatus(
+  overrides: Partial<ProviderProxyStatus> = {}
+): ProviderProxyStatus {
+  const status = connectedProxyStatus(overrides);
+  return {
+    ...status,
+    providers: status.providers.map(provider => ({
+      ...provider,
+      pool: { state: "unknown", accounts_total: 0, accounts_available: 0, reopens_at: null },
+    })),
+  };
+}
+
+/** What the daemon keeps after a change that it accepts. */
+export function changedProxyStatus(
+  status: ProviderProxyStatus,
+  { enabled, providers = {}, recheck_accounts, resume_sessions }: ProviderProxyPatch
+): ProviderProxyStatus {
+  const on = enabled ?? status.enabled;
+  return {
+    ...status,
+    enabled: on,
+    state: on === status.enabled ? status.state : on ? "connected" : "off",
+    recheck: { ...status.recheck, enabled: recheck_accounts ?? status.recheck.enabled },
+    resume_sessions: resume_sessions ?? status.resume_sessions,
+    providers: status.providers.map(provider => {
+      const route = providers[provider.provider_id] === "direct" ? "direct" : "automatic";
+      const next = provider.provider_id in providers ? route : provider.route;
+      const routed = on && next === "automatic" ? "proxy" : "direct";
+      return {
+        ...provider,
+        route: next,
+        active_route: provider.active_route === "custom_command" ? "custom_command" : routed,
+      };
+    }),
   };
 }

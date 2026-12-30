@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { appWindow, switchWorkspace } from "../fixtures/os-navigation";
+import {
+  startProviderProxyServer,
+  type ProviderProxyTestAccount,
+} from "../fixtures/provider-proxy-server";
 import { settingsOperatorSelectors, sessionLifecycleSelectors } from "../fixtures/selectors";
 import {
   browserSettingsOperatorFlowScenario,
@@ -1145,4 +1149,175 @@ test("E2E-002: Settings → Labels opens from navigation, creates groups, reorde
     `/api/workspaces/${workspace.id}/sessions/${conflictId}/labels?profile=default`
   );
   expect(rootAfterDelete.label_ids).toEqual([createdIds.Web]);
+});
+
+const PROXY_HOUR = 3_600_000;
+
+/** Two Claude accounts, of which one waits for its quota, and one Codex account. */
+function connectionAccounts(now: number): ProviderProxyTestAccount[] {
+  const iso = (offset: number) => new Date(now + offset).toISOString();
+  const claudeUsage = (session: number) => ({
+    five_hour: { utilization: session, resets_at: iso(2 * PROXY_HOUR) },
+    seven_day: { utilization: 40, resets_at: iso(72 * PROXY_HOUR) },
+  });
+  return [
+    { provider: "claude", email: "mira@studio.example", plan: "pro", usage: claudeUsage(20) },
+    {
+      provider: "claude",
+      email: "theo@studio.example",
+      plan: "pro",
+      waitsUntil: new Date(now + 2 * PROXY_HOUR),
+      usage: claudeUsage(100),
+    },
+    {
+      provider: "codex",
+      email: "ravi@studio.example",
+      plan: "pro",
+      usage: {
+        plan_type: "pro",
+        rate_limit: {
+          primary_window: {
+            used_percent: 12,
+            limit_window_seconds: 18_000,
+            reset_at: Math.floor((now + 3 * PROXY_HOUR) / 1000),
+          },
+        },
+      },
+    },
+  ];
+}
+
+// Invariant: an operator connects a provider proxy after the cleartext warning, adds its management
+// key from Usage, keeps a provider on its direct sign-in, turns the proxy off and disconnects it.
+// No key comes back to the browser. Real daemon and browser; the proxy is a local HTTP server with
+// invented accounts. Usage itself belongs to provider-usage.spec.ts (E2E-002).
+test("operator connects a provider proxy, sees its accounts, turns it off and disconnects it (E2E-001)", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const proxy = await startProviderProxyServer(connectionAccounts(Date.now()));
+  try {
+    await ensureProjectWorkspace(appPage, runtime);
+    await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+    await appPage.goto(runtime.url("/settings/providers"), { waitUntil: "domcontentloaded" });
+    const settingsWin = appWindow(appPage, "settings");
+    await expect(settingsWin).toBeVisible({ timeout: 20_000 });
+    // Dialogs open outside the window.
+    const part = (name: string) => appPage.getByTestId(`settings-provider-proxy-${name}`);
+    const row = (provider: string) => part(`provider-${provider}`);
+    const editor = part("editor");
+    const address = editor.getByLabel("Address");
+    const managementKey = editor.getByLabel("Management key");
+    const usageControl = appPage.locator('[data-slot="os-menubar-usage"] button');
+    const usagePopover = appPage.getByTestId("os-usage-popover");
+    const changes: string[] = [];
+    appPage.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/provider-proxy") && request.method() !== "GET") {
+        changes.push(`${request.method()} ${pathname}`);
+      }
+    });
+
+    await test.step("warns about cleartext before a key can leave the form", async () => {
+      await part("connect").click();
+      await expect(address).toBeFocused();
+      await address.fill("http://192.168.1.20:8317");
+      await editor.getByLabel("Client key").fill(proxy.clientKey);
+      await expect(part("cleartext")).toContainText("This connection is not encrypted");
+      await expect(part("editor-save")).toBeEnabled();
+      await browserArtifacts.captureScreenshot("provider-proxy-cleartext-warning", appPage);
+      expect(changes).toEqual([]);
+    });
+
+    await test.step("connects with the client key only", async () => {
+      await address.fill(proxy.baseURL);
+      await expect(part("cleartext")).toHaveCount(0);
+      await part("editor-save").click();
+      await expect(editor).toHaveCount(0, { timeout: 20_000 });
+      await expect(part("state")).toHaveText("Connected");
+      await expect(part("notice")).toContainText("Accounts are not visible");
+      await expect(row("claude")).toContainText("Through the provider proxy");
+      await expect(row("codex")).toContainText("Through the provider proxy");
+      expect(changes).toEqual(["PUT /api/provider-proxy"]);
+    });
+
+    await test.step("opens the management key from Usage and shows the accounts", async () => {
+      await usageControl.click();
+      await usagePopover
+        .getByRole("button", { name: "Add management key" })
+        .click({ timeout: 30_000 });
+      await expect(usagePopover).toBeHidden();
+      await expect(managementKey).toBeFocused();
+      // The saved key is a word. Its value never comes back.
+      await expect(part("client-key-presence")).toContainText("Saved");
+      await managementKey.fill(proxy.managementKey);
+      await part("editor-save").click();
+      await expect(editor).toHaveCount(0, { timeout: 20_000 });
+      await expect(row("claude")).toContainText("1 of 2 accounts available");
+      await expect(row("codex")).toContainText("1 of 1 account available");
+      await expect(part("notice")).toHaveCount(0);
+      await browserArtifacts.captureScreenshot("provider-proxy-connected", appPage);
+    });
+
+    await test.step("returns to the group from the Usage menu", async () => {
+      await usageControl.click();
+      await usagePopover.getByRole("button", { name: "Usage options" }).click();
+      // The menu opens outside the popover.
+      await appPage
+        .getByRole("menuitem", { name: "Provider proxy settings" })
+        .click({ timeout: 30_000 });
+      await expect(usagePopover).toBeHidden();
+      await expect(part("region")).toBeFocused();
+      await expect(part("region")).toBeInViewport();
+      await expect(editor).toHaveCount(0);
+      // The route forgets the part that it opened, so a reload does not open it again.
+      await expect.poll(() => new URL(appPage.url()).searchParams.get("proxy")).toBeNull();
+    });
+
+    await test.step("keeps Codex on its direct sign-in, then returns it to the proxy", async () => {
+      await part("edit").click();
+      await editor.getByRole("switch", { name: "Use the direct sign-in Codex" }).click();
+      await part("editor-save").click();
+      await expect(editor).toHaveCount(0);
+      await expect(row("codex")).not.toContainText("Through the provider proxy");
+      await expect(row("claude")).toContainText("Through the provider proxy");
+      await part("use-codex").click();
+      await expect(row("codex")).toContainText("Through the provider proxy");
+    });
+
+    await test.step("gives no key back to the browser", async () => {
+      const kept = await appPage.evaluate(async () => {
+        const status = await fetch("/api/provider-proxy");
+        return JSON.stringify([
+          { ...window.localStorage },
+          { ...window.sessionStorage },
+          window.location.href,
+          document.documentElement.outerHTML,
+          await status.text(),
+        ]);
+      });
+      // A failed `toContain` would print the key.
+      expect(kept.includes(proxy.clientKey)).toBe(false);
+      expect(kept.includes(proxy.managementKey)).toBe(false);
+    });
+
+    await test.step("turns the proxy off and keeps its address", async () => {
+      await part("enabled").click();
+      await expect(part("state")).toHaveText("Off");
+      await expect(part("address-value")).toHaveText(proxy.baseURL);
+      await expect(row("claude")).not.toContainText("Through the provider proxy");
+    });
+
+    await test.step("disconnects after a confirmation", async () => {
+      await part("disconnect").click();
+      await expect(part("disconnect-dialog")).toContainText("Disconnect the provider proxy?");
+      await part("disconnect-confirm").click();
+      await expect(part("connect")).toBeVisible();
+      await expect(part("address-value")).toHaveCount(0);
+      expect(changes.at(-1)).toBe("DELETE /api/provider-proxy");
+    });
+  } finally {
+    await proxy.close();
+  }
 });

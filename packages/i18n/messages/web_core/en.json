@@ -358,5 +358,6 @@
     "web_core_usage_reason_no_plan": "No coding plan on this key",
     "web_core_usage_reason_sign_in_scope": "This {provider} login can't read usage. Sign in with {command} to enable it.",
     "web_core_usage_reason_gemini_sign_in": "Sign in to Gemini CLI with a work or school account. For a personal Google account, use Antigravity.",
-    "web_core_usage_reason_codex_keyring": "Codex keeps its login in the system keyring; usage needs cli_auth_credentials_store = \"file\""
+    "web_core_usage_reason_codex_keyring": "Codex keeps its login in the system keyring; usage needs cli_auth_credentials_store = \"file\"",
+    "web_core_usage_proxy_save_failed": "Couldn't save the provider proxy"
 }

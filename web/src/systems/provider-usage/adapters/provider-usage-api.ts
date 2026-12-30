@@ -3,6 +3,8 @@ import * as m from "@compozy/i18n/messages/web_core";
 import { apiClient, apiErrorCode, defaultApiErrorMessage } from "@/lib/api-client";
 
 import type {
+  ProviderProxyConnectRequest,
+  ProviderProxyPatch,
   ProviderProxyStatus,
   ProviderUsageEnvelope,
   ProviderUsageRefreshRequest,
@@ -94,6 +96,41 @@ export async function checkProviderProxy(signal?: AbortSignal): Promise<Provider
     isProxyStatus,
     signal,
     m.web_core_usage_proxy_does_not_answer({}, { locale: getLocale() })
+  );
+}
+
+/**
+ * Tests the address and the keys, then saves them. A refused test saves nothing. The body has the
+ * keys, so a caller must not keep it after the request.
+ */
+export async function connectProviderProxy(
+  body: ProviderProxyConnectRequest
+): Promise<ProviderProxyStatus> {
+  return settle(
+    apiClient.PUT("/api/provider-proxy", { body }),
+    isProxyStatus,
+    undefined,
+    m.web_core_usage_proxy_save_failed({}, { locale: getLocale() })
+  );
+}
+
+/** Changes the switches or the routes of a saved proxy. The address and the keys stay. */
+export async function updateProviderProxy(body: ProviderProxyPatch): Promise<ProviderProxyStatus> {
+  return settle(
+    apiClient.PATCH("/api/provider-proxy", { body }),
+    isProxyStatus,
+    undefined,
+    m.web_core_usage_proxy_save_failed({}, { locale: getLocale() })
+  );
+}
+
+/** Deletes the address and both keys. */
+export async function disconnectProviderProxy(): Promise<ProviderProxyStatus> {
+  return settle(
+    apiClient.DELETE("/api/provider-proxy"),
+    isProxyStatus,
+    undefined,
+    m.web_core_usage_proxy_save_failed({}, { locale: getLocale() })
   );
 }
 

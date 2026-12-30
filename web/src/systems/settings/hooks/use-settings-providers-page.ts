@@ -17,6 +17,7 @@ import {
   providerDraftToRequest,
 } from "../lib/provider-draft";
 import { useSettingsProviders } from "./use-settings-collections";
+import { useUsageClock } from "@/systems/provider-usage";
 import { isProviderEnabled } from "@/systems/providers";
 import { useDeleteSettingsProvider, usePutSettingsProvider } from "./use-settings-mutations";
 import {
@@ -29,6 +30,8 @@ import {
   type ProviderInspectorState,
 } from "./settings-providers-inspector-logic";
 import { useSettingsPage } from "./use-settings-page";
+import { useSettingsProviderProxy } from "./use-settings-provider-proxy";
+import { providerProxyRouteView } from "../lib/provider-proxy-view";
 
 function errorMessage(error: unknown): string | null {
   if (error instanceof SettingsApiError) return error.message;
@@ -56,6 +59,8 @@ function isProviderInspectorValid(
 export function useSettingsProvidersPage() {
   const locale = useLocale();
   const query = useSettingsProviders();
+  const proxy = useSettingsProviderProxy();
+  const now = useUsageClock();
   const putMutation = usePutSettingsProvider();
   const deleteMutation = useDeleteSettingsProvider();
   const page = useSettingsPage({ currentSlug: "providers" });
@@ -65,7 +70,12 @@ export function useSettingsProvidersPage() {
 
   const envelope = query.data ?? null;
   const providers = envelope?.providers ?? [];
-  const providerStates = providers.map(deriveProviderStateLabel);
+  const proxyRouteOf = (provider: SettingsProviderEntry) =>
+    providerProxyRouteView(proxy.data, provider, now, locale);
+  // The counts and the filter agree with the cards, where a route replaces the sign-in state.
+  const stateOf = (provider: SettingsProviderEntry) =>
+    proxyRouteOf(provider)?.state.label ?? deriveProviderStateLabel(provider);
+  const providerStates = providers.map(stateOf);
   const counts = {
     total: providers.length,
     installed: providerStates.filter(state => state === "installed").length,
@@ -76,7 +86,7 @@ export function useSettingsProvidersPage() {
     disabled: providerStates.filter(state => state === "disabled").length,
   };
   const { filteredProviders, disabledProviders } = partitionProviders(
-    applyProviderFilters(providers, filters),
+    applyProviderFilters(providers, filters, stateOf),
     filters.statusFilter
   );
 
@@ -156,6 +166,7 @@ export function useSettingsProvidersPage() {
     providers,
     filteredProviders,
     disabledProviders,
+    proxyRouteOf,
     filters,
     setStatusFilter,
     setNameQuery,
