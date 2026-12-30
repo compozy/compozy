@@ -5687,6 +5687,7 @@ describe("agent messages list", () => {
     Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1200 });
 
     // At the end (0 px from bottom): appending moves the list down.
+    fireEvent.wheel(viewport, { deltaY: 120 });
     viewport.scrollTop = 700;
     fireEvent.scroll(viewport);
 
@@ -5707,6 +5708,7 @@ describe("agent messages list", () => {
     expect(viewport.scrollTop).toBeGreaterThan(700);
 
     // 200 px above the end: appending does not move the list.
+    fireEvent.wheel(viewport, { deltaY: -80 });
     viewport.scrollTop = 620;
     fireEvent.scroll(viewport);
 
@@ -5799,6 +5801,7 @@ describe("agent messages list", () => {
 
       // Scroll deep into section 1 (row 13 visible, overscan starts at row 7): row 0 stays mounted
       // with a 672 px spacer (6 unmounted rows * 112 px) so row 7 stays at 708 px.
+      fireEvent.wheel(viewport, { deltaY: 200 });
       viewport.scrollTop = 1400;
       fireEvent.scroll(viewport);
 
@@ -5813,6 +5816,7 @@ describe("agent messages list", () => {
       // Scroll deep into section 2 (row 34 visible, overscan starts at row 28): moment 1 unmounts
       // and moment 2 (row 25, start 2744 including section 1's 20 px end padding) stays mounted
       // with a 224 px spacer (2 rows * 112 px).
+      fireEvent.wheel(viewport, { deltaY: 200 });
       viewport.scrollTop = 3700;
       fireEvent.scroll(viewport);
 
@@ -6492,6 +6496,7 @@ describe("agent messages list", () => {
     expect(onView).not.toHaveBeenCalled();
 
     // A genuine reader scroll away from the landing offset reports the middle bubble.
+    fireEvent.wheel(viewport, { deltaY: 120 });
     viewport.scrollTop = 700;
     fireEvent.scroll(viewport);
     expect(onView).toHaveBeenCalled();
@@ -6698,6 +6703,7 @@ describe("agent messages list", () => {
       Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 12 * ROW_H });
 
       // Reader scrolls so am12-24 (row 4, y=448) sits at offsetTop = 48 px (scrollTop = 400).
+      fireEvent.wheel(viewportEl, { deltaY: 120 });
       viewportEl.scrollTop = 400;
       fireEvent.scroll(viewportEl);
       const beforeBubble = viewportEl.querySelector<HTMLElement>('[data-item-key="am12-24"]')!;
@@ -7220,6 +7226,7 @@ describe("agent messages list", () => {
       Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 2400 });
 
       // Reader scrolls away from item 0 to item 8.
+      fireEvent.wheel(viewport, { deltaY: 120 });
       viewport.scrollTop = 900;
       fireEvent.scroll(viewport);
       scrollToSpy.mockClear();
@@ -7447,6 +7454,7 @@ describe("agent messages list", () => {
       expect(firstBubbleTop()).toBe(firstTopBefore);
 
       // Step 3: Reader scrolls down to am12v-26 (row 7) and reads it at an exact pixel offset.
+      fireEvent.wheel(viewportEl, { deltaY: 120 });
       viewportEl.scrollTop = 980;
       fireEvent.scroll(viewportEl);
       const beforeBubble = viewportEl.querySelector<HTMLElement>('[data-item-key="am12v-26"]');
@@ -8372,10 +8380,8 @@ describe("agent messages list", () => {
       flushOneFrame();
       expect(viewportEl.scrollTop).toBe(settledScrollTop);
 
-      // Start a fresh Find alignment so programmaticScrollTopRef holds our written offset and the
-      // alignment loop is active, then simulate a slow reader scrolling 1 px per event: the
-      // reference must stay at the written offset so the 2nd pixel cancels alignment and reports
-      // `onView`.
+      // Start a fresh Find alignment while the alignment loop is active, then simulate a slow
+      // reader wheeling 1 px per event: the reader gesture cancels alignment and reports `onView`.
       matchAbsTop = 1600;
       onView.mockClear();
       rerender(
@@ -8398,6 +8404,7 @@ describe("agent messages list", () => {
       const writtenTop = viewportEl.scrollTop;
       expect(writtenTop).toBeGreaterThan(10);
       for (const delta of [1, 2, 3]) {
+        fireEvent.wheel(viewportEl, { deltaY: -1 });
         viewportEl.scrollTop = writtenTop - delta;
         fireEvent.scroll(viewportEl);
       }

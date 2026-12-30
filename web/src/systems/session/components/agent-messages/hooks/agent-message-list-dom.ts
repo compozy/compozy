@@ -275,24 +275,6 @@ export function reportVisibleBubble(
   }
 }
 
-/**
- * Whether `viewport.scrollTop` still reflects our last programmatic scroll write (either at the
- * exact written offset or clamped to the bottom edge after a layout height shrink).
- */
-export function isProgrammaticScrollMatch(
-  viewport: HTMLElement,
-  expectedTop: number | null
-): boolean {
-  if (expectedTop === null) return false;
-  if (Math.abs(viewport.scrollTop - expectedTop) <= 1) return true;
-  const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-  return (
-    viewport.scrollTop < expectedTop &&
-    expectedTop > maxScrollTop + 0.5 &&
-    distanceFromEnd(viewport) <= 1
-  );
-}
-
 /** Whether `next` still matches the active Find alignment needles (`null` means no active pass). */
 export function sameFindNeedles(
   active: readonly string[] | null,

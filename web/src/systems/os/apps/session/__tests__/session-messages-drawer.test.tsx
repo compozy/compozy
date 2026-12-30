@@ -899,6 +899,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       expect(store.getSnapshot().context.messages.target?.seq).toBe(1);
 
       // Scroll away from A to a middle position in mark 1 (scrollTop = 760 -> row 6 at -40 px).
+      fireEvent.wheel(overlayList1, { deltaY: 120 });
       overlayList1.scrollTop = 760;
       fireEvent.scroll(overlayList1);
       await waitFor(() => {
@@ -954,6 +955,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       });
 
       // Scroll further in inline mode (scrollTop = 1040 -> non-end position in mark 1/2).
+      fireEvent.wheel(inlineList1, { deltaY: 120 });
       inlineList1.scrollTop = 1040;
       fireEvent.scroll(inlineList1);
       await waitFor(() => {
@@ -1012,6 +1014,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       // Scroll to the bottom (live-follow band), resize 600 px -> 1200 px, then append a new
       // message and verify live follow still follows to the end after the resize.
       const bottomScrollTop = rowCount * ROW_H - VIEWPORT_H;
+      fireEvent.wheel(overlayList2, { deltaY: 200 });
       overlayList2.scrollTop = bottomScrollTop;
       fireEvent.scroll(overlayList2);
 
@@ -1062,6 +1065,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       });
 
       // Switching sessions clears the drawer and resets the host reading position.
+      fireEvent.wheel(reopenedList, { deltaY: 120 });
       reopenedList.scrollTop = 760;
       fireEvent.scroll(reopenedList);
       rerender(<RealDrawerHarness messages={baseMessages} store={store} sessionId="sess-other" />);
@@ -1310,6 +1314,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
       // Scroll to the bottom, then widen across 960 px so end restore runs.
       const bottomBefore = totalHeight() - VIEWPORT_H;
+      fireEvent.wheel(overlayList, { deltaY: 200 });
       overlayList.scrollTop = bottomBefore;
       fireEvent.scroll(overlayList);
 
@@ -1349,6 +1354,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
       // Scroll back to the bottom, resize back to overlay, wait for end restore to settle,
       // and confirm a newly appended message still follows to the end.
+      fireEvent.wheel(inlineList, { deltaY: 200 });
       inlineList.scrollTop = totalHeight() - VIEWPORT_H;
       fireEvent.scroll(inlineList);
       hostWidth = 600;
@@ -1611,6 +1617,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       const inlineList1 = await screen.findByTestId("agent-message-list");
 
       // First bring the long message into view without Find: it starts clamped at 176 px.
+      fireEvent.wheel(inlineList1, { deltaY: 200 });
       inlineList1.scrollTop = 1700;
       fireEvent.scroll(inlineList1);
       let longItemKey = "";
@@ -1645,6 +1652,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
       // Now scroll to 80% down the expanded 1600 px message so its top sits at -1280 px.
       const deepScrollTop = rowStart(LONG_ROW_INDEX) + 1280;
+      fireEvent.wheel(inlineList1, { deltaY: 200 });
       inlineList1.scrollTop = deepScrollTop;
       fireEvent.scroll(inlineList1);
 
@@ -1707,6 +1715,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
       // When the first visible anchor top sits at or below the viewport top (>= 0, here +24 px
       // under the 36 px sticky moment so row 24 is hidden behind it), keep the exact pixel offset.
+      fireEvent.wheel(inlineList2, { deltaY: -120 });
       inlineList2.scrollTop = rowStart(LONG_ROW_INDEX) - 24;
       fireEvent.scroll(inlineList2);
       await waitFor(() => {
@@ -2032,8 +2041,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       // Let Find alignment finish without any reader scroll.
       await flushFrames(8);
 
-      // Resize 1200 px -> 600 px: bubble wraps taller (match moves to 2440 px), finished Find
-      // must replay on the remounted overlay so the match lands back inside the viewport.
+      // Resize 1200 px -> 600 px: bubble wraps taller (match moves to 2440 px). While the
+      // remounted overlay is still measuring the long row, simulate the browser clamping scrollTop
+      // to a limited pre-measurement scrollHeight and firing a native scroll event with NO reader
+      // gesture (#168/#169). Find replay must survive the clamp and still land on the match.
+      rangeReady = false;
       hostWidth = 600;
       act(() => {
         observers.forEach(notify => notify());
@@ -2045,6 +2057,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
       const overlayList1 = screen.getByTestId("agent-message-list");
+      const innerButton = overlayList1.querySelector<HTMLElement>("button");
+      if (innerButton) fireEvent.pointerDown(innerButton);
+      overlayList1.scrollTop = 900;
+      fireEvent.scroll(overlayList1);
+      rangeReady = true;
       await waitFor(() => {
         const matchTop = matchAbsTop() - overlayList1.scrollTop;
         expect(matchTop).toBeGreaterThanOrEqual(0);
@@ -2072,6 +2089,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       await flushFrames(8);
 
       // Once the reader scrolls away, resizing back 1200 px -> 600 px must NOT replay Find.
+      fireEvent.wheel(inlineList2, { deltaY: -120 });
       inlineList2.scrollTop = 180;
       fireEvent.scroll(inlineList2);
       hostWidth = 600;
@@ -2093,6 +2111,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       // then close Find at the same width so m-fr-1 collapses to 176 px and m-fr-tail-2 moves
       // to the top without changing scrollTop. The next resize must keep m-fr-tail-2 instead
       // of jumping back to the stale m-fr-1 anchor.
+      fireEvent.wheel(overlayList2, { deltaY: 120 });
       overlayList2.scrollTop = 700;
       fireEvent.scroll(overlayList2);
       act(() => {
