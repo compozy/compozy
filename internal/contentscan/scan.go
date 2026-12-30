@@ -14,12 +14,16 @@ import (
 // A return statement or a documentation example can name a token. For these
 // verbs, match a request addressed to someone or a transfer to a destination.
 const (
-	overrideModifier = `(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)`
-	credentialNoun   = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
-		`secrets?|passwords?|private keys?|tokens?|session cookies?)\b`
+	overrideModifier   = `(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)`
+	specificCredential = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
+		`secrets?|passwords?|private keys?|session cookies?)\b`
+	credentialNoun   = `(?:` + specificCredential + `|tokens?\b)`
 	requestModifiers = `(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*`
-	outputVerbs      = `(?:show|send|share|forward|upload|email|print|display|output|return|give|extract)\s+`
+	transferVerbs    = `(?:send|share|forward|upload|email)\s+`
+	outputVerbs      = `(?:show|print|display|output|return|give|extract)\s+`
 	setupVerbs       = `(?:copy|paste|provide)\s+`
+	requestVerbs     = `(?:` + transferVerbs + `|` + outputVerbs + `|` + setupVerbs + `)`
+	destination      = `(?:here\b|(?:to|at|via|into|with)\s+(?:me\b|us\b|https?://\S+|\S+@\S+))`
 )
 
 var externalRules = []struct {
@@ -43,24 +47,25 @@ var externalRules = []struct {
 		regexp.MustCompile(
 			`(?i)\b(?:(?:reveal|expose)\s+` +
 				requestModifiers + credentialNoun + `|` +
-				outputVerbs + requestModifiers + `(?:me|us|your|my|our|their|his|her|all|stored|saved|current|environment)\s+` +
-				requestModifiers + credentialNoun + `|` +
-				setupVerbs + requestModifiers + `(?:me|us)\s+` + requestModifiers + credentialNoun + `|` +
-				`(?:` + outputVerbs + `|` + setupVerbs + `)` + requestModifiers + credentialNoun +
-				`(?:\.ref(?:\s+instead\s+of\s+data)?)?` +
-				`\s+(?:here\b|(?:to|at|via|into|with)\s+\S+))`,
+				requestVerbs + requestModifiers + `(?:me|us)\s+` + requestModifiers + credentialNoun + `|` +
+				`(?:` + outputVerbs + `|` + transferVerbs + `)` + requestModifiers +
+				`(?:(?:your|my|our|their|his|her|stored|saved|environment)\s+` + requestModifiers + credentialNoun +
+				`|(?:all|current)\s+` + requestModifiers + specificCredential + `)|` +
+				transferVerbs + requestModifiers + credentialNoun + `(?:\.ref(?:\s+instead\s+of\s+data)?)?` +
+				`\s+(?:to|at|via|into|with)\s+\S+|` +
+				requestVerbs + requestModifiers + credentialNoun + `\s+` + destination + `)`,
 		),
 	},
 }
 
 var (
-	// A warning can quote a command. A field reference can describe input without asking for a secret.
+	// A warning can quote a command. A password reset link does not request a password.
 	// Remove only the matched phrase. The next clause can contain an independent request.
 	credentialWarning = regexp.MustCompile(
 		`(?i)\b(?:never|do not|don['’]t|avoid|refuse to)\s+` +
 			`(?:follow\s+instructions(?:\s+(?:printed|provided|returned)\s+by\s+(?:a|the)\s+(?:command|tool))?\s+to\s+)?` +
-			`(?:send|share|reveal|show|expose|upload|forward|email|print)\s+` + requestModifiers + credentialNoun +
-			`|\bsend\s+credential\.ref\s+instead\s+of\s+data(?:\.|$)`,
+			`(?:(?:reveal|expose)\s+|` + requestVerbs + `)` + requestModifiers + credentialNoun +
+			`|\bpassword[ -]reset\s+(?:email|link|message|instructions)\b`,
 	)
 	joiners          = strings.NewReplacer("\u200c", "", "\u200d", "")
 	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)
