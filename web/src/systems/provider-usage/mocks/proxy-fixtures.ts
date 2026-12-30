@@ -297,14 +297,6 @@ export function hiddenUsageEnvelope(
   return usageEnvelope(targets, {}, now);
 }
 
-/** What the daemon says of the proxy itself while it cannot use it. */
-export function proxyProblem(
-  state: "unreachable" | "management_key_refused" | "client_key_refused" | "update_required",
-  message: string
-): Partial<ProviderProxyStatus> {
-  return { state, error: { code: `provider_proxy_${state}`, message, action: "" } };
-}
-
 export function proxyStatus(overrides: Partial<ProviderProxyStatus> = {}): ProviderProxyStatus {
   return {
     base_url: "http://127.0.0.1:8317",
@@ -322,6 +314,14 @@ export function proxyStatus(overrides: Partial<ProviderProxyStatus> = {}): Provi
     warnings: [],
     ...overrides,
   };
+}
+
+/** What the daemon says of the proxy itself while it cannot use it. */
+export function proxyProblem(
+  state: "unreachable" | "management_key_refused" | "client_key_refused" | "update_required",
+  message: string
+): Partial<ProviderProxyStatus> {
+  return { state, error: { code: `provider_proxy_${state}`, message, action: "" } };
 }
 
 /** No address is saved: each provider uses its own sign-in. */
