@@ -1039,10 +1039,9 @@ Both roles accept only `enabled`, `provider`, `model` and `reasoning_effort`.
 By default, they use the agent's provider. An explicit provider can send data to another provider.
 The daemon selects an available economy model with a lower input price. Otherwise it retains the agent's model.
 
-Native Antigravity (`agy acp`) cannot block all tools. The daemon skips these isolated calls before launch.
-Run `compozy doctor` to identify affected active instances. The operator can select a provider that enforces `deny-all`
-in `roles.background.provider` or `roles.action_review.provider`. The daemon never selects another provider automatically.
-The heartbeat setting `agents.heartbeat.triage_provider` does not change these calls.
+Native Antigravity (`agy acp`) cannot enforce `deny-all`. The daemon skips both roles on this route.
+Run `compozy doctor` to find affected instances. Only the operator can select a compatible provider
+in `roles.background.provider` or `roles.action_review.provider`. The triage provider does not apply.
 
 - `action_review` evaluates eligible actions without tools. If review cannot run, the operator decides.
 - `background` handles extraction, automatic memory, routine suggestions and delivery checks without tools.
