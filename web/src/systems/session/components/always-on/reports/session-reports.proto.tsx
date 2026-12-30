@@ -15,6 +15,7 @@ import {
 } from "../../../mocks/report-fixtures";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { AwayDigest } from "./away-digest";
+import { DeliveryReport } from "./delivery-report";
 import {
   ContextBlockedReport,
   ContextFullReport,
@@ -56,6 +57,8 @@ export const meta = definePrototype({
     { id: "context-full", label: "Context full" },
     { id: "context-blocked", label: "Context full, can't move yet" },
     { id: "context-rotated", label: "Context full, new conversation" },
+    { id: "delivery-needs-you", label: "Delivery check · Needs you" },
+    { id: "delivery-blocked", label: "Delivery check · Blocked" },
   ],
 });
 
@@ -157,6 +160,14 @@ function ExpiredAction() {
   );
 }
 
+const DELIVERY_CHECK = {
+  report_id: "arpt-delivery",
+  instance_id: "ainst-triage",
+  kind: "activity",
+  payload: { reason: "delivery_check" },
+  created_at: "2026-11-01T05:48:00Z",
+};
+
 /** Always-on hardening: the pause, wake and context states, one small render each. */
 const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
   pause: () => <Pause />,
@@ -174,6 +185,12 @@ const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
       blockers={["live_descendant", "queued_input"]}
       when="05:48"
     />
+  ),
+  "delivery-needs-you": () => (
+    <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={DELIVERY_CHECK} />
+  ),
+  "delivery-blocked": () => (
+    <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={DELIVERY_CHECK} />
   ),
   "context-rotated": () => (
     <>
