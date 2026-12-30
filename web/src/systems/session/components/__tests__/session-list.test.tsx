@@ -1961,17 +1961,7 @@ describe("SessionList subagents", () => {
     const workspaceId = primarySessionFixture.workspace_id ?? "";
     queryClient.setQueryData(
       sessionKeys.subagentBranch(workspaceId, "parent"),
-      {
-        pages: [
-          {
-            subagents: [
-              wireSubagent(5, "completed"),
-              { ...wireSubagent(6, "completed"), archived_at: "2026-10-08T13:00:00Z" },
-            ],
-          },
-        ],
-        pageParams: [""],
-      } as never,
+      { pages: [{ subagents: [wireSubagent(5, "completed")] }], pageParams: [""] } as never,
       { updatedAt: Date.now() - 60_000 }
     );
     let respond!: (response: Response) => void;

@@ -2819,7 +2819,11 @@ describe("session actions", () => {
       // The daemon's rows have no `id`, and the page keeps their form.
       const pageKey = sessionKeys.subagents(WORKSPACE_ID, parent.id);
       const stored = { subagent_id: "sub-1", child_session_id: child.id, archived_at: null };
-      queryClient.setQueryData(pageKey, { pages: [{ subagents: [stored] }], pageParams: [""] });
+      // The branch of the parent leaves the archived rows out.
+      const branchKey = sessionKeys.subagentBranch(WORKSPACE_ID, parent.id);
+      for (const key of [pageKey, branchKey]) {
+        queryClient.setQueryData(key, { pages: [{ subagents: [stored] }], pageParams: [""] });
+      }
       const otherKey = sessionKeys.list({ workspace_id: "ws_beta" });
       queryClient.setQueryData(otherKey, sessionListCache([otherWorkspaceSession]));
       void queryClient.prefetchQuery({
@@ -2838,6 +2842,7 @@ describe("session actions", () => {
         pages: [{ subagents: [{ ...stored, archived_at: archivedAt }] }],
         pageParams: [""],
       });
+      expect(queryClient.getQueryData(branchKey)).toMatchObject({ pages: [{ subagents: [] }] });
       expect(queryClient.getQueryState(otherKey)?.fetchStatus).toBe("fetching");
     });
 

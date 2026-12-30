@@ -100,9 +100,9 @@ function showSettledSubagents(
     const ids = new Set(
       entries.flatMap(({ scope, subagent }) => (scope.computerId === computerId ? subagent.id : []))
     );
-    patchSubagentReads(queryClient, computerId, row => {
+    patchSubagentReads(queryClient, computerId, (row, branch) => {
       if (!ids.has(row.id)) return row;
-      if (removedIds?.has(row.id)) return null;
+      if (removedIds?.has(row.id) || (archivedAt && branch)) return null;
       return {
         ...row,
         ...(archivedAt === undefined ? {} : { archived_at: archivedAt }),

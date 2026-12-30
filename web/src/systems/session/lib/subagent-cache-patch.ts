@@ -20,13 +20,15 @@ export interface CachedSubagent {
   attention_acknowledged?: boolean;
 }
 
-type SubagentChange = (row: CachedSubagent) => CachedSubagent | null;
+/** `branch` is true for the pages of a row's open branch. They leave the archived rows out. */
+type SubagentChange = (row: CachedSubagent, branch: boolean) => CachedSubagent | null;
+type RowChange = (row: CachedSubagent) => CachedSubagent | null;
 
 /** The daemon's row, as a paged read or a poll holds it, or the view of it. */
 type StoredSubagent = Omit<CachedSubagent, "id"> & { id?: string; subagent_id?: string };
 
 /** The daemon's row has its ID in `subagent_id`. The change reads `id`, and the row keeps its form. */
-function changedRow(row: StoredSubagent, change: SubagentChange): StoredSubagent | null {
+function changedRow(row: StoredSubagent, change: RowChange): StoredSubagent | null {
   if (row.id !== undefined || row.subagent_id === undefined) return change(row as CachedSubagent);
   const current: CachedSubagent = { ...row, id: row.subagent_id };
   const next = change(current);
@@ -37,7 +39,7 @@ function changedRow(row: StoredSubagent, change: SubagentChange): StoredSubagent
 }
 
 /** The roster has `rows`, its poll has `subagents`, and the paged lists have pages of them. */
-function changedSubagentData(data: unknown, change: SubagentChange): unknown {
+function changedSubagentData(data: unknown, change: RowChange): unknown {
   if (typeof data !== "object" || data === null) return data;
   for (const field of ["rows", "subagents"] as const) {
     const rows = (data as Record<string, unknown>)[field];
@@ -90,6 +92,7 @@ export function patchSubagentReads(
   change: SubagentChange
 ): void {
   for (const query of subagentQueries(client, computerId)) {
-    patchCachedQuery(client, query, data => changedSubagentData(data, change));
+    const branch = query.queryKey.at(-1) === "branch";
+    patchCachedQuery(client, query, data => changedSubagentData(data, row => change(row, branch)));
   }
 }
