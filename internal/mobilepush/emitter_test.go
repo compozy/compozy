@@ -1137,7 +1137,8 @@ func TestRequestNotificationDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 			problem := e.Status(t.Context()).LastError
-			if problem == nil || problem.Code != "invalid_request" || problem.Message != refusalMessage || problem.At.IsZero() {
+			if problem == nil || problem.Code != "invalid_request" || problem.Message != refusalMessage ||
+				problem.At.IsZero() {
 				t.Fatalf("missing relay guidance: %+v", problem)
 			}
 
