@@ -15,6 +15,7 @@ import (
 type casePullRequestHistory struct {
 	links    map[string][]sqlcgen.CasePullRequestLink
 	members  map[string][]*sqlcgen.CaseAttempt
+	started  map[string][]*sqlcgen.CaseAttempt
 	details  map[string]casePullRequestDetail
 	last     map[casePullRequestAttempt]casePullRequestVersion
 	previous map[casePullRequestSession]casePullRequestCoverage
@@ -26,6 +27,7 @@ type casePullRequestSession struct{ url, sessionID string }
 type casePullRequestCoverage struct {
 	version casePullRequestVersion
 	through int64
+	cutoff  string
 }
 
 func newCasePullRequestHistory(
@@ -35,25 +37,74 @@ func newCasePullRequestHistory(
 	h := &casePullRequestHistory{
 		links:    make(map[string][]sqlcgen.CasePullRequestLink),
 		members:  make(map[string][]*sqlcgen.CaseAttempt),
+		started:  make(map[string][]*sqlcgen.CaseAttempt),
 		details:  make(map[string]casePullRequestDetail),
 		last:     make(map[casePullRequestAttempt]casePullRequestVersion),
 		previous: make(map[casePullRequestSession]casePullRequestCoverage),
 	}
 	for _, link := range links {
 		h.links[link.FactID] = append(h.links[link.FactID], link)
+		if link.OriginOnly != 0 {
+			h.started[link.SessionID] = nil
+		}
 	}
 	if len(links) > 0 {
 		for i := range attempts {
 			a := &attempts[i]
 			h.members[a.SessionID] = append(h.members[a.SessionID], a)
 		}
-		for _, members := range h.members {
-			slices.SortStableFunc(members, func(a, b *sqlcgen.CaseAttempt) int {
-				return cmp.Compare(a.SessionSeq, b.SessionSeq)
-			})
+		for id, members := range h.members {
+			// ListCaseAttempts already returns attempts in start order.
+			if _, numbered := h.started[id]; numbered {
+				h.started[id] = slices.Clone(members)
+			}
+			slices.SortStableFunc(members, compareCaseAttemptSequence)
 		}
 	}
 	return h
+}
+
+func compareCaseAttemptSequence(a, b *sqlcgen.CaseAttempt) int {
+	return cmp.Compare(a.SessionSeq, b.SessionSeq)
+}
+
+// A repeated observation can cover new attempts and earlier members that only just started.
+func (h *casePullRequestHistory) candidates(
+	link *sqlcgen.CasePullRequestLink, version casePullRequestVersion, at string,
+) []*sqlcgen.CaseAttempt {
+	session := casePullRequestSession{link.Url, link.SessionID}
+	prior, ok := h.previous[session]
+	next := casePullRequestCoverage{version: version, through: link.ThroughSeq}
+	if link.OriginOnly != 0 {
+		next.cutoff = at
+	}
+	h.previous[session] = next
+	members := h.members[link.SessionID]
+	end := sort.Search(len(members), func(i int) bool { return members[i].SessionSeq > link.ThroughSeq })
+	members = members[:end]
+	if !ok || prior.version != version || prior.cutoff != "" && next.cutoff == "" {
+		return members
+	}
+	start := sort.Search(len(members), func(i int) bool { return members[i].SessionSeq > prior.through })
+	if prior.cutoff == "" || prior.cutoff >= at {
+		return members[start:]
+	}
+	started := h.started[link.SessionID]
+	first := sort.Search(len(started), func(i int) bool { return started[i].StartedAt > prior.cutoff })
+	var eligible []*sqlcgen.CaseAttempt
+	for _, a := range started[first:] {
+		if a.StartedAt > at {
+			break
+		}
+		if a.SessionSeq <= prior.through && a.SessionSeq <= link.ThroughSeq {
+			eligible = append(eligible, a)
+		}
+	}
+	if len(eligible) == 0 {
+		return members[start:]
+	}
+	slices.SortStableFunc(eligible, compareCaseAttemptSequence)
+	return append(eligible, members[start:]...)
 }
 
 // Earlier databases repeat the same JSON for each attempt. Decode each distinct payload once.
@@ -96,23 +147,7 @@ func (h *casePullRequestHistory) append(snapshot *cases.Snapshot, o cases.Outcom
 		return
 	}
 	for _, link := range links {
-		members := h.members[link.SessionID]
-		session := casePullRequestSession{o.URL, link.SessionID}
-		// A repeated branch state only adds the attempts since the previous observation.
-		// A numbered observation also has a start-time cutoff, so its prefix can be incomplete.
-		if prior, ok := h.previous[session]; ok && prior.version == version {
-			start := sort.Search(len(members), func(i int) bool { return members[i].SessionSeq > prior.through })
-			members = members[start:]
-		}
-		if link.OriginOnly == 0 {
-			h.previous[session] = casePullRequestCoverage{version, link.ThroughSeq}
-		} else {
-			delete(h.previous, session)
-		}
-		for _, a := range members {
-			if a.SessionSeq > link.ThroughSeq {
-				break
-			}
+		for _, a := range h.candidates(&link, version, o.At) {
 			if !coversCaseAttempt(&link, a, o.At) {
 				continue
 			}

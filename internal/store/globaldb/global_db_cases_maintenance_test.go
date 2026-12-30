@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -19,6 +20,69 @@ import (
 // Owner: globaldb case recovery and snapshot reads.
 func TestCaseLedgerMaintenance(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release the writer at the time budget before the row limit", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var writes [][]int
+			write := func(ctx context.Context, batch func(context.Context, *store.WriteTx) (bool, error)) error {
+				writes = append(writes, nil)
+				_, err := batch(ctx, nil)
+				return err
+			}
+			err := writeCaseBatches(t.Context(), 3, write, func(_ context.Context, _ *store.WriteTx, i int) error {
+				last := len(writes) - 1
+				writes[last] = append(writes[last], i)
+				if i == 0 {
+					time.Sleep(caseBackfillWriteBudget)
+				}
+				return nil
+			})
+			if err != nil || !reflect.DeepEqual(writes, [][]int{{0}, {1, 2}}) {
+				t.Fatalf("write batches = %v, want [[0] [1 2]], error = %v", writes, err)
+			}
+		})
+	})
+
+	t.Run("Should visit only new members on repeated numbered pull request observations", func(t *testing.T) {
+		t.Parallel()
+		const n = 2048
+		attempts := make([]sqlcgen.CaseAttempt, n)
+		links := make([]sqlcgen.CasePullRequestLink, n)
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		for i := range attempts {
+			id := fmt.Sprintf("attempt-%d", i)
+			attempts[i] = sqlcgen.CaseAttempt{
+				ID: id, SessionID: "numbered", SessionSeq: int64(i + 1),
+				StartedAt: store.FormatTimestamp(at.Add(time.Duration(i) * time.Minute)),
+			}
+			// The next attempt already exists but starts after this observation.
+			links[i] = sqlcgen.CasePullRequestLink{
+				FactID: "fact-" + id, SessionID: "numbered", AttemptID: id,
+				Url: "https://github.com/example/project/pull/42", OriginOnly: 1, ThroughSeq: int64(min(i+2, n)),
+			}
+		}
+		history := newCasePullRequestHistory(attempts, links)
+		var snapshot cases.Snapshot
+		for i := range links {
+			history.append(&snapshot, cases.OutcomeRecord{
+				ID: links[i].FactID, AttemptID: attempts[i].ID, At: attempts[i].StartedAt,
+				Kind: caseKindPullRequest, URL: links[i].Url, Artifact: &cases.Artifact{State: "open"},
+			})
+			if len(snapshot.Outcomes) != i+1 || snapshot.Outcomes[i].AttemptID != attempts[i].ID ||
+				snapshot.Outcomes[i].At != attempts[i].StartedAt {
+				t.Fatalf("observation %d produced %d outcomes or used the wrong cutoff", i, len(snapshot.Outcomes))
+			}
+		}
+		last := &links[n-1]
+		merged := casePullRequestVersion{state: "merged"}
+		if got := len(history.candidates(last, merged, attempts[n-1].StartedAt)); got != n {
+			t.Fatalf("changed state covers %d attempts, want %d", got, n)
+		}
+		if got := len(history.candidates(last, merged, store.FormatTimestamp(at.Add(48*time.Hour)))); got != 0 {
+			t.Fatalf("unchanged state revisited %d covered attempts", got)
+		}
+	})
+
 	t.Run("Should bound live and recovered pull request writes by case and retain every attempt", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
