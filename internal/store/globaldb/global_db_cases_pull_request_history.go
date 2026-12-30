@@ -13,12 +13,13 @@ import (
 )
 
 type casePullRequestHistory struct {
-	links    map[string][]sqlcgen.CasePullRequestLink
-	members  map[string][]*sqlcgen.CaseAttempt
-	started  map[string][]*sqlcgen.CaseAttempt
-	details  map[string]casePullRequestDetail
-	last     map[casePullRequestAttempt]casePullRequestVersion
-	previous map[casePullRequestSession]casePullRequestCoverage
+	links      map[string][]sqlcgen.CasePullRequestLink
+	members    map[string][]*sqlcgen.CaseAttempt
+	started    map[string][]*sqlcgen.CaseAttempt
+	details    map[string]casePullRequestDetail
+	last       map[casePullRequestAttempt]casePullRequestVersion
+	previous   map[casePullRequestSession]casePullRequestCoverage
+	individual map[casePullRequestAttempt]string
 }
 
 type casePullRequestAttempt struct{ url, attemptID string }
@@ -66,6 +67,29 @@ func newCasePullRequestHistory(
 
 func compareCaseAttemptSequence(a, b *sqlcgen.CaseAttempt) int {
 	return cmp.Compare(a.SessionSeq, b.SessionSeq)
+}
+
+// Only a late replay can place a grouped observation before an individual event from an older database.
+func (h *casePullRequestHistory) indexIndividualOutcomes(facts []sqlcgen.CaseFact) {
+	// ListCaseFacts orders by time. Stop at the first group to skip the old history before it.
+	remaining := len(h.links)
+	for i := len(facts) - 1; i >= 0 && remaining > 0; i-- {
+		f := &facts[i]
+		if f.OutcomeKind != caseKindPullRequest || f.Kind != globalDBOutcomeKey {
+			continue
+		}
+		if len(h.links[f.ID]) > 0 {
+			remaining--
+			continue
+		}
+		if f.AttemptID.Valid {
+			if h.individual == nil {
+				h.individual = make(map[casePullRequestAttempt]string)
+			}
+			key := casePullRequestAttempt{f.Url, f.AttemptID.String}
+			h.individual[key] = max(h.individual[key], f.At)
+		}
+	}
 }
 
 // A repeated observation can cover new attempts and earlier members that only just started.
@@ -152,6 +176,11 @@ func (h *casePullRequestHistory) append(snapshot *cases.Snapshot, o cases.Outcom
 				continue
 			}
 			key := casePullRequestAttempt{o.URL, a.ID}
+			if h.individual[key] > o.At {
+				// The old writer rejected stale evidence for this attempt. Its siblings can still use it.
+				delete(h.previous, casePullRequestSession{o.URL, link.SessionID})
+				continue
+			}
 			if last, ok := h.last[key]; ok && last == version {
 				continue
 			}

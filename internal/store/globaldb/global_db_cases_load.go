@@ -143,6 +143,7 @@ func applyCaseFacts(
 		return err
 	}
 	// Individual events precede a repair of the same observation, irrespective of their random IDs.
+	history.indexIndividualOutcomes(facts)
 	var grouped []cases.OutcomeRecord
 	flush := func() {
 		for _, outcome := range grouped {

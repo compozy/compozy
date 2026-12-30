@@ -69,6 +69,25 @@ func (q *Queries) CaseFactCount(ctx context.Context, id string) (int64, error) {
 	return count, err
 }
 
+const casePullRequestHasLaterFact = `-- name: CasePullRequestHasLaterFact :one
+SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_pull_request
+ WHERE case_id = ? AND url = ? AND at > ? AND kind = 'outcome' AND outcome_kind = 'pull_request')
+`
+
+type CasePullRequestHasLaterFactParams struct {
+	CaseID string `json:"case_id"`
+	Url    string `json:"url"`
+	At     string `json:"at"`
+}
+
+// An observation recovered out of order may precede an individual outcome from before the upgrade.
+func (q *Queries) CasePullRequestHasLaterFact(ctx context.Context, arg CasePullRequestHasLaterFactParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, casePullRequestHasLaterFact, arg.CaseID, arg.Url, arg.At)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const casePullRequestPending = `-- name: CasePullRequestPending :one
 SELECT EXISTS (SELECT 1 FROM case_pull_request_pending WHERE seq = ?)
 `
@@ -656,41 +675,6 @@ func (q *Queries) GetFirstPendingCasePullRequest(ctx context.Context, arg GetFir
 		&i.State,
 		&i.ObservedAt,
 		&i.RecordedAt,
-	)
-	return i, err
-}
-
-const getIndividualCasePullRequestFact = `-- name: GetIndividualCasePullRequestFact :one
-SELECT id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail FROM case_facts INDEXED BY idx_case_facts_attempt
-WHERE attempt_id = ? AND url = ? AND kind = 'outcome' AND outcome_kind = 'pull_request'
-ORDER BY rowid DESC LIMIT 1
-`
-
-type GetIndividualCasePullRequestFactParams struct {
-	AttemptID sql.NullString `json:"attempt_id"`
-	Url       string         `json:"url"`
-}
-
-// Before the link table, each attempt had its own history.
-func (q *Queries) GetIndividualCasePullRequestFact(ctx context.Context, arg GetIndividualCasePullRequestFactParams) (CaseFact, error) {
-	row := q.db.QueryRowContext(ctx, getIndividualCasePullRequestFact, arg.AttemptID, arg.Url)
-	var i CaseFact
-	err := row.Scan(
-		&i.ID,
-		&i.CaseID,
-		&i.AttemptID,
-		&i.SignalID,
-		&i.Kind,
-		&i.At,
-		&i.StatedBy,
-		&i.OutcomeKind,
-		&i.Label,
-		&i.Url,
-		&i.Strength,
-		&i.Note,
-		&i.AuthorSessionID,
-		&i.RequestKey,
-		&i.Detail,
 	)
 	return i, err
 }

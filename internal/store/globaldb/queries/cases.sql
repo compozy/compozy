@@ -354,11 +354,10 @@ SELECT * FROM case_pull_request_links WHERE case_id = ? ORDER BY fact_id, sessio
 -- name: GetCaseFact :one
 SELECT * FROM case_facts WHERE id = ?;
 
--- name: GetIndividualCasePullRequestFact :one
--- Before the link table, each attempt had its own history.
-SELECT * FROM case_facts INDEXED BY idx_case_facts_attempt
-WHERE attempt_id = ? AND url = ? AND kind = 'outcome' AND outcome_kind = 'pull_request'
-ORDER BY rowid DESC LIMIT 1;
+-- name: CasePullRequestHasLaterFact :one
+-- An observation recovered out of order may precede an individual outcome from before the upgrade.
+SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_pull_request
+ WHERE case_id = ? AND url = ? AND at > ? AND kind = 'outcome' AND outcome_kind = 'pull_request');
 
 -- name: GetCaseBranchSession :one
 -- An old gap names the branch and the case but has no attempt.
