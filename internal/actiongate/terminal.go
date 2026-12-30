@@ -210,9 +210,7 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		result.Class = ClassPersonOnly
 		return result
 	}
-	if result.Class == ClassPersonOnly {
-		return result
-	}
+	prior := result.Class
 	if classification.Reason == "irreversible" {
 		if !terminal.GeneratedRemoval(argv, c.Cwd, c.Roots, c.Owned) {
 			result.Class = ClassPersonOnly
@@ -221,6 +219,9 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		result = classifyStageEffect(c, result, exe, verb, args)
 	}
 	result.External = result.External || result.Class == ClassOutward
+	if prior == ClassPersonOnly || prior == ClassOutward && result.Class == ClassChange {
+		result.Class = prior
+	}
 	return result
 }
 
