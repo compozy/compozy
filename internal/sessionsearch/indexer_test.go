@@ -503,6 +503,47 @@ func TestIndexerBuild(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reconcile memory after open and transient failures", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		directory := filepath.Join(t.TempDir(), "missing")
+		x := newTestIndexer(filepath.Join(directory, "search.db"), newLibrary())
+		defer x.shutdown(ctx)
+		x.timing.retry = 0
+		var builds int
+		x.rebuildMemory = func(ctx context.Context) error {
+			builds++
+			index := x.MemoryIndex()
+			if index == nil {
+				t.Fatal("memory rebuild cannot reach the recovering index")
+			}
+			return index.DeleteProfileMemoryNotes(ctx, "deleted")
+		}
+		x.step(ctx)
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		x.step(ctx)
+		index := x.MemoryIndex()
+		if builds != 1 || index == nil {
+			t.Fatalf("rebuilds after open = %d, index = %p", builds, index)
+		}
+		scope := searchdb.MemoryScope{ProfileID: "deleted", Origin: "user", Agent: "triage"}
+		if _, err := index.SyncMemory(ctx, scope, []searchdb.MemoryNote{{Digest: "old", Text: "secret"}}); err != nil {
+			t.Fatal(err)
+		}
+		x.fail(ctx, context.DeadlineExceeded)
+		if x.MemoryIndex() != nil {
+			t.Fatal("the failing index is still available")
+		}
+		x.step(ctx)
+		x.step(ctx)
+		profiles, err := index.IndexedMemoryProfiles(ctx)
+		if err != nil || len(profiles) != 0 || builds != 2 {
+			t.Fatalf("profiles = %v, rebuilds = %d, error = %v", profiles, builds, err)
+		}
+	})
+
 	t.Run("Should report an unavailable file and recover without a restart", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()

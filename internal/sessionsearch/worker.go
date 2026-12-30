@@ -75,10 +75,15 @@ func (x *Indexer) step(ctx context.Context) time.Duration {
 	}
 	x.mu.Lock()
 	// The start of a read does not show that its page can be written.
-	if x.failing && len(x.reading) == 0 {
+	recovered := x.failing && len(x.reading) == 0
+	if recovered {
 		x.failing, x.lastError = false, ""
 	}
 	x.mu.Unlock()
+	if recovered {
+		// Profile deletion and note edits can occur while MemoryIndex is unavailable.
+		x.reconcileMemory(ctx)
+	}
 	return delay
 }
 
@@ -145,13 +150,20 @@ func (x *Indexer) openStore(ctx context.Context) (*searchdb.Store, error) {
 	x.store, x.compared, x.lastError = store, false, ""
 	// The last process can stop between a removal and its scrub, and no file records the request.
 	x.scrubAt = time.Now()
+	recovering := x.failing
 	x.mu.Unlock()
+	if !recovering {
+		x.reconcileMemory(ctx)
+	}
+	return store, nil
+}
+
+func (x *Indexer) reconcileMemory(ctx context.Context) {
 	if x.rebuildMemory != nil {
 		if err := x.rebuildMemory(ctx); err != nil && ctx.Err() == nil {
 			x.logger.Warn("session search: could not rebuild all memory notes")
 		}
 	}
-	return store, nil
 }
 
 // discard deletes the database family. A new file has no removed text, so no session stays hidden.
