@@ -31,10 +31,16 @@ publishes the `.deb`, the AppImage and `checksums.txt`.
 3. Click **Update** in Settings. The operation records the asset
    `CompozyOS-<N+1>-linux-x64.deb` (`update.app.*` events, `~/.compozy/logs/update-history.jsonl`);
    no AppImage is downloaded.
-4. Accept the restart. The system password prompt appears; enter the password.
+4. The polkit password prompt appears while the window stays open and responsive; enter the
+   password. Only then does the app ask to restart (unsaved edits ask first); accept it.
 5. The app closes, `dpkg -s compozyos` reports N+1, and the app reopens on N+1. The update status
    reports `updated` and `consecutive_failures` resets.
-6. Repeat with an AppImage install of N: the plan still names the AppImage (regression guard).
+6. Stay: from N again, leave unsent composer text, click **Update**, enter the password, then
+   choose **Stay** at the unsaved-edits question. The app keeps running N with the text intact,
+   `dpkg -s compozyos` already reports N+1, and the update status shows "Restart deferred" without
+   counting a failure. Quit and open the app: it starts on N+1 and the update status reports the
+   app current.
+7. Repeat with an AppImage install of N: the plan still names the AppImage (regression guard).
 
 Edge: a release without the `.deb` fails the plan with "does not publish
 CompozyOS-<N+1>-linux-x64.deb" and never falls back to the AppImage.

@@ -41,10 +41,11 @@ session with unsent composer text before you start.
    package name and URLs stay verbatim.
 6. The app does not retry on its own. Click **Retry update** and enter the password: the update
    completes as in `APP-linux-deb-app-update`.
-7. pkexec without a polkit agent: keep `pkexec` installed but stop the session's agent
-   (GNOME: `pkill -f polkit-gnome-authentication-agent-1`, or on GNOME Shell start the app from
-   a TTY session such as `ssh -X` where no agent is registered). Click **Update**. pkexec fails
-   with exit code 127 and "No authentication agent found."; steps 2–4 hold with that error.
+7. pkexec without a polkit agent: the app runs `pkexec --disable-internal-agent`, so pkexec never
+   falls back to a terminal prompt. In a disposable VM, log in to a window manager session that
+   starts no polkit agent (for example Openbox without `polkit-gnome` or `lxpolkit`), keep
+   `pkexec` installed, and click **Update**. pkexec fails at once with exit code 127 and
+   "No authentication agent found."; steps 2–4 hold with that error.
 8. No pkexec: in a disposable VM run `sudo apt remove pkexec` (Ubuntu 24.04 ships it separately
    from polkitd), confirm `command -v pkexec` prints nothing, and click **Update**. The app runs
    `sudo -n dpkg -i …`, which fails at once with "sudo: a password is required"; steps 2–4 hold
