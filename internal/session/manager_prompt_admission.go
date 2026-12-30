@@ -382,7 +382,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 		m.queuedTurnLinks.remember(ctx, entry.ID)
 		m.settleSupersededQueuedInputs(ctx, session, &entry)
-		m.emitQueuedMarker(ctx, session, entry, position)
+		m.emitQueuedMarker(ctx, session, &entry, position)
 	}
 	result, err := sendPromptResultFromAdmission(admission)
 	if err != nil {

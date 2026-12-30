@@ -43,7 +43,7 @@ func (m *Manager) enqueueBusyPrompt(
 		return SendPromptResult{}, err
 	}
 	m.queuedTurnLinks.remember(ctx, entry.ID)
-	m.emitQueuedMarker(ctx, session, entry, position)
+	m.emitQueuedMarker(ctx, session, &entry, position)
 	// The active turn can settle after busy classification but before this
 	// durable enqueue. Kick the selector here as the other half of that handoff;
 	// ClaimNext keeps concurrent turn-end kicks at-most-once.
@@ -78,7 +78,7 @@ func (m *Manager) emitQueueFullMarker(
 func (m *Manager) emitQueuedMarker(
 	ctx context.Context,
 	session *Session,
-	entry store.SessionInputQueueEntry,
+	entry *store.SessionInputQueueEntry,
 	position int,
 ) {
 	if entry.TargetTurnID == "" || session.CurrentTurnID() != entry.TargetTurnID {
