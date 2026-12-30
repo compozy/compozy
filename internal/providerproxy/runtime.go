@@ -3,15 +3,89 @@ package providerproxy
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/config"
 )
 
+func normalizeOptions(opt Options) Options {
+	if opt.Logger == nil {
+		opt.Logger = slog.Default()
+	}
+	if opt.RequestTimeout <= 0 {
+		opt.RequestTimeout = defaultRequestTimeout
+	}
+	if opt.VerifyTimeout <= 0 {
+		opt.VerifyTimeout = defaultVerifyTimeout
+	}
+	if opt.IdlePollInterval <= 0 {
+		opt.IdlePollInterval = defaultIdlePollInterval
+	}
+	if opt.ActivePollInterval <= 0 {
+		opt.ActivePollInterval = defaultActivePoll
+	}
+	if opt.FailureThreshold <= 0 {
+		opt.FailureThreshold = defaultFailureThreshold
+	}
+	if opt.MaxResponseBytes <= 0 {
+		opt.MaxResponseBytes = defaultMaxResponseBytes
+	}
+	return opt
+}
+
+func (s *Service) newClient(origin string, keys credentials) *client {
+	return &client{
+		origin:         origin,
+		keys:           keys,
+		gate:           &s.gate,
+		requestTimeout: s.opt.RequestTimeout,
+		verifyTimeout:  s.opt.VerifyTimeout,
+		maxBody:        s.opt.MaxResponseBytes,
+	}
+}
+
+func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
+	s.mu.Lock()
+	before := s.status
+	wasEnabled := s.cfg.Enabled
+	s.cfg = cfg
+	var prevErr error
+	if before.Error != nil {
+		e := *before.Error
+		prevErr = &e
+	}
+	after := s.project(before.CheckedAt, prevErr)
+	if cfg.Enabled && !wasEnabled {
+		after.State = StateChecking
+	}
+	for i, p := range after.Providers {
+		if i >= len(before.Providers) || !reflect.DeepEqual(before.Providers[i].Pool, p.Pool) {
+			s.changes++
+		}
+	}
+	s.status = after
+	subs := maps.Clone(s.subs)
+	s.mu.Unlock()
+	for i, p := range after.Providers {
+		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL &&
+			before.State == after.State {
+			continue
+		}
+		for _, fn := range subs {
+			fn(p.ProviderID)
+		}
+	}
+}
+
 func (s *Service) pool(id, model string) Pool {
-	if !s.cfg.Enabled || s.failures >= 3 || s.info.Accounts == nil {
+	if !s.cfg.Enabled || s.failures >= s.opt.FailureThreshold || s.info.Accounts == nil {
 		return Pool{Status: Unknown}
 	}
 	return ComputePool(s.info.Accounts, id, model, time.Now())
@@ -113,7 +187,8 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 		return err
 	}
 	err = cl.Verify(ctx, a)
-	if p, ok := err.(*Problem); ok && p.Code == ProblemCodeUpdateRequired {
+	var p *Problem
+	if errors.As(err, &p) && p.Code == ProblemCodeUpdateRequired {
 		s.mu.Lock()
 		if s.cfg.BaseURL == cl.origin {
 			s.verifyMissing = true
@@ -160,9 +235,9 @@ func (s *Service) Interval() time.Duration {
 			s.info.Accounts,
 			func(a Account) bool { return a.State == AccountStateWaiting || len(a.Blocks) > 0 },
 		) {
-		return 30 * time.Second
+		return s.opt.ActivePollInterval
 	}
-	return 5 * time.Minute
+	return s.opt.IdlePollInterval
 }
 
 func (s *Service) logPollError(err error) {
@@ -170,28 +245,88 @@ func (s *Service) logPollError(err error) {
 		return
 	}
 	code := ProblemCodeUnreachable
-	if p, ok := err.(*Problem); ok && p.Code != "" {
+	var p *Problem
+	if errors.As(err, &p) && p.Code != "" {
 		code = p.Code
 	}
 	s.opt.Logger.Debug("provider_proxy.poll_failed", "code", code)
+}
+
+func resetTimer(timer *time.Timer, d time.Duration) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(d)
 }
 
 func (s *Service) Run(ctx context.Context) {
 	if _, err := s.Poll(ctx); err != nil {
 		s.logPollError(err)
 	}
-	timer := time.NewTimer(s.Interval())
+	lastPoll := time.Now()
+	nextPoll := lastPoll.Add(s.Interval())
+	timer := time.NewTimer(max(time.Until(nextPoll), 0))
 	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
+			candidate := lastPoll.Add(s.Interval())
+			if !candidate.Before(nextPoll) {
+				continue
+			}
+			nextPoll = candidate
+			resetTimer(timer, max(time.Until(nextPoll), 0))
 		case <-timer.C:
 			if _, err := s.Poll(ctx); err != nil {
 				s.logPollError(err)
 			}
+			lastPoll = time.Now()
+			nextPoll = lastPoll.Add(s.Interval())
+			resetTimer(timer, max(time.Until(nextPoll), 0))
 		}
-		timer.Reset(s.Interval())
 	}
+}
+
+// Apply refreshes routing facts when operator settings change.
+func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChanged bool) {
+	if err := s.op.LockContext(ctx); err != nil {
+		return
+	}
+	defer s.op.Unlock()
+	cfg := s.cfg
+	clone := config.CloneConfig(next)
+	s.opt.Providers = clone.Providers
+	if connectionChanged {
+		cfg = clone.ProviderProxy
+	}
+	if cfg.Enabled {
+		if _, err := s.poll(ctx, cfg); err != nil {
+			if ctx.Err() != nil {
+				s.applySavedConfig(cfg)
+				return
+			}
+			s.logPollError(err)
+		}
+	} else {
+		s.publish(cfg, nil, ServerInfo{}, nil)
+	}
+	s.signal()
+}
+
+func (s *Service) Metrics() (map[string]map[AccountState]int, uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	counts := map[string]map[AccountState]int{}
+	for _, a := range s.info.Accounts {
+		if counts[a.Family] == nil {
+			counts[a.Family] = map[AccountState]int{}
+		}
+		counts[a.Family][a.State]++
+	}
+	return counts, s.changes
 }

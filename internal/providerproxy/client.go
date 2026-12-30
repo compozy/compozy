@@ -10,63 +10,98 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 const management = "/v8/management/"
-const maxBody = 4 << 20
 
 type credentials struct{ client, management string }
 type gate struct {
-	mu      sync.Mutex
+	mu      ctxlock.Mutex
 	refused map[[32]byte]bool
 }
 
 type client struct {
-	origin string
-	keys   credentials
-	gate   *gate
+	origin         string
+	keys           credentials
+	gate           *gate
+	requestTimeout time.Duration
+	verifyTimeout  time.Duration
+	maxBody        int64
 }
 
 var transport = &http.Transport{MaxResponseHeaderBytes: 64 << 10, IdleConnTimeout: 30 * time.Second}
 var serverVersion = regexp.MustCompile(`^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
 
+func refusalDigest(origin, key string) [32]byte {
+	return sha256.Sum256([]byte(origin + "\x00" + key))
+}
+
+func (c *client) timeoutFor(path string) time.Duration {
+	if path == management+"credentials/verify" {
+		if c.verifyTimeout > 0 {
+			return c.verifyTimeout
+		}
+		return defaultVerifyTimeout
+	}
+	if c.requestTimeout > 0 {
+		return c.requestTimeout
+	}
+	return defaultRequestTimeout
+}
+
+func (c *client) responseLimit() int64 {
+	if c.maxBody > 0 {
+		return c.maxBody
+	}
+	return defaultMaxResponseBytes
+}
+
 func (c *client) request(ctx context.Context, path string, input, out any) (http.Header, error) {
 	if _, ok := config.ProviderProxyOrigin(c.origin); !ok {
 		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeoutFor(path))
+	defer cancel()
 	admin := strings.HasPrefix(path, management)
 	if admin {
 		// Serialize admission through response headers. A queued caller observes any refusal.
-		c.gate.mu.Lock()
+		if err := c.gate.mu.LockContext(reqCtx); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, ProblemForState(StateUnreachable, c.origin)
+		}
 		defer c.gate.mu.Unlock()
 	}
 	key, err := c.selectKey(admin)
 	if err != nil {
 		return nil, err
 	}
-	req, cancel, err := c.newRequest(ctx, path, key, input)
+	req, err := c.newRequest(reqCtx, path, key, input)
 	if err != nil {
 		return nil, err
 	}
-	defer cancel()
 	// RoundTrip never follows a Location header.
 	res, err := transport.RoundTrip(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	defer res.Body.Close()
-	return c.handleResponse(res, admin, key, out)
+	return c.handleResponse(ctx, res, admin, key, out)
 }
 
 func (c *client) selectKey(admin bool) (string, error) {
 	if admin {
 		key := c.keys.management
-		if key == "" || c.gate.refused[sha256.Sum256([]byte(key))] {
+		if key == "" || c.gate.refused[refusalDigest(c.origin, key)] {
 			return "", ProblemForState(StateManagementKeyRefused, "")
 		}
 		return key, nil
@@ -78,45 +113,45 @@ func (c *client) selectKey(admin bool) (string, error) {
 }
 
 func (c *client) newRequest(
-	ctx context.Context,
+	reqCtx context.Context,
 	path, key string,
 	input any,
-) (*http.Request, context.CancelFunc, error) {
+) (*http.Request, error) {
 	method := http.MethodGet
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
 		if err != nil {
-			return nil, nil, ProblemForState(StateUnreachable, c.origin)
+			return nil, ProblemForState(StateUnreachable, c.origin)
 		}
 		body = bytes.NewReader(data)
 		method = http.MethodPost
 	}
-	timeout := 5 * time.Second
-	if path == management+"credentials/verify" {
-		timeout = time.Minute
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	req, err := http.NewRequestWithContext(reqCtx, method, c.origin+path, body)
 	if err != nil || req.URL.Scheme+"://"+req.URL.Host != c.origin {
-		cancel()
-		return nil, nil, ProblemForState(ReasonAddressNotAllowed, "")
+		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	return req, cancel, nil
+	return req, nil
 }
 
-func (c *client) handleResponse(res *http.Response, admin bool, key string, out any) (http.Header, error) {
+func (c *client) handleResponse(
+	ctx context.Context,
+	res *http.Response,
+	admin bool,
+	key string,
+	out any,
+) (http.Header, error) {
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if admin {
 			if c.gate.refused == nil {
 				c.gate.refused = make(map[[32]byte]bool)
 			}
-			c.gate.refused[sha256.Sum256([]byte(key))] = true
+			c.gate.refused[refusalDigest(c.origin, key)] = true
 			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
 		return nil, ProblemForState(StateClientKeyRefused, "")
@@ -128,8 +163,15 @@ func (c *client) handleResponse(res *http.Response, admin bool, key string, out 
 	if res.StatusCode != http.StatusOK {
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
-	if err != nil || len(data) > maxBody || json.Unmarshal(data, out) != nil {
+	limit := c.responseLimit()
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ProblemForState(StateUnreachable, c.origin)
+	}
+	if int64(len(data)) > limit || json.Unmarshal(data, out) != nil {
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	return res.Header, nil
