@@ -147,8 +147,8 @@ export interface PostAuthor {
 export function postAuthor(post: Pick<Post, "author"> & { locale?: Locale }): PostAuthor {
   const author = authorByHandle(post.author, post.locale);
   if (!author) return { name: post.author };
-  const sameAs = [author.github, author.x, author.website].filter(
-    (value): value is string => Boolean(value)
+  const sameAs = [author.github, author.x, author.website].filter((value): value is string =>
+    Boolean(value)
   );
   return {
     name: author.name,

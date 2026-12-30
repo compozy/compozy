@@ -209,7 +209,10 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
           </p>
         ) : null}
         {release.also.length > 0 ? (
-          <ul lang={upstreamLang} className="m-0 mt-5 flex max-w-[68ch] list-none flex-col gap-2 p-0">
+          <ul
+            lang={upstreamLang}
+            className="m-0 mt-5 flex max-w-[68ch] list-none flex-col gap-2 p-0"
+          >
             {release.also.map(item => (
               <li key={item} className="flex gap-3 text-[15px]/[1.5] text-muted-foreground">
                 <span

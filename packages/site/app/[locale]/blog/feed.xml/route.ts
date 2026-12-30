@@ -48,7 +48,9 @@ export async function GET(_request: Request, { params }: SitePageProps) {
     0
   );
   const lastBuildDate =
-    latestTimestamp > 0 ? `<lastBuildDate>${new Date(latestTimestamp).toUTCString()}</lastBuildDate>` : "";
+    latestTimestamp > 0
+      ? `<lastBuildDate>${new Date(latestTimestamp).toUTCString()}</lastBuildDate>`
+      : "";
   const channelDescription =
     locale === "en"
       ? m.site_description({}, { locale })

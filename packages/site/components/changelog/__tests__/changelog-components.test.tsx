@@ -337,7 +337,9 @@ describe("changelog release page", () => {
     changelogClient.loadReleasePullRequests.mockResolvedValueOnce(NO_EVIDENCE);
 
     const { container } = render(
-      await ChangelogReleasePage({ params: Promise.resolve({ version: "v0.5.0", locale: "pt-BR" }) })
+      await ChangelogReleasePage({
+        params: Promise.resolve({ version: "v0.5.0", locale: "pt-BR" }),
+      })
     );
 
     expect(container.querySelector("article")).not.toBeNull();

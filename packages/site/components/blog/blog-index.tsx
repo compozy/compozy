@@ -253,7 +253,9 @@ export function BlogIndex({
                     {month.label}
                   </p>
                   <p className="m-0 mt-2 text-[13.5px] text-subtle">
-                    {(month.entries.length === 1 ? m.site_blog_month_post : m.site_blog_month_posts)(
+                    {(month.entries.length === 1
+                      ? m.site_blog_month_post
+                      : m.site_blog_month_posts)(
                       { count: month.entries.length.toLocaleString(locale) },
                       { locale }
                     )}
@@ -278,8 +280,7 @@ export function BlogIndexFromUrl(props: Omit<BlogIndexProps, "initialTopic" | "i
   const params = useSearchParams();
   const requested = params.get("topic");
   // Only a topic present on at least one post, so an active filter always has a pressed chip to clear it.
-  const known =
-    requested !== null && props.entries.some(entry => entry.tags.includes(requested));
+  const known = requested !== null && props.entries.some(entry => entry.tags.includes(requested));
   return (
     <BlogIndex
       {...props}

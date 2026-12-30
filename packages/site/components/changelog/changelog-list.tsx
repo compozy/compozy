@@ -113,10 +113,7 @@ export function ChangelogList({
           <ReleasePulse releases={releases} showBetas={showBetas} />
         </div>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
-          <ChannelSwitch
-            state={{ betas: showBetas, pages, query }}
-            onChange={setShowBetas}
-          />
+          <ChannelSwitch state={{ betas: showBetas, pages, query }} onChange={setShowBetas} />
           <SearchInput
             value={query}
             onChange={value => {

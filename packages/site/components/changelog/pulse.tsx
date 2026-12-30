@@ -76,7 +76,10 @@ export function ReleasePulse({
           </span>
         </span>
       </div>
-      <div className="relative mt-5 h-[104px] overflow-x-clip" onMouseLeave={() => setHovered(null)}>
+      <div
+        className="relative mt-5 h-[104px] overflow-x-clip"
+        onMouseLeave={() => setHovered(null)}
+      >
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-site-light-100" />
         {releases.map((release, index) => {
           const muted = release.pre && !showBetas;
@@ -113,7 +116,10 @@ export function ReleasePulse({
           );
         })}
       </div>
-      <div aria-hidden className="relative mt-2 h-5 overflow-x-clip font-mono text-[12px] text-subtle">
+      <div
+        aria-hidden
+        className="relative mt-2 h-5 overflow-x-clip font-mono text-[12px] text-subtle"
+      >
         {months.map(item => {
           const percent = Math.max(0, Math.min(100, position(item.at)));
           return (
