@@ -1330,6 +1330,57 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 		}
 	})
 
+	t.Run("Should stop repeated provider calls in a restricted Act child", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, db, _ := newDeliveryHarness(t, nil)
+		child := registerActChild(t, h, parent, db)
+		m := h.manager
+		m.SetRepeatPolicy(func() int { return 2 }, db.InstanceReports())
+		stream := make(chan acp.AgentEvent, 1)
+		finish := sync.OnceFunc(func() {
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: child.CurrentTurnID()}
+			close(stream)
+		})
+		t.Cleanup(finish)
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return stream, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error { finish(); return nil }
+		entry, err := m.EnqueueAutomationAct(ctx, child.ID, "run", "Read the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, "Act child prompt", func() bool { return child.CurrentTurnID() == entry.TurnID })
+		complete, err := m.BeginHostedRepeat(tools.Scope{SessionID: child.ID},
+			tools.CallRequest{TurnID: entry.TurnID, ToolID: "read", Input: []byte("{}")})
+		if err != nil || complete == nil {
+			t.Fatalf("missing hosted repeat guard: %v", err)
+		}
+		complete(tools.ToolResult{}, nil)
+		for i, callID := range []string{"first", "second", "third"} {
+			call := acp.ProviderRepeatCall{TurnID: entry.TurnID, CallID: callID, ToolID: "Read", Permission: true}
+			if denied := m.providerRepeat(child, call); denied != (i > 0) {
+				t.Fatalf("provider call %s denial=%v", callID, denied)
+			}
+			if i == 0 {
+				call.Permission, call.Completed = false, true
+				m.providerRepeat(child, call)
+			}
+		}
+		if !m.RepeatBlocked(child.ID, entry.TurnID) {
+			t.Fatal("Act child continued after repeat stop")
+		}
+		drainDelivery(t, m)
+		var count int
+		err = db.DB().QueryRowContext(ctx,
+			"SELECT count(*) FROM agent_instance_reports WHERE kind='repeat_stopped' "+
+				"AND instance_id=(SELECT instance_id FROM sessions WHERE id=?) AND json_extract(payload,'$.session_id')=?",
+			parent.ID, child.ID).Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("child repeat reports=%d err=%v", count, err)
+		}
+	})
 	t.Run("Should ignore provider waits even when the result has a generic read type", func(t *testing.T) {
 		t.Parallel()
 		for _, tool := range []string{"TaskOutput", "BashOutput", "wait_agent", "Wait"} {

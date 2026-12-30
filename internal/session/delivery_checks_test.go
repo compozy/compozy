@@ -93,6 +93,37 @@ func drainDelivery(t *testing.T, m *Manager) {
 	}
 }
 
+func registerActChild(t *testing.T, h *harness, parent *Session, db *globaldb.GlobalDB) *Session {
+	t.Helper()
+	ctx := t.Context()
+	child, err := h.manager.Spawn(
+		ctx,
+		&SpawnOpts{ParentSessionID: parent.ID, AgentName: parent.AgentName, TTL: time.Hour},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: child.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+		AgentName: child.AgentName, SessionType: string(SessionTypeSpawned), State: string(StateActive),
+		RuntimeStatus: store.SessionRuntimeReady, Lineage: child.Info().Lineage,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := db.DeliveryMain(ctx, child.ID); err != nil || owner.InstanceID != "" {
+		t.Fatalf("ordinary child owner=%+v err=%v", owner, err)
+	}
+	seedActRun(t, db)
+	if _, err := db.DB().ExecContext(ctx,
+		"UPDATE automation_runs SET session_id=?,metadata_json=json_object('act_main_session',?) WHERE id='run'",
+		child.ID, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+	return child
+}
+
 func TestDeliveryChecks(t *testing.T) {
 	t.Run("Should distinguish delivery from an inspection or a status description", func(t *testing.T) {
 		t.Parallel()
@@ -119,6 +150,78 @@ func TestDeliveryChecks(t *testing.T) {
 		}
 	})
 	t.Parallel()
+	t.Run("Should retain the Act child verdict across main messages and rotation", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var checks atomic.Int32
+		release := make(chan struct{})
+		h, parent, db, reports := newDeliveryHarness(
+			t,
+			func(ctx context.Context, _ backgroundmodel.Request) (backgroundmodel.Response, error) {
+				if checks.Add(1) == 1 {
+					select {
+					case <-release:
+						return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+					case <-ctx.Done():
+						return backgroundmodel.Response{}, ctx.Err()
+					}
+				}
+				return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
+			},
+		)
+		child := registerActChild(t, h, parent, db)
+		publish := h.manager.deliveryChecks.Publish
+		h.manager.deliveryChecks.Publish = func(context.Context, store.DeliveryMain, PromptRunIdentity, store.DeliveryCheck) error {
+			return errors.New("publication unavailable")
+		}
+		entry, err := h.manager.EnqueueAutomationAct(ctx, child.ID, "run", "Update the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer close(release)
+			waitForCondition(t, "Act delivery check", func() bool { return checks.Load() == 1 })
+			sendDeliveryRequest(t, h.manager, parent.ID, "main-input", "new question")
+		}()
+		drainDelivery(t, h.manager)
+		row, err := db.DeliveryCheck(ctx, child.ID, entry.MessageID)
+		if err != nil || row.State != deliveryDone || row.CorrectionSessionID != child.ID || checks.Load() != 2 {
+			t.Fatalf("child verdict=%+v checks=%d err=%v", row, checks.Load(), err)
+		}
+		h.manager.deliveryChecks.Publish = publish
+		var state string
+		if err := db.DB().QueryRowContext(ctx,
+			"SELECT json_extract(metadata_json,'$.delivery_state') FROM automation_runs WHERE id='run'").
+			Scan(&state); err != nil || state != deliveryDone {
+			t.Fatalf("Act delivery state=%q err=%v", state, err)
+		}
+		successor := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, successor)
+		t.Cleanup(func() { reportSessionStop(t, h, successor.ID) })
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE sessions SET instance_id=(SELECT instance_id FROM sessions WHERE id=?) WHERE id=?",
+			parent.ID, successor.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE agent_instances SET main_session_id=? WHERE main_session_id=?", successor.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		owner, err := db.DeliveryMain(ctx, child.ID)
+		if err != nil || owner.SessionID != child.ID || owner.InstanceID == "" {
+			t.Fatalf("rotated child owner=%+v err=%v", owner, err)
+		}
+		h.manager.RecoverDeliveryChecks()
+		drainDelivery(t, h.manager)
+		select {
+		case report := <-reports:
+			if report != row {
+				t.Fatalf("unexpected verdict: %+v", report)
+			}
+		default:
+			t.Fatal("missing Act verdict after rotation")
+		}
+	})
 	t.Run("Should recover one correction for each origin with the same request ID", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32

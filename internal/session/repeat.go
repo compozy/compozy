@@ -115,6 +115,7 @@ func (m *Manager) repeatSnapshot(s *Session, turn string, limit int) (uint64, st
 	if s.repeat.turn != turn || limit == 0 {
 		s.repeat.reset(turn)
 	}
+	spawned := s.Type == SessionTypeSpawned
 	generation, instance, resolved := s.repeat.generation, s.InstanceID, s.repeat.resolved
 	if resolved {
 		instance = s.repeat.instance
@@ -123,12 +124,19 @@ func (m *Manager) repeatSnapshot(s *Session, turn string, limit int) (uint64, st
 	if limit < 2 {
 		return 0, ""
 	}
-	if resolved || instance != "" || m.sessionCatalog == nil {
+	if resolved || instance != "" {
 		return generation, instance
 	}
 	info := Info{ID: s.ID}
 	ctx := m.fallbackLifecycleContext()
-	if err := m.populateInstanceMetadata(ctx, &info); err != nil {
+	err := m.populateInstanceMetadata(ctx, &info)
+	// Restricted Act children have no direct binding. Require the durable Act
+	// receipt before attributing a child to its parent's instance.
+	if repo, ok := m.inputQueueStore.(deliveryStore); ok && spawned && err == nil && info.InstanceID == "" {
+		owner, lookupErr := repo.DeliveryMain(ctx, s.ID)
+		info.InstanceID, err = owner.InstanceID, lookupErr
+	}
+	if err != nil {
 		m.sessionLogger(s).WarnContext(ctx, "Cannot read the instance for the repeat check.", "turn_id", turn)
 		return 0, ""
 	}
