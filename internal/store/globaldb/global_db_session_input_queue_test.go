@@ -4752,7 +4752,7 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 					t.Fatalf("held count %+v misses indexed seek %s:\n%s", scope, seek, plan)
 				}
 			}
-			for _, line := range strings.Split(plan, "\n") {
+			for line := range strings.SplitSeq(plan, "\n") {
 				for _, table := range []string{"q", "s", "d", "current"} {
 					if line == "SCAN "+table || strings.HasPrefix(line, "SCAN "+table+" ") {
 						t.Fatalf("held count %+v scans table %s:\n%s", scope, table, plan)
