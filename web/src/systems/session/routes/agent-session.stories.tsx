@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, http, HttpResponse } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "../mocks/session-not-found";
 
 import { storyAgentNames, storySessionIds, storyWorkspaceIds } from "@/storybook/fintech-scenario";
 import { primarySessionFixture, sessionTranscriptPermissionFixture } from "@/systems/session/mocks";
@@ -228,10 +229,7 @@ export const NotFoundRedirect: Story = {
     ...storybookMswParameters({
       session: [
         compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}", ({ params }) =>
-          HttpResponse.json(
-            { error: `Session not found: ${String(params.session_id)}` },
-            { status: 404 }
-          )
+          sessionNotFoundResponse(String(params.session_id))
         ),
       ],
     }),

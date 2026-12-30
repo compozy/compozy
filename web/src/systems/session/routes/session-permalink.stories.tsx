@@ -3,6 +3,7 @@ import { HttpResponse } from "msw";
 import { expect, userEvent, within } from "storybook/test";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "../mocks/session-not-found";
 import {
   storySessionIds,
   storyWorkspaceIds,
@@ -46,10 +47,7 @@ export const NotFound: Story = {
     ...storybookMswParameters({
       session: [
         compozyApiMock.get("/api/sessions/{session_id}", ({ params }) =>
-          HttpResponse.json(
-            { error: `Session not found: ${String(params.session_id)}` },
-            { status: 404 }
-          )
+          sessionNotFoundResponse(String(params.session_id))
         ),
       ],
     }),
@@ -67,10 +65,7 @@ export const ForeignWorkspaceConfirm: Story = {
     ...storybookMswParameters({
       session: [
         compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}", ({ params }) =>
-          HttpResponse.json(
-            { error: `Session not found: ${String(params.session_id)}` },
-            { status: 404 }
-          )
+          sessionNotFoundResponse(String(params.session_id))
         ),
         compozyApiMock.get("/api/sessions/{session_id}/owner", ({ params }) =>
           HttpResponse.json({

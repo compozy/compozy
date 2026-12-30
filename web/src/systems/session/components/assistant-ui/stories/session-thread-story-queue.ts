@@ -1,6 +1,7 @@
 import { HttpResponse, type HttpHandler } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "../../../mocks/session-not-found";
 import { primarySessionFixture } from "@/systems/session/mocks";
 import type {
   PromptOriginPayload,
@@ -304,10 +305,7 @@ export function queueStoryHandlers({
       }
       return params.session_id === peer.id
         ? HttpResponse.json({ session: peer })
-        : HttpResponse.json(
-            { error: `Session not found: ${String(params.session_id)}` },
-            { status: 404 }
-          );
+        : sessionNotFoundResponse(String(params.session_id));
     }),
     compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}/transcript", () =>
       HttpResponse.json(transcriptPayload(transcript))

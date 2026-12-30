@@ -1,5 +1,6 @@
 import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "./session-not-found";
 import type { SessionPayload } from "../types";
 import { sessionContextTurnsFixture, sessionContextUsageFixture } from "./context-fixtures";
 
@@ -12,10 +13,7 @@ export function sessionContextHandlers(
       ({ params }) => {
         const session = sessions.get(String(params.session_id));
         if (!session || session.workspace_id !== params.workspace_id)
-          return HttpResponse.json(
-            { error: "Session not found", code: "session_not_found" },
-            { status: 404 }
-          );
+          return sessionNotFoundResponse(String(params.session_id));
         return HttpResponse.json({ usage: sessionContextUsageFixture });
       }
     ),
@@ -24,10 +22,7 @@ export function sessionContextHandlers(
       ({ params }) => {
         const session = sessions.get(String(params.session_id));
         if (!session || session.workspace_id !== params.workspace_id)
-          return HttpResponse.json(
-            { error: "Session not found", code: "session_not_found" },
-            { status: 404 }
-          );
+          return sessionNotFoundResponse(String(params.session_id));
         return HttpResponse.json(sessionContextTurnsFixture);
       }
     ),

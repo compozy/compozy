@@ -248,8 +248,13 @@ function seededClient(
   session: Partial<SessionPayload>,
   worktrees: { id: string; path: string }[] = []
 ) {
+  const workspaceId = session.workspace_id ?? WS;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(sessionKeys.detail(WS, SID), { id: SID, workspace_id: WS, ...session });
+  client.setQueryData(sessionKeys.detail(workspaceId, SID), {
+    id: SID,
+    workspace_id: workspaceId,
+    ...session,
+  });
   client.setQueryData(workspaceKeys.detail(WS), { workspace: { id: WS, root_dir: "/repo" } });
   client.setQueryData(workspaceKeys.worktrees(WS), { worktrees });
   return client;
@@ -503,7 +508,7 @@ describe("MessageMarkdown file paths", () => {
 
     const userScope = renderTranscript(
       <MessageMarkdown openPaths content={content} />,
-      seededClient({ working_dir: "/home/d" }),
+      seededClient({ working_dir: "/home/d", workspace_id: "" }),
       ""
     );
     expect(userScope.container.querySelector("[data-slot='stream-markdown']")?.outerHTML).toBe(
@@ -520,7 +525,7 @@ describe("MessageMarkdown file paths", () => {
     const openInEditor = stubShell();
     const desktopUserScope = renderTranscript(
       <MessageMarkdown openPaths content="See `/tmp/a.md`." />,
-      seededClient({ working_dir: "/home/d" }),
+      seededClient({ working_dir: "/home/d", workspace_id: "" }),
       ""
     );
     expect(screen.queryByRole("button")).toBeNull();
