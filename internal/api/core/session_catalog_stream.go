@@ -18,6 +18,9 @@ import (
 
 const sessionCatalogChangedEvent = "session_catalog_changed"
 
+// sessionCatalogStreamBatchLimit matches the subscriber buffer, so one drain reads every queued event.
+const sessionCatalogStreamBatchLimit = 64
+
 // StreamSessionCatalog emits workspace-identified wake signals for catalog reconciliation.
 func (h *BaseHandlers) StreamSessionCatalog(c *gin.Context) {
 	if !h.requireOperatorOrGrantedAgent(c, "session catalog stream") {
@@ -81,6 +84,7 @@ func (h *BaseHandlers) streamSessionCatalogEvents(
 	owners map[string]profileOwnerIdentity,
 	actor workspaceaccess.ActorRef,
 ) {
+	state := &sessionCatalogStreamState{owners: owners}
 	keepAlive := newSSEKeepAlive()
 	defer keepAlive.Stop()
 	for {
@@ -97,52 +101,93 @@ func (h *BaseHandlers) streamSessionCatalogEvents(
 			if !open {
 				return
 			}
-			if event.Name == session.CatalogEventNameMessage {
-				if err := h.writeCatalogMessage(c, writer, actor, event); err != nil {
-					h.logSSEWriteFailure(contract.SessionMessageEvent, err)
+			// One instance payload per batch keeps bursts of tool events from repeating its reads.
+			state.instances = newInstanceUpdateBatch()
+			for _, batched := range drainSessionCatalogEvents(event, events) {
+				if !h.writeSessionCatalogEvent(c, writer, batched, actor, state) {
 					return
 				}
-				continue
-			}
-			if event.Name == session.CatalogEventNameMCPAuthGrantRejected && !actor.Operator {
-				continue
-			}
-			owner, found := owners[event.ProfileID]
-			if !found {
-				var err error
-				owners, err = h.profileOwnerIdentities(c.Request.Context())
-				if err != nil {
-					h.logSSEWriteFailure(sessionCatalogChangedEvent, err)
-					return
-				}
-				owner, found = owners[event.ProfileID]
-			}
-			if !found {
-				h.logSSEWriteFailure(
-					sessionCatalogChangedEvent,
-					fmt.Errorf("profile owner %q not found", event.ProfileID),
-				)
-				return
-			}
-			event.ProfileName = owner.Name
-			if err := h.writeInstanceCatalogEvent(c, writer, event, actor); err != nil {
-				h.logSSEWriteFailure("agent_instance.updated", err)
-				return
-			}
-			if event.InstanceID != "" {
-				continue
-			}
-			name, data := sessionCatalogSSEMessage(event)
-			if err := WriteSSE(writer, SSEMessage{
-				ID:   strconv.FormatInt(event.Sequence, 10),
-				Name: name,
-				Data: data,
-			}); err != nil {
-				h.logSSEWriteFailure(name, err)
-				return
 			}
 		}
 	}
+}
+
+// sessionCatalogStreamState keeps the profile owners of one stream and the instance updates of its current batch.
+type sessionCatalogStreamState struct {
+	owners    map[string]profileOwnerIdentity
+	instances *instanceUpdateBatch
+}
+
+// drainSessionCatalogEvents returns the first event with the events already buffered behind it.
+func drainSessionCatalogEvents(first session.CatalogEvent, events <-chan session.CatalogEvent) []session.CatalogEvent {
+	batch := []session.CatalogEvent{first}
+	for len(batch) < sessionCatalogStreamBatchLimit {
+		select {
+		case event, open := <-events:
+			if !open {
+				return batch
+			}
+			batch = append(batch, event)
+		default:
+			return batch
+		}
+	}
+	return batch
+}
+
+// writeSessionCatalogEvent writes one catalog event and reports whether the stream can continue.
+func (h *BaseHandlers) writeSessionCatalogEvent(
+	c *gin.Context,
+	writer FlushWriter,
+	event session.CatalogEvent,
+	actor workspaceaccess.ActorRef,
+	state *sessionCatalogStreamState,
+) bool {
+	if event.Name == session.CatalogEventNameMessage {
+		if err := h.writeCatalogMessage(c, writer, actor, event); err != nil {
+			h.logSSEWriteFailure(contract.SessionMessageEvent, err)
+			return false
+		}
+		return true
+	}
+	if event.Name == session.CatalogEventNameMCPAuthGrantRejected && !actor.Operator {
+		return true
+	}
+	owner, found := state.owners[event.ProfileID]
+	if !found {
+		owners, err := h.profileOwnerIdentities(c.Request.Context())
+		if err != nil {
+			h.logSSEWriteFailure(sessionCatalogChangedEvent, err)
+			return false
+		}
+		state.owners = owners
+		owner, found = owners[event.ProfileID]
+	}
+	if !found {
+		h.logSSEWriteFailure(
+			sessionCatalogChangedEvent,
+			fmt.Errorf("profile owner %q not found", event.ProfileID),
+		)
+		return false
+	}
+	event.ProfileName = owner.Name
+	if err := h.writeInstanceCatalogEvent(c, writer, event, actor, state.instances); err != nil {
+		h.logSSEWriteFailure("agent_instance.updated", err)
+		return false
+	}
+	if event.InstanceID != "" {
+		return true
+	}
+	name, data := sessionCatalogSSEMessage(event)
+	if err := WriteSSE(writer, SSEMessage{
+		ID:   strconv.FormatInt(event.Sequence, 10),
+		Name: name,
+		Data: data,
+	}); err != nil {
+		h.logSSEWriteFailure(name, err)
+		return false
+	}
+	return true
 }
 
 func (h *BaseHandlers) parseSessionCatalogScope(c *gin.Context) (session.CatalogScope, error) {

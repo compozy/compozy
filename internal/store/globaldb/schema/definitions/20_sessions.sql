@@ -415,6 +415,11 @@ CREATE INDEX idx_sessions_type_depth ON sessions(session_type, spawn_depth);
 
 CREATE INDEX idx_sessions_worktree ON sessions(worktree_id) WHERE worktree_id IS NOT NULL;
 
+-- Held-input counts join the sessions of one always-on agent instance.
+CREATE INDEX idx_sessions_instance
+			ON sessions(instance_id, profile_id)
+			WHERE instance_id IS NOT NULL;
+
 CREATE INDEX idx_session_pending_interactions_session_status
 		ON session_pending_interactions(session_id, status, created_at, interaction_id);
 

@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -4708,6 +4709,69 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 			t.Fatalf("released claim = %+v, %v, %v", claimed, found, err)
 		}
 	})
+
+	// Invariant: the held-input count reads the sessions of its instance, not every session or queued input.
+	t.Run("Should count held input through instance and queue indexes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "held-plan", "sess-held-plan")
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "held", SessionID: main, Text: "agent", QueueCap: 1,
+			Origin: json.RawMessage(`{"kind":"session","session_id":"peer","hop":1}`),
+			Now:    time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().Pause(ctx, instance.ID, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		for _, scope := range []sqlcgen.CountHeldInstanceInputsParams{
+			{InstanceID: instance.ID},
+			{ProfileID: store.DefaultProfileID, WorkspaceID: workspace},
+		} {
+			recorder := &statementRecorder{DBTX: db.readDB}
+			if held, err := sqlcgen.New(recorder).CountHeldInstanceInputs(ctx, scope); err != nil || held != 1 {
+				t.Fatalf("held count %+v = %d, %v", scope, held, err)
+			}
+			plan := explainQueryPlan(t, db.readDB, recorder.query, scope.InstanceID, scope.ProfileID, scope.WorkspaceID)
+			for _, seek := range []string{
+				"idx_sessions_instance (instance_id=? AND profile_id=?)",
+				"idx_deleted_session_budget_lineage_instance (instance_id=? AND profile_id=?)",
+				"idx_sessions_parent (parent_session_id=?)",
+				"idx_session_input_queue_generation (session_id=? AND session_generation=? AND status=?)",
+			} {
+				if !strings.Contains(plan, seek) {
+					t.Fatalf("held count %+v misses indexed seek %s:\n%s", scope, seek, plan)
+				}
+			}
+			for _, line := range strings.Split(plan, "\n") {
+				for _, table := range []string{"q", "s", "d", "current"} {
+					if line == "SCAN "+table || strings.HasPrefix(line, "SCAN "+table+" ") {
+						t.Fatalf("held count %+v scans table %s:\n%s", scope, table, plan)
+					}
+				}
+			}
+		}
+	})
+}
+
+// statementRecorder keeps the last statement text that a generated query reads.
+type statementRecorder struct {
+	sqlcgen.DBTX
+	query string
+}
+
+func (r *statementRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	r.query = query
+	return r.DBTX.QueryRowContext(ctx, query, args...)
 }
 
 // UT-004, UT-006: queue claims count once and atomically stop subsequent autonomous dispatch.

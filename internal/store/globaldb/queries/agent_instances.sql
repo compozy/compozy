@@ -253,8 +253,9 @@ WITH RECURSIVE scoped_instances AS (
  FROM paused_instances i JOIN deleted_session_budget_lineage d ON d.instance_id = i.id AND d.profile_id = i.profile_id
  WHERE i.budget_hold = 1 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
  UNION
+ -- The unary + keeps the child lookup on the parent index instead of a profile-wide read.
  SELECT s.id, s.profile_id, parent.instance_id, parent.budget_hold
- FROM instance_sessions parent JOIN sessions s ON s.parent_session_id = parent.id AND s.profile_id = parent.profile_id
+ FROM instance_sessions parent JOIN sessions s ON s.parent_session_id = parent.id AND +s.profile_id = parent.profile_id
  WHERE parent.budget_hold = 0 OR (
    COALESCE(NULLIF(s.instance_id, ''), parent.instance_id) = parent.instance_id
    AND s.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
@@ -267,10 +268,13 @@ WITH RECURSIVE scoped_instances AS (
  AND d.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
 ), held_rows AS (
+ -- CROSS JOIN keeps the owned sessions as the outer loop, so the queue read
+ -- seeks its generation index instead of a scan of every queued input.
  SELECT DISTINCT q.id, q.synthetic_prompt_json FROM instance_sessions owned
- JOIN session_input_queue q ON q.session_id = owned.id
- JOIN sessions current ON current.id = owned.id
- WHERE q.status = 'queued' AND q.session_generation = current.input_generation AND (
+ CROSS JOIN sessions current ON current.id = owned.id
+ CROSS JOIN session_input_queue q
+   ON q.session_id = owned.id AND q.session_generation = current.input_generation AND q.status = 'queued'
+ WHERE (
    (owned.budget_hold = 1 AND (q.human_ingress = 0 OR q.app_ingress = 1))
    OR (owned.budget_hold = 0 AND q.origin_class <> 'human' AND EXISTS (
      SELECT 1 FROM sessions root JOIN agent_instances i ON i.id = root.instance_id
