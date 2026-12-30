@@ -115,6 +115,7 @@ func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) e
 		defer stop()
 		stamped, result, err := e.send(call, event, cfg.Preview)
 		if err != nil {
+			e.recordReminderRefusal(delivery, err)
 			return err
 		}
 		if observation, stored := e.recordSent(stamped, result); stored {
@@ -122,6 +123,20 @@ func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) e
 		}
 		return nil
 	})
+}
+
+// The durable queue retires permanent refusals without passing them to fail.
+func (e *Emitter) recordReminderRefusal(ctx context.Context, err error) {
+	if retryable(err) {
+		return
+	}
+	problem := describe(err)
+	problem.At = e.now().UTC()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.config.Enabled && ctx.Err() == nil {
+		e.lastError = &problem
+	}
 }
 
 // A dropped event has a terminal receipt too. Retrying it cannot change the phone's preferences.

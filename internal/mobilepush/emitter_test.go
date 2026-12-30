@@ -24,9 +24,10 @@ import (
 const pushComputer remoteproto.ComputerID = "cmp_studio"
 
 const (
-	pushSession   = "sess-1"
-	pushRequest   = "int-1"
-	secretCommand = "rm -rf ./build && make release"
+	pushSession    = "sess-1"
+	pushRequest    = "int-1"
+	secretCommand  = "rm -rf ./build && make release"
+	refusalMessage = "Compozy Cloud rejected the notification format. Check that the Cloud relay supports expires_at."
 )
 
 // durableSessions is the committed session state that survives an emitter restart.
@@ -345,7 +346,7 @@ func TestEmitterTransitions(t *testing.T) {
 					t.Fatalf("relay received %d calls, want one with deadline %v", len(sent), deadline)
 				}
 				if status := emitter.Status(t.Context()); status.Backlog != 0 || status.LastError == nil ||
-					status.LastError.Code != "invalid_request" {
+					status.LastError.Code != "invalid_request" || status.LastError.Message != refusalMessage {
 					t.Fatalf("status after refusal = %+v", status)
 				}
 			})
@@ -1120,6 +1121,47 @@ func (r *credentialRows) state() string {
 
 func TestRequestNotificationDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a relay refusal visible until the relay accepts a real notification", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			q := new(scheduledRequests)
+			f.reminders = q
+			f.settings.Enabled = true
+			f.relay.fail(&mobilepush.RelayError{
+				Status: http.StatusBadRequest, Code: "invalid_request", Err: errors.New(secretCommand),
+			})
+			q.open(pushRequest, time.Now())
+			e := f.emitter()
+			if err := e.DispatchReminders(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			problem := e.Status(t.Context()).LastError
+			if problem == nil || problem.Code != "invalid_request" || problem.Message != refusalMessage || problem.At.IsZero() {
+				t.Fatalf("missing relay guidance: %+v", problem)
+			}
+
+			f.relay.fail(nil)
+			f.relay.outcomes = []remoteproto.PushDeviceOutcome{
+				{DeviceID: "dev_phone", State: remoteproto.PushStateProviderAccepted},
+			}
+			if result, err := e.SendTest(t.Context(), ""); err != nil || result.Accepted() != 1 {
+				t.Fatalf("test push: %+v, error: %v", result, err)
+			}
+			if got := e.Status(t.Context()).LastError; got == nil || *got != *problem {
+				t.Fatalf("test push changed the relay refusal: %+v", got)
+			}
+			q.open("another-request", time.Now())
+			if err := e.DispatchReminders(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			sent := f.relay.requests()
+			if len(sent) != 3 || sent[0].ExpiresAt.IsZero() || !sent[1].ExpiresAt.IsZero() ||
+				sent[2].ExpiresAt.IsZero() || sent[2].RequestID != "another-request" || e.Status(t.Context()).LastError != nil {
+				t.Fatalf("unexpected relay recovery: %+v", sent)
+			}
+		})
+	})
 	t.Run("Should sleep between idle reads and wake on a new request", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			q := new(scheduledRequests)

@@ -429,7 +429,10 @@ func (e *Emitter) recordSent(event Event, result remoteproto.PushRelayResult) (O
 	now := e.now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.lastError = nil
+	// A test push omits expires_at, so it cannot confirm recovery from a format refusal.
+	if event.Kind != KindTest || e.lastError == nil || e.lastError.Code != codeInvalidRequest {
+		e.lastError = nil
+	}
 	if stored == 0 {
 		return Observation{}, false
 	}

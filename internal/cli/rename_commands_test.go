@@ -279,11 +279,19 @@ func TestRemotePushCommands(t *testing.T) {
 			}
 		})
 	}
+	const refusal = `{"enabled":true,"last_error":{"code":"invalid_request","message":` +
+		`"Compozy Cloud rejected the notification format. Check that the Cloud relay supports expires_at."}}`
 	for _, tt := range []struct {
-		name, push string
-		want       []string
+		name, push, language string
+		want                 []string
 	}{
-		{name: "Should add the push state to the remote status",
+		{name: "Should show relay format guidance in English", push: refusal, language: "en",
+			want: []string{"Push error Compozy Cloud rejected the notification format.",
+				"Check that the Cloud relay supports expires_at. (invalid_request)"}},
+		{name: "Should show relay format guidance in Portuguese", push: refusal, language: cliPortuguese,
+			want: []string{"Erro de push O Compozy Cloud recusou o formato da notificação.",
+				"Verifique se o relay do Cloud aceita expires_at. (invalid_request)"}},
+		{name: "Should add the push state to the remote status", language: "en",
 			push: `{"enabled":true,"preview":"title","recipients":1,"last_event_at":"2026-12-12T12:00:00Z",` +
 				`"last_stage":"provider_accepted","last_platform":"apns",` +
 				`"last_error":{"code":"cloud_unreachable","message":"Can't reach Compozy Cloud. Retrying."}}`,
@@ -291,11 +299,11 @@ func TestRemotePushCommands(t *testing.T) {
 				"Push on · preview title · 1 phone", "(delivered to Apple)",
 				"Push error Can't reach Compozy Cloud. Retrying. (cloud_unreachable)",
 			}},
-		{name: "Should report disabled push in one line", push: `{"enabled":false,"preview":"full"}`,
+		{name: "Should report disabled push in one line", language: "en", push: `{"enabled":false,"preview":"full"}`,
 			want: []string{"Push off"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("COMPOZY_LANG", "en")
+			t.Setenv("COMPOZY_LANG", tt.language)
 			client, _ := newRenameDaemonClient(t, map[string]string{
 				"GET /api/remote": `{"enabled":true,"computer_id":"cmp_1","push":` + tt.push + `}`,
 			})
