@@ -209,3 +209,13 @@ export function isProgrammaticScrollMatch(
     distanceFromEnd(viewport) <= 1
   );
 }
+
+/** Whether `next` still matches the active Find alignment needles (`null` means no active pass). */
+export function sameFindNeedles(
+  active: readonly string[] | null,
+  next: readonly string[] | undefined
+): boolean {
+  if (active === null) return true;
+  if (!next || active.length !== next.length) return false;
+  return active.every((value, index) => value === next[index]);
+}

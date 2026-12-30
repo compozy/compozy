@@ -7886,7 +7886,8 @@ describe("agent messages list", () => {
       expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
       const initialRetryIds = [...queuedFrames.keys()];
 
-      // A new message arrives BEFORE the retry frame runs (rebuilding `rows` with same target.seq).
+      // A new message arrives BEFORE the retry frame runs (rebuilding `rows` with same target.seq
+      // and a fresh needles array carrying the same values).
       const withAppended = buildState(29);
       rerender(
         <AgentMessageList
@@ -7894,7 +7895,7 @@ describe("agent messages list", () => {
           messages={withAppended.messages}
           {...listIndexes(withAppended.messages)}
           agentName="general"
-          target={findTarget}
+          target={{ ...findTarget, needles: [...(findTarget.needles ?? [])] }}
           older={idleOlder}
           onTarget={vi.fn()}
           onView={vi.fn()}
@@ -7932,6 +7933,85 @@ describe("agent messages list", () => {
         />
       );
       expect(queuedFrames.size).toBe(0);
+
+      // R4-05: jump back to top so f5085-24 unmounts again, jump Find to unmounted f5085-24, then
+      // replace needles with a different nonempty query under the same seq BEFORE f5085-24 mounts.
+      rerender(
+        <AgentMessageList
+          index={withAppended.index}
+          messages={withAppended.messages}
+          {...listIndexes(withAppended.messages)}
+          agentName="general"
+          target={{ itemKey: "f5085-0", ring: false, seq: 3 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      fireEvent.scroll(viewportEl);
+      expect(viewportEl.querySelector('[data-item-key="f5085-24"]')).toBeNull();
+      queuedFrames.clear();
+
+      const supersededTarget: MessagesDrawerTarget = {
+        itemKey: "f5085-24",
+        ring: true,
+        needles: ["quasar-deep-needle"],
+        seq: 4,
+      };
+      rerender(
+        <AgentMessageList
+          index={withAppended.index}
+          messages={withAppended.messages}
+          {...listIndexes(withAppended.messages)}
+          agentName="general"
+          target={supersededTarget}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      expect(viewportEl.querySelector('[data-item-key="f5085-24"]')).toBeNull();
+      expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+      const scrollTopBeforeReplace = viewportEl.scrollTop;
+
+      // Replace with a different nonempty query on the same seq before the target mounts.
+      rerender(
+        <AgentMessageList
+          index={withAppended.index}
+          messages={withAppended.messages}
+          {...listIndexes(withAppended.messages)}
+          agentName="general"
+          target={{ ...supersededTarget, needles: ["different-query"] }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      expect(queuedFrames.size).toBe(0);
+
+      // Mounting the target and flushing frames must keep the reader's position (no scroll to
+      // the superseded "quasar-deep-needle" match) until another explicit jump arrives.
+      fireEvent.scroll(viewportEl);
+      expect(viewportEl.querySelector('[data-item-key="f5085-24"]')).not.toBeNull();
+      flushOneFrame();
+      expect(viewportEl.scrollTop).toBe(scrollTopBeforeReplace);
+
+      // Another explicit jump (new seq) aligns normally again.
+      rerender(
+        <AgentMessageList
+          index={withAppended.index}
+          messages={withAppended.messages}
+          {...listIndexes(withAppended.messages)}
+          agentName="general"
+          target={{ ...supersededTarget, seq: 5 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      const explicitJumpTop = MATCH_ABS_TOP - viewportEl.scrollTop;
+      expect(explicitJumpTop).toBeGreaterThanOrEqual(0);
+      expect(explicitJumpTop + 20).toBeLessThanOrEqual(500);
     } finally {
       vi.restoreAllMocks();
     }
