@@ -3,6 +3,8 @@ import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@compozy/i18n/react";
+import { abuseReport } from "@/components/legal/abuse-content";
+import { legalDocuments } from "@/components/legal/legal-content";
 import { LegalPage } from "@/components/legal/legal-page";
 
 vi.mock("next/link", () => ({
@@ -152,4 +154,32 @@ describe("LegalPage", () => {
       screen.getByRole("link", { name: "reportaproblem.apple.com" }).getAttribute("href")
     ).toBe("https://reportaproblem.apple.com");
   });
+
+  it.each(["en", "pt-BR"] as const)(
+    "renders a semantic breadcrumb with a Home link and publishes SEO metadata fields in %s",
+    locale => {
+      render(
+        <LocaleProvider locale={locale}>
+          <LegalPage docId="privacy" locale={locale} />
+        </LocaleProvider>
+      );
+      const breadcrumb = screen.getByRole("navigation", {
+        name: locale === "en" ? "Breadcrumb" : "Caminho da página",
+      });
+      expect(breadcrumb.querySelector("ol")).not.toBeNull();
+      expect(
+        within(breadcrumb)
+          .getByRole("link", { name: locale === "en" ? "Home" : "Início" })
+          .getAttribute("href")
+      ).toBe(locale === "en" ? "/" : "/pt-BR/");
+
+      const docs = [...Object.values(legalDocuments(locale)), abuseReport(locale)];
+      for (const doc of docs) {
+        expect(doc.metaTitle.length).toBeGreaterThanOrEqual(45);
+        expect(doc.metaTitle.length).toBeLessThanOrEqual(60);
+        expect(doc.metaDescription.length).toBeGreaterThanOrEqual(145);
+        expect(doc.metaDescription.length).toBeLessThanOrEqual(160);
+      }
+    }
+  );
 });

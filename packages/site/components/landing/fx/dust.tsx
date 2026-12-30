@@ -24,10 +24,19 @@ export function Dust({ count = 140, className }: { count?: number; className?: s
     if (!canvas || !context) return;
     let width = 0;
     let height = 0;
+    let boxLeft = 0;
+    let boxTop = 0;
     let frame = 0;
+    let idleTimer: number | null = null;
+    let idleHandle: number | null = null;
     const pointer = { x: -9999, y: -9999 };
     const dpr = Math.min(window.devicePixelRatio, 2);
     const motes: Mote[] = [];
+    const updateBox = () => {
+      const box = canvas.getBoundingClientRect();
+      boxLeft = box.left;
+      boxTop = box.top;
+    };
     const seed = () => {
       motes.length = 0;
       for (let index = 0; index < count; index += 1) {
@@ -48,6 +57,7 @@ export function Dust({ count = 140, className }: { count?: number; className?: s
       canvas.width = width * dpr;
       canvas.height = height * dpr;
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      updateBox();
       seed();
     };
     const draw = (time: number) => {
@@ -73,17 +83,47 @@ export function Dust({ count = 140, className }: { count?: number; className?: s
       }
     };
     const move = (event: PointerEvent) => {
-      const box = canvas.getBoundingClientRect();
-      pointer.x = event.clientX - box.left;
-      pointer.y = event.clientY - box.top;
+      pointer.x = event.clientX - boxLeft;
+      pointer.y = event.clientY - boxTop;
     };
-    const wake = () => {
+    const cancelScheduledWake = () => {
+      if (idleHandle !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleHandle);
+      }
+      idleHandle = null;
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+      }
+      idleTimer = null;
+    };
+    const startLoop = () => {
       if (frame !== 0) return;
-      window.addEventListener("pointermove", move);
+      updateBox();
+      window.addEventListener("pointermove", move, { passive: true });
+      window.addEventListener("scroll", updateBox, { passive: true });
       frame = requestAnimationFrame(draw);
     };
+    const wake = () => {
+      if (frame !== 0 || idleHandle !== null || idleTimer !== null) return;
+      if (typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(
+          () => {
+            idleHandle = null;
+            startLoop();
+          },
+          { timeout: 600 }
+        );
+      } else {
+        idleTimer = window.setTimeout(() => {
+          idleTimer = null;
+          startLoop();
+        }, 120);
+      }
+    };
     const sleep = () => {
+      cancelScheduledWake();
       window.removeEventListener("pointermove", move);
+      window.removeEventListener("scroll", updateBox);
       cancelAnimationFrame(frame);
       frame = 0;
       pointer.x = -9999;

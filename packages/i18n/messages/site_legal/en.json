@@ -67,5 +67,14 @@
     "site_legal_updated": "Last updated:",
     "site_legal_report_hint": "if you encounter misuse on a",
     "site_legal_address": "address.",
-    "site_legal_refunds_date": "December 22, 2026"
+    "site_legal_refunds_date": "December 22, 2026",
+    "site_legal_home": "Home",
+    "site_legal_terms_meta_title": "CompozyOS Terms of Service: account, Cloud, and Pro",
+    "site_legal_terms_meta_desc": "Read the CompozyOS Terms of Service covering accounts, MIT open-source software, Compozy Cloud hosted routes, acceptable use, and Compozy Pro billing.",
+    "site_legal_privacy_meta_title": "CompozyOS Privacy Policy: local data and cloud storage",
+    "site_legal_privacy_meta_desc": "Learn what Compozy Cloud stores, why code, prompts, and API keys stay local on your computers, retention windows, sub-processors, and LGPD/GDPR rights.",
+    "site_legal_refunds_meta_title": "CompozyOS Refund Policy: 14-day Compozy Pro refunds",
+    "site_legal_refunds_meta_desc": "Request a full refund within 14 days of your first Compozy Pro payment or annual renewal on compozy.com. Rules for cancellation, plan switches, and deletion.",
+    "site_legal_abuse_meta_title": "Report CompozyOS hosted-route abuse (*.compozy.run)",
+    "site_legal_abuse_meta_desc": "Report phishing, unlawful content, or misuse of a *.compozy.run hosted route to abuse@compozy.com with the URL, timestamp, and incident details for review."
 }

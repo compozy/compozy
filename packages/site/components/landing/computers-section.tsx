@@ -8,7 +8,7 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
  * ADR-014 §2, `_uiux.md` U11). Rebuilds the three approved showcase tabs (Computers, Run on, Phone
  * access) with `@compozy/ui` primitives and site tokens.
  */
-import { Tabs, TabsList, TabsTrigger, cn } from "@compozy/ui";
+import { Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
 import { Globe, Route, ServerIcon, ShieldCheck, Smartphone, Terminal } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -78,6 +78,7 @@ export function Computers({ initialTab = "computers" }: { initialTab?: ShowcaseT
     >
       <Plate
         src={ASSET.plateOrder}
+        sizes="(min-width: 1024px) 48vw, 100vw"
         className="top-0 right-[-8%] h-[280px] w-[48%] opacity-30 [mask-image:linear-gradient(90deg,transparent,black_55%),linear-gradient(180deg,black_35%,transparent)] [mask-composite:intersect]"
       />
 
@@ -126,9 +127,15 @@ export function Computers({ initialTab = "computers" }: { initialTab?: ShowcaseT
           </div>
 
           <ProductWindow className="mt-6" aspect="min-h-[540px] lg:h-[550px]">
-            {active === "computers" ? <ComputersListShot /> : null}
-            {active === "run-on" ? <RunOnShot /> : null}
-            {active === "phone" ? <PhoneShot /> : null}
+            <TabsContent value="computers" className="h-full">
+              <ComputersListShot />
+            </TabsContent>
+            <TabsContent value="run-on" className="h-full">
+              <RunOnShot />
+            </TabsContent>
+            <TabsContent value="phone" className="h-full">
+              <PhoneShot />
+            </TabsContent>
           </ProductWindow>
         </Tabs>
 

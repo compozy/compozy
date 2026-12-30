@@ -84,5 +84,14 @@
     "site_pricing_questions": "Tire dúvidas sobre login, limites, cancelamento, reembolsos e onde seu código é executado.",
     "site_pricing_contact": "Ainda tem dúvidas? Escreva para",
     "site_pricing_start": "Comece de graça no seu computador.",
-    "site_pricing_start_body": "Instale o CompozyOS, entre na conta e adicione o primeiro computador remoto em minutos. Assine o Pro quando precisar de mais computadores ou rotas hospedadas."
+    "site_pricing_start_body": "Instale o CompozyOS, entre na conta e adicione o primeiro computador remoto em minutos. Assine o Pro quando precisar de mais computadores ou rotas hospedadas.",
+    "site_pricing_or_monthly": "ou US$ 9,99/mês na cobrança mensal",
+    "site_pricing_agents_question": "Preciso de assinaturas separadas do Claude Code, Codex ou Cursor?",
+    "site_pricing_agents_own": "Sim. O CompozyOS não revende acesso a modelos. Use suas próprias CLIs de agente, assinaturas ou chaves de API em todas as {count} integrações nativas, tanto no Free quanto no Pro.",
+    "site_pricing_agents_stay": "As credenciais e o tráfego de modelos permanecem entre o seu computador e o provedor escolhido.",
+    "site_pricing_agents_link": "Ver agentes compatíveis",
+    "site_pricing_store_question": "Como funciona a cobrança do Compozy Pro na web e no aplicativo para celular?",
+    "site_pricing_store_web": "Em compozy.com, a cobrança do Compozy Pro é feita em dólares americanos pelo Stripe Managed Payments por US$ 9,99/mês ou US$ 79,99/ano (US$ 6,67/mês, com cobrança anual), mais impostos aplicáveis calculados no pagamento.",
+    "site_pricing_store_mobile": "Você também pode assinar pelo aplicativo para celular na App Store ou no Google Play. A loja define o preço local e os impostos e gerencia cancelamentos e reembolsos segundo os próprios termos.",
+    "site_pricing_store_link": "Ler o guia de cobrança"
 }

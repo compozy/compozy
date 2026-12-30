@@ -146,7 +146,7 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
   const locale = useSiteLocale();
   if (mode === "mobile") {
     return (
-      <div className="mt-10 flex flex-col items-center gap-4">
+      <div className="mt-9 flex min-h-[212px] flex-col items-center justify-center gap-4">
         <CopyLink />
         <Small className="text-[14px]">{m.site_download_mobile({}, { locale })}</Small>
       </div>
@@ -154,7 +154,7 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
   }
   if (mode === "unavailable" || release.status !== "ready") {
     return (
-      <div className="mt-10 flex flex-col items-center gap-4">
+      <div className="mt-9 flex min-h-[212px] flex-col items-center justify-center gap-4">
         <PrimaryCta icon={ExternalLink} href={release.releaseUrl}>
           {m.site_download_latest_open({}, { locale })}
         </PrimaryCta>
@@ -171,7 +171,7 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
     release.tag,
   ].filter(Boolean);
   return (
-    <div className="mt-9 flex flex-col items-center gap-5">
+    <div className="mt-9 flex min-h-[212px] flex-col items-center gap-5">
       <Picker platform={choice.platform} onPlatform={onPlatform} />
       {/* A listed file downloads in place; without one the button opens the release on GitHub. */}
       <PrimaryCta icon={Download} href={offer.item.href} download={offer.item.fileName !== null}>
@@ -193,7 +193,6 @@ export function DownloadHero(props: HeroProps) {
     <section className="relative overflow-x-clip pb-40 md:pb-44">
       <Plate
         src={ASSET.plateWatch}
-        load="eager"
         className="inset-x-0 bottom-0 h-[300px] w-full opacity-70 [mask-image:linear-gradient(180deg,transparent,black_30%,black_55%,transparent)]"
         imageClassName="object-[50%_34%]"
       />
@@ -203,7 +202,7 @@ export function DownloadHero(props: HeroProps) {
           "relative z-10 flex flex-col items-center pt-32 text-center md:pt-40"
         )}
       >
-        <Logo variant="symbol" className="size-[64px]" />
+        <Logo variant="symbol" decorative className="size-[64px]" />
         <div className="mt-6 [&_h1]:md:text-[72px] [&_h1]:md:leading-[1.02]">
           <H1>{m.site_download_title({}, { locale })}</H1>
         </div>

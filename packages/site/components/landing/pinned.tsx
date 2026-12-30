@@ -1,10 +1,11 @@
-"use client";
-
-/** Shows the scroll-pinned stage where there is room and motion is welcome, the static fallback otherwise. */
+/** Shows the scroll-pinned stage on desktop when motion is allowed, and the static fallback otherwise. */
 import type { ReactNode } from "react";
 
-import { usePinning } from "@/components/landing/hooks/use-pinning";
-
 export function Pinned({ stage, fallback }: { stage: ReactNode; fallback: ReactNode }) {
-  return usePinning() ? stage : fallback;
+  return (
+    <>
+      <div className="hidden lg:motion-safe:block">{stage}</div>
+      <div className="block lg:motion-safe:hidden">{fallback}</div>
+    </>
+  );
 }

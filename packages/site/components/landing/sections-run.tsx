@@ -55,6 +55,7 @@ export function Loops({ locale = "en" }: { locale?: Locale }) {
     >
       <Plate
         src={ASSET.plateGates}
+        sizes="(min-width: 1024px) 75vw, 100vw"
         className="top-0 right-[-8%] h-[820px] w-[75%] opacity-90 [mask-image:linear-gradient(90deg,transparent,black_35%,black_80%),linear-gradient(180deg,black_60%,transparent)] [mask-composite:intersect]"
       />
       <div className={cn(CONTAINER, "relative")}>
@@ -130,6 +131,11 @@ export function Automations({ locale = "en" }: { locale?: Locale }) {
             src={ASSET.automations}
             alt={m.site_landing_examples_automation_alt({}, { locale })}
           />
+          <div className="mt-10 flex justify-center">
+            <TextLink href={HREF.automation}>
+              {m.site_landing_examples_automations_docs({}, { locale })}
+            </TextLink>
+          </div>
         </Reveal>
       </div>
     </section>
@@ -189,6 +195,7 @@ export function Extensibility({ locale = "en" }: { locale?: Locale }) {
     >
       <Plate
         src={ASSET.plateBlocks}
+        sizes="(min-width: 1024px) 62vw, 100vw"
         className="top-0 right-[-6%] h-[860px] w-[62%] opacity-90 [mask-image:linear-gradient(90deg,transparent,black_38%),linear-gradient(180deg,black_55%,transparent)] [mask-composite:intersect]"
       />
       <div className={cn(CONTAINER, "relative")}>

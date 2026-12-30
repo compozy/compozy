@@ -13,6 +13,7 @@ import { useArrival } from "@/components/site/hooks/use-arrival";
 
 export function PopCheck({ index }: { index: number }) {
   const locale = useSiteLocale();
+  const yes = messages.site_landing_yes({}, { locale });
   const { ref, progress } = useArrival<HTMLSpanElement>({
     delay: 0.1 * index,
     type: "spring",
@@ -20,8 +21,9 @@ export function PopCheck({ index }: { index: number }) {
     damping: 14,
   });
   return (
-    <m.span ref={ref} className="inline-block" style={{ scale: progress }}>
-      <Check aria-label={messages.site_landing_yes({}, { locale })} className="size-5 text-white" />
+    <m.span ref={ref} aria-label={yes} className="inline-block" style={{ scale: progress }}>
+      <Check aria-hidden className="size-5 text-white" />
+      <span className="sr-only">{yes}</span>
     </m.span>
   );
 }

@@ -39,21 +39,17 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
           <WordsIn text={heroHeadline(locale)} delay={0.1} />
         </H1>
       </div>
-      <Entrance delay={0.55} y={16}>
-        <Lead className="mx-auto max-w-[720px]">{heroSubhead(locale)}</Lead>
-      </Entrance>
-      <Entrance delay={0.75} y={16}>
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
-          <PrimaryCta icon={Download} href={HREF.download}>
-            {m.site_landing_download({}, { locale })}
-          </PrimaryCta>
-          <InstallCommand command={INSTALL_COMMAND} />
-        </div>
-        <div className="mt-6 flex flex-col items-center gap-3">
-          <TextLink href={HREF.docs}>{m.site_landing_runtime_docs({}, { locale })}</TextLink>
-          <Small className="text-fg/45">{m.site_landing_platforms({}, { locale })}</Small>
-        </div>
-      </Entrance>
+      <Lead className="mx-auto max-w-[720px]">{heroSubhead(locale)}</Lead>
+      <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+        <PrimaryCta icon={Download} href={HREF.download}>
+          {m.site_landing_download({}, { locale })}
+        </PrimaryCta>
+        <InstallCommand command={INSTALL_COMMAND} />
+      </div>
+      <div className="mt-6 flex flex-col items-center gap-3">
+        <TextLink href={HREF.docs}>{m.site_landing_runtime_docs({}, { locale })}</TextLink>
+        <Small className="text-fg/45">{m.site_landing_platforms({}, { locale })}</Small>
+      </div>
     </HeroScene>
   );
 }

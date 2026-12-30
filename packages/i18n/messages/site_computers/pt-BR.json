@@ -13,7 +13,7 @@
     "site_computers_computers": "Computadores",
     "site_computers_run_on": "Executar em",
     "site_computers_phone": "Acesso pelo celular",
-    "site_computers_automatic": "Configuração automática do daemon",
+    "site_computers_automatic": "Configuração automática do runtime",
     "site_computers_checksum": "Escolha um host da sua configuração SSH. O CompozyOS verifica o checksum e inicia o serviço em segundo plano.",
     "site_computers_choose": "Seleção automática de rota",
     "site_computers_lan": "Usa a LAN quando você está na mesma rede, o SSH se estiver configurado e uma rota hospedada do Pro nos demais casos.",
