@@ -26,21 +26,23 @@ import {
   leadingRowsKeyOf,
   reportVisibleBubble,
   sameFindNeedles,
+  scrollViewportToEnd,
   type DrawerScrollGestureState,
-  type PrependAnchor,
 } from "./agent-message-list-dom";
 import {
   cancelViewportRestore,
   commitReadingPosition,
+  isRestoreEchoScroll,
+  resolvePrependAnchor,
   restoreAnchorInViewport,
   restoreReadingPositionOnMount,
-  scrollViewportToEnd,
   startFindRangeAlignment,
   startViewportRestore,
   stepViewportRestore,
   type AgentMessageListReadingPosition,
   type LocalReadingState,
   type PendingViewportRestore,
+  type ViewportRestoreSpec,
 } from "./agent-message-list-reading";
 
 export { activeMomentIndexFor, extractDrawerRange };
@@ -89,6 +91,7 @@ export function useAgentMessageList({
     movedAfterJump: false,
     anchor: null,
     atEnd: true,
+    nearEndNow: true,
   });
   const restoredOnMountRef = useRef(false);
   const programmaticDepthRef = useRef(0);
@@ -115,11 +118,17 @@ export function useAgentMessageList({
     cancelAnimationFrame(findAlignFrameRef.current);
     findAlignFrameRef.current = null;
   };
+  const syncEndState = (viewport: HTMLElement) => {
+    const atEndNow = isNearEnd(viewport);
+    readingStateRef.current.atEnd = atEndNow;
+    readingStateRef.current.nearEndNow = atEndNow;
+  };
   useEffect(() => {
     const viewport = viewportRef.current;
     const detachGestures = viewport
       ? attachDrawerScrollGestures(viewport, scrollGestureRef.current, () => {
           anchorCaptureWidthRef.current = viewport.clientWidth;
+          if (viewportRestoreRef.current === null) syncEndState(viewport);
         })
       : undefined;
     return () => {
@@ -132,6 +141,10 @@ export function useAgentMessageList({
   const captureLocalAnchor = (viewport: HTMLElement, content: HTMLElement) => {
     readingStateRef.current.anchor = captureFirstVisibleAnchor(viewport, content);
     anchorCaptureWidthRef.current = viewport.clientWidth;
+  };
+  const captureAnchorOrWidth = (viewport: HTMLElement, content: HTMLElement | null) => {
+    if (content) captureLocalAnchor(viewport, content);
+    else anchorCaptureWidthRef.current = viewport.clientWidth;
   };
   const isSameCaptureWidth = (viewport: HTMLElement) =>
     anchorCaptureWidthRef.current === null ||
@@ -150,9 +163,8 @@ export function useAgentMessageList({
   const leadingRowsKey = leadingRowsKeyOf(rows);
   const lastItemKey = lastItemKeyOf(rows);
   const targetIndex = rows.findIndex(row => row.kind === "item" && row.key === target.itemKey);
-  const targetMomentIndex = targetIndex >= 0 ? activeMomentIndexFor(rows, targetIndex) : -1;
-  const targetHasMoment = targetMomentIndex >= 0;
-  const targetStickyHeight = targetHasMoment ? momentHeight : 0;
+  const targetStickyHeight =
+    targetIndex >= 0 && activeMomentIndexFor(rows, targetIndex) >= 0 ? momentHeight : 0;
 
   // react-doctor-disable-next-line react-hooks-js/incompatible-library -- `use no memo` isolates TanStack Virtual's mutable measurement state in this hook.
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
@@ -186,6 +198,27 @@ export function useAgentMessageList({
   const virtualItems = virtualizer.getVirtualItems();
   const virtualTotalSize = virtualizer.getTotalSize();
 
+  const beginViewportRestore = (
+    viewport: HTMLElement,
+    spec: ViewportRestoreSpec,
+    targetVirtualizer: typeof virtualizer,
+    hostReadingRef: typeof readingPositionRef
+  ) => {
+    startViewportRestore(viewportRestoreRef, spec, {
+      viewport,
+      getContent: () => contentRef.current,
+      virtualizer: targetVirtualizer,
+      getLastIndex: () => rowsRef.current.length - 1,
+      getAnchorIndex: itemKey =>
+        rowsRef.current.findIndex(row => row.kind === "item" && row.key === itemKey),
+      local: readingStateRef.current,
+      captureAnchor: captureLocalAnchor,
+      readingPositionRef: hostReadingRef,
+      lastReportedViewRef,
+      runProgrammatic: runProgrammaticScroll,
+    });
+  };
+
   useSessionFindHighlights(contentRef, target.needles ?? EMPTY_NEEDLES, target.itemKey);
 
   // Restore reading position when the list remounts under another dialog root (e.g. breakpoint
@@ -209,19 +242,7 @@ export function useAgentMessageList({
     if (restored) {
       lastReportedViewRef.current = restored.reportedViewKey;
       if (restored.restore && viewport) {
-        startViewportRestore(viewportRestoreRef, restored.restore, {
-          viewport,
-          getContent: () => contentRef.current,
-          virtualizer,
-          getLastIndex: () => rowsRef.current.length - 1,
-          getAnchorIndex: itemKey =>
-            rowsRef.current.findIndex(row => row.kind === "item" && row.key === itemKey),
-          local: readingStateRef.current,
-          captureAnchor: captureLocalAnchor,
-          readingPositionRef,
-          lastReportedViewRef,
-          runProgrammatic: runProgrammaticScroll,
-        });
+        beginViewportRestore(viewport, restored.restore, virtualizer, readingPositionRef);
       }
     }
     commitReadingPosition(
@@ -237,12 +258,8 @@ export function useAgentMessageList({
   useEffect(() => {
     const local = readingStateRef.current;
     const needlesChanged = !sameFindNeedles(findAlignNeedlesRef.current, target.needles);
-    if (targetIndex < 0) {
+    if (targetIndex < 0 || local.jumpedSeq === target.seq) {
       if (local.jumpedSeq !== target.seq || needlesChanged) cancelFindAlign();
-      return undefined;
-    }
-    if (local.jumpedSeq === target.seq) {
-      if (needlesChanged) cancelFindAlign();
       return undefined;
     }
     local.jumpedSeq = target.seq;
@@ -266,12 +283,8 @@ export function useAgentMessageList({
       virtualizer.scrollToIndex(targetIndex, { align });
     });
     if (viewport) {
-      local.atEnd = isNearEnd(viewport);
-      if (contentRef.current) {
-        captureLocalAnchor(viewport, contentRef.current);
-      } else {
-        anchorCaptureWidthRef.current = viewport.clientWidth;
-      }
+      syncEndState(viewport);
+      captureAnchorOrWidth(viewport, contentRef.current);
     }
     commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
 
@@ -310,47 +323,27 @@ export function useAgentMessageList({
       return;
     }
 
-    const pendingAnchor =
-      viewportRestoreRef.current?.kind === "anchor" ? viewportRestoreRef.current.anchor : null;
+    const resolved = resolvePrependAnchor(
+      rows,
+      viewportRestoreRef.current,
+      local.anchor,
+      previousFirst,
+      momentHeight
+    );
     cancelViewportRestore(viewportRestoreRef);
     scrollGestureRef.current.armedUntil = 0;
-    const anchor = pendingAnchor ?? local.anchor;
-    const anchorKey = anchor?.itemKey ?? previousFirst;
-    const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
-    if (anchorIndex < 0) return;
-
-    const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
-    const resolvedAnchor: PrependAnchor = pendingAnchor
-      ? pendingAnchor
-      : anchor
-        ? { itemKey: anchor.itemKey, offsetTop: anchor.offsetTop }
-        : {
-            itemKey: anchorKey,
-            offsetTop: anchorHasMoment ? momentHeight : 0,
-          };
+    if (!resolved) return;
 
     const pendingRestore = restoreAnchorInViewport(
       viewport,
       content,
       virtualizer,
-      resolvedAnchor,
-      anchorIndex,
+      resolved.anchor,
+      resolved.index,
       runProgrammaticScroll
     );
     if (pendingRestore && viewport) {
-      startViewportRestore(viewportRestoreRef, pendingRestore, {
-        viewport,
-        getContent: () => contentRef.current,
-        virtualizer,
-        getLastIndex: () => rowsRef.current.length - 1,
-        getAnchorIndex: itemKey =>
-          rowsRef.current.findIndex(row => row.kind === "item" && row.key === itemKey),
-        local: readingStateRef.current,
-        captureAnchor: captureLocalAnchor,
-        readingPositionRef,
-        lastReportedViewRef,
-        runProgrammatic: runProgrammaticScroll,
-      });
+      beginViewportRestore(viewport, pendingRestore, virtualizer, readingPositionRef);
     } else if (viewport && content) {
       captureLocalAnchor(viewport, content);
       commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
@@ -390,16 +383,22 @@ export function useAgentMessageList({
     previousLastKeyRef.current = lastItemKey;
 
     if (!previousLast || !lastItemKey || lastItemKey === previousLast) {
-      if (viewport && viewportRestoreRef.current === null && isSameCaptureWidth(viewport)) {
-        local.atEnd = isNearEnd(viewport);
-        commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
+      if (viewport && viewportRestoreRef.current === null) {
+        const atEndNow = isNearEnd(viewport);
+        local.nearEndNow = atEndNow;
+        if (isSameCaptureWidth(viewport)) {
+          local.atEnd = atEndNow;
+          commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
+        }
       }
       return;
     }
     const hasPendingJump = targetIndex >= 0 && local.jumpedSeq !== target.seq;
-    if (!viewport || !local.atEnd || hasPendingJump || findAlignFrameRef.current !== null) {
-      return;
-    }
+    if (!viewport || hasPendingJump || findAlignFrameRef.current !== null) return;
+    const shouldFollow = isSameCaptureWidth(viewport)
+      ? local.atEnd
+      : local.atEnd || local.nearEndNow;
+    if (!shouldFollow) return;
 
     cancelViewportRestore(viewportRestoreRef);
     const scrollTopBefore = viewport.scrollTop;
@@ -413,13 +412,10 @@ export function useAgentMessageList({
     const moved = Math.abs(viewport.scrollTop - scrollTopBefore) > 0.5;
     if (moved) {
       local.movedAfterJump = true;
-      if (content) {
-        captureLocalAnchor(viewport, content);
-      } else {
-        anchorCaptureWidthRef.current = viewport.clientWidth;
-      }
+      captureAnchorOrWidth(viewport, content);
     }
     local.atEnd = true;
+    local.nearEndNow = true;
     if (moved) {
       if (content && findBubbleByKey(content, lastItemKey)) {
         pendingFollowViewRef.current = false;
@@ -447,10 +443,14 @@ export function useAgentMessageList({
     if (programmaticDepthRef.current > 0) return;
     const local = readingStateRef.current;
 
+    if (isRestoreEchoScroll(viewportRestoreRef.current, viewport.scrollTop)) return;
+
     if (!claimReaderScrollGesture(scrollGestureRef.current)) {
       if (viewportRestoreRef.current !== null) return;
+      const atEndNow = isNearEnd(viewport);
+      local.nearEndNow = atEndNow;
       if (!isSameCaptureWidth(viewport)) return;
-      local.atEnd = isNearEnd(viewport);
+      local.atEnd = atEndNow;
       if (!local.anchor) {
         captureLocalAnchor(viewport, content);
       }
@@ -462,7 +462,7 @@ export function useAgentMessageList({
     cancelViewportRestore(viewportRestoreRef);
     pendingFollowViewRef.current = false;
     local.movedAfterJump = true;
-    local.atEnd = isNearEnd(viewport);
+    syncEndState(viewport);
     captureLocalAnchor(viewport, content);
 
     const middleKey = findMiddleBubbleKey(viewport, content);
@@ -476,14 +476,8 @@ export function useAgentMessageList({
   const handleLoadOlder = () => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
-    if (
-      viewport &&
-      content &&
-      viewportRestoreRef.current === null &&
-      isSameCaptureWidth(viewport)
-    ) {
+    if (viewport && content && viewportRestoreRef.current === null && isSameCaptureWidth(viewport))
       captureLocalAnchor(viewport, content);
-    }
     onLoadOlder();
   };
 

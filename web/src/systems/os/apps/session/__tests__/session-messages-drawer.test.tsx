@@ -1552,6 +1552,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     let totalItems = 60; // enough following rows so naive offset restore overshoots past overscan
     let hostWidth = 1200;
     let listWidthOverride: number | null = null;
+    let shortHeightOverride: number | null = null;
     let longHeightOverride: number | null = null;
     let perfNowOffset = 0;
 
@@ -1560,7 +1561,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     const uncappedViewports = new WeakSet<HTMLElement>();
     let viewportScrollHeightCap: number | null = null;
     const listWidth = () => listWidthOverride ?? (hostWidth < 960 ? 390 : 540);
-    const shortHeight = () => (hostWidth < 960 ? 140 : 120);
+    const shortHeight = () => shortHeightOverride ?? (hostWidth < 960 ? 140 : 120);
     const longHeight = () => longHeightOverride ?? (hostWidth < 960 ? 2600 : 1600);
     const isLongRowClamped = () => {
       const body = document.querySelector<HTMLElement>(
@@ -2147,6 +2148,165 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
       await runInlineWidthExpandFlow("pointer");
       await runInlineWidthExpandFlow("keyboard");
+
+      // Review #199 (2): reader is above the end in a narrower inline drawer; widening while
+      // staying inline makes the full list fit. A newly appended message that creates overflow
+      // must follow to the end, even though the saved atEnd was false before widening.
+      act(() => {
+        store.trigger.messagesHidden();
+      });
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+      hostWidth = 1200;
+      listWidthOverride = 360;
+      shortHeightOverride = 220;
+      longRowIndex = -1;
+      totalItems = 4; // 36 + 4 * 220 = 916 px > 640 px
+      const inlineWidenMessages = [
+        operatorPrompt("op-widen", "Widen inline talk", 0),
+        ...Array.from({ length: 4 }, (_, idx) =>
+          incomingSessionMessage(`m-widen-${idx}`, `Widen note ${idx}`, (idx + 1) * 1_000)
+        ),
+      ];
+      rerender(
+        <RealDrawerHarness
+          messages={inlineWidenMessages}
+          store={store}
+          sessionId="sess-inline-widen"
+        />
+      );
+      act(() => {
+        store.trigger.messagesShown({
+          itemKey: 'in:["","","sess-billing","m-widen-0"]',
+          ring: false,
+        });
+      });
+      const inlineWidenList = await screen.findByTestId("agent-message-list");
+      fireEvent.wheel(inlineWidenList, { deltaY: 40 });
+      inlineWidenList.scrollTop = 40;
+      fireEvent.scroll(inlineWidenList);
+      await flushFrames(2);
+      expect(inlineWidenList.scrollTop).toBe(40);
+
+      // Widen inline so all 4 messages now fit (36 + 4 * 145 = 616 px <= 640 px).
+      perfNowOffset += 1_000;
+      listWidthOverride = 580;
+      shortHeightOverride = 145;
+      inlineWidenList.scrollTop = 0;
+      fireEvent.scroll(inlineWidenList);
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await flushFrames(2);
+      expect(screen.getByTestId("agent-message-list")).toBe(inlineWidenList);
+      expect(inlineWidenList.scrollTop).toBe(0);
+
+      // Append a message that overflows (36 + 5 * 145 = 761 px > 640 px): must follow to end.
+      const widenLive = incomingSessionMessage("m-widen-live", "Creates overflow", 10_000);
+      totalItems = 5;
+      rerender(
+        <RealDrawerHarness
+          messages={[...inlineWidenMessages, widenLive]}
+          store={store}
+          sessionId="sess-inline-widen"
+        />
+      );
+      expect(totalHeight()).toBe(761);
+      await waitFor(() => {
+        expect(inlineWidenList.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
+      });
+
+      // Review #199 (3): while the reader holds the scrollbar pointer and older messages arrive
+      // with delayed measurements, a browser scroll event at the restore's own scrollTop must not
+      // cancel the pending restore; a later scroll at a different value must cancel it.
+      act(() => {
+        store.trigger.messagesHidden();
+      });
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+      hostWidth = 1200;
+      listWidthOverride = 540;
+      shortHeightOverride = null;
+      longHeightOverride = null;
+      longRowIndex = -1;
+      totalItems = 15; // 36 + 15 * 120 = 1836 px
+      const holdBaseMessages = [
+        operatorPrompt("op-hold", "Hold scrollbar talk", 0),
+        ...Array.from({ length: 15 }, (_, idx) =>
+          incomingSessionMessage(`m-hold-${idx}`, `Hold note ${idx}`, (idx + 1) * 1_000)
+        ),
+      ];
+      const holdAnchorKey = 'in:["","","sess-billing","m-hold-4"]';
+      rerender(
+        <RealDrawerHarness messages={holdBaseMessages} store={store} sessionId="sess-hold" />
+      );
+      act(() => {
+        store.trigger.messagesShown({
+          itemKey: 'in:["","","sess-billing","m-hold-0"]',
+          ring: false,
+        });
+      });
+      const holdList = await screen.findByTestId("agent-message-list");
+      fireEvent.wheel(holdList, { deltaY: 200 });
+      holdList.scrollTop = rowStart(5); // 516 px -> m-hold-4 at top = 0
+      fireEvent.scroll(holdList);
+      await waitFor(() => {
+        const anchorBubble = Array.from(
+          holdList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === holdAnchorKey);
+        expect(anchorBubble).not.toBeUndefined();
+        expect(anchorBubble!.getBoundingClientRect().top).toBe(0);
+      });
+
+      // Hold the scrollbar pointer, delay measurements, prepend 5 older messages, and deliver the
+      // browser's delayed scroll event at the exact scrollTop written by the restore (660 px).
+      fireEvent.pointerDown(holdList);
+      viewportScrollHeightCap = 1300; // maxScrollTop = 660 < rowStart(10) = 1116
+      const holdOlder1 = Array.from({ length: 5 }, (_, idx) =>
+        incomingSessionMessage(`m-hold-old1-${idx}`, `Older batch 1 #${idx}`, -(5 - idx) * 1_000)
+      );
+      totalItems = 20;
+      const holdWithOlder1 = [holdBaseMessages[0]!, ...holdOlder1, ...holdBaseMessages.slice(1)];
+      rerender(<RealDrawerHarness messages={holdWithOlder1} store={store} sessionId="sess-hold" />);
+      expect(holdList.scrollTop).toBe(1300 - VIEWPORT_H);
+      fireEvent.scroll(holdList); // restore echo while pointerHeld === true
+
+      // Release delayed measurements: restore must still complete and keep m-hold-4 at top = 0.
+      viewportScrollHeightCap = null;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        const anchorBubble = Array.from(
+          holdList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === holdAnchorKey);
+        expect(anchorBubble).not.toBeUndefined();
+        expect(Math.abs(anchorBubble!.getBoundingClientRect().top)).toBeLessThanOrEqual(2);
+      });
+
+      // Second prepend while pointer is still held: echo scroll stays ignored, then a reader
+      // scroll to a different scrollTop (20 px) must cancel the pending restore.
+      viewportScrollHeightCap = 1900; // maxScrollTop = 1260 < rowStart(15) = 1716
+      const holdOlder2 = Array.from({ length: 5 }, (_, idx) =>
+        incomingSessionMessage(`m-hold-old2-${idx}`, `Older batch 2 #${idx}`, -(10 - idx) * 1_000)
+      );
+      totalItems = 25;
+      const holdWithOlder2 = [holdBaseMessages[0]!, ...holdOlder2, ...holdWithOlder1.slice(1)];
+      rerender(<RealDrawerHarness messages={holdWithOlder2} store={store} sessionId="sess-hold" />);
+      expect(holdList.scrollTop).toBe(1900 - VIEWPORT_H);
+      fireEvent.scroll(holdList); // echo ignored
+      holdList.scrollTop = 20;
+      fireEvent.scroll(holdList); // real reader drag at different value -> cancels restore
+
+      viewportScrollHeightCap = null;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await flushFrames(5);
+      expect(holdList.scrollTop).toBe(20);
+      fireEvent.pointerUp(document.body);
     } finally {
       if (origScrollTopDesc) {
         Object.defineProperty(HTMLElement.prototype, "scrollTop", origScrollTopDesc);
@@ -2411,10 +2571,10 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       const overlayList1 = screen.getByTestId("agent-message-list");
       const innerButton = overlayList1.querySelector<HTMLElement>("button");
       if (innerButton) fireEvent.pointerDown(innerButton);
-      // Review #173 (2): a pointerdown ended by pointercancel (e.g. touch scroll handoff) must
-      // clear pointerHeld so a later browser clamp scroll is not treated as a reader scroll.
+      // Review #173 (2) + #199 (1): pointercancel ending outside the list clears pointerHeld via
+      // ownerDocument so a later browser clamp scroll is not treated as a reader scroll.
       fireEvent.pointerDown(overlayList1.firstElementChild!);
-      fireEvent.pointerCancel(overlayList1);
+      fireEvent.pointerCancel(document.body);
       overlayList1.scrollTop = 900;
       fireEvent.scroll(overlayList1);
       rangeReady = true;
@@ -2426,8 +2586,8 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       await flushFrames(8);
 
       // Resize back 600 px -> 1200 px: finished Find replays again and keeps the match in view.
-      // Review #173 (2): a pointerdown released outside the viewport clears pointerHeld on the
-      // next pointermove with buttons === 0 so a later browser clamp scroll still cannot cancel Find.
+      // Review #199 (1): a press that starts inside the list and ends outside it (on the drawer
+      // header) must clear pointerHeld immediately via ownerDocument without any pointermove.
       rangeReady = false;
       hostWidth = 1200;
       act(() => {
@@ -2440,8 +2600,12 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
       const inlineList2 = screen.getByTestId("agent-message-list");
+      const drawerHeader =
+        screen.getByTestId("session-messages-drawer").querySelector<HTMLElement>("header") ??
+        document.body;
+      expect(inlineList2.contains(drawerHeader)).toBe(false);
       fireEvent.pointerDown(inlineList2.firstElementChild!);
-      fireEvent.pointerMove(inlineList2, { buttons: 0 });
+      fireEvent.pointerUp(drawerHeader);
       inlineList2.scrollTop = 500;
       fireEvent.scroll(inlineList2);
       rangeReady = true;
