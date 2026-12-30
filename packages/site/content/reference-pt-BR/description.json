@@ -1631,5 +1631,6 @@
     "Provider proxy state": "Estado do proxy dos provedores",
     "Invalid connection": "Conexão inválida",
     "Cannot save the connection": "Não foi possível salvar a conexão",
-    "Service unavailable": "Serviço indisponível"
+    "Service unavailable": "Serviço indisponível",
+    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)"
 }

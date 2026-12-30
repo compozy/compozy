@@ -267,17 +267,15 @@ func (c *ProxyCollector) fetchAccounts(
 	sem := make(chan struct{}, proxyUsageConcurrency)
 	var wg sync.WaitGroup
 	for _, account := range accounts {
-		wg.Add(1)
-		go func(a ProxyAccount) {
-			defer wg.Done()
+		wg.Go(func() {
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
 				return
 			}
-			c.fetchOne(ctx, connKey, t, a)
-		}(account)
+			c.fetchOne(ctx, connKey, t, account)
+		})
 	}
 	wg.Wait()
 }

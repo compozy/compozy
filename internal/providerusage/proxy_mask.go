@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const maskedAccountPlaceholder = "***"
+
 // MaskAccountLabel masks an account email or display label for default responses.
 // Email labels preserve at most two leading runes and the top-level domain (e.g. pe***@***.com).
 func MaskAccountLabel(label string) string {
@@ -19,7 +21,7 @@ func MaskAccountLabel(label string) string {
 	if local, domain, ok := strings.Cut(trimmed, "@"); ok && local != "" && domain != "" &&
 		!strings.ContainsAny(trimmed, " \t\r\n") {
 		maskedLocal := maskLabelPrefix(local)
-		maskedDomain := "***"
+		maskedDomain := maskedAccountPlaceholder
 		if dot := strings.LastIndex(domain, "."); dot > 0 && dot < len(domain)-1 {
 			maskedDomain += domain[dot:]
 		}
@@ -40,11 +42,11 @@ func maskLabelPrefix(value string) string {
 	runes := []rune(value)
 	switch {
 	case len(runes) > 2:
-		return string(runes[:2]) + "***"
+		return string(runes[:2]) + maskedAccountPlaceholder
 	case len(runes) == 2:
-		return string(runes[:1]) + "***"
+		return string(runes[:1]) + maskedAccountPlaceholder
 	default:
-		return "***"
+		return maskedAccountPlaceholder
 	}
 }
 
