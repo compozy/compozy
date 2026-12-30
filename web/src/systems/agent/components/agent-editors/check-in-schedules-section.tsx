@@ -26,7 +26,8 @@ import {
   toast,
 } from "@compozy/ui";
 
-import { automationReadStatusBadge, type AutomationJob } from "@/systems/automation";
+import { automationReadStatusBadge } from "@/systems/automation";
+import { automationRunBadge, type AutomationJob } from "@/systems/automation/schedule-view";
 
 import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
 import type { AgentInstanceSchedulesModel } from "../../hooks/use-agent-instance-schedules";
@@ -285,16 +286,19 @@ function ScheduleDetails({
   schedules: AgentInstanceSchedulesModel;
 }) {
   const locale = useLocale();
-  const readBadge = automationReadStatusBadge(job.last_read_status, locale);
+  const badge =
+    job.delivery_mode === "act"
+      ? automationRunBadge(job, locale)
+      : automationReadStatusBadge(job.last_read_status, locale);
   const nextRunAt = job.scheduler?.next_run_at ?? job.next_run;
   const zone = job.schedule?.timezone?.trim() || schedules.timeZone;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="truncate text-body font-medium text-fg">{job.name}</span>
-        {readBadge ? (
-          <Pill data-testid={`check-in-schedule-status-${job.id}`} size="xs" tone={readBadge.tone}>
-            {readBadge.label}
+        {badge ? (
+          <Pill data-testid={`check-in-schedule-status-${job.id}`} size="xs" tone={badge.tone}>
+            {badge.label}
           </Pill>
         ) : null}
         <Pill size="xs" tone="neutral">

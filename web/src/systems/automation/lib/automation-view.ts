@@ -22,6 +22,7 @@ import {
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
 import {
   automationLastRunAt,
+  automationLastRunMeta,
   parseAutomationSkipReason,
   type AutomationSkipReason,
   automationScopeLabel,
@@ -121,6 +122,14 @@ export function automationLastRun(entity: AutomationEntity): AutomationLastRun |
   };
 }
 
+export function automationRunBadge(job: AutomationJob, locale = getLocale()) {
+  const run = automationLastRunMeta(automationLastRun(job), locale);
+  return {
+    tone: run?.tone ?? "neutral",
+    label: run?.text ?? m.automation_no_runs_yet({}, { locale }),
+  } as const;
+}
+
 function pausedAfterFailures(entity: AutomationEntity): number | undefined {
   const run = entity.last_run;
   return !entity.enabled && run?.paused_job ? run.failure_streak : undefined;
@@ -183,7 +192,7 @@ export function toAutomationView(
     ...(nextRunAt ? { nextRunAt } : {}),
     ...(lastRun ? { lastRun } : {}),
     ...(failedRuns ? { pausedAfterFailures: failedRuns } : {}),
-    ...(!isAutomationTrigger(entity) && entity.last_read_status
+    ...(!isAutomationTrigger(entity) && entity.delivery_mode !== "act" && entity.last_read_status
       ? { lastReadStatus: entity.last_read_status }
       : {}),
     ...(isAutomationTrigger(entity) && entity.event === "webhook"

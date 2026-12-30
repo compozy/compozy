@@ -102,5 +102,9 @@ Record the mode before and after restart. Keep the initial approved check-in pol
 8. Revoke that approval. Repeat. Confirm no write or automatic action. Inspect the report for the reason.
    Repeat in **Always send a report** and **Preview read**. Both retain their write restrictions.
 9. Try Act on webhook and event triggers through Web and the API. Expect a reason and no saved Act trigger.
-10. Record job and run IDs, before and after values, redacted effects and source evidence.
+10. Change a schedule with **Verified clean** to **Do the work**. Use a fixture that fails the next run.
+    Check **Last run failed** in Check-ins and the companion panel.
+    Confirm that the Automations list, rule summary and schedule details omit **Verified clean**.
+    For a new Act schedule without a run, expect **No runs yet** in Check-ins.
+11. Record job and run IDs, before and after values, redacted effects and source evidence.
     Continue the held-send case in [A day away](RT-always-on-day-away.md).

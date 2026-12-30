@@ -1,4 +1,3 @@
-import * as automationMessages from "@compozy/i18n/messages/automation";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -22,11 +21,7 @@ import {
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
 } from "@/systems/agent/companion-view";
-import {
-  automationLastRun,
-  automationLastRunMeta,
-  type AutomationJob,
-} from "@/systems/automation/schedule-view";
+import { automationRunBadge, type AutomationJob } from "@/systems/automation/schedule-view";
 
 import {
   formatJobCadence,
@@ -37,10 +32,10 @@ import {
 function ScheduleStatus({ job }: { job: AutomationJob }) {
   const locale = useLocale();
   if (job.delivery_mode === "act") {
-    const run = automationLastRunMeta(automationLastRun(job), locale);
+    const run = automationRunBadge(job, locale);
     return (
-      <Pill size="xs" tone={run?.tone ?? "neutral"}>
-        {run?.text ?? automationMessages.automation_no_runs_yet({}, { locale })}
+      <Pill size="xs" tone={run.tone}>
+        {run.label}
       </Pill>
     );
   }
