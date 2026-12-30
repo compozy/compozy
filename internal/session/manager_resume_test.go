@@ -56,14 +56,16 @@ func TestResumeInterruptedSession(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		refusal string
+		prior   bool
 	}{
 		{name: "Should deliver the first queued prompt once after a worker shutdown"},
 		{name: "Should explain a disabled worker restart once", refusal: restartDisabledReason},
+		{name: "Should preserve a completed prompt after a restart refusal", refusal: restartDisabledReason, prior: true},
 		{name: "Should keep an expired worker stopped before its first prompt", refusal: sessionStateExpired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			testFirstQueuedWorkerPrompt(t, tc.refusal)
+			testQueuedWorkerPrompt(t, tc.refusal, tc.prior)
 		})
 	}
 	t.Run("Should hold child messages until checkout recovery permits the child and its parent", func(t *testing.T) {
@@ -1382,8 +1384,8 @@ func TestResumeMonitorOwnerChecksLiveOwnerBinding(t *testing.T) {
 	})
 }
 
-// Spawn accepts a worker before it has a turn boundary. Its first queued message must still obey restart policy.
-func testFirstQueuedWorkerPrompt(t *testing.T, refusal string) {
+// Idle recovery must obey restart policy before and after the worker's first turn.
+func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 	t.Helper()
 	ctx := t.Context()
 	h, parent, _ := newAlwaysOnWakeHarness(t)
@@ -1396,6 +1398,16 @@ func testFirstQueuedWorkerPrompt(t *testing.T, refusal string) {
 		AgentName: "coder", TTL: time.Hour, AutoStopOnParent: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if prior {
+		done, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{
+			Message: "finish work", MessageID: "completed", IdempotencyKey: "completed",
+			Origin: &acp.PromptOriginMeta{Kind: acp.PromptOriginKindOperator},
+		})
+		if err != nil || done.Events == nil {
+			t.Fatalf("prior prompt = %+v, %v", done, err)
+		}
+		collectEvents(t, done.Events)
 	}
 	if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
 		t.Fatal(err)
@@ -1441,6 +1453,12 @@ func testFirstQueuedWorkerPrompt(t *testing.T, refusal string) {
 			t.Fatalf("provider prompts = %+v", calls)
 		}
 		return
+	}
+	if prior {
+		status, err := h.manager.PromptAdmissionStatus(ctx, h.workspaceID, child.ID, "completed")
+		if err != nil || status.State != PromptAdmissionCompleted {
+			t.Fatalf("completed prompt after refusal = %+v, %v", status, err)
+		}
 	}
 	if info, err := h.manager.Status(ctx, child.ID); err != nil || info.State != StateStopped {
 		t.Fatalf("worker after refusal = %+v, %v", info, err)

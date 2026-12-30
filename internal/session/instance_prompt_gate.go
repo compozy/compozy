@@ -94,7 +94,8 @@ func (m *Manager) childRestartResult(ctx context.Context, meta *store.SessionMet
 			restartParentStoppedReason:
 			return nil
 		default:
-			return m.recordRestartRefusal(ctx, meta, meta.RestartBoundary, refusal.Reason)
+			// A skipped event on the last completed prompt would mark its admission as canceled.
+			return m.recordRestartRefusal(ctx, meta, nil, refusal.Reason)
 		}
 	}
 	if errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrRestartContinuationSkipped) ||

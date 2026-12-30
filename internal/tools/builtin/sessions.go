@@ -177,7 +177,8 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 			"Check its stop reason before deliberately restarting it. "+
 			"Instance messages can remain queued or held. After shutdown, CompozyOS restarts eligible always-on children "+
 			"and delivers each queued agent or extension message once. "+
-			"Recovery requires session.restart.auto_continue and must pass pause, budget, authority, binding and restart attempt checks. "+
+			"Recovery requires session.restart.auto_continue and must pass pause, budget, authority, "+
+			"binding and restart attempt checks. "+
 			"Other stop reasons require operator action. "+
 			"When waiting_for_operator=true, check stop_reason. The message stays queued without automatic restart. "+
 			"During daemon boot, daemon_starting with retryable=true means retry after readiness. "+

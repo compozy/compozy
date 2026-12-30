@@ -1045,18 +1045,20 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 		h, parent, _ := newAlwaysOnWakeHarness(t)
 		child := createAlwaysOnWakeChild(t, h, parent.ID)
 		target := promptAdmissionTarget{session: child, meta: child.Meta()}
+		db := h.manager.inputQueueStore.(*globaldb.GlobalDB)
+		entry, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "pending", SessionID: child.ID, Text: "follow up", QueueCap: 2, Now: h.manager.now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		committed := SendPromptResult{Status: store.SessionPromptResultStatusQueued, QueueEntryID: entry.ID}
 		receipts := make(chan SendPromptResult, 1)
 		h.notifier.finalizingHook = func(ctx context.Context, stopping *Session) {
 			if stopping.ID != child.ID {
 				return
 			}
-			receipt, err := h.manager.instanceQueueReceipt(ctx, &target, SendPromptResult{
-				Status: store.SessionPromptResultStatusQueued,
-			})
-			if err != nil {
-				t.Error(err)
-			}
-			receipts <- receipt
+			receipts <- h.manager.instanceQueueReceipt(ctx, &target, committed)
 		}
 		if err := h.manager.StopWithCause(ctx, child.ID, CauseUserRequested, "stop during admission"); err != nil {
 			t.Fatal(err)
@@ -1065,6 +1067,46 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 		if outcome := receipt.Outcome(); !outcome.WaitingForOperator ||
 			outcome.StopReason != string(store.StopUserCanceled) {
 			t.Fatalf("receipt during stop = %+v", outcome)
+		}
+		// A canceled request can make all post-commit reads fail. Preserve the stop intent and original identity.
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		for _, replay := range []bool{false, true} {
+			committed.Replayed = replay
+			got := h.manager.instanceQueueReceipt(canceled, &target, committed)
+			if got.OperatorWaitReason != string(store.StopUserCanceled) || got.Status != committed.Status ||
+				got.QueueEntryID != entry.ID || got.Replayed != replay {
+				t.Fatalf("receipt with unavailable storage = %+v", got)
+			}
+		}
+	})
+
+	t.Run("Should omit the operator wait when dispatch completed before the stop", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, _ := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		target := promptAdmissionTarget{session: child, meta: child.Meta()}
+		result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{
+			Message: "delivered", MessageID: "delivered", IdempotencyKey: "delivered",
+			Origin: acp.ExtensionPromptOrigin("swarm"),
+		})
+		if err != nil || result.Status != store.SessionPromptResultStatusQueued {
+			t.Fatalf("admitted message = %+v, %v", result, err)
+		}
+		waitForCondition(t, "child dispatch", func() bool {
+			entry, err := h.manager.inputQueueStore.GetSessionInputQueueEntry(ctx, child.ID, result.QueueEntryID)
+			return err == nil && entry.Status == store.SessionInputQueueStatusSent && !h.manager.IsPrompting(child.ID)
+		})
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseUserRequested, "stop after dispatch"); err != nil {
+			t.Fatal(err)
+		}
+		for _, replay := range []bool{false, true} {
+			result.Replayed = replay
+			got := h.manager.instanceQueueReceipt(ctx, &target, result)
+			if got.Outcome().WaitingForOperator || got.QueueEntryID != result.QueueEntryID {
+				t.Fatalf("receipt after dispatch = %+v", got)
+			}
 		}
 	})
 

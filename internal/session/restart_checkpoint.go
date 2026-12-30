@@ -135,15 +135,16 @@ func (m *Manager) recordRestartRefusal(
 		"Session remains stopped after daemon restart: "+strings.ReplaceAll(reason, "_", " ")+".")
 }
 
-// A session stopped before its first prompt has no turn. Use the same key on each reconciliation.
+// Reuse the stop identity on each reconciliation. Never attach idle recovery to a completed prompt.
 func (m *Manager) idleRestartTurnID(ctx context.Context, meta *store.SessionMeta) (string, error) {
 	stops, err := m.Events(ctx, meta.ID, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
 	if err != nil {
 		return "", err
 	}
 	if len(stops) > 0 {
-		if stops[0].TurnID != "" {
-			return stops[0].TurnID, nil
+		turnID := stops[0].TurnID
+		if turnID != "" && (meta.RestartBoundary == nil || turnID != meta.RestartBoundary.TurnID) {
+			return turnID, nil
 		}
 		return "turn-" + stops[0].ID, nil
 	}

@@ -135,7 +135,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		result.Status != store.SessionPromptResultStatusQueued {
 		return result, err
 	}
-	return m.instanceQueueReceipt(ctx, &target, result)
+	return m.instanceQueueReceipt(ctx, &target, result), nil
 }
 
 func (m *Manager) admitTargetPrompt(

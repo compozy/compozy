@@ -499,19 +499,22 @@ func TestSessionPromptOriginLanguage(t *testing.T) {
 		}})
 		t.Setenv("COMPOZY_LANG", "en")
 		english, err := bundle.human()
-		if err != nil || !strings.Contains(english, "Waiting for operator") ||
-			!strings.Contains(english, "user_canceled") {
+		english = strings.Join(strings.Fields(english), " ")
+		if err != nil || !strings.Contains(english, "Waiting for operator: true") ||
+			!strings.Contains(english, "Stop Reason: user_canceled") {
 			t.Fatalf("English operator wait = %q, %v", english, err)
 		}
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		portuguese, err := bundle.human()
-		if err != nil || !strings.Contains(portuguese, "Aguardando o operador") ||
-			!strings.Contains(portuguese, "cancelada pelo usuário") {
+		portuguese = strings.Join(strings.Fields(portuguese), " ")
+		if err != nil || !strings.Contains(portuguese, "Aguardando o operador: sim") ||
+			!strings.Contains(portuguese, "Motivo da interrupção: cancelada pelo usuário") {
 			t.Fatalf("Portuguese operator wait = %q, %v", portuguese, err)
 		}
 		toon, err := bundle.toon()
-		if err != nil || !strings.Contains(toon, "waiting_for_operator") ||
-			!strings.Contains(toon, "stop_reason") || !strings.Contains(toon, "user_canceled") {
+		header, values, ok := strings.Cut(toon, "\n")
+		if err != nil || !ok || !strings.HasSuffix(header, ",waiting_for_operator,stop_reason}:") ||
+			!strings.HasSuffix(values, ",true,user_canceled") {
 			t.Fatalf("TOON operator wait = %q, %v", toon, err)
 		}
 	})
