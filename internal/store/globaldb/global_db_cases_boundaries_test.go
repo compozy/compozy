@@ -336,6 +336,8 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		}
 		add("branch", parent)
 		add("explicit", "linked")
+		registerSubagentSession(t, db, workspace, "delayed-link", "", "", at)
+		add("early-sibling", "delayed-link")
 		observed := at.Add(time.Hour)
 		entry := worktree.PullRequestEntry{
 			Key:         worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: repo, Branch: "delivery"},
@@ -346,11 +348,20 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
 			t.Fatal(err)
 		}
-		// The attempt arrived late with a start time that precedes the first observation.
+		// One session had an attempt before the observation but no branch link yet.
+		// A different session joined the case only after the observation.
 		add("backdated", parent)
+		registerSubagentSession(t, db, workspace, "new-session", "", "", at)
+		add("new-attempt", "new-session")
+		add("late-sibling", "delayed-link")
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE sessions SET branch='delivery' WHERE id IN ('new-session','delayed-link')",
+		); err != nil {
+			t.Fatal(err)
+		}
 		maintainCaseLedger(t, db)
 		snapshot, err := db.Cases().Load(ctx, id)
-		if err != nil || len(snapshot.Outcomes) != 2 {
+		if err != nil || len(snapshot.Outcomes) != 3 {
 			t.Fatalf("initial outcomes = %+v, error = %v", snapshot.Outcomes, err)
 		}
 		var count int
@@ -367,13 +378,16 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 			}
 		}
 		snapshot, err = db.Cases().Load(ctx, id)
-		if err != nil || len(snapshot.Outcomes) != 3 {
+		if err != nil || len(snapshot.Outcomes) != 6 {
 			t.Fatalf("updated outcomes = %+v, error = %v", snapshot.Outcomes, err)
 		}
-		want := map[string]string{"branch": "derived", "explicit": "recorded", "backdated": "derived"}
+		want := map[string]string{
+			"branch": "derived", "explicit": "recorded", "early-sibling": "derived",
+			"backdated": "derived", "new-attempt": "derived", "late-sibling": "derived",
+		}
 		for _, o := range snapshot.Outcomes {
 			stamp := store.FormatTimestamp(observed)
-			if o.AttemptID == "backdated" {
+			if o.AttemptID == "backdated" || o.AttemptID == "new-attempt" || o.AttemptID == "late-sibling" {
 				stamp = store.FormatTimestamp(later)
 			}
 			if o.Evidence != want[o.AttemptID] || o.At != stamp || o.URL != entry.Facts.PRURL {

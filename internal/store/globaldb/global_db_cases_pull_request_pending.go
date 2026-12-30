@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -106,7 +107,7 @@ func (target *casePullRequestTarget) repairEntry(
 	if err != nil {
 		return worktree.PullRequestEntry{}, time.Time{}, err
 	}
-	target.pending = &row
+	target.cutoff = &row.ThroughSeq
 	return pendingCasePullRequestEntry(&row)
 }
 
@@ -120,19 +121,106 @@ func (r *repoBase) pendingCaseTargets(
 	}
 	var eligible []casePullRequestTarget
 	for _, target := range targets {
-		id, err := r.readQueries.GetPendingCasePullRequestAttempt(ctx, sqlcgen.GetPendingCasePullRequestAttemptParams{
-			CaseID: target.caseID, SessionID: target.sessionID, ThroughTime: through, ThroughSeq: row.ThroughSeq,
-		})
+		err := target.selectAttempt(ctx, r.readQueries, through, row.ThroughSeq)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		target.attemptID, target.pending = id, row
 		eligible = append(eligible, target)
 	}
 	return eligible, nil
+}
+
+func (target *casePullRequestTarget) selectAttempt(
+	ctx context.Context, q *sqlcgen.Queries, through string, cutoff int64,
+) error {
+	id, err := q.GetPendingCasePullRequestAttempt(ctx, sqlcgen.GetPendingCasePullRequestAttemptParams{
+		CaseID: target.caseID, SessionID: target.sessionID, ThroughTime: through, ThroughSeq: cutoff,
+	})
+	if err != nil {
+		return fmt.Errorf("select case pull request attempt: %w", err)
+	}
+	target.attemptID, target.cutoff = id, &cutoff
+	return nil
+}
+
+type casePullRequestReplay struct {
+	target casePullRequestTarget
+	entry  worktree.PullRequestEntry
+}
+
+// A new session link can appear after the last batch removed the queue row.
+// The grouped fact retains the cutoff for attempts that already belonged to this case.
+func prepareCasePullRequestReplay(
+	ctx context.Context, q *sqlcgen.Queries, source worktree.PullRequestKey, row sqlcgen.ForgePullRequest,
+) ([]casePullRequestReplay, error) {
+	targets, err := casePullRequestTargets(ctx, q, source)
+	if err != nil {
+		return nil, err
+	}
+	entries := casePullRequestEntries(ctx, row)
+	var ready []casePullRequestReplay
+	for _, target := range targets {
+		session, err := target.session(ctx, q, source)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read case pull request session: %w", err)
+		}
+		for _, entry := range entries {
+			if entry.Key.OriginOnly != (session.LinkedNumber != 0) || entry.Facts == nil || entry.Facts.PRURL == "" {
+				continue
+			}
+			ok, err := target.prepareReplay(ctx, q, entry)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) || skipCaseBackfillRow(ctx, target.caseID, err) {
+					continue
+				}
+				return nil, err
+			}
+			if ok {
+				ready = append(ready, casePullRequestReplay{target: target, entry: entry})
+			}
+		}
+	}
+	return ready, nil
+}
+
+func (target *casePullRequestTarget) prepareReplay(
+	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry,
+) (bool, error) {
+	if entry.Facts.FetchedAt == nil {
+		return true, nil
+	}
+	stamp := store.FormatTimestamp(*entry.Facts.FetchedAt)
+	observed, err := casePullRequestObservation(ctx, q, target.caseID, entry.Facts, stamp)
+	if err != nil {
+		return false, err
+	}
+	if observed.cutoff == nil {
+		// Initial backfill and legacy observations have no saved membership.
+		return true, nil
+	}
+	last, err := q.GetLatestCasePullRequestLink(ctx, sqlcgen.GetLatestCasePullRequestLinkParams{
+		CaseID: target.caseID, SessionID: target.sessionID, Url: entry.Facts.PRURL,
+	})
+	if err == nil && last.FactID == observed.id {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("read last case pull request link: %w", err)
+	}
+	through := caseBranchThroughTime
+	if entry.Key.OriginOnly {
+		through = stamp
+	}
+	if err := target.selectAttempt(ctx, q, through, *observed.cutoff); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *repoBase) projectCasePullRequest(

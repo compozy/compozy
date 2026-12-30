@@ -292,20 +292,31 @@ func (b *caseBackfill) pullRequests(ctx context.Context) error {
 		if err := b.repo.projectPendingCasePullRequests(ctx, source); err != nil {
 			return err
 		}
-		targets, err := casePullRequestTargets(ctx, b.repo.readQueries, source)
-		if err != nil {
-			return err
+		params := sqlcgen.GetCasePullRequestForReplayParams(key)
+		sourceRow, err := b.repo.readQueries.GetCasePullRequestForReplay(ctx, params)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("load pull request for case replay: %w", err)
+		}
+		var targets []casePullRequestReplay
+		if err == nil {
+			targets, err = prepareCasePullRequestReplay(ctx, b.repo.readQueries, source, sourceRow)
+			if err != nil {
+				return fmt.Errorf("prepare case pull request replay: %w", err)
+			}
 		}
 		after := key.WorkspaceID + "\n" + key.RepoKey + "\n" + key.Branch
 		if err := b.writeTargets(ctx, after, len(targets), func(ctx context.Context, tx *store.WriteTx, i int) error {
-			row, err := sqlcgen.New(tx).GetCasePullRequestForReplay(ctx, sqlcgen.GetCasePullRequestForReplayParams(key))
+			row, err := sqlcgen.New(tx).GetCasePullRequestForReplay(ctx, params)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
 			if err != nil {
 				return err
 			}
-			replayCasePullRequests(ctx, tx, row, b.now, targets[i])
+			// A concurrent refresh projects its own observation. Ignore stale selections from this pass.
+			if row == sourceRow {
+				targets[i].target.record(ctx, tx, targets[i].entry, b.now)
+			}
 			return nil
 		}); err != nil {
 			return err
