@@ -69,11 +69,12 @@ type collectionResult struct {
 }
 
 type flight struct {
-	cancel   context.CancelFunc
-	done     chan struct{}
-	intent   Intent
-	explicit bool
-	maxAge   time.Duration
+	cancel        context.CancelFunc
+	done          chan struct{}
+	intent        Intent
+	explicit      bool
+	sourceChanged bool
+	maxAge        time.Duration
 }
 
 var _ Service = (*Manager)(nil)

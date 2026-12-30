@@ -359,6 +359,9 @@ func (c *ProxyCollector) fetchOne(
 func (c *ProxyCollector) readAccountUsage(
 	ctx context.Context, t Target, account ProxyAccount,
 ) (Snapshot, *UsageError, bool) {
+	if t.ProviderID == agyProviderID {
+		return c.readAgyAccountUsage(ctx, t, account)
+	}
 	resp, err := c.source.ReadUsage(ctx, account)
 	if err != nil {
 		return Snapshot{}, AsUsageError(err, t.ProviderName), false
@@ -376,21 +379,6 @@ func (c *ProxyCollector) readAccountUsage(
 		return snap, nil, false
 	case codexProviderID:
 		snap, err := decodeCodexHTTP(resp.Body)
-		if err != nil {
-			return Snapshot{}, AsUsageError(err, t.ProviderName), false
-		}
-		return snap, nil, false
-	case agyProviderID:
-		var modelsBody []byte
-		if modelsSrc, ok := c.source.(ProxyAgyModelsSource); ok {
-			modelsCtx, cancel := withOptionalLookupBudget(ctx)
-			modelsResp, modelsErr := modelsSrc.ReadAgyModels(modelsCtx, account)
-			cancel()
-			if modelsErr == nil && modelsResp.StatusCode == http.StatusOK {
-				modelsBody = modelsResp.Body
-			}
-		}
-		snap, err := decodeProxyAgyUsage(resp.Body, modelsBody)
 		if err != nil {
 			return Snapshot{}, AsUsageError(err, t.ProviderName), false
 		}
@@ -428,7 +416,7 @@ func (c *ProxyCollector) buildAccounts(
 				item.Error = cloneUsageError(entry.lastErr)
 			}
 			if item.State == PoolAccountWaiting && item.AvailableAt == nil {
-				item.AvailableAt = earliestExhaustedReset(item.Windows, now)
+				item.AvailableAt = exhaustedAvailableAt(item.Windows, now)
 			}
 		}
 		result = append(result, item)

@@ -84,7 +84,7 @@ func (a *providerUsageProxyAdapter) ReadUsage(
 		Family: account.Family,
 	})
 	if err != nil {
-		return providerusage.ProxyUpstreamResponse{}, err
+		return providerusage.ProxyUpstreamResponse{}, fmt.Errorf("provider usage proxy read usage: %w", err)
 	}
 	return providerusage.ProxyUpstreamResponse{
 		StatusCode: resp.StatusCode,
@@ -100,7 +100,7 @@ func (a *providerUsageProxyAdapter) ReadAgyModels(
 		Family: account.Family,
 	})
 	if err != nil {
-		return providerusage.ProxyUpstreamResponse{}, err
+		return providerusage.ProxyUpstreamResponse{}, fmt.Errorf("provider usage proxy read agy models: %w", err)
 	}
 	return providerusage.ProxyUpstreamResponse{
 		StatusCode: resp.StatusCode,

@@ -436,8 +436,8 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 	upstream.Set("/v8/management/credentials", proxytest.Response{
 		Status: http.StatusOK,
 		Body: `{"files":[` +
-			`{"provider":"codex","name":"alice@example.test","label":"alice@example.test","auth_index":"idx-1","id_token":{"chatgpt_account_id":"acct-1"}},` +
-			`{"provider":"codex","name":"bob@example.test","label":"bob@example.test","auth_index":"idx-2","id_token":{"chatgpt_account_id":"acct-2"}}` +
+			`{"provider":"codex","name":"codex-account-1","email":"alice@example.test","auth_index":"auth-idx-codex-1","id_token":{"chatgpt_account_id":"upstream-codex-1"}},` +
+			`{"provider":"codex","name":"codex-account-2","email":"bob@example.test","auth_index":"auth-idx-codex-2","id_token":{"chatgpt_account_id":"upstream-codex-2"}}` +
 			`]}`,
 	})
 	apiCallResp, err := json.Marshal(map[string]any{
@@ -596,7 +596,9 @@ func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
 		t.Fatalf("agent usage request error = %v", err)
 	}
 	agentBody, err := io.ReadAll(agentRes.Body)
-	_ = agentRes.Body.Close()
+	if closeErr := agentRes.Body.Close(); closeErr != nil {
+		t.Errorf("agentRes.Body.Close() error = %v", closeErr)
+	}
 	if err != nil || agentRes.StatusCode != http.StatusOK {
 		t.Fatalf("agent usage status = %d, err = %v, body = %s", agentRes.StatusCode, err, agentBody)
 	}
