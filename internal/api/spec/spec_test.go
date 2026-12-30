@@ -853,8 +853,13 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"failure",
 					"effective",
 					"acp_session_id",
+					"provider_route",
 					"acp_caps",
 				)
+				providerRouteSchema := propertySchema(t, runtimeSchema, "provider_route")
+				if providerRouteSchema.Type == nil || !providerRouteSchema.Type.Is("string") {
+					t.Fatalf("expected runtime.provider_route type string, got %v", providerRouteSchema.Type)
+				}
 				effectiveRuntimeSchema := propertySchema(t, runtimeSchema, "effective")
 				assertRequired(t, effectiveRuntimeSchema, "provider")
 				assertNotRequired(
@@ -4193,6 +4198,7 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	}
 	// #832: last_known has the existing optional RuntimeSelectionPayload contract.
 	// #914: requested has the existing optional PromptRuntimeSelectionPayload contract.
+	// provider-proxy: provider_route reports the optional direct/proxy session routing indicator.
 	if addSessionRuntimeReadSchemas(baseline) == 0 {
 		t.Fatal("approved session runtime addition: no historical runtime schemas found")
 	}
@@ -4948,6 +4954,7 @@ func addSessionRuntimeReadSchemas(value any) int {
 		if selected, exists := properties["selected"]; exists {
 			properties["requested"] = selected
 		}
+		properties["provider_route"] = map[string]any{"type": "string"}
 	}
 	return count
 }

@@ -83,9 +83,15 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			if err != nil {
 				t.Fatalf("json.Marshal(route) error = %v", err)
 			}
-			combined := fmt.Sprintf("%s %v %+v %s", logs.String(), route, route, encoded)
-			if strings.Contains(combined, secretHeader) {
-				t.Fatalf("secret header leaked into output/logs")
+			for surface, output := range map[string]string{
+				"driver_logs": logs.String(),
+				"format_v":    fmt.Sprintf("%v", route),
+				"format_plus": fmt.Sprintf("%+v", route),
+				"json":        string(encoded),
+			} {
+				if strings.Contains(output, secretHeader) {
+					t.Fatalf("secret header leaked into %s", surface)
+				}
 			}
 		},
 	)
@@ -160,11 +166,11 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			if err == nil {
 				t.Fatal("Start() succeeded, want provider_proxy_agent_unsupported error")
 			}
+			if strings.Contains(err.Error(), secretToken) {
+				t.Fatal("refused providers/set error leaked Authorization header")
+			}
 			if !errors.Is(err, ErrProviderProxyAgentUnsupported) {
 				t.Fatalf("Start() error = %v, want ErrProviderProxyAgentUnsupported", err)
-			}
-			if strings.Contains(err.Error(), secretToken) {
-				t.Fatalf("refused providers/set error leaked secret header: %v", err)
 			}
 		},
 	)
