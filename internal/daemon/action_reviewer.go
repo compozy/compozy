@@ -25,13 +25,6 @@ func newActionReviewer(state *bootState) *actionReviewer {
 	return r
 }
 
-// Doctor resolves the same route without a model call or a budget charge.
-// A disabled role needs no reviewer. An enabled provider can choose its own model.
-func reviewerAvailable(ctx context.Context, prepare backgroundmodel.Prepare, req backgroundmodel.Request) bool {
-	call, err := prepare(ctx, req)
-	return errors.Is(err, backgroundmodel.ErrDisabled) || err == nil && call.Choice.Provider != ""
-}
-
 func (r *actionReviewer) Ready(ctx context.Context, info *session.Info) bool {
 	if r == nil || r.state == nil || r.state.backgroundModel == nil || !r.model.Ready(info.ID) {
 		return false

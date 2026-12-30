@@ -6,6 +6,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/retention"
@@ -83,6 +84,15 @@ func routineNextAttempt(now time.Time, err error) time.Time {
 	return now.Add(24 * time.Hour)
 }
 
+func (c routineCooldowns) record(key [2]string, now time.Time, err error) error {
+	c[key] = routineNextAttempt(now, err)
+	// Doctor reports the configuration problem. Keep the retry without a sweep warning.
+	if errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) {
+		return nil
+	}
+	return err
+}
+
 func (c routineCooldowns) next(now time.Time, err error) time.Time {
 	next := routineNextAttempt(now, err)
 	for _, until := range c {
@@ -146,8 +156,7 @@ func suggestWorkspaceRoutines(
 		}
 		err := suggestFromCatalog(ctx, state, repo, sessions, workspace, now)
 		key := [2]string{workspace.fallback.ProfileID, workspace.fallback.WorkspaceID}
-		cooldowns[key] = routineNextAttempt(now, err)
-		if err != nil {
+		if err := cooldowns.record(key, now, err); err != nil {
 			failures = errors.Join(failures, err)
 		}
 	}

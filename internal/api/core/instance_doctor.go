@@ -2,11 +2,14 @@ package core
 
 import (
 	"context"
+	"errors"
 	"sync"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/doctor"
@@ -20,7 +23,7 @@ const actionReviewProbeID = "runtime.action_review"
 type InstanceDiagnostics struct {
 	MonthlyBudgetPending func() bool
 	ReviewerLevel        func(context.Context, string) (string, error)
-	ReviewerReady        func(context.Context, agentinstance.Instance) bool
+	CheckModelRole       func(context.Context, agentinstance.Instance, backgroundmodel.Role) error
 	MemoryKey            func(context.Context, agentinstance.Instance) (agentmemory.Key, error)
 }
 
@@ -39,6 +42,9 @@ func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, o
 	}{
 		{actionReviewProbeID, contract.CategoryProvider, contract.CodeModelUnavailable,
 			"No action reviewer model", "Check roles.action_review and the provider for this agent.", api.missingReviewer},
+		{"runtime.background", contract.CategoryProvider, contract.CodeModelUnavailable,
+			"Native Antigravity cannot block all tools",
+			"Set roles.background.provider to a provider that can block all tools.", api.blockedBackground},
 		{"runtime.uncertain_operations", contract.CategoryDaemon, contract.CodeDaemonHealthUnavailable,
 			"Uncertain operations", "Check the external result before you repeat an operation.", api.uncertainOperations},
 		{"runtime.follow_up_sources", contract.CategoryDaemon, contract.CodeDaemonHealthUnavailable,
@@ -108,6 +114,11 @@ func instanceDoctorItem(
 	evidence := map[string]any{
 		"instance_id": owner.ID, "profile_id": owner.ProfileID, "workspace_id": owner.WorkspaceID,
 	}
+	if errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) && spec.ID == actionReviewProbeID+"."+owner.ID {
+		spec.Title = "Native Antigravity cannot block all tools"
+		spec.Message = "You decide these actions. Set roles.action_review.provider to a provider that can block all tools."
+		err = nil
+	}
 	if err == nil {
 		evidence["count"] = count
 	} else {
@@ -143,14 +154,31 @@ func (api *AgentInstanceAPI) doctorInstances(ctx context.Context) ([]agentinstan
 func (api *AgentInstanceAPI) missingReviewer(ctx context.Context, owner agentinstance.Instance) (int, error) {
 	d := api.Diagnostics
 	if owner.State != queryFilterActiveValue || owner.MainSessionID == "" || d.ReviewerLevel == nil ||
-		d.ReviewerReady == nil {
+		d.CheckModelRole == nil {
 		return 0, nil
 	}
 	level, err := d.ReviewerLevel(ctx, owner.MainSessionID)
 	if err != nil {
 		return 0, err
 	}
-	if level == string(compozyconfig.PermissionModeAuto) && !d.ReviewerReady(ctx, owner) {
+	if level != string(compozyconfig.PermissionModeAuto) {
+		return 0, nil
+	}
+	if err := d.CheckModelRole(ctx, owner, backgroundmodel.RoleActionReview); err != nil {
+		if errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) {
+			return 1, err
+		}
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func (api *AgentInstanceAPI) blockedBackground(ctx context.Context, owner agentinstance.Instance) (int, error) {
+	check := api.Diagnostics.CheckModelRole
+	if owner.State != queryFilterActiveValue || owner.MainSessionID == "" || check == nil {
+		return 0, nil
+	}
+	if err := check(ctx, owner, backgroundmodel.RoleBackground); errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) {
 		return 1, nil
 	}
 	return 0, nil

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -594,12 +595,18 @@ func suggestionForManagerTest(workspaceID string, id string, dedupKey string) Su
 }
 
 type routineFixtureRunner struct {
-	reply   func(string) (string, error)
-	answer  string
-	prompts []string
+	instanceError func(string) error
+	reply         func(string) (string, error)
+	answer        string
+	prompts       []string
 }
 
 func (r *routineFixtureRunner) Run(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+	if r.instanceError != nil {
+		if err := r.instanceError(req.InstanceID); err != nil {
+			return backgroundmodel.Response{}, err
+		}
+	}
 	if req.InstanceID != "instance" || req.Role != backgroundmodel.RoleBackground || req.OperatorTurn ||
 		!json.Valid(req.Schema) {
 		return backgroundmodel.Response{}, errors.New("unexpected background request")
@@ -761,6 +768,64 @@ func TestUsageRoutineSuggestions(t *testing.T) {
 
 func TestRoutineSuggestionLimits(t *testing.T) {
 	t.Parallel()
+	offline := errors.New("provider offline")
+	for _, tc := range []struct {
+		name           string
+		err            error
+		want           int
+		allUnsupported bool
+	}{
+		{"Should skip only the unsupported instance for this sweep", nil, 1, false},
+		{"Should report a different instance's provider error", offline, 0, false},
+		{"Should request a retry when all candidates use an unsupported provider", acp.ErrNativeAgyToolPolicyUnsupported, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newManagerHarness(t)
+			calls := make(map[string]int)
+			runner := &routineFixtureRunner{answer: routineFixtureAnswer, instanceError: func(id string) error {
+				calls[id]++
+				if id == "native" {
+					return fmt.Errorf("tool-free role: %w", acp.ErrNativeAgyToolPolicyUnsupported)
+				}
+				return tc.err
+			}}
+			in := RoutineInput{
+				ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID,
+				Now:       time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC),
+				AgentName: "coder", InstanceID: "native", Runner: runner, Store: h.db,
+				Agents: map[string]string{"coder": "native", "reporter": "instance"},
+			}
+			wantSupportedCalls := 1
+			if tc.allUnsupported {
+				in.Agents["reporter"] = "native"
+				wantSupportedCalls = 0
+			}
+			for i, task := range []struct{ agent, text string }{
+				{"coder", "List the deployments"},
+				{"reporter", "Prepare the weekly report"},
+				{"coder", "Send the invoices"},
+			} {
+				for _, id := range []string{"a", "b"} {
+					sessionID := id
+					if task.agent == "coder" {
+						sessionID = "coder-" + id
+					}
+					in.Messages = append(in.Messages, RoutineMessage{
+						ProfileID: in.ProfileID, WorkspaceID: in.WorkspaceID, AgentName: task.agent,
+						SessionID: sessionID, MessageID: fmt.Sprintf("%s-%d", id, i),
+						Text: task.text, OccurredAt: in.Now.Add(-time.Duration(i) * time.Hour),
+					})
+				}
+			}
+			count, err := SuggestRoutines(h.ctx, in)
+			if count != tc.want || !errors.Is(err, tc.err) ||
+				errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) != tc.allUnsupported ||
+				calls["native"] != 1 || calls["instance"] != wantSupportedCalls {
+				t.Fatalf("created=%d calls=%v err=%v", count, calls, err)
+			}
+		})
+	}
 	t.Run("Should rotate a bounded confirmation sample across days", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)

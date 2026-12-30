@@ -1192,6 +1192,51 @@ func TestBootMarksRestartOperationReadyAfterFreshDaemonInfo(t *testing.T) {
 }
 
 func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	t.Run("Should keep extraction pending until a compatible provider is selected", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		owner := registerExtractionOwner(t, db, key, "main")
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		turn := operatorTurn{SessionID: "main", TurnID: "turn", At: now.Add(-48 * time.Hour)}
+		if err := persistExtraction(ctx, db.Instances(), owner, turn, false, true); err != nil {
+			t.Fatal(err)
+		}
+		cfg := compozyconfig.DefaultWithHome(testHomePaths(t))
+		def := compozyconfig.AgentDef{Name: key.Agent, Provider: "agy", Prompt: "test"}
+		role := compozyconfig.RoleConfig{Enabled: true}
+		launches := 0
+		w := &memoryUpkeep{
+			repo: db.Instances(),
+			read: func(context.Context, string, string, time.Time) (operatorTurn, bool, error) {
+				return turn, true, nil
+			},
+			followUp: func(ctx context.Context, _ string, _ operatorTurn) error {
+				_, err := selectBackgroundModel(ctx, &bootState{}, &cfg, role, &def,
+					compozyconfig.ResolvedAgent{}, key.ProfileID, "")
+				if err != nil {
+					return errors.Join(errExtractionProvider, err)
+				}
+				launches++
+				return nil
+			},
+		}
+		for range 2 {
+			delay := w.runDue(ctx, now)
+			batches, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+			if err != nil || len(batches) != 1 || batches[0].Attempts != 0 || delay <= 0 || launches != 0 {
+				t.Fatalf("pending=%+v delay=%v launches=%d err=%v", batches, delay, launches, err)
+			}
+			now = now.Add(delay)
+		}
+		role.Provider = "codex"
+		w.runDue(ctx, now)
+		if _, id, err := db.Instances().ExtractionCursor(ctx, owner.id, globaldb.ExtractFollowUp); err != nil ||
+			id != turn.TurnID || launches != 1 {
+			t.Fatalf("cursor=%q launches=%d err=%v", id, launches, err)
+		}
+	})
 	t.Run("Should not repeat a model call when protected lines fill memory", func(t *testing.T) {
 		batch := globaldb.ExtractionBatch{}
 		if at := extractionRetryAt(&batch, time.Now(), agentmemory.ErrBudgetExceeded); !at.IsZero() {
