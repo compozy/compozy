@@ -105,3 +105,12 @@ export const AWAY_FIXTURE: AgentInstanceAway = {
     { id: "r5", kind: "proposal", state: "pending", created_at: "2026-11-01T08:02:00Z" },
   ],
 };
+
+/** The check of a finished turn; the preview picks its result. */
+export const REPORT_DELIVERY_CHECK = {
+  report_id: "arpt-delivery",
+  instance_id: "ainst-triage",
+  kind: "activity",
+  payload: { reason: "delivery_check" },
+  created_at: "2026-11-01T05:48:00Z",
+};

@@ -10,6 +10,7 @@ import {
   AWAY_FIXTURE,
   AWAY_NOW,
   REPORT_CHOICES,
+  REPORT_DELIVERY_CHECK,
   REPORT_ENGINEER,
   REPORT_TRIAGE,
 } from "../../../mocks/report-fixtures";
@@ -160,14 +161,6 @@ function ExpiredAction() {
   );
 }
 
-const DELIVERY_CHECK = {
-  report_id: "arpt-delivery",
-  instance_id: "ainst-triage",
-  kind: "activity",
-  payload: { reason: "delivery_check" },
-  created_at: "2026-11-01T05:48:00Z",
-};
-
 /** Always-on hardening: the pause, wake and context states, one small render each. */
 const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
   pause: () => <Pause />,
@@ -187,10 +180,10 @@ const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
     />
   ),
   "delivery-needs-you": () => (
-    <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={DELIVERY_CHECK} />
+    <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={REPORT_DELIVERY_CHECK} />
   ),
   "delivery-blocked": () => (
-    <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={DELIVERY_CHECK} />
+    <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_CHECK} />
   ),
   "context-rotated": () => (
     <>

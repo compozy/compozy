@@ -3,7 +3,12 @@ import type { ReactNode } from "react";
 
 import { CheckInToolCallRows, CheckInToolCallsDisclosure } from "@/systems/agent";
 
-import { REPORT_CHOICES, REPORT_TOOL_CALLS, REPORT_TRIAGE } from "../../mocks/report-fixtures";
+import {
+  REPORT_CHOICES,
+  REPORT_DELIVERY_CHECK,
+  REPORT_TOOL_CALLS,
+  REPORT_TRIAGE,
+} from "../../mocks/report-fixtures";
 import { DeliveryReport } from "../always-on/reports/delivery-report";
 import { Notice, ShoulderTap } from "../always-on/reports/report-entry";
 
@@ -165,20 +170,12 @@ export const Activity: Story = {
   ),
 };
 
-const DELIVERY_CHECK = {
-  report_id: "arpt-delivery",
-  instance_id: "ainst-triage",
-  kind: "activity",
-  payload: { reason: "delivery_check" },
-  created_at: "2026-11-01T05:48:00Z",
-};
-
 /** A finished turn that waits for you, then one that something stopped. */
 export const DeliveryCheck: Story = {
   render: () => (
     <>
-      <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={DELIVERY_CHECK} />
-      <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={DELIVERY_CHECK} />
+      <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={REPORT_DELIVERY_CHECK} />
+      <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_CHECK} />
     </>
   ),
 };
