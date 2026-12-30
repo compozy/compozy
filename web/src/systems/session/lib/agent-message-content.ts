@@ -1,23 +1,15 @@
 // Resolves the readable body and wire metadata of each item and moment in the messages drawer from
-// the loaded transcript messages. Pure `lib` module: no React or component imports.
-
-import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
-import { type Locale, getLocale } from "@compozy/i18n";
+// the loaded transcript messages and derived text rows. Pure `lib` module: no React or component imports.
 
 import {
   parseTranscriptRowKey,
+  type AgentMessageDerivedText,
   type AgentMessageItem,
   type AgentMessageMoment,
   type AgentMessageSourceMessage,
+  type TranscriptRowKey,
 } from "./agent-message-types";
 import { markdownLineToPlainText } from "./markdown-plain-text";
-import {
-  isRuntimeActivityEvent,
-  isSessionErrorEvent,
-  isSilentTranscriptMarker,
-  isTranscriptMarkerEvent,
-} from "./runtime-activity-notice";
-import { MCP_RELOADED_EVENT_TYPE } from "./session-mcp-reload-event";
 import {
   SESSION_MESSAGE_PART_NAME,
   sessionMessageOrigin,
@@ -30,7 +22,6 @@ import {
 } from "./session-message-payload";
 import type { SessionMessageReplyIndex } from "./session-message-replies";
 import { sessionMoveArrivalBubbleText } from "./session-move-arrival";
-import type { SessionTimelineDataPart } from "./session-timeline-parts";
 import { PROMPT_SUPERSEDED_MARKER, type SteerMarkerKind } from "./steer-marker";
 import type { SteerProvenance, SteerProvenanceIndex } from "./steer-provenance";
 import { isRecord, partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
@@ -134,94 +125,6 @@ function extractUserText(content: unknown): string {
     if (value) segments.push(value);
   }
   return segments.join("\n\n");
-}
-
-const SUBAGENT_PART_NAME = "data-compozy-subagent";
-
-interface DerivedAssistantTextBlock {
-  id: string;
-  rawId: string;
-  turnId: string | undefined;
-  parentToolCallId: string | undefined;
-  pieces: string[];
-  timestampMs: number | null;
-}
-
-function isInvisibleProgressPart(part: SessionTimelineDataPart, locale: Locale): boolean {
-  if (part.name !== "data-compozy-event" || !isAgentEventPayload(part.data)) return false;
-  const { data } = part;
-  if (data.type === "runtime_progress") return true;
-  if (data.type === CLARIFY_EVENT_TYPE || data.type === MCP_RELOADED_EVENT_TYPE) return false;
-  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data, locale);
-  return !isSessionErrorEvent(data) && !isRuntimeActivityEvent(data);
-}
-
-function deriveAssistantTextBlocks(
-  message: AgentMessageSourceMessage
-): DerivedAssistantTextBlock[] {
-  const parts = toTimelineParts(message);
-  const locale = getLocale();
-  const nativeSubagentCalls = new Set<string>();
-  for (const part of parts) {
-    if (part.kind !== "data" || part.name !== SUBAGENT_PART_NAME || !isRecord(part.data)) continue;
-    const callId = stringField(part.data, "tool_call_id")?.trim();
-    if (callId && stringField(part.data, "origin") === "provider_native") {
-      nativeSubagentCalls.add(callId);
-    }
-  }
-
-  const blocks: DerivedAssistantTextBlock[] = [];
-  let separated = false;
-  for (const part of parts) {
-    if (part.parentToolCallId && nativeSubagentCalls.has(part.parentToolCallId)) continue;
-    if (part.kind === "data" && isInvisibleProgressPart(part, locale)) continue;
-    if (part.kind === "text") {
-      const previous = blocks.at(-1);
-      if (
-        !separated &&
-        previous &&
-        previous.turnId === part.turnId &&
-        previous.parentToolCallId === part.parentToolCallId
-      ) {
-        previous.pieces.push(part.text);
-        const nextTs = parseTimestamp(part.timestamp);
-        if (nextTs !== null) previous.timestampMs = nextTs;
-      } else {
-        blocks.push({
-          id: `text:${part.id}`,
-          rawId: part.id,
-          turnId: part.turnId,
-          parentToolCallId: part.parentToolCallId,
-          pieces: [part.text],
-          timestampMs: parseTimestamp(part.timestamp),
-        });
-      }
-      separated = false;
-      continue;
-    }
-    separated = true;
-  }
-  return blocks;
-}
-
-function extractAssistantText(
-  message: AgentMessageSourceMessage,
-  rowId: string | null
-): { text: string; timestampMs: number | null } {
-  const blocks = deriveAssistantTextBlocks(message);
-  if (rowId !== null) {
-    const targetPartId = rowId.startsWith("text:") ? rowId.slice(5) : rowId;
-    const matched = blocks.find(block => block.id === rowId || block.rawId === targetPartId);
-    if (!matched) return { text: "", timestampMs: null };
-    return { text: matched.pieces.join(""), timestampMs: matched.timestampMs };
-  }
-  for (let index = blocks.length - 1; index >= 0; index -= 1) {
-    const block = blocks[index]!;
-    if (block.parentToolCallId !== undefined) continue;
-    const text = block.pieces.join("");
-    if (text.trim() !== "") return { text, timestampMs: block.timestampMs };
-  }
-  return { text: "", timestampMs: null };
 }
 
 function extractErrorText(result: unknown): string | null {
@@ -414,8 +317,15 @@ export function resolveAgentMessageContent(
   item: AgentMessageItem,
   messagesById: ReadonlyMap<string, AgentMessageSourceMessage>,
   replyIndex: SessionMessageReplyIndex,
-  steerProvenance: SteerProvenanceIndex
+  steerProvenance: SteerProvenanceIndex,
+  textByRow?: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText>
 ): AgentMessageContent {
+  if (item.source === "answer") {
+    const derived = textByRow?.get(item.row);
+    if (!derived) return EMPTY_CONTENT;
+    return buildContent(derived.text, { timestampMs: derived.timestampMs });
+  }
+
   const parsed = parseTranscriptRowKey(item.row);
   if (!parsed) return EMPTY_CONTENT;
   const message = messagesById.get(parsed.messageId);
@@ -454,28 +364,28 @@ export function resolveAgentMessageContent(
         truncated: reply?.truncated ?? false,
       });
     }
-    case "answer":
-      return buildContent(extractAssistantText(message, parsed.rowId).text);
   }
 }
 
 /** Resolves the single-line plain text and timestamp of one sticky conversation moment. */
 export function resolveAgentMomentContent(
   moment: AgentMessageMoment,
-  messagesById: ReadonlyMap<string, AgentMessageSourceMessage>
+  messagesById: ReadonlyMap<string, AgentMessageSourceMessage>,
+  textByRow?: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText>
 ): AgentMomentContent {
+  if (moment.writer === "agent") {
+    const derived = textByRow?.get(moment.row);
+    if (!derived) return { text: "", timestampMs: null };
+    return {
+      text: firstPlainLine(derived.text),
+      timestampMs: derived.timestampMs,
+    };
+  }
+
   const parsed = parseTranscriptRowKey(moment.row);
   if (!parsed) return { text: "", timestampMs: null };
   const message = messagesById.get(parsed.messageId);
   if (!message) return { text: "", timestampMs: null };
-
-  if (moment.writer === "operator") {
-    const text = firstPlainLine(extractUserText(message.content));
-    return { text, timestampMs: messageTimestampMs(message) };
-  }
-  const extracted = extractAssistantText(message, parsed.rowId);
-  return {
-    text: firstPlainLine(extracted.text),
-    timestampMs: extracted.timestampMs ?? messageTimestampMs(message),
-  };
+  const text = firstPlainLine(extractUserText(message.content));
+  return { text, timestampMs: messageTimestampMs(message) };
 }

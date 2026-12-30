@@ -113,6 +113,12 @@ export interface AgentMessageMoment {
   writer: "operator" | "agent";
 }
 
+/** Derived text and timestamp for one assistant text row (answer item or agent moment). */
+export interface AgentMessageDerivedText {
+  text: string;
+  timestampMs: number | null;
+}
+
 /** What the transcript draws. */
 export interface AgentMessageMark {
   anchor: TranscriptRowKey;

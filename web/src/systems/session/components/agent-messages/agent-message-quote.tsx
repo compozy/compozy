@@ -15,7 +15,7 @@ export interface AgentMessageQuoteProps {
   preview: string;
   /** This session's resolved agent label, used when the quoted item was written by this session. */
   selfLabel: string;
-  onTarget: (target: MessagesDrawerTarget) => void;
+  onTarget: (target: Omit<MessagesDrawerTarget, "seq">) => void;
 }
 
 function AgentMessageQuoteView({
@@ -29,7 +29,7 @@ function AgentMessageQuoteView({
   itemKey: string;
   writerName: string;
   preview: string;
-  onTarget: (target: MessagesDrawerTarget) => void;
+  onTarget: (target: Omit<MessagesDrawerTarget, "seq">) => void;
 }) {
   const locale = useLocale();
 
@@ -92,7 +92,7 @@ function PeerAgentMessageQuote({
   itemKey: string;
   peer: AgentMessagePeer;
   preview: string;
-  onTarget: (target: MessagesDrawerTarget) => void;
+  onTarget: (target: Omit<MessagesDrawerTarget, "seq">) => void;
 }) {
   const locale = useLocale();
   const renderContext = useSessionRuntimeRenderContext();

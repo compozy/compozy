@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { createAgentMessageRows } from "@/components/assistant-ui/agent-message-rows";
+import { deriveSessionRowsForIndex } from "@/components/assistant-ui/session-timeline.logic";
 import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import {
@@ -4951,7 +4952,13 @@ describe("agent messages list", () => {
     } as unknown as ThreadMessage;
   }
 
-  function makeDrawerIndex(sections: readonly AgentMessageSection[]): AgentMessageIndex {
+  function makeDrawerIndex(
+    sections: readonly AgentMessageSection[],
+    textByRow: ReadonlyMap<
+      ReturnType<typeof transcriptRowKey>,
+      { text: string; timestampMs: number | null }
+    > = new Map()
+  ): AgentMessageIndex {
     const itemByKey = new Map<string, AgentMessageItem>();
     for (const section of sections) {
       for (const item of section.items) {
@@ -4965,8 +4972,39 @@ describe("agent messages list", () => {
       hidden: new Set(),
       markOfItem: new Map(),
       itemByKey,
-      textByRow: new Map(),
+      textByRow,
     };
+  }
+
+  function listIndexes(messages: readonly ThreadMessage[]) {
+    return {
+      replyIndex: sessionMessageReplyIndex(messages),
+      steerProvenance: steerProvenanceForMessages(messages, "en"),
+    };
+  }
+
+  function deriveTextByRow(messages: readonly AgentMessageSourceMessage[]) {
+    const map = new Map<
+      ReturnType<typeof transcriptRowKey>,
+      { text: string; timestampMs: number | null }
+    >();
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      const { rows } = deriveSessionRowsForIndex(toTimelineParts(message), "en");
+      for (const row of rows) {
+        if (row.kind !== "text") continue;
+        let latestMs: number | null = null;
+        for (const part of row.parts) {
+          const parsed = part.timestamp ? Date.parse(part.timestamp) : Number.NaN;
+          if (Number.isFinite(parsed)) latestMs = parsed;
+        }
+        map.set(transcriptRowKey(message.id, row.id), {
+          text: row.part.text,
+          timestampMs: latestMs,
+        });
+      }
+    }
+    return map;
   }
 
   function makeDrawerItem(
@@ -5050,49 +5088,59 @@ describe("agent messages list", () => {
       { type: "text", id: "txt-both", text: "Per job; both PRs can proceed." },
     ]);
 
-    const index = makeDrawerIndex([
-      {
-        moment: null,
-        items: [
-          makeDrawerItem({
-            key: "out-1",
-            source: "sent",
-            direction: "out",
-            verb: "tells",
-            peers: [peerBilling],
-            timestampMs: AT,
-            row: transcriptRowKey(firstOut.id, "session-message:call-1"),
-            send: "sent",
-          }),
-          makeDrawerItem({
-            key: "out-2",
-            source: "sent",
-            direction: "out",
-            verb: "tells",
-            peers: [peerBilling],
-            timestampMs: AT + 2 * 60_000,
-            row: transcriptRowKey(secondOut.id, "session-message:call-2"),
-            send: "sent",
-          }),
-          makeDrawerItem({
-            key: "ans-both",
-            source: "answer",
-            direction: "out",
-            verb: "answers",
-            peers: [peerBilling, peerDocs],
-            timestampMs: AT + 6 * 60_000,
-            row: transcriptRowKey(sharedAnswer.id, "txt-both"),
-          }),
+    const index = makeDrawerIndex(
+      [
+        {
+          moment: null,
+          items: [
+            makeDrawerItem({
+              key: "out-1",
+              source: "sent",
+              direction: "out",
+              verb: "tells",
+              peers: [peerBilling],
+              timestampMs: AT,
+              row: transcriptRowKey(firstOut.id, "session-message:call-1"),
+              send: "sent",
+            }),
+            makeDrawerItem({
+              key: "out-2",
+              source: "sent",
+              direction: "out",
+              verb: "tells",
+              peers: [peerBilling],
+              timestampMs: AT + 2 * 60_000,
+              row: transcriptRowKey(secondOut.id, "session-message:call-2"),
+              send: "sent",
+            }),
+            makeDrawerItem({
+              key: "ans-both",
+              source: "answer",
+              direction: "out",
+              verb: "answers",
+              peers: [peerBilling, peerDocs],
+              timestampMs: AT + 6 * 60_000,
+              row: transcriptRowKey(sharedAnswer.id, "txt-both"),
+            }),
+          ],
+        },
+      ],
+      new Map([
+        [
+          transcriptRowKey(sharedAnswer.id, "txt-both"),
+          { text: "Per job; both PRs can proceed.", timestampMs: AT + 6 * 60_000 },
         ],
-      },
-    ]);
+      ])
+    );
 
+    const listMessages = [firstOut, secondOut, sharedAnswer];
     render(
       <SubagentNavigationContext.Provider value={{ openSession }}>
         <SessionRuntimeRenderContext.Provider value={renderContextValue}>
           <AgentMessageList
             index={index}
-            messages={[firstOut, secondOut, sharedAnswer]}
+            messages={listMessages}
+            {...listIndexes(listMessages)}
             agentName="general"
             target={{ itemKey: "out-1", ring: false }}
             older={idleOlder}
@@ -5151,57 +5199,67 @@ describe("agent messages list", () => {
       },
     ]);
 
-    const index = makeDrawerIndex([
-      {
-        moment: null,
-        items: [
-          makeDrawerItem({
-            key: "q-1",
-            source: "received",
-            direction: "in",
-            verb: "asks",
-            peers: [peerBilling],
-            timestampMs: AT,
-            row: transcriptRowKey(questionMsg.id, null),
-          }),
-          makeDrawerItem({
-            key: "c-1",
-            source: "received",
-            direction: "in",
-            verb: "tells",
-            peers: [peerDocs],
-            timestampMs: AT + 60_000,
-            row: transcriptRowKey(docsMsg.id, null),
-          }),
-          makeDrawerItem({
-            key: "a-1",
-            source: "answer",
-            direction: "out",
-            verb: "answers",
-            peers: [peerBilling],
-            timestampMs: AT + 2 * 60_000,
-            row: transcriptRowKey(answerMsg.id, "txt-a1"),
-            answers: ["q-1"],
-          }),
-          makeDrawerItem({
-            key: "t-1",
-            source: "sent",
-            direction: "out",
-            verb: "tells",
-            peers: [peerDocs],
-            timestampMs: AT + 3 * 60_000,
-            row: transcriptRowKey(contextFollowMsg.id, "session-message:call-docs"),
-            send: "sent",
-          }),
+    const index = makeDrawerIndex(
+      [
+        {
+          moment: null,
+          items: [
+            makeDrawerItem({
+              key: "q-1",
+              source: "received",
+              direction: "in",
+              verb: "asks",
+              peers: [peerBilling],
+              timestampMs: AT,
+              row: transcriptRowKey(questionMsg.id, null),
+            }),
+            makeDrawerItem({
+              key: "c-1",
+              source: "received",
+              direction: "in",
+              verb: "tells",
+              peers: [peerDocs],
+              timestampMs: AT + 60_000,
+              row: transcriptRowKey(docsMsg.id, null),
+            }),
+            makeDrawerItem({
+              key: "a-1",
+              source: "answer",
+              direction: "out",
+              verb: "answers",
+              peers: [peerBilling],
+              timestampMs: AT + 2 * 60_000,
+              row: transcriptRowKey(answerMsg.id, "txt-a1"),
+              answers: ["q-1"],
+            }),
+            makeDrawerItem({
+              key: "t-1",
+              source: "sent",
+              direction: "out",
+              verb: "tells",
+              peers: [peerDocs],
+              timestampMs: AT + 3 * 60_000,
+              row: transcriptRowKey(contextFollowMsg.id, "session-message:call-docs"),
+              send: "sent",
+            }),
+          ],
+        },
+      ],
+      new Map([
+        [
+          transcriptRowKey(answerMsg.id, "txt-a1"),
+          { text: "Per job across all requests.", timestampMs: AT + 2 * 60_000 },
         ],
-      },
-    ]);
+      ])
+    );
 
     const messages = [questionMsg, docsMsg, answerMsg, contextFollowMsg];
+    const indexes = listIndexes(messages);
     const { rerender } = render(
       <AgentMessageList
         index={index}
         messages={messages}
+        {...indexes}
         agentName="general"
         target={{ itemKey: "a-1", ring: false }}
         older={idleOlder}
@@ -5234,6 +5292,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={index}
         messages={messages}
+        {...indexes}
         agentName="general"
         target={{ itemKey: "q-1", ring: true }}
         older={idleOlder}
@@ -5273,6 +5332,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={initial.index}
         messages={initial.messages}
+        {...listIndexes(initial.messages)}
         agentName="general"
         target={stableTarget}
         older={idleOlder}
@@ -5296,6 +5356,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={afterFirstAppend.index}
         messages={afterFirstAppend.messages}
+        {...listIndexes(afterFirstAppend.messages)}
         agentName="general"
         target={stableTarget}
         older={idleOlder}
@@ -5315,6 +5376,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={afterSecondAppend.index}
         messages={afterSecondAppend.messages}
+        {...listIndexes(afterSecondAppend.messages)}
         agentName="general"
         target={stableTarget}
         older={idleOlder}
@@ -5371,6 +5433,7 @@ describe("agent messages list", () => {
       },
     ]);
     const messages = [moment1Msg, ...s1Messages, moment2Msg, ...s2Messages];
+    const indexes = listIndexes(messages);
     const onView = vi.fn();
     const scrollToSpy = vi.spyOn(Element.prototype, "scrollTo");
 
@@ -5379,6 +5442,7 @@ describe("agent messages list", () => {
         <AgentMessageList
           index={index}
           messages={messages}
+          {...indexes}
           agentName="general"
           target={{ itemKey: "s1-0", ring: false }}
           older={idleOlder}
@@ -5428,6 +5492,7 @@ describe("agent messages list", () => {
         <AgentMessageList
           index={index}
           messages={messages}
+          {...indexes}
           agentName="general"
           target={{ itemKey: "s1-12", ring: false }}
           older={idleOlder}
@@ -5585,12 +5650,14 @@ describe("agent messages list", () => {
       },
     ]);
 
+    const statusMessages = [waitingMsg, sendingMsg, failedSendMsg, interimReply, cutReply];
     render(
       <SubagentNavigationContext.Provider value={{ openSession }}>
         <SessionRuntimeRenderContext.Provider value={renderContextValue}>
           <AgentMessageList
             index={index}
-            messages={[waitingMsg, sendingMsg, failedSendMsg, interimReply, cutReply]}
+            messages={statusMessages}
+            {...listIndexes(statusMessages)}
             agentName="general"
             target={{ itemKey: "wait-held", ring: false }}
             older={idleOlder}
@@ -5702,10 +5769,12 @@ describe("agent messages list", () => {
       },
     ]);
 
+    const outcomeMessages = [failedReply, canceledReply, droppedReply, expiredReply, unknownReply];
     render(
       <AgentMessageList
         index={index}
-        messages={[failedReply, canceledReply, droppedReply, expiredReply, unknownReply]}
+        messages={outcomeMessages}
+        {...listIndexes(outcomeMessages)}
         agentName="general"
         target={{ itemKey: "r-fail", ring: false }}
         older={idleOlder}
@@ -5907,6 +5976,7 @@ describe("agent messages list", () => {
     const messagesById = indexMessagesById(messages);
     const replyIndex = sessionMessageReplyIndex(messages);
     const provenance = steerProvenanceForMessages(messages, "en");
+    const textByRow = deriveTextByRow(messages);
 
     const answerItem = makeDrawerItem({
       key: "ans-final",
@@ -5921,9 +5991,11 @@ describe("agent messages list", () => {
       answerItem,
       messagesById,
       replyIndex,
-      provenance
+      provenance,
+      textByRow
     );
     expect(answerContent.text).toBe("Final answer: budget split is 3/2.");
+    expect(answerContent.timestampMs).toBe(t4);
     expect(answerContent.text).not.toContain("Checking billing first");
     expect(answerContent.text).not.toContain("Nested subagent draft");
 
@@ -5937,16 +6009,19 @@ describe("agent messages list", () => {
       row: transcriptRowKey(assistantMsg.id, "text:nonexistent"),
     });
     expect(
-      resolveAgentMessageContent(missingRowItem, messagesById, replyIndex, provenance).text
+      resolveAgentMessageContent(missingRowItem, messagesById, replyIndex, provenance, textByRow)
+        .text
     ).toBe("");
 
     const moment1 = resolveAgentMomentContent(
       { row: transcriptRowKey(assistantMsg.id, "text:t-progress"), writer: "agent" },
-      messagesById
+      messagesById,
+      textByRow
     );
     const moment2 = resolveAgentMomentContent(
       { row: transcriptRowKey(assistantMsg.id, "text:t-ans-a"), writer: "agent" },
-      messagesById
+      messagesById,
+      textByRow
     );
     expect(moment1).toEqual({ text: "Checking billing first...", timestampMs: t1 });
     expect(moment2).toEqual({ text: "Final answer: budget split is 3/2.", timestampMs: t4 });
@@ -5994,6 +6069,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={index}
         messages={[failedSendMsg]}
+        {...listIndexes([failedSendMsg])}
         agentName="general"
         target={{ itemKey: "failed-body", ring: false, needles: ["canary"] }}
         older={idleOlder}
@@ -6033,12 +6109,14 @@ describe("agent messages list", () => {
       })
     );
     const index = makeDrawerIndex([{ moment: null, items }]);
+    const indexes = listIndexes(messages);
     const onView = vi.fn();
 
     const { rerender } = render(
       <AgentMessageList
         index={index}
         messages={messages}
+        {...indexes}
         agentName="general"
         target={{ itemKey: "am09-2", ring: false }}
         older={idleOlder}
@@ -6061,6 +6139,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={index}
         messages={messages}
+        {...indexes}
         agentName="general"
         target={{ itemKey: "am09-14", ring: true }}
         older={idleOlder}
@@ -6122,10 +6201,12 @@ describe("agent messages list", () => {
         },
       });
 
+      const longIndexes = listIndexes([longMsg]);
       const { rerender } = render(
         <AgentMessageList
           index={index}
           messages={[longMsg]}
+          {...longIndexes}
           agentName="general"
           target={{ itemKey: "am11-long", ring: false }}
           older={idleOlder}
@@ -6156,6 +6237,7 @@ describe("agent messages list", () => {
         <AgentMessageList
           index={index}
           messages={[longMsg]}
+          {...longIndexes}
           agentName="general"
           target={{ itemKey: "am11-long", ring: true, needles: ["needle-at-bottom"] }}
           older={idleOlder}
@@ -6172,6 +6254,7 @@ describe("agent messages list", () => {
         <AgentMessageList
           index={index}
           messages={[longMsg]}
+          {...longIndexes}
           agentName="general"
           target={{ itemKey: "am11-long", ring: false }}
           older={idleOlder}
@@ -6259,6 +6342,7 @@ describe("agent messages list", () => {
         <AgentMessageList
           index={initial.index}
           messages={initial.messages}
+          {...listIndexes(initial.messages)}
           agentName="general"
           target={stableTarget}
           older={idleOlder}
@@ -6287,6 +6371,7 @@ describe("agent messages list", () => {
         <AgentMessageList
           index={prepended.index}
           messages={prepended.messages}
+          {...listIndexes(prepended.messages)}
           agentName="general"
           target={stableTarget}
           older={idleOlder}
@@ -6332,6 +6417,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={initial.index}
         messages={initial.messages}
+        {...listIndexes(initial.messages)}
         agentName="general"
         target={stableTarget}
         older={idleOlder}
@@ -6352,6 +6438,7 @@ describe("agent messages list", () => {
       <AgentMessageList
         index={afterOverflow.index}
         messages={afterOverflow.messages}
+        {...listIndexes(afterOverflow.messages)}
         agentName="general"
         target={stableTarget}
         older={idleOlder}
@@ -6382,6 +6469,7 @@ describe("agent messages list", () => {
       },
     ]);
     const sourcesById: ReadonlyMap<string, AgentMessageSourceMessage> = new Map([[msg.id, msg]]);
+    const stableIndexes = listIndexes([msg]);
     const stableTarget: MessagesDrawerTarget = { itemKey: "am15-1", ring: false };
     const stableOnTarget = vi.fn();
     const stableOnView = vi.fn();
@@ -6393,6 +6481,8 @@ describe("agent messages list", () => {
           <AgentMessageList
             index={index}
             sourcesById={sourcesById}
+            replyIndex={stableIndexes.replyIndex}
+            steerProvenance={stableIndexes.steerProvenance}
             agentName="general"
             target={stableTarget}
             older={idleOlder}
@@ -6453,6 +6543,583 @@ describe("agent messages list", () => {
       kind: "fixed",
       text: "The message may not have been delivered; check the target session.",
     });
+  });
+
+  it("AM-03 (derived text): reads full joined answer and moment from textByRow across a late tool component", () => {
+    const t1 = AT + 60_000;
+    const t2 = AT + 120_000;
+    const t3 = AT + 180_000;
+    const assistantMsg = makeThreadMessage(
+      "m-am03-component",
+      "assistant",
+      [
+        {
+          type: "tool-call",
+          toolCallId: "tool-chart",
+          toolName: "query_metrics",
+          args: { metric: "retries" },
+          result: { ok: true },
+        },
+        {
+          type: "text",
+          id: "t-half-1",
+          text: "First half of answer. ",
+          timestamp: new Date(t1).toISOString(),
+        },
+        {
+          type: "data-compozy-component",
+          id: "comp-1",
+          data: {
+            block_id: "blk-1",
+            origin: "tool",
+            status: "ok",
+            tool_call_id: "tool-chart",
+            component_id: "ext.metrics.chart",
+            title: "Metrics",
+            extension: "metrics",
+          },
+        },
+        {
+          type: "text",
+          id: "t-half-2",
+          text: "Second half after component.",
+          timestamp: new Date(t2).toISOString(),
+        },
+      ],
+      {
+        sent_replies: [
+          {
+            sender_session_id: peerBilling.sessionId,
+            sender_workspace_id: WS,
+            sender_agent_name: peerBilling.agentName ?? undefined,
+            sender_title: peerBilling.titleAtSend ?? "",
+            message_id: "ans-comp-1",
+            interim: false,
+          },
+        ],
+      }
+    );
+    const messages = [assistantMsg];
+    const replyIndex = sessionMessageReplyIndex(messages);
+    const provenance = steerProvenanceForMessages(messages, "en");
+    const derivedIndex = agentMessageIndex(messages, {
+      startLoaded: true,
+      rowsOf: createAgentMessageRows(messages, { locale: "en", provenance }),
+    });
+    const answerItem = derivedIndex.sections.flatMap(section => section.items)[0]!;
+    expect(answerItem).toBeDefined();
+    expect(answerItem.source).toBe("answer");
+
+    // Derive `textByRow` from the transcript's own `deriveSessionRowsForIndex` (Contract #1).
+    const textByRow = derivedIndex.textByRow ?? deriveTextByRow(messages);
+    const indexWithText: AgentMessageIndex = { ...derivedIndex, textByRow };
+    const sourcesById = agentMessageSourcesById(messages, indexWithText);
+
+    const resolvedAnswer = resolveAgentMessageContent(
+      answerItem,
+      sourcesById,
+      replyIndex,
+      provenance,
+      textByRow
+    );
+
+    expect(resolvedAnswer.text).toBe("First half of answer. Second half after component.");
+    expect(resolvedAnswer.timestampMs).toBe(t2);
+
+    const resolvedMoment = resolveAgentMomentContent(
+      { row: answerItem.row, writer: "agent" },
+      sourcesById,
+      textByRow
+    );
+    expect(resolvedMoment).toEqual({
+      text: "First half of answer. Second half after component.",
+      timestampMs: t2,
+    });
+
+    // Missing row in textByRow must not fall back to raw part partitioning.
+    const missingAnswer = makeDrawerItem({
+      key: "ans-missing-derived",
+      source: "answer",
+      direction: "out",
+      verb: "answers",
+      peers: [peerBilling],
+      timestampMs: t3,
+      row: transcriptRowKey(assistantMsg.id, "text:not-in-map"),
+    });
+    expect(
+      resolveAgentMessageContent(missingAnswer, sourcesById, replyIndex, provenance, textByRow).text
+    ).toBe("");
+
+    render(
+      <AgentMessageList
+        index={indexWithText}
+        sourcesById={sourcesById}
+        replyIndex={replyIndex}
+        steerProvenance={provenance}
+        agentName="general"
+        target={{ itemKey: answerItem.key, ring: false, seq: 1 }}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+    expect(screen.getByText("First half of answer. Second half after component.")).toBeVisible();
+  });
+
+  it("AM-24 (full-thread indexes): renders split-send body, quote preview and inherited steer text when sourcesById omits earlier records", () => {
+    const t1 = AT + 60_000;
+    const t2 = AT + 120_000;
+    const t3 = AT + 180_000;
+    const t4 = AT + 240_000;
+
+    // Record A: holds the tool args and initial send part, no prose -> omitted from sourcesById.
+    const recordA = makeThreadMessage("m-split-a", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-split",
+        toolName: "compozy__session_prompt",
+        turnId: "turn-split",
+        args: { message: "Split send body from record A." },
+      },
+      {
+        type: "data-compozy-session-message",
+        id: "sm-part-a",
+        turnId: "turn-split",
+        data: {
+          tool_call_id: "call-split",
+          message_id: "sent-split-1",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          notify_on_complete: true,
+          state: "running",
+        },
+      },
+    ]);
+    // Record B: owns the final send part for the same turn and call, with NO copy of the args.
+    const recordB = makeThreadMessage("m-split-b", "assistant", [
+      {
+        type: "data-compozy-session-message",
+        id: "sm-part-b",
+        turnId: "turn-split",
+        timestamp: new Date(t1).toISOString(),
+        data: {
+          tool_call_id: "call-split",
+          message_id: "sent-split-1",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          notify_on_complete: true,
+          state: "done",
+        },
+      },
+    ]);
+    // Intervening message from another peer so the reply below renders a question quote box.
+    const interveningDocs = makeThreadMessage(
+      "m-split-intervening",
+      "user",
+      [{ type: "text", text: "Docs sweep note in between." }],
+      {
+        timestamp: new Date(t1 + 30_000).toISOString(),
+        origin: {
+          kind: "session",
+          session_id: peerDocs.sessionId,
+          workspace_id: WS,
+          agent_name: peerDocs.agentName,
+          title_at_send: peerDocs.titleAtSend,
+        },
+      }
+    );
+    // Reply quoting the split send (separated by `interveningDocs` so the quote box renders).
+    const replyToSplit = makeThreadMessage(
+      "m-split-reply",
+      "user",
+      [{ type: "text", text: "Acknowledged split send." }],
+      {
+        timestamp: new Date(t2).toISOString(),
+        origin: {
+          kind: "session",
+          session_id: peerBilling.sessionId,
+          workspace_id: WS,
+          agent_name: peerBilling.agentName,
+          title_at_send: peerBilling.titleAtSend,
+          in_reply_to: "sent-split-1",
+        },
+      }
+    );
+    // Record C: earlier steer marker carrying authored_text and sender (dropped by real projection).
+    const recordC = makeThreadMessage("m-steer-early", "assistant", [
+      {
+        type: "data-compozy-event",
+        id: "p-steer-early",
+        timestamp: new Date(t3).toISOString(),
+        data: {
+          type: "transcript_marker.created",
+          timestamp: new Date(t3).toISOString(),
+          marker: {
+            kind: "transcript_marker.prompt_steered",
+            summary: "Steered into live turn.",
+            occurred_at: new Date(t3).toISOString(),
+            evidence: {
+              message_id: "sm-inherited-24",
+              steer_delivery: "pending_injection",
+              authored_text: "Steer body from earlier record C.",
+              origin: {
+                kind: "session",
+                session_id: peerBilling.sessionId,
+                workspace_id: WS,
+                agent_name: peerBilling.agentName,
+                title_at_send: peerBilling.titleAtSend,
+              },
+            },
+          },
+        },
+      },
+    ]);
+    // Record D: later supersession with only message_id (inherits text and sender from record C).
+    const recordD = makeThreadMessage("m-steer-late", "assistant", [
+      {
+        type: "data-compozy-event",
+        id: "p-steer-late",
+        timestamp: new Date(t4).toISOString(),
+        data: {
+          type: "transcript_marker.created",
+          timestamp: new Date(t4).toISOString(),
+          marker: {
+            kind: "transcript_marker.prompt_superseded",
+            summary: "Superseded before delivery.",
+            occurred_at: new Date(t4).toISOString(),
+            evidence: {
+              message_id: "sm-inherited-24",
+            },
+          },
+        },
+      },
+    ]);
+
+    const fullThread = [recordA, recordB, interveningDocs, replyToSplit, recordC, recordD];
+    const replyIndex = sessionMessageReplyIndex(fullThread);
+    const steerProvenance = steerProvenanceForMessages(fullThread, "en");
+    const derivedIndex = agentMessageIndex(fullThread, {
+      startLoaded: true,
+      rowsOf: createAgentMessageRows(fullThread, { locale: "en", provenance: steerProvenance }),
+    });
+    const projectedSources = agentMessageSourcesById(fullThread, derivedIndex);
+    // Real projection drops both recordA (non-owner) and recordC (superseded earlier steer marker).
+    expect(projectedSources.has(recordA.id)).toBe(false);
+    expect(projectedSources.has(recordC.id)).toBe(false);
+
+    const items = derivedIndex.sections.flatMap(section => section.items);
+    const firstKey = items[0]!.key;
+
+    render(
+      <AgentMessageList
+        index={derivedIndex}
+        sourcesById={projectedSources}
+        replyIndex={replyIndex}
+        steerProvenance={steerProvenance}
+        agentName="general"
+        target={{ itemKey: firstKey, ring: false, seq: 1 }}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    // Split send body renders from full-thread replyIndex, and the reply's quote box previews it too.
+    expect(screen.getAllByText("Split send body from record A.").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("agent-message-question")).toHaveTextContent(
+      "Split send body from record A."
+    );
+    // Inherited steer supersession renders text from full-thread steerProvenance.
+    expect(screen.getByText("Steer body from earlier record C.")).toBeVisible();
+  });
+
+  it("AM-11 (highlight-only seq): keeps reader scroll position when needles clear with same seq and jumps on a new seq", () => {
+    const messages = Array.from({ length: 20 }, (_, idx) =>
+      makeThreadMessage(`m-am11-seq-${idx}`, "user", [
+        { type: "text", text: idx === 0 ? "Alpha target body" : `Later item ${idx}` },
+      ])
+    );
+    const items = messages.map((msg, idx) =>
+      makeDrawerItem({
+        key: `am11-seq-${idx}`,
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerBilling],
+        timestampMs: AT + idx * 5 * 60_000,
+        row: transcriptRowKey(msg.id, null),
+      })
+    );
+    const index = makeDrawerIndex([{ moment: null, items }]);
+    const replyIndex = sessionMessageReplyIndex(messages);
+    const steerProvenance = steerProvenanceForMessages(messages, "en");
+    const onView = vi.fn();
+    const scrollToSpy = vi.spyOn(Element.prototype, "scrollTo");
+
+    try {
+      const { rerender } = render(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          replyIndex={replyIndex}
+          steerProvenance={steerProvenance}
+          agentName="general"
+          target={{ itemKey: "am11-seq-0", ring: true, needles: ["Alpha"], seq: 1 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />,
+        { wrapper }
+      );
+
+      const viewport = screen.getByTestId("agent-message-list");
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 640 });
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 2400 });
+
+      // Reader scrolls away from item 0 to item 8.
+      viewport.scrollTop = 900;
+      fireEvent.scroll(viewport);
+      scrollToSpy.mockClear();
+      onView.mockClear();
+
+      // Find closes (messagesHighlighted({ needles: null })): new target object, SAME seq=1.
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          replyIndex={replyIndex}
+          steerProvenance={steerProvenance}
+          agentName="general"
+          target={{ itemKey: "am11-seq-0", ring: true, needles: undefined, seq: 1 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+
+      expect(scrollToSpy).not.toHaveBeenCalled();
+      expect(viewport.scrollTop).toBe(900);
+
+      // Intentional repeated jump to the SAME item 0 with incremented seq=2 DOES scroll back.
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          replyIndex={replyIndex}
+          steerProvenance={steerProvenance}
+          agentName="general"
+          target={{ itemKey: "am11-seq-0", ring: true, needles: ["Alpha"], seq: 2 }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+
+      expect(scrollToSpy).toHaveBeenCalled();
+    } finally {
+      scrollToSpy.mockRestore();
+    }
+  });
+
+  it("AM-12 (obsolete request anchor and variable-height prepend): ignores stale Load older anchor after no-item page and preserves exact pixel offset across variable heights", async () => {
+    const HEIGHTS = [72, 168, 224, 96, 196];
+    const rowHeightForItem = (itemIdx: number) => HEIGHTS[itemIdx % HEIGHTS.length]!;
+    const OLDER_BTN_H = 48;
+
+    const makeBatch = (startIdx: number, endIdx: number) => {
+      const messages = Array.from({ length: endIdx - startIdx }, (_, offset) => {
+        const idx = startIdx + offset;
+        return makeThreadMessage(`m-am12v-${idx}`, "user", [
+          { type: "text", text: `Variable history ${idx}` },
+        ]);
+      });
+      const items = messages.map((msg, offset) => {
+        const idx = startIdx + offset;
+        return makeDrawerItem({
+          key: `am12v-${idx}`,
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [peerBilling],
+          timestampMs: AT + idx * 5 * 60_000,
+          row: transcriptRowKey(msg.id, null),
+        });
+      });
+      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+    };
+
+    let currentStart = 20;
+    const heightForRowIndex = (rowIndex: number) =>
+      rowIndex === 0 ? OLDER_BTN_H : rowHeightForItem(currentStart + rowIndex - 1);
+
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    let viewportEl: HTMLElement | null = null;
+
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.dataset?.index !== undefined && viewportEl?.contains(this)) {
+          return heightForRowIndex(Number(this.dataset.index));
+        }
+        return origOffsetHeight?.get ? origOffsetHeight.get.call(this) : 0;
+      },
+    });
+
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this === viewportEl) {
+        return {
+          top: 0,
+          bottom: 640,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: 640,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      }
+      if (this.dataset?.testid === "agent-message-bubble" && viewportEl) {
+        const wrapperRow = this.parentElement!;
+        const contentEl = wrapperRow.parentElement!;
+        const paddingTop = Number.parseFloat(contentEl.style.paddingTop || "0") || 0;
+        let offsetInContent = paddingTop;
+        for (const child of Array.from(contentEl.children)) {
+          const el = child as HTMLElement;
+          if (el === wrapperRow) break;
+          if (el.dataset?.index !== undefined) {
+            offsetInContent += heightForRowIndex(Number(el.dataset.index));
+          } else {
+            offsetInContent += Number.parseFloat(el.style.height || "0") || 0;
+          }
+        }
+        const h = heightForRowIndex(Number(wrapperRow.dataset.index ?? "0"));
+        const top = offsetInContent - viewportEl.scrollTop;
+        return {
+          top,
+          bottom: top + h,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: h,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        };
+      }
+      return origRect.call(this);
+    });
+
+    const user = userEvent.setup();
+    const onLoad = vi.fn();
+
+    try {
+      const initial = makeBatch(20, 34);
+      const replyIndex0 = sessionMessageReplyIndex(initial.messages);
+      const steer0 = steerProvenanceForMessages(initial.messages, "en");
+      const stableTarget: MessagesDrawerTarget = { itemKey: "am12v-20", ring: false, seq: 1 };
+      const olderAvailable = { available: true, loading: false, error: null, onLoad };
+
+      const { rerender } = render(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          replyIndex={replyIndex0}
+          steerProvenance={steer0}
+          agentName="general"
+          target={stableTarget}
+          older={olderAvailable}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />,
+        { wrapper }
+      );
+
+      viewportEl = screen.getByTestId("agent-message-list");
+      Object.defineProperty(viewportEl, "clientHeight", { configurable: true, value: 640 });
+      Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 3000 });
+
+      // Step 1: Click the drawer's "Load older" button while reading am12v-20.
+      const loadOlderBtn = screen.getByRole("button", { name: /load older/i });
+      await user.click(loadOlderBtn);
+      expect(onLoad).toHaveBeenCalledTimes(1);
+
+      // Step 2: Older page returns only regular conversation (loading true -> false, firstItemKey unchanged).
+      rerender(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          replyIndex={replyIndex0}
+          steerProvenance={steer0}
+          agentName="general"
+          target={stableTarget}
+          older={{ available: true, loading: true, error: null, onLoad }}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      rerender(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          replyIndex={replyIndex0}
+          steerProvenance={steer0}
+          agentName="general"
+          target={stableTarget}
+          older={olderAvailable}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+
+      // Step 3: Reader scrolls down to am12v-26 (row 7) and reads it at an exact pixel offset.
+      viewportEl.scrollTop = 980;
+      fireEvent.scroll(viewportEl);
+      const beforeBubble = viewportEl.querySelector<HTMLElement>('[data-item-key="am12v-26"]');
+      expect(beforeBubble).not.toBeNull();
+      const expectedOffset = beforeBubble!.getBoundingClientRect().top;
+
+      // Step 4: Transcript prepends 20 variable-height older agent messages (> overscan=6).
+      currentStart = 0;
+      const prepended = makeBatch(0, 34);
+      const replyIndex1 = sessionMessageReplyIndex(prepended.messages);
+      const steer1 = steerProvenanceForMessages(prepended.messages, "en");
+      Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 6500 });
+      rerender(
+        <AgentMessageList
+          index={prepended.index}
+          messages={prepended.messages}
+          replyIndex={replyIndex1}
+          steerProvenance={steer1}
+          agentName="general"
+          target={stableTarget}
+          older={olderAvailable}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+
+      // Step 5: Must stay anchored on am12v-26 (NOT obsolete am12v-20) at the exact same pixel offset.
+      await waitFor(() => {
+        const afterBubble = viewportEl?.querySelector<HTMLElement>('[data-item-key="am12v-26"]');
+        expect(afterBubble).not.toBeNull();
+        expect(
+          Math.abs(afterBubble!.getBoundingClientRect().top - expectedOffset)
+        ).toBeLessThanOrEqual(1);
+      });
+    } finally {
+      vi.restoreAllMocks();
+      if (origOffsetHeight) {
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", origOffsetHeight);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
+      }
+    }
   });
 });
 
