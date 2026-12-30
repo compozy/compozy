@@ -133,11 +133,17 @@ function liveTrack(tracks: SettingsUpdateTrackView[]): SettingsUpdateTrackView |
   return tracks.find(track => track.status === "applying" || track.status === "accepted") ?? null;
 }
 
-function pendingVersion(tracks: SettingsUpdateTrackView[], currentVersion: string): string | null {
+/** The first track still behind the product version; it owns the version and release on offer. */
+function pendingTrack(
+  tracks: SettingsUpdateTrackView[],
+  currentVersion: string
+): SettingsUpdateTrackView | null {
   for (const track of tracks) {
     if (track.status === "up-to-date" || track.status === "unsupported") continue;
-    if (track.latestVersion && track.latestVersion !== currentVersion) return track.latestVersion;
+    if (track.latestVersion && track.latestVersion !== currentVersion) return track;
   }
+  return null;
+}
   return null;
 }
 
@@ -212,6 +218,7 @@ export function settingsProductUpdate(
   const status = productStatus(snapshot, targets);
   const currentVersion = snapshot.runtime.current_version;
   const live = liveTrack(tracks);
+  const pending = pendingTrack(tracks, currentVersion);
   const recommendation = manualRecommendation(snapshot);
   const appInstall = manualAppInstall(snapshot);
   const operation = snapshot.operation ?? null;
@@ -221,8 +228,9 @@ export function settingsProductUpdate(
     tone: settingsUpdateStatusTone(status),
     statusLabel: settingsUpdateStatusLabel(status, locale),
     currentVersion,
-    latestVersion: pendingVersion(tracks, currentVersion),
-    releaseUrl: tracks.find(track => track.releaseUrl)?.releaseUrl ?? null,
+    latestVersion: pending?.latestVersion ?? null,
+    // The release link belongs to the version on offer, not to a track that is already current.
+    releaseUrl: pending?.releaseUrl ?? tracks.find(track => track.releaseUrl)?.releaseUrl ?? null,
     description: productDescription(
       { status, snapshot, tracks, targets, recommendation, manualApp: appInstall !== null },
       locale
